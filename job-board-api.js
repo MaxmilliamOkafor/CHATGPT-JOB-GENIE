@@ -196,6 +196,52 @@
       .join('\r\n') + '\r\n';
   }
 
+  /**
+   * A CSV that Ultimate Web Scraper can actually import.
+   *
+   * Its importer tokenises every row with
+   *
+   *   /(".*?"|[^",\s]+)(?=\s*,|\s*$)/g
+   *
+   * which understands neither a doubled "" escape nor a space inside an
+   * unquoted field. Our ordinary CSV has both, in the query column, so
+   * the columns misalign: fed the 114-search export, the importer
+   * decided the QUERY column held the URLs and imported 36 fragments.
+   *
+   * So this writer never produces anything that tokeniser can trip on.
+   * No commas, no quotes, no spaces in any cell; the URL goes first and
+   * is the only field that can look like a URL, so the column detector
+   * cannot pick anything else. A URL carrying one of those characters is
+   * percent-encoded rather than dropped.
+   *
+   * Checked against a copy of the importer's own parser, not by eye.
+   */
+  function _scraperCell(v) {
+    const s = String(v == null ? '' : v)
+      .replace(/[",]/g, ' ')
+      .replace(/\s+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    return s || '-';
+  }
+
+  function _scraperUrl(url) {
+    const u = String(url == null ? '' : url).trim();
+    if (!/^https?:\/\//i.test(u)) return '';
+    return u.replace(/,/g, '%2C').replace(/"/g, '%22').replace(/\s/g, '%20');
+  }
+
+  function toScraperCsv(rows, columns) {
+    const cols = ['url'].concat((Array.isArray(columns) ? columns : [])
+      .filter((c) => c && c !== 'url'));
+    const out = [cols.join(',')];
+    for (const r of Array.isArray(rows) ? rows : []) {
+      const url = _scraperUrl(r && r.url);
+      if (!url) continue;                     // a row with no URL is not a row
+      out.push(cols.map((c) => (c === 'url' ? url : _scraperCell(r[c]))).join(','));
+    }
+    return out.join('\r\n') + '\r\n';
+  }
+
   /** Newest first, and one row per posting URL. */
   function dedupe(jobs) {
     const seen = new Set();
@@ -302,7 +348,7 @@
 
   const api = {
     BOARDS, CSV_COLUMNS, WINDOW_HOURS,
-    boardOf, tokenFromUrl, harvestTokens, apiUrlFor, parseJobs, toCsv, dedupe, since,
+    boardOf, tokenFromUrl, harvestTokens, apiUrlFor, parseJobs, toCsv, toScraperCsv, dedupe, since,
     hoursFor, recentOnly, matchesAny, matchJobs,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

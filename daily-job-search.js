@@ -198,7 +198,8 @@
     $('summaryText').textContent = current.searches.length
       ? 'searches: ' + plural(st.keywords, 'keyword') + ' across ' + plural(st.platforms, 'board') + ', ' + plural(st.scopes, 'remote option') + ', ' + plural(st.locationRuns, 'location run')
       : 'searches';
-    for (const id of ['copyUrls', 'copyQueries', 'downloadTxt', 'downloadCsv', 'downloadJson', 'openBatch']) $(id).disabled = !visible.length;
+    for (const id of ['copyUrls', 'copyQueries', 'downloadTxt', 'downloadCsv',
+      'downloadScraperCsv', 'downloadJson', 'openBatch']) $(id).disabled = !visible.length;
     updateBatchStatus();
   }
 
@@ -266,6 +267,15 @@
     const stamp = new Date().toISOString().slice(0, 10);
     downloadAs(content, 'daily-job-search-' + stamp + '.' + ext, mime);
     setStatus('Downloaded ' + visible.length + ' searches as .' + ext + '.');
+  }
+
+  // A file with a header row and nothing under it opens as an empty
+  // spreadsheet, which reads as a broken export rather than an empty
+  // list. Say which it is instead of writing the file.
+  function refuseEmpty(count, what, say) {
+    if (count) return false;
+    say('Nothing to export yet: ' + what, true);
+    return true;
   }
 
   // ---- open in tabs, a batch at a time so the browser isn't flooded
@@ -374,7 +384,7 @@
     $('jobCount').textContent = String(jobs.length);
     $('tabJobCount').textContent = String(jobs.length);
     $('jobSummary').textContent = jobs.length === 1 ? 'job' : 'jobs';
-    for (const id of ['downloadJobsCsv', 'copyJobUrls']) $(id).disabled = !jobs.length;
+    for (const id of ['downloadJobsCsv', 'downloadJobsScraperCsv', 'copyJobUrls']) $(id).disabled = !jobs.length;
   }
 
   async function fetchJobs() {
@@ -472,6 +482,22 @@
     $('downloadTxt').addEventListener('click', () => download(D.toText(visible), 'txt', 'text/plain'));
     $('downloadCsv').addEventListener('click', () => download(D.toCsv(visible), 'csv', 'text/csv'));
     $('downloadJson').addEventListener('click', () => download(JSON.stringify(visible, null, 2), 'json', 'application/json'));
+
+    // The URL-only export. Ultimate Web Scraper imports a CSV as its
+    // list of pages to visit, so these are the search pages: it opens
+    // each one, reads the result links off it, and what comes out the
+    // other side is real posting URLs. Our ordinary .csv cannot be used
+    // for that -- its query column has quotes and commas in it, and the
+    // importer's tokeniser mis-splits the row and picks the wrong column.
+    $('downloadScraperCsv').addEventListener('click', () => {
+      if (refuseEmpty(visible.length, 'build some searches first.', setStatus)) return;
+      const stamp = new Date().toISOString().slice(0, 10);
+      const rows = visible.map((s) => ({ url: s.url, board: s.platformLabel,
+        remote: s.scopeLabel, location: s.location, page: s.page }));
+      downloadAs(A.toScraperCsv(rows, ['board', 'remote', 'location', 'page']),
+        'search-urls-for-scraper-' + stamp + '.csv', 'text/csv');
+      setStatus('Downloaded ' + visible.length + ' search URLs in Ultimate Web Scraper import format.');
+    });
     $('openBatch').addEventListener('click', openBatch);
     $('resetBatch').addEventListener('click', () => { batchCursor = 0; opened.clear(); renderTable(); setStatus(''); });
 
@@ -487,9 +513,25 @@
     });
     $('fetchJobs').addEventListener('click', fetchJobs);
     $('downloadJobsCsv').addEventListener('click', () => {
+      if (refuseEmpty(jobs.length, companies.length
+        ? 'press "Fetch today\'s postings" first.'
+        : 'add a company, then fetch.', setJobStatus)) return;
       const stamp = new Date().toISOString().slice(0, 10);
       downloadAs(A.toCsv(jobs), 'jobs-' + stamp + '.csv', 'text/csv');
       setJobStatus('Downloaded ' + jobs.length + ' job' + (jobs.length === 1 ? '' : 's') + '.');
+    });
+    // Real posting URLs, in the format the scraper can read. This is the
+    // shorter route to the same place: no Google, no result pages, just
+    // the jobs.
+    $('downloadJobsScraperCsv').addEventListener('click', () => {
+      if (refuseEmpty(jobs.length, companies.length
+        ? 'press "Fetch today\'s postings" first.'
+        : 'add a company, then fetch.', setJobStatus)) return;
+      const stamp = new Date().toISOString().slice(0, 10);
+      downloadAs(A.toScraperCsv(jobs, ['board', 'company', 'title', 'location', 'postedAt']),
+        'job-urls-for-scraper-' + stamp + '.csv', 'text/csv');
+      setJobStatus('Downloaded ' + jobs.length + ' job URL'
+        + (jobs.length === 1 ? '' : 's') + ' in Ultimate Web Scraper import format.');
     });
     $('copyJobUrls').addEventListener('click', () =>
       copy(jobs.map((j) => j.url).join('\n') + '\n', jobs.length + ' job URLs', setJobStatus));
