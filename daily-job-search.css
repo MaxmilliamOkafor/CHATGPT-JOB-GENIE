@@ -184,3 +184,6 @@ td a:hover { text-decoration: underline; }
   td a { color: #000; }
 
 }
+
+.harvest-bar { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg-2); margin-bottom: 14px; }

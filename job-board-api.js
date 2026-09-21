@@ -83,6 +83,79 @@
     return null;
   }
 
+  // A POSTING IS NOT A BOARD.
+  //
+  // jobs.lever.co/acme is the company's careers page; jobs.lever.co/acme/123
+  // is a job. Only the second one can be applied to, and a queue full of
+  // the first is a queue full of dead ends.
+  const POSTING_PATH = {
+    greenhouse: /^\/[A-Za-z0-9_-]+\/jobs\/\d+/i,
+    lever: /^\/[A-Za-z0-9_-]+\/[A-Za-z0-9-]{6,}/i,
+    ashby: /^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9-]{6,}/i,
+  };
+
+  function isPostingUrl(url) {
+    const board = boardOf(url);
+    if (!board) return false;
+    let path;
+    try { path = new URL(String(url)).pathname; } catch (_) { return false; }
+    if (/^\/embed\//i.test(path)) return false;
+    return POSTING_PATH[board].test(path);
+  }
+
+  /**
+   * One spelling per posting, so the same job seen three times is queued
+   * once. http and https, a trailing slash, and the tracking parameters
+   * the boards hang off shared links are all the same posting.
+   */
+  const TRACKING = /^(?:gh_src|gh_jid|utm_[a-z]+|ref|source|lever-source(?:\[\])?|ashby_jid)$/i;
+
+  function canonicalPostingUrl(url) {
+    let u;
+    try { u = new URL(String(url)); } catch (_) { return ''; }
+    if (!/^https?:$/.test(u.protocol)) return '';
+    u.protocol = 'https:';
+    u.hash = '';
+    for (const key of [...u.searchParams.keys()]) {
+      if (TRACKING.test(key)) u.searchParams.delete(key);
+    }
+    u.pathname = u.pathname.replace(/\/+$/, '');
+    return u.toString();
+  }
+
+  /**
+   * Real postings out of whatever links a page happened to carry.
+   *
+   * Search engines wrap results in their own redirector, so a link is
+   * unwrapped before it is judged: google.com/url?q=<the real one> is
+   * the real one.
+   */
+  function unwrapRedirect(url) {
+    let u;
+    try { u = new URL(String(url)); } catch (_) { return String(url || ''); }
+    for (const key of ['q', 'url', 'u', 'target', 'r']) {
+      const v = u.searchParams.get(key);
+      if (v && /^https?:\/\//i.test(v)) return v;
+    }
+    return u.toString();
+  }
+
+  function harvestPostings(urls) {
+    const seen = new Set();
+    const out = [];
+    for (const raw of Array.isArray(urls) ? urls : []) {
+      const url = canonicalPostingUrl(unwrapRedirect(raw));
+      if (!url || !isPostingUrl(url)) continue;
+      const key = url.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const hit = tokenFromUrl(url);
+      out.push({ url, board: (BOARDS[hit && hit.board] || {}).label || '',
+        company: (hit && hit.token) || '' });
+    }
+    return out;
+  }
+
   /**
    * Every distinct company across a list of posting URLs.
    *
@@ -349,6 +422,7 @@
   const api = {
     BOARDS, CSV_COLUMNS, WINDOW_HOURS,
     boardOf, tokenFromUrl, harvestTokens, apiUrlFor, parseJobs, toCsv, toScraperCsv, dedupe, since,
+    isPostingUrl, canonicalPostingUrl, unwrapRedirect, harvestPostings,
     hoursFor, recentOnly, matchesAny, matchJobs,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -135,7 +135,6 @@
             <button type="button" class="btn" id="copyQueries">Copy queries</button>
             <button type="button" class="btn" id="downloadTxt">.txt</button>
             <button type="button" class="btn" id="downloadCsv">.csv</button>
-            <button type="button" class="btn" id="downloadScraperCsv" title="URL-only CSV that Ultimate Web Scraper can import">Scraper .csv</button>
             <button type="button" class="btn" id="downloadJson">.json</button>
           </div>
         </div>
@@ -171,9 +170,20 @@
       <div class="pane boards" id="paneJobs" role="tabpanel" aria-labelledby="tabJobs" hidden>
         <div class="boards-head">
           <div>
-            <p class="hint">Greenhouse, Lever and Ashby each publish every live posting with its real date. The Search URLs tab finds the companies; this asks those companies directly, and the CSV holds jobs rather than search URLs.</p>
+            <p class="hint">Real posting URLs, the kind an application queue accepts. Opening searches from the other tab collects them automatically as the results load; fetching from the boards adds every live opening a company has, with its real date.</p>
           </div>
           <span class="muted" id="companyCount">0 companies</span>
+        </div>
+
+        <div class="summary harvest-bar">
+          <div>
+            <div class="big" id="harvestCount">0</div>
+            <div class="muted">job URLs picked up from results pages</div>
+          </div>
+          <div class="summary-actions">
+            <button type="button" class="btn btn-primary" id="useHarvested">Add to the list</button>
+            <button type="button" class="btn" id="clearHarvested">Clear</button>
+          </div>
         </div>
 
         <div class="field">

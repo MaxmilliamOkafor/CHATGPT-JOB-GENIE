@@ -45,6 +45,11 @@ for (const file of new Set(files)) {
 {
   const hostOf = (v) => String(v).replace(/^https?:\/\//, '').split('/')[0];
   const covers = (perm, match) => {
+    // <all_urls> is not a host pattern and does not survive hostOf, but
+    // it grants every origin there is. Without this the check reported
+    // real permissions as missing, which is the same noise as missing a
+    // real gap: both teach you to ignore it.
+    if (String(perm).trim() === '<all_urls>') return true;
     const p = hostOf(perm); const m = hostOf(match);
     if (p === '*' || p === m) return true;
     return p.startsWith('*.') && (m === p.slice(2) || m.endsWith('.' + p.slice(2)));

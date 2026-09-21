@@ -163,14 +163,21 @@ console.log('\nAND AN EMPTY EXPORT SAYS SO INSTEAD OF WRITING A FILE');
   const fs = require('fs');
   const js = fs.readFileSync(path.join(DIR, 'daily-job-search.js'), 'utf8');
   t('  there is a guard', /function refuseEmpty/.test(js), 'an empty file is still written');
-  for (const id of ['downloadJobsCsv', 'downloadJobsScraperCsv', 'downloadScraperCsv']) {
+  for (const id of ['downloadJobsCsv', 'downloadJobsScraperCsv']) {
     const body = js.slice(js.indexOf("$('" + id + "')"), js.indexOf("$('" + id + "')") + 600);
     t('  ' + id.padEnd(24) + ' checks first', /refuseEmpty\(/.test(body), body.slice(0, 120));
   }
-  t('  and both scraper buttons exist on the page',
-    /id="downloadScraperCsv"/.test(fs.readFileSync(path.join(DIR, 'daily-job-search.html'), 'utf8'))
-    && /id="downloadJobsScraperCsv"/.test(fs.readFileSync(path.join(DIR, 'daily-job-search.html'), 'utf8')),
-    'the export is unreachable');
+  // There used to be a third, exporting the SEARCH urls in this format.
+  // It is gone on purpose: the format was right and the contents were
+  // not, and a scraper feed of google.com/search pages imports as zero
+  // however well escaped it is. The escaping work above still matters,
+  // because the jobs export uses it.
+  const page = fs.readFileSync(path.join(DIR, 'daily-job-search.html'), 'utf8');
+  t('  the jobs scraper export is reachable',
+    /id="downloadJobsScraperCsv"/.test(page), 'the export is unreachable');
+  t('  and the search one is deliberately absent',
+    !/id="downloadScraperCsv"/.test(page),
+    'search URLs are being offered as a scraper feed again');
 }
 
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');

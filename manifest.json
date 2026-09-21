@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Job Genie \u2014 Smart CV, Cover Letter & AI Page Autofill",
+  "name": "Job Genie — Smart CV, Cover Letter & AI Page Autofill",
   "version": "3.4.1",
   "description": "Tailor CVs and cover letters, review keyword coverage, and autofill applications from your profile with user-controlled settings.",
   "permissions": [
@@ -29,6 +29,7 @@
     "https://*.atlassian.com/*",
     "https://*.avature.net/*",
     "https://*.bamboohr.com/*",
+    "https://*.bing.com/*",
     "https://*.blackrock.com/*",
     "https://*.blockchain.com/*",
     "https://*.bloomberg.com/*",
@@ -389,6 +390,18 @@
       ],
       "run_at": "document_idle",
       "all_frames": false
+    },
+    {
+      "matches": [
+        "https://*.google.com/search*",
+        "https://*.bing.com/search*"
+      ],
+      "js": [
+        "job-board-api.js",
+        "board-token-harvest.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
     }
   ],
   "background": {
@@ -415,6 +428,7 @@
         "daily-job-search-engine.js",
         "daily-job-search.js",
         "job-board-api.js",
+        "board-token-harvest.js",
         "debug-settings.html",
         "debug-settings.js",
         "debug-logger.js",

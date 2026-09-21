@@ -8,6 +8,7 @@
   const SETTINGS_KEY = 'dailyJobSearchSettings';
   const PRESET_KEY = 'dailyJobSearchPreset';
   const COMPANIES_KEY = 'dailyJobSearchCompanies';
+  const HARVEST_KEY = 'dailyJobSearchHarvestedJobs';
 
   // Built-in starting list, used by "Load my saved list" until one is saved.
   const DEFAULT_PRESET = 'Risk, Security, Fraud, Analyst, Business, Reporting, Compliance, Privacy, Regulatory, Customer, Client, Account, Consultant, Advisory, Presales, Governance, Audit, Assurance, Delivery, Service, Operations, Project, Programme, Scrum, Deployment, Implementation, Onboarding, Product, Strategy, Transformation, Risk Analyst, Risk Manager, GRC, Business Analyst, Systems Analyst, Reporting Analyst, Compliance Analyst, Compliance Manager, Customer Success, Account Manager, Client Manager, Technology Consultant, Solutions Consultant, Implementation Specialist, IT Audit, Controls Analyst, Service Delivery, Operations Manager, IT Service Manager, Project Manager, Program Manager, Project Coordinator, Operations Analyst, Business Operations, Operations Specialist, Product Owner, Product Manager, Onboarding Specialist, GRC Analyst, IT Risk Analyst, Third Party Risk, Business Systems Analyst, Functional Consultant, Data Privacy Analyst, Regulatory Technology, Customer Success Manager, Technical Account Manager, Client Services Manager, Implementation Consultant, Presales Consultant, AI Governance, IT Governance, IT Auditor, Service Delivery Manager, IT Operations Manager, Incident Manager, IT Project Manager, Technical Program Manager, Scrum Master, Product Operations, Revenue Operations, Onboarding Manager, Partner Manager, Data, Healthcare, Technology, Python, SQL, Technical, Cybersecurity, Management, Switzerland, AWS, Cloud, Germany, AI, Digital, Solutions, Quant, Fintech, Azure, Computer Science';
@@ -18,7 +19,8 @@
   let batchCursor = 0;
   const opened = new Set();
   let companies = [];   // [{ board, token }] -- remembered between runs
-  let jobs = [];        // the last fetch, already filtered
+  let jobs = [];        // what the tab is showing: harvested and/or fetched
+  let harvested = [];   // postings the content script read off results pages
 
   // ---- storage (chrome.storage when running as the extension, localStorage otherwise)
   const hasChromeStorage = typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local;
@@ -199,7 +201,7 @@
       ? 'searches: ' + plural(st.keywords, 'keyword') + ' across ' + plural(st.platforms, 'board') + ', ' + plural(st.scopes, 'remote option') + ', ' + plural(st.locationRuns, 'location run')
       : 'searches';
     for (const id of ['copyUrls', 'copyQueries', 'downloadTxt', 'downloadCsv',
-      'downloadScraperCsv', 'downloadJson', 'openBatch']) $(id).disabled = !visible.length;
+      'downloadJson', 'openBatch']) $(id).disabled = !visible.length;
     updateBatchStatus();
   }
 
@@ -333,6 +335,33 @@
     $('fetchJobs').disabled = !companies.length;
   }
 
+  // ---- postings picked up off the results pages
+  //
+  // The searches were never the deliverable. A result IS a job URL, and
+  // the content script reads them off the pages as they load, so opening
+  // a batch of tabs fills this list without anything being pasted.
+  async function loadHarvested() {
+    harvested = (await load(HARVEST_KEY)) || [];
+    $('harvestCount').textContent = String(harvested.length);
+    $('useHarvested').disabled = !harvested.length;
+    $('clearHarvested').disabled = !harvested.length;
+  }
+
+  function useHarvested() {
+    // Straight into the same list the board fetch fills, so one export
+    // covers both routes and the dedupe is shared.
+    jobs = A.dedupe(harvested.map((h) => ({
+      board: h.board || A.BOARDS[A.boardOf(h.url)] && A.BOARDS[A.boardOf(h.url)].label || '',
+      company: h.company || '',
+      title: '', location: '', department: '', remote: false,
+      postedAt: '', id: '', url: h.url,
+    })).concat(jobs));
+    renderJobs();
+    setJobStatus('Added ' + harvested.length + ' job URL'
+      + (harvested.length === 1 ? '' : 's') + ' picked up from results pages. '
+      + jobs.length + ' in the list.');
+  }
+
   async function addCompanies() {
     const urls = $('postingUrls').value.split(/[\s,;]+/).filter(Boolean);
     const found = A.harvestTokens(urls);
@@ -364,8 +393,13 @@
       const tr = document.createElement('tr');
       if (opened.has(j.url)) tr.className = 'opened';
       const posted = j.postedAt ? j.postedAt.slice(0, 10) : '—';
-      for (const [text, cls] of [[String(i + 1), 'num'], [j.board, 'nowrap'], [j.company, 'nowrap'],
-        [j.title, ''], [j.location || '—', ''], [posted, 'nowrap']]) {
+      // A harvested posting has a URL and a company and nothing else --
+      // a search result carries no posted date. Showing the URL's own
+      // tail beats an empty cell.
+      const title = j.title || (j.url || '').split('/').filter(Boolean).pop() || '—';
+      for (const [text, cls] of [[String(i + 1), 'num'], [j.board || '—', 'nowrap'],
+        [j.company || '—', 'nowrap'],
+        [title, ''], [j.location || '—', ''], [posted, 'nowrap']]) {
         const td = document.createElement('td');
         td.className = cls; td.textContent = text;
         tr.appendChild(td);
@@ -483,27 +517,36 @@
     $('downloadCsv').addEventListener('click', () => download(D.toCsv(visible), 'csv', 'text/csv'));
     $('downloadJson').addEventListener('click', () => download(JSON.stringify(visible, null, 2), 'json', 'application/json'));
 
-    // The URL-only export. Ultimate Web Scraper imports a CSV as its
-    // list of pages to visit, so these are the search pages: it opens
-    // each one, reads the result links off it, and what comes out the
-    // other side is real posting URLs. Our ordinary .csv cannot be used
-    // for that -- its query column has quotes and commas in it, and the
-    // importer's tokeniser mis-splits the row and picks the wrong column.
-    $('downloadScraperCsv').addEventListener('click', () => {
-      if (refuseEmpty(visible.length, 'build some searches first.', setStatus)) return;
-      const stamp = new Date().toISOString().slice(0, 10);
-      const rows = visible.map((s) => ({ url: s.url, board: s.platformLabel,
-        remote: s.scopeLabel, location: s.location, page: s.page }));
-      downloadAs(A.toScraperCsv(rows, ['board', 'remote', 'location', 'page']),
-        'search-urls-for-scraper-' + stamp + '.csv', 'text/csv');
-      setStatus('Downloaded ' + visible.length + ' search URLs in Ultimate Web Scraper import format.');
-    });
+    // THERE IS DELIBERATELY NO SCRAPER EXPORT ON THIS TAB.
+    //
+    // There was one, and it exported these search URLs, which nothing
+    // downstream wants: an application queue takes job postings, and a
+    // file of google.com/search pages imports as zero every time. The
+    // exports here are for opening the searches, which is what they are
+    // for. Real job URLs live on the Actual jobs tab.
     $('openBatch').addEventListener('click', openBatch);
     $('resetBatch').addEventListener('click', () => { batchCursor = 0; opened.clear(); renderTable(); setStatus(''); });
 
     companies = (await load(COMPANIES_KEY)) || [];
     renderCompanies();
     renderJobs();
+    await loadHarvested();
+    $('useHarvested').addEventListener('click', useHarvested);
+    $('clearHarvested').addEventListener('click', async () => {
+      await save(HARVEST_KEY, []);
+      await loadHarvested();
+      setJobStatus('Cleared the picked-up URLs.');
+    });
+    // The content script writes while this page is open, so the count
+    // must not be a snapshot taken once at load.
+    if (hasChromeStorage && chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes[HARVEST_KEY]) loadHarvested();
+        if (area === 'local' && changes[COMPANIES_KEY]) {
+          load(COMPANIES_KEY).then((c) => { companies = c || []; renderCompanies(); });
+        }
+      });
+    }
     $('addCompanies').addEventListener('click', addCompanies);
     $('clearCompanies').addEventListener('click', async () => {
       companies = [];
