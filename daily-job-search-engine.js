@@ -111,6 +111,38 @@
     return '"' + clean(kw) + '"';
   }
 
+  // Seniority is the filter that pays for itself fastest: ninety
+  // keywords aimed at one level return four other levels of the same
+  // job. Each key is one or two terms, deliberately, because every term
+  // spends part of the 32-word budget the keywords need.
+  const SENIORITY = {
+    intern: { label: 'Intern', terms: ['intern', 'internship'] },
+    junior: { label: 'Junior / Graduate', terms: ['junior', 'graduate'] },
+    mid: { label: 'Mid-level', terms: ['mid-level'] },
+    senior: { label: 'Senior', terms: ['senior'] },
+    lead: { label: 'Lead / Staff', terms: ['lead', 'staff'] },
+    principal: { label: 'Principal', terms: ['principal'] },
+    director: { label: 'Director / VP / Head', terms: ['director', 'vp'] },
+  };
+
+  /** Every term a seniority selection stands for. */
+  function seniorityTerms(keys) {
+    const out = [];
+    for (const key of Array.isArray(keys) ? keys : []) {
+      for (const term of (SENIORITY[key] || { terms: [] }).terms) {
+        if (!out.includes(term)) out.push(term);
+      }
+    }
+    return out;
+  }
+
+  /** A term as a search operator, quoted only when it has to be. */
+  function operand(term, negated) {
+    const t = clean(term);
+    if (!t) return '';
+    return (negated ? '-' : '') + (/\s/.test(t) ? '"' + t + '"' : t);
+  }
+
   function siteClause(platformKey) {
     const p = PLATFORMS[platformKey];
     if (!p) throw new Error('Unknown platform: ' + platformKey);
@@ -140,8 +172,18 @@
     return ops.length === 1 ? ops[0] : '(' + ops.join(' OR ') + ')';
   }
 
-  /** Everything after the keyword part: site, remote, platform extras, location. */
-  function tailTerms(platformKey, scope, location, strictOnsite) {
+  /**
+   * Everything after the keyword part: site, remote, platform extras,
+   * location, and the filters.
+   *
+   * The filters live here rather than beside the keywords because this
+   * is what chunkKeywords measures. Every term added costs part of the
+   * 32-word budget, so a heavily filtered run fits fewer keywords per
+   * search and produces more searches. That is the honest trade and it
+   * happens automatically.
+   */
+  function tailTerms(platformKey, scope, location, strictOnsite, opts) {
+    const o = opts || {};
     // platformKey may be an array, for the combined-board mode.
     const keys = Array.isArray(platformKey) ? platformKey : [platformKey];
     const terms = [Array.isArray(platformKey)
@@ -154,6 +196,16 @@
       }
     }
     if (location) terms.push(clean(location).toLowerCase());
+
+    for (const term of parseKeywords(o.requireTerms)) {
+      const op = operand(term, false);
+      if (op && !terms.includes(op)) terms.push(op);
+    }
+    for (const term of parseKeywords(o.excludeTerms)
+      .concat(seniorityTerms(o.excludeSeniority))) {
+      const op = operand(term, true);
+      if (op && !terms.includes(op)) terms.push(op);
+    }
     return terms.filter(Boolean);
   }
 
@@ -162,9 +214,20 @@
     return String(s).replace(/[()]/g, ' ').split(/\s+/).filter(Boolean).length;
   }
 
-  function keywordPart(keywords) {
-    if (keywords.length === 1) return quote(keywords[0]);
-    return '(' + keywords.map(quote).join(' OR ') + ')';
+  /**
+   * The keyword group.
+   *
+   * titleOnly wraps each phrase in intitle:, which both Google and Bing
+   * honour. It is the strongest filter here by a distance: a posting
+   * page mentions "Risk Analyst" in its sidebar of other openings, in
+   * its footer and in its breadcrumbs, and only one of those is the job.
+   * It costs no extra words, because the operator attaches to a phrase
+   * that was already being paid for.
+   */
+  function keywordPart(keywords, titleOnly) {
+    const one = (kw) => (titleOnly ? 'intitle:' : '') + quote(kw);
+    if (keywords.length === 1) return one(keywords[0]);
+    return '(' + keywords.map(one).join(' OR ') + ')';
   }
 
   /**
@@ -291,6 +354,13 @@
     countriesAsLocations: true,
     extraLocations: '',
     includeNoLocation: true,
+    // FILTERS. All off by default: a filter that is on before you asked
+    // for it silently loses jobs, and a search that returns nothing is
+    // indistinguishable from a search that is broken.
+    requireTerms: '',                 // every one of these must appear
+    excludeTerms: '',                 // none of these may appear
+    excludeSeniority: [],             // keys of SENIORITY
+    titleOnly: false,                 // intitle: -- the phrase must be in the title
     maxWords: MAX_GOOGLE_WORDS,
     maxPerQuery: 50,
     // THREE PAGES AND filter=0, BOTH ON BY DEFAULT.
@@ -356,13 +426,13 @@
       for (const rawScope of scopeRuns) {
         const scope = rawScope === 'any' && o.strictOnsite ? 'onsite' : rawScope;
         for (const location of locationRuns) {
-          const tail = tailTerms(platform, scope, location, o.strictOnsite);
+          const tail = tailTerms(platform, scope, location, o.strictOnsite, o);
           const tailStr = tail.join(' ');
           const batches = o.mode === 'exact'
             ? titles.map((t) => [t])
             : chunkKeywords(titles, wordCount(tailStr), o);
           for (const batch of batches) {
-            const query = keywordPart(batch) + ' ' + tailStr;
+            const query = keywordPart(batch, o.titleOnly) + ' ' + tailStr;
             for (let page = 0; page < pages; page++) {
               const url = buildUrl(engine, query, time, page, now, o);
               if (seenUrls.has(url)) continue;
@@ -421,7 +491,8 @@
   }
 
   const api = {
-    PLATFORMS, TIME_FILTERS, ENGINES, DEFAULTS, MAX_GOOGLE_WORDS,
+    PLATFORMS, TIME_FILTERS, ENGINES, DEFAULTS, MAX_GOOGLE_WORDS, SENIORITY,
+    seniorityTerms, operand,
     parseKeywords, splitLocations, isCountry, siteClause, combinedSiteClause, tailTerms, wordCount,
     keywordPart, chunkKeywords, timeParams, buildUrl, generate, toCsv, toText, scopeLabel,
   };

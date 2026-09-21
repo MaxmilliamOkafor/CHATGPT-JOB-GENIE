@@ -61,6 +61,23 @@
           <label class="check small"><input type="checkbox" id="includeNoLocation"> Also search with no location</label>
         </fieldset>
 
+        <fieldset class="field">
+          <legend>Filters</legend>
+          <label class="check small"><input type="checkbox" id="titleOnly"> Phrase must be in the job title <span class="muted">(intitle:)</span></label>
+
+          <label for="requireTerms" class="sub-label">Must mention</label>
+          <input type="text" id="requireTerms" placeholder="e.g. visa sponsorship, hybrid">
+          <p class="hint">Every one of these has to appear. Separate with commas.</p>
+
+          <label for="excludeTerms" class="sub-label">Exclude</label>
+          <input type="text" id="excludeTerms" placeholder="e.g. Salesforce, night shift, unpaid">
+          <p class="hint">None of these may appear. Words or phrases, and company names work too.</p>
+
+          <label class="sub-label">Exclude seniority</label>
+          <div class="checks seniority" id="seniorityChecks"></div>
+          <p class="hint" id="filterCost"></p>
+        </fieldset>
+
         <div class="field grid-2">
           <div>
             <label for="timeFilter" class="sub-label">Posted</label>

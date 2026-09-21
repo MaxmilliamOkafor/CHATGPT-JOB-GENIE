@@ -116,6 +116,16 @@
     return String(v).trim();
   }
 
+  // Greenhouse returns the description as escaped HTML. A filter asking
+  // whether the posting says "visa sponsorship" should not be defeated
+  // by a <strong> in the middle of it.
+  function _strip(s) {
+    return String(s || '')
+      .replace(/<[^>]*>/g, ' ')
+      .replace(/&(?:nbsp|amp|lt|gt|quot|#39|#x27);/gi, ' ')
+      .replace(/\s+/g, ' ').trim();
+  }
+
   function _iso(v) {
     if (v == null || v === '') return '';
     // Lever gives epoch milliseconds; the others give ISO strings.
@@ -159,6 +169,13 @@
           || r.first_published || r.updatedAt),
         id: _text(r.id || r.jobId),
         url,
+        // Everything a filter can be asked about, in one field. Kept off
+        // CSV_COLUMNS on purpose: a job description in a spreadsheet
+        // cell is not something anyone reads, but "must mention visa
+        // sponsorship" is a question only the description can answer.
+        text: _strip([title, _text(r.location), _text(r.department),
+          r.content || r.descriptionPlain || r.description || r.descriptionHtml || '']
+          .filter(Boolean).join(' ')).slice(0, 20000),
       });
     }
     return { jobs, skipped };
@@ -257,6 +274,8 @@
     const o = opts || {};
     const titles = (o.titles || []).filter(Boolean);
     const locations = (o.locations || []).filter(Boolean);
+    const exclude = (o.exclude || []).filter(Boolean);
+    const require = (o.require || []).filter(Boolean);
     const remote = o.remote;
     const remoteWanted = remote !== 'onsite';
     return (Array.isArray(jobs) ? jobs : []).filter((j) => {
@@ -266,6 +285,17 @@
       if (titles.length && !matchesAny(j.title, titles)) return false;
       if (locations.length && !matchesAny(j.location, locations)
         && !(j.remote && remoteWanted)) return false;
+      // An exclusion reads the whole posting where there is one, and the
+      // title where there is not: "-senior" should catch a Senior role
+      // whichever board it came from.
+      const body = j.text || j.title;
+      if (exclude.length && matchesAny(body, exclude)) return false;
+      // A required term is the one filter that can be asked a question
+      // the data cannot answer. All three boards normally send a
+      // description; when one does not, the honest answer is "unknown",
+      // and dropping the job on an unknown empties the list for a reason
+      // nothing on screen explains. Unknown keeps it.
+      if (require.length && j.text && !require.every((r) => matchesAny(j.text, [r]))) return false;
       return true;
     });
   }

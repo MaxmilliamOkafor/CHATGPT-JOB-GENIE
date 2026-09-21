@@ -51,6 +51,15 @@
       pc.appendChild(label);
       $('filterPlatform').add(new Option(p.label, key));
     }
+    const sc = $('seniorityChecks');
+    for (const [key, s] of Object.entries(D.SENIORITY)) {
+      const label = document.createElement('label');
+      label.className = 'check';
+      const input = document.createElement('input');
+      input.type = 'checkbox'; input.name = 'excludeSeniority'; input.value = key;
+      label.append(input, ' ' + s.label);
+      sc.appendChild(label);
+    }
     for (const [key, label] of Object.entries(D.TIME_FILTERS)) $('timeFilter').add(new Option(label, key));
     for (const [key, label] of Object.entries(D.ENGINES)) $('engine').add(new Option(label, key));
   }
@@ -66,6 +75,10 @@
       countriesAsLocations: $('countriesAsLocations').checked,
       extraLocations: $('extraLocations').value,
       includeNoLocation: $('includeNoLocation').checked,
+      titleOnly: $('titleOnly').checked,
+      requireTerms: $('requireTerms').value,
+      excludeTerms: $('excludeTerms').value,
+      excludeSeniority: checked('excludeSeniority'),
       time: $('timeFilter').value,
       engine: $('engine').value,
       mode: (document.querySelector('input[name="mode"]:checked') || {}).value || 'boolean',
@@ -88,6 +101,12 @@
     $('countriesAsLocations').checked = !!o.countriesAsLocations;
     $('extraLocations').value = o.extraLocations || '';
     $('includeNoLocation').checked = !!o.includeNoLocation;
+    $('titleOnly').checked = !!o.titleOnly;
+    $('requireTerms').value = o.requireTerms || '';
+    $('excludeTerms').value = o.excludeTerms || '';
+    for (const i of document.querySelectorAll('input[name="excludeSeniority"]')) {
+      i.checked = (o.excludeSeniority || []).includes(i.value);
+    }
     $('timeFilter').value = o.time;
     $('engine').value = o.engine;
     $('maxWords').value = o.maxWords;
@@ -200,6 +219,16 @@
     const kwCount = current.titles.length;
     const locCount = form.countriesAsLocations ? D.splitLocations(D.parseKeywords(form.keywords)).locations.length : 0;
     $('keywordCount').textContent = kwCount + ' keyword' + (kwCount === 1 ? '' : 's') + (locCount ? ' + ' + locCount + ' location' + (locCount === 1 ? '' : 's') : '');
+    // Every filter term rides in every search, so it spends part of the
+    // same 32 words the keywords need. Saying so is cheaper than letting
+    // the search count move for no visible reason.
+    const filterTerms = D.parseKeywords(form.requireTerms).length
+      + D.parseKeywords(form.excludeTerms).length
+      + D.seniorityTerms(form.excludeSeniority).length;
+    $('filterCost').textContent = filterTerms
+      ? filterTerms + ' filter term' + (filterTerms === 1 ? '' : 's') + ' in every search. '
+        + 'Fewer keywords fit per search, so the list gets longer.'
+      : '';
     batchCursor = 0;
     renderLocations();
     refreshFilters();
@@ -376,10 +405,15 @@
     }
 
     const fetched = all.length;
+    // The same filters the searches use. A board reply is structured, so
+    // these are applied to the real title and the real description
+    // rather than to whatever Google indexed.
     jobs = A.dedupe(A.matchJobs(A.recentOnly(all, form.time), {
       titles: current.titles || [],
       locations: current.locations || [],
       remote: remoteMode(form),
+      exclude: D.parseKeywords(form.excludeTerms).concat(D.seniorityTerms(form.excludeSeniority)),
+      require: D.parseKeywords(form.requireTerms),
     }));
     renderJobs();
     btn.disabled = !companies.length;

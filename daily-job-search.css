@@ -91,6 +91,9 @@ textarea:focus, input:focus, select:focus, button:focus-visible, summary:focus-v
 .check.small { font-size: 12px; color: var(--text-2); margin-top: 8px; }
 .check input { accent-color: var(--accent); width: 15px; height: 15px; vertical-align: -3px; margin-right: 6px; }
 
+.checks.seniority { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
+.checks.seniority .check { font-size: 12px; color: var(--text-2); }
+
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 
