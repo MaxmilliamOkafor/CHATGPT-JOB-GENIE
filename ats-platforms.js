@@ -321,8 +321,24 @@
       company: ['[class*="company"]', 'header img'],
       location: ['[class*="location"]'],
       description: ['[class*="jobDescription"]', '.job-description', '[class*="description"]'],
-      jobId: /adp\.com\/.*?\/job\/([A-Za-z0-9_-]+)/i,
+      // ADP PUBLISHES UNDER TWO SHAPES AND ONLY ONE WAS MATCHED.
+      //
+      //   myjobs.adp.com/<slug>/cx/job/<id>              <- the old pattern
+      //   workforcenow.adp.com/mascsr/default/mdf/recruitment/
+      //     recruitment.html?cid=<guid>&ccId=<id>&jobId=<id>
+      //
+      // The second is the one an employer's careers page links to, and
+      // the requisition id sits in a query parameter, so the path-based
+      // pattern never matched it. A posting with no id is a posting the
+      // follow-up and the duplicate check cannot key on.
+      jobId: [
+        /adp\.com\/.*?\/job\/([A-Za-z0-9_-]+)/i,
+        /adp\.com\/.*?[?&]jobId=([A-Za-z0-9_-]+)/i,
+      ],
       apply: ['button[type="submit"]', 'a[href*="apply"]'],
+      // Selectors above are UNVERIFIED against a live ADP posting. Every
+      // entry in this file that has been checked carries a "Verified
+      // live" note; this one does not, and must not be read as if it had.
     },
     breezy: {
       label: 'Breezy HR',
@@ -768,10 +784,15 @@
   function jobIdFromUrl(url) {
     const u = String(url || '');
     for (const key of Object.keys(PLATFORMS)) {
-      const re = PLATFORMS[key].jobId;
-      if (!re) continue;
-      const m = u.match(re);
-      if (m && m[1]) return m[1];
+      const spec = PLATFORMS[key].jobId;
+      if (!spec) continue;
+      // A platform may publish under more than one URL shape. ADP does:
+      // a path-based one on myjobs and a query-parameter one on
+      // workforcenow, and only the first was ever matched.
+      for (const re of (Array.isArray(spec) ? spec : [spec])) {
+        const m = u.match(re);
+        if (m && m[1]) return m[1];
+      }
     }
     // Shapes common to several ATS, tried after the specific ones so a
     // platform's own pattern always wins.

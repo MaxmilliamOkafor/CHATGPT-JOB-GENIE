@@ -18,6 +18,42 @@ for (const file of new Set(files)) {
     if (result.status) errors.push(result.stderr);
   }
 }
+// EVERY SITE THE EXTENSION RUNS ON, IT IS ALSO PERMITTED ON.
+//
+// A content_scripts match makes the scripts inject. It does not grant
+// the extension privileged access to that origin: a fetch from the
+// background or the popup to a host with no host_permissions entry is
+// an ordinary cross-origin request and fails on most ATS.
+//
+// Twenty of them were in that state, adp.com among them, which is how a
+// platform can look supported -- its scripts loading, its entry present
+// in ats-platforms.js -- while anything the extension tries to read back
+// from the site is refused. Silent, per-platform, and invisible until
+// someone applies there.
+{
+  const hostOf = (v) => String(v).replace(/^https?:\/\//, '').split('/')[0];
+  const covers = (perm, match) => {
+    const p = hostOf(perm); const m = hostOf(match);
+    if (p === '*' || p === m) return true;
+    return p.startsWith('*.') && (m === p.slice(2) || m.endsWith('.' + p.slice(2)));
+  };
+  const granted = manifest.host_permissions || [];
+  // LinkedIn is deliberately absent. Its content scripts run, but a host
+  // permission there carries cookie access to a signed-in session, and
+  // the owner of this extension drew a line around that account. Adding
+  // it is a decision, not a tidy-up.
+  const EXEMPT = [/linkedin\.com/];
+  for (const group of manifest.content_scripts || []) {
+    for (const match of group.matches || []) {
+      if (!/^https?:/.test(match)) continue;
+      if (EXEMPT.some((re) => re.test(match))) continue;
+      if (!granted.some((perm) => covers(perm, match))) {
+        errors.push(`content_scripts matches ${match} with no host_permissions entry covering it`);
+      }
+    }
+  }
+}
+
 if (errors.length) { console.error(errors.join('\n')); process.exitCode = 1; }
 else console.log(`Manifest and ${new Set(files).size} entry-point resources passed.`);
 if (/YOUR_/.test(manifest.oauth2?.client_id || '')) {
