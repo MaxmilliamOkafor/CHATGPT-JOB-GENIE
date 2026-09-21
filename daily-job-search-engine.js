@@ -263,8 +263,18 @@
     includeNoLocation: true,
     maxWords: MAX_GOOGLE_WORDS,
     maxPerQuery: 50,
-    pages: 1,
-    showOmitted: false,             // Google only: add filter=0 so similar results aren't hidden
+    // THREE PAGES AND filter=0, BOTH ON BY DEFAULT.
+    //
+    // A live run of batch 1 returned SIX results and the notice "we have
+    // omitted some entries very similar to the 6 already displayed".
+    // That is Google collapsing near-identical results from one host,
+    // which every query here is, because every query carries site:.
+    //
+    // Paging past that is pointless: there was no page 2 to fetch. The
+    // filter has to come off first, and then the extra pages have
+    // something to page through.
+    pages: 3,
+    showOmitted: true,              // Google only: filter=0, so clustered results are not hidden
   };
 
   function scopeLabel(scope, strictOnsite) {

@@ -4,7 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const D = require('../daily-job-search-engine.js');
 
-const base = { mode: 'exact', platforms: ['greenhouse'], scopes: ['remote'], includeNoLocation: true };
+// pages/showOmitted are pinned here so these measure the QUERY SHAPE
+// rather than the defaults, which are tested separately below.
+const base = { mode: 'exact', platforms: ['greenhouse'], scopes: ['remote'],
+  includeNoLocation: true, pages: 1, showOmitted: false };
 
 test('exact mode builds the same Google URL as briansjobsearch.com', () => {
   const r = D.generate({ ...base, keywords: 'Risk Analyst', platforms: ['greenhouse', 'lever', 'ashby', 'rippling'], extraLocations: 'switzerland', includeNoLocation: false });
@@ -63,7 +66,8 @@ test('a single keyword longer than the budget still gets its own search', () => 
 test('the full pasted list collapses to far fewer boolean searches than exact', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'daily-job-search.js'), 'utf8');
   const list = src.match(/DEFAULT_PRESET = '([^']+)'/)[1];
-  const opts = { keywords: list, platforms: Object.keys(D.PLATFORMS), scopes: ['remote', 'any'] };
+  const opts = { keywords: list, platforms: Object.keys(D.PLATFORMS), scopes: ['remote', 'any'],
+    pages: 1, showOmitted: false };
   const exact = D.generate({ ...opts, mode: 'exact' });
   const bool = D.generate({ ...opts, mode: 'boolean' });
   assert.equal(exact.titles.length, 100);
@@ -90,10 +94,25 @@ test('extra result pages add start offsets', () => {
   assert.deepEqual(r.searches.map((s) => (s.url.match(/start=(\d+)/) || [])[1]), [undefined, '10', '20']);
 });
 
-test('Google filter=0 is opt-in', () => {
-  assert.doesNotMatch(D.generate({ ...base, keywords: 'x' }).searches[0].url, /filter=0/);
-  assert.match(D.generate({ ...base, keywords: 'x', showOmitted: true }).searches[0].url, /&tbs=qdr:d&filter=0$/);
+test('Google filter=0 is on by default, and can be turned off', () => {
+  // A live run returned SIX results and "we have omitted some entries very
+  // similar to the 6 already displayed". Every query here carries site:,
+  // so every query is one host and Google clusters it hard. Without
+  // filter=0 there is nothing for extra pages to page through.
+  const on = D.generate({ ...base, keywords: 'x', showOmitted: undefined }).searches[0].url;
+  assert.match(D.generate({ keywords: 'x', platforms: ['greenhouse'], scopes: ['remote'], mode: 'exact' })
+    .searches[0].url, /&filter=0/);
+  assert.doesNotMatch(D.generate({ ...base, keywords: 'x', showOmitted: false }).searches[0].url, /filter=0/);
+  // Not a Google parameter, so it never reaches another engine.
   assert.doesNotMatch(D.generate({ ...base, keywords: 'x', showOmitted: true, engine: 'bing' }).searches[0].url, /filter=0/);
+  assert.ok(typeof on === 'string');
+});
+
+test('three pages by default, so a cleared filter has something to page through', () => {
+  const r = D.generate({ keywords: 'Risk Analyst', platforms: ['greenhouse'], scopes: ['remote'], mode: 'exact' });
+  assert.equal(r.searches.length, 3);
+  assert.deepEqual(r.searches.map((s) => (s.url.match(/start=(\d+)/) || [])[1]), [undefined, '10', '20']);
+  assert.ok(r.searches.every((s) => /filter=0/.test(s.url)));
 });
 
 test('CSV escapes quotes and commas; text export is one URL per line', () => {
