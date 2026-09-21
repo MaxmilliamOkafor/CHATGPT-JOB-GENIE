@@ -225,6 +225,105 @@ console.log('\nONE CSV, WITH THE COMMAS ESCAPED');
     typeof A.toCsv(null) === 'string' && typeof A.toCsv('x') === 'string', 'it threw');
 }
 
+console.log('\nA BOARD RETURNS EVERYTHING THE COMPANY HAS OPEN, SO THE LIST IS NARROWED');
+{
+  // This is the one thing Google was doing for us. A company with 200
+  // openings would otherwise put all 200 in the CSV, and a Senior Rust
+  // Engineer role is not what "Risk Analyst" went looking for.
+  const jobs = [
+    { title: 'Senior Risk Analyst, EMEA', location: 'Dublin, Ireland', remote: false },
+    { title: 'Risk Analysts (multiple)', location: 'London', remote: false },
+    { title: 'Senior Rust Engineer', location: 'Dublin, Ireland', remote: false },
+    { title: 'Datadog Platform Engineer', location: 'Remote - EMEA', remote: true },
+    { title: 'Data Analyst', location: 'Remote', remote: true },
+  ];
+  const titles = (opts) => A.matchJobs(jobs, opts).map((j) => j.title);
+
+  t('  a keyword keeps its own titles',
+    titles({ titles: ['Risk Analyst'] }).length === 2,
+    JSON.stringify(titles({ titles: ['Risk Analyst'] })));
+  t('  ...including the plural',
+    titles({ titles: ['Risk Analyst'] }).includes('Risk Analysts (multiple)'),
+    'a listing that says "Analysts" is the same job');
+  t('  "Data" does not drag in Datadog',
+    titles({ titles: ['Data'] }).join() === 'Data Analyst',
+    JSON.stringify(titles({ titles: ['Data'] })));
+  t('  no keywords is not a filter',
+    A.matchJobs(jobs, {}).length === jobs.length, 'it filtered on nothing');
+
+  t('  remote only',
+    A.matchJobs(jobs, { remote: 'remote' }).every((j) => j.remote), 'an on-site role got through');
+  t('  on-site only',
+    A.matchJobs(jobs, { remote: 'onsite' }).every((j) => !j.remote), 'a remote role got through');
+
+  // A remote posting says "Remote", not "Dublin". Dropping it for not
+  // naming the city is how a remote search returns nothing.
+  t('  a location filter keeps the city and drops the other one',
+    titles({ locations: ['Ireland'], remote: 'onsite' }).join()
+      === 'Senior Risk Analyst, EMEA,Senior Rust Engineer',
+    JSON.stringify(titles({ locations: ['Ireland'], remote: 'onsite' })));
+  t('  ...and does not throw away the remote roles when remote is wanted',
+    titles({ locations: ['Ireland'] }).includes('Data Analyst'),
+    'a remote role was dropped for not naming a city');
+
+  t('  and nothing throws on junk',
+    A.matchJobs(null, null).length === 0 && A.matchJobs([null, 1], { titles: ['x'] }).length === 0,
+    'it threw');
+}
+
+console.log('\nAND "POSTED" MEANS THE SAME THING IT DOES ON THE SEARCH SIDE');
+{
+  const now = new Date('2026-09-21T12:00:00Z');
+  const ago = (h) => new Date(now.getTime() - h * 3600000).toISOString();
+  const jobs = [{ title: 'a', postedAt: ago(2) }, { title: 'b', postedAt: ago(30) },
+    { title: 'c', postedAt: ago(300) }];
+  const kept = (f) => A.recentOnly(jobs, f, now).map((j) => j.title).join();
+
+  t('  past 24 hours', kept('24hours') === 'a', JSON.stringify(kept('24hours')));
+  t('  past week', kept('week') === 'a,b', JSON.stringify(kept('week')));
+  t('  all time cuts nothing', kept('all') === 'a,b,c', JSON.stringify(kept('all')));
+  // "Older than 3 months" is a way of reading a search index. A board
+  // that returns every live posting has no use for it, and cutting to an
+  // empty list would look like a broken fetch rather than a filter.
+  t('  "older than" cuts nothing rather than everything',
+    kept('older3months') === 'a,b,c', JSON.stringify(kept('older3months')));
+  t('  an unknown filter cuts nothing', kept('nonsense') === 'a,b,c', JSON.stringify(kept('nonsense')));
+  t('  and hoursFor says so plainly',
+    A.hoursFor('48hours') === 48 && A.hoursFor('all') === 0, String(A.hoursFor('48hours')));
+}
+
+console.log('\nAND THE PAGE ACTUALLY LOADS IT');
+{
+  // manifest.json and an extension page are different loaders. A module
+  // that exists and is packaged but is not in the page's <script> tags
+  // is a blank panel, and nothing catches it before the browser does.
+  const page = fs.readFileSync(path.join(DIR, 'daily-job-search.html'), 'utf8');
+  const js = fs.readFileSync(path.join(DIR, 'daily-job-search.js'), 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json'), 'utf8'));
+  const packaged = (manifest.web_accessible_resources || [])
+    .flatMap((g) => g.resources || []);
+
+  t('  the page has the script tag',
+    /<script src="job-board-api\.js"><\/script>/.test(page), 'the panel would be dead on arrival');
+  t('  ...before the controller that uses it',
+    page.indexOf('job-board-api.js') < page.indexOf('daily-job-search.js'),
+    'window.JobBoardApi would be undefined when the controller runs');
+  t('  ...and the file is packaged',
+    packaged.includes('job-board-api.js'), 'it would be missing from the build');
+  t('  the controller reads it from the global the module sets',
+    /window\.JobBoardApi/.test(js), 'the module and the controller disagree on the name');
+  t('  every control the panel declares is wired',
+    ['addCompanies', 'clearCompanies', 'fetchJobs', 'downloadJobsCsv', 'copyJobUrls']
+      .every((id) => new RegExp("\\$\\('" + id + "'\\)\\.addEventListener").test(js)),
+    'a button on the page does nothing when pressed');
+
+  // The check that would have caught all of the above on its own.
+  const check = fs.readFileSync(path.join(DIR, 'scripts', 'check-release.cjs'), 'utf8');
+  t('  and the release check reads every page, not just the popup',
+    /readdirSync\(root\)/.test(check) && /\.html/.test(check),
+    'only popup.html is scanned, so any other page can reference a missing file');
+}
+
 console.log('\nAND THE MODULE CLAIMS ONLY WHAT IT HAS CHECKED');
 {
   const src = fs.readFileSync(path.join(DIR, 'job-board-api.js'), 'utf8');

@@ -203,9 +203,77 @@
     });
   }
 
+  // The page's "Posted" dropdown, in hours. "Older than" is a way of
+  // reading Google's index and means nothing to a board that returns
+  // every live posting, so it cuts nothing.
+  const WINDOW_HOURS = {
+    '1hour': 1, '4hours': 4, '8hours': 8, '12hours': 12,
+    '24hours': 24, '48hours': 48, '72hours': 72, week: 168, month: 720,
+  };
+
+  function hoursFor(timeFilter) {
+    return WINDOW_HOURS[timeFilter] || 0;        // 0 means no cut
+  }
+
+  /** The same dropdown applied to a list, with "all time" left alone. */
+  function recentOnly(jobs, timeFilter, now) {
+    const hours = hoursFor(timeFilter);
+    if (!hours) return Array.isArray(jobs) ? jobs.slice() : [];
+    return since(jobs, hours, now);
+  }
+
+  function _norm(s) {
+    return String(s == null ? '' : s).toLowerCase()
+      .replace(/[^a-z0-9+#.\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function _esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+  /**
+   * Whether a field contains any of these phrases as whole words.
+   *
+   * Word-bounded so "Data" does not match "Datadog", and a trailing "s"
+   * is allowed so "Analyst" finds "Analysts". An empty list is not a
+   * filter, so everything passes.
+   */
+  function matchesAny(field, phrases) {
+    const list = (Array.isArray(phrases) ? phrases : []).map(_norm).filter(Boolean);
+    if (!list.length) return true;
+    const hay = _norm(field);
+    if (!hay) return false;
+    return list.some((p) => new RegExp('(?<![\\w-])' + _esc(p) + 's?(?![\\w-])').test(hay));
+  }
+
+  /**
+   * The board returns everything the company has open. This keeps the
+   * ones the search was actually about.
+   *
+   * `remote` is 'remote', 'onsite' or anything else for both. A remote
+   * posting has no city to compare, so when remote is wanted it passes
+   * the location filter rather than being dropped for not saying
+   * "Dublin".
+   */
+  function matchJobs(jobs, opts) {
+    const o = opts || {};
+    const titles = (o.titles || []).filter(Boolean);
+    const locations = (o.locations || []).filter(Boolean);
+    const remote = o.remote;
+    const remoteWanted = remote !== 'onsite';
+    return (Array.isArray(jobs) ? jobs : []).filter((j) => {
+      if (!j) return false;
+      if (remote === 'remote' && !j.remote) return false;
+      if (remote === 'onsite' && j.remote) return false;
+      if (titles.length && !matchesAny(j.title, titles)) return false;
+      if (locations.length && !matchesAny(j.location, locations)
+        && !(j.remote && remoteWanted)) return false;
+      return true;
+    });
+  }
+
   const api = {
-    BOARDS, CSV_COLUMNS,
+    BOARDS, CSV_COLUMNS, WINDOW_HOURS,
     boardOf, tokenFromUrl, harvestTokens, apiUrlFor, parseJobs, toCsv, dedupe, since,
+    hoursFor, recentOnly, matchesAny, matchJobs,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.JobBoardApi = api;

@@ -414,6 +414,7 @@
         "daily-job-search.css",
         "daily-job-search-engine.js",
         "daily-job-search.js",
+        "job-board-api.js",
         "debug-settings.html",
         "debug-settings.js",
         "debug-logger.js",

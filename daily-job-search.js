@@ -4,8 +4,10 @@
 (function () {
   'use strict';
   const D = window.DailyJobSearch;
+  const A = window.JobBoardApi;
   const SETTINGS_KEY = 'dailyJobSearchSettings';
   const PRESET_KEY = 'dailyJobSearchPreset';
+  const COMPANIES_KEY = 'dailyJobSearchCompanies';
 
   // Built-in starting list, used by "Load my saved list" until one is saved.
   const DEFAULT_PRESET = 'Risk, Security, Fraud, Analyst, Business, Reporting, Compliance, Privacy, Regulatory, Customer, Client, Account, Consultant, Advisory, Presales, Governance, Audit, Assurance, Delivery, Service, Operations, Project, Programme, Scrum, Deployment, Implementation, Onboarding, Product, Strategy, Transformation, Risk Analyst, Risk Manager, GRC, Business Analyst, Systems Analyst, Reporting Analyst, Compliance Analyst, Compliance Manager, Customer Success, Account Manager, Client Manager, Technology Consultant, Solutions Consultant, Implementation Specialist, IT Audit, Controls Analyst, Service Delivery, Operations Manager, IT Service Manager, Project Manager, Program Manager, Project Coordinator, Operations Analyst, Business Operations, Operations Specialist, Product Owner, Product Manager, Onboarding Specialist, GRC Analyst, IT Risk Analyst, Third Party Risk, Business Systems Analyst, Functional Consultant, Data Privacy Analyst, Regulatory Technology, Customer Success Manager, Technical Account Manager, Client Services Manager, Implementation Consultant, Presales Consultant, AI Governance, IT Governance, IT Auditor, Service Delivery Manager, IT Operations Manager, Incident Manager, IT Project Manager, Technical Program Manager, Scrum Master, Product Operations, Revenue Operations, Onboarding Manager, Partner Manager, Data, Healthcare, Technology, Python, SQL, Technical, Cybersecurity, Management, Switzerland, AWS, Cloud, Germany, AI, Digital, Solutions, Quant, Fintech, Azure, Computer Science';
@@ -15,6 +17,8 @@
   let visible = [];
   let batchCursor = 0;
   const opened = new Set();
+  let companies = [];   // [{ board, token }] -- remembered between runs
+  let jobs = [];        // the last fetch, already filtered
 
   // ---- storage (chrome.storage when running as the extension, localStorage otherwise)
   const hasChromeStorage = typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local;
@@ -191,27 +195,32 @@
   }
 
   // ---- export
-  async function copy(text, what) {
+  async function copy(text, what, where) {
+    const say = where || setStatus;
     try {
       await navigator.clipboard.writeText(text);
-      setStatus('Copied ' + what + '.');
+      say('Copied ' + what + '.');
     } catch (e) {
       const ta = document.createElement('textarea');
       ta.value = text; document.body.appendChild(ta); ta.select();
       const ok = document.execCommand('copy');
       ta.remove();
-      setStatus(ok ? 'Copied ' + what + '.' : 'Could not copy. Use a download instead.', !ok);
+      say(ok ? 'Copied ' + what + '.' : 'Could not copy. Use a download instead.', !ok);
     }
+  }
+
+  function downloadAs(content, filename, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
 
   function download(content, ext, mime) {
     const stamp = new Date().toISOString().slice(0, 10);
-    const blob = new Blob([content], { type: mime });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = 'daily-job-search-' + stamp + '.' + ext;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    downloadAs(content, 'daily-job-search-' + stamp + '.' + ext, mime);
     setStatus('Downloaded ' + visible.length + ' searches as .' + ext + '.');
   }
 
@@ -231,6 +240,139 @@
     batchCursor += slice.length;
     renderTable();
     setStatus('Opened ' + slice.length + ' tab' + (slice.length === 1 ? '' : 's') + '.');
+  }
+
+  // ---- the boards' own APIs
+  //
+  // A search engine returns what it crawled. Greenhouse, Lever and Ashby
+  // return what is actually open, with the real posted date. All they
+  // need is the company, which is the part the searches above are good
+  // at finding, so a company learned once is kept and polled from then on.
+  function setJobStatus(msg, isError) {
+    const el = $('jobStatus');
+    el.textContent = msg || '';
+    el.classList.toggle('error', !!isError);
+  }
+
+  function renderCompanies() {
+    const box = $('companyChips');
+    box.textContent = '';
+    companies.forEach((c, i) => {
+      const chip = document.createElement('span');
+      chip.className = 'chip removable';
+      chip.append(c.token);
+      const tag = document.createElement('span');
+      tag.className = 'board-tag';
+      tag.textContent = (A.BOARDS[c.board] || {}).label || c.board;
+      const drop = document.createElement('button');
+      drop.type = 'button'; drop.className = 'drop'; drop.textContent = '×';
+      drop.title = 'Forget ' + c.token;
+      drop.addEventListener('click', async () => {
+        companies.splice(i, 1);
+        await save(COMPANIES_KEY, companies);
+        renderCompanies();
+      });
+      chip.append(tag, drop);
+      box.appendChild(chip);
+    });
+    $('companyCount').textContent = companies.length + ' compan' + (companies.length === 1 ? 'y' : 'ies');
+    $('fetchJobs').disabled = !companies.length;
+  }
+
+  async function addCompanies() {
+    const urls = $('postingUrls').value.split(/[\s,;]+/).filter(Boolean);
+    const found = A.harvestTokens(urls);
+    const have = new Set(companies.map((c) => c.board + ':' + c.token.toLowerCase()));
+    const added = found.filter((c) => !have.has(c.board + ':' + c.token.toLowerCase()));
+    companies = companies.concat(added);
+    await save(COMPANIES_KEY, companies);
+    renderCompanies();
+    $('postingUrls').value = '';
+    if (added.length) setJobStatus('Added ' + added.length + ' compan' + (added.length === 1 ? 'y' : 'ies') + '.');
+    else if (found.length) setJobStatus('Already had all ' + found.length + ' of those.');
+    else setJobStatus('No Greenhouse, Lever or Ashby URLs in that.', true);
+  }
+
+  /** How the two "Remote" boxes read to a list of real postings. */
+  function remoteMode(form) {
+    const remote = form.scopes.includes('remote');
+    const any = form.scopes.includes('any');
+    if (remote && !any) return 'remote';
+    if (any && !remote && form.strictOnsite) return 'onsite';
+    return 'both';
+  }
+
+  function renderJobs() {
+    const body = $('jobsBody');
+    body.textContent = '';
+    const frag = document.createDocumentFragment();
+    jobs.forEach((j, i) => {
+      const tr = document.createElement('tr');
+      if (opened.has(j.url)) tr.className = 'opened';
+      const posted = j.postedAt ? j.postedAt.slice(0, 10) : '—';
+      for (const [text, cls] of [[String(i + 1), 'num'], [j.board, 'nowrap'], [j.company, 'nowrap'],
+        [j.title, ''], [j.location || '—', ''], [posted, 'nowrap']]) {
+        const td = document.createElement('td');
+        td.className = cls; td.textContent = text;
+        tr.appendChild(td);
+      }
+      const td = document.createElement('td');
+      const a = document.createElement('a');
+      a.href = j.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      a.textContent = 'Open';
+      a.addEventListener('click', () => { opened.add(j.url); tr.className = 'opened'; });
+      td.appendChild(a);
+      tr.appendChild(td);
+      frag.appendChild(tr);
+    });
+    body.appendChild(frag);
+    $('jobsEmpty').style.display = jobs.length ? 'none' : '';
+    $('jobCount').textContent = String(jobs.length);
+    $('jobSummary').textContent = jobs.length === 1 ? 'job' : 'jobs';
+    for (const id of ['downloadJobsCsv', 'copyJobUrls']) $(id).disabled = !jobs.length;
+  }
+
+  async function fetchJobs() {
+    const form = readForm();
+    const btn = $('fetchJobs');
+    btn.disabled = true;
+    const all = [];
+    const failed = [];
+    let unreadable = 0;
+    let done = 0;
+    for (const c of companies) {
+      setJobStatus('Asking ' + c.token + '… (' + (done + 1) + ' of ' + companies.length + ')');
+      try {
+        const res = await fetch(A.apiUrlFor(c.board, c.token), {
+          headers: { Accept: 'application/json' },
+          credentials: 'omit',
+        });
+        if (!res.ok) { failed.push(c.token + ' (' + res.status + ')'); done++; continue; }
+        const parsed = A.parseJobs(c.board, await res.json(), c.token);
+        all.push.apply(all, parsed.jobs);
+        unreadable += parsed.skipped;
+      } catch (e) {
+        failed.push(c.token);
+      }
+      done++;
+      // The boards are being generous with an open endpoint; do not hammer them.
+      await new Promise((r) => setTimeout(r, 150));
+    }
+
+    const fetched = all.length;
+    jobs = A.dedupe(A.matchJobs(A.recentOnly(all, form.time), {
+      titles: current.titles || [],
+      locations: current.locations || [],
+      remote: remoteMode(form),
+    }));
+    renderJobs();
+    btn.disabled = !companies.length;
+
+    const bits = [jobs.length + ' of ' + fetched + ' postings match your keywords, '
+      + (D.TIME_FILTERS[form.time] || form.time).toLowerCase() + '.'];
+    if (unreadable) bits.push(unreadable + ' record' + (unreadable === 1 ? '' : 's') + ' could not be read.');
+    if (failed.length) bits.push('No answer from ' + failed.join(', ') + '.');
+    setJobStatus(bits.join(' '), !!failed.length && !jobs.length);
   }
 
   // ---- wire up
@@ -262,6 +404,25 @@
     $('downloadJson').addEventListener('click', () => download(JSON.stringify(visible, null, 2), 'json', 'application/json'));
     $('openBatch').addEventListener('click', openBatch);
     $('resetBatch').addEventListener('click', () => { batchCursor = 0; opened.clear(); renderTable(); setStatus(''); });
+
+    companies = (await load(COMPANIES_KEY)) || [];
+    renderCompanies();
+    renderJobs();
+    $('addCompanies').addEventListener('click', addCompanies);
+    $('clearCompanies').addEventListener('click', async () => {
+      companies = [];
+      await save(COMPANIES_KEY, companies);
+      renderCompanies();
+      setJobStatus('Forgot every company.');
+    });
+    $('fetchJobs').addEventListener('click', fetchJobs);
+    $('downloadJobsCsv').addEventListener('click', () => {
+      const stamp = new Date().toISOString().slice(0, 10);
+      downloadAs(A.toCsv(jobs), 'jobs-' + stamp + '.csv', 'text/csv');
+      setJobStatus('Downloaded ' + jobs.length + ' job' + (jobs.length === 1 ? '' : 's') + '.');
+    });
+    $('copyJobUrls').addEventListener('click', () =>
+      copy(jobs.map((j) => j.url).join('\n') + '\n', jobs.length + ' job URLs', setJobStatus));
 
     regenerate();
   }

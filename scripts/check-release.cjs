@@ -9,8 +9,20 @@ const files = ['autofill-core.js', 'autofill-runner.js', 'autofill-controller.js
 for (const group of manifest.web_accessible_resources || []) {
   for (const file of group.resources) if (!file.includes('*')) files.push(file);
 }
-const html = fs.readFileSync(path.join(root, manifest.action.default_popup), 'utf8');
-for (const match of html.matchAll(/(?:src|href)="([^"#]+\.(?:js|css))"/g)) files.push(match[1]);
+// EVERY PAGE THE EXTENSION SHIPS, NOT JUST THE POPUP.
+//
+// manifest.json and popup.html are different loaders, and so is every
+// other page: a module referenced by one is not loaded by the others.
+// Checking only the popup left daily-job-search.html free to reference a
+// script that was never packaged, which is a blank page at run time and
+// nothing at all at build time.
+const pages = new Set([manifest.action.default_popup]);
+for (const f of fs.readdirSync(root)) if (f.endsWith('.html')) pages.add(f);
+for (const page of pages) {
+  if (!fs.existsSync(path.join(root, page))) continue;
+  const html = fs.readFileSync(path.join(root, page), 'utf8');
+  for (const match of html.matchAll(/(?:src|href)="([^"#:]+\.(?:js|css))"/g)) files.push(match[1]);
+}
 for (const file of new Set(files)) {
   if (!fs.existsSync(path.join(root, file))) errors.push(`Missing packaged resource: ${file}`);
   else if (file.endsWith('.js')) {

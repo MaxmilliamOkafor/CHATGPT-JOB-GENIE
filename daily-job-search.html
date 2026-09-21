@@ -13,7 +13,7 @@
         <img src="icons/icon48.png" alt="" class="logo-icon">
         <div>
           <h1>Daily Job Search (Boolean)</h1>
-          <p class="tagline">Fresh Greenhouse, Lever, Ashby and Rippling postings, remote and non-remote, as one list of search URLs.</p>
+          <p class="tagline">Fresh Greenhouse, Lever, Ashby and Rippling postings, remote and non-remote: Boolean search URLs, and actual jobs straight from the boards.</p>
         </div>
       </div>
       <a href="popup.html" class="back-link">&larr; Back to main</a>
@@ -140,9 +140,57 @@
           <p class="empty" id="emptyState">Paste keywords to build your searches.</p>
         </div>
       </section>
+
+      <section class="panel boards" aria-label="Actual jobs from the boards">
+        <div class="boards-head">
+          <div>
+            <h2>Actual jobs, straight from the boards</h2>
+            <p class="hint">Greenhouse, Lever and Ashby each publish every live posting with its real date. The searches above find the companies; this asks those companies directly, and the CSV holds jobs rather than search URLs.</p>
+          </div>
+          <span class="muted" id="companyCount">0 companies</span>
+        </div>
+
+        <div class="field">
+          <label for="postingUrls" class="sub-label">Paste any posting URLs you have seen</label>
+          <textarea id="postingUrls" rows="4" spellcheck="false"
+            placeholder="https://job-boards.greenhouse.io/klaviyo/jobs/1234567&#10;https://jobs.lever.co/matillion/abc-123&#10;https://jobs.ashbyhq.com/ramp/xyz"></textarea>
+          <p class="hint">Only the company part is kept. One URL per company is enough, and it is remembered for every future run. Rippling has no public endpoint, so those stay on the search list above.</p>
+          <div class="row-buttons">
+            <button type="button" class="btn btn-ghost" id="addCompanies">Add companies</button>
+            <button type="button" class="btn btn-ghost" id="clearCompanies">Forget all</button>
+          </div>
+        </div>
+
+        <div class="chips" id="companyChips" aria-live="polite"></div>
+
+        <div class="summary">
+          <div>
+            <div class="big" id="jobCount">0</div>
+            <div class="muted" id="jobSummary">jobs</div>
+          </div>
+          <div class="summary-actions">
+            <button type="button" class="btn btn-primary" id="fetchJobs">Fetch today's postings</button>
+            <button type="button" class="btn" id="downloadJobsCsv">Jobs .csv</button>
+            <button type="button" class="btn" id="copyJobUrls">Copy job URLs</button>
+          </div>
+        </div>
+
+        <p class="status" id="jobStatus" role="status" aria-live="polite"></p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>#</th><th>Board</th><th>Company</th><th>Title</th><th>Location</th><th>Posted</th><th></th></tr>
+            </thead>
+            <tbody id="jobsBody"></tbody>
+          </table>
+          <p class="empty" id="jobsEmpty">Add a company, then fetch.</p>
+        </div>
+      </section>
     </main>
   </div>
   <script src="daily-job-search-engine.js"></script>
+  <script src="job-board-api.js"></script>
   <script src="daily-job-search.js"></script>
 </body>
 </html>

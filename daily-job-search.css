@@ -75,6 +75,16 @@ textarea:focus, input:focus, select:focus, button:focus-visible, summary:focus-v
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .chip { background: rgba(79, 70, 229, 0.18); border: 1px solid rgba(99, 102, 241, 0.4); color: var(--text); border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+.chip.removable { display: inline-flex; align-items: center; gap: 6px; padding-right: 3px; }
+.chip .board-tag { color: var(--muted); font-size: 11px; }
+.chip .drop { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 5px; border-radius: 999px; }
+.chip .drop:hover { color: var(--text); background: rgba(255, 255, 255, 0.12); }
+
+.boards { grid-column: 1 / -1; }
+.boards-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
+.boards-head h2 { font-size: 16px; font-weight: 700; }
+.boards .chips { margin-bottom: 14px; }
+.boards .chips:empty { margin-bottom: 0; }
 
 .advanced summary { cursor: pointer; font-weight: 600; font-size: 13px; }
 .advanced[open] summary { margin-bottom: 4px; }
