@@ -43,8 +43,29 @@ h1 { font-size: 21px; font-weight: 700; }
 @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
 
 .panel { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; min-width: 0; }
-.settings { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
-@media (max-width: 900px) { .settings { position: static; max-height: none; } }
+
+/* THE SETTINGS COLUMN SCROLLS WITH THE PAGE, NOT INSIDE ITSELF.
+ *
+ * There is deliberately no rule here. It used to be sticky, with
+ * max-height: calc(100vh - 32px) and its own overflow, which made the
+ * form a scroll region inside a scroll region: "Advanced" sat below a
+ * fold that was not the page's fold, and scrolling the page moved
+ * everything except the thing under the pointer. Those same two
+ * properties are what collapse in Chrome's print layout, which is why
+ * printing produced panels drawn on top of each other. One scrollbar,
+ * one direction. */
+
+/* The two outputs answer the same question, so they share one panel
+ * rather than stacking as two, which put the second below the fold. */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: -4px 0 14px; }
+.tab { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--muted);
+  font: inherit; font-size: 13px; font-weight: 600; padding: 8px 12px; cursor: pointer; margin-bottom: -1px; }
+.tab:hover { color: var(--text); }
+.tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+.tab-count { display: inline-block; min-width: 18px; padding: 1px 6px; margin-left: 6px;
+  border-radius: 999px; background: var(--bg-2); color: var(--muted); font-size: 11px; font-weight: 600; }
+.tab[aria-selected="true"] .tab-count { background: rgba(79, 70, 229, 0.3); color: var(--text); }
+.pane[hidden] { display: none; }
 
 .field { border: 0; margin-bottom: 18px; }
 .field:last-child { margin-bottom: 0; }
@@ -80,9 +101,9 @@ textarea:focus, input:focus, select:focus, button:focus-visible, summary:focus-v
 .chip .drop { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 14px; line-height: 1; padding: 0 5px; border-radius: 999px; }
 .chip .drop:hover { color: var(--text); background: rgba(255, 255, 255, 0.12); }
 
-.boards { grid-column: 1 / -1; }
-.boards-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 14px; }
-.boards-head h2 { font-size: 16px; font-weight: 700; }
+.boards-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 4px; }
+.boards-head .hint { margin-top: 0; }
+.boards-head .muted { white-space: nowrap; }
 .boards .chips { margin-bottom: 14px; }
 .boards .chips:empty { margin-bottom: 0; }
 
@@ -98,6 +119,7 @@ textarea:focus, input:focus, select:focus, button:focus-visible, summary:focus-v
 .btn-primary { background: var(--accent); border-color: var(--accent); }
 .btn-primary:hover { background: var(--accent-hover); }
 .btn-ghost { background: transparent; }
+.btn-wide { display: block; width: 100%; margin-top: 10px; padding: 10px 12px; font-size: 14px; }
 .row-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 
 .summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
@@ -126,3 +148,36 @@ td a:hover { text-decoration: underline; }
 .empty { padding: 28px; text-align: center; color: var(--muted); }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* PRINTING THIS PAGE GIVES THE LISTS, NOT THE CONTROLS.
+ *
+ * Printing to PDF used to reproduce the page as a pile: a grid column
+ * that is sticky and scrolls inside itself has no meaning on paper, so
+ * Chrome laid the panels over one another. On paper the form has done
+ * its job already, so it goes; what is worth keeping is both tables,
+ * whichever tab happened to be open on screen. */
+@media print {
+  /* The palette is built for a dark background, so on white the greys
+   * come out invisible -- the row numbers printed as nothing at all.
+   * Redefining the tokens fixes every rule that uses them at once. */
+  :root {
+    --text: #000; --text-2: #333; --muted: #555; --border: #bbb;
+    --card: none; --card-hover: none; --bg-2: #eee;
+    --accent: #000; --accent-hover: #000; --success: #000; --error: #000;
+  }
+  body { background: #fff; color: #000; }
+  .container { padding: 0; max-width: none; }
+  .layout { display: block; }
+  .settings, .tabs, .summary-actions, .open-bar, .filter-bar, .row-buttons,
+  .back-link, .boards .field, .boards-head, .status { display: none; }
+  .panel { background: none; border: 0; padding: 0; }
+  .pane[hidden] { display: block; }              /* both tabs print */
+  .pane + .pane { margin-top: 24px; page-break-before: always; }
+  .table-wrap { overflow: visible; border: 1px solid #999; }
+  table { font-size: 10px; }
+  th { position: static; background: #eee; color: #000; }
+  th, td { border-bottom: 1px solid #ccc; }
+  td.query { min-width: 0; word-break: break-all; }
+  td a { color: #000; }
+
+}

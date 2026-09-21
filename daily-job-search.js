@@ -97,6 +97,20 @@
     $('batchSize').value = o.batchSize;
   }
 
+  // ---- tabs
+  //
+  // The two outputs answer the same question and were stacked as two
+  // full panels, which put the second one below the fold and made the
+  // page read as one long wall. They share a panel now.
+  const TABS = [['tabSearches', 'paneSearches'], ['tabJobs', 'paneJobs']];
+  function showTab(tabId) {
+    for (const [tab, pane] of TABS) {
+      const on = tab === tabId;
+      $(tab).setAttribute('aria-selected', on ? 'true' : 'false');
+      $(pane).hidden = !on;
+    }
+  }
+
   // ---- render
   function setStatus(msg, isError) {
     const el = $('status');
@@ -159,6 +173,7 @@
       : 'Paste keywords and pick at least one job board and remote option.';
     const filtered = visible.length !== current.searches.length;
     $('searchCount').textContent = filtered ? visible.length + ' / ' + current.searches.length : String(current.searches.length);
+    $('tabSearchCount').textContent = String(current.searches.length);
     const st = current.stats || {};
     const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
     $('summaryText').textContent = current.searches.length
@@ -328,6 +343,7 @@
     body.appendChild(frag);
     $('jobsEmpty').style.display = jobs.length ? 'none' : '';
     $('jobCount').textContent = String(jobs.length);
+    $('tabJobCount').textContent = String(jobs.length);
     $('jobSummary').textContent = jobs.length === 1 ? 'job' : 'jobs';
     for (const id of ['downloadJobsCsv', 'copyJobUrls']) $(id).disabled = !jobs.length;
   }
@@ -396,6 +412,26 @@
       setStatus('Saved this keyword list.');
     });
     $('clearKeywords').addEventListener('click', () => { $('keywords').value = ''; regenerate(); $('keywords').focus(); });
+
+    // The list rebuilds as you type, so this button is not what makes
+    // the searches exist. It is what tells you they do: something to
+    // press when you have finished typing, which is what the page was
+    // missing entirely.
+    $('runSearch').addEventListener('click', () => {
+      regenerate();
+      showTab('tabSearches');
+      // Only scroll if the list is actually off-screen, which it is on a
+      // narrow window where the columns stack. On a wide one the results
+      // are already beside the button and scrolling just moves the page
+      // out from under you.
+      const box = $('paneSearches').getBoundingClientRect();
+      if (box.top > window.innerHeight - 80) $('paneSearches').scrollIntoView({ block: 'start' });
+      setStatus(current.searches.length
+        ? 'Built ' + current.searches.length + ' search' + (current.searches.length === 1 ? '' : 'es') + '.'
+        : 'Add some keywords and pick at least one job board and remote option.',
+      !current.searches.length);
+    });
+    for (const [tab] of TABS) $(tab).addEventListener('click', () => showTab(tab));
 
     $('copyUrls').addEventListener('click', () => copy(D.toText(visible), visible.length + ' URLs'));
     $('copyQueries').addEventListener('click', () => copy(visible.map((s) => s.query).join('\n') + '\n', visible.length + ' queries'));
