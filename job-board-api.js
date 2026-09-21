@@ -1,0 +1,212 @@
+/* Job board APIs -- the boards' own, not Google's index.
+ *
+ * Greenhouse, Lever and Ashby each publish an unauthenticated job-board
+ * API. A Google search of site:greenhouse.io returns whatever Google
+ * happens to have crawled, clustered and capped; the board's own
+ * endpoint returns every live posting, with its real posted date.
+ *
+ *   https://boards-api.greenhouse.io/v1/boards/<token>/jobs?content=true
+ *   https://api.lever.co/v0/postings/<company>?mode=json
+ *   https://api.ashbyhq.com/posting-api/job-board/<token>
+ *
+ * The one thing they need is the COMPANY, which is the part a keyword
+ * search is actually good at finding. So Google is used once to discover
+ * which companies exist, their tokens are kept, and the daily run is
+ * API calls that return everything.
+ *
+ * Rippling has no equivalent public endpoint, so it is not here. Those
+ * postings stay on the search path.
+ *
+ * WHAT IS AND IS NOT VERIFIED. Every URL shape and response field below
+ * is from the published documentation. NONE of it has been checked
+ * against a live response: this sandbox cannot reach those hosts. The
+ * parsers therefore read several spellings of each field and drop a
+ * record they cannot make sense of rather than inventing one, and
+ * parseJobs reports what it could not read.
+ *
+ * Pure functions, no network. The caller fetches; this builds the URLs
+ * and reads the replies.
+ */
+(function (root) {
+  'use strict';
+
+  const BOARDS = {
+    greenhouse: {
+      label: 'Greenhouse',
+      // boards.greenhouse.io/acme/jobs/123, job-boards.greenhouse.io/acme/jobs/123,
+      // and the embedded form, which carries the token in ?for=
+      token: [
+        /(?:job-)?boards\.greenhouse\.io\/embed\/job_app\?[^#]*\bfor=([A-Za-z0-9_-]+)/i,
+        /(?:job-)?boards\.greenhouse\.io\/([A-Za-z0-9_-]+)(?:\/|$|\?)/i,
+      ],
+      api: (t) => 'https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(t) + '/jobs?content=true',
+      skip: ['embed'],
+    },
+    lever: {
+      label: 'Lever',
+      token: [/jobs\.(?:eu\.)?lever\.co\/([A-Za-z0-9_-]+)(?:\/|$|\?)/i],
+      api: (t) => 'https://api.lever.co/v0/postings/' + encodeURIComponent(t) + '?mode=json',
+      skip: [],
+    },
+    ashby: {
+      label: 'Ashby',
+      token: [/jobs\.ashbyhq\.com\/([A-Za-z0-9_.-]+)(?:\/|$|\?)/i],
+      api: (t) => 'https://api.ashbyhq.com/posting-api/job-board/' + encodeURIComponent(t),
+      skip: [],
+    },
+  };
+
+  function boardOf(url) {
+    const u = String(url || '');
+    if (/(?:job-)?boards\.greenhouse\.io/i.test(u)) return 'greenhouse';
+    if (/jobs\.(?:eu\.)?lever\.co/i.test(u)) return 'lever';
+    if (/jobs\.ashbyhq\.com/i.test(u)) return 'ashby';
+    return '';
+  }
+
+  /**
+   * The company's board token, from any posting URL on that board.
+   * Returns { board, token } or null.
+   */
+  function tokenFromUrl(url) {
+    const u = String(url || '');
+    const board = boardOf(u);
+    if (!board) return null;
+    for (const re of BOARDS[board].token) {
+      const m = u.match(re);
+      if (!m || !m[1]) continue;
+      const token = m[1];
+      // "embed" is a path segment on Greenhouse, never a company.
+      if (BOARDS[board].skip.indexOf(token.toLowerCase()) !== -1) continue;
+      return { board, token };
+    }
+    return null;
+  }
+
+  /**
+   * Every distinct company across a list of posting URLs.
+   *
+   * This is the whole point of the Google pass: one run over yesterday's
+   * search results yields the boards worth polling every day after.
+   */
+  function harvestTokens(urls) {
+    const seen = new Set();
+    const out = [];
+    for (const url of Array.isArray(urls) ? urls : []) {
+      const hit = tokenFromUrl(url);
+      if (!hit) continue;
+      const key = hit.board + ':' + hit.token.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(hit);
+    }
+    return out;
+  }
+
+  function apiUrlFor(board, token) {
+    const b = BOARDS[board];
+    if (!b || !String(token || '').trim()) return '';
+    return b.api(String(token).trim());
+  }
+
+  function _text(v) {
+    if (v == null) return '';
+    if (typeof v === 'string') return v.trim();
+    if (typeof v === 'object') return _text(v.name || v.text || v.label || v.location || '');
+    return String(v).trim();
+  }
+
+  function _iso(v) {
+    if (v == null || v === '') return '';
+    // Lever gives epoch milliseconds; the others give ISO strings.
+    const d = typeof v === 'number' ? new Date(v) : new Date(String(v));
+    return Number.isNaN(d.getTime()) ? '' : d.toISOString();
+  }
+
+  /**
+   * One board's reply, as a flat list.
+   *
+   * Returns { jobs, skipped }. A record with no title or no URL is
+   * skipped and counted rather than emitted half-formed: a CSV row that
+   * links nowhere is worse than one fewer row.
+   */
+  function parseJobs(board, payload, token) {
+    const label = (BOARDS[board] || {}).label || board;
+    const company = String(token || '').trim();
+    let rows = [];
+    if (Array.isArray(payload)) rows = payload;                       // Lever
+    else if (payload && Array.isArray(payload.jobs)) rows = payload.jobs;  // Greenhouse, Ashby
+    else if (payload && Array.isArray(payload.results)) rows = payload.results;
+
+    const jobs = [];
+    let skipped = 0;
+    for (const r of rows) {
+      if (!r || typeof r !== 'object') { skipped++; continue; }
+      const title = _text(r.title || r.text || r.name);
+      const url = _text(r.absolute_url || r.hostedUrl || r.jobUrl || r.applyUrl || r.url);
+      if (!title || !/^https?:\/\//i.test(url)) { skipped++; continue; }
+      jobs.push({
+        board: label,
+        company,
+        title,
+        location: _text(r.location || (r.categories && r.categories.location) || r.locationName
+          || (Array.isArray(r.offices) && r.offices[0] && r.offices[0].name)),
+        department: _text(r.department || (r.categories && r.categories.team)
+          || (Array.isArray(r.departments) && r.departments[0] && r.departments[0].name)),
+        remote: r.isRemote === true || r.remote === true
+          || /\bremote\b/i.test(_text(r.location || (r.categories && r.categories.location))),
+        postedAt: _iso(r.updated_at || r.createdAt || r.publishedAt || r.published_at
+          || r.first_published || r.updatedAt),
+        id: _text(r.id || r.jobId),
+        url,
+      });
+    }
+    return { jobs, skipped };
+  }
+
+  function _csvCell(v) {
+    const s = v == null ? '' : String(v);
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  const CSV_COLUMNS = ['board', 'company', 'title', 'location', 'department',
+    'remote', 'postedAt', 'id', 'url'];
+
+  function toCsv(jobs) {
+    const rows = (Array.isArray(jobs) ? jobs : [])
+      .map((j) => CSV_COLUMNS.map((c) => _csvCell(j[c])));
+    return [CSV_COLUMNS.join(',')].concat(rows.map((r) => r.join(',')))
+      .join('\r\n') + '\r\n';
+  }
+
+  /** Newest first, and one row per posting URL. */
+  function dedupe(jobs) {
+    const seen = new Set();
+    const out = [];
+    for (const j of Array.isArray(jobs) ? jobs : []) {
+      const key = String(j && j.url || '').toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(j);
+    }
+    out.sort((a, b) => String(b.postedAt || '').localeCompare(String(a.postedAt || '')));
+    return out;
+  }
+
+  /** Postings first seen within the last `hours`, by the board's own date. */
+  function since(jobs, hours, now) {
+    const cutoff = (now ? now.getTime() : Date.now()) - Math.max(0, Number(hours) || 0) * 3600000;
+    return (Array.isArray(jobs) ? jobs : []).filter((j) => {
+      if (!j || !j.postedAt) return false;       // no date is not "recent"
+      const t = new Date(j.postedAt).getTime();
+      return !Number.isNaN(t) && t >= cutoff;
+    });
+  }
+
+  const api = {
+    BOARDS, CSV_COLUMNS,
+    boardOf, tokenFromUrl, harvestTokens, apiUrlFor, parseJobs, toCsv, dedupe, since,
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.JobBoardApi = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
