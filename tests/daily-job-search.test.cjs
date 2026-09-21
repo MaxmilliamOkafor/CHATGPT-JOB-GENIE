@@ -1,0 +1,119 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const D = require('../daily-job-search-engine.js');
+
+const base = { mode: 'exact', platforms: ['greenhouse'], scopes: ['remote'], includeNoLocation: true };
+
+test('exact mode builds the same Google URL as briansjobsearch.com', () => {
+  const r = D.generate({ ...base, keywords: 'Risk Analyst', platforms: ['greenhouse', 'lever', 'ashby', 'rippling'], extraLocations: 'switzerland', includeNoLocation: false });
+  assert.deepEqual(r.searches.map((s) => s.url), [
+    'https://www.google.com/search?q=%22Risk%20Analyst%22%20site%3Agreenhouse.io%20remote%20switzerland&tbs=qdr:d',
+    'https://www.google.com/search?q=%22Risk%20Analyst%22%20site%3Alever.co%20remote%20-jobgether%20switzerland&tbs=qdr:d',
+    'https://www.google.com/search?q=%22Risk%20Analyst%22%20site%3Aashbyhq.com%20remote%20switzerland&tbs=qdr:d',
+    'https://www.google.com/search?q=%22Risk%20Analyst%22%20(site%3Arippling.com%20OR%20site%3Arippling-ats.com)%20remote%20switzerland&tbs=qdr:d',
+  ]);
+});
+
+test('non-remote omits the remote word; strict mode adds -remote', () => {
+  const any = D.generate({ ...base, keywords: 'GRC Analyst', scopes: ['any'] }).searches[0];
+  assert.equal(any.query, '"GRC Analyst" site:greenhouse.io');
+  const strict = D.generate({ ...base, keywords: 'GRC Analyst', scopes: ['any'], strictOnsite: true }).searches[0];
+  assert.equal(strict.query, '"GRC Analyst" site:greenhouse.io -remote');
+});
+
+test('remote and non-remote together double the searches', () => {
+  const r = D.generate({ ...base, keywords: 'A, B, C', scopes: ['remote', 'any'] });
+  assert.equal(r.searches.length, 6);
+});
+
+test('keywords are split, trimmed, unquoted and deduplicated', () => {
+  assert.deepEqual(D.parseKeywords(' Risk ,risk;"Product Owner"\nSQL|  |Data '), ['Risk', 'Product Owner', 'SQL', 'Data']);
+});
+
+test('country names become locations, not phrases', () => {
+  const r = D.generate({ ...base, keywords: 'Risk Analyst, Switzerland, Germany' });
+  assert.deepEqual(r.titles, ['Risk Analyst']);
+  assert.deepEqual(r.locations, ['Switzerland', 'Germany']);
+  assert.deepEqual(r.searches.map((s) => s.location), ['', 'Switzerland', 'Germany']);
+  const off = D.generate({ ...base, keywords: 'Risk Analyst, Switzerland', countriesAsLocations: false });
+  assert.deepEqual(off.titles, ['Risk Analyst', 'Switzerland']);
+});
+
+test('boolean batches OR keywords and stay within the 32-word Google limit', () => {
+  const kws = Array.from({ length: 60 }, (_, i) => 'Keyword ' + i).join(', ');
+  const r = D.generate({ ...base, mode: 'boolean', keywords: kws, platforms: ['rippling'], extraLocations: 'Germany' });
+  assert.ok(r.searches.length > 1);
+  for (const s of r.searches) {
+    assert.ok(D.wordCount(s.query) <= 32, s.query);
+    assert.match(s.query, /^\("Keyword \d+"( OR "Keyword \d+")*\) \(site:rippling.com OR site:rippling-ats.com\) remote/);
+  }
+  const covered = new Set(r.searches.filter((s) => !s.location).flatMap((s) => s.keywords));
+  assert.equal(covered.size, 60);
+});
+
+test('a single keyword longer than the budget still gets its own search', () => {
+  const long = Array.from({ length: 40 }, (_, i) => 'w' + i).join(' ');
+  const r = D.generate({ ...base, mode: 'boolean', keywords: long + ', Short' });
+  assert.equal(r.searches.length, 2);
+  assert.deepEqual(r.searches[1].keywords, ['Short']);
+});
+
+test('the full pasted list collapses to far fewer boolean searches than exact', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'daily-job-search.js'), 'utf8');
+  const list = src.match(/DEFAULT_PRESET = '([^']+)'/)[1];
+  const opts = { keywords: list, platforms: Object.keys(D.PLATFORMS), scopes: ['remote', 'any'] };
+  const exact = D.generate({ ...opts, mode: 'exact' });
+  const bool = D.generate({ ...opts, mode: 'boolean' });
+  assert.equal(exact.titles.length, 100);
+  assert.deepEqual(exact.locations, ['Switzerland', 'Germany']);
+  assert.equal(exact.searches.length, 100 * 4 * 2 * 3);
+  assert.ok(bool.searches.length < exact.searches.length / 5);
+  assert.equal(new Set(bool.searches.map((s) => s.url)).size, bool.searches.length);
+});
+
+test('time filters map to each engine', () => {
+  const url = (engine, time) => D.buildUrl(engine, '"x" site:lever.co', time, 0, new Date('2026-09-21T12:00:00Z'));
+  assert.match(url('google', '1hour'), /&tbs=qdr:h$/);
+  assert.match(url('google', 'week'), /&tbs=qdr:w$/);
+  assert.match(url('google', 'older3months'), /&tbs=cdr:1,cd_max:6\/21\/2026$/);
+  assert.doesNotMatch(url('google', 'all'), /tbs/);
+  assert.match(url('bing', '24hours'), /^https:\/\/www\.bing\.com\/search\?q=.*&filters=ex1:%22ez1%22$/);
+  assert.match(url('duckduckgo', 'month'), /&df=m$/);
+  assert.match(url('brave', '24hours'), /&tf=pd$/);
+  assert.match(url('bing', 'older1month'), /before%3A2026-08-21/);
+});
+
+test('extra result pages add start offsets', () => {
+  const r = D.generate({ ...base, keywords: 'Scrum Master', pages: 3 });
+  assert.deepEqual(r.searches.map((s) => (s.url.match(/start=(\d+)/) || [])[1]), [undefined, '10', '20']);
+});
+
+test('Google filter=0 is opt-in', () => {
+  assert.doesNotMatch(D.generate({ ...base, keywords: 'x' }).searches[0].url, /filter=0/);
+  assert.match(D.generate({ ...base, keywords: 'x', showOmitted: true }).searches[0].url, /&tbs=qdr:d&filter=0$/);
+  assert.doesNotMatch(D.generate({ ...base, keywords: 'x', showOmitted: true, engine: 'bing' }).searches[0].url, /filter=0/);
+});
+
+test('CSV escapes quotes and commas; text export is one URL per line', () => {
+  const r = D.generate({ ...base, keywords: 'Risk Analyst, Business Analyst' });
+  const csv = D.toCsv(r.searches).split('\r\n');
+  assert.equal(csv[0], 'platform,scope,location,time,engine,page,keyword_count,keywords,query,url');
+  assert.ok(csv[1].includes('"""Risk Analyst"" site:greenhouse.io remote"'));
+  assert.equal(D.toText(r.searches).trim().split('\n').length, 2);
+});
+
+test('the page is packaged and reachable from the popup', () => {
+  const root = path.join(__dirname, '..');
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
+  const resources = manifest.web_accessible_resources.flatMap((g) => g.resources);
+  for (const f of ['daily-job-search.html', 'daily-job-search.css', 'daily-job-search-engine.js', 'daily-job-search.js']) {
+    assert.ok(resources.includes(f), f);
+    assert.ok(fs.existsSync(path.join(root, f)), f);
+  }
+  const html = fs.readFileSync(path.join(root, 'daily-job-search.html'), 'utf8');
+  assert.doesNotMatch(html, /<script>(?!<)/, 'MV3 pages cannot run inline scripts');
+  assert.match(fs.readFileSync(path.join(root, 'popup.html'), 'utf8'), /id="openDailyJobSearch"/);
+  assert.match(fs.readFileSync(path.join(root, 'popup.js'), 'utf8'), /getURL\('daily-job-search\.html'\)/);
+});

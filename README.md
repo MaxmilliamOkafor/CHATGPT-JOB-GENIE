@@ -21,6 +21,17 @@ Chrome extension for tailoring CVs and cover letters, reviewing keyword coverage
 - Structured job extraction no longer combines fields from separate incomplete job postings.
 - Stripe's current `/careers/` paths are included.
 
+## Daily Job Search (Boolean)
+
+Popup → **Daily Job Search (Boolean)** opens a page that builds search-engine URLs for fresh postings on Greenhouse, Lever, Ashby and Rippling, using the same queries as briansjobsearch.com (`"Risk Analyst" site:greenhouse.io remote switzerland`, past 24 hours by default).
+
+- Paste keywords separated by commas or new lines. Country names in the list (Switzerland, Germany, ...) become locations instead of phrases.
+- **Remote** adds `remote`; **Non-remote** leaves it out (optionally `-remote` for on-site/hybrid only). Both are on by default.
+- **Boolean batches** OR many keywords into each search, sized to Google's 32-word limit (100 keywords → about 220 URLs instead of 2,400). **One keyword per search** matches briansjobsearch.com exactly.
+- Copy all URLs, or download `.txt` / `.csv` / `.json` to feed a scraper, or open them in tabs a batch at a time. Settings and your keyword list are saved.
+
+No searches run in the background; the page only builds the URLs.
+
 ## Hiring contact lookup
 
 Published addresses are filtered using nearby job/recruiting context. Accommodation and technical-support inboxes are excluded. Recipient names are tied to the selected address rather than an unrelated name elsewhere in the posting.

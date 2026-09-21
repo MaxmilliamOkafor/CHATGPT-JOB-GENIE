@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Daily Job Search (Boolean) - Job Genie</title>
+  <link rel="stylesheet" href="daily-job-search.css">
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div class="logo">
+        <img src="icons/icon48.png" alt="" class="logo-icon">
+        <div>
+          <h1>Daily Job Search (Boolean)</h1>
+          <p class="tagline">Fresh Greenhouse, Lever, Ashby and Rippling postings, remote and non-remote, as one list of search URLs.</p>
+        </div>
+      </div>
+      <a href="popup.html" class="back-link">&larr; Back to main</a>
+    </header>
+
+    <main class="layout">
+      <section class="panel settings" aria-label="Search settings">
+        <div class="field">
+          <div class="field-head">
+            <label for="keywords">Keywords / job titles</label>
+            <span class="muted" id="keywordCount">0 keywords</span>
+          </div>
+          <textarea id="keywords" rows="9" spellcheck="false"
+            placeholder="Risk Analyst, GRC Analyst, Business Analyst, Product Manager, Switzerland, ..."></textarea>
+          <p class="hint">Separate with commas, semicolons or new lines. Each one is searched as an exact phrase.</p>
+          <div class="row-buttons">
+            <button type="button" class="btn btn-ghost" id="loadPreset">Load my saved list</button>
+            <button type="button" class="btn btn-ghost" id="savePreset">Save as my list</button>
+            <button type="button" class="btn btn-ghost" id="clearKeywords">Clear</button>
+          </div>
+        </div>
+
+        <fieldset class="field">
+          <legend>Job boards</legend>
+          <div class="checks" id="platformChecks"></div>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend>Remote</legend>
+          <div class="checks">
+            <label class="check"><input type="checkbox" name="scope" value="remote"> Remote <span class="muted">(adds "remote")</span></label>
+            <label class="check"><input type="checkbox" name="scope" value="any"> Non-remote <span class="muted">(no remote filter)</span></label>
+          </div>
+          <label class="check small"><input type="checkbox" id="strictOnsite"> Non-remote means on-site / hybrid only (adds -remote)</label>
+        </fieldset>
+
+        <fieldset class="field">
+          <legend>Location</legend>
+          <label class="check small"><input type="checkbox" id="countriesAsLocations"> Treat country names in my keywords as locations</label>
+          <div class="chips" id="detectedLocations" aria-live="polite"></div>
+          <label for="extraLocations" class="sub-label">Extra locations</label>
+          <input type="text" id="extraLocations" placeholder="e.g. London, Ireland, Zurich">
+          <label class="check small"><input type="checkbox" id="includeNoLocation"> Also search with no location</label>
+        </fieldset>
+
+        <div class="field grid-2">
+          <div>
+            <label for="timeFilter" class="sub-label">Posted</label>
+            <select id="timeFilter"></select>
+          </div>
+          <div>
+            <label for="engine" class="sub-label">Search engine</label>
+            <select id="engine"></select>
+          </div>
+        </div>
+
+        <fieldset class="field">
+          <legend>Search mode</legend>
+          <label class="check"><input type="radio" name="mode" value="boolean"> Boolean batches <span class="muted">(many keywords OR'd per search, far fewer URLs)</span></label>
+          <label class="check"><input type="radio" name="mode" value="exact"> One keyword per search <span class="muted">(same as briansjobsearch.com)</span></label>
+        </fieldset>
+
+        <details class="field advanced">
+          <summary>Advanced</summary>
+          <div class="grid-3">
+            <div>
+              <label for="maxWords" class="sub-label">Max words / search</label>
+              <input type="number" id="maxWords" min="8" max="200">
+            </div>
+            <div>
+              <label for="maxPerQuery" class="sub-label">Max keywords / search</label>
+              <input type="number" id="maxPerQuery" min="1" max="100">
+            </div>
+            <div>
+              <label for="pages" class="sub-label">Result pages</label>
+              <input type="number" id="pages" min="1" max="10">
+            </div>
+          </div>
+          <label class="check small"><input type="checkbox" id="showOmitted"> Google: include results it hides as "very similar" (adds filter=0)</label>
+          <p class="hint">Google ignores anything past 32 words, so Boolean batches are sized to fit. Result pages &gt; 1 adds a URL per extra page of results.</p>
+        </details>
+      </section>
+
+      <section class="panel results" aria-label="Generated searches">
+        <div class="summary">
+          <div>
+            <div class="big" id="searchCount">0</div>
+            <div class="muted" id="summaryText">searches</div>
+          </div>
+          <div class="summary-actions">
+            <button type="button" class="btn btn-primary" id="copyUrls">Copy all URLs</button>
+            <button type="button" class="btn" id="copyQueries">Copy queries</button>
+            <button type="button" class="btn" id="downloadTxt">.txt</button>
+            <button type="button" class="btn" id="downloadCsv">.csv</button>
+            <button type="button" class="btn" id="downloadJson">.json</button>
+          </div>
+        </div>
+
+        <div class="open-bar">
+          <label for="batchSize" class="muted">Open in tabs, </label>
+          <input type="number" id="batchSize" min="1" max="50" value="10" aria-label="Tabs per batch">
+          <span class="muted">at a time</span>
+          <button type="button" class="btn" id="openBatch">Open next batch</button>
+          <button type="button" class="btn btn-ghost" id="resetBatch">Restart</button>
+          <span class="muted" id="batchStatus"></span>
+        </div>
+
+        <div class="filter-bar">
+          <select id="filterPlatform" aria-label="Filter by job board"><option value="">All boards</option></select>
+          <select id="filterScope" aria-label="Filter by remote"><option value="">Remote + non-remote</option></select>
+          <input type="search" id="filterText" placeholder="Filter by keyword or location" aria-label="Filter searches">
+        </div>
+
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>#</th><th>Board</th><th>Remote</th><th>Location</th><th>Search</th><th></th></tr>
+            </thead>
+            <tbody id="resultsBody"></tbody>
+          </table>
+          <p class="empty" id="emptyState">Paste keywords to build your searches.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="daily-job-search-engine.js"></script>
+  <script src="daily-job-search.js"></script>
+</body>
+</html>

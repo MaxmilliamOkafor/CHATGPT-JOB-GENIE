@@ -775,6 +775,11 @@ class ATSTailor {
       chrome.tabs.create({ url: chrome.runtime.getURL('bulk-apply.html') });
     });
     
+    // Daily Job Search (Boolean)
+    document.getElementById('openDailyJobSearch')?.addEventListener('click', () => {
+      chrome.tabs.create({ url: chrome.runtime.getURL('daily-job-search.html') });
+    });
+
     // Debug Settings Console
     document.getElementById('openDebugSettings')?.addEventListener('click', () => {
       chrome.tabs.create({ url: chrome.runtime.getURL('debug-settings.html') });
