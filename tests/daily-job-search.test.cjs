@@ -7,7 +7,7 @@ const D = require('../daily-job-search-engine.js');
 // pages/showOmitted are pinned here so these measure the QUERY SHAPE
 // rather than the defaults, which are tested separately below.
 const base = { mode: 'exact', platforms: ['greenhouse'], scopes: ['remote'],
-  includeNoLocation: true, pages: 1, showOmitted: false };
+  includeNoLocation: true, pages: 1, showOmitted: false, combineBoards: false };
 
 test('exact mode builds the same Google URL as briansjobsearch.com', () => {
   const r = D.generate({ ...base, keywords: 'Risk Analyst', platforms: ['greenhouse', 'lever', 'ashby', 'rippling'], extraLocations: 'switzerland', includeNoLocation: false });
@@ -26,9 +26,30 @@ test('non-remote omits the remote word; strict mode adds -remote', () => {
   assert.equal(strict.query, '"GRC Analyst" site:greenhouse.io -remote');
 });
 
-test('remote and non-remote together double the searches', () => {
+test('remote is a subset of no-filter, so both selected runs once', () => {
+  // A search WITHOUT the word "remote" returns remote and on-site
+  // postings; adding it only narrows. Running both was running the
+  // narrower one for nothing, and it doubled every list.
   const r = D.generate({ ...base, keywords: 'A, B, C', scopes: ['remote', 'any'] });
-  assert.equal(r.searches.length, 6);
+  assert.equal(r.searches.length, 3);
+  assert.ok(r.searches.every((s) => !/\bremote\b/.test(s.query)));
+  // Unless non-remote is the strict -remote form, which excludes what
+  // the remote run includes: then they are genuinely different searches.
+  const strict = D.generate({ ...base, keywords: 'A, B, C', scopes: ['remote', 'any'], strictOnsite: true });
+  assert.equal(strict.searches.length, 6);
+});
+
+test('all boards collapse into one site: clause', () => {
+  const r = D.generate({ keywords: 'Risk Analyst', platforms: Object.keys(D.PLATFORMS),
+    scopes: ['any'], mode: 'exact', pages: 1, showOmitted: false });
+  assert.equal(r.searches.length, 1, 'four boards should be one search, not four');
+  assert.equal(r.searches[0].query,
+    '"Risk Analyst" (site:greenhouse.io OR site:lever.co OR site:ashbyhq.com OR site:rippling.com OR site:rippling-ats.com) -jobgether');
+  assert.equal(r.searches[0].platformLabel, 'Greenhouse + Lever + Ashby + Rippling');
+  // And turning it off restores one search per board.
+  const split = D.generate({ keywords: 'Risk Analyst', platforms: Object.keys(D.PLATFORMS),
+    scopes: ['any'], mode: 'exact', pages: 1, showOmitted: false, combineBoards: false });
+  assert.equal(split.searches.length, 4);
 });
 
 test('keywords are split, trimmed, unquoted and deduplicated', () => {
@@ -67,14 +88,31 @@ test('the full pasted list collapses to far fewer boolean searches than exact', 
   const src = fs.readFileSync(path.join(__dirname, '..', 'daily-job-search.js'), 'utf8');
   const list = src.match(/DEFAULT_PRESET = '([^']+)'/)[1];
   const opts = { keywords: list, platforms: Object.keys(D.PLATFORMS), scopes: ['remote', 'any'],
-    pages: 1, showOmitted: false };
+    pages: 1, showOmitted: false, combineBoards: false };
   const exact = D.generate({ ...opts, mode: 'exact' });
   const bool = D.generate({ ...opts, mode: 'boolean' });
   assert.equal(exact.titles.length, 100);
   assert.deepEqual(exact.locations, ['Switzerland', 'Germany']);
-  assert.equal(exact.searches.length, 100 * 4 * 2 * 3);
+  // 1 scope, not 2: remote and no-filter collapse to the no-filter run,
+  // which already returns both. Asserted on its own above.
+  assert.equal(exact.searches.length, 100 * 4 * 1 * 3);
   assert.ok(bool.searches.length < exact.searches.length / 5);
   assert.equal(new Set(bool.searches.map((s) => s.url)).size, bool.searches.length);
+});
+
+test('the real 100-keyword list fits in a workable number of URLs', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'daily-job-search.js'), 'utf8');
+  const list = src.match(/DEFAULT_PRESET = '([^']+)'/)[1];
+  const r = D.generate({ keywords: list, platforms: Object.keys(D.PLATFORMS), scopes: ['remote', 'any'] });
+  assert.ok(r.searches.length < 150, r.searches.length + ' URLs');
+  // Nothing is lost to the reduction: every keyword still appears.
+  const covered = new Set(r.searches.filter((s) => !s.location && s.page === 1).flatMap((s) => s.keywords));
+  assert.equal(covered.size, 100);
+  // And every query is inside Google's limit, where terms past the 32nd
+  // are ignored rather than reported as missing.
+  assert.ok(r.searches.every((s) => D.wordCount(s.query) <= 32));
+  assert.ok(r.searches.every((s) => /greenhouse\.io/.test(s.query) && /lever\.co/.test(s.query)
+    && /ashbyhq\.com/.test(s.query) && /rippling/.test(s.query)));
 });
 
 test('time filters map to each engine', () => {

@@ -58,6 +58,7 @@
       platforms: checked('platform'),
       scopes: checked('scope'),
       strictOnsite: $('strictOnsite').checked,
+      combineBoards: $('combineBoards').checked,
       countriesAsLocations: $('countriesAsLocations').checked,
       extraLocations: $('extraLocations').value,
       includeNoLocation: $('includeNoLocation').checked,
@@ -79,6 +80,7 @@
     for (const i of document.querySelectorAll('input[name="scope"]')) i.checked = o.scopes.includes(i.value);
     for (const i of document.querySelectorAll('input[name="mode"]')) i.checked = i.value === o.mode;
     $('strictOnsite').checked = !!o.strictOnsite;
+    $('combineBoards').checked = o.combineBoards !== false;
     $('countriesAsLocations').checked = !!o.countriesAsLocations;
     $('extraLocations').value = o.extraLocations || '';
     $('includeNoLocation').checked = !!o.includeNoLocation;

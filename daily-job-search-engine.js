@@ -118,14 +118,43 @@
     return sites.length === 1 ? sites[0] : '(' + sites.join(' OR ') + ')';
   }
 
+  /**
+   * Every selected board in ONE site: clause.
+   *
+   *   (site:greenhouse.io OR site:lever.co OR site:ashbyhq.com OR
+   *    site:rippling.com OR site:rippling-ats.com)
+   *
+   * Nine words of the 32-word budget, against four separate searches
+   * costing one or two words each. Fewer keywords fit per search, but the
+   * URL count divides by four, which is the thing that was unusable.
+   */
+  function combinedSiteClause(platformKeys) {
+    const sites = [];
+    for (const key of platformKeys) {
+      for (const site of (PLATFORMS[key] || { sites: [] }).sites) {
+        if (!sites.includes(site)) sites.push(site);
+      }
+    }
+    if (!sites.length) return '';
+    const ops = sites.map((x) => 'site:' + x);
+    return ops.length === 1 ? ops[0] : '(' + ops.join(' OR ') + ')';
+  }
+
   /** Everything after the keyword part: site, remote, platform extras, location. */
   function tailTerms(platformKey, scope, location, strictOnsite) {
-    const terms = [siteClause(platformKey)];
+    // platformKey may be an array, for the combined-board mode.
+    const keys = Array.isArray(platformKey) ? platformKey : [platformKey];
+    const terms = [Array.isArray(platformKey)
+      ? combinedSiteClause(keys) : siteClause(platformKey)];
     if (scope === 'remote') terms.push('remote');
     else if (scope === 'onsite' && strictOnsite) terms.push('-remote');
-    terms.push(...PLATFORMS[platformKey].extra);
+    for (const key of keys) {
+      for (const x of (PLATFORMS[key] || { extra: [] }).extra) {
+        if (!terms.includes(x)) terms.push(x);
+      }
+    }
     if (location) terms.push(clean(location).toLowerCase());
-    return terms;
+    return terms.filter(Boolean);
   }
 
   function wordCount(s) {
@@ -258,6 +287,7 @@
     time: '24hours',
     engine: 'google',
     mode: 'boolean',                  // boolean = OR-batches, exact = one keyword per search
+    combineBoards: true,              // all boards in one site: clause, quartering the URL count
     countriesAsLocations: true,
     extraLocations: '',
     includeNoLocation: true,
@@ -313,8 +343,17 @@
 
     const searches = [];
     const seenUrls = new Set();
-    for (const platform of platforms) {
-      for (const rawScope of scopes) {
+    // REMOTE IS A SUBSET OF NO-FILTER, so running both is running the
+    // first one twice. A search without the word "remote" returns remote
+    // AND on-site postings; adding it only narrows. Both were on by
+    // default and half of every run was redundant. When they are both
+    // selected and non-remote is not the strict -remote form, the plain
+    // one covers it.
+    const scopeRuns = (!o.strictOnsite && scopes.includes('remote') && scopes.includes('any'))
+      ? ['any'] : scopes;
+    const boardRuns = o.combineBoards && platforms.length > 1 ? [platforms] : platforms;
+    for (const platform of boardRuns) {
+      for (const rawScope of scopeRuns) {
         const scope = rawScope === 'any' && o.strictOnsite ? 'onsite' : rawScope;
         for (const location of locationRuns) {
           const tail = tailTerms(platform, scope, location, o.strictOnsite);
@@ -329,8 +368,10 @@
               if (seenUrls.has(url)) continue;
               seenUrls.add(url);
               searches.push({
-                platform,
-                platformLabel: PLATFORMS[platform].label,
+                platform: Array.isArray(platform) ? platform.join('+') : platform,
+                platformLabel: Array.isArray(platform)
+                  ? platform.map((k) => PLATFORMS[k].label).join(' + ')
+                  : PLATFORMS[platform].label,
                 scope,
                 scopeLabel: scopeLabel(scope, o.strictOnsite),
                 location: location || '',
@@ -355,7 +396,7 @@
         locations: locations.length,
         locationRuns: locationRuns.length,
         platforms: platforms.length,
-        scopes: scopes.length,
+        scopes: scopeRuns.length,
         searches: searches.length,
       },
     };
@@ -381,7 +422,7 @@
 
   const api = {
     PLATFORMS, TIME_FILTERS, ENGINES, DEFAULTS, MAX_GOOGLE_WORDS,
-    parseKeywords, splitLocations, isCountry, siteClause, tailTerms, wordCount,
+    parseKeywords, splitLocations, isCountry, siteClause, combinedSiteClause, tailTerms, wordCount,
     keywordPart, chunkKeywords, timeParams, buildUrl, generate, toCsv, toText, scopeLabel,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
