@@ -5958,6 +5958,124 @@
     };
   }
 
+  // ===================================================================
+  // EVERY ITEM UNDER A HEADING IT BELONGS TO, AND NO HEADING OF ONE
+  // -------------------------------------------------------------------
+  // Two CVs from the same day shipped:
+  //
+  //   Communication: Excel
+  //   Specialised Technology: Digital Twins
+  //   Frontend: Accessibility
+  //   Tools & Platforms: Salesforce
+  //   Project Management: Technical Leadership, ..., Frontend, Innovation
+  //   Core Competencies: ..., Mimir, Loki, Tempo, Pyroscope, ...
+  //
+  // A spreadsheet filed as a way of talking, four lines of one word
+  // each, and four observability tools filed as competencies. Every
+  // keyword is real and wanted; only where it sits is wrong. So nothing
+  // here is removed. Items are MOVED, and only to a line that already
+  // exists, and a one-item heading is folded into the nearest line of
+  // its kind. "Programming: Python" is left alone: it is a normal line
+  // and there is nowhere better for it.
+  // ===================================================================
+  // Tools the taxonomy has no category for, by what they are.
+  const _TOOL_EXTRA = /^(excel|microsoft excel|powerpoint|microsoft powerpoint|word|microsoft word|outlook|microsoft office|office 365|microsoft 365|google (drive|workspace|sheets|docs|slides)|gdrive|g suite|mimir|loki|tempo|pyroscope|jaeger|zipkin|thanos|cortex|victoriametrics|kibana|logstash|elasticsearch|splunk|datadog|new relic|dynatrace|pagerduty|opsgenie|sentry|honeycomb|grafana|prometheus|opentelemetry|tableau|power bi|looker|looker studio|qlik|metabase|zendesk|intercom|gainsight|hubspot|freshdesk|jira|confluence|notion|slack|asana|trello|monday\.com|miro|figma|canva)$/i;
+  // Not Analytics & Reporting: it holds KPI and Cohort Analysis beside
+  // Tableau, and a KPI is not a tool. Its tools are named above instead.
+  const _TOOLISH_CATS = new Set(['Tools & Platforms', 'Developer Tooling']);
+  const _SOFTISH_HEAD = /^(communication|soft skills?|interpersonal|personal skills?)$/i;
+  function regroupSkills(cvText) {
+    const text = String(cvText || '');
+    if (!text) return { text, moved: 0 };
+    const TX = (typeof window !== 'undefined' && window.KeywordTaxonomy)
+      || (typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy : null);
+    const catOf = (item) => {
+      try { return (TX && typeof TX.categoryOf === 'function' && TX.categoryOf(item)) || null; }
+      catch (e) { return null; }
+    };
+    const isTool = (item) => _TOOL_EXTRA.test(item.trim()) || _TOOLISH_CATS.has(catOf(item));
+    const isSoft = (item) => _SOFT_VOCAB.test(item.trim()) || catOf(item) === 'Soft Skills';
+
+    const lines = text.split('\n');
+    let head = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (_SKILLS_HEAD_RE.test(lines[i].trim())) { head = i; break; }
+    }
+    if (head === -1) return { text, moved: 0 };
+    let end = lines.length;
+    for (let i = head + 1; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (!t) { end = i; break; }
+      if (t === t.toUpperCase() && /^[A-Z][A-Z &/]{2,}$/.test(t)) { end = i; break; }
+    }
+    const groups = [];
+    for (let i = head + 1; i < end; i++) {
+      const m = lines[i].match(/^(\s*)([A-Za-z][A-Za-z &/+.]{1,40}?)(\s*:\s*)(\S.*)$/);
+      if (!m) continue;
+      const label = m[2].trim();
+      if (/^Languages\s*(?:&|and)\s*Citizenship$|^Citizenship$|^Languages$/i.test(label)) continue;
+      groups.push({ at: i, indent: m[1], label, sep: m[3],
+        items: m[4].split(/,\s*/).map((x) => x.trim().replace(/[.;]+$/, '')).filter(Boolean) });
+    }
+    if (groups.length < 2) return { text, moved: 0 };
+
+    const live = () => groups.filter((g) => g.items.length);
+    const byLabel = (re, not) => live().find((g) => g !== not && re.test(g.label));
+    const toolsLine = (not) => byLabel(/\btools?\b/i, not);
+    const softLine = (not) => byLabel(_SOFTISH_HEAD, not) || byLabel(/^soft skills?$/i, not);
+    const bucketLine = (not) => byLabel(_BUCKET_LABEL_RE, not) || byLabel(/^domain expertise$/i, not);
+    const catLine = (cat, not) => cat && live().find((g) => g !== not
+      && g.label.toLowerCase() === cat.toLowerCase());
+    const CATS = new Set(TX && TX.CATEGORIES ? Object.keys(TX.CATEGORIES).map((c) => c.toLowerCase()) : []);
+    let moved = 0;
+    const move = (from, item, to) => {
+      from.items = from.items.filter((x) => x !== item);
+      if (!to.items.some((x) => _skillKey(x) === _skillKey(item))) to.items.push(item);
+      moved++;
+    };
+
+    // 1. An item under the wrong heading, where its own heading exists.
+    for (const g of groups) {
+      const softHead = _SOFTISH_HEAD.test(g.label);
+      const catHead = CATS.has(g.label.toLowerCase());
+      if (!softHead && !catHead && !_BUCKET_LABEL_RE.test(g.label)
+        && !/^project management$/i.test(g.label)) continue;
+      for (const item of g.items.slice()) {
+        if (softHead && isSoft(item)) continue;
+        const cat = catOf(item);
+        let to = null;
+        if (cat && cat.toLowerCase() !== g.label.toLowerCase()) to = catLine(cat, g);
+        // "OpenTelemetry" under Cloud & DevOps is fine where it is; only a
+        // tool under a people or catch-all heading is sent to the tools.
+        if (!to && isTool(item) && !catHead) to = toolsLine(g);
+        // A spreadsheet under "Communication" has to go somewhere even
+        // with no tools line to take it.
+        if (!to && softHead && !isSoft(item)) to = bucketLine(g);
+        if (to) move(g, item, to);
+      }
+    }
+
+    // 2. A heading over one item joins the nearest line of its kind.
+    for (const g of groups) {
+      if (g.items.length !== 1) continue;
+      if (/^programming$/i.test(g.label)) continue;
+      const item = g.items[0];
+      const to = catLine(catOf(item), g)
+        || (isTool(item) && toolsLine(g))
+        || (isSoft(item) && softLine(g))
+        || bucketLine(g)
+        || (isSoft(item) ? null : live().find((o) => o !== g && o.items.length > 1
+          && !_SOFTISH_HEAD.test(o.label) && !/^programming$/i.test(o.label)));
+      if (to) move(g, item, to);
+    }
+
+    if (!moved) return { text, moved: 0 };
+    for (const g of groups) {
+      lines[g.at] = g.items.length ? g.indent + g.label + g.sep + g.items.join(', ') : null;
+    }
+    return { text: lines.filter((l) => l !== null).join('\n'), moved };
+  }
+
   function _normaliseLanguages(languages) {
     let list = [];
     if (Array.isArray(languages)) list = languages;
@@ -8167,6 +8285,15 @@
             + 'recruiter scanning it can jump to the group the posting asked for');
         }
       } catch (e) {}
+      // After the grouping, which can itself leave a heading of one.
+      try {
+        const rg = regroupSkills(outCV);
+        if (rg.moved) {
+          outCV = rg.text;
+          report.fixes.push('Skills section: moved ' + rg.moved + ' item(s) under the heading '
+            + 'they belong to and folded one-item headings into their nearest line');
+        }
+      } catch (e) {}
     }
 
     // ONE PAGE, LAST.
@@ -8314,7 +8441,7 @@
     stripCertificationsSection,
     ensureCitizenshipLine, ensureTruthfulLocation, ensureHeadline,
     normaliseSkillLabels,
-    sanitiseSkillsSection,
+    sanitiseSkillsSection, regroupSkills,
     ensureTitleInSummary,
     echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,
