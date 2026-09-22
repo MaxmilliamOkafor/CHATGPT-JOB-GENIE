@@ -6219,7 +6219,28 @@ class ATSTailor {
           if (response.status >= 500 || response.status === 0) {
             throw new Error(`Server error (${response.status}): ${errorText || 'retry'}`);
           }
-          throw new Error(errorText || 'AI extraction failed');
+          // A 4xx IS THE ANSWER, NOT A HICCUP.
+          //
+          // The service returns 422 when the model found nothing usable in
+          // the posting, and says so in the body: retryable: false. This
+          // retried it anyway, five times, each with a 2.5s throttle, a
+          // paid model call and backoff -- up to forty seconds and five
+          // charges for a result that was never going to change. The
+          // caller already falls back to local extraction on a throw, so
+          // the right move is to throw once, now, and let it.
+          //
+          // 408 and 429 are the exceptions: a timeout and a rate limit are
+          // both genuinely transient.
+          let retryable = response.status === 408 || response.status === 429;
+          try {
+            const body = JSON.parse(errorText);
+            if (body && body.retryable === true) retryable = true;
+            if (body && body.retryable === false) retryable = false;
+          } catch (_) { /* not JSON: go by the status alone */ }
+          const err = new Error(errorText || 'AI extraction failed');
+          err.retryable = retryable;
+          err.status = response.status;
+          throw err;
         }
         
         // ROBUST JSON PARSING for keyword extraction
@@ -6278,6 +6299,11 @@ class ATSTailor {
         // Don't retry on non-retryable errors
         if (error.name === 'AbortError') {
           console.warn(`[ATS Tailor] AI extraction timeout on attempt ${attempt + 1}/${MAX_RETRIES + 1}`);
+        } else if (error.retryable === false) {
+          // The service said it will give the same answer again. Stop
+          // paying for it; the caller falls back to local extraction.
+          console.warn(`[ATS Tailor] AI extraction not retryable (HTTP ${error.status}); using local extraction`);
+          throw error;
         } else if (error.message?.includes('401') || error.message?.includes('403')) {
           // Auth errors - don't retry
           throw error;
