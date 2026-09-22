@@ -1648,6 +1648,17 @@
     return { text: lines.join('\n'), added: true, sentence };
   }
 
+  // One title line restating another: the shorter is where the longer
+  // starts, and is at least three words, so "Engineer" never swallows
+  // "Engineering Manager, Payments".
+  function _sharesTitlePrefix(x, y) {
+    const A = String(x || '').trim().toLowerCase(), B = String(y || '').trim().toLowerCase();
+    if (!A || !B) return false;
+    const [short, long] = A.length <= B.length ? [A, B] : [B, A];
+    return short.split(/\s+/).length >= 3 && long.indexOf(short) === 0
+      && (long.length === short.length || /^[\s,(\-–|:]/.test(long.slice(short.length)));
+  }
+
   function ensureHeadline(cvText, jdTitle, jdCompany) {
     const text = String(cvText || '');
     if (!text) return { text, added: false };
@@ -1785,7 +1796,10 @@
       const a = after.toLowerCase();
       if (after.indexOf('|') !== -1 || after.indexOf('@') !== -1) return;   // contact line
       if (_ANY_HEAD.test(after)) return;                                    // a section heading
-      if (after.split(/\s+/).length > 8) return;
+      // Long posting titles run past eight words; a restatement of the
+      // line above is still one.
+      if (after.split(/\s+/).length > 8
+        && a !== settled && !_sharesTitlePrefix(a, settled)) return;
       // NOT ONLY AN ECHO THAT LOOKS LIKE A TITLE.
       //
       // This required the repeated line to contain a word like
@@ -1794,7 +1808,13 @@
       // An exact repeat of the line above is a duplicate whatever it
       // says; the title-word test still guards the looser prefix match
       // below, where a false positive would delete a real line.
-      if (a !== settled && !_TITLE_WORD.test(after)) return;
+      // A LONG SHARED PREFIX IS A RESTATEMENT TOO. "Customer Advocacy &
+      // Customer Marketing Graduated Internship (12 months)" and the same
+      // title without "(12 months)" shipped one above the other, because
+      // "Internship" is not a title word. Three words matching from the
+      // start is not a coincidence a real line survives by.
+      const longPrefix = _sharesTitlePrefix(a, settled);
+      if (a !== settled && !_TITLE_WORD.test(after) && !longPrefix) return;
       if (a === settled || settled.indexOf(a) === 0 || a.indexOf(settled) === 0) {
         lines.splice(nameAt + 2, 1);
       }
@@ -1812,7 +1832,12 @@
     // Careers"); the branch below rejects any line containing a pipe as
     // contact details, so the clean headline was INSERTED above the
     // dirty one and the CV carried both. Same role, so replace.
-    if (next && headline && next.toLowerCase().indexOf(headline.toLowerCase()) === 0) {
+    // The same holds the other way round: the model's copy with the
+    // posting's "(12 months)" trimmed off is the same role, not a second
+    // line to keep underneath it.
+    if (next && headline && (next.toLowerCase().indexOf(headline.toLowerCase()) === 0
+      || (next.indexOf('|') === -1 && next.indexOf('@') === -1
+        && next.split(/\s+/).length <= 12 && _sharesTitlePrefix(next, headline)))) {
       lines[nameAt + 1] = headline;
       _dropEcho();
       return { text: lines.join('\n'), added: false, replaced: true, headline, was: next };
@@ -8282,7 +8307,7 @@
     ensureExperienceHeading,
     repairRoleHeaders,
     stripCertificationsSection,
-    ensureCitizenshipLine, ensureTruthfulLocation,
+    ensureCitizenshipLine, ensureTruthfulLocation, ensureHeadline,
     normaliseSkillLabels,
     sanitiseSkillsSection,
     ensureTitleInSummary,
