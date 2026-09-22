@@ -30,6 +30,7 @@
   const KEY_TEMPLATE = 'followup_template';        // legacy single template (migrated)
   const KEY_TEMPLATES = 'followup_templates';      // template library
   const KEY_ACTIVE = 'followup_active_template';   // selected template id
+  const KEY_DEFAULT_SET = 'followup_default_standard_v2';
   const KEY_ENABLED = 'followup_enabled';
   const KEY_SENT_LOG = 'followup_sent_log';
   const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
@@ -44,7 +45,8 @@
   // their own, and switch per application.
   // ===================================================================
   // Resolve the signature from the current candidate's profile.
-  const SIGN_OFF = ['Kind regards,', '', '{{my_name}}', '{{my_phone}}', '{{my_email}}', '{{my_linkedin}}'].join('\n');
+  // The owner's own sign-off: first name, phone, email, LinkedIn.
+  const SIGN_OFF = ['Kind regards,', '', '{{my_first_name}}', '{{my_phone}}', '{{my_email}}', '{{my_linkedin}}'].join('\n');
 
   const BUILT_IN_TEMPLATES = [
     {
@@ -60,7 +62,9 @@
         'Details to locate my application:',
         '{{reference_block}}',
         '',
-        'I have submitted my application through the careers page under {{my_name}} ({{my_email}}).',
+        // The owner's own wording, the default they asked for.
+        'I have submitted my application through the careers page with email ID: ({{my_email}}).',
+        '',
         '{{attachment_note}}',
         '',
         'I am {{headline}}, and I would be glad to walk through how that maps to what the team needs. Happy to send anything further that would be useful.',
@@ -128,7 +132,7 @@
   function listTemplates() {
     return new Promise((resolve) => {
       try {
-        chrome.storage.local.get([KEY_TEMPLATES, KEY_ACTIVE, KEY_TEMPLATE], (r) => {
+        chrome.storage.local.get([KEY_TEMPLATES, KEY_ACTIVE, KEY_TEMPLATE, KEY_DEFAULT_SET], (r) => {
           let templates = (r && Array.isArray(r[KEY_TEMPLATES])) ? r[KEY_TEMPLATES] : null;
           // Upgrade the signature in stored PRESETS only. Without this the
           // new literal block would never appear for anyone who already
@@ -158,6 +162,17 @@
               return body === t.body ? t : Object.assign({}, t, { body });
             });
           }
+          // A stored preset still flagged builtIn has never been edited
+          // (editing one saves a copy), so it takes the current wording
+          // whole. Without this a changed default never reached anyone
+          // who already had the presets saved.
+          if (templates && templates.length) {
+            templates = templates.map((t) => {
+              if (!t || !t.builtIn) return t;
+              const now = BUILT_IN_TEMPLATES.find((b) => b.id === t.id);
+              return now ? Object.assign({}, t, { subject: now.subject, body: now.body, name: now.name }) : t;
+            });
+          }
           if (!templates || !templates.length) {
             templates = _cloneBuiltIns();
             // Migration: preserve a customised single template as "My template".
@@ -166,7 +181,13 @@
               templates.push({ id: _newId(), name: 'My template (imported)', subject: legacy.subject, body: legacy.body });
             }
           }
-          const activeId = (r && r[KEY_ACTIVE]) || templates[0].id;
+          // The owner chose Standard as the default. Applied once, so a
+          // template picked after this update is not overridden again.
+          let activeId = (r && r[KEY_ACTIVE]) || templates[0].id;
+          if (!(r && r[KEY_DEFAULT_SET]) && templates.some((t) => t.id === 'standard')) {
+            activeId = 'standard';
+            try { chrome.storage.local.set({ [KEY_ACTIVE]: 'standard', [KEY_DEFAULT_SET]: true }); } catch (e) {}
+          }
           const active = templates.find((t) => t.id === activeId) || templates[0];
           resolve({ templates, activeId: active.id, active });
         });
@@ -272,9 +293,17 @@
   function _prettyPhone(raw, country) {
     let p = String(raw || '').trim();
     if (!p) return '';
-    // Already written in international form WITH grouping: the user chose
-    // that spacing, so respect it rather than imposing ours.
-    if (/^\+/.test(p) && /\s/.test(p)) return p;
+    // "+353 087 426 1508" carries the national trunk 0 after the country
+    // code, which nobody dials; written the international way it is
+    // "+353 874 261 508". Italy keeps its leading zero, so it is left alone.
+    const trunk = /^\+(\d{1,3})[\s-]*\(?0\)?[\s-]*(\d[\d\s-]{6,})$/.exec(p);
+    if (trunk && trunk[1] !== '39') {
+      p = '+' + trunk[1] + trunk[2].replace(/\D/g, '');
+    } else if (/^\+/.test(p) && /\s/.test(p)) {
+      // Already written in international form WITH grouping: the user
+      // chose that spacing, so respect it rather than imposing ours.
+      return p;
+    }
     const isIE = !country || /ireland|^ie$/i.test(String(country).trim());
     let digits = p.replace(/[^\d+]/g, '');
     if (!digits.startsWith('+')) {
@@ -296,7 +325,7 @@
     // Canonical LinkedIn profile URLs carry a trailing slash; keep it, so
     // the signature matches what the user copies from their own profile.
     const slash = (u) => (/\/in\/[^/]+$/i.test(u) ? u + '/' : u);
-    if (/^https?:\/\//i.test(v)) return slash(v);
+    if (/^https?:\/\//i.test(v)) return slash(v.replace(/^https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com/i, 'https://www.linkedin.com'));
     v = v.replace(/^\/+/, '');
     if (/^www\.linkedin\.com/i.test(v)) return slash('https://' + v);
     if (/^linkedin\.com/i.test(v)) return slash('https://www.' + v);
