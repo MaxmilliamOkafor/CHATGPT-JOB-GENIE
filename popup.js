@@ -8548,6 +8548,9 @@ class ATSTailor {
             profileLocation: [profile.city, profile.country].filter(Boolean).join(', ')
               || profile.location || this._defaultLocation || '',
             jdLocation: this.currentJob?.location || '',
+            willingToRelocate: [profile.willing_to_relocate, profile.willingToRelocate]
+              .find((v) => v !== undefined && v !== null && v !== ''),
+            relocationDate: profile.relocation_date || profile.relocationDate || '',
           });
           this.generatedDocuments.cv = audited.cvText;
           if (audited.coverLetterText) this.generatedDocuments.coverLetter = audited.coverLetterText;

@@ -34,11 +34,14 @@ const CV = ['Maxmilliam Okafor', 'Head of Technology',
   'PROFESSIONAL SUMMARY', 'Engineer.'].join('\n');
 const EU = 'Irish citizen, EU Citizen';
 
-const header = (job, citizenship, cv) => {
-  const r = RA.ensureTruthfulLocation(cv || CV, 'Dublin, Ireland', job, citizenship);
+// The location and, when there is one, the relocation segment after it.
+const header = (job, citizenship, cv, opts) => {
+  const r = RA.ensureTruthfulLocation(cv || CV, 'Dublin, Ireland', job, citizenship, opts);
   const line = ((r.changed ? r.text : (cv || CV)).split('\n')[2] || '');
-  return line.split('|')[0].trim();
+  return line.split('|').map((p) => p.trim())
+    .filter((p, i) => i === 0 || /^Relocating\b/.test(p)).join('  |  ');
 };
+const D = 'Dublin, Ireland  |  ';
 
 console.log('NOTHING IS ADDED WHERE IT SAYS NOTHING');
 for (const [job, why] of [
@@ -55,17 +58,17 @@ for (const [job, why] of [
 console.log('\nAND IT IS ADDED WHERE SILENCE COSTS THE APPLICATION');
 {
   t('  a UK posting gets the note',
-    header('London, United Kingdom', EU) === 'Dublin, Ireland (open to relocation)',
+    header('London, United Kingdom', EU) === D + 'Relocating to London, United Kingdom',
     header('London, United Kingdom', EU));
   t('  ...and so does a US one',
-    header('New York, United States', EU) === 'Dublin, Ireland (open to relocation)',
+    header('New York, United States', EU) === D + 'Relocating to New York, United States',
     header('New York, United States', EU));
 }
 
 console.log('\nAN EU POSTING GETS THE THING IT ACTUALLY WANTS TO KNOW');
 for (const job of ['Berlin, Germany', 'Amsterdam, Netherlands', 'Madrid, Spain']) {
   t('  ' + job.padEnd(24) + ' names the right to work',
-    header(job, EU) === 'Dublin, Ireland (EU citizen, open to relocation)', header(job, EU));
+    header(job, EU) === D + 'Relocating to ' + job + ' (EU citizen)', header(job, EU));
 }
 
 console.log('\nAND A REGION IS A PLACE TOO');
@@ -74,9 +77,10 @@ console.log('\nAND A REGION IS A PLACE TOO');
   // said nothing and the header stayed silent -- on exactly the postings
   // where a recruiter is choosing between candidates in several
   // countries.
-  for (const job of ['Europe', 'EMEA', 'EU-wide', 'Nordics', 'DACH']) {
+  for (const [job, as] of [['Europe', 'Europe'], ['EMEA', 'EMEA'], ['EU-wide', 'Europe'],
+    ['Nordics', 'the Nordics'], ['DACH', 'DACH']]) {
     t('  ' + job.padEnd(24) + ' is treated as abroad',
-      header(job, EU) === 'Dublin, Ireland (EU citizen, open to relocation)', header(job, EU));
+      header(job, EU) === D + 'Relocating within ' + as + ' (EU citizen)', header(job, EU));
   }
   t('  ...but "Remote (EMEA)" is still remote',
     header('Remote (EMEA)', EU) === 'Dublin, Ireland', header('Remote (EMEA)', EU));
@@ -97,12 +101,58 @@ console.log('\nAND THE STATUS IS NEVER INFERRED');
   // it when it is not stated is a false statement on an application.
   for (const cz of ['Nigerian citizen', '', undefined, 'Stamp 4 holder']) {
     t('  no EU claim without it on the profile (' + JSON.stringify(cz) + ')',
-      header('Berlin, Germany', cz) === 'Dublin, Ireland (open to relocation)',
+      header('Berlin, Germany', cz) === D + 'Relocating to Berlin, Germany',
       header('Berlin, Germany', cz));
   }
-  t('  ...and the willingness to move is still stated',
-    /open to relocation/.test(header('Berlin, Germany', 'Nigerian citizen')),
+  t('  ...and the move is still stated',
+    /Relocating to Berlin/.test(header('Berlin, Germany', 'Nigerian citizen')),
     header('Berlin, Germany', 'Nigerian citizen'));
+}
+
+console.log('\n"OPEN TO RELOCATION" IS GONE');
+{
+  // It read as a hedge, and it sat inside the city.
+  for (const job of ['London, United Kingdom', 'Berlin, Germany', 'Europe', 'Dublin, Ireland']) {
+    const r = RA.ensureTruthfulLocation(CV, 'Dublin, Ireland', job, EU);
+    const out = r.changed ? r.text : CV;
+    t('  never printed for ' + job, !/open to relocation/i.test(out), out.split('\n')[2]);
+  }
+  // A CV generated before this change is cleaned on the next run.
+  const old = CV.replace('Dublin, Ireland  |', 'Dublin, Ireland (open to relocation)  |');
+  t('  an old "(open to relocation)" becomes the plain city for a local job',
+    header('Dublin, Ireland', EU, old) === 'Dublin, Ireland', header('Dublin, Ireland', EU, old));
+  t('  ...and the new segment for a foreign one',
+    header('London, United Kingdom', EU, old) === D + 'Relocating to London, United Kingdom',
+    header('London, United Kingdom', EU, old));
+  t('  the city segment itself carries no note',
+    RA.ensureTruthfulLocation(old, 'Dublin, Ireland', 'London, United Kingdom', EU)
+      .text.split('\n')[2].startsWith('Dublin, Ireland  |  Relocating'),
+    RA.ensureTruthfulLocation(old, 'Dublin, Ireland', 'London, United Kingdom', EU).text.split('\n')[2]);
+}
+
+console.log('\nTHE PLACE IS READ CLEANLY OFF THE POSTING');
+for (const [job, want] of [
+  ['London, England, United Kingdom', 'Relocating to London, United Kingdom'],
+  ['Hybrid - London, United Kingdom', 'Relocating to London, United Kingdom'],
+  ['London, United Kingdom; Manchester, United Kingdom', 'Relocating to London, United Kingdom'],
+  ['Berlin, Germany (Hybrid)', 'Relocating to Berlin, Germany (EU citizen)'],
+]) {
+  t('  ' + JSON.stringify(job), header(job, EU) === D + want, header(job, EU));
+}
+
+console.log('\nTHE PROFILE HAS THE LAST WORD');
+{
+  for (const no of [false, 'No', 'no']) {
+    t('  willing_to_relocate = ' + JSON.stringify(no) + ' keeps it off',
+      header('London, United Kingdom', EU, null, { willingToRelocate: no }) === 'Dublin, Ireland',
+      header('London, United Kingdom', EU, null, { willingToRelocate: no }));
+  }
+  t('  a date is printed only when the profile sets one',
+    header('London, United Kingdom', EU, null, { relocationDate: 'March 2027' })
+      === D + 'Relocating to London, United Kingdom from March 2027',
+    header('London, United Kingdom', EU, null, { relocationDate: 'March 2027' }));
+  t('  ...and never invented', !/\b(20\d\d|from)\b/.test(header('London, United Kingdom', EU)),
+    header('London, United Kingdom', EU));
 }
 
 console.log('\nIT FIRES ON A HEADER THAT WAS ALREADY CORRECT');
@@ -128,8 +178,14 @@ console.log('\nAND IT IS SAFE TO RUN TWICE');
   const twice = RA.ensureTruthfulLocation(once.text, 'Dublin, Ireland', 'Berlin, Germany', EU);
   t('  a second pass changes nothing', twice.changed === false, JSON.stringify(twice.now));
   t('  ...and does not double the note',
-    (once.text.match(/open to relocation/g) || []).length === 1,
+    (once.text.match(/Relocating/g) || []).length === 1,
     once.text.split('\n')[2]);
+  // And a different foreign posting replaces the note rather than adding
+  // a second one.
+  const moved = RA.ensureTruthfulLocation(once.text, 'Dublin, Ireland', 'London, United Kingdom', EU);
+  t('  a new posting replaces the old note',
+    (moved.text.match(/Relocating/g) || []).length === 1 && /Relocating to London/.test(moved.text),
+    moved.text.split('\n')[2]);
 
   // And a stale note from a previous, foreign posting is removed when the
   // next one is local.

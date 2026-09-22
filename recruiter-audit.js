@@ -1886,17 +1886,17 @@
   // than as aggressive targeting, which ends that application and any
   // future one at the same employer.
   //
-  // Relocation is a real and sayable thing. "Dublin, Ireland (open to
-  // relocation)" claims nothing untrue, keeps the candidate in the
-  // running for a role elsewhere, and reads as intent rather than as a
-  // residence. So the real location goes back on the page, and the
-  // willingness is stated in words.
+  // Relocation is a real and sayable thing. "Dublin, Ireland  |
+  // Relocating to London, United Kingdom" claims nothing untrue, keeps
+  // the candidate in the running for a role elsewhere, and reads as a
+  // plan rather than a residence. So the real location goes back on the
+  // page, and the move is stated in words beside it.
   //
   // Only ever the profile's own value. With no profile location to put
   // back this does nothing at all, because guessing is what produced
   // the problem.
   const _CONTACT_LINE = /[|·•]/;
-  function ensureTruthfulLocation(cvText, profileLocation, jobLocation, citizenship) {
+  function ensureTruthfulLocation(cvText, profileLocation, jobLocation, citizenship, opts = {}) {
     const text = String(cvText || '');
     const real = String(profileLocation || '').replace(/\s+/g, ' ').trim();
     if (!text || !real) return { text, changed: false };
@@ -1912,7 +1912,12 @@
     }
     if (at === -1) return { text, changed: false };
 
-    const parts = lines[at].split(/\s*[|·•]\s*/).map((p) => p.trim()).filter(Boolean);
+    const before = lines[at].split(/\s*[|·•]\s*/).map((p) => p.trim()).filter(Boolean);
+    // A relocation segment from an earlier run is recomposed below, never
+    // kept, so a note written for last week's posting cannot survive
+    // into this one.
+    const RELOC_SEG = /^(relocating\b|open to relocat|willing to relocat)/i;
+    const parts = before.filter((p) => !RELOC_SEG.test(p));
     if (!parts.length) return { text, changed: false };
 
     // The location segment is the one that is not an email, a phone or a
@@ -1939,7 +1944,7 @@
     // is there is already exactly right".
     const city = (s) => String(s).split(',')[0].trim().toLowerCase();
 
-    // ── WHEN "(open to relocation)" IS WORTH SAYING ──────────────────
+    // ── WHEN A RELOCATION NOTE IS WORTH SAYING ───────────────────────
     //
     // It was appended whenever the posting's city differed from the
     // candidate's, which fired on two cases where it says nothing and
@@ -1961,7 +1966,9 @@
     const job = String(jobLocation || '').replace(/\s+/g, ' ').trim();
     const REMOTE = /\b(remote|anywhere|work from home|wfh|distributed|virtual)\b/i;
     const countryOf = (v) => {
-      const bits = String(v).split(',').map((x) => x.trim()).filter(Boolean);
+      // "Berlin, Germany (Hybrid)" is in Germany, not "germany (hybrid)".
+      const first = String(v).split(/\s*(?:;|\/)\s*/)[0].replace(/\([^)]*\)/g, ' ');
+      const bits = first.split(',').map((x) => x.trim()).filter(Boolean);
       return (bits.length > 1 ? bits[bits.length - 1] : '').toLowerCase();
     };
     const ISO = { ie: 'ireland', gb: 'united kingdom', uk: 'united kingdom',
@@ -2003,18 +2010,51 @@
     const EU_CITIZEN = /\b(eu|european union)\s+citizen(ship)?\b/i;
     const euCitizen = EU_CITIZEN.test(String(citizenship || ''));
 
-    let suffix = '';
-    if (abroad || regional) {
-      suffix = euCitizen && (regional || _IN_EU.has(jobCountry))
-        ? ' (EU citizen, open to relocation)'
-        : ' (open to relocation)';
+    // ── SAY WHERE, NOT "OPEN TO" ──────────────────────────────────────
+    //
+    // "(open to relocation)" read as a hedge: open to it is not doing it,
+    // and it sat inside the city, so the one line a recruiter reads first
+    // said two things at once. The header now states where the candidate
+    // lives, then, as its own segment, where they are going:
+    //
+    //   Dublin, Ireland  |  Relocating to London, United Kingdom  |  ...
+    //
+    // Only when the profile has not said no, and a date only when the
+    // profile gives one -- a start date is a commitment, never invented.
+    const willing = opts.willingToRelocate !== false
+      && !/^(no|false|n)$/i.test(String(opts.willingToRelocate || '').trim());
+    let reloc = '';
+    if ((abroad || regional) && willing) {
+      const REGION_NAME = { europe: 'Europe', european: 'Europe', 'eu-wide': 'Europe',
+        'eu wide': 'Europe', emea: 'EMEA', benelux: 'the Benelux', nordics: 'the Nordics', dach: 'DACH' };
+      let where;
+      if (regional) {
+        where = 'within ' + (REGION_NAME[(job.match(REGION) || [''])[0].toLowerCase()] || 'Europe');
+      } else {
+        // The first place the posting names, as city and country. "Hybrid
+        // - London, England, United Kingdom; Manchester" becomes "London,
+        // United Kingdom".
+        const first = job.split(/\s*(?:;|\/|\bor\b)\s*/i)[0]
+          .replace(/\([^)]*\)/g, ' ')
+          .replace(/^\s*(hybrid|on[- ]?site|onsite|in[- ]office|office)\s*[-–:,]?\s*/i, '')
+          .replace(/\s+/g, ' ').trim();
+        const bits = first.split(',').map((x) => x.trim()).filter(Boolean);
+        where = 'to ' + (bits.length > 2 ? bits[0] + ', ' + bits[bits.length - 1] : bits.join(', '));
+      }
+      const date = String(opts.relocationDate || '').trim();
+      reloc = 'Relocating ' + where + (date ? ' from ' + date : '')
+        + (euCitizen && (regional || _IN_EU.has(jobCountry)) ? ' (EU citizen)' : '');
     }
-    const want = real + suffix;
-    if (shown === want) return { text, changed: false };
-    parts[seg] = want;
-    lines[at] = parts.join('  |  ');
+
+    const next = parts.slice();
+    next[seg] = real;
+    if (reloc) next.splice(seg + 1, 0, reloc);
+    const want = reloc ? real + '  |  ' + reloc : real;
+    const was = [shown, ...before.filter((p) => RELOC_SEG.test(p))].join('  |  ');
+    if (next.join('  |  ') === before.join('  |  ')) return { text, changed: false };
+    lines[at] = next.join('  |  ');
     return {
-      text: lines.join('\n'), changed: true, was: shown, now: want,
+      text: lines.join('\n'), changed: true, was, now: want,
       // A header that named the wrong city is a correction; one that
       // named the right city and gained a relocation note is not, and
       // the report should not accuse the document of the first when it
@@ -6873,6 +6913,10 @@
     // The posting's location, used only to decide whether the relocation
     // note is worth adding. Never printed as the candidate's own.
     jdLocation = '',
+    // The profile's own relocation answers. Explicitly "no" keeps the
+    // relocation segment off the header; a date is printed only if set.
+    willingToRelocate = undefined,
+    relocationDate = '',
     flags = {},
   } = {}) {
     const t0 = Date.now();
@@ -7284,7 +7328,8 @@
     // and it is one flag to disable rather than a code change.
     if (outCV && profileLocation && f.truthfulLocation) {
       try {
-        const loc = ensureTruthfulLocation(outCV, profileLocation, jdLocation, citizenship);
+        const loc = ensureTruthfulLocation(outCV, profileLocation, jdLocation, citizenship,
+          { willingToRelocate, relocationDate });
         if (loc.changed) {
           outCV = loc.text;
           // A wrong city corrected and a relocation note added are two
