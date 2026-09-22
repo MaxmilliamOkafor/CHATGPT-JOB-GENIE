@@ -4116,6 +4116,11 @@
       const label = TX && TX.canonical ? TX.canonical(term) : String(term);
       if (covered.length >= 3) break;
       if (!label || covered.indexOf(label) !== -1) continue;
+      // "Working across Communication, Grafana and Prometheus" lists a
+      // trait as if it were a system. The scope clause names what the
+      // work was done ON; soft skills belong to the bullets that show
+      // them, not to this list.
+      if (_SOFT_VOCAB.test(String(label).trim())) continue;
       const present = TX && TX.appearsIn ? TX.appearsIn(evidence, term)
         : evidence.toLowerCase().indexOf(String(term).toLowerCase()) !== -1;
       // The label's own casing: "SQL" and "Power BI" are not "sql" and
