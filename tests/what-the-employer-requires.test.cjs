@@ -103,7 +103,11 @@ console.log('\nTHE REAL REQUIREMENTS ARE ALL THERE');
     'Jamf', 'Device Management', 'Inventory Management', 'Provisioning',
     'Hardware Troubleshooting', 'Software Troubleshooting', 'Okta', 'Slack',
     'ServiceNow', 'Python']) {
-    t('  ' + want.padEnd(24) + ' is extracted', labels.includes(want), labels.join(', '));
+    // By requirement, not by spelling: the label is the posting's own
+    // wording where it states one ("Software Inventory").
+    const TXK = global.KeywordTaxonomy || window.KeywordTaxonomy;
+    t('  ' + want.padEnd(24) + ' is extracted',
+      labels.includes(want) || labels.some((l) => TXK && TXK.keyOf(l) === TXK.keyOf(want)), labels.join(', '));
   }
 }
 

@@ -5988,12 +5988,20 @@ class ATSTailor {
     // STEP 2: TF-IDF/Pattern extraction
     let keywords = { all: [], highPriority: [], mediumPriority: [], lowPriority: [] };
     
+    // NOT A WORD COUNT.
+    //
+    // Neither ReliableExtractor nor KeywordExtractor is loaded in the
+    // popup, so this always fell through to fastKeywordExtraction: the 35
+    // most frequent words. On real postings that returned "team", "work",
+    // "months", "madrid", "looking", "money", "massive" and "behind" as
+    // requirements, and every one of them was sent to the CV to be
+    // written in. The requirement sweep below reads the posting's stated
+    // requirements and the tools it names, which is the list this needs,
+    // so it now starts from nothing rather than from noise.
     if (window.ReliableExtractor) {
       keywords = window.ReliableExtractor.extractReliableKeywords(jobDescription, 35);
     } else if (window.KeywordExtractor) {
       keywords = window.KeywordExtractor.extractKeywords(jobDescription, 35);
-    } else {
-      keywords = this.fastKeywordExtraction(jobDescription);
     }
     
     // STEP 3: Merge mandatory keywords with extracted (mandatory = HIGH priority)

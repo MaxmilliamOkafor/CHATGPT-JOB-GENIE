@@ -118,6 +118,11 @@
   // concept -- which is what makes "Python, Go, and Java" work without
   // listing every possible phrasing of a language list.
   const AMBIGUOUS = {
+    // "Metrics" is a KPI in a business posting and telemetry in an
+    // engineering one. "Grafana Cloud Metrics" is a product, and "metrics
+    // pipeline" is infrastructure; neither is a KPI to report on.
+    'KPI': { need: /\bKPIs?\b|key performance indicators?|\b(?:performance|business|success|product|sales|marketing|financial|operational|program(?:me)?|team|customer|growth|revenue|engagement)\s+metrics\b|\b(?:defin|track|report|measur|own|set|agree)\w*\s+(?:\w+\s+){0,3}(?:kpis?|metrics)\b/i,
+      reject: /\b[A-Z][a-z]+\s+(?:Cloud\s+)?Metrics\b|\bmetrics\s+(?:pipelines?|ingestion|storage|backends?|databases?|platforms?|collection|scraping|exporters?|endpoints?|stack)\b|\btime[- ]series\b/ },
     'Go': { siblings: true, need: /\bgolang\b|\bgo\s*(?:lang|routines?|modules?|programming)\b|\bin go\b/i,
       reject: /\bgo\s+(?:to|through|live|beyond|above|the extra|out of)\b|\bon the go\b|\bgo-to\b|\bgo home\b|\blet\s+go\b/i },
     'R': { siblings: true, need: /\br\s*(?:\/|,|\)|and)|statistical|\br\s+programming\b|\bin r\b/i, reject: null },
@@ -282,6 +287,89 @@
   ];
 
   /** Capabilities a duty sentence names without using their names. */
+  // ── TOOLS THE TAXONOMY HAS NEVER HEARD OF ───────────────────────────
+  //
+  // "Experience with observability tooling such as Prometheus, Grafana,
+  // Loki, Tempo or Pyroscope." The taxonomy knew the first two, so Loki,
+  // Tempo and Pyroscope were never extracted, never written into the CV
+  // and never counted -- on the posting that named them as the job. The
+  // same for "Confident with PowerPoint, Excel and Google Drive", "gRPC",
+  // "Power BI (DAX)" and "regulatory reporting (CRR, EBA)".
+  //
+  // A named tool has a shape: it is listed after "such as", "with",
+  // "in" and the like, it is capitalised or written in internal caps,
+  // or it is an acronym. Only those shapes are read, only from the
+  // statements the posting uses to state requirements (extract() applies
+  // the section rule to these exactly as to everything else), and never
+  // a department ("Sales, Customer Success and Marketing stakeholders"),
+  // a degree subject, a place, or a name from the posting's own header.
+  const _NOT_A_TOOL = new Set(['i', 'we', 'you', 'our', 'your', 'the', 'a', 'an', 'this', 'that', 'it',
+    'strong', 'excellent', 'good', 'great', 'solid', 'proven', 'experience', 'knowledge', 'ability',
+    'degree', 'bachelor', 'master', 'sales', 'marketing', 'finance', 'risk', 'technology', 'product',
+    'engineering', 'design', 'operations', 'legal', 'support', 'customer', 'customers', 'business',
+    'data', 'security', 'management', 'leadership', 'strategy', 'research', 'content', 'events',
+    'europe', 'america', 'asia', 'africa', 'emea', 'apac', 'latam', 'us', 'usa', 'uk', 'eu', 'ireland',
+    'monday', 'friday', 'january', 'december', 'team', 'teams', 'people', 'hr', 'it', 'people ops',
+    'head', 'director', 'manager', 'lead', 'senior', 'junior', 'staff', 'principal', 'remote',
+    'hybrid', 'office', 'we\'re', 'all', 'any', 'one', 'two', 'three', 'new', 'other', 'etc',
+    // People, not tools: "working with PMs and engineers".
+    'pm', 'pms', 'em', 'ems', 'devs', 'sres', 'qas', 'bas', 'ctos', 'ceos', 'founders', 'engineers',
+    'designers', 'analysts', 'clients', 'users', 'patients', 'stakeholders']);
+  const _NOT_AN_ACRONYM = new Set(['EMEA', 'APAC', 'LATAM', 'US', 'USA', 'UK', 'EU', 'IE', 'NYC', 'SF',
+    'CV', 'PTO', 'CEO', 'CTO', 'CFO', 'COO', 'CIO', 'VP', 'SVP', 'EVP', 'IT', 'OR', 'AND', 'TBD', 'FAQ',
+    'ASAP', 'ETA', 'NB', 'PS', 'EOE', 'EEO', 'DEI', 'LGBTQ', 'GMT', 'UTC', 'CET', 'CEST', 'AM', 'PM',
+    'OK', 'MBA', 'BA', 'BS', 'MS', 'PHD', 'BSC', 'MSC', 'HQ', 'ID', 'NA', 'N/A', 'Q1', 'Q2', 'Q3',
+    'Q4', 'H1', 'H2', 'TV', 'PC', 'FTE', 'OTE', 'USD', 'EUR', 'GBP', 'AI']);
+  const _TOOL_CUE = /\b(?:such as|e\.g\.,?|i\.e\.,?|including|like|for example|experience (?:with|in|using|of)|proficien\w* (?:in|with)|knowledge of|familiar\w* with|expertise (?:in|with)|skills? (?:in|with)|using|with|in|of|on)\s+/gi;
+  const _LIST_SPLIT = /\s*(?:,|\/|;|\bor\b|\band\b|&)\s*/;
+  const _WORD = /^(?:[A-Z][\w.+#-]*|[a-z]+[A-Z][\w.+#-]*|\d[\w.+#-]*)$/;
+  function namedTools(statement, header) {
+    const text = String(statement || '');
+    const out = [];
+    const add = (raw) => {
+      const v = String(raw || '').replace(/[()"'“”]/g, '').replace(/\s+/g, ' ').trim()
+        .replace(/[.,;:]+$/, '');
+      if (!v || v.length < 2 || v.length > 30) return;
+      const low = v.toLowerCase();
+      if (_NOT_A_TOOL.has(low) || v.split(' ').every((w) => _NOT_A_TOOL.has(w.toLowerCase()))) return;
+      if (header && header.has(low)) return;
+      if (/^\d+$/.test(v)) return;
+      if (!out.some((o) => o.toLowerCase() === low)) out.push(v);
+    };
+    // A degree subject, a qualification or a place of study is not a tool.
+    const scholastic = /\b(?:degree|graduate|bachelor|master'?s|bsc|msc|phd|diploma|discipline|university|college)\b/i.test(text);
+    if (!scholastic) {
+      _TOOL_CUE.lastIndex = 0;
+      let m;
+      while ((m = _TOOL_CUE.exec(text))) {
+        const rest = text.slice(m.index + m[0].length);
+        const list = rest.split(/[.;:!?]|\s[-–]\s/)[0];
+        const items = list.split(_LIST_SPLIT);
+        // "Coordinate with Sales, Customer Success and Marketing
+        // stakeholders" names departments, not software.
+        const tail = items[items.length - 1] || '';
+        if (/\b(?:stakeholders?|teams?|departments?|functions?|colleagues|partners|leaders|customers)\b/i.test(tail)) continue;
+        for (const item of items) {
+          const words = item.trim().split(/\s+/);
+          const run = [];
+          for (const w of words) { if (_WORD.test(w.replace(/[(),]/g, ''))) run.push(w); else break; }
+          if (run.length && run.length <= 3) add(run.join(' '));
+          if (!run.length) break;       // the list has ended
+        }
+      }
+    }
+    // A spoken language the posting asks for goes on the CV's languages
+    // line, where it is matched: "Spanish or German is a plus".
+    for (const w of text.match(/\b(?:English|Irish|Spanish|German|French|Italian|Portuguese|Dutch|Flemish|Polish|Czech|Swedish|Danish|Norwegian|Finnish|Greek|Turkish|Arabic|Hebrew|Russian|Ukrainian|Romanian|Hungarian|Mandarin|Cantonese|Chinese|Japanese|Korean|Hindi|Urdu|Bengali|Punjabi|Tamil|Malay|Indonesian|Vietnamese|Thai|Tagalog|Swahili)\b/g) || []) add(w);
+    // Internal capitals: gRPC, PowerPoint, MongoDB, OpenTelemetry.
+    for (const w of text.match(/\b(?:[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*)\b/g) || []) add(w);
+    // Acronyms, with a version where one is attached: DAX, CRR, IFRS 9.
+    for (const w of text.match(/\b[A-Z]{2,6}(?:\s\d{1,5}\b)?/g) || []) {
+      if (!_NOT_AN_ACRONYM.has(w.split(' ')[0])) add(w);
+    }
+    return out;
+  }
+
   function dutyConcepts(statement) {
     const out = [];
     for (const [re, label] of DUTY_CUES) if (re.test(statement)) out.push(label);
@@ -462,9 +550,42 @@
     if (_lastText === key && _lastScan) return _lastScan;
     const tx = TX();
     const statements = segment(key);
+    // The posting's own header -- title, company, location -- names the
+    // employer, and "Stripe" or "Celonis" is not a skill to put on a CV.
+    // The title line itself is the role, and a product in it ("Engineering
+    // Manager, Observability (Mimir)") is the job; only what follows an
+    // " at " / " - " / " | " there is the employer.
+    const header = new Set();
+    const top = key.split('\n').filter((x) => x.trim()).slice(0, 3);
+    if (top.length) {
+      const m = top[0].match(/\s(?:at|@|[-–|])\s(.+)$/i);
+      top[0] = m ? m[1] : '';
+    }
+    for (const l of top) {
+      for (const part of l.split(/\s+[-–|@]\s+|,\s*|\s*\(\s*|\s*\)\s*/)) {
+        const p = part.trim().toLowerCase();
+        if (p) { header.add(p); for (const w of p.split(/\s+/)) if (w.length > 2) header.add(w); }
+      }
+    }
     const scanned = statements.map((st) => {
       const named = tx ? tx.sweep(st.text, 12).map((h) => h.label) : [];
       for (const extra of dutyConcepts(st.text)) if (!named.includes(extra)) named.push(extra);
+      // Named tools the taxonomy does not carry. Anything it DOES know is
+      // already in `named` under its canonical label, so a raw duplicate
+      // is not added beside it.
+      const known = new Set(named.map((n) => (tx ? tx.keyOf(n) : n.toLowerCase())));
+      for (const tool of namedTools(st.text, header)) {
+        const k = tx ? tx.keyOf(tool) : tool.toLowerCase();
+        if (known.has(k)) continue;
+        // "BI" is the end of "Power BI", not a second requirement.
+        const inside = new RegExp('\\b' + tool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i');
+        if (named.some((n) => n.length > tool.length && inside.test(n))) continue;
+        // A taxonomy term spelled differently ("SLOs") resolves to a label
+        // already present; so does anything the sweep would find alone.
+        if (tx && tx.sweep(tool, 2).some((h) => known.has(tx.keyOf(h.label)))) continue;
+        known.add(k);
+        named.push(tool);
+      }
       return { st, named };
     });
     _lastText = key;
@@ -532,12 +653,18 @@
           : st.section === SECTION.RESPONSIBILITY ? 'responsibility'
             : st.section === SECTION.SOFT ? 'soft' : 'required';
         const existing = byKey.get(key);
+        const surface = resolved === label ? _surfaceForm(resolved, st.text) : null;
+        if (existing && surface && !existing._literal) {
+          existing.label = surface;
+          Object.defineProperty(existing, '_literal', { value: true, enumerable: false, writable: true });
+        }
         if (existing) {
           // Required outranks preferred outranks responsibility, and the
           // strongest statement keeps the evidence.
           const rank = { required: 3, soft: 2, responsibility: 1, preferred: 0 };
           existing.mentions += 1;
           if (rank[status] > rank[existing.status]) {
+            if (surface) existing.label = surface;
             existing.status = status;
             existing.evidence = st.text;
             existing.start = st.start;
@@ -548,7 +675,7 @@
         }
         const record = {
           id: key,
-          label: resolved,
+          label: surface || resolved,
           category: (typeof tx.categoryOf === 'function' && tx.categoryOf(resolved)) || null,
           status,
           section: st.section,
@@ -558,6 +685,7 @@
           mentions: 1,
           coverage: true,
         };
+        Object.defineProperty(record, '_literal', { value: !!surface, enumerable: false, writable: true });
         byKey.set(key, record);
         requirements.push(record);
       }
@@ -673,6 +801,42 @@
    * term it returned that no covered statement supports is dropped with
    * a reason.
    */
+  // ── THE POSTING'S OWN WORDS ─────────────────────────────────────────
+  //
+  // The taxonomy files synonyms under one label, and the label is what
+  // came back: a posting asking for "distributed systems" produced the
+  // requirement "Scalability", which went into the CV in place of the
+  // phrase the posting used. A recruiter's search and an ATS keyword
+  // match are both literal, so the CV then lacked the exact words it was
+  // being screened for while the gauge, matching by group, said covered.
+  // The requirement is now named the way the posting names it, whenever
+  // one of its forms is what the statement actually says.
+  // Literally, not by group: appearsIn() answers for every synonym.
+  function _strictIn(text, form) {
+    const f = String(form || '').trim();
+    if (!f) return false;
+    const body = f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[\\s-]+');
+    return new RegExp('(?<![\\p{L}\\p{N}_+#])' + body + '(?:s|es)?(?![\\p{L}\\p{N}_+#])', 'iu').test(String(text || ''));
+  }
+  // A form is only used when it is as specific as the label it stands in
+  // for, and is a noun: "Benefits" does not replace "Benefits
+  // Administration", and "Prioritise" or "Ship" are things the posting
+  // asks you to DO, not skills to list.
+  const _VERB_FORM = /^(?:prioriti[sz]e|ship|deliver|lead|manage|build|own|drive|run|support|design|develop|analy[sz]e|communicate|collaborate|mentor|coach|hire|present|plan|test|deploy|operate|maintain|review|troubleshoot|automate|report|document|scale|monitor|debug|launch|execute|organi[sz]e|negotiate|sell|write)$/i;
+  const _words = (x) => String(x).trim().split(/\s+/).length;
+  function _surfaceForm(label, text) {
+    const tx = TX();
+    if (!tx || !text) return null;
+    try {
+      if (_strictIn(text, label)) return label;
+      for (const form of (tx.groupOf(label) || [])) {
+        if (form === label || _VERB_FORM.test(form) || _words(form) < _words(label)) continue;
+        if (_strictIn(text, form)) return form;
+      }
+    } catch (e) {}
+    return null;
+  }
+
   function filterAgainstPosting(labels, jdText) {
     const tx = TX();
     const list = Array.isArray(labels) ? labels : [];
@@ -685,7 +849,11 @@
         const resolved = resolve(label, st.text, named);
         if (!resolved) continue;
         if (VAGUE.test(resolved) || CONDITION.test(resolved)) continue;
-        if (!supported.has(tx.keyOf(resolved))) supported.set(tx.keyOf(resolved), { resolved, st });
+        const surface = resolved === label ? _surfaceForm(resolved, st.text) : null;
+        const k = tx.keyOf(resolved);
+        const prior = supported.get(k);
+        if (!prior) supported.set(k, { resolved: surface || resolved, st, literal: !!surface });
+        else if (!prior.literal && surface) Object.assign(prior, { resolved: surface, literal: true });
       }
     }
     const kept = [];
@@ -704,8 +872,10 @@
       const hit = supported.get(tx.keyOf(term));
       if (hit) {
         // Under the posting's own reading: "Onboarding" becomes "IT
-        // Onboarding" where the posting said whose.
-        kept.push(hit.resolved);
+        // Onboarding" where the posting said whose. And in the posting's
+        // own words: a term it states literally is kept as given.
+        const literal = statements.some((st) => COVERED.has(st.section) && _strictIn(st.text, term));
+        kept.push(literal ? term : hit.resolved);
         continue;
       }
       // A DUTY SENTENCE IS NOT A LABEL.
@@ -757,7 +927,7 @@
   global.JDRequirements = {
     extract, toKeywords, segment, resolve, classifyHeading, classifyProse,
     filterAgainstPosting, dutyConcepts,
-    SECTION, COVERED, AMBIGUOUS, VAGUE, CONDITION, VERSION,
+    SECTION, COVERED, AMBIGUOUS, VAGUE, CONDITION, VERSION, namedTools,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.JDRequirements;
 })(typeof window !== 'undefined' ? window : globalThis);

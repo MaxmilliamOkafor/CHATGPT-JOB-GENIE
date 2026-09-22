@@ -1,0 +1,26 @@
+Software Engineer, Payments Infrastructure
+Stripe - Dublin, Ireland
+
+About the team
+The Payments Infrastructure team builds the systems that move money for millions of businesses. We own the ledger, idempotency and reliability of payment processing at massive scale.
+
+What you'll do
+- Design, build and operate highly available distributed services in Java and Ruby
+- Improve the reliability, latency and throughput of payment APIs
+- Work with Kafka, MySQL and MongoDB at scale
+- Participate in an on-call rotation and lead incident reviews
+- Write clear technical design documents and review code from peers
+
+Who you are
+Minimum requirements
+- 4+ years of professional software engineering experience
+- Experience building and operating distributed systems in production
+- Proficiency in at least one of Java, Ruby, Go or Scala
+- Solid understanding of SQL databases, data modelling and transactions
+Preferred requirements
+- Experience in payments, fintech or financial services
+- Familiarity with AWS, Terraform and infrastructure as code
+- Experience with gRPC and service-oriented architectures
+
+Benefits
+Competitive salary, equity, healthcare, pension, 25 days holiday, wellness stipend. Stripe is an equal opportunity employer and we value diversity.

@@ -3723,44 +3723,25 @@
       return;
     }
     
-    // ============ TIER 1-2 AUTO-TRIGGER PATH ============
+    // ============ TIER 1-2: THE SAME PIPELINE AS EVERY OTHER EMPLOYER ============
+    //
+    // A job listing at a company on the Tier 1 list (Google, Meta, Stripe,
+    // LinkedIn, the Big 4 and so on) used to run TurboPipeline here: a
+    // local word-frequency keyword pass and a local keyword injection into
+    // the base CV, with no AI tailoring and none of the CV and letter
+    // repairs. Measured on real postings, its keywords were "equity",
+    // "remote", "about", "benefits", "heroes", "story." and "months", and
+    // it missed Prometheus and Loki on an observability role. So the
+    // employers most worth a strong application got the weakest one.
+    //
+    // They now take the path every other employer takes: the popup's
+    // AI extraction and tailoring, the recruiter audit, and the DOCX
+    // build. Detection is kept for the log line and the banner only.
     const tier1Detection = detectTier1Company();
     if (tier1Detection) {
-      console.log(`[ATS Tailor] 🏆 TIER 1 COMPANY DETECTED: ${tier1Detection.company} (${tier1Detection.region})`);
-      
-      if (tier1Detection.isJobListing) {
-        // AUTO: Job listing page - run TurboPipeline immediately
-        console.log('[ATS Tailor] 🚀 AUTO-TRIGGER: Tier 1 job listing - running TurboPipeline...');
-        // The banner is created INSIDE the gate. Creating it first put
-        // "ATS TAILOR / Generating PDF..." over the page before anything
-        // had checked whether the user wanted the extension running at
-        // all, so switching the toggle off changed nothing visible.
-        setTimeout(async () => {
-          try {
-            if (!(await autoRunAllowed())) {
-              console.log('[ATS Tailor] Tier 1 auto-trigger skipped: AI Page Autofill is OFF');
-              return;
-            }
-            createStatusBanner();
-            updateBanner(`🏆 Tier 1: ${tier1Detection.company} - Auto-tailoring...`, 'working');
-            await runTier1TurboPipeline(tier1Detection);
-          } catch (e) {
-            console.error('[ATS Tailor] Tier 1 auto-trigger error:', e);
-            // Fallback to standard flow
-            autoTailorDocuments();
-          }
-        }, 25); // SPEED: Reduced from 50ms to 25ms for faster startup
-        return;
-      } else {
-        // MANUAL: Career page - just show banner, user clicks to tailor
-        console.log('[ATS Tailor] 📋 Tier 1 career page - manual tailor mode');
-        createStatusBanner();
-        updateBanner(`🏆 ${tier1Detection.company} detected - Click to tailor`, 'info');
-        triggerPopupExtractApply();
-        return;
-      }
+      console.log(`[ATS Tailor] Tier 1 company detected: ${tier1Detection.company} (standard pipeline)`);
     }
-    
+
     // ============ NON-TIER 1 ATS PATH ============
     // Trigger popup Extract & Apply immediately on ATS detection
     setTimeout(() => {
