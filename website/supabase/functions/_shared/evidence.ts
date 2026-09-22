@@ -165,14 +165,12 @@ const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : v
 export function buildEvidenceSources(profile: any): EvidenceSource[] {
   const sources: EvidenceSource[] = [];
   const seen = new Set<string>();
-  const push = (label: string, text: unknown, kind: EvidenceSource["kind"]) => {
-    // ONE ENTRY, ONE SOURCE. Flattening a list into a single string puts
-    // every item inside one another's context, and the negation test
-    // reads backwards from the term it found: a project listing
-    // ["No Kafka experience", "Python"] became "No Kafka experience,
-    // Python" and negated Python along with Kafka.
-    if (Array.isArray(text)) {
-      for (const item of text) push(label, item, kind);
+  // Each array element is its own source. Joining a stack into one string made
+  // ["No Kafka experience", "Python"] a single line, and the negation test -
+  // which reads backwards from the term - then negated Python along with Kafka.
+  const push = (label: string, text: unknown, kind: EvidenceSource["kind"], depth = 0) => {
+    if (Array.isArray(text) && depth < 4) {
+      for (const item of text) push(label, item, kind, depth + 1);
       return;
     }
     const t = evidenceText(text);
@@ -181,6 +179,22 @@ export function buildEvidenceSources(profile: any): EvidenceSource[] {
     if (seen.has(key)) return;
     seen.add(key);
     sources.push({ label, text: t, kind });
+  };
+
+  // Every spelling present is read, not just the first one found: a project
+  // carrying technologies: ["Kafka"] AND tech_stack: ["Python"] reported only
+  // Python, and Kafka came back unsupported on a profile that names it.
+  const pushEveryAlias = (
+    label: string,
+    record: any,
+    keys: string[],
+    kind: EvidenceSource["kind"],
+  ) => {
+    for (const key of keys) {
+      const value = record?.[key];
+      if (value === undefined || value === null) continue;
+      push(label, value, kind);
+    }
   };
 
   // Explicit records: skills, certifications, education, per-role tech lists.
@@ -239,21 +253,17 @@ export function buildEvidenceSources(profile: any): EvidenceSource[] {
       // A description stored as one block is several bullets on one line.
       for (const line of text.split(/\n+/)) push(label, line.replace(/^\s*[-•*]\s*/, ""), "achievement");
     }
-    // EVERY SPELLING PRESENT, NOT THE FIRST ONE FOUND. alias() returns a
-    // single field, so a record carrying both technologies and tech_stack
-    // lost one of them without saying so: a project listing Kafka under
-    // one and Python under the other reported only Python, and Kafka came
-    // back unsupported on a CV that names it.
-    for (const field of ["technologies", "techStack", "tech_stack", "skills", "tools"]) {
-      push(`${label} (recorded tools)`, (r as any)?.[field], "record");
-    }
+    pushEveryAlias(
+      `${label} (recorded tools)`,
+      r,
+      ["technologies", "techStack", "tech_stack", "skills", "tools"],
+      "record",
+    );
   }
   for (const p of asArray(alias(profile, "relevantProjects", "relevant_projects", "projects"))) {
     const proj = p as any;
     const label = evidenceText(alias(proj, "name", "title")) || "project";
-    for (const field of ["techStack", "tech_stack", "technologies", "skills"]) {
-      push(`${label} (recorded stack)`, (proj as any)?.[field], "record");
-    }
+    pushEveryAlias(`${label} (recorded stack)`, proj, ["techStack", "tech_stack", "technologies", "skills"], "record");
     const demonstrations = [
       ...asArray(alias(proj, "description")),
       ...asArray(alias(proj, "bullets", "highlights")),

@@ -76,194 +76,176 @@ export interface CoverLetterOriginality {
   /** Paragraph-level overlap with the CV, measured after removal, 0-1. */
   paragraphOverlaps: number[];
   /**
-   * Paragraphs where EVERY sentence restated a bullet, so the weakest one
-   * was kept rather than letting the paragraph vanish. Each is a paragraph
-   * the writing model should be asked to redo: it had nothing original in
-   * it at all.
+   * Paragraphs where EVERY sentence restated a bullet. The least-restating one
+   * is kept so the paragraph still exists, and the paragraph is reported here as
+   * one the writing model should redo: a letter reached a real employer at 85
+   * words, opening "Additionally, I mentored two junior engineers" with nothing
+   * in front of it, because each individual removal was correct and the hole was
+   * invisible to the loop that made it.
    */
   emptiedParagraphs: string[];
   /**
-   * Sentences put back because removing them left the letter below the
-   * body floor. Originality is enforced up to the point where the
-   * document stops being a letter, and no further.
+   * Sentences put back because removal had taken the body under 150 words.
+   * Reported so the letter can be regenerated rather than the reader handed less.
    */
   restoredForLength: string[];
   /**
-   * Set when the first body paragraph still opens on a demonstrative
-   * ("This approach", "These results"), which points at something the
-   * reader has not been shown. It cannot be stripped without leaving a
-   * subjectless sentence, so it is reported for a rewrite.
+   * A first body paragraph opening on a demonstrative (This, These, Those, That,
+   * Such, It) points back at a paragraph that went, but the word cannot be cut:
+   * removing it leaves a sentence with no subject. Reported for a rewrite instead.
+   * A real letter went out opening "This consultative approach resulted in
+   * improved patient outcomes".
    */
-  danglingOpening: string;
+  danglingOpening: string | null;
 }
+
+const LEADING_CONNECTIVE = /^(additionally|furthermore|moreover|in addition|also|secondly|similarly|likewise)\b[\s,:-]*/i;
+const LEADING_DEMONSTRATIVE = /^(this|these|those|that|such|it)\b/i;
+
+/**
+ * A connective at the start of the FIRST body paragraph points back at something
+ * that is not there. A connective in a later paragraph refers to the paragraph
+ * above it, which is ordinary English, so it is left alone.
+ */
+export function stripOpeningConnective(paragraph: string): string {
+  const stripped = paragraph.replace(LEADING_CONNECTIVE, "");
+  if (stripped === paragraph || !stripped.trim()) return paragraph;
+  return stripped.charAt(0).toUpperCase() + stripped.slice(1);
+}
+
+/** True when the paragraph opens on a demonstrative with nothing above it to refer to. */
+export function hasDanglingOpening(paragraph: string): boolean {
+  return LEADING_DEMONSTRATIVE.test(paragraph.trim());
+}
+
+const bodyWordCount = (paragraphs: string[]): number =>
+  paragraphs
+    .filter((p) => p.trim() && !isStructuralParagraph(p))
+    .reduce((n, p) => n + p.trim().split(/\s+/).filter(Boolean).length, 0);
 
 /**
  * Drops any sentence that restates a CV bullet, and keeps at most ONE past
  * example per paragraph. A sentence is a restatement when 45% or more of its
  * content words come from a single bullet: at that level a reviewer is reading
  * the same claim twice, whatever the wording.
+ *
+ * REMOVAL STOPS AT A 150-WORD BODY. Thinning paragraphs instead of deleting them
+ * keeps every paragraph in place but still allowed a letter to come out as three
+ * sentences. Once the surviving body would fall below 150 words there is no room
+ * for an opening, a proof and a close, so the least-restating removals are put
+ * back, lowest overlap first, until the body clears the floor. The paragraphs
+ * that needed restoring are reported for a rewrite.
  */
 export function enforceCoverLetterOriginality(
   letter: string,
   cvBullets: string[],
-  options: { restatementThreshold?: number } = {},
+  options: { restatementThreshold?: number; minBodyWords?: number } = {},
 ): CoverLetterOriginality {
   const threshold = options.restatementThreshold ?? 0.45;
+  const minBodyWords = options.minBodyWords ?? 150;
   const bullets = (cvBullets || []).map((b) => String(b || "").replace(/^\s*[-•*]\s*/, "")).filter(Boolean);
-  const removedSentences: string[] = [];
   const paragraphOverlaps: number[] = [];
+  const emptied = new Set<string>();
   let maxSentenceOverlap = 0;
 
-  const emptiedParagraphs: string[] = [];
-  const paragraphs = (letter || "").split(/\n{2,}/).map((para) => {
-    if (!para.trim() || isStructuralParagraph(para)) return para;
+  interface Slot {
+    sentence: string;
+    overlap: number;
+    kept: boolean;
+    paraIndex: number;
+  }
+
+  const rawParagraphs = (letter || "").split(/\n{2,}/);
+  const slots: Slot[] = [];
+  const structural = new Map<number, string>();
+
+  rawParagraphs.forEach((para, paraIndex) => {
+    if (!para.trim() || isStructuralParagraph(para)) {
+      structural.set(paraIndex, para);
+      return;
+    }
     let pastExampleKept = false;
-    const kept: string[] = [];
-    const sentences = splitSentences(para);
-    const overlapOf = (sentence: string) =>
-      bullets.reduce((max, b) => Math.max(max, overlapRatio(sentence, b)), 0);
+    const paraSlots: Slot[] = [];
 
-    for (const sentence of sentences) {
-      const best = overlapOf(sentence);
+    for (const sentence of splitSentences(para)) {
+      const best = bullets.reduce((max, b) => Math.max(max, overlapRatio(sentence, b)), 0);
+      let kept = true;
       if (bullets.length && best >= threshold) {
-        removedSentences.push(sentence);
-        continue;
+        kept = false;
+      } else if (looksLikePastExample(sentence, bullets)) {
+        if (pastExampleKept) kept = false;
+        else pastExampleKept = true;
       }
-      if (looksLikePastExample(sentence, bullets)) {
-        if (pastExampleKept) {
-          removedSentences.push(sentence);
-          continue;
-        }
-        pastExampleKept = true;
-      }
-      maxSentenceOverlap = Math.max(maxSentenceOverlap, best);
-      kept.push(sentence);
+      paraSlots.push({ sentence, overlap: best, kept, paraIndex });
     }
 
-    // A PARAGRAPH IS NEVER DELETED, ONLY THINNED.
-    //
-    // Removing sentences one at a time is right. Removing ALL of them
-    // leaves "", the empty paragraph is filtered out below, and the
-    // letter loses a whole paragraph without anything noticing -- each
-    // individual removal was correct and the hole is invisible to the
-    // loop that made it.
-    //
-    // This is not hypothetical. A delivered letter began "Additionally,
-    // I mentored two junior engineers", with nothing in front of it: the
-    // opening paragraph restated a CV bullet, every sentence in it
-    // crossed the threshold, and the paragraph went. Eighty-five words
-    // of body reached a real employer.
-    //
-    // When everything would go, the least-restating sentence stays. A
-    // thin paragraph is a writing problem the report can name. A missing
-    // one is a document that no longer makes sense.
-    if (!kept.length && sentences.length) {
-      let weakest = sentences[0];
-      let lowest = overlapOf(weakest);
-      for (const sentence of sentences) {
-        const score = overlapOf(sentence);
-        if (score < lowest) { lowest = score; weakest = sentence; }
-      }
-      const at = removedSentences.lastIndexOf(weakest);
-      if (at !== -1) removedSentences.splice(at, 1);
-      maxSentenceOverlap = Math.max(maxSentenceOverlap, lowest);
-      kept.push(weakest);
-      emptiedParagraphs.push(para.trim());
+    // A paragraph is thinned, never deleted. When every sentence would go, the
+    // least-restating one stays so the paragraph still exists, and the paragraph
+    // is reported for a rewrite. The removal itself is not weakened: a paragraph
+    // holding one restatement and one original sentence still loses the restatement.
+    if (paraSlots.length && !paraSlots.some((s) => s.kept)) {
+      const least = paraSlots.reduce((min, s) => (s.overlap < min.overlap ? s : min), paraSlots[0]);
+      least.kept = true;
+      emptied.add(para.trim());
     }
-
-    const rebuilt = kept.join(" ").replace(/[ \t]{2,}/g, " ").trim();
-    if (rebuilt) {
-      paragraphOverlaps.push(bullets.reduce((max, b) => Math.max(max, overlapRatio(rebuilt, b)), 0));
-    }
-    return rebuilt;
+    slots.push(...paraSlots);
   });
 
-  // AND NO PARAGRAPH IS LEFT REFERRING TO ONE THAT WENT.
-  //
-  // Thinning a paragraph can still strip the sentence a later one points
-  // back at, and "Additionally" with nothing behind it tells a reader the
-  // document was assembled rather than written. The connective is dropped
-  // and the sentence keeps its meaning; only the back-reference goes.
-  // A DEMONSTRATIVE IS A BACK-REFERENCE TOO.
-  //
-  // The first version caught only connectives. The next letter out
-  // opened "This consultative approach resulted in improved patient
-  // outcomes", which points back just as hard and reads just as broken.
-  // "This approach", "These results", "Such work", "It did" -- all of
-  // them name something the reader has not been shown.
-  //
-  // A demonstrative cannot be stripped the way a connective can, because
-  // removing "This" leaves a sentence with no subject. It is reported
-  // instead, and the length floor below is what actually saves the
-  // letter.
-  const ORPHAN = /^(additionally|furthermore|moreover|in addition|also|secondly|similarly|likewise|besides|what(?:'s| is) more)\b[,]?\s*/i;
-  const DANGLING = /^(this|these|those|that|such|it)\b/i;
-  let seenBody = false;
-  const stitched = paragraphs.map((para) => {
-    if (!para.trim() || isStructuralParagraph(para)) return para;
-    const wasFirst = !seenBody;
-    seenBody = true;
-    if (!wasFirst || !ORPHAN.test(para.trim())) return para;
-    const rest = para.trim().replace(ORPHAN, "");
-    return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : para;
-  });
+  const compose = (): string[] => {
+    const out: string[] = [];
+    let firstBodySeen = false;
+    rawParagraphs.forEach((para, paraIndex) => {
+      if (structural.has(paraIndex)) {
+        out.push(structural.get(paraIndex)!);
+        return;
+      }
+      let rebuilt = slots
+        .filter((s) => s.paraIndex === paraIndex && s.kept)
+        .map((s) => s.sentence)
+        .join(" ")
+        .replace(/[ \t]{2,}/g, " ")
+        .trim();
+      if (rebuilt && !firstBodySeen) {
+        firstBodySeen = true;
+        rebuilt = stripOpeningConnective(rebuilt);
+      }
+      out.push(rebuilt);
+    });
+    return out;
+  };
 
-  // ORIGINALITY IS NEVER ENFORCED DOWN TO NOTHING.
-  //
-  // This is the guarantee that was missing, and the one that matters.
-  // Two letters went to real employers at 85 and 80 words of body, both
-  // opening on a reference to a paragraph that had been removed. Every
-  // deletion was individually correct and the result was not a letter.
-  //
-  // Removal is capped by the document: sentences come back, least
-  // restating first, until the body clears the floor. A letter carrying
-  // one sentence that echoes the CV is a letter. One that is three
-  // sentences long is a fragment, and no amount of originality makes it
-  // worth sending.
-  const FLOOR_WORDS = 150;
-  let body = stitched.filter((p) => p.trim() && !isStructuralParagraph(p));
+  // Put the least-restating removals back, lowest overlap first, until the body
+  // clears the floor. A letter that survives removal is worth more than a letter
+  // with nothing left to read, and what came back is reported so the letter can
+  // be regenerated rather than the reader handed less.
   const restoredForLength: string[] = [];
-  const countWords = (list: string[]) =>
-    list.join(" ").split(/\s+/).filter(Boolean).length;
-
-  if (removedSentences.length && countWords(body) < FLOOR_WORDS) {
-    const byLeastRestating = removedSentences
-      .map((sentence) => ({
-        sentence,
-        overlap: bullets.reduce((max, b) => Math.max(max, overlapRatio(sentence, b)), 0),
-      }))
-      .sort((a, b) => a.overlap - b.overlap);
-    for (const { sentence } of byLeastRestating) {
-      if (countWords(body) >= FLOOR_WORDS) break;
-      restoredForLength.push(sentence);
-      body = body.concat(sentence);
-      const at = removedSentences.indexOf(sentence);
-      if (at !== -1) removedSentences.splice(at, 1);
+  let composed = compose();
+  if (minBodyWords > 0 && bodyWordCount(composed) < minBodyWords) {
+    const restorable = slots.filter((s) => !s.kept).sort((a, b) => a.overlap - b.overlap);
+    for (const slot of restorable) {
+      slot.kept = true;
+      restoredForLength.push(slot.sentence);
+      emptied.add(rawParagraphs[slot.paraIndex].trim());
+      composed = compose();
+      if (bodyWordCount(composed) >= minBodyWords) break;
     }
   }
 
-  // Restored sentences rejoin the last body paragraph rather than
-  // standing alone, so the letter keeps its shape.
-  let out = stitched.filter((p) => p.trim());
-  if (restoredForLength.length) {
-    for (let i = out.length - 1; i >= 0; i--) {
-      if (isStructuralParagraph(out[i])) continue;
-      out[i] = (out[i].trim() + " " + restoredForLength.join(" ")).replace(/[ \t]{2,}/g, " ");
-      break;
-    }
+  const removedSentences = slots.filter((s) => !s.kept).map((s) => s.sentence);
+  for (const s of slots) if (s.kept) maxSentenceOverlap = Math.max(maxSentenceOverlap, s.overlap);
+  const body = composed.filter((p) => p.trim() && !isStructuralParagraph(p));
+  for (const para of body) {
+    paragraphOverlaps.push(bullets.reduce((max, b) => Math.max(max, overlapRatio(para, b)), 0));
   }
-
-  const firstBody = out.find((p) => p.trim() && !isStructuralParagraph(p)) || "";
-  const danglingOpening = DANGLING.test(firstBody.trim()) ? firstBody.trim().slice(0, 120) : "";
 
   return {
-    text: out.join("\n\n"),
-    emptiedParagraphs,
-    restoredForLength,
-    danglingOpening,
+    text: composed.filter((p) => p.trim()).join("\n\n"),
     removedSentences,
     maxSentenceOverlap,
     paragraphOverlaps,
+    emptiedParagraphs: [...emptied],
+    restoredForLength,
+    danglingOpening: body.length && hasDanglingOpening(body[0]) ? body[0].trim() : null,
   };
 }
 

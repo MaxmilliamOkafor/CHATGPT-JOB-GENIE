@@ -346,7 +346,6 @@ serve(async (req) => {
       keywords = {};
     }
 
-    // NINE CATEGORIES ARE ASKED FOR. ALL NINE ARE READ.
     const PRIMARY = [
       "priority_keywords", "required_skills", "preferred_skills",
       "tools_and_platforms", "soft_skills",
@@ -356,8 +355,8 @@ serve(async (req) => {
       "key_responsibilities", "industry_keywords",
     ];
 
-    // Counted BEFORE our own filters run, so "the model returned nothing"
-    // can be told apart from "we threw everything it returned away".
+    // Counted BEFORE our own filters run, so "the model returned nothing" can
+    // be told apart from "we threw everything it returned away".
     let rawTotal = 0;
     for (const key of [...PRIMARY, ...SECONDARY]) {
       const raw = Array.isArray(keywords[key]) ? keywords[key] : [];
@@ -365,12 +364,9 @@ serve(async (req) => {
       keywords[key] = clean(raw);
     }
 
-    // The bug this replaces: the prompt asks for nine categories, all nine
-    // were cleaned, and then only these five were summed. A posting whose
-    // requirements the model filed under experience_requirements or
-    // key_responsibilities extracted perfectly well and was then reported
-    // as "No keywords could be extracted from this posting" -- blaming the
-    // posting for a bucket this function chose not to look in.
+    // Build categorized output for the extension UI. The secondary buckets are
+    // a fallback, never a merge: a responsibility on a keyword chip reads as a
+    // miss, so they are read only when every skill bucket came back empty.
     let allKeywords = PRIMARY.flatMap((k) => keywords[k] || []);
     if (allKeywords.length === 0) {
       allKeywords = SECONDARY.flatMap((k) => keywords[k] || []);

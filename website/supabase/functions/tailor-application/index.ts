@@ -3376,13 +3376,6 @@ ${JSON.stringify(userProfile.relevantProjects || [], null, 2)}
    OUTPUT HYGIENE: Plain text only - no markdown, no asterisks, no bullet symbols other than "- " at the start of bullet lines. No em dashes anywhere; use a plain hyphen. Section headings are exactly: PROFESSIONAL SUMMARY, PROFESSIONAL EXPERIENCE, TECHNICAL SKILLS, PROJECTS, CERTIFICATIONS, EDUCATION. Never write a heading inline with content. Never emit the same section twice.
 
    COVER LETTER FIGURES ARE QUOTED, NOT PARAPHRASED: any number that appears in the cover letter MUST be copied from the CV with the SAME noun attached. A real pair went out with the CV saying "cut the manual review QUEUE by 40%" and the letter saying "reducing manual review TIME by 40%" -- a queue and a time are different claims, and a reviewer holding both documents sees an applicant whose own numbers do not agree. If the exact phrasing does not fit the sentence, drop the figure from the letter rather than restate it loosely; the CV already carries it.
-   COVER LETTER SHAPE - FOUR PARAGRAPHS, IN THIS ORDER, EVERY TIME. A letter is never delivered with a paragraph missing, and the FIRST body paragraph is never omitted: a delivered letter began "Additionally, I mentored two junior engineers" with nothing in front of it, which tells a reader the document was assembled rather than written.
-   (1) OPENING - what the candidate's background is and which part of THIS posting's work it bears on. Do NOT open by announcing the application ("I am applying for the X position at Y"): the letter already carries a "Re: Application for X" line above the salutation, so that sentence repeats what is directly above it and spends the first line a reader reads on something they already know.
-   (2) PROOF - one specific thing the candidate did and what came of it, compressed to its point. This must NOT retell a CV bullet: a reviewer holds both documents, and a letter that repeats the bullets is a wasted page. Take the shape of the work, not the wording. A measured pair went out at 61% and 41% word overlap with the CV's own bullets.
-   (3) THIS EMPLOYER - the specific thing about this company or its work, connected to the candidate's own, as described immediately below.
-   (4) CLOSE - one sentence. Not two, and never a paragraph of thanks.
-   NEVER BEGIN A PARAGRAPH WITH "Additionally", "Furthermore", "Moreover", "In addition", "Also", "Secondly", "Similarly" or "Likewise". A connective points back at something, and if the paragraph it pointed at is not there the letter reads as truncated. Write each paragraph so it stands where it is.
-   BODY LENGTH: at least 150 words between the salutation and the sign-off, and at most 350. Below 150 there is no room for an opening, a proof and a close, so one of the three is missing.
    THE COVER LETTER MUST SAY WHY THIS EMPLOYER: name something specific to THIS company from the posting -- the team, the product, the stated problem, the market -- and connect it to the candidate's own work. "the projects at [Company]" and "your innovative culture" are filler and count for nothing: they read identically for every employer, which is exactly what a reviewer is scanning for. If the posting genuinely says nothing specific, write about the WORK described in it rather than inventing a reason to admire the company.
 
 2) CREATE COVER LETTER:
@@ -3396,7 +3389,13 @@ ${JSON.stringify(userProfile.relevantProjects || [], null, 2)}
 
    Dear Hiring Manager,
 
-   [Four paragraphs, EVIDENCE FIRST. 1) Open on the single most relevant piece of the candidate's own recorded work for this posting - what was built or delivered, the method, and the recorded result. No statement of interest, no compliment. 2) A second specific achievement addressing a different requirement of this posting, quoting its figure exactly as the CV states it. 3) The connection to the work this posting describes, in that role's own terms. 4) A one-line close: availability and a request to discuss. Nothing else.
+   [FOUR PARAGRAPHS, ALWAYS, IN THIS ORDER. A letter missing one of them is not deliverable.
+   1) OPENING: what the candidate's background is and which part of THIS posting's work it bears on. Never open by announcing the application ("I am applying for the X position at Y", "I am writing to apply for..."): the "Re: Application for ${jobTitle}" line sits directly above the salutation, so that sentence repeats what is immediately above it.
+   2) PROOF: one specific thing the candidate did and what came of it, compressed to its point. Never a retelling of a CV bullet - a measured pair went out at 61% and 41% word overlap with the CV's own bullets, and a reviewer holding both documents reads the same claim twice.
+   3) THIS EMPLOYER: the specific thing about this company or its work, connected to the candidate's own.
+   4) CLOSE: one sentence. Never a paragraph of thanks.
+   NEVER begin any paragraph with a connective ("Additionally", "Furthermore", "Moreover", "In addition", "Also", "Secondly", "Similarly", "Likewise").
+   LENGTH: the body between the salutation and the sign-off is at least 150 words and at most 350. Below 150 words there is no room for an opening, a proof and a close, so one of the three is missing.
 
    COVER LETTER: NO ENTHUSIASM, NO PRAISE, NO PREDICTIONS. These are all forbidden and must not appear in any form: expressions of excitement or eagerness ("excited", "thrilled", "delighted", "eager", "keen to", "passionate"); praise of the employer ("industry leader", "impressive", "admire", "innovative culture", "world-class team", "cutting-edge work"); and predictions about the candidate's future behaviour ("would adapt quickly", "quick learner", "hit the ground running", "confident I would thrive", "ramp up fast", "eager to learn"). A prediction is not evidence and a reviewer discounts it entirely. Every sentence must either state something the candidate has actually done, or state something the posting actually says. If a sentence does neither, delete it.
 
@@ -4466,6 +4465,27 @@ ${
       const original = enforceCoverLetterOriginality(result.tailoredCoverLetter, cvBullets);
       result.tailoredCoverLetter = original.text;
       result.coverLetterRestatementRemoved = original.removedSentences;
+      // A paragraph is thinned, never emptied: where every sentence restated a
+      // bullet the least-restating one stays and the paragraph is reported here.
+      result.coverLetterParagraphsToRewrite = original.emptiedParagraphs;
+      if (original.emptiedParagraphs.length) {
+        console.warn(
+          `[COVER LETTER] ${original.emptiedParagraphs.length} paragraph(s) restated the CV throughout and should be rewritten`,
+        );
+      }
+      // Removal is capped by the document: sentences put back to clear the
+      // 150-word floor are reported so the letter can be regenerated.
+      result.coverLetterRestoredForLength = original.restoredForLength;
+      if (original.restoredForLength.length) {
+        console.warn(
+          `[COVER LETTER] ${original.restoredForLength.length} sentence(s) restored to keep the body above 150 words`,
+        );
+      }
+      // A demonstrative opening cannot be stripped without losing the subject.
+      result.coverLetterDanglingOpening = original.danglingOpening;
+      if (original.danglingOpening) {
+        console.warn("[COVER LETTER] first body paragraph opens on a demonstrative and should be rewritten");
+      }
       result.coverLetterOverlap = {
         maxSentenceOverlap: Math.round(original.maxSentenceOverlap * 100),
         paragraphOverlaps: original.paragraphOverlaps.map((p) => Math.round(p * 100)),
