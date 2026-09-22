@@ -187,3 +187,19 @@ td a:hover { text-decoration: underline; }
 
 .harvest-bar { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--bg-2); margin-bottom: 14px; }
+
+/* TWO NUMBERS, BOTH NAMED.
+ *
+ * There was one big number on this panel and it read "114". It counts
+ * Google searches, and it was taken for a job count -- reasonably, since
+ * nothing on screen said otherwise and no other number was visible. The
+ * jobs figure now sits beside it, so the two can never be confused for
+ * each other again. */
+.stats { display: flex; gap: 10px; flex-wrap: wrap; }
+.stat { min-width: 150px; text-align: left; }
+.stat-label { font-size: 12px; font-weight: 600; color: var(--text-2); margin-top: 2px; }
+.stat .muted { display: block; margin-top: 1px; }
+.stat-link { background: none; border: 0; padding: 4px 8px; margin: -4px -8px;
+  border-radius: 8px; cursor: pointer; font: inherit; color: inherit; }
+.stat-link:hover { background: var(--card-hover); }
+.stat-link:hover .muted { color: var(--accent-hover); }

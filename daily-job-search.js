@@ -197,9 +197,14 @@
     $('tabSearchCount').textContent = String(current.searches.length);
     const st = current.stats || {};
     const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+    // Say where the number comes from. It is arithmetic -- batches times
+    // location runs times pages -- and reading it as a job count is the
+    // obvious mistake when nothing says otherwise.
     $('summaryText').textContent = current.searches.length
-      ? 'searches: ' + plural(st.keywords, 'keyword') + ' across ' + plural(st.platforms, 'board') + ', ' + plural(st.scopes, 'remote option') + ', ' + plural(st.locationRuns, 'location run')
-      : 'searches';
+      ? plural(st.keywords, 'keyword') + ' across ' + plural(st.platforms, 'board')
+        + ', ' + plural(st.locationRuns, 'location run')
+      : '';
+    updateJobsSoFar();
     for (const id of ['copyUrls', 'copyQueries', 'downloadTxt', 'downloadCsv',
       'downloadJson', 'openBatch']) $(id).disabled = !visible.length;
     updateBatchStatus();
@@ -304,6 +309,26 @@
   // return what is actually open, with the real posted date. All they
   // need is the company, which is the part the searches above are good
   // at finding, so a company learned once is kept and polled from then on.
+  /**
+   * Every distinct job URL known, from either route.
+   *
+   * Shown beside the search count so the two are never read as the same
+   * thing: 114 searches with 0 jobs is a perfectly normal state and used
+   * to look like 114 jobs.
+   */
+  function jobsKnown() {
+    const seen = new Set();
+    for (const j of jobs) if (j && j.url) seen.add(String(j.url).toLowerCase());
+    for (const h of harvested) if (h && h.url) seen.add(String(h.url).toLowerCase());
+    return seen.size;
+  }
+
+  function updateJobsSoFar() {
+    const n = jobsKnown();
+    $('jobsSoFar').textContent = String(n);
+    $('tabJobCount').textContent = String(n);
+  }
+
   function setJobStatus(msg, isError) {
     const el = $('jobStatus');
     el.textContent = msg || '';
@@ -345,6 +370,7 @@
     $('harvestCount').textContent = String(harvested.length);
     $('useHarvested').disabled = !harvested.length;
     $('clearHarvested').disabled = !harvested.length;
+    updateJobsSoFar();
   }
 
   function useHarvested() {
@@ -416,8 +442,11 @@
     body.appendChild(frag);
     $('jobsEmpty').style.display = jobs.length ? 'none' : '';
     $('jobCount').textContent = String(jobs.length);
-    $('tabJobCount').textContent = String(jobs.length);
-    $('jobSummary').textContent = jobs.length === 1 ? 'job' : 'jobs';
+    $('jobSummary').textContent = jobs.length
+      ? 'across ' + new Set(jobs.map((j) => j.company)).size + ' compan'
+        + (new Set(jobs.map((j) => j.company)).size === 1 ? 'y' : 'ies')
+      : '';
+    updateJobsSoFar();
     for (const id of ['downloadJobsCsv', 'downloadJobsScraperCsv', 'copyJobUrls']) $(id).disabled = !jobs.length;
   }
 
@@ -510,6 +539,9 @@
       !current.searches.length);
     });
     for (const [tab] of TABS) $(tab).addEventListener('click', () => showTab(tab));
+    // The jobs figure on the search tab is the answer to "where are the
+    // actual jobs", so it takes you there.
+    $('goToJobs').addEventListener('click', () => showTab('tabJobs'));
 
     $('copyUrls').addEventListener('click', () => copy(D.toText(visible), visible.length + ' URLs'));
     $('copyQueries').addEventListener('click', () => copy(visible.map((s) => s.query).join('\n') + '\n', visible.length + ' queries'));

@@ -126,9 +126,17 @@
 
       <div class="pane results" id="paneSearches" role="tabpanel" aria-labelledby="tabSearches">
         <div class="summary">
-          <div>
-            <div class="big" id="searchCount">0</div>
-            <div class="muted" id="summaryText">searches</div>
+          <div class="stats">
+            <div class="stat">
+              <div class="big" id="searchCount">0</div>
+              <div class="stat-label">Google searches to open</div>
+              <div class="muted" id="summaryText"></div>
+            </div>
+            <button type="button" class="stat stat-link" id="goToJobs">
+              <div class="big" id="jobsSoFar">0</div>
+              <div class="stat-label">job URLs found so far</div>
+              <div class="muted">these are the ones you apply to &rarr;</div>
+            </button>
           </div>
           <div class="summary-actions">
             <button type="button" class="btn btn-primary" id="copyUrls">Copy all URLs</button>
@@ -200,9 +208,10 @@
         <div class="chips" id="companyChips" aria-live="polite"></div>
 
         <div class="summary">
-          <div>
+          <div class="stat">
             <div class="big" id="jobCount">0</div>
-            <div class="muted" id="jobSummary">jobs</div>
+            <div class="stat-label">real job URLs, ready to export</div>
+            <div class="muted" id="jobSummary"></div>
           </div>
           <div class="summary-actions">
             <button type="button" class="btn btn-primary" id="fetchJobs">Fetch today's postings</button>
