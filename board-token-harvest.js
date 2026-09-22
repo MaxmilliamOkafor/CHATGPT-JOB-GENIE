@@ -30,6 +30,7 @@
   const JOBS_KEY = 'dailyJobSearchHarvestedJobs';
   const COMPANIES_KEY = 'dailyJobSearchCompanies';
   const MAX_JOBS = 5000;                     // a cap, so storage cannot run away
+  const KEEP_DAYS = 30;                      // a posting older than this is usually filled
 
   function linksOnPage() {
     const out = [];
@@ -64,9 +65,12 @@
       added++;
     }
     if (!added) return 0;
-    // Oldest first out, so a long-running list keeps what was seen most
-    // recently rather than refusing everything once it is full.
-    const trimmed = jobs.slice(-MAX_JOBS);
+    // Age out before capping. A posting seen five weeks ago is usually
+    // filled, and a list that only ever grows turns a daily run into an
+    // archive crawl. Then oldest-first out, so a long-running list keeps
+    // what was seen most recently rather than refusing everything once
+    // it is full.
+    const trimmed = A.pruneOlderThan(jobs, KEEP_DAYS, new Date(), 'seenAt').slice(-MAX_JOBS);
 
     // ---- companies, the same list the Actual jobs tab polls
     const companies = Array.isArray(store[COMPANIES_KEY]) ? store[COMPANIES_KEY] : [];

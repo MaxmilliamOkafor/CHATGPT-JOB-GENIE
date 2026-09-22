@@ -9,6 +9,9 @@
   const PRESET_KEY = 'dailyJobSearchPreset';
   const COMPANIES_KEY = 'dailyJobSearchCompanies';
   const HARVEST_KEY = 'dailyJobSearchHarvestedJobs';
+  const JOBS_KEY = 'dailyJobSearchJobs';        // survives closing the page
+  const TAKEN_KEY = 'dailyJobSearchExported';   // what has already gone out
+  const KEEP_DAYS = 30;                          // a posting older than this is usually filled
 
   // Built-in starting list, used by "Load my saved list" until one is saved.
   const DEFAULT_PRESET = 'Risk, Security, Fraud, Analyst, Business, Reporting, Compliance, Privacy, Regulatory, Customer, Client, Account, Consultant, Advisory, Presales, Governance, Audit, Assurance, Delivery, Service, Operations, Project, Programme, Scrum, Deployment, Implementation, Onboarding, Product, Strategy, Transformation, Risk Analyst, Risk Manager, GRC, Business Analyst, Systems Analyst, Reporting Analyst, Compliance Analyst, Compliance Manager, Customer Success, Account Manager, Client Manager, Technology Consultant, Solutions Consultant, Implementation Specialist, IT Audit, Controls Analyst, Service Delivery, Operations Manager, IT Service Manager, Project Manager, Program Manager, Project Coordinator, Operations Analyst, Business Operations, Operations Specialist, Product Owner, Product Manager, Onboarding Specialist, GRC Analyst, IT Risk Analyst, Third Party Risk, Business Systems Analyst, Functional Consultant, Data Privacy Analyst, Regulatory Technology, Customer Success Manager, Technical Account Manager, Client Services Manager, Implementation Consultant, Presales Consultant, AI Governance, IT Governance, IT Auditor, Service Delivery Manager, IT Operations Manager, Incident Manager, IT Project Manager, Technical Program Manager, Scrum Master, Product Operations, Revenue Operations, Onboarding Manager, Partner Manager, Data, Healthcare, Technology, Python, SQL, Technical, Cybersecurity, Management, Switzerland, AWS, Cloud, Germany, AI, Digital, Solutions, Quant, Fintech, Azure, Computer Science';
@@ -21,6 +24,7 @@
   let companies = [];   // [{ board, token }] -- remembered between runs
   let jobs = [];        // what the tab is showing: harvested and/or fetched
   let harvested = [];   // postings the content script read off results pages
+  let taken = {};       // canonical url -> when it was first exported
 
   // ---- storage (chrome.storage when running as the extension, localStorage otherwise)
   const hasChromeStorage = typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local;
@@ -373,7 +377,10 @@
     updateJobsSoFar();
   }
 
-  function useHarvested() {
+  // Awaited, not fired and forgotten. localStorage writes synchronously
+  // so a missing await is invisible in a browser test, but chrome.storage
+  // is async: close the page on the next tick and the list is gone.
+  async function useHarvested() {
     // Straight into the same list the board fetch fills, so one export
     // covers both routes and the dedupe is shared.
     jobs = A.dedupe(harvested.map((h) => ({
@@ -382,6 +389,7 @@
       title: '', location: '', department: '', remote: false,
       postedAt: '', id: '', url: h.url,
     })).concat(jobs));
+    await save(JOBS_KEY, jobs);
     renderJobs();
     setJobStatus('Added ' + harvested.length + ' job URL'
       + (harvested.length === 1 ? '' : 's') + ' picked up from results pages. '
@@ -411,13 +419,21 @@
     return 'both';
   }
 
+  /** What the table shows: everything, or only what has not gone out. */
+  function shownJobs() {
+    return $('freshOnly').checked ? A.freshOnly(jobs, taken) : jobs;
+  }
+
   function renderJobs() {
     const body = $('jobsBody');
     body.textContent = '';
     const frag = document.createDocumentFragment();
-    jobs.forEach((j, i) => {
+    const rows = shownJobs();
+    rows.forEach((j, i) => {
       const tr = document.createElement('tr');
-      if (opened.has(j.url)) tr.className = 'opened';
+      // Dim what has already gone out, so it reads as taken rather than
+      // as new even when the filter is off.
+      if (opened.has(j.url) || A.wasExported(taken, j.url)) tr.className = 'opened';
       const posted = j.postedAt ? j.postedAt.slice(0, 10) : '—';
       // A harvested posting has a URL and a company and nothing else --
       // a search result carries no posted date. Showing the URL's own
@@ -440,14 +456,19 @@
       frag.appendChild(tr);
     });
     body.appendChild(frag);
-    $('jobsEmpty').style.display = jobs.length ? 'none' : '';
-    $('jobCount').textContent = String(jobs.length);
-    $('jobSummary').textContent = jobs.length
-      ? 'across ' + new Set(jobs.map((j) => j.company)).size + ' compan'
-        + (new Set(jobs.map((j) => j.company)).size === 1 ? 'y' : 'ies')
-      : '';
+    $('jobsEmpty').style.display = rows.length ? 'none' : '';
+    $('jobsEmpty').textContent = jobs.length
+      ? 'Every job here has already been exported. Untick the box to see them.'
+      : 'Add a company, then fetch.';
+    $('jobCount').textContent = String(rows.length);
+    const firms = new Set(rows.map((j) => j.company).filter(Boolean)).size;
+    $('jobSummary').textContent = rows.length && firms
+      ? 'across ' + firms + ' compan' + (firms === 1 ? 'y' : 'ies') : '';
+    // Never hide silently: say how many are being held back and why.
+    const hidden = jobs.length - rows.length;
+    $('takenCount').textContent = hidden ? '(' + hidden + ' hidden)' : '';
     updateJobsSoFar();
-    for (const id of ['downloadJobsCsv', 'downloadJobsScraperCsv', 'copyJobUrls']) $(id).disabled = !jobs.length;
+    for (const id of ['downloadJobsCsv', 'downloadJobsScraperCsv', 'copyJobUrls']) $(id).disabled = !rows.length;
   }
 
   async function fetchJobs() {
@@ -488,6 +509,7 @@
       exclude: D.parseKeywords(form.excludeTerms).concat(D.seniorityTerms(form.excludeSeniority)),
       require: D.parseKeywords(form.requireTerms),
     }));
+    await save(JOBS_KEY, jobs);
     renderJobs();
     btn.disabled = !companies.length;
 
@@ -561,6 +583,18 @@
 
     companies = (await load(COMPANIES_KEY)) || [];
     renderCompanies();
+
+    // THE LIST SURVIVES CLOSING THE PAGE.
+    //
+    // A fetch lived in a local variable, so shutting the tab threw away
+    // every job it had just collected and the next visit started at
+    // zero. Both the list and the record of what has been exported are
+    // pruned on load: a posting nobody applied to in a month is filled,
+    // and an unbounded list turns a daily run into an archive crawl.
+    const now = new Date();
+    jobs = A.pruneOlderThan((await load(JOBS_KEY)) || [], KEEP_DAYS, now, 'postedAt');
+    taken = A.pruneExported((await load(TAKEN_KEY)) || {}, KEEP_DAYS * 3, now);
+    $('freshOnly').addEventListener('change', renderJobs);
     renderJobs();
     await loadHarvested();
     $('useHarvested').addEventListener('click', useHarvested);
@@ -587,29 +621,48 @@
       setJobStatus('Forgot every company.');
     });
     $('fetchJobs').addEventListener('click', fetchJobs);
-    $('downloadJobsCsv').addEventListener('click', () => {
-      if (refuseEmpty(jobs.length, companies.length
+    // EXPORTING IS TAKING.
+    //
+    // Whatever leaves in a file is on its way into an application queue,
+    // so it is recorded as taken and drops out of tomorrow's list. That
+    // is what makes a daily run daily rather than the same list again.
+    async function recordTaken(rows) {
+      taken = A.markExported(taken, rows.map((j) => j.url));
+      await save(TAKEN_KEY, taken);
+      renderJobs();
+    }
+
+    $('downloadJobsCsv').addEventListener('click', async () => {
+      const rows = shownJobs();
+      if (refuseEmpty(rows.length, companies.length
         ? 'press "Fetch today\'s postings" first.'
         : 'add a company, then fetch.', setJobStatus)) return;
       const stamp = new Date().toISOString().slice(0, 10);
-      downloadAs(A.toCsv(jobs), 'jobs-' + stamp + '.csv', 'text/csv');
-      setJobStatus('Downloaded ' + jobs.length + ' job' + (jobs.length === 1 ? '' : 's') + '.');
+      downloadAs(A.toCsv(rows), 'jobs-' + stamp + '.csv', 'text/csv');
+      await recordTaken(rows);
+      setJobStatus('Downloaded ' + rows.length + ' job' + (rows.length === 1 ? '' : 's')
+        + '. Marked as exported, so they will not come back tomorrow.');
     });
     // Real posting URLs, in the format the scraper can read. This is the
     // shorter route to the same place: no Google, no result pages, just
     // the jobs.
-    $('downloadJobsScraperCsv').addEventListener('click', () => {
-      if (refuseEmpty(jobs.length, companies.length
+    $('downloadJobsScraperCsv').addEventListener('click', async () => {
+      const rows = shownJobs();
+      if (refuseEmpty(rows.length, companies.length
         ? 'press "Fetch today\'s postings" first.'
         : 'add a company, then fetch.', setJobStatus)) return;
       const stamp = new Date().toISOString().slice(0, 10);
-      downloadAs(A.toScraperCsv(jobs, ['board', 'company', 'title', 'location', 'postedAt']),
+      downloadAs(A.toScraperCsv(rows, ['board', 'company', 'title', 'location', 'postedAt']),
         'job-urls-for-scraper-' + stamp + '.csv', 'text/csv');
-      setJobStatus('Downloaded ' + jobs.length + ' job URL'
-        + (jobs.length === 1 ? '' : 's') + ' in Ultimate Web Scraper import format.');
+      await recordTaken(rows);
+      setJobStatus('Downloaded ' + rows.length + ' job URL'
+        + (rows.length === 1 ? '' : 's') + ', ready to import. Marked as exported.');
     });
-    $('copyJobUrls').addEventListener('click', () =>
-      copy(jobs.map((j) => j.url).join('\n') + '\n', jobs.length + ' job URLs', setJobStatus));
+    $('copyJobUrls').addEventListener('click', async () => {
+      const rows = shownJobs();
+      await copy(rows.map((j) => j.url).join('\n') + '\n', rows.length + ' job URLs', setJobStatus);
+      await recordTaken(rows);
+    });
 
     regenerate();
   }

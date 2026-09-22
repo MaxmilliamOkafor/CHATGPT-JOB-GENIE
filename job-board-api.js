@@ -419,8 +419,69 @@
     });
   }
 
+  // WHAT YOU ALREADY TOOK IS NOT FRESH.
+  //
+  // A daily run over the same boards returns the same postings until
+  // they close. Without a memory of what has already gone into the
+  // queue, day two is day one again, and the same job gets applied to
+  // twice from the same address -- which the employer can see.
+  //
+  // The memory is keyed on the canonical URL, so the same posting behind
+  // a different tracking tag is still recognised as taken.
+  function markExported(taken, urls, now) {
+    const at = (now ? new Date(now) : new Date()).toISOString();
+    const out = Object.assign({}, taken || {});
+    for (const u of Array.isArray(urls) ? urls : []) {
+      const key = canonicalPostingUrl(u).toLowerCase();
+      if (key && !out[key]) out[key] = at;     // keep the FIRST time it went out
+    }
+    return out;
+  }
+
+  function wasExported(taken, url) {
+    const key = canonicalPostingUrl(url).toLowerCase();
+    return !!(key && taken && taken[key]);
+  }
+
+  /** The ones that have never been exported. */
+  function freshOnly(jobs, taken) {
+    return (Array.isArray(jobs) ? jobs : []).filter((j) => j && !wasExported(taken, j.url));
+  }
+
+  /**
+   * Drop what is too old to still be open.
+   *
+   * A posting harvested five weeks ago is usually filled, and a list
+   * that only ever grows turns a daily run into an archive crawl.
+   */
+  function pruneOlderThan(rows, days, now, field) {
+    const key = field || 'seenAt';
+    const cutoff = (now ? now.getTime() : Date.now()) - Math.max(0, Number(days) || 0) * 86400000;
+    return (Array.isArray(rows) ? rows : []).filter((r) => {
+      if (!r) return false;
+      // No date is not evidence of being old. `new Date(undefined || 0)`
+      // is the epoch, which is older than any cutoff, so the obvious
+      // spelling of this silently dropped every row written before the
+      // field existed.
+      if (!r[key]) return true;
+      const t = new Date(r[key]).getTime();
+      return Number.isNaN(t) ? true : t >= cutoff;
+    });
+  }
+
+  function pruneExported(taken, days, now) {
+    const cutoff = (now ? now.getTime() : Date.now()) - Math.max(0, Number(days) || 0) * 86400000;
+    const out = {};
+    for (const [url, at] of Object.entries(taken || {})) {
+      const t = new Date(at).getTime();
+      if (Number.isNaN(t) || t >= cutoff) out[url] = at;
+    }
+    return out;
+  }
+
   const api = {
     BOARDS, CSV_COLUMNS, WINDOW_HOURS,
+    markExported, wasExported, freshOnly, pruneOlderThan, pruneExported,
     boardOf, tokenFromUrl, harvestTokens, apiUrlFor, parseJobs, toCsv, toScraperCsv, dedupe, since,
     isPostingUrl, canonicalPostingUrl, unwrapRedirect, harvestPostings,
     hoursFor, recentOnly, matchesAny, matchJobs,
