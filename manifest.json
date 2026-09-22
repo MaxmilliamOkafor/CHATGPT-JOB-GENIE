@@ -328,6 +328,7 @@
         "strategic-keyword-integration.js",
         "qualification-threshold-engine.js",
         "apply-verdict.js",
+        "email-reveal.js",
         "jd-contact-sources.js",
         "jd-contact-extractor.js",
         "career-boost-engine.js",
@@ -373,6 +374,7 @@
       ],
       "js": [
         "ats-platforms.js",
+        "email-reveal.js",
         "jd-contact-sources.js",
         "linkedin-people-search.js",
         "profile-web-search.js",
@@ -468,6 +470,7 @@
         "strategic-keyword-integration.js",
         "qualification-threshold-engine.js",
         "apply-verdict.js",
+        "email-reveal.js",
         "jd-contact-sources.js",
         "contact-enrichment.js",
         "linkedin-people-search.js",

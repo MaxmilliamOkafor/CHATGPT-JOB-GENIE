@@ -295,7 +295,10 @@
    */
   function extract(o) {
     const opts = o || {};
-    const jdText = String(opts.jdText || '');
+    // Disguised addresses ("jobs [at] acme [dot] com", "&#64;") written
+    // out first, so the scan below sees what a person reading it sees.
+    const _reveal = (typeof EmailReveal !== 'undefined' ? EmailReveal : (typeof global !== 'undefined' && global.EmailReveal) || null);
+    const jdText = _reveal ? _reveal.revealText(String(opts.jdText || '')) : String(opts.jdText || '');
     const url = String(opts.url || '');
     const own = String(opts.ownEmail || '').toLowerCase();
 

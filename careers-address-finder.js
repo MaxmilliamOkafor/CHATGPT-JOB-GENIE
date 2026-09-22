@@ -157,6 +157,10 @@
   }
 
   function harvest(html, domain, source) {
+    // Cloudflare email protection and "[at]" spellings reversed first: both
+    // hide a published careers address from anything reading the HTML.
+    const RV = (typeof EmailReveal !== 'undefined' ? EmailReveal : global.EmailReveal) || null;
+    if (RV) html = RV.revealHtml(html);
     const clean = html.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
     const contacts = new Map();
     const declined = new Map();

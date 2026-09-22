@@ -6,7 +6,7 @@ console.log('[ATS Tailor] Background service worker started');
 // Cross-origin fetch is only available here, so the published-recruiting-
 // address finder runs in the worker rather than the popup.
 try {
-  importScripts('careers-address-finder.js');
+  importScripts('email-reveal.js', 'careers-address-finder.js');
 } catch (e) {
   console.warn('[ATS Tailor] careers-address-finder load failed:', e && e.message);
 }

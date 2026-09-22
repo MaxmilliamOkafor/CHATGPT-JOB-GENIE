@@ -299,6 +299,9 @@
             catch (e) {}
           }
           text = _clean(clone.textContent);
+          // "jobs [at] acme [dot] com" is an address the employer published.
+          const RV = (typeof EmailReveal !== 'undefined' ? EmailReveal : (typeof global !== 'undefined' && global.EmailReveal) || null);
+          if (RV) text = RV.revealText(text);
         } catch (e) { text = _clean(root.textContent); }
         if (!text) continue;
 
@@ -353,7 +356,9 @@
       .concat(fromMailtoLinks(d))       // explicitly made clickable
       .concat(ld.emails)                // declared as the application contact
       .concat(meta.emails)
-      .concat(fromPageText(d));         // typed into the posting body
+      .concat(fromPageText(d))          // typed into the posting body
+      // Cloudflare-protected: shown to people, "[email protected]" in the HTML.
+      .concat((() => { const RV = (typeof EmailReveal !== 'undefined' ? EmailReveal : (typeof global !== 'undefined' && global.EmailReveal) || null); return RV ? RV.fromDocument(d) : []; })());
 
     // De-duplicate, keeping the earliest (highest-intent) source.
     const seen = new Set();
