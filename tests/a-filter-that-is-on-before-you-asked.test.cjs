@@ -150,6 +150,36 @@ console.log('\nAND THE SAME FILTERS RUN AGAINST THE FETCHED JOBS');
     A.matchJobs(noText, { exclude: ['Risk Analyst'] }).length === 0, 'the title was ignored');
 }
 
+console.log('\nAND THE PATTERNS ARE BUILT ONCE, NOT ONCE PER POSTING');
+{
+  // matchJobs built a fresh RegExp inside the filter, so a hundred
+  // keywords against two thousand postings compiled two hundred thousand
+  // identical patterns: 57ms, the slowest thing in a fetch. The pattern
+  // for a phrase never changes.
+  const src = require('fs').readFileSync(path.join(DIR, 'job-board-api.js'), 'utf8');
+  const body = src.slice(src.indexOf('function matchJobs'),
+    src.indexOf('function matchJobs') + 2000);
+  t('  nothing is compiled inside the loop', !/new RegExp/.test(body), 'back to per-job compilation');
+  t('  ...and the per-phrase cache exists', /_reCache/.test(src), 'no cache to compile into');
+  t('  ...which is bounded', /_RE_CACHE_MAX/.test(src), 'unbounded input would grow it forever');
+  t('  the long field is normalised once per posting',
+    /norm === null \? \(norm = _norm\(/.test(body),
+    'the description would be re-normalised for every exclusion and every required term');
+
+  // Behaviour is the thing, not the speed: the same answers as before.
+  const jobs = Array.from({ length: 300 }, (_, i) => ({
+    title: i % 2 ? 'Risk Analyst' : 'Rust Engineer',
+    location: 'Dublin', remote: false,
+    text: 'we sponsor visas', url: 'https://jobs.lever.co/acme/' + i,
+  }));
+  t('  and the answers are unchanged',
+    A.matchJobs(jobs, { titles: ['Risk Analyst'] }).length === 150
+    && A.matchJobs(jobs, { titles: ['Risk Analyst'], exclude: ['senior'] }).length === 150
+    && A.matchJobs(jobs, { titles: ['Risk Analyst'], require: ['sponsor'] }).length === 150
+    && A.matchJobs(jobs, { titles: ['Risk Analyst'], require: ['nonsense'] }).length === 0,
+    'the fast path answers differently from the slow one');
+}
+
 console.log('\nAND THE DESCRIPTION IS READ AS TEXT, NOT AS MARKUP');
 {
   // Greenhouse sends the description as escaped HTML. A <strong> in the

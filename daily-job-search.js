@@ -479,24 +479,49 @@
     const failed = [];
     let unreadable = 0;
     let done = 0;
-    for (const c of companies) {
-      setJobStatus('Asking ' + c.token + '… (' + (done + 1) + ' of ' + companies.length + ')');
-      try {
-        const res = await fetch(A.apiUrlFor(c.board, c.token), {
-          headers: { Accept: 'application/json' },
-          credentials: 'omit',
-        });
-        if (!res.ok) { failed.push(c.token + ' (' + res.status + ')'); done++; continue; }
-        const parsed = A.parseJobs(c.board, await res.json(), c.token);
-        all.push.apply(all, parsed.jobs);
-        unreadable += parsed.skipped;
-      } catch (e) {
-        failed.push(c.token);
+
+    // SEVERAL AT A TIME, NOT ONE AFTER ANOTHER.
+    //
+    // This asked one company, waited for the reply, slept 150ms, then
+    // asked the next. Thirty companies meant thirty round trips end to
+    // end plus four and a half seconds of pure sleeping, for thirty
+    // INDEPENDENT requests to three different hosts.
+    //
+    // A small pool rather than all at once: these are open endpoints
+    // offered for free, and firing fifty parallel requests at them is
+    // the behaviour that gets such endpoints closed. Four is quick and
+    // still polite.
+    const POOL = 4;
+    const queue = companies.slice();
+
+    async function worker() {
+      for (;;) {
+        const c = queue.shift();
+        if (!c) return;
+        try {
+          const res = await fetch(A.apiUrlFor(c.board, c.token), {
+            headers: { Accept: 'application/json' },
+            credentials: 'omit',
+          });
+          if (!res.ok) failed.push(c.token + ' (' + res.status + ')');
+          else {
+            const parsed = A.parseJobs(c.board, await res.json(), c.token);
+            // Appended from several workers. Only one of them runs at a
+            // time, so no lock is needed; the order is arrival order,
+            // which is why dedupe sorts by date afterwards rather than
+            // anything here relying on it.
+            all.push.apply(all, parsed.jobs);
+            unreadable += parsed.skipped;
+          }
+        } catch (e) {
+          failed.push(c.token);
+        }
+        done++;
+        setJobStatus('Asking the boards… (' + done + ' of ' + companies.length + ')');
       }
-      done++;
-      // The boards are being generous with an open endpoint; do not hammer them.
-      await new Promise((r) => setTimeout(r, 150));
     }
+
+    await Promise.all(Array.from({ length: Math.min(POOL, companies.length) }, worker));
 
     const fetched = all.length;
     // The same filters the searches use. A board reply is structured, so

@@ -358,9 +358,15 @@
     return since(jobs, hours, now);
   }
 
+  // ONE PASS, ONE ALLOCATION.
+  //
+  // This lowercased, then stripped punctuation, then collapsed runs of
+  // whitespace: three walks of the string and three copies of it, for
+  // every posting. Whitespace is already outside the kept set, so a
+  // single "runs of anything not kept become one space" does the same
+  // job, and the patterns carry /i instead of the string being lowered.
   function _norm(s) {
-    return String(s == null ? '' : s).toLowerCase()
-      .replace(/[^a-z0-9+#.\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+    return String(s == null ? '' : s).replace(/[^A-Za-z0-9+#.-]+/g, ' ').trim();
   }
 
   function _esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
@@ -372,12 +378,65 @@
    * is allowed so "Analyst" finds "Analysts". An empty list is not a
    * filter, so everything passes.
    */
-  function matchesAny(field, phrases) {
+  // COMPILED ONCE, NOT ONCE PER JOB.
+  //
+  // This built a fresh RegExp inside the loop, so a hundred keywords
+  // against two thousand postings compiled two hundred thousand
+  // identical patterns -- the single slowest thing in a fetch. The
+  // pattern for a phrase never changes, so it is built once and kept.
+  const _reCache = new Map();
+  const _RE_CACHE_MAX = 2000;
+
+  function _phraseRe(phrase) {
+    let re = _reCache.get(phrase);
+    if (!re) {
+      re = new RegExp('(?<![\\w-])' + _esc(phrase) + 's?(?![\\w-])', 'i');
+      // A keyword list is small and stable; this only grows if something
+      // feeds it unbounded input, and then it starts over rather than
+      // holding the lot.
+      if (_reCache.size >= _RE_CACHE_MAX) _reCache.clear();
+      _reCache.set(phrase, re);
+    }
+    return re;
+  }
+
+  /**
+   * A whole phrase list as ONE pattern.
+   *
+   * "does any of these hundred keywords appear" was a hundred separate
+   * scans of the same description. An alternation answers it in one,
+   * and the engine's own prefix search is far better at skipping than a
+   * JavaScript loop is.
+   *
+   * Returns null for an empty list, which means "no filter".
+   */
+  function _compileAny(phrases) {
     const list = (Array.isArray(phrases) ? phrases : []).map(_norm).filter(Boolean);
-    if (!list.length) return true;
-    const hay = _norm(field);
-    if (!hay) return false;
-    return list.some((p) => new RegExp('(?<![\\w-])' + _esc(p) + 's?(?![\\w-])').test(hay));
+    if (!list.length) return null;
+    if (list.length === 1) return _phraseRe(list[0]);
+    const key = '\u0000any\u0000' + list.join('\u0000');
+    let re = _reCache.get(key);
+    if (!re) {
+      re = new RegExp('(?<![\\w-])(?:' + list.map(_esc).join('|') + ')s?(?![\\w-])', 'i');
+      if (_reCache.size >= _RE_CACHE_MAX) _reCache.clear();
+      _reCache.set(key, re);
+    }
+    return re;
+  }
+
+  /** Each phrase separately, for "all of these must appear". */
+  function _compileEach(phrases) {
+    return (Array.isArray(phrases) ? phrases : []).map(_norm).filter(Boolean).map(_phraseRe);
+  }
+
+  function _anyOn(hay, re) {
+    if (!re) return true;
+    return !!hay && re.test(hay);
+  }
+
+  function matchesAny(field, phrases) {
+    const re = _compileAny(phrases);
+    return re ? _anyOn(_norm(field), re) : true;
   }
 
   /**
@@ -391,30 +450,38 @@
    */
   function matchJobs(jobs, opts) {
     const o = opts || {};
-    const titles = (o.titles || []).filter(Boolean);
-    const locations = (o.locations || []).filter(Boolean);
-    const exclude = (o.exclude || []).filter(Boolean);
-    const require = (o.require || []).filter(Boolean);
+    // Every pattern built once, here, instead of once per posting.
+    const titles = _compileAny(o.titles);
+    const locations = _compileAny(o.locations);
+    const exclude = _compileAny(o.exclude);
+    // Required terms are checked one at a time -- ALL of them must hit,
+    // not any -- so they cannot share an alternation.
+    const require = _compileEach(o.require);
     const remote = o.remote;
     const remoteWanted = remote !== 'onsite';
     return (Array.isArray(jobs) ? jobs : []).filter((j) => {
       if (!j) return false;
+      // Cheapest test first: a boolean beats normalising a string.
       if (remote === 'remote' && !j.remote) return false;
       if (remote === 'onsite' && j.remote) return false;
-      if (titles.length && !matchesAny(j.title, titles)) return false;
-      if (locations.length && !matchesAny(j.location, locations)
+      if (titles && !_anyOn(_norm(j.title), titles)) return false;
+      if (locations && !_anyOn(_norm(j.location), locations)
         && !(j.remote && remoteWanted)) return false;
       // An exclusion reads the whole posting where there is one, and the
       // title where there is not: "-senior" should catch a Senior role
       // whichever board it came from.
-      const body = j.text || j.title;
-      if (exclude.length && matchesAny(body, exclude)) return false;
+      // The description is the long field, and normalising it is the
+      // expensive part. Done once per posting and shared by both the
+      // exclusions and every required term, instead of once per term.
+      let norm = null;
+      const body = () => (norm === null ? (norm = _norm(j.text || j.title)) : norm);
+      if (exclude && _anyOn(body(), exclude)) return false;
       // A required term is the one filter that can be asked a question
       // the data cannot answer. All three boards normally send a
       // description; when one does not, the honest answer is "unknown",
       // and dropping the job on an unknown empties the list for a reason
       // nothing on screen explains. Unknown keeps it.
-      if (require.length && j.text && !require.every((r) => matchesAny(j.text, [r]))) return false;
+      if (require.length && j.text && !require.every((re) => re.test(body()))) return false;
       return true;
     });
   }
