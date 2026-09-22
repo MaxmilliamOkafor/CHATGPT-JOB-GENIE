@@ -340,22 +340,44 @@ serve(async (req) => {
       ).terms;
 
 
-    for (const key of [
-      "required_skills", "preferred_skills", "experience_requirements",
-      "education_requirements", "key_responsibilities", "soft_skills",
-      "tools_and_platforms", "industry_keywords", "priority_keywords",
-    ]) {
-      keywords[key] = clean(keywords[key]);
+    // A reply that is not an object has no buckets to read, and indexing
+    // into it silently yields nothing from every one of them.
+    if (!keywords || typeof keywords !== "object" || Array.isArray(keywords)) {
+      keywords = {};
     }
 
-    // Build categorized output for the extension UI
-    const allKeywords = [
-      ...(keywords.priority_keywords || []),
-      ...(keywords.required_skills || []),
-      ...(keywords.preferred_skills || []),
-      ...(keywords.tools_and_platforms || []),
-      ...(keywords.soft_skills || []),
+    // NINE CATEGORIES ARE ASKED FOR. ALL NINE ARE READ.
+    const PRIMARY = [
+      "priority_keywords", "required_skills", "preferred_skills",
+      "tools_and_platforms", "soft_skills",
     ];
+    const SECONDARY = [
+      "experience_requirements", "education_requirements",
+      "key_responsibilities", "industry_keywords",
+    ];
+
+    // Counted BEFORE our own filters run, so "the model returned nothing"
+    // can be told apart from "we threw everything it returned away".
+    let rawTotal = 0;
+    for (const key of [...PRIMARY, ...SECONDARY]) {
+      const raw = Array.isArray(keywords[key]) ? keywords[key] : [];
+      rawTotal += raw.length;
+      keywords[key] = clean(raw);
+    }
+
+    // The bug this replaces: the prompt asks for nine categories, all nine
+    // were cleaned, and then only these five were summed. A posting whose
+    // requirements the model filed under experience_requirements or
+    // key_responsibilities extracted perfectly well and was then reported
+    // as "No keywords could be extracted from this posting" -- blaming the
+    // posting for a bucket this function chose not to look in.
+    let allKeywords = PRIMARY.flatMap((k) => keywords[k] || []);
+    if (allKeywords.length === 0) {
+      allKeywords = SECONDARY.flatMap((k) => keywords[k] || []);
+      if (allKeywords.length > 0) {
+        console.log(`[User ${userId}] Primary buckets empty; recovered ${allKeywords.length} from ${SECONDARY.join(", ")}`);
+      }
+    }
 
     // Duplicate phrasings collapse, but a distinct requirement is never cut for
     // being past a cap: an unextracted requirement can never be matched.
@@ -400,9 +422,13 @@ serve(async (req) => {
         userId,
         'extract-keywords-ai',
         {
-          error: 'No keywords could be extracted from this job description',
+          error: rawTotal > 0
+            ? `Model returned ${rawTotal} term(s), all of which were filtered out as boilerplate`
+            : 'No keywords could be extracted from this job description',
           errorCode: 'ai_upstream',
-          userMessage: 'No keywords could be extracted from this posting. It may hold no stated requirements, or the text may not have loaded fully.',
+          userMessage: rawTotal > 0
+            ? 'The posting was read, but everything in it was benefits, logistics or boilerplate rather than stated requirements.'
+            : 'No keywords could be extracted from this posting. It may hold no stated requirements, or the text may not have loaded fully.',
           provider: 'OpenAI',
           providerStatus: 422,
           retryable: false,
