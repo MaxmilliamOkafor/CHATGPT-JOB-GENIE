@@ -192,19 +192,56 @@ console.log('\nAND THE WRITING PROMPT ASKS FOR THE OPENING IN THE FIRST PLACE');
   // The rescue above is a backstop. The letter should arrive with four
   // paragraphs, and until now the prompt never said what shape a letter
   // takes at all.
+  //
+  // THE RULE, NOT THE SENTENCE.
+  //
+  // These used to match exact sentences, so every time the website copy
+  // was regenerated with the same rule reworded -- "NEVER begin any
+  // paragraph with a connective" for "NEVER BEGIN A PARAGRAPH WITH" --
+  // CI went red over prose rather than behaviour, three times. Each rule
+  // is now matched on one line by the terms that make it that rule, in
+  // any order. Rewording passes. Dropping the rule still fails, which is
+  // the only thing this was ever meant to catch.
+  const RULES = {
+    'names the four paragraphs': [/\bfour paragraphs\b/i],
+    '...and forbids opening on a connective':
+      [/\bnever\b/i, /\bbegin\b/i, /\bparagraph\b/i, /Additionally/],
+    '...and sets a body floor': [/\bat least\b/i, /\b150 words\b/i, /\bsalutation\b/i, /\bsign-?off\b/i],
+    '...and does not open by announcing the application':
+      [/\b(never|do not|don't)\b[^.]{0,20}\bopen\w*\b[^.]{0,10}\bby announcing\b/i, /\bapplication\b/i],
+  };
+  const hasRule = (src, pats) => src.split('\n').some((line) => pats.every((re) => re.test(line)));
+
+  // First, the matcher itself: both wordings that have actually shipped
+  // must pass, and a prompt with the rule taken out must not.
+  const MINE = [
+    '   COVER LETTER SHAPE - FOUR PARAGRAPHS, IN THIS ORDER, EVERY TIME.',
+    '   NEVER BEGIN A PARAGRAPH WITH "Additionally", "Furthermore", "Moreover".',
+    '   BODY LENGTH: at least 150 words between the salutation and the sign-off, and at most 350.',
+    '   (1) OPENING - ... Do NOT open by announcing the application ("I am applying for the X position").',
+  ].join('\n');
+  const LOVABLE = [
+    '   [FOUR PARAGRAPHS, ALWAYS, IN THIS ORDER. A letter missing one of them is not deliverable.',
+    '   NEVER begin any paragraph with a connective ("Additionally", "Furthermore", "Moreover").',
+    '   LENGTH: the body between the salutation and the sign-off is at least 150 words and at most 350.',
+    '   1) OPENING: ... Never open by announcing the application ("I am applying for the X position").',
+  ].join('\n');
+  for (const [name, pats] of Object.entries(RULES)) {
+    const label = name.replace(/^\.\.\.and /, '');
+    t('  matcher  ' + label + ': accepts both wordings',
+      hasRule(MINE, pats) && hasRule(LOVABLE, pats), 'a reworded rule would fail CI');
+    const without = LOVABLE.split('\n').filter((l) => !pats.every((re) => re.test(l))).join('\n');
+    t('  matcher  ' + label + ': still fails when the rule is gone',
+      !hasRule(without, pats), 'the test would pass a prompt that lost the rule');
+  }
+
   for (const f of ['website/supabase/functions/tailor-application/index.ts',
     'functions/tailor-application/index.ts']) {
     const src = fs.readFileSync(path.join(DIR, f), 'utf8');
     const where = f.split('/')[0];
-    t('  ' + where.padEnd(8) + ' names the four paragraphs',
-      /COVER LETTER SHAPE - FOUR PARAGRAPHS/.test(src), 'no structure is specified');
-    t('  ' + where.padEnd(8) + ' ...and forbids opening on a connective',
-      /NEVER BEGIN A PARAGRAPH WITH "Additionally"/.test(src), 'the observed failure is allowed');
-    t('  ' + where.padEnd(8) + ' ...and sets a body floor',
-      /at least 150 words between the salutation and the sign-off/.test(src), 'no length floor');
-    t('  ' + where.padEnd(8) + ' ...and does not open by announcing the application',
-      /Do NOT open by announcing the application/.test(src),
-      'the first line would repeat the Re: line directly above it');
+    for (const [name, pats] of Object.entries(RULES)) {
+      t('  ' + where.padEnd(8) + ' ' + name, hasRule(src, pats), 'the rule is missing from ' + f);
+    }
   }
 }
 
