@@ -72,7 +72,9 @@ const careersBody = SRC.slice(SRC.indexOf('followupFindCareersAddress()'),
 t('  followupFindCareersAddress is async', /async followupFindCareersAddress\(\)/.test(SRC),
   'a callback-only function cannot be awaited, so awaiting it would be a no-op');
 t('  it returns the provider lookup rather than firing and forgetting',
-  /return this\.followupEnrich\(\)/.test(careersBody), careersBody.slice(-300));
+  /return this\.followupEnrich\(\)/.test(careersBody)
+  || (/await this\.followupEnrich\(\)/.test(careersBody) && /return this\.followupFormatEmail\(\)/.test(careersBody)),
+  careersBody.slice(-300));
 t('  and it cannot hang the application', /setTimeout\(\(\) => done\(null\)/.test(careersBody),
   'the careers probe goes through the service worker, which can be asleep');
 

@@ -6,7 +6,7 @@ console.log('[ATS Tailor] Background service worker started');
 // Cross-origin fetch is only available here, so the published-recruiting-
 // address finder runs in the worker rather than the popup.
 try {
-  importScripts('email-reveal.js', 'careers-address-finder.js');
+  importScripts('email-reveal.js', 'careers-address-finder.js', 'email-format-finder.js');
 } catch (e) {
   console.warn('[ATS Tailor] careers-address-finder load failed:', e && e.message);
 }
@@ -1220,5 +1220,61 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
   })();
   return true;   // async response
+});
+
+// A NAMED PERSON'S ADDRESS FROM THE EMPLOYER'S OWN FORMAT. Free, no key.
+// Runs here because it reads the employer's pages and search snippets
+// cross-origin. The learned format is kept per domain for a month, so the
+// next application to the same employer needs no requests at all; a miss
+// is kept for a day, so a company with nothing published is not re-read
+// on every application.
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || message.action !== 'JG_FIND_EMAIL_FORMAT') return;
+  (async () => {
+    try {
+      if (typeof EmailFormatFinder === 'undefined') {
+        sendResponse({ ok: false, error: 'finder-unavailable' });
+        return;
+      }
+      let domain = String(message.domain || '').toLowerCase().replace(/^www\./, '');
+      // On an ATS page the employer's site is declared in the posting's
+      // JSON-LD, never guessed from the company name.
+      if (!domain && message.jdUrl && typeof CareersAddressFinder !== 'undefined') {
+        try {
+          const r = await fetch(message.jdUrl, { credentials: 'omit' });
+          const html = r.ok ? await r.text() : '';
+          const u = CareersAddressFinder.employerUrls(html)[0];
+          if (u) domain = new URL(u).hostname.replace(/^(www|jobs|careers|apply)\./i, '').toLowerCase();
+        } catch (e) {}
+      }
+      if (!domain) { sendResponse({ ok: true, email: '', status: 'no-domain' }); return; }
+
+      const KEY = 'email_format_cache';
+      const store = await new Promise((r) => chrome.storage.local.get([KEY], (x) => r((x && x[KEY]) || {})));
+      const hit = store[domain];
+      const people = Array.isArray(message.people) ? message.people : [];
+      const who = people.find((p) => p && EmailFormatFinder.splitName(p.name));
+      if (hit && hit.format && Date.now() - hit.at < 30 * 86400000 && who) {
+        sendResponse({ ok: true, email: EmailFormatFinder.buildAddress(hit.format, who.name, domain),
+          name: who.name, title: who.title || '', tier: who.tier || '', format: hit.format,
+          evidence: hit.evidence || [], status: 'format-matched', verification: 'format-matched',
+          requiresReview: true, cached: true, domain });
+        return;
+      }
+      if (hit && !hit.format && Date.now() - hit.at < 86400000) {
+        sendResponse({ ok: true, email: '', status: hit.status || 'no-format-evidence', cached: true, domain });
+        return;
+      }
+      const r = await EmailFormatFinder.find({ domain, people, budgetMs: 12000 });
+      if (r.status !== 'no-person') {
+        store[domain] = { at: Date.now(), format: r.email ? r.format : '', evidence: r.evidence || [], status: r.status };
+        try { await chrome.storage.local.set({ [KEY]: store }); } catch (e) {}
+      }
+      sendResponse({ ok: true, domain, ...r });
+    } catch (e) {
+      sendResponse({ ok: false, error: String((e && e.message) || e) });
+    }
+  })();
+  return true;
 });
 

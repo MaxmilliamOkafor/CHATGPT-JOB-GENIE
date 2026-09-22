@@ -4138,9 +4138,98 @@ class ATSTailor {
       return resp.email;
     }
 
-    // Nothing published anywhere. Last resort, and only if the user
-    // switched it on and supplied their own provider key.
-    return this.followupEnrich();
+    // Nothing published anywhere. A provider only if the user switched one
+    // on with their own key; then the free route, which needs no key at all.
+    const viaProvider = await this.followupEnrich();
+    if (viaProvider) return viaProvider;
+    return this.followupFormatEmail();
+  }
+
+  // ██ A NAMED PERSON, AND THE EMPLOYER'S OWN EMAIL FORMAT ██
+  //
+  // Free and keyless. Reached only when nothing was published and no
+  // provider answered. The best person known for this role -- a contact
+  // printed on the posting, whoever posted it on LinkedIn, or anyone on a
+  // LinkedIn people search you have open -- is ranked recruiter first,
+  // then hiring manager, then the talent team, and their address is built
+  // from the format at least two of the employer's own published addresses
+  // use, on a domain that takes mail.
+  //
+  // FORMAT-MATCHED IS NOT VERIFIED, and the panel says so. It goes in the
+  // To field for review and is never sent unattended: autoSendFollowup
+  // stops on requiresReview, and a bounce is a cost to your sender
+  // reputation that a skipped note is not.
+  async followupFormatEmail() {
+    const info = document.getElementById('followupDetected');
+    try {
+      const detected = this.jdContact || this.generatedDocuments?.jdContact || {};
+      const people = [];
+      if (detected.contactName) people.push({ name: detected.contactName, source: 'posting' });
+      for (const n of (detected.sourceNames || [])) {
+        if (n && n.name) people.push({ name: n.name, title: n.title || '', profile: n.profile || '', source: 'poster' });
+      }
+      for (const p of await this.linkedInSearchResultPeople()) people.push(p);
+      if (!people.length) return '';
+      const ranked = (typeof LinkedInPeopleSearch !== 'undefined' && LinkedInPeopleSearch.rankPeople)
+        ? LinkedInPeopleSearch.rankPeople(people, {
+          company: this.enrichCompanyName(), title: this.currentJob?.title || '',
+          location: this.currentJob?.location || this._defaultLocation || '' })
+        : people;
+
+      if (info) {
+        info.textContent = 'Nothing published - working out ' + (ranked[0].name || 'the contact')
+          + '\'s address from ' + (this.enrichCompanyName() || 'the company') + '\'s own email format…';
+        info.style.color = 'var(--warning)';
+      }
+      const resp = await new Promise((resolve) => {
+        let settled = false;
+        const done = (v) => { if (!settled) { settled = true; resolve(v); } };
+        setTimeout(() => done(null), 16000);
+        try {
+          chrome.runtime.sendMessage({
+            action: 'JG_FIND_EMAIL_FORMAT',
+            domain: this.followupCompanyDomain(),
+            jdUrl: this.currentJob?.url || '',
+            people: ranked.slice(0, 5).map((p) => ({ name: p.name, title: p.title || '', tier: p.tier || '' })),
+          }, (r) => { void chrome.runtime.lastError; done(r || null); });
+        } catch (e) { done(null); }
+      });
+      if (!resp || !resp.ok || !resp.email) {
+        const why = {
+          'no-domain': 'the employer\'s own website could not be confirmed from the posting',
+          'no-format-evidence': 'the company has published no named addresses to learn its format from',
+          'format-not-confirmed': 'only one of the company\'s published addresses was found, and one is not a format',
+          'domain-takes-no-mail': 'the company\'s domain does not accept email',
+        }[resp && resp.status];
+        if (info && why) {
+          info.textContent = 'No address for ' + (ranked[0].name || 'the contact') + ': ' + why
+            + '. You can paste one into the field above.';
+          info.style.color = 'var(--warning)';
+        }
+        return '';
+      }
+
+      if (!detected.email) {
+        Object.assign(detected, { email: resp.email, contactName: resp.name || detected.contactName,
+          emailSource: 'company-email-format', requiresReview: true, hasPublishedEmail: false });
+        this.jdContact = detected;
+        if (this.generatedDocuments) this.generatedDocuments.jdContact = detected;
+      }
+      const toEl = document.getElementById('followupTo');
+      if (toEl && !toEl.value) { toEl.value = resp.email; toEl.dataset.autofilled = '1'; toEl.dataset.formatMatched = '1'; }
+      if (info) {
+        info.textContent = 'Built from the company\'s own format (' + resp.format + ', as in '
+          + (resp.evidence || []).slice(0, 2).join(', ') + '): ' + resp.email
+          + ' - ' + resp.name + (resp.title ? ', ' + resp.title : '')
+          + '. Not verified. Review before sending.';
+        info.style.color = 'var(--warning)';
+      }
+      console.log('[ATS Tailor] format-matched contact:', resp.email, resp.format, resp.evidence);
+      return resp.email;
+    } catch (e) {
+      console.warn('[ATS Tailor] format lookup failed:', e && e.message);
+      return '';
+    }
   }
 
   // Last resort, reached only when the posting, its structured data and the
@@ -4373,6 +4462,12 @@ class ATSTailor {
   // has open. Reads the rendered page only: nothing is clicked, no
   // connection is sent, and no request is made to LinkedIn.
   async linkedInSearchResultProfiles() {
+    return (await this.linkedInSearchResultPeople()).map((p) => p.profile).filter(Boolean);
+  }
+
+  // The same people with their names and headlines, which is what ranking
+  // them and building an address needs.
+  async linkedInSearchResultPeople() {
     try {
       if (!chrome?.scripting?.executeScript) return [];
       const tabs = await chrome.tabs.query({ url: 'https://*.linkedin.com/search/results/people/*' });
@@ -4396,7 +4491,7 @@ class ATSTailor {
           });
           for (const f of (res || [])) {
             for (const p of (f && f.result) || []) {
-              if (p && p.profile && out.indexOf(p.profile) === -1) out.push(p.profile);
+              if (p && p.profile && !out.some((o) => o.profile === p.profile)) out.push(p);
             }
           }
         } catch (e) { /* a tab we may not touch */ }
