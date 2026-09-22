@@ -292,6 +292,247 @@
   }
 
   // ===================================================================
+  // EVERY COVER LETTER IS CHECKED AFTER IT IS WRITTEN, AND FIXED
+  // -------------------------------------------------------------------
+  // Two letters from the same day:
+  //
+  //   "My recent work involved rebuilding a credit risk reporting suite
+  //    ..., achieving a significant reduction of the reporting cycle
+  //    from nine working days to three."
+  //
+  // On the CV that figure belongs to the Power BI replacement, and the
+  // next paragraph described Power BI anyway. A reader holding both
+  // documents sees one achievement twice, once with the wrong number.
+  // The same letters carried "resonates with my passion", "I believe my
+  // background ... will allow me" and "well-prepared to contribute", and
+  // the Engineering Manager one came to 120 words with nothing about the
+  // people he has led.
+  //
+  // Everything here is a repair, not a warning, and every word it adds
+  // is the candidate's own: a stock sentence is removed; a figure that
+  // belongs to another achievement, or to none, has its clause cut; a
+  // short body is brought up to length with the CV's own quantified
+  // bullets, people first on a management application.
+  // ===================================================================
+  const _CL_STOCK = [
+    /\bresonates? with\b/i,
+    /\bpassion(?:ate)? (?:for|about)\b/i,
+    /\bmy passion\b/i,
+    /\bI (?:am|feel) (?:well[- ]prepared|well[- ]positioned|well[- ]equipped|confident|excited|thrilled|eager|delighted)\b/i,
+    /\bwell[- ](?:prepared|positioned|equipped) to contribute\b/i,
+    /\bI believe (?:that )?(?:my|I)\b/i,
+    /\bI am confident (?:that )?(?:my|I)\b/i,
+    /\ba perfect (?:fit|match)\b/i,
+    /\bideal candidate\b/i,
+  ];
+  const _CL_NUM_WORD = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8,
+    nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, fifty: 50,
+    hundred: 100 };
+  const _CL_STOP = new Set(['about', 'after', 'again', 'their', 'there', 'these', 'those', 'which',
+    'while', 'where', 'would', 'could', 'should', 'being', 'having', 'other', 'every', 'within',
+    'across', 'using', 'rather', 'before', 'under', 'through', 'recent', 'previous', 'experience',
+    'involved', 'significant', 'reduction', 'improved', 'improvement', 'enhanced', 'working']);
+  const _clStems = (s) => (String(s).toLowerCase().match(/[a-z]{5,}/g) || [])
+    .filter((w) => !_CL_STOP.has(w)).map((w) => w.slice(0, 5));
+  // The figures in a piece of text, as the numbers they state.
+  const _clFigures = (s) => {
+    const out = [];
+    const txt = String(s);
+    const from = /\bfrom\s+(?:a\s+|an\s+)?([£$€]?\d[\d,.]*\w*|[a-z]+)\b[^.;]{0,40}?\bto\s+(?:under\s+|over\s+|just\s+|about\s+)?([£$€]?\d[\d,.]*\w*|[a-z]+)\b/gi;
+    let m;
+    while ((m = from.exec(txt))) {
+      const a = _clNumOf(m[1]), b = _clNumOf(m[2]);
+      if (a !== null && b !== null) out.push({ at: m.index, text: m[0], nums: [a, b] });
+    }
+    const dig = /[£$€]?\b\d[\d,]*(?:\.\d+)?\s?(?:bn|m|k|%)?/gi;
+    while ((m = dig.exec(txt))) {
+      const n = _clNumOf(m[0]);
+      if (n === null || (n >= 1900 && n <= 2100)) continue;
+      if (out.some((f) => m.index >= f.at && m.index < f.at + f.text.length)) continue;
+      out.push({ at: m.index, text: m[0], nums: [n] });
+    }
+    return out;
+  };
+  function _clNumOf(tok) {
+    const t = String(tok || '').toLowerCase().replace(/[£$€,\s]/g, '');
+    if (_CL_NUM_WORD[t] !== undefined) return _CL_NUM_WORD[t];
+    const m = t.match(/^(\d+(?:\.\d+)?)(bn|m|k|%)?/);
+    if (!m) return null;
+    return parseFloat(m[1]) * ({ bn: 1e9, m: 1e6, k: 1e3 }[m[2]] || 1);
+  }
+  const _clNumsIn = (s) => {
+    const set = new Set();
+    for (const f of _clFigures(s)) for (const n of f.nums) set.add(n);
+    for (const w of String(s).toLowerCase().match(/[a-z]+/g) || []) {
+      if (_CL_NUM_WORD[w] !== undefined) set.add(_CL_NUM_WORD[w]);
+    }
+    return set;
+  };
+
+  // Each CV bullet with the employer it sits under.
+  function _clCvBullets(cvText) {
+    const out = [];
+    let inExp = false, company = '', expectHeader = true;
+    for (const raw of String(cvText || '').split('\n')) {
+      const l = raw.trim();
+      if (_EXP_HEAD.test(l)) { inExp = true; expectHeader = true; continue; }
+      if (_ANY_HEAD.test(l) && !/^[-•*]/.test(l)) { if (inExp) inExp = false; continue; }
+      if (!inExp || !l) continue;
+      if (/^[-•*▪◦]\s*\S/.test(l)) {
+        out.push({ text: l.replace(/^[-•*▪◦]\s*/, '').trim(), company });
+        expectHeader = true;
+        continue;
+      }
+      if (expectHeader) {
+        company = l.split('\t')[0]
+          .replace(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}\b.*$/i, '')
+          .replace(/\b\d{4}\s*-\s*(?:\d{4}|present|current).*$/i, '')
+          .replace(/[\s,|]+$/, '').trim();
+        expectHeader = false;
+      }
+    }
+    return out;
+  }
+
+  // On a full stop followed by a space, so "£2.6bn" is one figure and
+  // not the end of a sentence.
+  const _clSentences = (p) => String(p).split(/(?<=[.!?])\s+/).filter((x) => x.trim());
+
+  function repairCoverLetter(cvText, coverText, { jdTitle = '', jobKeywords = null } = {}) {
+    const text = String(coverText || '');
+    if (!text) return { text, fixes: [] };
+    const lines = text.split('\n');
+    let from = -1, to = lines.length;
+    for (let i = 0; i < lines.length; i++) if (_SALUTATION.test(lines[i])) { from = i + 1; break; }
+    if (from === -1) return { text, fixes: [] };
+    for (let i = from; i < lines.length; i++) if (_SIGNOFF.test(lines[i])) { to = i; break; }
+    const paras = lines.slice(from, to);
+    const fixes = [];
+
+    // 1. Stock sentences out. The closing paragraph keeps at least one
+    // sentence; any other paragraph that empties is removed.
+    const lastBody = (() => { for (let i = paras.length - 1; i >= 0; i--) if (paras[i].trim()) return i; return -1; })();
+    for (let i = 0; i < paras.length; i++) {
+      if (!paras[i].trim()) continue;
+      const sents = _clSentences(paras[i]);
+      const keep = sents.filter((x) => !_CL_STOCK.some((re) => re.test(x)));
+      if (keep.length === sents.length) continue;
+      if (!keep.length && i === lastBody) continue;
+      for (const x of sents) if (keep.indexOf(x) === -1) fixes.push({ kind: 'stock-sentence', text: x.trim() });
+      paras[i] = keep.map((x) => x.trim()).join(' ');
+    }
+
+    // 2. Figures. Each one must be on the CV, and on the achievement the
+    // sentence is about.
+    const bullets = _clCvBullets(cvText);
+    if (bullets.length) {
+      const df = new Map();
+      for (const b of bullets) for (const st of new Set(_clStems(b.text))) df.set(st, (df.get(st) || 0) + 1);
+      const weigh = (a, b) => {
+        const B = new Set(_clStems(b));
+        let w = 0;
+        for (const st of new Set(_clStems(a))) if (B.has(st)) w += 1 / (df.get(st) || 1);
+        return w;
+      };
+      for (let i = 0; i < paras.length; i++) {
+        if (!paras[i].trim()) continue;
+        const sents = _clSentences(paras[i]);
+        let changed = false;
+        for (let k = 0; k < sents.length; k++) {
+          let sent = sents[k];
+          for (const fig of _clFigures(sent).sort((a, b) => b.at - a.at)) {
+            const owners = bullets.filter((b) => fig.nums.every((n) => _clNumsIn(b.text).has(n)));
+            // The sentence without the figure's own clause is what says
+            // which achievement it is about.
+            const clauseAt = (() => {
+              const head = sent.slice(0, fig.at);
+              let at = -1;
+              for (const mark of [', ', ' by ', ' achieving ', ' reducing ', ' cutting ', ' which ', ' and ']) {
+                const j = head.lastIndexOf(mark);
+                if (j > at) at = j;
+              }
+              return at;
+            })();
+            const about = clauseAt > 0 ? sent.slice(0, clauseAt) : sent.slice(0, fig.at);
+            let wrong = !owners.length;
+            if (!wrong) {
+              const own = Math.max(...owners.map((b) => weigh(about, b.text)));
+              const other = Math.max(0, ...bullets.filter((b) => owners.indexOf(b) === -1)
+                .map((b) => weigh(about, b.text)));
+              wrong = other >= 0.75 && other > own * 1.5;
+            }
+            if (!wrong) continue;
+            const end = fig.at + fig.text.length;
+            const tail = sent.slice(end).replace(/^[^,.;!?]*/, '');
+            const kept = clauseAt > 0 ? sent.slice(0, clauseAt).replace(/[\s,]+$/, '') + tail : '';
+            fixes.push({ kind: owners.length ? 'figure-on-wrong-achievement' : 'figure-not-on-cv',
+              figure: fig.text.trim() });
+            sent = kept.split(/\s+/).filter(Boolean).length >= 6
+              ? kept.replace(/\s*([.!?]*)\s*$/, '') + '.' : '';
+            if (!sent) break;
+          }
+          if (sent !== sents[k]) { sents[k] = sent; changed = true; }
+        }
+        if (changed) paras[i] = sents.map((x) => x.trim()).filter(Boolean).join(' ');
+      }
+    }
+
+    // 3. A short body is made whole with the CV's own work.
+    const words = () => paras.join(' ').split(/\s+/).filter(Boolean).length;
+    if (bullets.length && words() < 150) {
+      const letter = paras.join(' ');
+      const people = _PEOPLE_TITLE.test(String(jdTitle || ''));
+      const hasPeople = _PEOPLE_BULLET.test(letter);
+      const letterStems = new Set(_clStems(letter));
+      const df = new Map();
+      for (const b of bullets) for (const st of new Set(_clStems(b.text))) df.set(st, (df.get(st) || 0) + 1);
+      const used = (b) => _clStems(b.text).some((st) => (df.get(st) || 0) <= 1 && letterStems.has(st));
+      const asked = _flatKeywords(jobKeywords).map((k) => String(k || '').toLowerCase().trim())
+        .filter((k) => k.length > 2);
+      const pool = bullets
+        .filter((b) => b.text.split(/\s+/).length >= 8 && b.text.split(/\s+/).length <= 40)
+        .filter((b) => !used(b))
+        .map((b, idx) => ({ b, idx, score:
+          (people && !hasPeople && _PEOPLE_BULLET.test(b.text) ? 10 : 0)
+          // What the posting asked for outranks what is merely big.
+          + Math.min(2, asked.filter((k) => b.text.toLowerCase().indexOf(k) !== -1).length) * 3
+          + (_clNumsIn(b.text).size ? 4 : 0) + (/[£$€]\s?\d|\b\d+(?:\.\d+)?\s?(?:bn|m)\b/i.test(b.text) ? 2 : 0) }))
+        .sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
+      const added = [];
+      let lastCo = null;
+      for (const { b } of pool) {
+        if (words() + added.join(' ').split(/\s+/).length >= 150 || added.length >= 3) break;
+        const first = b.text.split(/\s+/)[0];
+        const lead = /^[A-Z][a-z]+$/.test(first) ? first.toLowerCase() : first;
+        const body = lead + b.text.slice(first.length).replace(/\s*[.;]*\s*$/, '') + '.';
+        const at = b.company && b.company.split(/\s+/).length <= 6 && b.company !== lastCo
+          ? 'At ' + b.company + ', I ' : 'I also ';
+        lastCo = b.company;
+        added.push(at + body);
+      }
+      if (added.length) {
+        // Before the closing paragraph, as a proof paragraph of its own.
+        const close = (() => { for (let i = paras.length - 1; i >= 0; i--) if (paras[i].trim()) return i; return paras.length; })();
+        paras.splice(close, 0, added.join(' '));
+        fixes.push({ kind: 'body-made-whole', added: added.length });
+      }
+    }
+
+    if (!fixes.length) return { text, fixes };
+    // Empty paragraphs go, and so does a connective left with nothing
+    // before it to connect to.
+    const body = paras.filter((p) => p.trim());
+    if (body.length && _ORPHAN_CONNECTIVE.test(body[0].trim())) {
+      body[0] = body[0].trim().replace(_ORPHAN_CONNECTIVE, '').replace(/^[\s,]+/, '');
+      body[0] = body[0].charAt(0).toUpperCase() + body[0].slice(1);
+    }
+    const blank = lines.slice(from, to).some((l) => !l.trim());
+    const joined = blank ? body.join('\n\n') : body.join('\n');
+    const out = lines.slice(0, from).concat(blank ? [''] : [], joined.split('\n'), blank ? [''] : [], lines.slice(to));
+    return { text: out.join('\n').replace(/\n{3,}/g, '\n\n'), fixes };
+  }
+
+  // ===================================================================
   // 1. BUZZWORD PURGE
   // -------------------------------------------------------------------
   // Only multi-word adjective phrases get auto-removed -- these almost
@@ -8095,6 +8336,30 @@
       }
     }
 
+    // Every letter checked after it is written: stock sentences out,
+    // figures only on the achievement they belong to, and a short body
+    // made whole with the CV's own work. Before the health check, so
+    // that reports on the letter that is sent.
+    if (f.coverHealth && outCL) {
+      try {
+        const fixed = repairCoverLetter(outCV || cvText || '', outCL, { jdTitle, jobKeywords });
+        if (fixed.fixes.length) {
+          outCL = fixed.text;
+          const by = (k) => fixed.fixes.filter((x) => x.kind === k);
+          const parts = [];
+          if (by('stock-sentence').length) parts.push('removed ' + by('stock-sentence').length + ' stock sentence(s)');
+          if (by('figure-on-wrong-achievement').length) parts.push('cut ' + by('figure-on-wrong-achievement').length
+            + ' figure(s) attached to the wrong achievement ('
+            + by('figure-on-wrong-achievement').map((x) => '"' + x.figure + '"').join(', ') + ')');
+          if (by('figure-not-on-cv').length) parts.push('cut ' + by('figure-not-on-cv').length
+            + ' figure(s) that are not on your CV');
+          if (by('body-made-whole').length) parts.push('added ' + by('body-made-whole')[0].added
+            + ' achievement(s) from your CV to bring the body to length');
+          report.fixes.push('Cover letter: ' + parts.join('; '));
+        }
+      } catch (e) {}
+    }
+
     // v2: cover letter length + pronoun balance
     if (f.coverHealth && outCL) {
       const h = coverLetterHealth(outCL);
@@ -8613,7 +8878,7 @@
     stripCertificationsSection,
     ensureCitizenshipLine, ensureTruthfulLocation, ensureHeadline,
     normaliseSkillLabels,
-    sanitiseSkillsSection, regroupSkills, stripPaddingTails, leadWithLeadership,
+    sanitiseSkillsSection, regroupSkills, stripPaddingTails, leadWithLeadership, repairCoverLetter,
     ensureTitleInSummary,
     echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,
