@@ -54,6 +54,100 @@
   }
 
   // ===================================================================
+  // PADDING TACKED ONTO THE END OF A BULLET
+  // -------------------------------------------------------------------
+  // The same bullet shipped plain on one CV and padded on the next:
+  //
+  //   "...cutting the overnight run from six hours to under one so the
+  //    data is ready before the reporting team's deadline rather than
+  //    after it, ensuring end-to-end efficiency."
+  //   "...clearing the backlog of tickets raised by sales engineers due
+  //    to performance issues through effective communication."
+  //   "...consolidating three duplicated services behind one interface,
+  //    enhancing frontend performance."
+  //
+  // Each tail is a verb and an abstract noun, carries no number and no
+  // object a reader could check, and the last one claims something the
+  // work never did. A tail is only cut when EVERY word in it is from
+  // that abstract vocabulary: "ensuring production issues were detected
+  // by the platform" names a thing and is left alone. A posting keyword
+  // whose only mention was in a cut tail goes on the skills line, so
+  // coverage is never the price of the fix.
+  // ===================================================================
+  const _PAD_VERB = '(?:enhancing|ensuring|improving|driving|boosting|fostering|promoting|supporting|'
+    + 'optimi[sz]ing|demonstrating|showcasing|highlighting|reflecting|increasing|strengthening|'
+    + 'maximi[sz]ing|elevating|facilitating|contributing to|resulting in|leading to|delivering)';
+  const _PAD_ADJ = '(?:the|overall|improved|enhanced|increased|greater|better|significant|seamless|'
+    + 'optimal|team|end[- ]to[- ]end|operational|frontend|front[- ]end|backend|back[- ]end|system|'
+    + 'platform|business|cross[- ]team|cross[- ]functional|customer|organi[sz]ational|high|'
+    + 'stakeholder|user|overall|and)';
+  const _PAD_NOUN = '(?:efficiency|performance|communication|collaboration|quality|excellence|success|'
+    + 'scalability|reliability|alignment|growth|value|impact|outcomes?|results?|productivity|'
+    + 'innovation|satisfaction|effectiveness|experience|visibility|engagement|delivery|operations|'
+    + 'efficiencies|standards|agility|transparency|teamwork|trust)';
+  const _PAD_TAILS = [
+    new RegExp(',\\s*' + _PAD_VERB + '(?:\\s+' + _PAD_ADJ + '){0,3}\\s+' + _PAD_NOUN
+      + '(?:\\s+(?:and|&)\\s+' + _PAD_NOUN + ')?\\s*$', 'i'),
+    new RegExp('\\s+(?:through|via|with)\\s+(?:effective|strong|clear|excellent|proactive|close|'
+      + 'open|consistent|seamless)?\\s*(?:communication|collaboration|teamwork|stakeholder '
+      + '(?:engagement|management|communication)|cross[- ]functional collaboration)\\s*$', 'i'),
+  ];
+  function stripPaddingTails(cvText, jobKeywords) {
+    const text = String(cvText || '');
+    if (!text) return { text, cut: 0, samples: [] };
+    const lines = text.split('\n');
+    const samples = [];
+    let cut = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(/^(\s*(?:[-*•▪◦]|\d+\.)\s+)(.*?)(\.?)\s*$/);
+      if (!m) continue;
+      let body = m[2];
+      for (const re of _PAD_TAILS) {
+        const hit = body.match(re);
+        if (!hit || /\d/.test(hit[0])) continue;
+        const kept = body.slice(0, hit.index).replace(/[\s,;:]+$/, '');
+        // What is left has to be a bullet in its own right.
+        if (kept.split(/\s+/).length < 6) continue;
+        samples.push(hit[0].replace(/^[\s,]+/, ''));
+        body = kept;
+        cut++;
+      }
+      if (body !== m[2]) lines[i] = m[1] + body + '.';
+    }
+    if (!cut) return { text, cut: 0, samples: [] };
+    let out = lines.join('\n');
+
+    // A requirement whose only mention was in a cut tail.
+    const TX = (typeof window !== 'undefined' && window.KeywordTaxonomy)
+      || (typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy : null);
+    const has = (t, k) => (TX && typeof TX.appearsIn === 'function' ? TX.appearsIn(t, k)
+      : t.toLowerCase().indexOf(String(k).toLowerCase()) !== -1);
+    const lost = [];
+    for (const k of _flatKeywords(jobKeywords)) {
+      if (!k || lost.indexOf(k) !== -1) continue;
+      try { if (has(text, k) && !has(out, k)) lost.push(String(k)); } catch (e) {}
+    }
+    if (lost.length) {
+      const ol = out.split('\n');
+      let headAt = ol.findIndex((l) => _SKILLS_HEAD_RE.test(l.trim()));
+      if (headAt !== -1) {
+        let target = -1;
+        for (let j = headAt + 1; j < ol.length && ol[j].trim(); j++) {
+          if (/^\s*[A-Z][^:]{1,40}:\s*\S/.test(ol[j]) && !/^\s*Languages/i.test(ol[j])) {
+            target = j;
+            if (/core competenc|additional|domain expertise/i.test(ol[j])) break;
+          }
+        }
+        if (target !== -1) {
+          ol[target] = ol[target].replace(/\s*$/, '') + ', ' + lost.map(_titleCaseItem).join(', ');
+          out = ol.join('\n');
+        }
+      }
+    }
+    return { text: out, cut, samples: samples.slice(0, 5), kept: lost };
+  }
+
+  // ===================================================================
   // v2 — WEAK-VERB FLAG ("Responsible for", "Helped with", "Assisted")
   // -------------------------------------------------------------------
   // These verbs describe presence, not impact.  Recruiters discount any
@@ -7824,6 +7918,18 @@
       }
     }
 
+    // Padding tails on CV bullets: ", ensuring end-to-end efficiency".
+    if (f.fillerWords && outCV) {
+      try {
+        const pad = stripPaddingTails(outCV, jobKeywords);
+        if (pad.cut) {
+          outCV = pad.text;
+          report.fixes.push('Cut ' + pad.cut + ' padding tail(s) from bullets ('
+            + pad.samples.slice(0, 3).map((x) => '"' + x + '"').join(', ') + ')');
+        }
+      } catch (e) {}
+    }
+
     // v10: safe weak-opener auto-fix BEFORE the warning pass, so only the
     // genuinely ambiguous cases (no known gerund) still warn.
     if (f.weakOpenerFix && outCV) {
@@ -8441,7 +8547,7 @@
     stripCertificationsSection,
     ensureCitizenshipLine, ensureTruthfulLocation, ensureHeadline,
     normaliseSkillLabels,
-    sanitiseSkillsSection, regroupSkills,
+    sanitiseSkillsSection, regroupSkills, stripPaddingTails,
     ensureTitleInSummary,
     echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,
