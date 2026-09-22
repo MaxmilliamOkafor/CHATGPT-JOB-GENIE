@@ -1199,6 +1199,26 @@
             out.push(paragraph(run(prettyDateRange(t), { italic: true, color: C.MUTED, sz: SZ.date }), { spacingAfter: 40 }));
             continue;
           }
+          // A NEW EMPLOYER WITHOUT A BLANK LINE ABOVE IT IS STILL ONE.
+          //
+          // Only a blank line or a heading moved the state back to
+          // "expect a company", so a CV whose roles were not separated
+          // by a blank line rendered every employer after the first as
+          // body text: "SolimHealth", "AI Product Manager" and the dates
+          // as three loose paragraphs, bound to nothing, under the last
+          // bullet of the previous role. A parser then files them into
+          // that role's description. A non-bullet line with a date one
+          // or two lines below it starts a role, whatever came before.
+          if (roleState === 'inRole' && !isDateLine(t) && t.length <= 90) {
+            let j = i + 1; while (j < lines.length && !lines[j].trim()) j++;
+            let k = j + 1; while (k < lines.length && !lines[k].trim()) k++;
+            const l1 = j < lines.length ? lines[j].trim() : '';
+            const l2 = k < lines.length ? lines[k].trim() : '';
+            const notBullet = (x) => !!x && !/^([\-*•]|\d+\.)\s+/.test(x);
+            if (notBullet(l1) && (isDateLine(l1) || (notBullet(l2) && isDateLine(l2)))) {
+              roleState = 'expectCompany';
+            }
+          }
           if (roleState === 'expectCompany') {
             // THE ROLE HEADER IS A TWO-LINE GRID, PAIRED THE WAY THE
             // REFERENCE TEMPLATE PAIRS IT:
