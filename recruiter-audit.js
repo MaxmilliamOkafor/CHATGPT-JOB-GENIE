@@ -3729,6 +3729,120 @@
   }
 
   // ===================================================================
+  // A TOOL THE POSTING LISTS GOES INTO THE BULLET THAT LISTS ITS PEERS
+  // -------------------------------------------------------------------
+  // The posting asks for "Prometheus, Grafana, Loki, Tempo or
+  // Pyroscope". The CV already says "Established monitoring and alerting
+  // in Prometheus, Grafana and Datadog". Loki and Tempo went into the
+  // skills section only, so the one bullet where a reader and a keyword
+  // search both look for them did not carry them.
+  //
+  // The posting itself says which tools are peers: the ones it lists
+  // together. A missing tool is added INTO an existing list in a bullet
+  // that already names one of those peers, before its last item, so the
+  // sentence is unchanged apart from the list: "Prometheus, Grafana,
+  // Loki, Tempo and Datadog". Nothing is tacked onto the end of a bullet,
+  // no bullet gains more than two, and a tool with no peer in any bullet
+  // is left to the skills section, which the coverage pass guarantees.
+  // ===================================================================
+  const _TOOL_ITEM = /^(?:[A-Z][\w.+#-]*|[a-z]+[A-Z][\w.+#-]*|\d[\w.+#-]*)(?:\s+(?:[A-Z][\w.+#-]*|\d[\w.+#-]*)){0,2}$/;
+  function _esc(x) { return String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  function _strict(text, term) {
+    return new RegExp('(?<![\\p{L}\\p{N}_+#])' + _esc(term).replace(/\s+/g, '[\\s-]+')
+      + '(?![\\p{L}\\p{N}_+#])', 'iu').test(String(text || ''));
+  }
+  // The tools a posting lists alongside this one.
+  function _jdPeers(term, jdText) {
+    const out = [];
+    for (const clause of String(jdText || '').split(/[.;:!?\n]|\s[-–]\s|\(|\)/)) {
+      if (!_strict(clause, term)) continue;
+      for (const raw of clause.split(/\s*(?:,|\/|\bor\b|\band\b|&)\s*/)) {
+        const words = raw.trim().split(/\s+/);
+        const run = [];
+        for (let i = words.length - 1; i >= 0; i--) {         // the item ends the chunk
+          if (/^(?:[A-Z][\w.+#-]*|[a-z]+[A-Z][\w.+#-]*)$/.test(words[i])) run.unshift(words[i]); else break;
+        }
+        const item = run.slice(-3).join(' ');
+        if (item && item.toLowerCase() !== String(term).toLowerCase() && out.indexOf(item) === -1) out.push(item);
+      }
+    }
+    return out;
+  }
+  // The list in this bullet that contains `peer`, as [start, end) offsets.
+  function _listAround(bullet, peer) {
+    const m = new RegExp('(?<![\\p{L}\\p{N}_+#])' + _esc(peer) + '(?![\\p{L}\\p{N}_+#])', 'u').exec(bullet);
+    if (!m) return null;
+    const ITEM = '(?:[A-Z][\\w.+#-]*|[a-z]+[A-Z][\\w.+#-]*)(?:\\s(?:[A-Z][\\w.+#-]*|\\d[\\w.+#-]*)){0,2}';
+    const SEP = '(?:,\\s+|\\s+and\\s+|\\s+or\\s+|,\\s+and\\s+)';
+    let start = m.index, end = m.index + m[0].length;
+    for (;;) {
+      const left = new RegExp('(' + ITEM + ')' + SEP + '$', 'u').exec(bullet.slice(0, start));
+      if (!left) break;
+      start = left.index;
+    }
+    for (;;) {
+      const right = new RegExp('^' + SEP + '(' + ITEM + ')', 'u').exec(bullet.slice(end));
+      if (!right) break;
+      end += right[0].length;
+    }
+    const text = bullet.slice(start, end);
+    const items = text.split(/,\s+and\s+|,\s+|\s+and\s+|\s+or\s+/).map((x) => x.trim()).filter(Boolean);
+    // A lone tool ("Go based deployment tooling") is not a list to join.
+    return items.length >= 2 ? { start, end, items } : null;
+  }
+  function weaveToolsIntoBullets(cvText, jobKeywords, jdText) {
+    const text = String(cvText || '');
+    if (!text || !jdText) return { text, woven: [] };
+    const TX = (typeof window !== 'undefined' && window.KeywordTaxonomy)
+      || (typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy : null);
+    const has = (t, k) => (TX && TX.appearsIn ? TX.appearsIn(t, k) : _strict(t, k));
+    const lines = text.split('\n');
+    // The experience bullets, where a tool is a claim about named work.
+    const bulletAt = [];
+    let inExp = false;
+    for (let i = 0; i < lines.length; i++) {
+      const bare = lines[i].trim();
+      if (_EXP_HEAD.test(bare)) { inExp = true; continue; }
+      if (_ANY_HEAD.test(bare)) { inExp = false; continue; }
+      if (inExp && /^[-•*▪◦]\s*\S/.test(bare)) bulletAt.push(i);
+    }
+    if (!bulletAt.length) return { text, woven: [] };
+    const expText = () => bulletAt.map((i) => lines[i]).join('\n');
+    const added = new Map();       // line index -> count
+    const woven = [];
+    for (const kw of _flatKeywords(jobKeywords)) {
+      const term = String(kw || '').trim();
+      if (!term || !_TOOL_ITEM.test(term) || term.length > 30) continue;
+      if (has(expText(), term)) continue;              // already in a bullet
+      const cat = TX && TX.categoryOf ? TX.categoryOf(term) : null;
+      if (cat === 'Soft Skills' || cat === 'Domain Expertise') continue;
+      const peers = _jdPeers(term, jdText);
+      if (!peers.length) continue;
+      let best = null;
+      for (const i of bulletAt) {
+        if ((added.get(i) || 0) >= 2 || lines[i].length > 320) continue;
+        for (const peer of peers) {
+          const list = _listAround(lines[i], peer);
+          if (!list) continue;
+          const score = list.items.filter((it) => peers.some((p) => p.toLowerCase() === it.toLowerCase())).length;
+          if (!best || score > best.score) best = { i, list, score };
+          break;
+        }
+      }
+      if (!best) continue;
+      const { i, list } = best;
+      const items = list.items.slice();
+      // Before the last item, so the sentence's own "and X" still closes it.
+      items.splice(items.length - 1, 0, term);
+      const joined = items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
+      lines[i] = lines[i].slice(0, list.start) + joined + lines[i].slice(list.end);
+      added.set(i, (added.get(i) || 0) + 1);
+      woven.push({ keyword: term, line: lines[i].trim() });
+    }
+    return { text: woven.length ? lines.join('\n') : text, woven };
+  }
+
+  // ===================================================================
   // ON A MANAGEMENT APPLICATION, EACH ROLE OPENS WITH THE PEOPLE
   // -------------------------------------------------------------------
   // An Engineering Manager, Observability CV carried "Mentored two junior
@@ -8879,6 +8993,7 @@
     ensureCitizenshipLine, ensureTruthfulLocation, ensureHeadline,
     normaliseSkillLabels,
     sanitiseSkillsSection, regroupSkills, stripPaddingTails, leadWithLeadership, repairCoverLetter,
+    weaveToolsIntoBullets,
     ensureTitleInSummary,
     echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,

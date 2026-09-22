@@ -8354,6 +8354,24 @@ class ATSTailor {
       // own wording for anything the profile evidences. Nothing that
       // the profile cannot support is added, and nothing is appended to
       // a bullet.
+      // INTO THE BULLETS FIRST, WHERE IT READS NATURALLY.
+      //
+      // A tool the posting lists beside tools a bullet already names goes
+      // into that bullet's own list ("Prometheus, Grafana, Loki and
+      // Datadog"). Whatever has no such bullet goes to the skills section
+      // in the pass below, so every requirement still reaches the page.
+      if (keywords.all?.length && this.generatedDocuments.cv
+        && typeof RecruiterAudit !== 'undefined' && RecruiterAudit.weaveToolsIntoBullets) {
+        try {
+          const wv = RecruiterAudit.weaveToolsIntoBullets(this.generatedDocuments.cv, keywords,
+            this.currentJob?.description || '');
+          if (wv.woven.length) {
+            this.generatedDocuments.cv = wv.text;
+            console.log('[ATS Tailor] Woven into existing bullets:', wv.woven.map((w) => w.keyword).join(', '));
+          }
+        } catch (e) { console.warn('[ATS Tailor] bullet weave skipped:', e && e.message); }
+      }
+
       if (keywords.all?.length && this.generatedDocuments.cv) {
         this._cachedProfile = p || this._cachedProfile;
         const gap = this.calculateMatchScore(this.generatedDocuments.cv, keywords);
@@ -8667,8 +8685,26 @@ class ATSTailor {
           // that no longer contained it. Re-measured here, against what
           // the tailoring actually produced.
           if (this.generatedDocuments.keywords?.all?.length) {
-            const settled = this.calculateMatchScore(this.generatedDocuments.cv,
+            let settled = this.calculateMatchScore(this.generatedDocuments.cv,
               this.generatedDocuments.keywords);
+            // EVERY REQUIREMENT STILL REACHES THE PAGE.
+            //
+            // The audit runs after the coverage pass and can take a term
+            // out with the sentence it sat in. It was re-measured here and
+            // left missing, so a run that had reached every requirement
+            // could ship without one. Whatever the audit took out goes
+            // back on the skills section, and the gauge is measured again.
+            if (settled.missingKeywords?.length) {
+              try {
+                const topUp = this.fastKeywordInjection(this.generatedDocuments.cv,
+                  this.generatedDocuments.keywords, settled.missingKeywords);
+                if (topUp.injectedKeywords?.length) {
+                  this.generatedDocuments.cv = topUp.tailoredCV;
+                  console.log('[ATS Tailor] Restored after the audit:', topUp.injectedKeywords.join(', '));
+                  settled = this.calculateMatchScore(this.generatedDocuments.cv, this.generatedDocuments.keywords);
+                }
+              } catch (e) { console.warn('[ATS Tailor] post-audit top-up skipped:', e && e.message); }
+            }
             this.generatedDocuments.matchScore = settled.matchScore;
             this.generatedDocuments.matchedKeywords = settled.matchedKeywords;
             this.generatedDocuments.missingKeywords = settled.missingKeywords;
