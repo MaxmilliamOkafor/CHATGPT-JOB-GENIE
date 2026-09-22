@@ -1,0 +1,87 @@
+/* Four-tab layout. Built on popup.css tokens; adds structure only. */
+[hidden] { display: none !important; }
+
+.jg-tabs {
+  position: sticky; top: 0; z-index: 20;
+  display: grid; grid-template-columns: repeat(4, 1fr);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 3px; gap: 3px; margin-bottom: 12px;
+}
+.jg-tab {
+  background: none; border: 0; border-radius: 8px;
+  color: var(--text-muted); font: 600 12.5px/1 inherit; font-family: inherit;
+  padding: 10px 4px; cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.jg-tab:hover { color: var(--text-primary); }
+.jg-tab[aria-selected="true"] { background: var(--accent-primary); color: #fff; }
+.jg-tab:focus-visible, .jg-seg button:focus-visible { outline: 2px solid var(--accent-secondary); outline-offset: 2px; }
+
+.jg-panel { display: grid; gap: 12px; align-content: start; }
+.jg-panel > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+
+.jg-group { display: grid; gap: 8px; }
+.jg-group-title {
+  margin: 6px 0 0; font-size: 11px; font-weight: 600;
+  letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted);
+}
+.jg-group > .setting-help { margin: -4px 0 4px; }
+
+.jg-card, .jg-flat {
+  background: var(--bg-card); border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md); padding: 12px; display: grid; gap: 8px;
+}
+.jg-card-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+/* A flattened dropdown: its summary is a heading, not a control. */
+.jg-flat > summary {
+  list-style: none; cursor: default; pointer-events: none;
+  font-size: 13px; font-weight: 600; color: var(--text-primary);
+}
+.jg-flat > summary::-webkit-details-marker { display: none; }
+.jg-flat > summary::marker { content: ""; }
+
+.jg-seg {
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px;
+  background: var(--bg-card); border: 1px solid var(--border-subtle);
+  border-radius: 9px; padding: 3px; margin: 4px 0 8px;
+}
+.jg-seg button {
+  background: none; border: 0; border-radius: 7px; cursor: pointer;
+  color: var(--text-secondary); font: 500 12.5px/1 inherit; font-family: inherit; padding: 8px 4px;
+}
+.jg-seg button[aria-pressed="true"] { background: var(--accent-primary); color: #fff; }
+
+#previewContent[contenteditable] { cursor: text; outline: none; white-space: pre-wrap; }
+#previewContent[contenteditable]:focus { box-shadow: 0 0 0 2px var(--accent-secondary); border-radius: 6px; }
+.jg-hint { margin: 4px 0 8px; font-size: 11.5px; color: var(--text-muted); }
+.jg-empty {
+  margin: 0; padding: 18px 14px; text-align: center; font-size: 12.5px;
+  color: var(--text-secondary); border: 1px dashed var(--border-subtle); border-radius: var(--radius-md);
+}
+
+/* The old footer, as a plain list of links. */
+.jg-links.popup-footer {
+  display: grid !important; grid-template-columns: 1fr; gap: 0; padding: 0;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-md); overflow: hidden;
+  background: var(--bg-card);
+}
+.jg-links.popup-footer > a, .jg-links.popup-footer > button {
+  display: flex; justify-content: flex-start; align-items: center; gap: 8px;
+  width: 100%; margin: 0; padding: 10px 12px; border: 0; border-top: 1px solid var(--border-subtle);
+  border-radius: 0; background: none; color: var(--text-secondary); text-align: left; font-size: 12.5px;
+}
+.jg-links.popup-footer > :first-child { border-top: 0; }
+.jg-links.popup-footer > a:hover, .jg-links.popup-footer > button:hover { background: var(--bg-card-hover); color: var(--text-primary); }
+
+/* Rarely used tools: one row each, opened on request. */
+.jg-tool { border-radius: var(--radius-md) !important; }
+
+@media (prefers-reduced-motion: reduce) { .jg-tab { transition: none; } }
+
+/* A segmented row that wraps when there are more choices than fit. */
+.jg-seg-wrap { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }
+
+/* Panels that already draw their own box keep only that one. */
+.history-panel.jg-flat, .fu-card .jg-flat { background: none; border: 0; padding: 0; }
