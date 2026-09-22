@@ -327,6 +327,18 @@
       .trim();
   }
 
+  const _foldName = (x) => String(x || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+  const _cap = (x) => { const v = String(x || ''); return v ? v.charAt(0).toUpperCase() + v.slice(1).toLowerCase() : v; };
+  function _nameOwnsAddress(name, email) {
+    const parts = String(name || '').trim().split(/\s+/).map(_foldName).filter((w) => w.length >= 2);
+    const local = _foldName(String(email || '').split('@')[0]);
+    if (parts.length < 2 || !local) return false;
+    const first = parts[0], last = parts[parts.length - 1];
+    // Both names, or the first initial with the surname (jdoe, j.doe).
+    return (local.indexOf(first) !== -1 && local.indexOf(last) !== -1)
+      || local === first[0] + last || local === last + first[0];
+  }
+
   function buildTokens(ctx) {
     const c = ctx || {};
     const jobId = (c.jobId || '').trim();
@@ -341,7 +353,11 @@
       // impression than no name, and a generic greeting is unremarkable in
       // an application. {{recipient_first_name}} stays available for anyone
       // who wants to use a name they trust.
-      greeting_name: 'Hiring Manager',
+      // Unless the address itself is that person's: "Dear Aoife" to
+      // aoife.byrne@ is right, and "Dear Hiring Manager" to her own inbox
+      // reads as a mass mailing. The name is only used when the mailbox
+      // it is going to is spelled from it, so it cannot be the wrong one.
+      greeting_name: _nameOwnsAddress(c.contactName, c.email) ? _cap(first) : 'Hiring Manager',
       // Recipient. recipient_first_name degrades to "Hiring Team" so a
       // greeting never reads "Dear ,".
       recipient_name: (c.contactName || '').trim() || 'Hiring Manager',
