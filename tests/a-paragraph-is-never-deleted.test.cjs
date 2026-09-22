@@ -162,7 +162,11 @@ console.log('\nAND A DEMONSTRATIVE OPENING IS REPORTED');
   const fine = CL.enforceCoverLetterOriginality(letter(
     'Your posting describes a support team answering the same question forty times.',
     'I would be glad to talk it through.'), []);
-  t('  a real opening is not flagged', fine.danglingOpening === '',
+  // Empty string or null: a later revision of coverLetter.ts typed this as
+  // `string | null`, which is the tidier shape and changes nothing, since
+  // every caller only asks whether it is set. Asserting one spelling made
+  // this fail over punctuation rather than behaviour.
+  t('  a real opening is not flagged', !fine.danglingOpening,
     JSON.stringify(fine.danglingOpening));
 }
 
