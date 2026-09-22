@@ -3487,6 +3487,56 @@
     return Object.assign({ text: lines.join('\n') }, stats);
   }
 
+  // ===================================================================
+  // ON A MANAGEMENT APPLICATION, EACH ROLE OPENS WITH THE PEOPLE
+  // -------------------------------------------------------------------
+  // An Engineering Manager, Observability CV carried "Mentored two junior
+  // engineers and an intern" as the fourth bullet at Meta and "Chaired
+  // the architecture review board ... mentored four consultants" as the
+  // last at Accenture. The reader of a management CV looks for the
+  // people first, and stopped reading each role before reaching them.
+  //
+  // Narrow on purpose, because the order of a role's bullets is the
+  // owner's own layout and is restored as such. Only on a people-
+  // management title; only ONE bullet per role moves, the first people
+  // bullet in the profile's order, to the top of that same role; never
+  // across roles; a role already opening with one is left as it is.
+  // ===================================================================
+  const _PEOPLE_TITLE = /\b(engineering manager|manager,?\s+(?:software\s+)?engineering|(?:head|director|vp|vice president)\s+(?:of\s+)?(?:engineering|technology|data|platform|analytics|infrastructure|software)|team lead(?:er)?|tech(?:nical)? lead manager|people manager|development manager|delivery manager|(?:engineering|data|analytics|platform) lead|cto|chief technology officer|chief data officer)\b/i;
+  const _PEOPLE_BULLET = /\b(mentor\w*|coach(?:ed|ing|es)?|line[- ]manag\w*|direct reports?|hired|hiring|trained \d+|trained (?:a |the )?(?:team|engineers|analysts|staff)|team of \w+|managed (?:a |the )?(?:team|engineers|analysts|staff|squad)|led (?:a |the )?(?:team|squad|group) of|chaired|performance reviews?|onboarded)\b/i;
+  function leadWithLeadership(cvText, jdTitle) {
+    const text = String(cvText || '');
+    if (!text || !_PEOPLE_TITLE.test(String(jdTitle || ''))) return { text, moved: 0 };
+    const lines = text.split('\n');
+    const BUL = /^\s*[-•*]\s*\S/;
+    let inExp = false, moved = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const bare = lines[i].trim();
+      if (_EXP_HEAD.test(bare)) { inExp = true; continue; }
+      if (_ANY_HEAD.test(bare)) { inExp = false; continue; }
+      if (!inExp || !BUL.test(lines[i])) continue;
+      // One role's bullets: the unbroken run starting here.
+      let j = i;
+      while (j + 1 < lines.length && BUL.test(lines[j + 1])) j++;
+      const run = lines.slice(i, j + 1);
+      if (run.length >= 2 && !_PEOPLE_BULLET.test(run[0])) {
+        const at = run.findIndex((l) => _PEOPLE_BULLET.test(l));
+        if (at > 0) {
+          const [b] = run.splice(at, 1);
+          run.unshift(b);
+          // The marker belongs to the position, not the sentence.
+          const mk = (l) => (l.match(/^(\s*[-•*]\s*)/) || ['', ''])[1];
+          const strip = (l) => l.replace(/^\s*[-•*]\s*/, '');
+          const markers = lines.slice(i, j + 1).map(mk);
+          run.forEach((l, k) => { lines[i + k] = markers[k] + strip(l); });
+          moved++;
+        }
+      }
+      i = j;
+    }
+    return { text: moved ? lines.join('\n') : text, moved };
+  }
+
   function attachEmploymentTypes(cvText, experience) {
     const text = String(cvText || '');
     if (!text || !Array.isArray(experience) || !experience.length) {
@@ -7174,6 +7224,7 @@
       // v2
       fillerWords: flags.fillerWords !== false,
       weakVerbs: flags.weakVerbs !== false,
+      leadershipFirst: flags.leadershipFirst !== false,
       actionVerbs: flags.actionVerbs !== false,
       coverHealth: flags.coverHealth !== false,
       // v3
@@ -7648,6 +7699,21 @@
         report.fixes.push('Took the parenthetical off ' + co.cleaned + ' company name(s) so the '
           + 'employer field matches the company a recruiter searches for');
       }
+    }
+
+    // On a people-management application, each role's first people
+    // bullet leads it. After the restore, which puts the profile's own
+    // order back, and before the employment type is written into the
+    // first bullet.
+    if (outCV && f.leadershipFirst) {
+      try {
+        const lw = leadWithLeadership(outCV, jdTitle);
+        if (lw.moved) {
+          outCV = lw.text;
+          report.fixes.push('Opened ' + lw.moved + ' role(s) with the bullet about the people you '
+            + 'led, mentored or trained, since this is a management application');
+        }
+      } catch (e) {}
     }
 
     // Employment type out of the job title and into the description.
@@ -8547,7 +8613,7 @@
     stripCertificationsSection,
     ensureCitizenshipLine, ensureTruthfulLocation, ensureHeadline,
     normaliseSkillLabels,
-    sanitiseSkillsSection, regroupSkills, stripPaddingTails,
+    sanitiseSkillsSection, regroupSkills, stripPaddingTails, leadWithLeadership,
     ensureTitleInSummary,
     echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,
