@@ -857,9 +857,17 @@
         if (variant === canonical) continue;
         // Word-boundary swap, case-insensitive.  We preserve the variant's
         // surrounding whitespace so layout is unaffected.
-        const re = new RegExp(`\\b${variant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
+        // NOT INSIDE ANOTHER NAME. "js " was matched with \\b on both
+        // sides, so the ".js" of "TensorFlow.js avatar" was replaced and
+        // its trailing space eaten: "TensorFlow.Javascriptavatar" on a
+        // real CV. A variant is only swapped where it stands alone: not
+        // after a letter, digit or dot (TensorFlow.js, Node.js), and not
+        // before one; the space around it is left where it was.
+        const bare = variant.trim();
+        const re = new RegExp('(?<![\\w.])' + bare.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')
+          + '(?![\\w])(?!\\.\\w)', 'gi');
         const before = out;
-        out = out.replace(re, canonical);
+        out = out.replace(re, canonical.trim());
         if (out !== before) swaps++;
       }
     }
