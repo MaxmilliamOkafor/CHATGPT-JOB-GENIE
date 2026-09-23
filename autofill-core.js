@@ -158,7 +158,7 @@
   // Every way a form writes "I would rather not say". Treated as one
   // answer, so "Prefer not to say" finds an option reading "I don't
   // wish to answer" or "Decline to self-identify".
-  const _DECLINE_RE = /^(i )?(prefer not|would rather not|do ?n(?:o|')t wish|do not wish|decline|choose not|wish not|rather not)\b|^(not disclosed|undisclosed|no answer|n\/a)$/i;
+  const _DECLINE_RE = /^(i )?(prefer not|would rather not|do ?n(?:o|')t wish|do not wish|do ?n(?:o|')t want to|decline|choose not|wish not|rather not)\b|^(not disclosed|undisclosed|no answer|n\/a)$/i;
   function _isDecline(text) {
     const s = String(text || '').replace(/\s+/g, ' ').trim();
     return !!s && _DECLINE_RE.test(s);
@@ -424,6 +424,22 @@
   //
   // The employment history is right there, so use it.
   // ===================================================================
+  function _skillYears(P, subject) {
+    const own = P.skill_years && (P.skill_years[subject] ?? P.skill_years[String(subject).toLowerCase()]);
+    if (own != null && String(own).trim() !== '' && !isNaN(parseFloat(own))) return parseFloat(own);
+    const exp = P.professional_experience || P.professionalExperience || P.workExperience;
+    const all = _totalYears(P);
+    if (!Array.isArray(exp) || !exp.length) return all;
+    const textOf = (job) => Object.keys(job || {}).filter((k) => !/date|period|start|end|company|employer|location/i.test(k))
+      .map((k) => (Array.isArray(job[k]) ? job[k].join(' ') : typeof job[k] === 'string' ? job[k] : '')).join(' ');
+    const described = exp.filter((job) => _norm(textOf(job)).split(' ').length > 6);
+    if (!described.length) return all;      // no role says what it involved
+    const t = _norm(subject);
+    const used = exp.filter((job) => _norm(textOf(job)).indexOf(t) !== -1);
+    if (!used.length) return all;
+    return _totalYears({ professional_experience: used }) ?? all;
+  }
+
   function _totalYears(p) {
     const explicit = p.years ?? p.years_experience ?? p.yearsExperience;
     if (explicit != null && String(explicit).trim() !== '') {
@@ -591,6 +607,31 @@
     return false;
   }
 
+  /**
+   * Your saved answer to this question: the same wording, or one close
+   * enough ("Are you willing to travel?" / "Are you willing to travel for
+   * work?"). A saved answer always beats a default.
+   */
+  function _savedAnswer(P, question) {
+    const all = P && P.application_answers;
+    if (!all || typeof all !== 'object') return undefined;
+    const q = String(question || '');
+    if (all[q] !== undefined && all[q] !== null && all[q] !== '') return all[q];
+    const words = (x) => new Set(_norm(x).split(' ').filter((w) => w.length > 2));
+    const A = words(q);
+    if (A.size < 2) return undefined;
+    let best, score = 0;
+    for (const [k, v] of Object.entries(all)) {
+      if (v === undefined || v === null || v === '') continue;
+      const B = words(k);
+      let both = 0;
+      for (const w of A) if (B.has(w)) both++;
+      const sc = both / (A.size + B.size - both);
+      if (sc > score) { score = sc; best = v; }
+    }
+    return score >= 0.75 ? best : undefined;
+  }
+
   function normaliseProfile(p) {
     if (!p || typeof p !== 'object') return p || {};
     if (_adapted.has(p)) return _adapted.get(p);
@@ -616,7 +657,12 @@
       _fieldOfStudy(_firstOf(p.education, ['degree', 'qualification'])));
     take('degree_level', p.degree_level, _degreeLevel(out.degree),
       _degreeLevel(_firstOf(p.education, ['degree', 'qualification'])));
-    take('graduation_year', _firstOf(p.education, ['graduation_year', 'graduationYear', 'end_year', 'endYear', 'year', 'dates']));
+    take('graduation_year', _firstOf(p.education, ['graduation_year', 'graduationYear', 'graduation_date', 'graduationDate', 'end_year', 'endYear', 'end_date', 'endDate', 'year', 'dates']));
+    // The year only: "Sept 2015 - June 2019" graduated in 2019.
+    if (out.graduation_year) {
+      const ys = String(out.graduation_year).match(/\b(?:19|20)\d\d\b/g);
+      out.graduation_year = ys ? ys[ys.length - 1] : '';
+    }
     const exp = p.professional_experience || p.professionalExperience;
     take('current_company', _firstOf(exp, ['company', 'employer', 'organisation', 'organization']));
     take('current_title', _firstOf(exp, ['title', 'role', 'position', 'job_title']));
@@ -631,7 +677,7 @@
     const l = raw.toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!l) return '';
     const P = normaliseProfile(p);
-    const saved = P.application_answers?.[raw];
+    const saved = _savedAnswer(P, raw);
     if (saved !== undefined && saved !== null) return String(saved);
     if (/^(are|do|did|have|has|will|would|can|could|is)\b/.test(l) && !/years/.test(l)) return yesNoFor(raw, P);
 
@@ -743,7 +789,9 @@
     // --- links / education / work ------------------------------------
     if (/linkedin/.test(l)) return P.linkedin || P.linkedin_profile_url || '';
     if (/github/.test(l)) return P.github || P.github_url || '';
-    if (/website|portfolio|personal.?url|personal.?site/.test(l)) return P.website || P.portfolio || P.website_url || '';
+    if (/website|portfolio|personal.?url|personal.?site/.test(l)) return P.website || P.portfolio || P.website_url || P.github || P.github_url || P.linkedin || P.linkedin_profile_url || '';
+    if (/time ?zone/.test(l)) return P.timezone || P.time_zone || _tzLabel(P);
+    if (/employment type|job type|type of (?:employment|role|position|contract|work)|contract type|work type/.test(l)) return P.employment_type || P.job_type || 'Full-time';
     if (/university|school|college|institution|alma.?mater/.test(l)) return P.school || P.university || '';
     // "Highest level of education completed" is the same question as
     // "Degree" and was matching neither.
@@ -765,7 +813,10 @@
 
     // --- standard screening answers ----------------------------------
     if (/years .*(experience|exp)|experience .*years|how many years/.test(l)) {
-      const total = _totalYears(P);
+      const subjectOf = _skillSubject(l);
+      // Years WITH A SKILL are the years of the roles that used it, where
+      // the profile says which roles did; the whole career otherwise.
+      const total = subjectOf ? _skillYears(P, subjectOf) : _totalYears(P);
       const threshold = _yearsThreshold(l);
       // "Years of experience with Kubernetes" asks about one tool, not a
       // career. Answering the career total claims years of something the
@@ -814,11 +865,14 @@
     if (/ethnic|\brace\b|racial|heritage/.test(l)) return P.ethnicity || P.race || DEFAULTS.ethnicity;
     if (/veteran|military|armed forces/.test(l)) return P.veteran || DEFAULTS.veteran;
     if (/disabilit/.test(l)) return P.disability || DEFAULTS.disability;
-    if (/\bage\b|over 18|at least 18|18 years/.test(l)) return '';
-    if (/convicted|criminal|felony/.test(l)) return P.criminal_record || '';
-    if (/drivers? licen[sc]e/.test(l)) return P.drivers_license || '';
-    if (/security clearance/.test(l)) return P.security_clearance || '';
-    if (/languages?|fluen/.test(l)) return P.languages || '';
+    if (/\bage\b|over 18|at least 18|18 years|18 or older/.test(l)) return yesNoFor(raw, P);
+    if (/convicted|criminal|felony/.test(l)) return _pref(P.criminal_record, '');
+    if (/driv\w* licen[sc]e/.test(l)) return _pref(P.drivers_license, '');
+    if (/security clearance/.test(l)) return _pref(P.security_clearance, 'No');
+    if (/languages?|fluen/.test(l)) {
+      const names = _languages(P).map((x) => x.label);
+      return names.length ? names.join(', ') : (typeof P.languages === 'string' ? P.languages : '');
+    }
     if (/skills/.test(l) && !/soft/.test(l)) return Array.isArray(P.skills) ? P.skills.slice(0, 12).join(', ') : (P.skills || '');
     if (/cover.?letter|message to|additional info|anything else/.test(l)) return o.coverLetter || P.cover_letter || '';
     if (/summary|about (yourself|you)|\bbio\b/.test(l)) return P.summary || P.cover_letter || '';
@@ -898,7 +952,10 @@
     const hay = _norm([
       Array.isArray(P.skills) ? P.skills.join(' ') : (P.skills || ''),
       P.summary || '', P.current_title || P.title || '',
-      P.languages || '', P.certifications || '', P.cover_letter || '',
+      _languages(P).map((x) => x.label).join(' '), P.certifications || '', P.cover_letter || '',
+      // The job's own tailored CV, when the form is filled for one: what
+      // the employer receives, so the answers agree with it.
+      P._docText || '',
     ].join(' '));
     return hay.indexOf(t) !== -1;
   }
@@ -906,16 +963,108 @@
   // The subject of "do you have experience with X" / "are you proficient
   // in X" -- what has to be checked against the profile before claiming it.
   function _skillSubject(l) {
-    const m = l.match(/(?:experience (?:with|in|using)|proficien(?:t|cy) (?:with|in)|familiar with|worked with|knowledge of|skilled in|expertise (?:with|in))\s+(.+)$/);
+    const m = l.match(/(?:experience (?:(?:do|have) you (?:have|had|got) )?(?:with|in|using|of)|proficien(?:t|cy) (?:with|in)|familiar with|worked with|knowledge of|skilled in|expertise (?:with|in))\s+(.+)$/);
     if (!m) return '';
     return m[1].replace(/\b(and|or|the|a|an|any|for|to|this|role|position|please|select|years?)\b/g, ' ')
       .replace(/\s+/g, ' ').trim();
+  }
+
+
+  // ===================================================================
+  // SPOKEN LANGUAGES, TIME ZONE, PLACES
+  // ===================================================================
+  const _LANG_NAMES = ['english', 'irish', 'spanish', 'german', 'french', 'italian', 'portuguese', 'dutch', 'flemish',
+    'polish', 'czech', 'slovak', 'swedish', 'danish', 'norwegian', 'finnish', 'greek', 'turkish', 'arabic', 'hebrew',
+    'russian', 'ukrainian', 'romanian', 'hungarian', 'bulgarian', 'croatian', 'serbian', 'lithuanian', 'latvian',
+    'estonian', 'mandarin', 'cantonese', 'chinese', 'japanese', 'korean', 'hindi', 'urdu', 'bengali', 'punjabi',
+    'tamil', 'telugu', 'malay', 'indonesian', 'vietnamese', 'thai', 'tagalog', 'filipino', 'swahili', 'yoruba',
+    'igbo', 'hausa', 'persian', 'farsi', 'afrikaans'];
+  const _langKey = (n) => (n === 'mandarin' ? 'chinese' : n === 'filipino' ? 'tagalog' : n === 'farsi' ? 'persian' : n);
+
+  /** The languages the profile lists, each with its level if one is given. */
+  function _languages(P) {
+    const raw = P.languages != null && P.languages !== '' ? P.languages : (P.spoken_languages || '');
+    const items = Array.isArray(raw) ? raw : String(raw || '').split(/[,;\n]+/);
+    const out = [];
+    for (const it of items) {
+      let name = '', level = '';
+      if (it && typeof it === 'object') {
+        name = it.language || it.name || it.lang || '';
+        level = it.proficiency || it.level || it.fluency || '';
+      } else {
+        const m = String(it || '').trim().match(/^([A-Za-z][A-Za-z ]*?)\s*(?:[(:\-–]\s*([^)]*)\)?)?$/);
+        if (m) { name = m[1]; level = m[2] || ''; }
+      }
+      name = String(name).trim();
+      if (!name) continue;
+      out.push({ label: name, name: _langKey(name.toLowerCase()), level: String(level).trim().toLowerCase() });
+    }
+    return out;
+  }
+  function _languageIn(text) {
+    const t = String(text || '').toLowerCase();
+    for (const n of _LANG_NAMES) if (new RegExp('\\b' + n + '\\b').test(t)) return _langKey(n);
+    return '';
+  }
+
+  const _TZ = {
+    WET: ['IE', 'GB', 'UK', 'PT', 'IS'],
+    CET: ['DE', 'FR', 'ES', 'IT', 'NL', 'BE', 'LU', 'AT', 'CH', 'PL', 'CZ', 'SK', 'HU', 'SI', 'HR', 'SE', 'NO', 'DK', 'MT', 'RS'],
+    EET: ['FI', 'EE', 'LV', 'LT', 'GR', 'CY', 'RO', 'BG', 'UA'],
+  };
+  function _tzOf(P) {
+    const iso = _toIso(P.country || '');
+    for (const k of Object.keys(_TZ)) if (_TZ[k].indexOf(iso) !== -1) return k;
+    return '';
+  }
+  function _tzLabel(P) {
+    const z = _tzOf(P);
+    const city = P.city ? ' (' + P.city + ')' : '';
+    return z === 'WET' ? 'GMT' + city : z === 'CET' ? 'CET' + city : z === 'EET' ? 'EET' + city : '';
+  }
+
+  /**
+   * Does the question name a place that is not where the applicant lives?
+   * "Can you commute to our Dublin office?" does not for someone in Dublin;
+   * "...to our London office?" does.
+   */
+  const _PLACE_STOP = /^(?:office|offices|the|our|this|a|an|headquarters|hq|hybrid|remote|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekends?|yes|no|person|site|days?)$/i;
+  function _namesOtherPlace(question, P) {
+    const q = String(question || '');
+    const mine = [P.city, P.state, P.country, _country(P)].filter(Boolean).map((x) => String(x).toLowerCase());
+    const iso = countryInQuestion(question);
+    if (iso && iso !== _toIso(P.country || '')) return true;
+    const re = /\b(?:in|to|at|near|from|within|around)\s+(?:our\s+|the\s+)?([A-Z][a-zA-Z]+(?:\s[A-Z][a-zA-Z]+)?)/g;
+    let m;
+    while ((m = re.exec(q))) {
+      const place = m[1].split(/\s+/).filter((w) => !_PLACE_STOP.test(w)).join(' ');
+      if (!place) continue;
+      const low = place.toLowerCase();
+      if (mine.some((x) => x.indexOf(low) !== -1 || low.indexOf(x) !== -1)) continue;
+      return true;
+    }
+    return false;
+  }
+
+  /** "Are you 18 or older?": the profile's answer, or what its history shows. */
+  function _adult(P, age) {
+    const flag = age > 18 ? (P.over_21 != null ? P.over_21 : '') : (P.over_18 != null ? P.over_18 : (P.is_over_18 != null ? P.is_over_18 : P.age_18_or_over));
+    const v = _pref(flag, '');
+    if (v) return v;
+    const years = _totalYears(P);
+    const career = (years != null && years >= 1) || !!P.current_company;
+    if (age <= 18 && (P.degree || P.school || career)) return 'Yes';
+    if (age <= 21 && (P.degree || (years != null && years >= 3))) return 'Yes';
+    return '';
   }
 
   function yesNoFor(question, p) {
     const P = normaliseProfile(p);
     const l = String(question || '').toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!l) return '';
+    // Your own saved answer always wins.
+    const saved = _pref(_savedAnswer(P, question), '');
+    if (saved) return saved;
 
     // --- polarity pair, sponsorship first ----------------------------
     if (/sponsor|visa|work permit|employment pass|immigration status/.test(l)) {
@@ -969,43 +1118,89 @@
 
     // --- location / working pattern ----------------------------------
     // "commute" is the one that used to resolve to the user's city.
-    if (/commut|travel to (?:the )?(?:office|site)|report to (?:the )?office/.test(l)) return '';
+    // The job was picked for where you live (or will move to), so Yes,
+    // unless the question names somewhere else: then your relocation
+    // answer decides.
+    const located = !!(P.city || P.country || P.state);
+    const goes = _namesOtherPlace(question, P) ? _pref(P.willing_to_relocate, '') : (located ? 'Yes' : '');
+    if (/commut|travel to (?:the )?(?:office|site)|report to (?:the )?office/.test(l)) return _pref(P.willing_to_commute, goes);
     if (/relocat|willing to move/.test(l)) return _pref(P.willing_to_relocate, '');
-    if (/remote|work from home|hybrid|on ?site|in ?office|in person/.test(l)) return '';
+    if (/remote|work from home|hybrid|on ?site|in ?office|in person/.test(l)) {
+      if (/remote|work from home/.test(l) && !/hybrid|on ?site|in ?office|in person/.test(l)) return _pref(P.open_to_remote, 'Yes');
+      return _pref(P.open_to_onsite, goes);
+    }
+    if (/\btravel\b/.test(l)) return _pref(P.willing_to_travel, 'Yes');
+    if (/\b(?:shifts?|weekends?|evenings?|nights?|on[- ]call|overtime|public holidays)\b/.test(l) && /\b(?:work|available|able|willing|open)\b/.test(l)) return _pref(P.shift_work, 'Yes');
 
     // --- this employer, specifically ---------------------------------
     // "Have you worked here before" is not "are you employed" -- and a
     // wrong Yes here is a claim about a relationship that can be checked.
     if (/(?:current(?:ly)?|previous(?:ly)?|former(?:ly)?|ever) .{0,24}(?:employee|employed|worked|intern)\b.{0,4}(?:at|for|with|by|of)\b/.test(l)
         || /(?:employee|worked|intern) (?:at|for|with|of) (?:this|our) (?:company|organi)/.test(l)) {
-      return _pref(P.worked_here_before, '');
+      const stated = _pref(P.worked_here_before, '');
+      if (stated) return stated;
+      const exp = P.professional_experience || P.professionalExperience || [];
+      const employer = _norm(P._company || (question.match(/\b(?:by|for|at|with)\s+([A-Z][\w&.-]*(?:\s[A-Z][\w&.-]*){0,3})/) || [])[1] || '');
+      if (!employer || !Array.isArray(exp) || !exp.length) return '';
+      const had = exp.some((j) => { const c = _norm(j && (j.company || j.employer || j.organisation || j.organization) || ''); return c && (c === employer || c.indexOf(employer) === 0 || employer.indexOf(c) === 0); });
+      return had ? 'Yes' : 'No';
     }
-    if (/related to|family member|relative .{0,20}(?:work|employ)|know anyone who works/.test(l)) return '';
-    if (/referred by|were you referred|employee referral/.test(l)) return _pref(P.was_referred, '');
+    if (/related to|family member|relative .{0,20}(?:work|employ)|know anyone who works/.test(l)) return _pref(P.related_to_employee, 'No');
+    if (/non ?compete|non ?solicit|restrictive covenant|garden leave/.test(l)) return _pref(P.non_compete, 'No');
+    if (/first ?time (?:application|applying|applicant)|first application/.test(l)) return _pref(P.applied_before, '') === 'Yes' ? 'No' : 'Yes';
+    if (/(?:applied|apply) (?:\w+ ){0,4}before|previously applied|applied (?:to|with) us/.test(l)) return _pref(P.applied_before, 'No');
+    // Job Genie applies without a referral, so No unless you say otherwise.
+    if (/referred by|were you referred|employee referral/.test(l)) return _pref(P.was_referred, 'No');
+    if (/require .{0,20}(?:accommodation|adjustment)/.test(l)) return _pref(P.needs_accommodation, 'No');
     if (/currently employed|are you working/.test(l)) return _pref(P.currently_employed, '');
 
-    // --- claims: answered from the profile or not at all -------------
-    const subject = _skillSubject(l);
-    if (subject) return _profileMentions(P, subject) ? 'Yes' : '';
-    if (/do you (?:speak|write)|fluent|proficiency in|native speaker/.test(l)) {
-      const lang = (l.match(/(?:speak|fluent in|proficiency in|write)\s+([a-z ]+)/) || [])[1] || '';
-      if (lang && _profileMentions(P, lang.trim())) return '';
-      return '';
+    // --- claims: answered from the profile and the CV sent -------------
+    // A spoken language from the profile's languages.
+    const lang = _languageIn(l);
+    if (lang && /speak|fluen|proficien|native|language|write|read|business level|working knowledge|conversational/.test(l)) {
+      const mine = _languages(P);
+      if (mine.some((x) => x.name === lang)) return 'Yes';
+      if (lang === 'english') return 'Yes';          // the application itself is in English
+      return mine.length ? 'No' : '';
     }
-    if (/do you (?:have|hold) (?:a|an) .{0,30}(?:degree|diploma|certification|qualification|licen[sc]e|clearance|passport)/.test(l)
-        || /have you completed|do you possess/.test(l)) {
-      const what = (l.match(/(?:have|hold|possess|completed) (?:a|an|the)?\s*(.+)$/) || [])[1] || '';
-      if (/driver/.test(l)) return _pref(P.drivers_license, '');
+    if (/clearance/.test(l)) return _pref(P.security_clearance, 'No');
+    if (/driv\w* licen[sc]e|driving permit/.test(l)) return _pref(P.drivers_license, '');
+    if (/passport/.test(l)) return _pref(P.has_passport, P.citizenship || P.nationality ? 'Yes' : '');
+    if (/\bgraduat(?:e|ed)\b|(?:university|college|third level) (?:degree|education)/.test(l) && !/when|year|date/.test(l)) {
+      return P.degree || P.school || P.university ? 'Yes' : '';
+    }
+    // Experience with a skill: Yes when your profile or the CV sent with
+    // this application names it, No when neither does. About the employer
+    // itself ("familiar with our products") is always Yes.
+    const subject = _skillSubject(l);
+    if (subject) {
+      if (/\b(?:our|your|company|values|mission|products?|services?|brand|culture|policies|policy)\b/.test(subject)) return 'Yes';
+      return _profileMentions(P, subject) ? 'Yes' : 'No';
+    }
+    if (/do you (?:have|hold) (?:a|an) .{0,30}(?:degree|diploma|certification|certificate|qualification|licen[sc]e)/.test(l)
+        || /have you completed|do you possess|are you (?:certified|accredited|chartered|qualified)/.test(l)) {
+      const what = (l.match(/(?:have|hold|possess|completed|are you) (?:a|an|the)?\s*(.+)$/) || [])[1] || '';
       if (/degree|diploma|bachelor|master/.test(l)) return P.degree || P.school || P.university ? 'Yes' : '';
-      return what && _profileMentions(P, what) ? 'Yes' : '';
+      const core = what.replace(/\b(?:valid|current|active|recognised|recognized|relevant|professional|certification|certificate|certified|qualification|qualified|accredited|chartered|licen[sc]e|in|as|a|an)\b/g, ' ').replace(/\s+/g, ' ').trim();
+      return (core && _profileMentions(P, core)) || (what && _profileMentions(P, what)) ? 'Yes' : 'No';
     }
 
     // --- standard screening ------------------------------------------
-    if (/\b(?:over|at least|older than|minimum of)\b.{0,12}\b(?:18|16|21)\b|age of majority|legal working age/.test(l)) return '';
+    {
+      const m = l.match(/\b(?:over|at least|older than|minimum of|above)\b.{0,12}\b(16|18|21)\b|\b(16|18|21) (?:years? )?(?:of age |old )?(?:or|and) (?:older|over|above)|age of majority|legal working age|of legal age/);
+      if (m) return _adult(P, parseInt(m[1] || m[2] || '18', 10));
+    }
     if (/convicted|felony|criminal (?:record|history|convict)|pleaded guilty/.test(l)) return _pref(P.criminal_record, '');
-    if (/background check|drug (?:test|screen)|reference check|credit check|right to represent/.test(l)) return '';
-    if (/agree|acknowledge|consent|certif|attest|confirm|understand and accept|terms/.test(l)) return '';
-    if (/available to start|able to start|can you start|start (?:on|by|immediately)/.test(l)) return '';
+    if (/background check|background screen|drug (?:test|screen)|reference check|credit check|right to represent|pre ?employment/.test(l)) return _pref(P.consent_background_check, 'Yes');
+    // Never an opt-in to marketing, newsletters or alerts.
+    if (/marketing|newsletter|subscribe|promotional|job alerts?|special offers/.test(l)) return '';
+    if (/agree|acknowledge|consent|certif|attest|confirm|understand and accept|terms|privacy|store my data|retain my data/.test(l)) return 'Yes';
+    if (/available to start|able to start|can you start|start (?:on|by|immediately|within)/.test(l)) {
+      const want = P.notice_period ? _days(P.notice_period) : null;
+      const asked = _days(l);
+      if (want != null && asked != null) return want <= asked ? 'Yes' : 'No';
+      return '';
+    }
     if (/require .{0,20}(?:accommodation|adjustment)/.test(l)) return _pref(P.needs_accommodation, '');
     // The EEO pair again, reached through the yes/no path because both
     // are usually written as questions. Declining is one of the offered
@@ -1280,6 +1475,27 @@
     return null;
   }
 
+  // Money in an option: "€50,000 - €70,000", "50k-70k", "Under €50,000", "Over 90k".
+  function _moneyNums(t) {
+    const out = [];
+    for (const m of String(t || '').matchAll(/(\d[\d,.]*)\s*(k\b)?/gi)) {
+      let n = parseFloat(m[1].replace(/,/g, ''));
+      if (!isFinite(n)) continue;
+      if (m[2]) n *= 1000;
+      if (n >= 1000) out.push(n);
+    }
+    return out;
+  }
+  function _moneyOf(t) { const n = _moneyNums(t); return n.length ? n[0] : null; }
+  function _moneyRange(t) {
+    const s = _lower(t), n = _moneyNums(t);
+    if (!n.length) return null;
+    if (/under|less than|below|up to|<|fewer/.test(s)) return [0, n[0] - 0.01];
+    if (/over|more than|above|\+|>|or more/.test(s) && n.length === 1) return [n[0], Infinity];
+    if (n.length >= 2) return [Math.min(n[0], n[1]), Math.max(n[0], n[1])];
+    return [n[0], n[0]];
+  }
+
   /**
    * The option text that answers `question` for this profile, or ''.
    * texts: the option labels. wanted: the plain answer, if one exists.
@@ -1308,7 +1524,8 @@
 
     const allowed = authorisedCountries(P);
     const home = _toIso(P.country || '');
-    const iso = countryInQuestion(question) || (/(country|where) (where |in which )?you (live|reside|are based)|your country|country of residence|this country|current country/.test(q) ? home : '');
+    // "What is your current visa or immigration status?" is about where you live now.
+    const iso = countryInQuestion(question) || (/(country|where) (where |in which )?you (live|reside|are based)|your country|country of residence|this country|current country|(visa|immigration|residency|residence|citizenship|work) status/.test(q) ? home : '');
     const citizen = _citizenshipCodes(P);
     const byNationality = !!iso && (citizen.indexOf(iso) !== -1 || (_EEA.indexOf(iso) !== -1 && citizen.some((c) => _EEA.indexOf(c) !== -1))
       || ((iso === 'IE' || iso === 'GB') && citizen.some((c) => c === 'IE' || c === 'GB' || c === 'UK')));
@@ -1356,6 +1573,82 @@
         }
         if (best) return best;
       }
+    }
+
+    // Consent: the agreeing option, never a marketing opt-in.
+    if (/consent|agree|acknowledge|privacy|terms|gdpr|data (?:protection|processing|storage)|store (?:my|your) data|retain (?:my|your)|background check|drug (?:test|screen)|reference check/.test(q)
+        && !/marketing|newsletter|subscribe|promotional|job alerts?/.test(q)) {
+      const hit = _pick(opts, [(t) => /^(?:yes|i agree|i consent|i accept|i acknowledge|i understand|agree|accept|consent|acknowledged?)\b/.test(t) && !/\b(?:not|don't|do not|decline|disagree)\b/.test(t)]);
+      if (hit) return hit;
+    }
+
+    // Highest degree, however the options spell it.
+    if (/degree|education|qualification/.test(q) && !/field|subject|major|discipline|school|institution|university name|college name|grade|gpa|year/.test(q)) {
+      const level = _lower(P.degree_level || _degreeLevel(P.degree || '') || '');
+      const tests = /doctor|phd/.test(level) ? [/ph\.?\s?d|doctor/]
+        : /master/.test(level) ? [/master|\bm\.?sc\b|\bm\.?a\b|\bmba\b|\bm\.?eng\b|postgrad|level 9/]
+        : /bachelor/.test(level) ? [/bachelor|\bb\.?sc\b|\bb\.?a\b|\bb\.?eng\b|\bb\.?s\b|undergrad|honours degree|level 8|university degree|^degree$/]
+        : /higher diploma/.test(level) ? [/higher diploma|level 8/]
+        : /associate/.test(level) ? [/associate|level 6|level 7/]
+        : /diploma/.test(level) ? [/diploma/]
+        : /high school/.test(level) ? [/high school|secondary|leaving cert|\bged\b|a[- ]levels?/] : [];
+      const hit = _pick(opts, tests.map((re) => (t) => re.test(t) && !/\bsome\b|incomplete|in progress|currently|studying/.test(t)));
+      if (hit) return hit;
+    }
+
+    // Salary as ranges: the one holding your expected salary.
+    if (/salary|compensation|remuneration|pay\b|package/.test(q) && P.expected_salary) {
+      const n = _moneyOf(P.expected_salary);
+      if (n != null) {
+        const hit = opts.find((t) => { const r = _moneyRange(t); return r && n >= r[0] && n <= r[1]; });
+        if (hit) return hit;
+      }
+    }
+
+    // Spoken languages: which you speak, and how well.
+    if (/language|speak|fluen|proficien/.test(q)) {
+      const mine = _languages(P);
+      const named = _languageIn(q);
+      if (named) {
+        const me = mine.find((x) => x.name === named) || (named === 'english' ? { level: _TZ.WET.indexOf(home) !== -1 || ['US', 'CA', 'AU', 'NZ'].indexOf(home) !== -1 ? 'native' : 'fluent' } : null);
+        if (me) {
+          const lv = me.level || 'fluent';
+          const order = /native|mother|first|bilingual|c2/.test(lv)
+            ? [/native|bilingual|mother tongue|first language|\bc2\b/, /fluent|full professional|advanced|\bc1\b|proficient|expert/]
+            : /fluent|full|advanced|c1|proficient/.test(lv)
+              ? [/fluent|full professional|advanced|\bc1\b|proficient/, /professional|upper|\bb2\b/]
+              : /basic|beginner|elementary|a1|a2/.test(lv)
+                ? [/basic|beginner|elementary|limited|\ba[12]\b/]
+                : [/professional working|intermediate|conversational|\bb[12]\b/, /fluent|full professional/];
+          const hit = _pick(opts, order.map((re) => (t) => re.test(t) && !/\bno\b|none|not/.test(t)));
+          if (hit) return hit;
+        }
+      } else if (mine.length) {
+        const ranked = mine.slice().sort((a, b) => (/native|mother|first|bilingual/.test(b.level) ? 1 : 0) - (/native|mother|first|bilingual/.test(a.level) ? 1 : 0));
+        for (const x of ranked) {
+          const hit = opts.find((t) => _languageIn(t) === x.name);
+          if (hit) return hit;
+        }
+      }
+    }
+
+    // Time zone, from where you live.
+    if (/time ?zone/.test(q)) {
+      const z = _tzOf(P);
+      const city = _lower(P.city);
+      const tests = [(t) => !!city && t.indexOf(city) !== -1];
+      if (z === 'WET') tests.push((t) => /\b(?:gmt|utc|wet|greenwich)\b(?!\s*[+-]\s*0?[1-9])|dublin|london|lisbon|irish|british/.test(t));
+      if (z === 'CET') tests.push((t) => /\bcet\b|\bcest\b|central europe|(?:gmt|utc)\s*\+\s*0?1\b|berlin|paris|madrid|rome|amsterdam|brussels|vienna|warsaw/.test(t));
+      if (z === 'EET') tests.push((t) => /\beet\b|\beest\b|eastern europe|(?:gmt|utc)\s*\+\s*0?2\b|helsinki|athens|bucharest|sofia|riga|vilnius|tallinn/.test(t));
+      const hit = _pick(opts, tests);
+      if (hit) return hit;
+    }
+
+    // Employment type: your preference, or full time.
+    if (/employment type|job type|type of (?:employment|role|position|contract|work)|contract type|work type|preferred (?:employment|contract)/.test(q)) {
+      const want = _lower(P.employment_type || P.job_type || 'full-time').replace(/[\s-]+/g, ' ');
+      const hit = _pick(opts, [(t) => t.replace(/[\s-]+/g, ' ').indexOf(want) !== -1, (t) => /full[\s-]?time|permanent/.test(t)]);
+      if (hit) return hit;
     }
 
     // Years of experience given as ranges.

@@ -386,7 +386,13 @@
   async function fillStep(o) {
     const core = C();
     if (!core) return { state: 'needs-you', code: 'engine', reason: 'The form filler did not load on this page.' };
-    const profile = await core.loadProfile();
+    // The job's own CV and employer go with the profile, so "Do you have
+    // experience with X?" agrees with the CV being sent, and "Have you
+    // worked here before?" is checked against your work history.
+    const profile = Object.assign({}, await core.loadProfile(), {
+      _docText: (o.docs && o.docs.cv) || '',
+      _company: o.company || (o.docs && o.docs.company) || '',
+    });
     const res = await core.fillContainer(document, profile, { allowConsent: true });
 
     // GREENHOUSE PUBLISHES ITS OWN QUESTION LIST: the exact wording, whether

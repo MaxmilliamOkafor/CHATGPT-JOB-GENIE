@@ -145,9 +145,9 @@ for (const [q, want] of YESNO) {
 }
 
 // ---- 3. claims the profile does NOT support ---------------------------
-// Answering these "Yes" to be helpful would invent a credential. Blank is
-// the correct answer: the flow then stops and asks.
-console.log('\nUNEVIDENCED CLAIMS (must stay blank, not guess Yes)');
+// Answering these "Yes" to be helpful would invent a credential. "No" is
+// the true answer when neither the profile nor the CV sent names it.
+console.log('\nUNEVIDENCED CLAIMS (answered No, never a guessed Yes)');
 for (const q of [
   'Do you have experience with SAP S/4HANA?',
   'Are you proficient in Mandarin?',
@@ -155,7 +155,7 @@ for (const q of [
   'Do you speak German?',
 ]) {
   const got = C.yesNoFor(q, PROFILE);
-  t('blank  <- ' + q, got === '', 'claimed "' + got + '" with nothing in the profile to support it');
+  t('No  <- ' + q, got === 'No', 'answered "' + got + '" with nothing in the profile to support it');
 }
 
 // ---- 4. profile overrides beat the defaults ---------------------------
