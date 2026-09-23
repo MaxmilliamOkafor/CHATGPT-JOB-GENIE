@@ -47,7 +47,7 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
   t('a posting already submitted is never submitted again', /submit: wantSubmit && !submitted && !before/.test(driver), 'no guard');
   t('Submit is pressed at most once per run', /r\.state === 'submitting'\) \{ submitted = true/.test(driver), 'could press twice');
   t('only the site\'s confirmation counts as submitted', /p\.kind === 'done'[\s\S]{0,80}if \(submitted\)/.test(driver) && /state: 'submitted'/.test(driver), 'no confirmation check');
-  t('submitting can be switched off', /store\[K_AUTO\] !== false/.test(driver) && /jg_auto_submit/.test(read('apply-for-me-ui.js')), 'no switch');
+  t('it submits unless submitting was switched off in storage', /store\[K_AUTO\] !== false/.test(driver), 'no default');
 
   // ---- job-site logins only, never social or personal accounts
   t('a social sign-in button is never pressed', /SOCIAL_RE\.test\(controlText\(b\)/.test(engine), 'social buttons pressable');

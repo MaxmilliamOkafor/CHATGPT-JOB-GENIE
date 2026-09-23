@@ -83,13 +83,18 @@ t('a posting already submitted is not even tailored again', runner.indexOf("jg_s
 
 // ---- Autopilot
 const S = require(path.join(DIR, 'starter-companies.js'));
-t('there is a starter list of employers on the four boards', S.length >= 80 && S.every((c) => ['greenhouse', 'lever', 'ashby'].includes(c.board) && /^[A-Za-z0-9_.-]+$/.test(c.token)), S.length + ' companies');
+t('there is a starter list of employers on the four boards', S.length >= 140 && S.every((c) => ['greenhouse', 'lever', 'ashby'].includes(c.board) && /^[A-Za-z0-9_.-]+$/.test(c.token)), S.length + ' companies');
+t('...with Irish and EU employers', S.filter((c) => c.region === 'IE/EU').length >= 60 && S.some((c) => c.token === 'tines') && S.some((c) => c.token === 'wayflyer'), 'no IE/EU employers');
 t('...credited to career-ops under its MIT licence', /career-ops/.test(read('starter-companies.js')) && /MIT License/.test(read('starter-companies.js')), 'no credit');
 const ap = read('autopilot.js');
 t('Autopilot never re-applies: submitted, applied, queued and exported jobs are dropped',
   /!applied\[key\] && !inQueue\.has\(key\) && !A\.wasExported\(taken, j\.url\)/.test(ap) && /jg_submitted/.test(ap), 'no dedupe');
 t('Autopilot keeps only jobs fitting your profile, best first', /x\.fit >= c\.minFit/.test(ap) && /sort\(\(a, b\) => b\.fit - a\.fit/.test(ap), 'no fit filter');
-t('Autopilot has a daily cap', /const room = Math\.max\(0, \(o\.limit \|\| c\.perDay\) - \(o\.manual \? 0 : doneToday\)\)/.test(ap), 'no cap');
+t('Autopilot applies to at most 10 a run, with nothing to set', /perRun: 10/.test(ap) && /scored\.slice\(0, o\.limit \|\| c\.perRun\)/.test(ap), 'no cap');
+t('there is no scheduler: it runs when you press it', !/chrome\.alarms/.test(ap) && !/jgAutopilot|Every day at/.test(read('apply-for-me-ui.js')), 'scheduler still there');
+t('Autopilot loads your profile itself instead of asking you to open the popup',
+  /async function loadProfile\(given, session\)/.test(ap) && /rest\/v1\/profiles\?user_id=eq\./.test(ap) && !/Open the Job Genie popup once/.test(ap), 'profile not loaded');
+t('the Irish and EU employers are added even when you already follow some', /K\.starter/.test(ap) && /companies\.concat\(add\)/.test(ap), 'only on an empty list');
 t('Autopilot uses only the four boards\' free feeds', !/api\.hunter|contactout|apollo/i.test(ap) && /F\.fetchCompanies/.test(ap), 'paid source');
 global.window = global;
 require(path.join(DIR, 'keyword-taxonomy.js'));

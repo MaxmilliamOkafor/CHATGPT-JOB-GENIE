@@ -15,8 +15,8 @@
  *   4. Send the best fits to Bulk Apply, which tailors, fills, answers the
  *      written questions and submits each one when every check is clean.
  *
- * A daily cap keeps the volume sensible. Runs once a day when switched on,
- * or now from the popup.
+ * Runs when you press Apply for me anywhere that is not a job page. Up to
+ * 10 jobs a run, the best fits first.
  *
  * self.Autopilot
  */
@@ -24,29 +24,36 @@
   'use strict';
   const F = root.DailyJobFetch, A = root.JobBoardApi, D = root.DailyJobSearch, M = root.JobMatch;
   const Q = root.BulkQueue, B = root.BulkController;
-  if (!F || !A || !D || !M || !Q || !B || typeof chrome === 'undefined' || !chrome.alarms) return;
+  if (!F || !A || !D || !M || !Q || !B || typeof chrome === 'undefined' || !chrome.storage) return;
 
-  const ALARM = 'jg-autopilot';
   const K = {
-    cfg: 'jg_autopilot', last: 'jg_autopilot_last', log: 'jg_autopilot_log',
+    last: 'jg_autopilot_last', starter: 'jg_starter_merged_v2',
     settings: 'dailyJobSearchSettings', companies: 'dailyJobSearchCompanies', taken: 'dailyJobSearchExported',
   };
-  const DEFAULTS = { enabled: false, hour: 9, perDay: 10, minFit: 40, discover: true };
+  // Fixed, so there is nothing to set: up to 10 jobs a run, fit of 40% or more.
+  const DEFAULTS = { perRun: 10, minFit: 40, discover: true };
+  const SUPABASE_URL = 'https://wntpldomgjutwufphnpg.supabase.co';
+  const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndudHBsZG9tZ2p1dHd1ZnBobnBnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjY2MDY0NDAsImV4cCI6MjA4MjE4MjQ0MH0.vOXBQIg6jghsAby2MA1GfE-MNTRZ9Ny1W2kfUHGUzNM';
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const today = () => new Date().toISOString().slice(0, 10);
 
-  async function config() {
-    const c = (await chrome.storage.local.get([K.cfg]))[K.cfg] || {};
-    return Object.assign({}, DEFAULTS, c);
-  }
-
-  async function schedule() {
-    const c = await config();
-    await chrome.alarms.clear(ALARM);
-    if (!c.enabled) return { enabled: false };
-    const when = F.nextAt(c.hour, Date.now());
-    chrome.alarms.create(ALARM, { when, periodInMinutes: 24 * 60 });
-    return { enabled: true, next: when };
+  /** Your profile: from the popup, from storage, or straight from your account. */
+  async function loadProfile(given, session) {
+    if (given && typeof given === 'object' && Object.keys(given).length) {
+      await chrome.storage.local.set({ ats_profile: given });
+      return given;
+    }
+    const stored = (await chrome.storage.local.get(['ats_profile'])).ats_profile;
+    if (stored && Object.keys(stored).length) return stored;
+    try {
+      const r = await fetch(SUPABASE_URL + '/rest/v1/profiles?user_id=eq.' + encodeURIComponent(session.user.id) + '&select=*', {
+        headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + session.access_token },
+      });
+      if (!r.ok) return null;
+      const rows = await r.json();
+      const p = rows && rows[0];
+      if (p) { await chrome.storage.local.set({ ats_profile: p }); return p; }
+    } catch (e) {}
+    return null;
   }
 
   /** What to search for: your saved Daily Job Search settings, or your profile. */
@@ -93,22 +100,26 @@
   }
 
   async function _run(o) {
-    const got = await chrome.storage.local.get([K.settings, K.companies, K.taken, K.log, 'ats_profile', 'ats_job_history', 'jg_submitted', 'ats_session']);
-    const profile = got.ats_profile || null;
+    const got = await chrome.storage.local.get([K.settings, K.companies, K.taken, K.starter, 'ats_job_history', 'jg_submitted', 'ats_session']);
     const finish = async (r) => { await chrome.storage.local.set({ [K.last]: Object.assign({ at: Date.now() }, r) }); return r; };
     if (!got.ats_session || !got.ats_session.access_token) return finish({ ok: false, reason: 'Log in to Job Genie first.' });
-    if (!profile) return finish({ ok: false, reason: 'Open the Job Genie popup once so your profile loads, then try again.' });
+    const profile = await loadProfile(o.profile, got.ats_session);
+    if (!profile) return finish({ ok: false, reason: 'Your Job Genie profile could not be loaded. Check you are online and logged in.' });
     const form = searchForm(got[K.settings], profile);
-    if (!form) return finish({ ok: false, reason: 'Add the job titles you want in Daily Job Search, or add your experience to your profile.' });
-    const c = await config();
+    if (!form) return finish({ ok: false, reason: 'Add your work experience (job titles) to your Job Genie profile so it knows which jobs to look for.' });
+    const c = DEFAULTS;
 
     // 1. employers
+    // The starter list is added once, on top of any employers you already
+    // follow, so the Irish and EU employers are always among those asked.
     let companies = got[K.companies] || [];
     let seeded = 0;
-    if (!companies.length && root.StarterCompanies) {
-      companies = root.StarterCompanies.map((x) => ({ board: x.board, token: x.token }));
-      seeded = companies.length;
-      await chrome.storage.local.set({ [K.companies]: companies });
+    if (!got[K.starter] && root.StarterCompanies) {
+      const have = new Set(companies.map((x) => x.board + ':' + String(x.token).toLowerCase()));
+      const add = root.StarterCompanies.filter((x) => !have.has(x.board + ':' + x.token.toLowerCase())).map((x) => ({ board: x.board, token: x.token }));
+      companies = companies.concat(add);
+      seeded = add.length;
+      await chrome.storage.local.set({ [K.companies]: companies, [K.starter]: Date.now() });
     }
     let found = 0;
     if (c.discover && o.discover !== false) {
@@ -135,36 +146,25 @@
     }).filter((x) => x.fit !== null && x.fit >= c.minFit)
       .sort((a, b) => b.fit - a.fit || String(b.j.postedAt || '').localeCompare(String(a.j.postedAt || '')));
 
-    // 4. the best of them, within today's cap, to Bulk Apply
-    const log = got[K.log] || {};
-    const doneToday = Number(log[today()] || 0);
-    const room = Math.max(0, (o.limit || c.perDay) - (o.manual ? 0 : doneToday));
-    const pick = scored.slice(0, room);
+    // 4. the best of them to Bulk Apply
+    const pick = scored.slice(0, o.limit || c.perRun);
     let added = 0;
     if (pick.length) {
       const r = await B.handle({ action: 'JG_BULK_ADD', items: pick.map((x) => ({ url: x.j.url, title: x.j.title, company: x.j.company, source: 'Autopilot (fit ' + x.fit + '%)' })) });
       added = r.added || 0;
       await B.handle({ action: 'JG_BULK_START' });
-      await chrome.storage.local.set({
-        [K.taken]: A.markExported(taken, pick.map((x) => x.j.url)),
-        [K.log]: Object.assign({}, log, { [today()]: doneToday + added }),
-      });
+      await chrome.storage.local.set({ [K.taken]: A.markExported(taken, pick.map((x) => x.j.url)) });
     }
     return finish({
       ok: true, companies: companies.length, seeded, discovered: found, fetched: fetched.all.length,
       matched: matched.length, eligible: scored.length, queued: added,
       top: pick.slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, fit: x.fit })),
       reason: added
-        ? 'Found ' + scored.length + ' job' + (scored.length === 1 ? '' : 's') + ' that fit you; sent the best ' + added + ' to Bulk Apply.'
+        ? 'Found ' + scored.length + ' job' + (scored.length === 1 ? '' : 's') + ' that fit you. Applying to the best ' + added + '.'
         : (matched.length ? 'No new jobs fit you well enough today (' + matched.length + ' matched your titles, all applied to or below ' + c.minFit + '% fit).'
           : 'No open jobs matched your titles and locations at the ' + companies.length + ' companies checked.'),
     });
   }
 
-  chrome.alarms.onAlarm.addListener((al) => {
-    if (al.name === ALARM) run({}).catch((e) => console.warn('[Autopilot] run failed:', e && e.message));
-  });
-  try { chrome.runtime.onStartup.addListener(() => { schedule().catch(() => {}); }); } catch (e) {}
-
-  root.Autopilot = { run, schedule, config, searchForm, DEFAULTS, ALARM };
+  root.Autopilot = { run, searchForm, loadProfile, DEFAULTS };
 })(typeof self !== 'undefined' ? self : globalThis);

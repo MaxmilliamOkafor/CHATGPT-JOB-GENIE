@@ -4,7 +4,8 @@
  * 85 employers that publish their jobs on Greenhouse, Lever or Ashby, taken
  * from the tracked_companies list in career-ops (templates/portals.example.yml,
  * MIT License, Copyright (c) 2026 Santiago Fernandez de Valderrama). Used only
- * until your own list has companies: every search you open, and every
+ * until your own list has companies (the Irish and EU employers at the end
+ * were added by Job Genie): every search you open, and every
  * Autopilot search, adds the employers hiring for your titles.
  *
  * globalThis.StarterCompanies
@@ -97,6 +98,71 @@
     { name: "Clerk", board: "ashby", token: "clerk" },
     { name: "Inngest", board: "ashby", token: "inngest" },
     { name: "PlanetScale", board: "greenhouse", token: "planetscale" },
+    // Irish and EU employers, added from real postings on each board found
+    // by search on 23 Sep 2026 (every board name here was seen in a live
+    // posting URL). Irish offices first, then the rest of the EU.
+    { name: "KBRA (Dublin)", board: "greenhouse", token: "krollbondratingagency", region: "IE/EU" },
+    { name: "Monzo (Dublin)", board: "greenhouse", token: "monzo", region: "IE/EU" },
+    { name: "Tripadvisor (Dublin)", board: "greenhouse", token: "tripadvisor", region: "IE/EU" },
+    { name: "Figma (Dublin)", board: "greenhouse", token: "figma", region: "IE/EU" },
+    { name: "Geneva Trading (Dublin)", board: "greenhouse", token: "genevatrading", region: "IE/EU" },
+    { name: "Virtu Financial (Dublin)", board: "greenhouse", token: "virtu", region: "IE/EU" },
+    { name: "Fanatics Betting & Gaming (Dublin)", board: "greenhouse", token: "fanaticsfbg", region: "IE/EU" },
+    { name: "2K (Dublin)", board: "greenhouse", token: "2k", region: "IE/EU" },
+    { name: "Take-Two (Dublin)", board: "greenhouse", token: "taketwo", region: "IE/EU" },
+    { name: "Freenow (Dublin)", board: "greenhouse", token: "freenow", region: "IE/EU" },
+    { name: "LearnUpon (Dublin)", board: "greenhouse", token: "learnupon", region: "IE/EU" },
+    { name: "Tines (Dublin)", board: "greenhouse", token: "tines", region: "IE/EU" },
+    { name: "Ridgeline (Dublin)", board: "greenhouse", token: "ridgeline", region: "IE/EU" },
+    { name: "Gong (Dublin)", board: "greenhouse", token: "gongio", region: "IE/EU" },
+    { name: "Twilio (Dublin)", board: "greenhouse", token: "twilio", region: "IE/EU" },
+    { name: "Workato (Dublin)", board: "greenhouse", token: "workato", region: "IE/EU" },
+    { name: "Toast (Dublin)", board: "greenhouse", token: "toast", region: "IE/EU" },
+    { name: "GoFundMe (Dublin)", board: "greenhouse", token: "gofundme", region: "IE/EU" },
+    { name: "UJET (Dublin)", board: "greenhouse", token: "ujet", region: "IE/EU" },
+    { name: "MongoDB (Dublin)", board: "greenhouse", token: "mongodb", region: "IE/EU" },
+    { name: "Speechify (Cork)", board: "greenhouse", token: "speechify", region: "IE/EU" },
+    { name: "Keeper Security (Cork)", board: "greenhouse", token: "keepersecurity", region: "IE/EU" },
+    { name: "Anduril (Dublin)", board: "greenhouse", token: "andurilindustries", region: "IE/EU" },
+    { name: "SpaceX (Dublin)", board: "greenhouse", token: "spacexglobal", region: "IE/EU" },
+    { name: "Airbnb (Dublin)", board: "greenhouse", token: "airbnb", region: "IE/EU" },
+    { name: "Diligent (Galway)", board: "greenhouse", token: "diligentcorporation", region: "IE/EU" },
+    { name: "Customer.io (EMEA)", board: "greenhouse", token: "customerio", region: "IE/EU" },
+    { name: "GitLab (remote, EMEA)", board: "greenhouse", token: "gitlab", region: "IE/EU" },
+    { name: "Dun & Bradstreet (Dublin)", board: "lever", token: "dnb", region: "IE/EU" },
+    { name: "CFGI (Dublin)", board: "lever", token: "cfgi", region: "IE/EU" },
+    { name: "Kitman Labs (Dublin)", board: "lever", token: "kitmanlabs", region: "IE/EU" },
+    { name: "Analytic Partners (Dublin)", board: "lever", token: "analyticpartners", region: "IE/EU" },
+    { name: "Crypto.com (Dublin)", board: "lever", token: "crypto", region: "IE/EU" },
+    { name: "Match Group (Dublin)", board: "lever", token: "matchgroup", region: "IE/EU" },
+    { name: "Binance (Dublin)", board: "lever", token: "binance", region: "IE/EU" },
+    { name: "ION Group (Dublin)", board: "lever", token: "ion", region: "IE/EU" },
+    { name: "Yassir (Dublin)", board: "lever", token: "Yassir", region: "IE/EU" },
+    { name: "ClickUp (Dublin)", board: "ashby", token: "clickup", region: "IE/EU" },
+    { name: "Omni (Dublin)", board: "ashby", token: "omni", region: "IE/EU" },
+    { name: "Vanta (Dublin)", board: "ashby", token: "vanta", region: "IE/EU" },
+    { name: "Trulioo (Dublin)", board: "ashby", token: "Trulioo", region: "IE/EU" },
+    { name: "OpenAI (Dublin)", board: "ashby", token: "openai", region: "IE/EU" },
+    { name: "Hopper (Ireland, remote)", board: "ashby", token: "hopper", region: "IE/EU" },
+    { name: "Kraken (Ireland)", board: "ashby", token: "kraken.com", region: "IE/EU" },
+    { name: "Wayflyer (Dublin)", board: "ashby", token: "wayflyer", region: "IE/EU" },
+    { name: "Evervault (Dublin)", board: "ashby", token: "evervault", region: "IE/EU" },
+    { name: "Typeform (Barcelona)", board: "greenhouse", token: "typeform", region: "IE/EU" },
+    { name: "Modulr (Amsterdam)", board: "greenhouse", token: "modulrfinance", region: "IE/EU" },
+    { name: "Remote (Netherlands)", board: "greenhouse", token: "remotecom", region: "IE/EU" },
+    { name: "OpenFX (Amsterdam)", board: "greenhouse", token: "openfx", region: "IE/EU" },
+    { name: "Radix Trading (Amsterdam)", board: "greenhouse", token: "radixexperienced", region: "IE/EU" },
+    { name: "simplesurance (Berlin)", board: "greenhouse", token: "simplesurance", region: "IE/EU" },
+    { name: "Moloco (Berlin)", board: "greenhouse", token: "moloco", region: "IE/EU" },
+    { name: "Surt AI (Barcelona)", board: "greenhouse", token: "surtai", region: "IE/EU" },
+    { name: "Iterable (Lisbon)", board: "greenhouse", token: "iterable", region: "IE/EU" },
+    { name: "Unlimit (EU)", board: "lever", token: "unlimit", region: "IE/EU" },
+    { name: "Veepee (Paris)", board: "lever", token: "veepee", region: "IE/EU" },
+    { name: "Ogury (Paris)", board: "lever", token: "ogury", region: "IE/EU" },
+    { name: "Keyrock (EU)", board: "ashby", token: "keyrock", region: "IE/EU" },
+    { name: "Checkout.com (EU)", board: "ashby", token: "checkout.com", region: "IE/EU" },
+    { name: "Airwallex (EU)", board: "ashby", token: "airwallex", region: "IE/EU" },
+    { name: "Mistral AI (Paris)", board: "ashby", token: "mistral.ai", region: "IE/EU" },
   ];
   root.StarterCompanies = LIST;
   if (typeof module !== 'undefined' && module.exports) module.exports = LIST;

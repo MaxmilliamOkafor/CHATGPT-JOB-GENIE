@@ -425,8 +425,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   // ============ AUTOPILOT ============
-  if (message && (message.action === 'JG_AUTOPILOT_RUN' || message.action === 'JG_AUTOPILOT_SCHEDULE') && typeof Autopilot !== 'undefined') {
-    const p = message.action === 'JG_AUTOPILOT_RUN' ? Autopilot.run({ manual: true, limit: message.limit }) : Autopilot.schedule();
+  if (message && message.action === 'JG_AUTOPILOT_RUN' && typeof Autopilot !== 'undefined') {
+    const p = Autopilot.run({ limit: message.limit, profile: message.profile });
     p.then((r) => sendResponse(r || { ok: true }), (e) => sendResponse({ ok: false, reason: String(e && e.message || e) }));
     return true;
   }

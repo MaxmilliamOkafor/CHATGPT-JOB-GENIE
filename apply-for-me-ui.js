@@ -5,7 +5,7 @@
  * closed and the job still finishes: tailored if it has not been, form
  * opened, job-site login done, documents attached, every page filled, the
  * written questions answered, submitted when every check is clean.
- * Anywhere else it runs Autopilot: find jobs that fit, apply to the best.
+ * Anywhere else it finds jobs that fit and applies to them (autopilot.js).
  *
  * And a "Job site accounts" card in Settings: the login used on job-site
  * account pages, and the optional read-only Gmail connection for
@@ -35,17 +35,11 @@
     const btn = el('button', 'btn btn-primary btn-full', 'Apply for me');
     btn.id = 'jgApplyForMe';
     btn.type = 'button';
-    const help = el('p', 'setting-help', 'On a job posting: opens the application, signs in to the job site if it asks, attaches your tailored CV and cover letter, fills every page, writes the answers to the written questions from those documents, and submits it. Anywhere else: finds open jobs that fit you and applies to the best ones through Bulk Apply. If anything is left it cannot answer, it stops and tells you instead of submitting.');
-    const toggle = el('label', 'setting-help');
-    const box = el('input');
-    box.type = 'checkbox'; box.id = 'jgAutoSubmit';
-    toggle.append(box, ' Submit when everything checks out');
-    chrome.storage.local.get(['jg_auto_submit'], (r) => { box.checked = !(r && r.jg_auto_submit === false); });
-    box.addEventListener('change', () => chrome.storage.local.set({ jg_auto_submit: box.checked }));
+    const help = el('p', 'setting-help', 'Finds jobs that fit you and applies to them. On a job page, applies to that job.');
     const status = el('p', 'setting-help');
     status.id = 'jgApplyStatus';
     status.setAttribute('aria-live', 'polite');
-    card.append(btn, toggle, help, status);
+    card.append(btn, help, status);
     const actions = panel.querySelector('.actions-card');
     if (actions && actions.nextSibling) panel.insertBefore(card, actions.nextSibling); else panel.appendChild(card);
     btn.addEventListener('click', start);
@@ -62,25 +56,18 @@
     if (b) b.disabled = !done;
   }
 
-  // Not on a job posting: find jobs that fit, and apply to the best of them.
+  // Not on a job posting: find jobs that fit, and apply to them.
   async function findAndApply(status) {
+    const app = window.atsTailor || {};
     status.style.color = '';
-    status.textContent = 'Looking for open jobs that fit you. This takes a minute or two; you can close this popup.';
+    status.textContent = 'Finding jobs that fit you...';
     $('jgApplyForMe').disabled = true;
-    // Pressing it is saying yes to Autopilot, so the daily run is switched on
-    // the first time. It can be switched off under Settings, Autopilot.
-    const cur = (await chrome.storage.local.get(['jg_autopilot'])).jg_autopilot;
-    if (!cur || cur.enabled === undefined) {
-      await chrome.storage.local.set({ jg_autopilot: Object.assign({}, cur || {}, { enabled: true }) });
-      send({ action: 'JG_AUTOPILOT_SCHEDULE' });
-    }
-    const r = await send({ action: 'JG_AUTOPILOT_RUN' });
+    // The profile the popup already loaded goes with the request.
+    const profile = app._cachedProfile || app.baseCVContent || null;
+    const r = await send({ action: 'JG_AUTOPILOT_RUN', profile: profile && typeof profile === 'object' ? profile : null });
     $('jgApplyForMe').disabled = false;
     status.style.color = r.ok && r.queued ? 'var(--success)' : '';
-    status.textContent = (r.reason || 'Autopilot did not answer.')
-      + (r.ok && r.queued ? ' Open Bulk Apply to watch it apply.' : '')
-      + (!cur || cur.enabled === undefined ? ' Autopilot will now do this every day; change it under Settings.' : '');
-    renderAutopilot();
+    status.textContent = (r.reason || 'Job Genie did not answer.') + (r.ok && r.queued ? ' Applying now; open Bulk Apply to watch.' : '');
   }
 
   async function start() {
@@ -192,63 +179,7 @@
     refreshMail();
   }
 
-  // ---- Autopilot settings ------------------------------------------------
-  async function renderAutopilot() {
-    const box = $('jgAutopilotLast');
-    if (!box) return;
-    const last = (await chrome.storage.local.get(['jg_autopilot_last'])).jg_autopilot_last;
-    if (!last) { box.textContent = 'Not run yet.'; return; }
-    const when = new Date(last.at).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
-    const top = (last.top || []).slice(0, 3).map((t) => t.title + (t.company ? ' at ' + t.company : '') + ' (' + t.fit + '%)').join('; ');
-    box.textContent = 'Last run ' + when + ': ' + (last.reason || '') + (top ? ' Top: ' + top + '.' : '')
-      + (last.companies ? ' ' + last.companies + ' employers checked' + (last.discovered ? ', ' + last.discovered + ' new found' : '') + '.' : '');
-  }
-
-  async function buildAutopilot() {
-    const panel = $('jgPanel-settings');
-    if (!panel || $('jgAutopilot')) return;
-    const cfg = Object.assign({ enabled: false, hour: 9, perDay: 10, minFit: 40, discover: true },
-      (await chrome.storage.local.get(['jg_autopilot'])).jg_autopilot || {});
-    const card = el('div', 'jg-card');
-    card.id = 'jgAutopilot';
-    card.appendChild(el('h3', 'jg-card-title', 'Autopilot: find jobs and apply'));
-    card.appendChild(el('p', 'setting-help', 'Once a day it asks the job boards of the employers you follow (Greenhouse, Lever, Ashby) what is open, keeps the jobs that match your titles and locations and fit your profile, and sends the best to Bulk Apply, which applies to each one. It starts with a list of 85 employers and adds more from searches for your titles. Your titles come from Daily Job Search, or from your profile if you have not set any.'));
-    const row = (label, input) => { const l = el('label', 'setting-help'); l.append(input, ' ' + label); card.appendChild(l); return l; };
-    const on = el('input'); on.type = 'checkbox'; on.checked = !!cfg.enabled;
-    const hour = el('select');
-    for (let h = 5; h <= 22; h++) hour.add(new Option(String(h).padStart(2, '0') + ':00', String(h)));
-    hour.value = String(cfg.hour);
-    const l1 = row('Every day at', on); l1.append(' ', hour);
-    const per = el('input'); per.type = 'number'; per.min = '1'; per.max = '50'; per.value = String(cfg.perDay); per.style.width = '56px';
-    const l2 = el('label', 'setting-help'); l2.append('Up to ', per, ' jobs a day'); card.appendChild(l2);
-    const fit = el('input'); fit.type = 'number'; fit.min = '0'; fit.max = '100'; fit.value = String(cfg.minFit); fit.style.width = '56px';
-    const l3 = el('label', 'setting-help'); l3.append('Only jobs that fit your profile at least ', fit, '%'); card.appendChild(l3);
-    const disc = el('input'); disc.type = 'checkbox'; disc.checked = cfg.discover !== false;
-    row('Find new employers with a few searches for my titles', disc);
-    const runBtn = el('button', 'btn btn-primary btn-small', 'Find and apply now');
-    runBtn.type = 'button';
-    const last = el('p', 'setting-help'); last.id = 'jgAutopilotLast';
-    card.append(runBtn, last);
-    panel.appendChild(card);
-    const save = async () => {
-      await chrome.storage.local.set({ jg_autopilot: {
-        enabled: on.checked, hour: Number(hour.value), discover: disc.checked,
-        perDay: Math.max(1, Math.min(50, Number(per.value) || 10)), minFit: Math.max(0, Math.min(100, Number(fit.value) || 0)),
-      } });
-      send({ action: 'JG_AUTOPILOT_SCHEDULE' });
-    };
-    for (const x of [on, hour, per, fit, disc]) x.addEventListener('change', save);
-    runBtn.addEventListener('click', async () => {
-      runBtn.disabled = true;
-      last.textContent = 'Looking for open jobs that fit you...';
-      await send({ action: 'JG_AUTOPILOT_RUN' });
-      runBtn.disabled = false;
-      renderAutopilot();
-    });
-    renderAutopilot();
-  }
-
-  function init() { buildButton(); buildAutopilot(); buildSettings(); }
+  function init() { buildButton(); buildSettings(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(init, 0));
   else setTimeout(init, 0);
 })();

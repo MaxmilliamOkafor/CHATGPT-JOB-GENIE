@@ -72,7 +72,6 @@
     line('Logged in', !!(cfg.ats_session && cfg.ats_session.access_token), 'Yes', 'No, log in from the popup first');
     line('AI ATS Page Autofill', cfg.autofill_enabled === true, 'On, forms are filled', 'Off, forms are left for you');
     line('Follow-up email', cfg.followup_enabled !== false, 'On', 'Off');
-    line('Submit', cfg.jg_auto_submit !== false, 'On, when every check is clean', 'Off, you press Submit');
   }
 
   // ---- render
