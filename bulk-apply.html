@@ -35,6 +35,15 @@
           <input type="file" id="csvInput" accept=".csv,.txt" hidden>
         </div>
         <p class="hint" id="addStatus" aria-live="polite"></p>
+        <div class="autopilot" id="autopilotBox" hidden>
+          <span class="spinner" id="autopilotSpin" aria-hidden="true"></span>
+          <span id="autopilotText" aria-live="polite"></span>
+        </div>
+        <div class="matches" id="matchesBox" hidden>
+          <h3>Jobs that fit you</h3>
+          <ol id="matchesList"></ol>
+          <p class="hint" id="matchesMore"></p>
+        </div>
         <p class="hint">From Daily Job Search, tick jobs and press <strong>Send to Bulk Apply</strong>. Jobs you already applied to are marked Skipped, never sent twice.</p>
 
         <h2 class="gap">2. Run</h2>

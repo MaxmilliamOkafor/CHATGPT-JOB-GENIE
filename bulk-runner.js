@@ -65,6 +65,11 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const withTimeout = (p, ms, fallback) => Promise.race([p, sleep(ms).then(() => fallback)]);
 
+  // What the runner is doing right now, shown under the job on Bulk Apply.
+  function step(text) {
+    try { chrome.storage.local.set({ jg_bulk_step: { jobId, text, at: Date.now() } }); } catch (e) {}
+  }
+
   function report(result) {
     return new Promise((resolve) => {
       try {
@@ -145,6 +150,7 @@
       return;
     }
 
+    step('Reading the job description...');
     // A page that builds itself after "load" has no job on it yet. Look
     // again a few times before calling it a page without a job.
     for (let i = 0; i < 4 && !app.currentJob; i++) {
@@ -206,6 +212,7 @@
     const before = app.generatedDocuments && app.generatedDocuments.cvDocx;
     if (!reused) {
       try {
+        step('Tailoring your CV and cover letter to this job...');
         await app.tailorDocuments({ force: true });
       } catch (e) {
         await report({ ok: false, error: 'Tailoring failed: ' + (e && e.message || e), title: app.currentJob.title, company: app.currentJob.company });
@@ -221,6 +228,7 @@
     // Apply for me: open the form, get past a job-site login, attach,
     // fill every page and stop on the final one. Never Submit.
     let apply = null;
+    step('Opening the application...');
     if (window.ApplyDriver) {
       apply = await withTimeout(window.ApplyDriver.run(tabId, {
         attach: () => app.attachBothDocuments(),
@@ -232,6 +240,7 @@
           title: app.currentJob.title || '', company: app.currentJob.company || '', description: app.currentJob.description || '',
         },
         checkPosting: false,
+        onStatus: step,
       }), 4 * 60 * 1000, { state: 'needs-you', reason: 'Filling the form took longer than 4 minutes. What was done is on the tab.' });
     } else {
       await autofill();

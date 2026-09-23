@@ -154,6 +154,7 @@
 
       let hostKey = '';
       try { hostKey = accountKey(new URL(here).hostname); } catch (e) {}
+      if (p.kind === 'form') say('Filling the form and answering the questions...');
       // The site's confirmation after our Submit is the finish line.
       if (p.kind === 'done') {
         if (submitted) {

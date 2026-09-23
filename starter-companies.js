@@ -101,6 +101,8 @@
     // Irish and EU employers, added from real postings on each board found
     // by search on 23 Sep 2026 (every board name here was seen in a live
     // posting URL). Irish offices first, then the rest of the EU.
+    { name: "Stripe (Dublin)", board: "greenhouse", token: "stripe", region: "IE/EU" },
+    { name: "Squarespace (Dublin)", board: "greenhouse", token: "squarespace", region: "IE/EU" },
     { name: "KBRA (Dublin)", board: "greenhouse", token: "krollbondratingagency", region: "IE/EU" },
     { name: "Monzo (Dublin)", board: "greenhouse", token: "monzo", region: "IE/EU" },
     { name: "Tripadvisor (Dublin)", board: "greenhouse", token: "tripadvisor", region: "IE/EU" },

@@ -106,6 +106,19 @@ t('Autopilot searches your saved titles, or your profile\'s when none are saved'
   // searchForm is inside the worker module; its rule is checked through the source and the profile helper.
   return /M\.profileTitles\(profile \|\| \{\}, 12\)/.test(ap) && M.profileTitles({ professional_experience: [{ title: 'Risk Analyst (Contract)' }] })[0] === 'Risk Analyst';
 })(), 'no fallback');
+// ---- you can see it working
+t('Apply for me off a job page opens Bulk Apply, where the run stays on screen',
+  /chrome\.tabs\.create\(\{ url: chrome\.runtime\.getURL\('bulk-apply\.html'\), active: true \}\)/.test(read('apply-for-me-ui.js')), 'nothing to watch');
+t('each step of the search is written for the page to show', /function progress\(message, extra\)/.test(ap) && /Checking ' \+ companies\.length \+ ' employers/.test(ap), 'no progress');
+t('the jobs found are listed with their fit', /id="matchesList"/.test(read('bulk-apply.html')) && /% fit/.test(read('bulk-apply.js')), 'no matches list');
+t('the job being applied to shows its current step', /jg_bulk_step/.test(read('bulk-runner.js')) && /liveStep\.text/.test(read('bulk-apply.js')), 'no live step');
+t('looking for employers opens no window or tab', !/windows\.create|tabs\.create/.test(ap), 'a window opens');
+t('Stripe and Squarespace are on the list', S.some((c) => c.token === 'stripe') && S.some((c) => c.token === 'squarespace'), 'missing');
+const pop = read('popup.js');
+t('OpenAI is the default AI model', /this\.aiProvider = 'openai'; \/\/ 'openai' or 'kimi' - OpenAI is the default/.test(pop)
+  && /ai_default_openai_v1/.test(pop) && /id="btnOpenAI" data-provider="openai"/.test(read('popup.html'))
+  && read('popup.html').indexOf('btnOpenAI') < read('popup.html').indexOf('btnKimi'), 'Kimi still default');
+
 const bg = read('background.js');
 t('the worker loads Autopilot and its fit scorer', /importScripts\('keyword-taxonomy\.js', 'jd-requirements\.js', 'job-match\.js', 'starter-companies\.js', 'autopilot\.js'\)/.test(bg) && /JG_AUTOPILOT_RUN/.test(bg), 'not loaded');
 const ui = read('apply-for-me-ui.js');

@@ -9,6 +9,7 @@
   const $ = (id) => document.getElementById(id);
   let state = Q.empty();
   let filter = 'all';
+  let liveStep = null;          // what the runner is doing on the running job
 
   const FILTERS = [
     ['all', 'All'], ['queued', 'Waiting'], ['submitted', 'Submitted'], ['ready', 'Ready to submit'], ['needs-you', 'Needs you'],
@@ -70,7 +71,6 @@
       box.appendChild(d);
     };
     line('Logged in', !!(cfg.ats_session && cfg.ats_session.access_token), 'Yes', 'No, log in from the popup first');
-    line('AI ATS Page Autofill', cfg.autofill_enabled === true, 'On, forms are filled', 'Off, forms are left for you');
     line('Follow-up email', cfg.followup_enabled !== false, 'On', 'Off');
   }
 
@@ -151,7 +151,9 @@
       a.href = j.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
       sub.appendChild(a);
       tdJ.appendChild(sub);
-      if (j.reason) tdJ.appendChild(el('div', 'reason', j.reason));
+      if (j.status === 'running' && liveStep && liveStep.jobId === j.id && Date.now() - liveStep.at < 10 * 60 * 1000) {
+        tdJ.appendChild(el('div', 'step', liveStep.text));
+      } else if (j.reason) tdJ.appendChild(el('div', 'reason', j.reason));
       tr.appendChild(tdJ);
 
       const tdM = el('td', 'num');
@@ -188,6 +190,39 @@
     $('clearAll').disabled = !state.jobs.length || !!state.run.currentId;
   }
 
+  // ---- Find jobs for me: each step, then the result
+  function showMatches(p) {
+    const box = $('matchesBox');
+    const list = $('matchesList');
+    const rows = (p.top || []).map((m) => Object.assign({ sending: true }, m)).concat(p.more || []);
+    list.textContent = '';
+    box.hidden = !rows.length;
+    for (const m of rows) {
+      const li = el('li');
+      const left = el('div');
+      const a = el('a', '', m.title || 'Job');
+      if (m.url) { a.href = m.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+      left.appendChild(a);
+      left.appendChild(el('span', 'where', [m.company, m.location].filter(Boolean).join(' · ')));
+      const right = el('div');
+      right.appendChild(el('span', 'score ' + (m.fit >= 60 ? 'high' : m.fit >= 45 ? 'mid' : 'low'), m.fit + '% fit'));
+      if (m.sending) { right.appendChild(document.createElement('br')); right.appendChild(el('span', 'sending', 'Applying')); }
+      li.append(left, right);
+      list.appendChild(li);
+    }
+    $('matchesMore').textContent = p.checked ? 'Checked ' + p.checked + ' employers and ' + (p.openJobs || 0) + ' open jobs.' : '';
+  }
+
+  function showAutopilot(p) {
+    if (!p) return;
+    if (!p.running) showMatches(p);
+    const box = $('autopilotBox');
+    box.hidden = false;
+    box.className = 'autopilot' + (p.running ? '' : (p.ok && p.queued ? ' done' : ' none'));
+    $('autopilotText').textContent = p.running ? p.message : (p.message || 'Finished.') + (p.ok && p.queued ? ' The jobs are in the list below.' : '');
+    $('findJobs').disabled = !!p.running;
+  }
+
   // ---- wire up
   function init() {
     $('addUrls').addEventListener('click', () => addText($('urls').value, 'Pasted'));
@@ -200,12 +235,9 @@
       reader.readAsText(f);
       e.target.value = '';
     });
-    $('findJobs').addEventListener('click', async () => {
-      $('findJobs').disabled = true;
-      say('Looking for open jobs that fit you. This takes a minute or two.');
-      const r = await send({ action: 'JG_AUTOPILOT_RUN' });
-      $('findJobs').disabled = false;
-      say(r.reason || 'Autopilot did not answer.', r.ok && r.queued ? 'ok' : (r.ok ? '' : 'error'));
+    $('findJobs').addEventListener('click', () => {
+      showAutopilot({ running: true, message: 'Starting...' });
+      send({ action: 'JG_AUTOPILOT_RUN' });
     });
     $('startBtn').addEventListener('click', () => send({ action: state.run.state === 'paused' ? 'JG_BULK_RESUME' : 'JG_BULK_START' }));
     $('pauseBtn').addEventListener('click', () => send({ action: 'JG_BULK_PAUSE' }));
@@ -232,10 +264,18 @@
         state = Q.normalise(changes[Q.STORAGE_KEY].newValue);
         render();
       }
+      if (changes.jg_autopilot_progress) showAutopilot(changes.jg_autopilot_progress.newValue);
+      if (changes.jg_bulk_step) { liveStep = changes.jg_bulk_step.newValue || null; renderTable(); }
       if (changes.autofill_enabled || changes.followup_enabled || changes.ats_session || changes.jg_auto_submit) renderSettings();
     });
     renderSettings();
     load();
+    chrome.storage.local.get(['jg_bulk_step'], (r) => { liveStep = (r && r.jg_bulk_step) || null; renderTable(); });
+    // A run started from the popup is already going when this page opens.
+    chrome.storage.local.get(['jg_autopilot_progress'], (r) => {
+      const p = r && r.jg_autopilot_progress;
+      if (p && (p.running || Date.now() - (p.at || 0) < 10 * 60 * 1000)) showAutopilot(p);
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

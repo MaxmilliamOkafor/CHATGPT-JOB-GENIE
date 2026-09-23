@@ -57,17 +57,18 @@
   }
 
   // Not on a job posting: find jobs that fit, and apply to them.
+  //
+  // The popup closes as soon as anything else takes focus, so the run is
+  // started in the background and followed on the Bulk Apply page, which
+  // shows each step and then each application.
   async function findAndApply(status) {
     const app = window.atsTailor || {};
-    status.style.color = '';
-    status.textContent = 'Finding jobs that fit you...';
-    $('jgApplyForMe').disabled = true;
-    // The profile the popup already loaded goes with the request.
     const profile = app._cachedProfile || app.baseCVContent || null;
-    const r = await send({ action: 'JG_AUTOPILOT_RUN', profile: profile && typeof profile === 'object' ? profile : null });
-    $('jgApplyForMe').disabled = false;
-    status.style.color = r.ok && r.queued ? 'var(--success)' : '';
-    status.textContent = (r.reason || 'Job Genie did not answer.') + (r.ok && r.queued ? ' Applying now; open Bulk Apply to watch.' : '');
+    status.textContent = 'Finding jobs that fit you. Follow it on the Bulk Apply page.';
+    try {
+      chrome.runtime.sendMessage({ action: 'JG_AUTOPILOT_RUN', profile: profile && typeof profile === 'object' ? profile : null }, () => void chrome.runtime.lastError);
+    } catch (e) {}
+    chrome.tabs.create({ url: chrome.runtime.getURL('bulk-apply.html'), active: true });
   }
 
   async function start() {

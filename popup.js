@@ -221,7 +221,7 @@ class ATSTailor {
     this.autoTailorEnabled = true;
     
     // AI Provider toggle (Kimi K2 or OpenAI)
-    this.aiProvider = 'kimi'; // 'kimi' or 'openai' - Kimi is default/primary
+    this.aiProvider = 'openai'; // 'openai' or 'kimi' - OpenAI is the default
     
     // Workday multi-page state persistence
     this.workdayState = {
@@ -330,21 +330,33 @@ class ATSTailor {
             if (profile) {
               // Determine active provider based on profile settings
               // openai_enabled/kimi_enabled flags indicate if a valid API key has been saved
-              const preferredProvider = profile.preferred_ai_provider || 'kimi';
+              // OPENAI IS THE DEFAULT. Profiles made before this change carry
+              // "kimi" only because Kimi used to be the default, so they are
+              // moved to OpenAI once; a choice made after that is kept.
+              const movedToOpenAI = (await chrome.storage.local.get(['ai_default_openai_v1'])).ai_default_openai_v1 === true;
+              const preferredProvider = movedToOpenAI ? (profile.preferred_ai_provider || 'openai') : 'openai';
               const kimiEnabled = profile.kimi_enabled ?? false;
               const openaiEnabled = profile.openai_enabled ?? false;
-              
+
               // Use preferred if available and enabled (enabled means API key is configured)
-              if (preferredProvider === 'kimi' && kimiEnabled) {
-                this.aiProvider = 'kimi';
-              } else if (preferredProvider === 'openai' && openaiEnabled) {
+              if (preferredProvider === 'openai' && (openaiEnabled || !kimiEnabled)) {
                 this.aiProvider = 'openai';
-              } else if (kimiEnabled) {
+              } else if (preferredProvider === 'kimi' && kimiEnabled) {
                 this.aiProvider = 'kimi';
               } else if (openaiEnabled) {
                 this.aiProvider = 'openai';
+              } else if (kimiEnabled) {
+                this.aiProvider = 'kimi';
               } else {
-                this.aiProvider = 'kimi'; // default (will fail if no key configured)
+                this.aiProvider = 'openai'; // default (needs an OpenAI key on the profile)
+              }
+              if (!movedToOpenAI) {
+                await chrome.storage.local.set({ ai_default_openai_v1: true });
+                // The account's saved choice follows, so the website and a
+                // tailoring run read OpenAI too.
+                if (profile.preferred_ai_provider !== this.aiProvider) {
+                  try { await this.saveAIProviderSettings(); } catch (e) {}
+                }
               }
               
               console.log('[ATS Tailor] AI Provider loaded from profile:', this.aiProvider);
@@ -366,7 +378,7 @@ class ATSTailor {
       
       // Fallback to local storage
       chrome.storage.local.get(['ai_provider', 'ai_settings'], (result) => {
-        this.aiProvider = result.ai_provider || result.ai_settings?.provider || 'kimi';
+        this.aiProvider = result.ai_provider || result.ai_settings?.provider || 'openai';
         console.log('[ATS Tailor] AI Provider loaded from local storage:', this.aiProvider);
         resolve();
       });

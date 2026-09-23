@@ -27,7 +27,7 @@
   if (!F || !A || !D || !M || !Q || !B || typeof chrome === 'undefined' || !chrome.storage) return;
 
   const K = {
-    last: 'jg_autopilot_last', starter: 'jg_starter_merged_v2',
+    last: 'jg_autopilot_last', starter: 'jg_starter_seen', progress: 'jg_autopilot_progress',
     settings: 'dailyJobSearchSettings', companies: 'dailyJobSearchCompanies', taken: 'dailyJobSearchExported',
   };
   // Fixed, so there is nothing to set: up to 10 jobs a run, fit of 40% or more.
@@ -67,29 +67,43 @@
     });
   }
 
-  /** Open a few searches for your titles so their results add employers. */
+  // Board links in a search results page, including links a search engine
+  // wraps in its own redirect (DuckDuckGo's uddg=).
+  const BOARD_LINK = /https?:\/\/(?:(?:job-)?boards\.greenhouse\.io\/[A-Za-z0-9_-]+(?:\/jobs\/\d+)?|jobs\.(?:eu\.)?lever\.co\/[A-Za-z0-9_-]+|jobs\.ashbyhq\.com\/[A-Za-z0-9_.-]+)/g;
+  function boardLinks(html) {
+    const t = String(html || '').replace(/%3A/gi, ':').replace(/%2F/gi, '/');
+    return t.match(BOARD_LINK) || [];
+  }
+
+  /**
+   * A few searches for your titles, read in the background: no window, no
+   * tab, nothing on screen. The employers in the results join your list.
+   */
   async function discover(form, n) {
-    let urls = [];
-    try { urls = D.generate(Object.assign({}, form, { pages: 1 })).searches.slice(0, n).map((s) => s.url); } catch (e) {}
-    if (!urls.length) return 0;
-    const before = ((await chrome.storage.local.get([K.companies]))[K.companies] || []).length;
-    let win = null;
-    try {
-      win = await chrome.windows.create({ url: 'about:blank', focused: false, type: 'normal', state: 'minimized' });
-      const tabId = win.tabs[0].id;
-      for (const url of urls) {
-        await chrome.tabs.update(tabId, { url });
-        for (let i = 0; i < 30; i++) {
-          await sleep(500);
-          const t = await chrome.tabs.get(tabId).catch(() => null);
-          if (!t || t.status === 'complete') break;
-        }
-        await sleep(3000);                      // the results page reads its own links
+    let queries = [];
+    try { queries = D.generate(Object.assign({}, form, { pages: 1, combineBoards: true })).searches.slice(0, n).map((x) => x.query); } catch (e) {}
+    if (!queries.length) return 0;
+    const links = [];
+    for (const q of queries) {
+      for (const url of ['https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q), 'https://www.bing.com/search?q=' + encodeURIComponent(q)]) {
+        try {
+          const r = await fetch(url, { credentials: 'omit' });
+          if (r.ok) links.push.apply(links, boardLinks(await r.text()));
+        } catch (e) { /* one engine down is fine */ }
       }
-    } catch (e) { /* no window: discovery is a bonus, not a requirement */ }
-    if (win) { try { await chrome.windows.remove(win.id); } catch (e) {} }
-    const after = ((await chrome.storage.local.get([K.companies]))[K.companies] || []).length;
-    return Math.max(0, after - before);
+    }
+    const found = A.harvestTokens(links);
+    if (!found.length) return 0;
+    const cur = (await chrome.storage.local.get([K.companies]))[K.companies] || [];
+    const have = new Set(cur.map((c) => c.board + ':' + String(c.token).toLowerCase()));
+    const add = found.filter((c) => !have.has(c.board + ':' + String(c.token).toLowerCase()));
+    if (add.length) await chrome.storage.local.set({ [K.companies]: cur.concat(add) });
+    return add.length;
+  }
+
+  /** Where the run is, for the Bulk Apply page to show. */
+  function progress(message, extra) {
+    return chrome.storage.local.set({ [K.progress]: Object.assign({ running: true, message, at: Date.now() }, extra || {}) });
   }
 
   let running = null;
@@ -101,7 +115,15 @@
 
   async function _run(o) {
     const got = await chrome.storage.local.get([K.settings, K.companies, K.taken, K.starter, 'ats_job_history', 'jg_submitted', 'ats_session']);
-    const finish = async (r) => { await chrome.storage.local.set({ [K.last]: Object.assign({ at: Date.now() }, r) }); return r; };
+    const finish = async (r) => {
+      await chrome.storage.local.set({
+        [K.last]: Object.assign({ at: Date.now() }, r),
+        [K.progress]: { running: false, message: r.reason || '', ok: !!r.ok, queued: r.queued || 0, top: r.top || [], more: r.more || [],
+          checked: r.companies || 0, openJobs: r.fetched || 0, at: Date.now() },
+      });
+      return r;
+    };
+    await progress('Loading your profile...');
     if (!got.ats_session || !got.ats_session.access_token) return finish({ ok: false, reason: 'Log in to Job Genie first.' });
     const profile = await loadProfile(o.profile, got.ats_session);
     if (!profile) return finish({ ok: false, reason: 'Your Job Genie profile could not be loaded. Check you are online and logged in.' });
@@ -110,25 +132,37 @@
     const c = DEFAULTS;
 
     // 1. employers
-    // The starter list is added once, on top of any employers you already
-    // follow, so the Irish and EU employers are always among those asked.
+    // Starter employers join your list the first time they are seen, so
+    // ones added to the list later (Stripe, Squarespace) arrive too, and one
+    // you removed does not come back.
     let companies = got[K.companies] || [];
     let seeded = 0;
-    if (!got[K.starter] && root.StarterCompanies) {
+    if (root.StarterCompanies) {
+      const seen = new Set(Array.isArray(got[K.starter]) ? got[K.starter] : []);
       const have = new Set(companies.map((x) => x.board + ':' + String(x.token).toLowerCase()));
-      const add = root.StarterCompanies.filter((x) => !have.has(x.board + ':' + x.token.toLowerCase())).map((x) => ({ board: x.board, token: x.token }));
+      const add = [];
+      for (const x of root.StarterCompanies) {
+        const k = x.board + ':' + x.token.toLowerCase();
+        if (!seen.has(k) && !have.has(k)) add.push({ board: x.board, token: x.token });
+        seen.add(k);
+      }
       companies = companies.concat(add);
       seeded = add.length;
-      await chrome.storage.local.set({ [K.companies]: companies, [K.starter]: Date.now() });
+      await chrome.storage.local.set({ [K.companies]: companies, [K.starter]: [...seen] });
     }
     let found = 0;
     if (c.discover && o.discover !== false) {
+      await progress('Looking for more employers hiring for your titles...');
       found = await discover(form, 3);
       if (found) companies = (await chrome.storage.local.get([K.companies]))[K.companies] || companies;
     }
 
     // 2. their open jobs, 3. the ones for you
-    const fetched = await F.fetchCompanies(companies, {});
+    await progress('Checking ' + companies.length + ' employers for open jobs...', { done: 0, total: companies.length });
+    const fetched = await F.fetchCompanies(companies, {
+      onProgress: (done, total) => { if (done % 10 === 0 || done === total) progress('Checking employers for open jobs... ' + done + ' of ' + total, { done, total }); },
+    });
+    await progress('Matching ' + fetched.all.length + ' open jobs against your titles and profile...');
     const matched = F.filterForForm(fetched.all, form, new Date());
     const applied = Q.appliedIndex(got.ats_job_history || [], []);
     for (const k of Object.keys(got.jg_submitted || {})) applied[k] = 1;
@@ -158,7 +192,9 @@
     return finish({
       ok: true, companies: companies.length, seeded, discovered: found, fetched: fetched.all.length,
       matched: matched.length, eligible: scored.length, queued: added,
-      top: pick.slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, fit: x.fit })),
+      top: pick.slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, url: x.j.url })),
+      // The next best, not sent this run: shown so you can see what else fits.
+      more: scored.slice(pick.length, pick.length + 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, url: x.j.url })),
       reason: added
         ? 'Found ' + scored.length + ' job' + (scored.length === 1 ? '' : 's') + ' that fit you. Applying to the best ' + added + '.'
         : (matched.length ? 'No new jobs fit you well enough today (' + matched.length + ' matched your titles, all applied to or below ' + c.minFit + '% fit).'
