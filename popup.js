@@ -248,7 +248,8 @@ class ATSTailor {
     // DOM element references (query once, reuse)
     this._domRefs = {};
 
-    this.init();
+    // Bulk Apply's runner waits on this before it starts a job.
+    this.ready = this.init();
   }
 
   // Cache DOM references for performance
@@ -1074,6 +1075,9 @@ class ATSTailor {
     // Listen for runtime messages to trigger Extract & Apply Keywords button
     chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       if (message.action === 'TRIGGER_EXTRACT_APPLY' || message.action === 'POPUP_TRIGGER_EXTRACT_APPLY') {
+        // A Bulk Apply runner works on its own job only; a trigger from
+        // some other tab is for the popup.
+        if (window.JG_BULK_RUNNER) return false;
         console.log('[ATS Tailor Popup] Received trigger message:', message.action, 'with animation:', message.showButtonAnimation);
         this.triggerExtractApplyWithUI(message.jobInfo, message.showButtonAnimation !== false);
         sendResponse({ status: 'triggered' });
@@ -1294,6 +1298,7 @@ class ATSTailor {
    * If automation triggered while popup was closed, execute it now
    */
   async checkPendingAutomationTrigger() {
+    if (window.JG_BULK_RUNNER) return;
     const result = await new Promise(resolve => {
       chrome.storage.local.get(['pending_extract_apply'], resolve);
     });
@@ -1840,44 +1845,42 @@ class ATSTailor {
     }
   }
   
+  // The popup's CSV panel feeds the same Bulk Apply queue as the
+  // dashboard, so there is one queue, one runner and one list of results.
   async startBulkAutomation() {
     if (!this.bulkCsvJobs?.length) {
       this.showToast('Parse CSV first', 'error');
       return;
     }
-    
-    this.showToast('Starting bulk automation...', 'success');
-    
-    document.getElementById('bulkControls')?.classList.remove('hidden');
-    document.getElementById('startBulkAutomation').disabled = true;
-    
-    chrome.runtime.sendMessage({
-      action: 'START_BULK_CSV_AUTOMATION',
-      jobs: this.bulkCsvJobs
-    });
+    const send = (msg) => new Promise((r) => chrome.runtime.sendMessage(msg, (x) => { void chrome.runtime.lastError; r(x || {}); }));
+    const added = await send({ action: 'JG_BULK_ADD', items: this.bulkCsvJobs.map((j) => ({ url: j.url, source: 'CSV' })) });
+    await send({ action: 'JG_BULK_START' });
+    this.showToast('Added ' + (added.added || 0) + ' job(s) to Bulk Apply and started.', 'success');
+    chrome.tabs.create({ url: chrome.runtime.getURL('bulk-apply.html') });
   }
-  
+
   pauseBulkAutomation() {
-    chrome.runtime.sendMessage({ action: 'PAUSE_BULK_AUTOMATION' });
+    chrome.runtime.sendMessage({ action: 'JG_BULK_PAUSE' }, () => void chrome.runtime.lastError);
     document.getElementById('pauseBulkBtn')?.classList.add('hidden');
     document.getElementById('resumeBulkBtn')?.classList.remove('hidden');
-    this.showToast('Bulk automation paused', 'success');
+    this.showToast('Bulk Apply paused', 'success');
   }
-  
+
   resumeBulkAutomation() {
-    chrome.runtime.sendMessage({ action: 'RESUME_BULK_AUTOMATION' });
+    chrome.runtime.sendMessage({ action: 'JG_BULK_RESUME' }, () => void chrome.runtime.lastError);
     document.getElementById('pauseBulkBtn')?.classList.remove('hidden');
     document.getElementById('resumeBulkBtn')?.classList.add('hidden');
-    this.showToast('Bulk automation resumed', 'success');
+    this.showToast('Bulk Apply resumed', 'success');
   }
-  
+
   stopBulkAutomation() {
-    chrome.runtime.sendMessage({ action: 'STOP_BULK_AUTOMATION' });
+    chrome.runtime.sendMessage({ action: 'JG_BULK_STOP' }, () => void chrome.runtime.lastError);
     document.getElementById('bulkControls')?.classList.add('hidden');
-    document.getElementById('startBulkAutomation').disabled = false;
-    this.showToast('Bulk automation stopped', 'success');
+    const b = document.getElementById('startBulkAutomation');
+    if (b) b.disabled = false;
+    this.showToast('Bulk Apply stopped', 'success');
   }
-  
+
   startBulkProgressPolling() {
     if (this._bulkPollInterval) clearInterval(this._bulkPollInterval);
     this._bulkPollInterval = setInterval(() => {
@@ -11614,7 +11617,8 @@ function extractJobInfoFromPageInjected() {
 
     // --- Cleanup ---
     result.title = result.title.replace(/\s+/g, ' ').trim().substring(0, 200);
-    result.company = result.company.replace(/\s+/g, ' ').trim().substring(0, 100);
+    // Greenhouse prints the employer as "at Acme" under the title.
+    result.company = result.company.replace(/\s+/g, ' ').trim().replace(/^at\s+(?=\S)/, '').substring(0, 100);
     result.location = result.location.replace(/\s+/g, ' ').trim().substring(0, 100);
     result.description = result.description.replace(/\s+/g, ' ').trim().substring(0, 15000);
 

@@ -1,0 +1,223 @@
+/**
+ * Job Genie - Bulk Apply runner
+ *
+ * Bulk Apply opens the popup in a tab of its own, as
+ * popup.html?bulkTab=<job tab>&bulkJob=<job id>, and this file turns that
+ * copy of the popup into a runner for one job. The job then goes through
+ * exactly the pipeline a job done by hand goes through: keyword
+ * extraction, tailoring, the recruiter audit, the DOCX build, attaching,
+ * the follow-up email. There is no second, lighter pipeline to drift.
+ *
+ * Loaded before popup.js, so the popup's "active tab" is the job's tab
+ * from its very first call.
+ *
+ * When the run ends it reports to the background worker and the worker
+ * closes this tab.
+ */
+(function () {
+  'use strict';
+  let params;
+  try { params = new URLSearchParams(location.search); } catch (e) { return; }
+  const tabId = Number(params.get('bulkTab'));
+  const jobId = params.get('bulkJob') || '';
+  if (!tabId || !jobId || typeof chrome === 'undefined' || !chrome.tabs) return;
+
+  window.JG_BULK_RUNNER = { tabId, jobId };
+  try { document.title = 'Job Genie: Bulk Apply is working on a job'; } catch (e) {}
+
+  // THE POPUP ASKS FOR "THE ACTIVE TAB" EVERYWHERE, so that is the one
+  // question answered differently here: it is the job's tab.
+  const origQuery = chrome.tabs.query.bind(chrome.tabs);
+  const target = () => chrome.tabs.get(tabId).then((t) => [t]).catch(() => []);
+  const wrappedQuery = function (info, cb) {
+    if (info && info.active) {
+      const p = target();
+      if (typeof cb === 'function') { p.then(cb); return undefined; }
+      return p;
+    }
+    return origQuery(info, cb);
+  };
+  // Anything the run opens (a Gmail draft, a LinkedIn search) opens behind
+  // the job, so the job's tab stays the one on screen in its window.
+  const origCreate = chrome.tabs.create.bind(chrome.tabs);
+  const wrappedCreate = function (props, cb) {
+    const p = Object.assign({ active: false }, props || {});
+    return origCreate(p, cb);
+  };
+  let patched = false;
+  try {
+    chrome.tabs.query = wrappedQuery;
+    chrome.tabs.create = wrappedCreate;
+    patched = chrome.tabs.query === wrappedQuery;
+  } catch (e) { patched = false; }
+  if (!patched) {
+    try {
+      Object.defineProperty(chrome.tabs, 'query', { value: wrappedQuery, configurable: true, writable: true });
+      Object.defineProperty(chrome.tabs, 'create', { value: wrappedCreate, configurable: true, writable: true });
+      patched = chrome.tabs.query === wrappedQuery;
+    } catch (e) { patched = false; }
+  }
+
+  // The popup closes itself after some actions. This tab is closed by the
+  // worker when the job is recorded, never halfway through.
+  try { window.close = function () {}; } catch (e) {}
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const withTimeout = (p, ms, fallback) => Promise.race([p, sleep(ms).then(() => fallback)]);
+
+  function report(result) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage({ action: 'JG_BULK_RESULT', jobId, result }, () => { void chrome.runtime.lastError; resolve(); });
+      } catch (e) { resolve(); }
+    });
+  }
+
+  function ask(frameId, message, ms) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), ms || 10000);
+      try {
+        const opts = frameId === undefined ? undefined : { frameId };
+        chrome.tabs.sendMessage(tabId, message, opts, (r) => {
+          void chrome.runtime.lastError;
+          clearTimeout(timer);
+          resolve(r || null);
+        });
+      } catch (e) { clearTimeout(timer); resolve(null); }
+    });
+  }
+
+  async function frames() {
+    try {
+      const res = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => 1 });
+      const ids = (res || []).map((f) => f.frameId).filter((id) => id !== undefined);
+      return ids.length ? ids : [undefined];
+    } catch (e) { return [undefined]; }
+  }
+
+  /** The required-field check, from whichever frame holds the form. */
+  async function formReport() {
+    let best = null;
+    for (const f of await frames()) {
+      const r = await ask(f, { action: 'CHECK_APPLICATION_COMPLETENESS' }, 8000);
+      const rep = r && r.report;
+      if (!rep || !rep.hasForm) continue;
+      if (!best || (rep.total || 0) > (best.total || 0)) best = rep;
+    }
+    if (!best) return { hasForm: false };
+    return {
+      hasForm: true,
+      complete: !!best.complete,
+      missing: (best.missing || []).map((m) => String((m && m.label) || m || '').trim()).filter(Boolean),
+    };
+  }
+
+  async function autofill() {
+    let on = false;
+    try { on = (await chrome.storage.local.get(['autofill_enabled'])).autofill_enabled === true; } catch (e) {}
+    if (!on) return;
+    for (const f of await frames()) {
+      const r = await ask(f, { action: 'RUN_MANUAL_AUTOFILL' }, 60000);
+      if (r && r.success && r.filledCount) break;
+    }
+  }
+
+  function keywordsOf(list) {
+    return (Array.isArray(list) ? list : [])
+      .map((k) => (k && typeof k === 'object') ? (k.keyword || k.term || k.text || '') : k)
+      .map((k) => String(k || '').trim()).filter(Boolean);
+  }
+
+  async function run() {
+    if (!patched) {
+      await report({ ok: false, error: 'This browser would not let Job Genie point the runner at the job tab.' });
+      return;
+    }
+    const started = Date.now();
+    // popup.js creates the instance at DOMContentLoaded.
+    for (let i = 0; i < 100 && !window.atsTailor; i++) await sleep(100);
+    const app = window.atsTailor;
+    if (!app) { await report({ ok: false, error: 'The Job Genie popup did not load.' }); return; }
+    try { await withTimeout(app.ready || Promise.resolve(), 60000); } catch (e) {}
+
+    if (!app.session || !app.session.access_token) {
+      await report({ ok: false, error: 'Not logged in. Open the Job Genie popup and log in, then press Retry.' });
+      return;
+    }
+
+    // A page that builds itself after "load" has no job on it yet. Look
+    // again a few times before calling it a page without a job.
+    for (let i = 0; i < 4 && !app.currentJob; i++) {
+      await sleep(2500);
+      try { await app.detectCurrentJob(); } catch (e) {}
+    }
+    if (!app.currentJob) {
+      await report({ ok: false, error: 'No job description found on this page. It may need a login, or the posting has closed.' });
+      return;
+    }
+
+    // What the attach step did, which tailorDocuments does not return.
+    let attach = null;
+    const origAttach = app.attachBothDocuments.bind(app);
+    app.attachBothDocuments = async function () {
+      const r = await origAttach();
+      attach = r;
+      return r;
+    };
+
+    const before = app.generatedDocuments && app.generatedDocuments.cvDocx;
+    try {
+      await app.tailorDocuments({ force: true });
+    } catch (e) {
+      await report({ ok: false, error: 'Tailoring failed: ' + (e && e.message || e), title: app.currentJob.title, company: app.currentJob.company });
+      return;
+    }
+    const g = app.generatedDocuments || {};
+    if (!g.cvDocx || g.cvDocx === before && !attach) {
+      await report({ ok: false, error: 'No tailored CV was produced for this job.', title: app.currentJob.title, company: app.currentJob.company });
+      return;
+    }
+
+    await autofill();
+    const form = await formReport();
+
+    let followup = null;
+    try {
+      const o = (await chrome.storage.local.get(['followup_last_outcome'])).followup_last_outcome;
+      if (o && o.at >= started) followup = { state: o.state, message: o.message };
+    } catch (e) {}
+
+    // The cover letter only counts as missing where the page had
+    // somewhere to put it.
+    const coverMsg = attach && attach.cover && attach.cover.message || '';
+    await report({
+      ok: true,
+      title: app.currentJob.title || '',
+      company: app.currentJob.company || '',
+      matchScore: typeof g.matchScore === 'number' ? g.matchScore : null,
+      missing: keywordsOf(g.missingKeywords),
+      attached: {
+        cv: !!(attach && attach.cv && attach.cv.success),
+        cvMessage: attach && attach.cv && attach.cv.message || (attach ? '' : 'The attach step did not run.'),
+        cover: !!(attach && attach.cover && attach.cover.success),
+        coverMessage: coverMsg,
+        coverRequired: !!(attach && attach.cover && !attach.cover.success && !/no upload field/i.test(coverMsg)),
+      },
+      form,
+      followup,
+    });
+  }
+
+  function begin() {
+    // A small banner, so a person who finds this tab knows what it is.
+    try {
+      const b = document.createElement('div');
+      b.textContent = 'Bulk Apply is using this tab for one job. It closes by itself when the job is done.';
+      b.style.cssText = 'position:sticky;top:0;z-index:99999;background:#4f46e5;color:#fff;font:600 12px/1.4 system-ui,sans-serif;padding:8px 12px;text-align:center';
+      document.body.prepend(b);
+    } catch (e) {}
+    run().catch((e) => report({ ok: false, error: 'The runner stopped: ' + (e && e.message || e) }));
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(begin, 0));
+  else setTimeout(begin, 0);
+})();

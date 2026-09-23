@@ -11,6 +11,14 @@ try {
   console.warn('[ATS Tailor] careers-address-finder load failed:', e && e.message);
 }
 
+// Bulk Apply: the queue and the part that keeps it running when the
+// dashboard is closed.
+try {
+  importScripts('bulk-queue.js', 'bulk-controller.js');
+} catch (e) {
+  console.warn('[ATS Tailor] bulk apply load failed:', e && e.message);
+}
+
 // ============ AUTO-TRIGGER ATS DETECTION ============
 // ATS Platform Detection Map - EXCLUDED: Lever, Ashby, Rippling, LinkedIn, Indeed
 // v3.3: EXPANDED with 50+ additional platforms for maximum coverage
@@ -194,6 +202,13 @@ async function handleAutoTrigger(tabId, url) {
     // Check if already processed this tab
     if (processedTabs.has(tabId)) {
       console.log('[ATS Tailor] Tab already processed, skipping:', tabId);
+      return;
+    }
+
+    // A Bulk Apply tab is tailored by its runner; a second run here would
+    // race it for the same upload fields.
+    if (typeof BulkController !== 'undefined' && await BulkController.isBulkTab(tabId)) {
+      console.log('[ATS Tailor] Bulk Apply tab, auto-trigger stands aside:', tabId);
       return;
     }
 
@@ -382,6 +397,18 @@ async function processNextBulkJob() {
 
 // Keep service worker alive and handle messages
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // ============ BULK APPLY ============
+  if (message && typeof message.action === 'string' && message.action.indexOf('JG_BULK_') === 0
+    && typeof BulkController !== 'undefined') {
+    const tabId = sender && sender.tab && sender.tab.id;
+    let p;
+    if (message.action === 'JG_BULK_RESULT') p = BulkController.onResult(message.jobId, message.result, tabId).then(() => ({ ok: true }));
+    else if (message.action === 'JG_BULK_IS_BULK_TAB') p = BulkController.isBulkTab(tabId).then((bulk) => ({ bulk }));
+    else p = BulkController.handle(message);
+    p.then((r) => sendResponse(r || { ok: true }), (e) => sendResponse({ error: String(e && e.message || e) }));
+    return true;
+  }
+
   if (message.action === 'keepAlive') {
     sendResponse({ status: 'alive' });
     return true;

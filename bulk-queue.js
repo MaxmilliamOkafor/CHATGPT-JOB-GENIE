@@ -1,0 +1,278 @@
+/**
+ * Job Genie - Bulk Apply queue
+ *
+ * The rules of the queue, with no browser in them, so the dashboard, the
+ * background worker and the tests all read the same ones:
+ *
+ *   - one spelling per posting, so the same job pasted twice is queued once
+ *   - a posting already applied to is not queued again unless asked
+ *   - every finished job says what happened and why, in words
+ *
+ * The background worker is the only writer. The dashboard sends it
+ * requests and redraws from storage.
+ *
+ * window.BulkQueue / module.exports / self.BulkQueue
+ */
+(function (root) {
+  'use strict';
+
+  const STORAGE_KEY = 'jg_bulk_v2';
+  const JOB_TIMEOUT_MS = 6 * 60 * 1000;   // an AI tailoring run with retries fits well inside this
+  const GAP_MS = 4000;                    // pause between jobs
+
+  const STATUS = {
+    queued: 'Waiting',
+    running: 'Working',
+    ready: 'Ready to submit',
+    'needs-you': 'Needs you',
+    failed: 'Failed',
+    skipped: 'Skipped',
+  };
+  const FINISHED = new Set(['ready', 'needs-you', 'failed', 'skipped']);
+
+  // Tags the boards and job sites hang off shared links. The same posting
+  // behind a different one is the same posting.
+  const TRACKING = /^(?:gh_src|gh_jid_src|utm_[a-z_]+|ref|refid|referrer|source|src|lever-source(?:\[\])?|lever-origin|ashby_src|trk|trackingid|originalsubdomain|eblast|campaign|codes|iis|iisn|mode|fbclid|gclid)$/i;
+
+  function canonical(url) {
+    let u;
+    try { u = new URL(String(url || '').trim()); } catch (_) { return ''; }
+    if (!/^https?:$/.test(u.protocol)) return '';
+    u.protocol = 'https:';
+    u.hash = '';
+    u.hostname = u.hostname.toLowerCase().replace(/^www\./, '');
+    // LinkedIn shows one job under many URLs; the job id is the posting.
+    if (/(^|\.)linkedin\.com$/.test(u.hostname)) {
+      const id = u.searchParams.get('currentJobId') || (u.pathname.match(/\/jobs\/view\/(?:[^/]*?-)?(\d{6,})/) || [])[1];
+      if (id) return 'https://linkedin.com/jobs/view/' + id;
+    }
+    for (const key of [...u.searchParams.keys()]) {
+      if (TRACKING.test(key)) u.searchParams.delete(key);
+    }
+    u.searchParams.sort();
+    let s = u.toString();
+    if (s.endsWith('?')) s = s.slice(0, -1);
+    return s.replace(/\/+(?=\?|$)/, '');
+  }
+
+  /** Every http(s) URL in pasted text, a CSV file or a list, in order. */
+  function parseInput(text) {
+    const out = [];
+    const re = /https?:\/\/[^\s,;"'<>|]+/gi;
+    let m;
+    const s = String(text || '');
+    while ((m = re.exec(s))) {
+      const url = m[0].replace(/[).\]}>]+$/, '');
+      if (canonical(url)) out.push(url);
+    }
+    return out;
+  }
+
+  function empty() {
+    return { jobs: [], run: { state: 'idle', currentId: null, jobTabId: null, runnerTabId: null, windowId: null, startedAt: 0 }, seq: 0 };
+  }
+
+  function normalise(state) {
+    const s = state && typeof state === 'object' ? state : {};
+    const e = empty();
+    return {
+      jobs: Array.isArray(s.jobs) ? s.jobs.filter((j) => j && j.url) : [],
+      run: Object.assign(e.run, s.run || {}),
+      seq: Number(s.seq) || 0,
+    };
+  }
+
+  /**
+   * What has already gone out, as canonical URL -> when.
+   * Read from the popup's own history and from finished bulk jobs.
+   */
+  function appliedIndex(history, jobs) {
+    const idx = {};
+    for (const h of Array.isArray(history) ? history : []) {
+      const k = h && canonical(h.url);
+      if (k) idx[k] = Math.max(idx[k] || 0, Number(h.timestamp) || 1);
+    }
+    for (const j of Array.isArray(jobs) ? jobs : []) {
+      if (j && (j.status === 'ready' || j.status === 'needs-you') && j.key) {
+        idx[j.key] = Math.max(idx[j.key] || 0, Number(j.finishedAt) || 1);
+      }
+    }
+    return idx;
+  }
+
+  function _date(ms) {
+    try { return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); } catch (_) { return ''; }
+  }
+
+  /**
+   * Add postings. items: URLs, or { url, title, company, source }.
+   * A posting already in the queue is left alone. One already applied to
+   * is added as Skipped with the date, so it is visible and can be run
+   * anyway, rather than vanishing.
+   */
+  function addJobs(state, items, applied, now) {
+    const s = normalise(state);
+    const t = Number(now) || Date.now();
+    const have = new Set(s.jobs.map((j) => j.key));
+    const done = applied || {};
+    let added = 0, duplicates = 0, already = 0;
+    for (const raw of Array.isArray(items) ? items : []) {
+      const it = typeof raw === 'string' ? { url: raw } : (raw || {});
+      const key = canonical(it.url);
+      if (!key) continue;
+      if (have.has(key)) { duplicates++; continue; }
+      have.add(key);
+      const job = {
+        id: 'j' + (++s.seq),
+        url: String(it.url).trim(),
+        key,
+        title: String(it.title || '').trim(),
+        company: String(it.company || '').trim(),
+        source: String(it.source || '').trim(),
+        status: 'queued',
+        reason: '',
+        matchScore: null,
+        missing: [],
+        followup: null,
+        addedAt: t,
+      };
+      if (done[key]) {
+        job.status = 'skipped';
+        job.reason = 'Already applied' + (done[key] > 1 ? ' on ' + _date(done[key]) : '') + '. Press Run anyway to do it again.';
+        job.alreadyApplied = true;
+        already++;
+      } else {
+        added++;
+      }
+      s.jobs.push(job);
+    }
+    return { state: s, added, duplicates, already };
+  }
+
+  function find(state, id) {
+    return (state.jobs || []).find((j) => j.id === id) || null;
+  }
+
+  function next(state) {
+    return (state.jobs || []).find((j) => j.status === 'queued') || null;
+  }
+
+  /**
+   * What a finished run means, from what the runner saw.
+   *
+   * result: { ok, error, title, company, matchScore, missing[],
+   *           attached: { cv, cover, cvMessage, coverMessage },
+   *           form: { hasForm, complete, missing[] }, followup: { state, message } }
+   */
+  function classify(result) {
+    const r = result || {};
+    if (!r.ok) return { status: 'failed', reason: String(r.error || 'Tailoring did not finish.').slice(0, 240) };
+    const a = r.attached || {};
+    const f = r.form || {};
+    const reasons = [];
+    if (!a.cv) {
+      reasons.push(/no upload field|no response|timed out/i.test(a.cvMessage || '')
+        ? 'CV not attached: this page has no upload field yet. Press Apply on the page, then Attach in the popup.'
+        : 'CV not attached' + (a.cvMessage ? ': ' + a.cvMessage : '.'));
+    } else if (a.cover === false && a.coverRequired) {
+      reasons.push('Cover letter not attached' + (a.coverMessage ? ': ' + a.coverMessage : '.'));
+    }
+    if (f.hasForm && f.complete === false) {
+      const miss = Array.isArray(f.missing) ? f.missing.filter(Boolean) : [];
+      reasons.push(miss.length
+        ? miss.length + ' required field' + (miss.length === 1 ? '' : 's') + ' to fill: ' + miss.slice(0, 4).join(', ') + (miss.length > 4 ? '...' : '')
+        : 'Some required fields are still empty.');
+    }
+    if (reasons.length) return { status: 'needs-you', reason: reasons.join(' ') };
+    return { status: 'ready', reason: 'Tailored, attached and filled. Review the tab and press Submit.' };
+  }
+
+  function start(state, id, now) {
+    const s = normalise(state);
+    const j = find(s, id);
+    if (!j) return s;
+    j.status = 'running';
+    j.reason = 'Tailoring your CV and cover letter...';
+    j.startedAt = Number(now) || Date.now();
+    s.run.currentId = id;
+    s.run.startedAt = j.startedAt;
+    return s;
+  }
+
+  function finish(state, id, result, now) {
+    const s = normalise(state);
+    const j = find(s, id);
+    if (!j) return s;
+    const r = result || {};
+    const c = r.status ? { status: r.status, reason: r.reason || '' } : classify(r);
+    j.status = c.status;
+    j.reason = c.reason;
+    j.finishedAt = Number(now) || Date.now();
+    if (r.title && !j.title) j.title = String(r.title).slice(0, 160);
+    if (r.company && !j.company) j.company = String(r.company).slice(0, 120);
+    if (typeof r.matchScore === 'number' && isFinite(r.matchScore)) j.matchScore = Math.max(0, Math.min(100, Math.round(r.matchScore)));
+    if (Array.isArray(r.missing)) j.missing = r.missing.map(String).filter(Boolean).slice(0, 30);
+    if (r.followup) j.followup = { state: String(r.followup.state || ''), message: String(r.followup.message || '').slice(0, 240) };
+    if (s.run.currentId === id) { s.run.currentId = null; s.run.startedAt = 0; }
+    return s;
+  }
+
+  /** Put a job back in the line: Retry, Run anyway, or a stopped run. */
+  function requeue(state, id) {
+    const s = normalise(state);
+    const j = find(s, id);
+    if (!j || j.status === 'running' && s.run.currentId === id && s.run.state === 'running') return s;
+    j.status = 'queued';
+    j.reason = '';
+    if (s.run.currentId === id) { s.run.currentId = null; s.run.startedAt = 0; }
+    return s;
+  }
+
+  function remove(state, id) {
+    const s = normalise(state);
+    if (s.run.currentId === id) return s;   // the running job is stopped with Skip, not deleted
+    s.jobs = s.jobs.filter((j) => j.id !== id);
+    return s;
+  }
+
+  function clearFinished(state) {
+    const s = normalise(state);
+    s.jobs = s.jobs.filter((j) => !FINISHED.has(j.status));
+    return s;
+  }
+
+  function isStale(state, now) {
+    const s = normalise(state);
+    return !!(s.run.currentId && s.run.startedAt && (Number(now) || Date.now()) - s.run.startedAt > JOB_TIMEOUT_MS);
+  }
+
+  function counts(state) {
+    const c = { total: 0, queued: 0, running: 0, ready: 0, 'needs-you': 0, failed: 0, skipped: 0 };
+    for (const j of normalise(state).jobs) { c.total++; c[j.status] = (c[j.status] || 0) + 1; }
+    return c;
+  }
+
+  function _cell(v) {
+    let s = String(v == null ? '' : v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;       // a spreadsheet must never run a cell
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  function toCsv(state) {
+    const head = ['status', 'reason', 'match_score', 'missing_keywords', 'follow_up', 'title', 'company', 'url', 'finished_at'];
+    const rows = normalise(state).jobs.map((j) => [
+      STATUS[j.status] || j.status, j.reason, j.matchScore == null ? '' : j.matchScore,
+      (j.missing || []).join('; '), j.followup ? j.followup.message : '',
+      j.title, j.company, j.url, j.finishedAt ? new Date(j.finishedAt).toISOString() : '',
+    ]);
+    return [head].concat(rows).map((r) => r.map(_cell).join(',')).join('\n') + '\n';
+  }
+
+  const api = {
+    STORAGE_KEY, JOB_TIMEOUT_MS, GAP_MS, STATUS, FINISHED,
+    canonical, parseInput, empty, normalise, appliedIndex, addJobs, find, next,
+    classify, start, finish, requeue, remove, clearFinished, isStale, counts, toCsv,
+  };
+  root.BulkQueue = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : (typeof self !== 'undefined' ? self : globalThis));

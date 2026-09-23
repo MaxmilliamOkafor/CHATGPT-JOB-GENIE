@@ -3903,7 +3903,26 @@
     }
   }
 
-  // Start
-  initAutoTailor();
+  // Start. A tab Bulk Apply opened is tailored by its runner, through the
+  // popup's full pipeline; running the page's own pass as well would race
+  // it for the same upload fields. Frames ask too: an embedded application
+  // form is in the same tab.
+  (function startUnlessBulk() {
+    let started = false;
+    const go = () => { if (!started) { started = true; initAutoTailor(); } };
+    const fallback = setTimeout(go, 1500);
+    try {
+      chrome.runtime.sendMessage({ action: 'JG_BULK_IS_BULK_TAB' }, (r) => {
+        void chrome.runtime.lastError;
+        clearTimeout(fallback);
+        if (r && r.bulk) {
+          started = true;
+          console.log('[ATS Tailor] Bulk Apply tab: the runner does the tailoring here.');
+          return;
+        }
+        go();
+      });
+    } catch (e) { clearTimeout(fallback); go(); }
+  })();
 
 })();
