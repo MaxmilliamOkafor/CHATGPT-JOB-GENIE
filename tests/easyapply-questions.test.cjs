@@ -145,17 +145,17 @@ for (const [q, want] of YESNO) {
 }
 
 // ---- 3. claims the profile does NOT support ---------------------------
-// Answering these "Yes" to be helpful would invent a credential. "No" is
-// the true answer when neither the profile nor the CV sent names it.
-console.log('\nUNEVIDENCED CLAIMS (answered No, never a guessed Yes)');
-for (const q of [
-  'Do you have experience with SAP S/4HANA?',
-  'Are you proficient in Mandarin?',
-  'Do you have experience with Kubernetes?',
-  'Do you speak German?',
+// A skill answers Yes, agreeing with the 7-year default for "years of X".
+// A spoken language comes from the profile's languages.
+console.log('\nSKILLS AND LANGUAGES NOT IN THE PROFILE');
+for (const [q, want] of [
+  ['Do you have experience with SAP S/4HANA?', 'Yes'],
+  ['Do you have experience with Kubernetes?', 'Yes'],
+  ['Are you proficient in Mandarin?', 'No'],
+  ['Do you speak German?', 'No'],
 ]) {
   const got = C.yesNoFor(q, PROFILE);
-  t('No  <- ' + q, got === 'No', 'answered "' + got + '" with nothing in the profile to support it');
+  t(want + '  <- ' + q, got === want, 'answered "' + got + '"');
 }
 
 // ---- 4. profile overrides beat the defaults ---------------------------

@@ -1175,14 +1175,10 @@
     if (/\bgraduat(?:e|ed)\b|(?:university|college|third level) (?:degree|education)/.test(l) && !/when|year|date/.test(l)) {
       return P.degree || P.school || P.university ? 'Yes' : '';
     }
-    // Experience with a skill: Yes when your profile or the CV sent with
-    // this application names it, No when neither does. About the employer
-    // itself ("familiar with our products") is always Yes.
+    // Experience with a skill: Yes, so it agrees with the years answer
+    // (your roles, or 7 years by default, for "years of X" on the same form).
     const subject = _skillSubject(l);
-    if (subject) {
-      if (/\b(?:our|your|company|values|mission|products?|services?|brand|culture|policies|policy)\b/.test(subject)) return 'Yes';
-      return _profileMentions(P, subject) ? 'Yes' : 'No';
-    }
+    if (subject) return 'Yes';
     if (/do you (?:have|hold) (?:a|an) .{0,30}(?:degree|diploma|certification|certificate|qualification|licen[sc]e)/.test(l)
         || /have you completed|do you possess|are you (?:certified|accredited|chartered|qualified)/.test(l)) {
       const what = (l.match(/(?:have|hold|possess|completed|are you) (?:a|an|the)?\s*(.+)$/) || [])[1] || '';

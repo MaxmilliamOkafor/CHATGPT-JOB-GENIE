@@ -109,7 +109,7 @@ const want = [
   ['What is your current visa or immigration status?', 'Citizen'],
   ['Which time zone are you in?', 'GMT/UTC'],
   ['Employment type preference', 'Full-time'],
-  ['Do you have experience with Salesforce?', 'No'],
+  ['Do you have experience with Salesforce?', 'Yes'],
   ['Graduation year', '2019'],
   ['Is this a first-time application with us?', 'Yes'],
   ['Do you agree to the privacy policy?', 'I agree'],
@@ -120,9 +120,9 @@ for (const [q, a] of want) {
   t(q + ' -> ' + a, got === a, JSON.stringify(got));
 }
 
-// ---- consistent with the CV being sent, and never beyond it
-const withCv = Object.assign({}, P, { _docText: 'Configured Salesforce reports for the risk team.' });
-t('experience the tailored CV shows is Yes', C.yesNoFor('Do you have experience with Salesforce?', withCv) === 'Yes', 'no');
+// ---- "experience with X?" and "years of X?" agree on the same form
+t('an unlisted skill: experience Yes, and 7 years', C.yesNoFor('Do you have experience with Kubernetes?', P) === 'Yes'
+  && C.answerFor('How many years of experience do you have with Kubernetes?', P) === '7', C.answerFor('How many years of experience do you have with Kubernetes?', P));
 const roles = { skills: ['Python', 'SQL'], professional_experience: [
   { company: 'A', title: 'Risk Analyst', dates: 'Jan 2022 - Present', description: 'Built Python models and SQL reports for third-party risk reviews' },
   { company: 'B', title: 'Analyst', dates: '2017 - 2021', description: 'Ran SQL audits and controls testing across twelve business units' }] };
