@@ -64,5 +64,8 @@ t('compensation planning on an HR posting', has('Responsibilities\n- Lead compen
 t('"bilingual" asks for languages', has('Requirements\n- Bilingual in English and French; additional languages a plus', 'Languages'), 'dropped');
 t('an IT duty about other people\'s laptops is still the job', J.extract('Responsibilities\n- Provision laptops and configure devices for new starters using Intune').requirements.some((r) => /intune/i.test(r.label)), 'dropped');
 
+t('"deliver fixes on time" is still a requirement', J.extract('Requirements\n- Incident management; you run blameless postmortems and deliver fixes on time').requirements.some((r) => /incident/i.test(r.label)), 'dropped as a time zone');
+t('"10TB of logs a day" is the job, not your laptop', J.extract('Requirements\n- Operate Elasticsearch clusters ingesting 10TB of logs a day').requirements.some((r) => /elasticsearch/i.test(r.label)), 'dropped as equipment');
+
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 if (FAIL) process.exit(1);

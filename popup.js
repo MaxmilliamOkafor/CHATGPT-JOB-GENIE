@@ -1504,8 +1504,12 @@ class ATSTailor {
       if (btnText) btnText.textContent = 'Extract & Apply Keywords to CV';
       if (btnTime) btnTime.textContent = '~5s';
       
-      if (progressText) progressText.textContent = `❌ Error: ${error.message}`;
-      progressContainer?.classList.add('hidden');
+      // THE REASON STAYS ON SCREEN. The card used to be hidden here, so
+      // the error lived only in an 8-second toast and the run looked like
+      // it had simply stopped.
+      if (progressText) progressText.textContent = `Error: ${error.message}`;
+      progressContainer?.classList.remove('hidden');
+      pipelineSteps?.classList.add('hidden');
       
       this.showToast(`Error: ${error.message}`, 'error');
     } finally {
@@ -8060,10 +8064,11 @@ class ATSTailor {
       }
 
       const keywordEvidencePlan = this.buildKeywordEvidencePlan(keywords, p);
+      const sendTailor = () => {
       const tailorController = new AbortController();
       const tailorTimeoutId = setTimeout(() => tailorController.abort(), 120_000); // Increased from 75s to 120s for AI tailoring
 
-      const response = await fetch(`${SUPABASE_URL}/functions/v1/tailor-application`, {
+      return fetch(`${SUPABASE_URL}/functions/v1/tailor-application`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -8117,6 +8122,15 @@ class ATSTailor {
           },
         }),
       }).finally(() => clearTimeout(tailorTimeoutId));
+      };
+
+      let response;
+      try {
+        response = await sendTailor();
+      } catch (netErr) {
+        // A timeout or dropped connection gets a sentence, not a bare throw.
+        response = { ok: false, status: 0, text: async () => String((netErr && netErr.message) || netErr || '') };
+      }
 
       updateProgress(40, 'Step 2/3: Processing API response...');
 
@@ -8130,9 +8144,21 @@ class ATSTailor {
       if (!response.ok) {
         const errorText = await response.text().catch(() => '');
         const isHtml = /^\s*</.test((errorText || '').trim());
+        // The server's own sentence, not its JSON: {"error":"..."} on screen
+        // said nothing a person could act on.
+        let said = '';
+        try {
+          const j = JSON.parse(errorText);
+          said = (j && (j.userMessage || j.message || j.error)) || '';
+          if (said && typeof said !== 'string') said = JSON.stringify(said);
+        } catch (e) { said = ''; }
         const msg = response.status === 502
           ? 'Service temporarily unavailable (502). Please retry in a few seconds.'
-          : (!isHtml && errorText ? errorText : `Server error (${response.status})`);
+          : response.status === 0
+            ? 'The tailoring service did not answer (' + (errorText || 'no connection') + '). Check your connection and try again.'
+            : said
+              ? said
+              : (!isHtml && errorText ? errorText : `Server error (${response.status})`);
         throw new Error(msg);
       }
 

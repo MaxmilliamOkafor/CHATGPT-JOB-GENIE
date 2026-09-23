@@ -671,13 +671,15 @@
     // "HD webcam and headset", "25 Mbps internet". Read as working
     // conditions unless the statement is an IT duty about someone else's
     // machines ("provision laptops with 16GB RAM for new starters").
-    const EQUIPMENT = /\b\d+\s?(?:gb|tb)\b|\bram\b|\bwebcam\b|\bheadsets?\b|\bnoise[- ]cancell?ing\b|\binternet (?:connection|speed|plan)\b|\b\d+\s?mbps\b|\bcore i[3579]\b|\bbackup (?:power|internet|connection)\b|\b(?:night|graveyard) shift\b|\b(?:us|uk|eastern|pacific|central|est|pst|cst|aest) (?:business |working |office )?(?:hours|time)\b|\b[A-Z]{2} time\b|\bpre[- ]employment\b/i;
+    const EQUIPMENT = /\b\d+\s?gb\s+(?:of\s+)?(?:ram|memory)\b|\b(?:laptop|desktop|computer|pc|machine)\b[^.]{0,60}\b(?:\d+\s?gb|ram|core i[3579]|processor)\b|\bwebcam\b|\bheadsets?\b|\bnoise[- ]cancell?ing\b|\binternet (?:connection|speed|plan)\b|\b\d+\s?mbps\b|\bcore i[3579]\b|\bbackup (?:power|internet|connection)\b|\b(?:night|graveyard) shift\b|\bpre[- ]employment\b/i;
+    // Written in capitals, so "on time" and "gives us time" are not a time zone.
+    const SHIFT_ZONE = /\b(?:US|UK|EST|PST|CST|AEST|[A-Z]{2}) (?:business |working |office )?(?:hours|time)\b|\b(?:Eastern|Pacific|Central) (?:[Tt]ime|hours)\b/;
     const IT_DUTY = /\b(?:provision|image|imaging|configure|deploy|install|support|troubleshoot|repair|upgrade|maintain)\w*\b.{0,40}\b(?:laptops?|desktops?|devices?|machines?|servers?|endpoints?|users?)\b/i;
     const LEGAL = /\bequal opportunity\b|\breasonable accommodation\b|\bexport (?:regulations|control)\b|\bitar\b|\bu\.s\. (?:citizen|person|government)\b|\bprotected (?:veteran|characteristic)\b|\bregardless of (?:race|gender|age)\b/i;
     for (const st of statements) {
       if (st.section === SECTION.BENEFITS || st.section === SECTION.LEGAL) continue;
       if (PAY.test(st.text) || PAY_LOCAL.test(st.text)) st.section = SECTION.BENEFITS;
-      else if (EQUIPMENT.test(st.text) && !IT_DUTY.test(st.text)) st.section = SECTION.CONDITIONS;
+      else if ((EQUIPMENT.test(st.text) || SHIFT_ZONE.test(st.text)) && !IT_DUTY.test(st.text)) st.section = SECTION.CONDITIONS;
       else if (LEGAL.test(st.text) && st.section === SECTION.UNKNOWN) st.section = SECTION.LEGAL;
     }
     const JOB = new Set([SECTION.REQUIRED, SECTION.PREFERRED, SECTION.RESPONSIBILITY, SECTION.SOFT]);
