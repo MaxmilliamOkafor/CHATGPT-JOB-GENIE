@@ -125,8 +125,15 @@ console.log('\nAND THE PAGE ACTUALLY USES ALL OF IT');
   // Counted as CALLS. The earlier spelling of this also matched the
   // function's own definition and the one in renderJobs, so it passed or
   // failed for arithmetic reasons rather than real ones.
-  t('  every export records what left', (js.match(/await recordTaken\(rows\)/g) || []).length === 3,
-    String((js.match(/await recordTaken\(rows\)/g) || []).length) + ' of 3 exports mark their rows');
+  // Four exports: the two files, the copy, and Send to Bulk Apply.
+  t('  every export records what left', (js.match(/await recordTaken\(rows\)/g) || []).length === 4,
+    String((js.match(/await recordTaken\(rows\)/g) || []).length) + ' of 4 exports mark their rows');
+  {
+    const body = js.slice(js.indexOf("$('sendToBulk').addEventListener"), js.indexOf("$('sendToBulk').addEventListener") + 1200);
+    t('  sendToBulk              sends the ticked rows on screen and marks them',
+      /shownJobs\(\)\.filter\(\(j\) => ticked\.has\(j\.url\)\)/.test(body) && /await recordTaken\(rows\)/.test(body),
+      'it would send rows that are not shown, or not mark them');
+  }
   for (const id of ['downloadJobsCsv', 'downloadJobsScraperCsv', 'copyJobUrls']) {
     const body = js.slice(js.indexOf("$('" + id + "')"), js.indexOf("$('" + id + "')") + 800);
     t('  ' + id.padEnd(23) + ' sends what is on screen',

@@ -11,6 +11,11 @@
   const HARVEST_KEY = 'dailyJobSearchHarvestedJobs';
   const JOBS_KEY = 'dailyJobSearchJobs';        // survives closing the page
   const TAKEN_KEY = 'dailyJobSearchExported';   // what has already gone out
+  const FIT_KEY = 'dailyJobSearchFit';           // url -> how well it fits the profile
+  const AUTO_KEY = 'dailyJobSearchAuto';         // { enabled, hour } of the morning fetch
+  const LAST_AUTO_KEY = 'dailyJobSearchLastAuto';
+  const F = window.DailyJobFetch;
+  const M = window.JobMatch;
   const KEEP_DAYS = 30;                          // a posting older than this is usually filled
 
   // Built-in starting list, used by "Load my saved list" until one is saved.
@@ -25,6 +30,10 @@
   let jobs = [];        // what the tab is showing: harvested and/or fetched
   let harvested = [];   // postings the content script read off results pages
   let taken = {};       // canonical url -> when it was first exported
+  let fit = {};         // url -> { score, missing } against the profile
+  let profile = null;   // the Job Genie profile, for the fit score and "Fill from my profile"
+  let corpus = '';
+  const ticked = new Set();
 
   // ---- storage (chrome.storage when running as the extension, localStorage otherwise)
   const hasChromeStorage = typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local;
@@ -410,27 +419,35 @@
     else setJobStatus('No Greenhouse, Lever or Ashby URLs in that.', true);
   }
 
-  /** How the two "Remote" boxes read to a list of real postings. */
-  function remoteMode(form) {
-    const remote = form.scopes.includes('remote');
-    const any = form.scopes.includes('any');
-    if (remote && !any) return 'remote';
-    if (any && !remote && form.strictOnsite) return 'onsite';
-    return 'both';
-  }
-
   /** What the table shows: everything, or only what has not gone out. */
   function shownJobs() {
     return $('freshOnly').checked ? A.freshOnly(jobs, taken) : jobs;
+  }
+
+  function fitOf(j) { const f = fit[j.url]; return f && typeof f.score === 'number' ? f.score : -1; }
+
+  /** What the table shows, in the order it shows it. */
+  function sortedJobs() {
+    const rows = shownJobs().slice();
+    if ($('sortJobs').value === 'fit') rows.sort((a, b) => fitOf(b) - fitOf(a) || String(b.postedAt || '').localeCompare(String(a.postedAt || '')));
+    return rows;
   }
 
   function renderJobs() {
     const body = $('jobsBody');
     body.textContent = '';
     const frag = document.createDocumentFragment();
-    const rows = shownJobs();
+    const rows = sortedJobs();
     rows.forEach((j, i) => {
       const tr = document.createElement('tr');
+      const tdTick = document.createElement('td');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = ticked.has(j.url);
+      box.setAttribute('aria-label', 'Tick ' + (j.title || j.url));
+      box.addEventListener('change', () => { if (box.checked) ticked.add(j.url); else ticked.delete(j.url); updateSendButton(); });
+      tdTick.appendChild(box);
+      tr.appendChild(tdTick);
       // Dim what has already gone out, so it reads as taken rather than
       // as new even when the filter is off.
       if (opened.has(j.url) || A.wasExported(taken, j.url)) tr.className = 'opened';
@@ -439,9 +456,23 @@
       // a search result carries no posted date. Showing the URL's own
       // tail beats an empty cell.
       const title = j.title || (j.url || '').split('/').filter(Boolean).pop() || '—';
-      for (const [text, cls] of [[String(i + 1), 'num'], [j.board || '—', 'nowrap'],
+      const tdFit = document.createElement('td');
+      const f = fit[j.url];
+      const chip = document.createElement('span');
+      if (f && typeof f.score === 'number') {
+        chip.className = 'fit ' + (f.score >= 60 ? 'high' : f.score >= 35 ? 'mid' : 'low');
+        chip.textContent = f.score + '%';
+        if (f.missing && f.missing.length) chip.title = 'Not in your profile yet: ' + f.missing.slice(0, 12).join(', ');
+      } else {
+        chip.className = 'fit none';
+        chip.textContent = corpus ? '-' : '';
+        chip.title = corpus ? 'No requirements could be read from this posting.' : 'Log in to Job Genie to see how each job fits your profile.';
+      }
+      tdFit.appendChild(chip);
+      for (const [text, cls] of [[String(i + 1), 'num'], ['', 'fitcell'], [j.board || '—', 'nowrap'],
         [j.company || '—', 'nowrap'],
         [title, ''], [j.location || '—', ''], [posted, 'nowrap']]) {
+        if (cls === 'fitcell') { tr.appendChild(tdFit); continue; }
         const td = document.createElement('td');
         td.className = cls; td.textContent = text;
         tr.appendChild(td);
@@ -468,7 +499,89 @@
     const hidden = jobs.length - rows.length;
     $('takenCount').textContent = hidden ? '(' + hidden + ' hidden)' : '';
     updateJobsSoFar();
-    for (const id of ['downloadJobsCsv', 'downloadJobsScraperCsv', 'copyJobUrls']) $(id).disabled = !rows.length;
+    for (const id of ['downloadJobsCsv', 'downloadJobsScraperCsv', 'copyJobUrls', 'tickTop']) $(id).disabled = !rows.length;
+    $('tickAll').checked = rows.length > 0 && rows.every((j) => ticked.has(j.url));
+    updateSendButton();
+  }
+
+  function updateSendButton() {
+    const shown = new Set(shownJobs().map((j) => j.url));
+    const n = [...ticked].filter((u) => shown.has(u)).length;
+    $('sendToBulk').disabled = !n;
+    $('sendToBulk').textContent = n ? 'Send ' + n + ' to Bulk Apply' : 'Send to Bulk Apply';
+  }
+
+  // ---- how well each posting fits the profile
+  //
+  // Read once per posting and remembered, a few at a time so the page
+  // stays responsive while a few hundred are scored.
+  let scoring = false;
+  async function scoreJobs() {
+    if (scoring || !M || !corpus) { $('fitStatus').textContent = corpus ? '' : 'Log in to Job Genie to sort by fit.'; return; }
+    const todo = jobs.filter((j) => j && j.url && !fit[j.url] && j.text);
+    if (!todo.length) { $('fitStatus').textContent = ''; return; }
+    scoring = true;
+    let done = 0;
+    for (const j of todo) {
+      const r = M.score(j.text, corpus);
+      fit[j.url] = r ? { score: r.score, missing: r.missing.slice(0, 15) } : { score: null };
+      done++;
+      if (done % 8 === 0) {
+        $('fitStatus').textContent = 'Checking fit: ' + done + ' of ' + todo.length + '...';
+        await new Promise((r2) => setTimeout(r2, 0));
+      }
+    }
+    // Only the postings still listed are kept.
+    const live = new Set(jobs.map((j) => j.url));
+    for (const u of Object.keys(fit)) if (!live.has(u)) delete fit[u];
+    await save(FIT_KEY, fit);
+    scoring = false;
+    $('fitStatus').textContent = 'Fit checked against your profile.';
+    renderJobs();
+  }
+
+  async function loadProfile() {
+    profile = (await load('ats_profile')) || null;
+    corpus = M && profile ? M.profileText(profile) : '';
+  }
+
+  /** Your past job titles and your city, from the Job Genie profile. */
+  function fillFromProfile(auto) {
+    if (!profile || !M) {
+      if (!auto) setStatus('No profile found. Log in to Job Genie from the popup first.', true);
+      return false;
+    }
+    const titles = M.profileTitles(profile, 12);
+    if (!titles.length) { if (!auto) setStatus('Your profile has no job titles yet.', true); return false; }
+    $('keywords').value = titles.join(', ');
+    const place = [profile.city, profile.country].filter(Boolean).join(', ');
+    if (place && !$('extraLocations').value.trim()) $('extraLocations').value = place;
+    for (const i of document.querySelectorAll('input[name="scope"]')) i.checked = true;
+    if ($('timeFilter').value === 'all' || auto) $('timeFilter').value = '72hours';
+    regenerate();
+    setStatus((auto ? 'Started from your profile: ' : 'Filled from your profile: ') + titles.length + ' job title'
+      + (titles.length === 1 ? '' : 's') + (place ? ', ' + place : '') + ', remote and on-site, last 72 hours. Edit anything.');
+    return true;
+  }
+
+  // ---- the morning fetch
+  function describeAuto(cfg, last) {
+    const bits = [];
+    if (cfg && cfg.enabled) {
+      bits.push('On: every day at ' + String(cfg.hour == null ? 8 : cfg.hour).padStart(2, '0') + ':00, while Chrome is open.');
+    }
+    if (last && last.at) {
+      const when = new Date(last.at).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+      bits.push('Last morning fetch ' + when + ': ' + (last.note || (last.newCount + ' new of ' + last.matched + ' matching')) + '.');
+    }
+    $('autoFetchStatus').textContent = bits.join(' ');
+  }
+
+  async function saveAuto() {
+    const cfg = { enabled: $('autoFetch').checked, hour: Number($('autoFetchHour').value) };
+    await save(AUTO_KEY, cfg);
+    try { chrome.runtime.sendMessage({ action: 'JG_DAILY_SCHEDULE' }, () => void chrome.runtime.lastError); } catch (e) {}
+    describeAuto(cfg, await load(LAST_AUTO_KEY));
   }
 
   async function fetchJobs() {
@@ -480,48 +593,13 @@
     let unreadable = 0;
     let done = 0;
 
-    // SEVERAL AT A TIME, NOT ONE AFTER ANOTHER.
-    //
-    // This asked one company, waited for the reply, slept 150ms, then
-    // asked the next. Thirty companies meant thirty round trips end to
-    // end plus four and a half seconds of pure sleeping, for thirty
-    // INDEPENDENT requests to three different hosts.
-    //
-    // A small pool rather than all at once: these are open endpoints
-    // offered for free, and firing fifty parallel requests at them is
-    // the behaviour that gets such endpoints closed. Four is quick and
-    // still polite.
-    const POOL = 4;
-    const queue = companies.slice();
-
-    async function worker() {
-      for (;;) {
-        const c = queue.shift();
-        if (!c) return;
-        try {
-          const res = await fetch(A.apiUrlFor(c.board, c.token), {
-            headers: { Accept: 'application/json' },
-            credentials: 'omit',
-          });
-          if (!res.ok) failed.push(c.token + ' (' + res.status + ')');
-          else {
-            const parsed = A.parseJobs(c.board, await res.json(), c.token);
-            // Appended from several workers. Only one of them runs at a
-            // time, so no lock is needed; the order is arrival order,
-            // which is why dedupe sorts by date afterwards rather than
-            // anything here relying on it.
-            all.push.apply(all, parsed.jobs);
-            unreadable += parsed.skipped;
-          }
-        } catch (e) {
-          failed.push(c.token);
-        }
-        done++;
-        setJobStatus('Asking the boards… (' + done + ' of ' + companies.length + ')');
-      }
-    }
-
-    await Promise.all(Array.from({ length: Math.min(POOL, companies.length) }, worker));
+    // Several at a time, through the same code the morning fetch uses.
+    const got = await F.fetchCompanies(companies, {
+      onProgress: (done, total) => setJobStatus('Asking the boards… (' + done + ' of ' + total + ')'),
+    });
+    all.push.apply(all, got.all);
+    failed.push.apply(failed, got.failed);
+    unreadable += got.unreadable;
 
     const fetched = all.length;
     // The same filters the searches use. A board reply is structured, so
@@ -530,12 +608,13 @@
     jobs = A.dedupe(A.matchJobs(A.recentOnly(all, form.time), {
       titles: current.titles || [],
       locations: current.locations || [],
-      remote: remoteMode(form),
+      remote: F.remoteMode(form),
       exclude: D.parseKeywords(form.excludeTerms).concat(D.seniorityTerms(form.excludeSeniority)),
       require: D.parseKeywords(form.requireTerms),
     }));
     await save(JOBS_KEY, jobs);
     renderJobs();
+    scoreJobs();
     btn.disabled = !companies.length;
 
     const bits = [jobs.length + ' of ' + fetched + ' postings match your keywords, '
@@ -548,7 +627,9 @@
   // ---- wire up
   async function init() {
     buildControls();
-    writeForm(await load(SETTINGS_KEY));
+    const savedSettings = await load(SETTINGS_KEY);
+    writeForm(savedSettings);
+    await loadProfile();
     document.querySelector('.settings').addEventListener('input', regenerate);
     document.querySelector('.settings').addEventListener('change', regenerate);
     $('batchSize').addEventListener('change', () => save(SETTINGS_KEY, readForm()));
@@ -619,8 +700,30 @@
     const now = new Date();
     jobs = A.pruneOlderThan((await load(JOBS_KEY)) || [], KEEP_DAYS, now, 'postedAt');
     taken = A.pruneExported((await load(TAKEN_KEY)) || {}, KEEP_DAYS * 3, now);
+    fit = (await load(FIT_KEY)) || {};
     $('freshOnly').addEventListener('change', renderJobs);
+    $('sortJobs').addEventListener('change', renderJobs);
+    $('tickAll').addEventListener('change', () => {
+      for (const j of shownJobs()) { if ($('tickAll').checked) ticked.add(j.url); else ticked.delete(j.url); }
+      renderJobs();
+    });
+    $('tickTop').addEventListener('click', () => {
+      for (const j of sortedJobs().slice(0, 10)) ticked.add(j.url);
+      renderJobs();
+    });
+    $('fillFromProfile').addEventListener('click', () => fillFromProfile(false));
     renderJobs();
+    scoreJobs();
+
+    for (let h = 5; h <= 12; h++) $('autoFetchHour').add(new Option(String(h).padStart(2, '0') + ':00', String(h)));
+    const autoCfg = (await load(AUTO_KEY)) || {};
+    $('autoFetch').checked = !!autoCfg.enabled;
+    $('autoFetchHour').value = String(autoCfg.hour == null ? 8 : autoCfg.hour);
+    describeAuto(autoCfg, await load(LAST_AUTO_KEY));
+    $('autoFetch').addEventListener('change', saveAuto);
+    $('autoFetchHour').addEventListener('change', saveAuto);
+    // The number on the toolbar icon is read by opening this page.
+    try { chrome.runtime.sendMessage({ action: 'JG_DAILY_CLEAR_BADGE' }, () => void chrome.runtime.lastError); } catch (e) {}
     await loadHarvested();
     $('useHarvested').addEventListener('click', useHarvested);
     $('clearHarvested').addEventListener('click', async () => {
@@ -633,6 +736,12 @@
     if (hasChromeStorage && chrome.storage.onChanged) {
       chrome.storage.onChanged.addListener((changes, area) => {
         if (area === 'local' && changes[HARVEST_KEY]) loadHarvested();
+        // The morning fetch ran while this page was open.
+        if (area === 'local' && changes[LAST_AUTO_KEY]) {
+          load(JOBS_KEY).then((j) => { jobs = j || []; renderJobs(); scoreJobs(); });
+          load(AUTO_KEY).then((cfg) => describeAuto(cfg || {}, changes[LAST_AUTO_KEY].newValue));
+        }
+        if (area === 'local' && changes.ats_profile) loadProfile().then(() => { fit = {}; scoreJobs(); });
         if (area === 'local' && changes[COMPANIES_KEY]) {
           load(COMPANIES_KEY).then((c) => { companies = c || []; renderCompanies(); });
         }
@@ -683,6 +792,25 @@
       setJobStatus('Downloaded ' + rows.length + ' job URL'
         + (rows.length === 1 ? '' : 's') + ', ready to import. Marked as exported.');
     });
+    // Straight into the Bulk Apply queue. Sending is exporting, so the
+    // rows are recorded as taken like every other export.
+    $('sendToBulk').addEventListener('click', async () => {
+      const rows = shownJobs().filter((j) => ticked.has(j.url));
+      if (refuseEmpty(rows.length, 'tick the jobs to send first.', setJobStatus)) return;
+      const r = await new Promise((resolve) => {
+        try {
+          chrome.runtime.sendMessage({ action: 'JG_BULK_ADD', items: rows.map((j) => ({ url: j.url, title: j.title, company: j.company, source: 'Daily Job Search' })) },
+            (x) => { void chrome.runtime.lastError; resolve(x || { error: 'Job Genie did not answer.' }); });
+        } catch (e) { resolve({ error: e.message }); }
+      });
+      if (r.error) { setJobStatus('Could not send to Bulk Apply: ' + r.error, true); return; }
+      for (const j of rows) ticked.delete(j.url);
+      await recordTaken(rows);
+      const bits = ['Sent ' + r.added + ' job' + (r.added === 1 ? '' : 's') + ' to Bulk Apply'];
+      if (r.already) bits.push(r.already + ' you already applied to were marked Skipped');
+      if (r.duplicates) bits.push(r.duplicates + ' were already in the queue');
+      setJobStatus(bits.join(', ') + '. Open Bulk Apply and press Start.');
+    });
     $('copyJobUrls').addEventListener('click', async () => {
       const rows = shownJobs();
       await copy(rows.map((j) => j.url).join('\n') + '\n', rows.length + ' job URLs', setJobStatus);
@@ -690,6 +818,8 @@
     });
 
     regenerate();
+    // First visit, nothing typed or saved yet: start from the profile.
+    if (!savedSettings && !$('keywords').value.trim()) fillFromProfile(true);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

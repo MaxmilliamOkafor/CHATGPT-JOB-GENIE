@@ -16,7 +16,10 @@
           <p class="tagline">Fresh Greenhouse, Lever, Ashby and Rippling postings, remote and non-remote: Boolean search URLs, and actual jobs straight from the boards.</p>
         </div>
       </div>
-      <a href="popup.html" class="back-link">&larr; Back to main</a>
+      <nav class="header-links">
+        <a href="bulk-apply.html" class="back-link">Bulk Apply</a>
+        <a href="popup.html" class="back-link">&larr; Back to main</a>
+      </nav>
     </header>
 
     <main class="layout">
@@ -33,6 +36,7 @@
             <button type="button" class="btn btn-ghost" id="loadPreset">Load my saved list</button>
             <button type="button" class="btn btn-ghost" id="savePreset">Save as my list</button>
             <button type="button" class="btn btn-ghost" id="clearKeywords">Clear</button>
+            <button type="button" class="btn btn-ghost" id="fillFromProfile" title="Your past job titles and your city, from your Job Genie profile">Fill from my profile</button>
           </div>
           <button type="button" class="btn btn-primary btn-wide" id="runSearch">Build searches</button>
         </div>
@@ -78,25 +82,22 @@
           <p class="hint" id="filterCost"></p>
         </fieldset>
 
-        <div class="field grid-2">
-          <div>
-            <label for="timeFilter" class="sub-label">Posted</label>
-            <select id="timeFilter"></select>
-          </div>
-          <div>
-            <label for="engine" class="sub-label">Search engine</label>
-            <select id="engine"></select>
-          </div>
+        <div class="field">
+          <label for="timeFilter" class="sub-label">Posted</label>
+          <select id="timeFilter"></select>
         </div>
 
-        <fieldset class="field">
-          <legend>Search mode</legend>
-          <label class="check"><input type="radio" name="mode" value="boolean"> Boolean batches <span class="muted">(many keywords OR'd per search, far fewer URLs)</span></label>
-          <label class="check"><input type="radio" name="mode" value="exact"> One keyword per search <span class="muted">(same as briansjobsearch.com)</span></label>
-        </fieldset>
-
         <details class="field advanced">
-          <summary>Advanced</summary>
+          <summary>More options</summary>
+          <label for="engine" class="sub-label">Search engine</label>
+          <select id="engine"></select>
+
+          <fieldset class="field">
+            <legend>Search mode</legend>
+            <label class="check"><input type="radio" name="mode" value="boolean"> Boolean batches <span class="muted">(many keywords OR'd per search, far fewer URLs)</span></label>
+            <label class="check"><input type="radio" name="mode" value="exact"> One keyword per search <span class="muted">(same as briansjobsearch.com)</span></label>
+          </fieldset>
+
           <div class="grid-3">
             <div>
               <label for="maxWords" class="sub-label">Max words / search</label>
@@ -213,6 +214,9 @@
             <div class="stat-label">real job URLs, ready to export</div>
             <div class="muted" id="jobSummary"></div>
             <label class="check small"><input type="checkbox" id="freshOnly" checked> Hide the ones I have already exported <span class="muted" id="takenCount"></span></label>
+            <label class="check small"><input type="checkbox" id="autoFetch"> Fetch new postings every morning at
+              <select id="autoFetchHour" aria-label="Hour of the morning fetch"></select></label>
+            <p class="muted small" id="autoFetchStatus"></p>
           </div>
           <div class="summary-actions">
             <button type="button" class="btn btn-primary" id="fetchJobs">Fetch today's postings</button>
@@ -222,12 +226,23 @@
           </div>
         </div>
 
+        <div class="send-bar">
+          <label for="sortJobs" class="muted">Sort</label>
+          <select id="sortJobs" aria-label="Sort jobs">
+            <option value="fit">Best fit first</option>
+            <option value="newest">Newest first</option>
+          </select>
+          <button type="button" class="btn btn-ghost" id="tickTop">Tick top 10</button>
+          <button type="button" class="btn btn-primary" id="sendToBulk" disabled>Send to Bulk Apply</button>
+          <span class="muted" id="fitStatus"></span>
+        </div>
+
         <p class="status" id="jobStatus" role="status" aria-live="polite"></p>
 
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>#</th><th>Board</th><th>Company</th><th>Title</th><th>Location</th><th>Posted</th><th></th></tr>
+              <tr><th><input type="checkbox" id="tickAll" aria-label="Tick every job shown"></th><th>#</th><th>Fit</th><th>Board</th><th>Company</th><th>Title</th><th>Location</th><th>Posted</th><th></th></tr>
             </thead>
             <tbody id="jobsBody"></tbody>
           </table>
@@ -239,6 +254,10 @@
   </div>
   <script src="daily-job-search-engine.js"></script>
   <script src="job-board-api.js"></script>
+  <script src="daily-job-fetch.js"></script>
+  <script src="keyword-taxonomy.js"></script>
+  <script src="jd-requirements.js"></script>
+  <script src="job-match.js"></script>
   <script src="daily-job-search.js"></script>
 </body>
 </html>

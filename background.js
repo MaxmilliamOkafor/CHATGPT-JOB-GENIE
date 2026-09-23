@@ -19,6 +19,13 @@ try {
   console.warn('[ATS Tailor] bulk apply load failed:', e && e.message);
 }
 
+// Daily Job Search: the optional morning fetch from the boards.
+try {
+  importScripts('daily-job-search-engine.js', 'job-board-api.js', 'daily-job-fetch.js', 'daily-job-auto.js');
+} catch (e) {
+  console.warn('[ATS Tailor] daily job search load failed:', e && e.message);
+}
+
 // ============ AUTO-TRIGGER ATS DETECTION ============
 // ATS Platform Detection Map - EXCLUDED: Lever, Ashby, Rippling, LinkedIn, Indeed
 // v3.3: EXPANDED with 50+ additional platforms for maximum coverage
@@ -397,6 +404,16 @@ async function processNextBulkJob() {
 
 // Keep service worker alive and handle messages
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // ============ DAILY JOB SEARCH, MORNING FETCH ============
+  if (message && (message.action === 'JG_DAILY_SCHEDULE' || message.action === 'JG_DAILY_RUN_NOW' || message.action === 'JG_DAILY_CLEAR_BADGE')
+    && typeof DailyJobAuto !== 'undefined') {
+    const p = message.action === 'JG_DAILY_SCHEDULE' ? DailyJobAuto.schedule()
+      : message.action === 'JG_DAILY_RUN_NOW' ? DailyJobAuto.run().then(() => ({ ok: true }))
+        : DailyJobAuto.clearBadge().then(() => ({ ok: true }));
+    p.then((r) => sendResponse(r || { ok: true }), (e) => sendResponse({ error: String(e && e.message || e) }));
+    return true;
+  }
+
   // ============ BULK APPLY ============
   if (message && typeof message.action === 'string' && message.action.indexOf('JG_BULK_') === 0
     && typeof BulkController !== 'undefined') {
