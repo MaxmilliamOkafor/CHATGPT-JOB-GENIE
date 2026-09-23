@@ -5003,7 +5003,11 @@ class ATSTailor {
     
     // BATCH DOM update for keyword chips
     if (keywordsObj && (keywordsObj.highPriority || keywordsObj.all)) {
-      this.batchUpdateKeywordChips(keywordsObj, cvText, matchedKeywords);
+      const drawn = this.batchUpdateKeywordChips(keywordsObj, cvText, matchedKeywords);
+      // THE GAUGE COUNTS THE CHIPS THAT WERE DRAWN. It counted a separately
+      // cleaned list, which dropped two-letter terms: all 61 chips green
+      // above "60 of 61" and 98%.
+      if (drawn && drawn.total) this.updateMatchGauge(matchScore, drawn.hits, drawn.total);
     } else if (totalKeywords > 0) {
       // Fallback: manual chip rendering with batch update
       const highCount = Math.ceil(totalKeywords * 0.4);
@@ -5327,6 +5331,7 @@ class ATSTailor {
       { containerId: 'lowPriorityChips', countId: 'lowPriorityCount', keywords: keywordsObj.lowPriority || [] }
     ];
     
+    let hits = 0, total = 0;
     sections.forEach(({ containerId, countId, keywords }) => {
       const container = document.getElementById(containerId);
       const countEl = document.getElementById(countId);
@@ -5355,7 +5360,11 @@ class ATSTailor {
       // Single DOM update
       container.innerHTML = chipsHtml;
       if (countEl) countEl.textContent = `${matchCount}/${keywords.length}`;
+      hits += matchCount;
+      total += keywords.length;
     });
+    // What was drawn, so the gauge can count exactly these chips.
+    return { hits, total };
   }
 
   escapeHtml(text) {

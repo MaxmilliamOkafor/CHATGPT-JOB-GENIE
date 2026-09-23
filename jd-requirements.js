@@ -338,7 +338,11 @@
     'PH', 'PHL', 'IN', 'CA', 'AU', 'NZ', 'SG', 'DE', 'FR', 'ES', 'NL', 'PL', 'PT', 'MX', 'BR', 'ZA', 'AE',
     'INR', 'AUD', 'CAD', 'SGD', 'PHP', 'CHF', 'SEK', 'PLN', 'EST', 'PST', 'CST', 'MST', 'EDT', 'PDT', 'BST', 'IST',
     // Home-office kit, not skills: "8GB RAM", "HD webcam".
-    'RAM', 'GB', 'TB', 'MB', 'HD', 'SSD', 'CPU', 'UPS', 'MBPS']);
+    'RAM', 'GB', 'TB', 'MB', 'HD', 'SSD', 'CPU', 'UPS', 'MBPS',
+    // Words about the job or the culture, not skills: "60% IC", "our ERGs".
+    'IC', 'ERG', 'ERGS', 'WFH', 'OOO']);
+  // The same, when the model returns them: never a CV keyword.
+  const NOT_A_SKILL = /^(?:ic|ics|erg|ergs|employee resource groups?|individual contributor|wfh|ooo)$/i;
   const _TOOL_CUE = /\b(?:such as|e\.g\.,?|i\.e\.,?|including|like|for example|experience (?:with|in|using|of)|proficien\w* (?:in|with)|knowledge of|familiar\w* with|expertise (?:in|with)|skills? (?:in|with)|using|with|in|of|on)\s+/gi;
   const _LIST_SPLIT = /\s*(?:,|\/|;|\bor\b|\band\b|&)\s*/;
   const _WORD = /^(?:[A-Z][\w.+#-]*|[a-z]+[A-Z][\w.+#-]*|\d[\w.+#-]*)$/;
@@ -997,6 +1001,10 @@
       }
       if (CONDITION.test(term)) {
         dropped.push({ term, reason: 'a working condition, not a skill' });
+        continue;
+      }
+      if (NOT_A_SKILL.test(term)) {
+        dropped.push({ term, reason: 'describes the job or the culture, not a skill' });
         continue;
       }
       const hit = supported.get(tx.keyOf(term));

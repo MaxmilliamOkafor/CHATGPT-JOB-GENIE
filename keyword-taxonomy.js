@@ -777,7 +777,17 @@
       const q = BY_FORM.get(tight(stripQualifiers(head)));
       if (q !== undefined) return q;
     }
+    // An acronym's plural is the acronym: "SLOs" is SLO, "KPIs" is KPI.
+    const plural = _acronymSingular(term);
+    if (plural) {
+      const hit = BY_FORM.get(tight(plural));
+      if (hit !== undefined) return hit;
+    }
     return null;
+  }
+  function _acronymSingular(term) {
+    const m = String(term == null ? '' : term).trim().match(/^([A-Z][A-Z0-9]{1,7})s$/);
+    return m ? m[1] : '';
   }
 
   function groupOf(term) {
@@ -812,7 +822,9 @@
   /** A stable identity for a requirement, for de-duplication. */
   function keyOf(term) {
     const i = groupIndexOf(term);
-    return i === null ? 'raw:' + tight(stripQualifiers(term) || term) : 'g:' + i;
+    if (i !== null) return 'g:' + i;
+    const single = _acronymSingular(term);
+    return 'raw:' + tight(single || stripQualifiers(term) || term);
   }
 
   // ── THE FIRST-WORD INDEX ─────────────────────────────────────────────
