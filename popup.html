@@ -150,7 +150,7 @@
           <div class="toggle-row">
             <span class="toggle-label">
               <span class="setting-icon">🤖</span>
-              AI Page Autofill
+              AI ATS Page Autofill
             </span>
             <label class="toggle-switch" for="autofillEnabledToggle" aria-label="Toggle AI Page Autofill">
               <input type="checkbox" id="autofillEnabledToggle" />
@@ -158,7 +158,7 @@
             </label>
           </div>
         </div>
-        <p class="setting-help">When ON, the autofill engine fills application forms automatically. When OFF, the engine is fully disabled - no API calls, no form interaction.</p>
+        <p class="setting-help">Fills application forms on ATS sites (Workday, Greenhouse, Lever and others) from your profile. Off means no form is touched.</p>
 
         <!-- LinkedIn Easy Apply Toggle - independent of the master switch,
              because the heavy engine is denylisted on linkedin.com -->
@@ -174,10 +174,12 @@
             </label>
           </div>
         </div>
-        <p class="setting-help">When ON, fills the LinkedIn Easy Apply dialog from your profile as each step appears. Runs only on linkedin.com.</p>
+        <p class="setting-help">Fills each Easy Apply step from your profile, clicks through, and submits the application. Stops if a required question has no answer in your profile. Each job is tried once.</p>
 
-        <!-- Auto-advance: fills AND clicks through the steps -->
-        <div class="setting-row autofill-setting">
+        <!-- Auto-advance and auto-submit are part of the one LinkedIn switch
+             above; their rows stay in the page, hidden, for the code that
+             reads them. -->
+        <div class="setting-row autofill-setting" hidden>
           <div class="toggle-row">
             <span class="toggle-label">
               <span class="setting-icon">⏩</span>
@@ -189,10 +191,10 @@
             </label>
           </div>
         </div>
-        <p class="setting-help">Presses Easy Apply on the job, fills each step, then clicks Next/Review through to the end, with no clicking from you. It stops on its own at the final Submit, or earlier if a required question has no answer in your profile. Each job is attempted once.</p>
+        <p class="setting-help" hidden>Presses Easy Apply on the job, fills each step, then clicks Next/Review through to the end, with no clicking from you. It stops on its own at the final Submit, or earlier if a required question has no answer in your profile. Each job is attempted once.</p>
 
-        <!-- Auto-submit: the irreversible one, deliberately separate -->
-        <div class="setting-row autofill-setting">
+        <!-- Auto-submit: folded into the LinkedIn switch. -->
+        <div class="setting-row autofill-setting" hidden>
           <div class="toggle-row">
             <span class="toggle-label">
               <span class="setting-icon">🚀</span>
@@ -204,7 +206,7 @@
             </label>
           </div>
         </div>
-        <p class="setting-help" id="linkedinAutoSubmitHelp">Also presses Submit, so an application is sent end to end with no input from you. Sending cannot be undone and goes to a real employer, so this is separate from auto-advance. Requires auto-advance to be ON.</p>
+        <p class="setting-help" id="linkedinAutoSubmitHelp" hidden>Also presses Submit, so an application is sent end to end with no input from you. Sending cannot be undone and goes to a real employer, so this is separate from auto-advance. Requires auto-advance to be ON.</p>
 
         <div style="display:flex;gap:6px;margin:0 0 8px;">
           <button id="linkedinRunNowBtn" class="btn-secondary" style="flex:1;">💼 Fill Easy Apply now</button>

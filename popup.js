@@ -872,10 +872,25 @@ class ATSTailor {
     // LinkedIn Easy Apply Toggle -- independent of the master autofill
     // switch. Registration is driven by background.js's single-authority
     // sync, so we only need to persist the preference here.
+    // ONE SWITCH FOR THE WHOLE EASY APPLY RUN, at the owner's request: on
+    // means fill each step, click through, and submit; off means none of
+    // it. The three stored preferences move together, so the content
+    // script's own checks (fill, then advance, then submit) all agree.
+    // Submitting cannot be undone, so turning it on asks once.
     document.getElementById('linkedinAutofillToggle')?.addEventListener('change', (e) => {
       const enabled = !!e.target?.checked;
-      chrome.storage.local.set({ linkedin_autofill_enabled: enabled });
-      this.showToast(enabled ? '💼 LinkedIn Easy Apply autofill enabled' : 'LinkedIn autofill disabled', 'success');
+      if (enabled && !confirm('LinkedIn Easy Apply Autofill will fill each step, click through, and submit '
+        + 'the application for you.\n\nSubmitted applications cannot be recalled, and an answer taken from '
+        + 'your profile (work authorisation, notice period, salary) is sent as-is.\n\nTurn it on?')) {
+        e.target.checked = false;
+        return;
+      }
+      chrome.storage.local.set({
+        linkedin_autofill_enabled: enabled,
+        linkedin_autoadvance_enabled: enabled,
+        linkedin_autosubmit_enabled: enabled,
+      }, () => this.syncLinkedInAutoUI());
+      this.showToast(enabled ? '💼 LinkedIn Easy Apply: fill, advance and submit ON' : 'LinkedIn Easy Apply autofill off', 'success');
     });
 
     // Auto-advance: fills AND navigates. Turning it OFF must also clear
@@ -1593,7 +1608,15 @@ class ATSTailor {
     // These four ship ON. An explicit false still wins, so switching one
     // off survives a popup reopen; only "never set" means on.
     // Opt-in: off until switched on, unlike the toggles below it.
-    if (liToggle) liToggle.checked = result.linkedin_autofill_enabled === true;
+    // One switch now covers fill, advance and submit. It reads ON only when
+    // all three are on; a mixed state from before the merge is cleared to
+    // off rather than silently armed to submit.
+    const liAll = result.linkedin_autofill_enabled === true && result.linkedin_autoadvance_enabled !== false
+      && result.linkedin_autosubmit_enabled === true;
+    if (!liAll && result.linkedin_autofill_enabled === true) {
+      chrome.storage.local.set({ linkedin_autofill_enabled: false, linkedin_autosubmit_enabled: false });
+    }
+    if (liToggle) liToggle.checked = result.linkedin_autofill_enabled === true && liAll;
     const advToggle = document.getElementById('linkedinAutoAdvanceToggle');
     if (advToggle) advToggle.checked = result.linkedin_autoadvance_enabled !== false;
     const subToggle = document.getElementById('linkedinAutoSubmitToggle');
