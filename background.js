@@ -33,6 +33,13 @@ try {
   console.warn('[ATS Tailor] daily job search load failed:', e && e.message);
 }
 
+// Autopilot: find jobs that fit, then send them to Bulk Apply.
+try {
+  importScripts('keyword-taxonomy.js', 'jd-requirements.js', 'job-match.js', 'starter-companies.js', 'autopilot.js');
+} catch (e) {
+  console.warn('[ATS Tailor] autopilot load failed:', e && e.message);
+}
+
 // ============ AUTO-TRIGGER ATS DETECTION ============
 // ATS Platform Detection Map - EXCLUDED: Lever, Ashby, Rippling, LinkedIn, Indeed
 // v3.3: EXPANDED with 50+ additional platforms for maximum coverage
@@ -414,6 +421,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // ============ APPLY FOR ME: POSTING STILL OPEN? ============
   if (message && message.action === 'JG_POSTING_CHECK' && typeof PostingCheck !== 'undefined') {
     PostingCheck.check(message.url).then((r) => sendResponse(r), () => sendResponse({ live: null }));
+    return true;
+  }
+
+  // ============ AUTOPILOT ============
+  if (message && (message.action === 'JG_AUTOPILOT_RUN' || message.action === 'JG_AUTOPILOT_SCHEDULE') && typeof Autopilot !== 'undefined') {
+    const p = message.action === 'JG_AUTOPILOT_RUN' ? Autopilot.run({ manual: true, limit: message.limit }) : Autopilot.schedule();
+    p.then((r) => sendResponse(r || { ok: true }), (e) => sendResponse({ ok: false, reason: String(e && e.message || e) }));
     return true;
   }
 

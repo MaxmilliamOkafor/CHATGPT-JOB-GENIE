@@ -201,6 +201,13 @@
       reader.readAsText(f);
       e.target.value = '';
     });
+    $('findJobs').addEventListener('click', async () => {
+      $('findJobs').disabled = true;
+      say('Looking for open jobs that fit you. This takes a minute or two.');
+      const r = await send({ action: 'JG_AUTOPILOT_RUN' });
+      $('findJobs').disabled = false;
+      say(r.reason || 'Autopilot did not answer.', r.ok && r.queued ? 'ok' : (r.ok ? '' : 'error'));
+    });
     $('startBtn').addEventListener('click', () => send({ action: state.run.state === 'paused' ? 'JG_BULK_RESUME' : 'JG_BULK_START' }));
     $('pauseBtn').addEventListener('click', () => send({ action: 'JG_BULK_PAUSE' }));
     $('skipBtn').addEventListener('click', () => send({ action: 'JG_BULK_SKIP' }));

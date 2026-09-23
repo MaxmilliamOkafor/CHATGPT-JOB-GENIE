@@ -15,7 +15,7 @@
  */
 (function (global) {
   'use strict';
-  const ENGINE_FILES = ['autofill-core.js', 'application-validator.js', 'apply-engine.js'];
+  const ENGINE_FILES = ['autofill-core.js', 'application-validator.js', 'written-answers.js', 'apply-engine.js'];
   const MAX_STEPS = 16;
   const K_ACCOUNT = 'jg_ats_account';     // { email, password }
   const K_KNOWN = 'jg_ats_accounts';      // employer key -> when the account was made
@@ -119,6 +119,7 @@
     const before = (store[K_SUBMITTED] || {})[jobKey];
     const wantSubmit = o.submit !== undefined ? !!o.submit : store[K_AUTO] !== false;
     let submitted = false;
+    let wrote = 0;
     let authAttempts = 0;
     let attachedSig = '';
     let attached = null;
@@ -159,7 +160,8 @@
           const rec = (await chrome.storage.local.get([K_SUBMITTED]))[K_SUBMITTED] || {};
           rec[jobKey] = Date.now();
           await chrome.storage.local.set({ [K_SUBMITTED]: rec });
-          return { state: 'submitted', reason: 'Submitted. The site confirmed your application.', steps };
+          return { state: 'submitted', reason: 'Submitted. The site confirmed your application.'
+            + (wrote ? ' ' + wrote + ' written answer' + (wrote === 1 ? ' was' : 's were') + ' drawn from your CV and cover letter.' : ''), steps };
         }
         return { state: 'already', reason: 'This page already shows an application as received.', steps };
       }
@@ -170,8 +172,10 @@
         attachedHere: attachedSig === p.signature,
         attached: attached ? { cv: !!(attached.cv && attached.cv.success), cover: !!(attached.cover && attached.cover.success) } : null,
         ghSchema: schema,
+        docs: o.docs || null,
       });
       steps.push({ kind: p.kind, state: r.state, did: r.did || r.label || '' });
+      if (r.check && r.check.composed) wrote += r.check.composed.length;
 
       if (r.state === 'moved') { await settle(tabId); continue; }
       if (r.state === 'submitting') { submitted = true; say('Submitting your application...'); await settle(tabId); continue; }
@@ -250,6 +254,7 @@
     const w = (k.written || []).filter((x) => x.required);
     if (w.length) bits.push(w.length + ' written question' + (w.length === 1 ? '' : 's') + ' for you: ' + w.slice(0, 2).map((x) => '"' + x.label.slice(0, 60) + '"' + (x.max ? ' (max ' + x.max + ' characters)' : '')).join(', '));
     if (k.captcha) bits.push('a captcha to tick');
+    if (k.composed && k.composed.length) bits.unshift(k.composed.length + ' written answer' + (k.composed.length === 1 ? '' : 's') + ' drawn from your CV and cover letter');
     const end = (t) => (/[.?!]$/.test(t) ? t : t + '.');
     if (r.state === 'ready') {
       return 'Filled and checked on the final page' + (bits.length ? ', with ' + bits.join('; ') : '') + '. Review it and press Submit.';

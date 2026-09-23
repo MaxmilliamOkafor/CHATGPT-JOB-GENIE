@@ -156,6 +156,18 @@
       return;
     }
 
+    // A posting Job Genie already submitted is not tailored (or paid for)
+    // again, let alone sent again.
+    try {
+      const key = window.BulkQueue ? window.BulkQueue.canonical(app.currentJob.url || '') : '';
+      const sent = key && ((await chrome.storage.local.get(['jg_submitted'])).jg_submitted || {})[key];
+      if (sent) {
+        await report({ ok: true, apply: { state: 'already', reason: 'Already submitted by Job Genie on ' + new Date(sent).toLocaleDateString('en-GB') + ', so it was not sent again.' },
+          title: app.currentJob.title, company: app.currentJob.company });
+        return;
+      }
+    } catch (e) {}
+
     // A posting the board no longer lists is closed: skipped before any
     // tailoring, so it costs nothing.
     if (window.ApplyDriver) {
@@ -214,6 +226,11 @@
         attach: () => app.attachBothDocuments(),
         company: app.currentJob.company || '',
         jobUrl: app.currentJob.url || '',
+        // The written questions are answered from this job's own documents.
+        docs: {
+          cv: g.cv || g.cvText || '', cover: g.coverLetter || g.coverLetterText || '',
+          title: app.currentJob.title || '', company: app.currentJob.company || '', description: app.currentJob.description || '',
+        },
         checkPosting: false,
       }), 4 * 60 * 1000, { state: 'needs-you', reason: 'Filling the form took longer than 4 minutes. What was done is on the tab.' });
     } else {

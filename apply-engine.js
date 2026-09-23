@@ -359,6 +359,8 @@
     if (learning) return;
     learning = true;
     document.addEventListener('change', (e) => {
+      // Only what a person typed: Job Genie's own fills are not "your answers".
+      if (!e.isTrusted) return;
       const el = e.target;
       if (!el || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
       const type = (el.type || '').toLowerCase();
@@ -415,6 +417,7 @@
     const saved = profile.application_answers || {};
     let fromSaved = 0;
     const written = [];
+    const composed = [];
     for (const el of deepAll('textarea,input[type=text],input:not([type])', 120)) {
       if (!visible(el) || norm(el.value) || el.readOnly || el.disabled) continue;
       const label = labelOf(el);
@@ -424,6 +427,10 @@
       if (el.tagName === 'TEXTAREA' || WRITTEN.test(label)) {
         const max = Number(el.maxLength) > 0 ? Number(el.maxLength) : null;
         const req = el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(label);
+        // Written from this job's tailored CV and cover letter.
+        const W = global.WrittenAnswers;
+        const answer = W && o.docs ? W.compose(label, o.docs, { max: max || 1500, required: !!req }) : '';
+        if (answer && core.setValue(el, answer)) { composed.push(label.slice(0, 80)); continue; }
         written.push({ label: label.slice(0, 140), max, required: !!req });
       }
     }
@@ -435,7 +442,8 @@
     learnAnswers();
     await sleep(400);
     const check = checkPage(written);
-    return { filled: res.filled + fromSaved + fromSchema, check };
+    check.composed = composed;
+    return { filled: res.filled + fromSaved + fromSchema + composed.length, check };
   }
 
   let attachedNow = null;
