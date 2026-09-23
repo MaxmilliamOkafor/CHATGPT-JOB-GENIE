@@ -88,7 +88,7 @@
   const HEADINGS = [
     [SECTION.LEGAL, /equal opportunit|\beeo\b|legal|privacy|data protection|gdpr|disclosure|accommodation|e-verify|pay transparency/i],
     [SECTION.APPLICATION, /how to apply|application (?:process|instructions)|our process|interview process|what to expect|hiring process|job alert/i],
-    [SECTION.CONDITIONS, /working (?:conditions|arrangements|hours)|physical (?:requirements|demands)|travel|location|eligibility|work authoriz|right to work|visa|sponsorship|shift/i],
+    [SECTION.CONDITIONS, /working (?:conditions|arrangements|hours)|physical (?:requirements|demands)|travel|location|eligibility|work authoriz|right to work|visa|sponsorship|shift|equipment|home office|work(?:ing)?[- ](?:from[- ]home )?set[- ]?up|(?:system|hardware|computer|pc|internet) requirements|work schedule|schedule\b/i],
     [SECTION.SOFT, /soft skills|interpersonal|behavio(?:u)?ral|competenc/i],
     [SECTION.PREFERRED, /nice to have|preferred|bonus|desirable|a plus|ideally|good to have|pluses/i],
     [SECTION.REQUIRED, /non[- ]negotiable|requirement|qualification|what you(?:'| a|'l| wi)?l*l? (?:need|bring|have)|what we(?:'| a)?re looking for|who you are|about you\b|skills|experience|we(?:'| a)?re looking for|must[- ]have|you have|your background|your profile|the ideal candidate|candidate profile|what you bring/i],
@@ -263,6 +263,20 @@
       reject: /\bprettier\s+than\b|\bmuch prettier\b/i },
     'Reproducibility': { siblings: true, need: /\breproducib\w+\b(?=.{0,40}\b(?:model|experiment|build|pipeline|research)\b)|\bexperiment tracking\b/i, reject: null },
     'Estimation': { siblings: false, need: /\b(?:effort|story|sprint|project|cost|delivery)\s+estimation\b|\bestimat\w+\s+(?:effort|work|stories|delivery|timelines?)\b/i, reject: null },
+    // A web framework, and the commonest verb for asking you to apply:
+    // "Please express your interest by sending your CV".
+    'Express': { siblings: true, need: /\bexpress(?:\.js|js)\b|\bnode(?:\.js|js)?\b|\b(?:mern|mean) stack\b/i,
+      reject: /\bexpress(?:es|ed|ing)?\s+(?:your|their|our|his|her|an?|ideas?|interest|views?|yourself|themselves|opinions?|concerns?|complex|thoughts?|gratitude)\b|\bamerican express\b|\bexpress (?:entry|delivery|shipping|mail|post|checkout|lane)\b|\bexpressway\b/i },
+    // An HR specialism, and the pay line of every posting. Only the first
+    // is a skill: "compensation planning", "comp and ben", "administer
+    // compensation". "Competitive compensation" is what you are offered.
+    'Compensation': { siblings: false,
+      need: /\bcompensation\s+(?:planning|analysis|analytics|strategy|structures?|benchmarking|reviews? (?:cycles?|process)|cycles?|programmes?|programs?|design|philosophy|and benefits|&\s*benefits|administration)\b|\bcomp(?:ensation)?\s*(?:&|and)\s*ben(?:efits|s)?\b|\b(?:manage|managing|administer|administering|design|designing|run|running|lead|leading|own|owning|benchmark|benchmarking)\s+(?:\w+\s+){0,3}compensation\b|\bexecutive compensation\b/i,
+      reject: /\b(?:competitive|attractive|generous|your|our|base|total|annual)\s+compensation\b|\bcompensation\s+(?:package|range|is|will|for this|of|includes?|starts?)\b/i },
+    // "Languages: English" asks for English, and English is the keyword.
+    // The word "Languages" on its own is a heading, not a skill.
+    'Languages': { siblings: false,
+      need: /\bmultilingual\b|\bbilingual\b|\badditional languages?\b|\bsecond language\b|\bforeign languages?\b|\blanguage skills\b/i, reject: null },
     'Provisioning': { siblings: true, need: /\bprovision(?:ing)?\s+(?:\w+\s+){0,2}(?:devices?|laptops?|accounts?|users?|hardware|equipment|infrastructure|servers?|access)\b/i, reject: null },
   };
 
@@ -319,7 +333,12 @@
     'CV', 'PTO', 'CEO', 'CTO', 'CFO', 'COO', 'CIO', 'VP', 'SVP', 'EVP', 'IT', 'OR', 'AND', 'TBD', 'FAQ',
     'ASAP', 'ETA', 'NB', 'PS', 'EOE', 'EEO', 'DEI', 'LGBTQ', 'GMT', 'UTC', 'CET', 'CEST', 'AM', 'PM',
     'OK', 'MBA', 'BA', 'BS', 'MS', 'PHD', 'BSC', 'MSC', 'HQ', 'ID', 'NA', 'N/A', 'Q1', 'Q2', 'Q3',
-    'Q4', 'H1', 'H2', 'TV', 'PC', 'FTE', 'OTE', 'USD', 'EUR', 'GBP', 'AI']);
+    'Q4', 'H1', 'H2', 'TV', 'PC', 'FTE', 'OTE', 'USD', 'EUR', 'GBP', 'AI',
+    // Country and currency codes: "PH time", "PHP 80,000", "INR".
+    'PH', 'PHL', 'IN', 'CA', 'AU', 'NZ', 'SG', 'DE', 'FR', 'ES', 'NL', 'PL', 'PT', 'MX', 'BR', 'ZA', 'AE',
+    'INR', 'AUD', 'CAD', 'SGD', 'PHP', 'CHF', 'SEK', 'PLN', 'EST', 'PST', 'CST', 'MST', 'EDT', 'PDT', 'BST', 'IST',
+    // Home-office kit, not skills: "8GB RAM", "HD webcam".
+    'RAM', 'GB', 'TB', 'MB', 'HD', 'SSD', 'CPU', 'UPS', 'MBPS']);
   const _TOOL_CUE = /\b(?:such as|e\.g\.,?|i\.e\.,?|including|like|for example|experience (?:with|in|using|of)|proficien\w* (?:in|with)|knowledge of|familiar\w* with|expertise (?:in|with)|skills? (?:in|with)|using|with|in|of|on)\s+/gi;
   const _LIST_SPLIT = /\s*(?:,|\/|;|\bor\b|\band\b|&)\s*/;
   const _WORD = /^(?:[A-Z][\w.+#-]*|[a-z]+[A-Z][\w.+#-]*|\d[\w.+#-]*)$/;
@@ -403,7 +422,8 @@
     const shouting = letters.length >= 12 && letters.replace(/[^A-Z]/g, '').length / letters.length > 0.6;
     if (!shouting && !scholastic) {
       // A plural is the same acronym: "payment APIs", "program KPIs".
-      for (const raw of text.match(/\b[A-Z]{2,6}(?:\s\d{1,5})?s?\b/g) || []) {
+      // Never half of a hyphenated word: "PRE-EMPLOYMENT" is not PRE.
+      for (const raw of text.match(/(?<![A-Za-z]-)\b[A-Z]{2,6}(?:\s\d{1,5})?s?\b(?!-[A-Za-z])/g) || []) {
         const w = /^[A-Z]{2,6}s$/.test(raw) ? raw.slice(0, -1) : raw;
         if (!_NOT_AN_ACRONYM.has(w.split(' ')[0])) add(w);
       }
@@ -424,7 +444,7 @@
   const VAGUE = /^(?:warmth|warm|friendly|kind|kindness|positivity|positive|enthusiasm|enthusiastic|passion(?:ate)?|energy|energetic|flexibility|flexible|humility|humble|curiosity|curious|grit|gritty|tenacity|tenacious|hunger|hungry|drive|driven|integrity|authenticity|empathy for|nice|fun|approachable|personable|scrappy|scrappiness|resilience|resilient|adaptable|adaptability|self[- ]starter|go[- ]getter|team player|can[- ]do|proactive|motivated|ambitious|dynamic|hard[- ]working)$/i;
 
   // A working condition is a fact about the job, not a skill on a CV.
-  const CONDITION = /^(?:physical office work|on[- ]?site|onsite|in[- ]?office|hybrid|remote|relocation|travel|shift work|weekend work|on[- ]call rota|lifting|standing|driving licence|driver'?s licence|drivers license|work authorisation|work authorization|visa|sponsorship|right to work|background check|security clearance)/i;
+  const CONDITION = /^(?:\d+\s?(?:gb|tb|mb|ghz|mbps)\b|ram$|hd$|hd webcam|webcam|headset|noise[- ]cancell?ing|internet (?:connection|speed)|backup (?:power|internet)|night shift|graveyard shift|pre[- ]employment|physical office work|on[- ]?site|onsite|in[- ]?office|hybrid|remote|relocation|travel|shift work|weekend work|on[- ]call rota|lifting|standing|driving licence|driver'?s licence|drivers license|work authorisation|work authorization|visa|sponsorship|right to work|background check|security clearance)/i;
 
   // ── SEGMENTATION ─────────────────────────────────────────────────────
 
@@ -645,10 +665,19 @@
     // requirements. A statement that reads as pay, benefits or the legal
     // footer is filed there whatever heading it lost.
     const PAY = /\bpay range\b|\bbase salary\b|\bsalary range\b|\$\s?\d[\d,.]*\s*(?:-|to)\s*\$?\s?\d|\btotal rewards\b|\b401\(?k\)?|\bpaid (?:time off|vacation|holidays?|leave)\b|\bparental leave\b|\bhealth(?:care)? (?:insurance|benefits)\b|\bstock (?:options|grants?)\b|\blong-term incentives\b|\bcompany stock\b|\bthis position may be located\b|\bpension (?:scheme|plan)\b/i;
+    // Local currencies too: "PHP 80,000 to 100,000 monthly", "€60k - €70k".
+    const PAY_LOCAL = /(?:\b(?:php|usd|eur|gbp|inr|aud|cad|sgd|chf)|[₱€£])\s?\d[\d,.]*\s*k?\s*(?:-|to|–)\s*(?:(?:php|usd|eur|gbp|inr|aud|cad|sgd|chf)|[₱€£])?\s?\d|\b\d[\d,.]*\s*k?\s*(?:monthly|per month|a month|per annum|per year|a year|p\.a\.)\b/i;
+    // The kit you work on, not the work: "a laptop with at least 8GB RAM",
+    // "HD webcam and headset", "25 Mbps internet". Read as working
+    // conditions unless the statement is an IT duty about someone else's
+    // machines ("provision laptops with 16GB RAM for new starters").
+    const EQUIPMENT = /\b\d+\s?(?:gb|tb)\b|\bram\b|\bwebcam\b|\bheadsets?\b|\bnoise[- ]cancell?ing\b|\binternet (?:connection|speed|plan)\b|\b\d+\s?mbps\b|\bcore i[3579]\b|\bbackup (?:power|internet|connection)\b|\b(?:night|graveyard) shift\b|\b(?:us|uk|eastern|pacific|central|est|pst|cst|aest) (?:business |working |office )?(?:hours|time)\b|\b[A-Z]{2} time\b|\bpre[- ]employment\b/i;
+    const IT_DUTY = /\b(?:provision|image|imaging|configure|deploy|install|support|troubleshoot|repair|upgrade|maintain)\w*\b.{0,40}\b(?:laptops?|desktops?|devices?|machines?|servers?|endpoints?|users?)\b/i;
     const LEGAL = /\bequal opportunity\b|\breasonable accommodation\b|\bexport (?:regulations|control)\b|\bitar\b|\bu\.s\. (?:citizen|person|government)\b|\bprotected (?:veteran|characteristic)\b|\bregardless of (?:race|gender|age)\b/i;
     for (const st of statements) {
       if (st.section === SECTION.BENEFITS || st.section === SECTION.LEGAL) continue;
-      if (PAY.test(st.text)) st.section = SECTION.BENEFITS;
+      if (PAY.test(st.text) || PAY_LOCAL.test(st.text)) st.section = SECTION.BENEFITS;
+      else if (EQUIPMENT.test(st.text) && !IT_DUTY.test(st.text)) st.section = SECTION.CONDITIONS;
       else if (LEGAL.test(st.text) && st.section === SECTION.UNKNOWN) st.section = SECTION.LEGAL;
     }
     const JOB = new Set([SECTION.REQUIRED, SECTION.PREFERRED, SECTION.RESPONSIBILITY, SECTION.SOFT]);
