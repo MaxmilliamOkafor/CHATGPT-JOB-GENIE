@@ -80,13 +80,15 @@ for (const q of ['Years of experience with Kubernetes',
   'Do you have 5+ years of experience with Python?']) {
   t('  answers ' + JSON.stringify(q.slice(0, 46)), ans(q) !== '', 'the profile lists this skill');
 }
-for (const q of ['How many years of experience in Salesforce?',
-  'Years of experience with COBOL',
-  'Do you have 5+ years of experience with Salesforce?']) {
-  t('  declines ' + JSON.stringify(q.slice(0, 46)), ans(q) === '',
-    'claiming years of a skill the profile never mentions is a false '
-      + 'answer to a scored question: got ' + JSON.stringify(ans(q)));
+// A skill the profile and the CV do not show gets the default: 7 years.
+for (const [q, want] of [['How many years of experience in Salesforce?', '7'],
+  ['Years of experience with COBOL', '7'],
+  ['Do you have 5+ years of experience with Salesforce?', 'Yes'],
+  ['Do you have 10+ years of experience with Salesforce?', 'No']]) {
+  t('  ' + JSON.stringify(q.slice(0, 46)) + ' -> ' + want, ans(q) === want, JSON.stringify(ans(q)));
 }
+t('  your own default replaces 7', ans('Years of experience with COBOL', Object.assign({}, P, { default_skill_years: 4 })) === '4',
+  JSON.stringify(ans('Years of experience with COBOL', Object.assign({}, P, { default_skill_years: 4 }))));
 
 console.log('\nWITH NOTHING TO COMPUTE FROM, IT ASKS RATHER THAN GUESSES');
 for (const q of ['How many years of experience do you have?',

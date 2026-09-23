@@ -153,6 +153,9 @@
     country: '', phoneCode: '', availability: '', howHeard: 'Google search',
     gender: 'Prefer not to say', ethnicity: 'Prefer not to say',
     veteran: 'Prefer not to say', disability: 'Prefer not to say',
+    // Years with a named skill ("years of Kubernetes") when the profile
+    // and the CV do not say.
+    skillYears: '7',
   });
 
   // Every way a form writes "I would rather not say". Treated as one
@@ -825,7 +828,10 @@
       // _skillSubject/_profileMentions are the same pair the yes/no path
       // already uses for "do you have experience with X".
       const subject = _skillSubject(l);
-      if (subject && !_profileMentions(P, subject)) return '';
+      if (subject && (!_profileMentions(P, subject) || total == null)) {
+        const n = parseFloat(P.default_skill_years != null && P.default_skill_years !== '' ? P.default_skill_years : DEFAULTS.skillYears);
+        return threshold != null ? (n >= threshold ? 'Yes' : 'No') : String(n);
+      }
       // "Do you have 5+ years?" is a Yes/No field. Writing a number into
       // it fails validation or leaves it unset, which scores as
       // "requirement not met".
