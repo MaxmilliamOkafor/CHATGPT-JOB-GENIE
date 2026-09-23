@@ -2283,7 +2283,11 @@ class ATSTailor {
     const stored = await new Promise((resolve) =>
       chrome.storage.local.get(['ats_profile', 'ats_lastJob'], (r) => resolve(r || {}))
     );
-    const profile = stored.ats_profile || {};
+    // The stored copy, or the one this run loaded when nothing is stored:
+    // a note signed with no name, phone or LinkedIn is the result otherwise.
+    const storedProfile = stored.ats_profile || {};
+    const profile = (storedProfile.first_name || storedProfile.firstName) ? storedProfile
+      : Object.assign({}, this._cachedProfile || {}, storedProfile);
     if (profile && Object.keys(profile).length) this._cachedProfile = profile;
     // Job detection nulls currentJob whenever it fails, and it fails on
     // plenty of pages the user has open when they send the note (Gmail, a
@@ -2304,8 +2308,8 @@ class ATSTailor {
       company: this.resolveCompanyName(this.currentJob || job, detected),
       myName: [first, last].filter(Boolean).join(' ').trim(),
       myEmail: profile.email || this.session?.user?.email || '',
-      myPhone: profile.phone || '',
-      myLinkedin: profile.linkedin || '',
+      myPhone: profile.phone || profile.phone_number || profile.mobile || '',
+      myLinkedin: profile.linkedin || profile.linkedin_url || profile.linkedin_profile_url || '',
       country: profile.country || '',
       headline: (this.generatedDocuments?.applyVerdict?.score >= 75)
         ? 'a close match for this role on the requirements you listed'
@@ -3034,8 +3038,19 @@ class ATSTailor {
         return;
       }
 
+      // SENT IN THE BACKGROUND when the employer published the address for
+      // hiring: a recruiting mailbox or a contact the posting names for the
+      // role, on the posting or on its careers page, or one you typed. An
+      // address that was built from a format, looked up, or is a general
+      // inbox standing in for none opens in Gmail for you to check first.
       const recipient = this.jdContact || this.generatedDocuments?.jdContact || {};
-      const needsReview = recipient.requiresReview || /enriched/.test(recipient.emailSource || '');
+      const toEl = document.getElementById('followupTo');
+      const typedByYou = !!(toEl && toEl.value.trim() && toEl.dataset.autofilled !== '1');
+      const sameAddress = String(recipient.email || '').toLowerCase() === String(ctx.email || '').toLowerCase();
+      const publishedForHiring = sameAddress && !/enriched|company-email-format|fallback/.test(recipient.emailSource || '')
+        && (recipient.emailSource === 'company-careers-page'
+          || /job-context|recruiting-mailbox/.test(recipient.contactRelevance || ''));
+      const needsReview = !typedByYou && !publishedForHiring;
 
       // The documents are the point of the note. If neither was produced,
       // hold off rather than send an empty-handed email.
@@ -8102,6 +8117,12 @@ class ATSTailor {
       // Apply user location rules for tailoring/output
       // IMPORTANT: never include "Remote" in the candidate location line.
       this._cachedProfile = p;
+      // The follow-up note and the form filler read the profile from
+      // storage, and it was only stored when a CV file had been uploaded:
+      // without one the note was signed with the login email alone.
+      if (p && (p.first_name || p.email)) {
+        try { await chrome.storage.local.set({ ats_profile: p }); } catch (e) {}
+      }
       const rawCity = String(p.city || '').split('|')[0].trim();
       const rawCountry = String(p.country || '').trim();
       const country = rawCountry && rawCountry.toLowerCase() === 'ireland' ? 'IE' : rawCountry;

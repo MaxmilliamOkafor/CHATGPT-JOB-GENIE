@@ -173,8 +173,10 @@ console.log('\nAND A WRONG INBOX BEATS NO INBOX');
   t('  ...the reason names the inbox, not a generic refusal',
     /privacy and data-protection/i.test(r.declined[0].reason || ''),
     JSON.stringify(r.declined));
-  t('  ...and it IS offered, because nothing better was published',
-    r.fallback && /privacy@redwood\.com/i.test(r.fallback.email), JSON.stringify(r.fallback));
+  // Never offered: a privacy or data-protection inbox is read by someone
+  // whose job is not hiring (it put dpo@remote.com on a real follow-up).
+  t('  ...and it is NOT offered as a stand-in recipient',
+    !r.fallback, JSON.stringify(r.fallback));
 
   const only = (text) => {
     const o = JD.extract({ jdText: text, url: 'https://x.invalid/j/1', title: 'T', company: 'Acme' });

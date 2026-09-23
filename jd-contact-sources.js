@@ -208,7 +208,7 @@
   // currentJob.description, which on some ATS is a truncated summary. This
   // reads the rendered posting, so an address in the body is found whether
   // or not the description captured it.
-  const TEXT_EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}/g;
+  const TEXT_EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(?:[a-z]{2,24}|[A-Z]{2,24}|[A-Z][a-z]{1,23})(?![a-z])/g;
 
   // Prose that runs into an address without a space -- "…@example.com.For
   // questions" -- makes the domain absorb the next word, and the result is

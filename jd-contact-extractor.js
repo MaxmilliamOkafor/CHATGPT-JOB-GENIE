@@ -17,7 +17,10 @@
 (function (global) {
   'use strict';
 
-  const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}\b/g;
+  // The ending stops at a change of case: a page whose list items run
+  // together gives "careers@remote.comStrong written...", and the address
+  // is careers@remote.com, not a .comstrong domain.
+  const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(?:[a-z]{2,24}|[A-Z]{2,24}|[A-Z][a-z]{1,23})(?![a-z])/g;
 
   // Mailboxes that are never a hiring contact. Writing to these annoys
   // people and can get the sender's domain blocked.
@@ -82,27 +85,30 @@
   // choice: it bounces or is discarded, and the application is skipped
   // anyway with the sender believing it was sent.
   const UNATTENDED = /noreply|no-reply|donotreply|do-not-reply|unsubscribe|bounce|mailer-daemon|postmaster/i;
+  // Which of these may stand in when no recruiting address is published:
+  // a general enquiries inbox only. A privacy, legal, security, support,
+  // sales, press or accessibility inbox is read by someone whose job is
+  // not hiring, and an application sent there reads as spam (it put
+  // dpo@remote.com, a data protection officer, on a follow-up).
   const DECLINE_REASON = [
-    [UNATTENDED, 'an unattended mailbox', 0],
-    [/info|admin|webmaster|contact|enquir|inquir|general/i, 'a general enquiries inbox', 6],
-    [/support|help/i, 'the customer support inbox', 5],
-    [/sales|marketing|billing/i, 'a sales or billing inbox', 4],
-    [/press|media/i, 'the press inbox', 3],
-    [/legal|compliance/i, 'the legal and compliance inbox', 2],
-    [/privacy|dpo|gdpr/i, 'the privacy and data-protection inbox', 2],
-    [/security|abuse/i, 'the security inbox', 1],
-    // Last, because this one is a channel disabled candidates rely on to
-    // request adjustments. Still offered, because it is a real person.
-    [/accommodat|accessib|disabilit/i, 'the adjustments and accessibility inbox', 1],
+    [UNATTENDED, 'an unattended mailbox', 0, false],
+    [/privacy|dpo|gdpr|data[-_.]?protection/i, 'the privacy and data-protection inbox', 2, false],
+    [/legal|compliance|ethics|whistle/i, 'the legal and compliance inbox', 2, false],
+    [/security|abuse/i, 'the security inbox', 1, false],
+    [/accommodat|accessib|disabilit/i, 'the adjustments and accessibility inbox', 1, false],
+    [/support|help/i, 'the customer support inbox', 5, false],
+    [/sales|marketing|billing|invoice|accounts/i, 'a sales or billing inbox', 4, false],
+    [/press|media/i, 'the press inbox', 3, false],
+    [/info|admin|webmaster|contact|enquir|inquir|general|hello/i, 'a general enquiries inbox', 6, true],
   ];
   function declineReason(email, evidence) {
     const local = String(email).split('@')[0];
-    for (const [re, why, rank] of DECLINE_REASON) {
-      if (re.test(local)) return { reason: why, rank, usable: rank > 0 };
+    for (const [re, why, rank, usable] of DECLINE_REASON) {
+      if (re.test(local)) return { reason: why, rank, usable };
     }
-    if (/accommodat|accessibility|privacy|data protection/i.test(evidence || '')) {
+    if (/accommodat|accessibility|privacy|data protection|gdpr|legal notice/i.test(evidence || '')) {
       return { reason: 'published for accessibility or privacy requests, not for applications',
-        rank: 1, usable: true };
+        rank: 1, usable: false };
     }
     return { reason: 'not an address published for applications', rank: 3, usable: true };
   }

@@ -53,7 +53,7 @@ const auto = /^  async autoSendFollowup\(\) \{[\s\S]*?\n  \}/m.exec(SRC)[0];
 // Not sent silently: a built address goes to Gmail's compose window,
 // where the user looks at it and presses Send.
 t('  a recipient that needs review opens compose instead of sending',
-  /recipient\.requiresReview/.test(auto) && /if \(needsReview \|\| !gmailReady\)/.test(auto)
+  /const needsReview = !typedByYou && !publishedForHiring;/.test(auto) && /enriched\|company-email-format\|fallback/.test(auto) && /if \(needsReview \|\| !gmailReady\)/.test(auto)
     && /followupCompose\(\{ auto: true \}\)/.test(auto), '');
 t('  it only runs after the provider lookup', SRC.indexOf('const viaProvider = await this.followupEnrich();')
   < SRC.indexOf('return this.followupFormatEmail();'), '');
