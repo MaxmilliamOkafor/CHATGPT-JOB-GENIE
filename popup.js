@@ -8880,7 +8880,10 @@ class ATSTailor {
       // generatedDocuments here wrote every document a second time and
       // is what filled the 10 MB quota in the first place.
       const { cvPdf, coverPdf, cvDocx, coverDocx, ...lastRun } = this.generatedDocuments;
-      await this._setStorageOrTrim({ ats_lastGeneratedDocuments: lastRun });
+      await this._setStorageOrTrim({ ats_lastGeneratedDocuments: lastRun,
+        // Which job these documents are for, so Apply for me can reuse them
+        // instead of tailoring (and paying for) the same job twice.
+        jg_last_tailored_for: { url: this.currentJob?.url || '', title: this.currentJob?.title || '', at: Date.now() } });
 
       // Documents exist and are stored: the note can now carry them.
       // Same rule as detection -- the follow-up is an extra, and it must

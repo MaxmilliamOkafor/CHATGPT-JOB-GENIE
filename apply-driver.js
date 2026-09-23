@@ -1,0 +1,208 @@
+/**
+ * Job Genie - Apply for me, the part that keeps going
+ *
+ * Runs in an extension page (the popup, or Bulk Apply's runner) and drives
+ * apply-engine.js one step at a time in the job's tab: open the form,
+ * get through the account wall, type a verification code, attach the
+ * documents, fill each page, press Next, and stop on the final page with
+ * everything checked. It never presses Submit.
+ *
+ * run() resolves to:
+ *   { state: 'ready' | 'needs-you' | 'blocked' | 'closed', reason, check, steps }
+ *
+ * window.ApplyDriver
+ */
+(function (global) {
+  'use strict';
+  const ENGINE_FILES = ['autofill-core.js', 'application-validator.js', 'apply-engine.js'];
+  const MAX_STEPS = 16;
+  const K_ACCOUNT = 'jg_ats_account';     // { email, password }
+  const K_KNOWN = 'jg_ats_accounts';      // employer key -> when the account was made
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const RANK = { form: 5, verify: 4, auth: 3, jd: 2, blocked: 1 };
+
+  // One employer, one account, across the hosts a job site serves it from.
+  function accountKey(host) {
+    return String(host || '').toLowerCase().replace(/^www\./, '')
+      .replace(/\.wd\d+\./, '.').replace(/\.myworkdaysite\.com$/, '.myworkdayjobs.com');
+  }
+
+  async function loadAccount() {
+    const r = await chrome.storage.local.get([K_ACCOUNT, K_KNOWN, 'ats_profile']);
+    const a = r[K_ACCOUNT] || {};
+    const email = String(a.email || (r.ats_profile && r.ats_profile.email) || '').trim();
+    return { account: { email, password: String(a.password || '') }, known: r[K_KNOWN] || {} };
+  }
+  async function markKnown(host) {
+    const r = await chrome.storage.local.get([K_KNOWN]);
+    const m = r[K_KNOWN] || {};
+    m[accountKey(host)] = Date.now();
+    await chrome.storage.local.set({ [K_KNOWN]: m });
+  }
+
+  function send(msg) {
+    return new Promise((resolve) => {
+      try { chrome.runtime.sendMessage(msg, (r) => { void chrome.runtime.lastError; resolve(r || {}); }); } catch (e) { resolve({}); }
+    });
+  }
+
+  /** Is the posting still open? Greenhouse also returns its question list. */
+  function postingCheck(url) { return send({ action: 'JG_POSTING_CHECK', url }); }
+
+  async function inject(tabId) {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ENGINE_FILES });
+    } catch (e) { /* a frame that refuses injection is simply not used */ }
+  }
+
+  async function inFrames(tabId, fn, args, frameIds) {
+    try {
+      const target = frameIds ? { tabId, frameIds } : { tabId, allFrames: true };
+      const res = await chrome.scripting.executeScript({ target, func: fn, args: args || [] });
+      return (res || []).map((r) => ({ frameId: r.frameId, result: r.result }));
+    } catch (e) { return []; }
+  }
+
+  async function probe(tabId) {
+    const all = await inFrames(tabId, () => (window.JGApplyEngine ? window.JGApplyEngine.probe() : null));
+    const seen = all.filter((x) => x.result);
+    seen.sort((a, b) => (RANK[b.result.kind] || 0) - (RANK[a.result.kind] || 0) || (a.frameId - b.frameId));
+    return seen[0] || null;
+  }
+
+  async function stepIn(tabId, frameId, opts) {
+    const r = await inFrames(tabId, (o) => (window.JGApplyEngine ? window.JGApplyEngine.step(o) : null), [opts], [frameId]);
+    return (r[0] && r[0].result) || { state: 'moved' };
+  }
+
+  /** Wait for the page to finish changing after a click. */
+  async function settle(tabId) {
+    await sleep(1500);
+    for (let i = 0; i < 40; i++) {
+      try { const t = await chrome.tabs.get(tabId); if (t.status === 'complete') break; } catch (e) { return false; }
+      await sleep(500);
+    }
+    await sleep(900);
+    return true;
+  }
+
+  async function run(tabId, opts) {
+    const o = opts || {};
+    const say = typeof o.onStatus === 'function' ? o.onStatus : () => {};
+    const steps = [];
+    const started = Date.now();
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) return { state: 'blocked', reason: 'The job tab is closed.', steps };
+
+    // A posting the board no longer lists is closed. Checked once, first.
+    let schema = null;
+    if (o.checkPosting !== false) {
+      const live = await postingCheck(tab.url);
+      if (live && live.live === false) return { state: 'closed', reason: 'This posting is closed on ' + (live.board || 'the job board') + '.', steps };
+      if (live && live.schema && Object.keys(live.schema).length) schema = live.schema;
+    }
+
+    const { account, known } = await loadAccount();
+    let authAttempts = 0;
+    let attachedSig = '';
+    let attached = null;
+    let code = '';
+    let lastSig = '', sameCount = 0;
+
+    for (let n = 0; n < MAX_STEPS; n++) {
+      await inject(tabId);
+      let best = await probe(tabId);
+      for (let i = 0; i < 3 && !best; i++) { await sleep(1500); await inject(tabId); best = await probe(tabId); }
+      if (!best) return { state: 'blocked', reason: 'The page did not load in a way Job Genie can read.', steps };
+      const p = best.result;
+      const here = p.url || tab.url;
+
+      // Documents first, on the page that asks for them.
+      if (p.kind === 'form' && p.upload && p.upload.cvEmpty && attachedSig !== p.signature && typeof o.attach === 'function') {
+        say('Attaching your CV and cover letter...');
+        attached = await o.attach().catch(() => null);
+        attachedSig = p.signature;
+        steps.push({ did: 'attach', ok: !!(attached && attached.success) });
+        await sleep(800);
+        continue;
+      }
+
+      // The same page three times in a row without progress is a stall.
+      if (p.signature === lastSig) sameCount++; else { sameCount = 0; lastSig = p.signature; }
+      if (sameCount >= 3 && p.kind !== 'verify' && p.kind !== 'auth') {
+        return { state: 'needs-you', reason: 'The page stopped changing. Everything Job Genie could fill is filled; finish it on the tab.', steps };
+      }
+
+      let hostKey = '';
+      try { hostKey = accountKey(new URL(here).hostname); } catch (e) {}
+      const r = await stepIn(tabId, best.frameId, {
+        account, accountKnown: !!known[hostKey], authAttempts, code,
+        attachedHere: attachedSig === p.signature,
+        attached: attached ? { cv: !!(attached.cv && attached.cv.success), cover: !!(attached.cover && attached.cover.success) } : null,
+        ghSchema: schema,
+      });
+      steps.push({ kind: p.kind, state: r.state, did: r.did || r.label || '' });
+
+      if (r.state === 'moved') { await settle(tabId); continue; }
+      if (r.state === 'opening') { say('Opening the application form...'); await settle(tabId); continue; }
+      if (r.state === 'next') { say('Page filled. Going to the next page...'); await settle(tabId); continue; }
+      if (r.state === 'needs-attach') {
+        if (typeof o.attach !== 'function') return { state: 'needs-you', reason: 'This form needs your CV. Tailor first, then press Apply for me.', steps };
+        continue;                             // the next pass attaches on this page
+      }
+      if (r.state === 'auth') {
+        authAttempts++;
+        say(r.did === 'create-account' ? 'Creating your account on this job site...' : 'Signing in to this job site...');
+        if (['create-account', 'sign-in', 'switch-to-sign-in'].includes(r.did)) {
+          await markKnown(r.accountHost || hostKey);
+          known[hostKey] = Date.now();
+        }
+        await settle(tabId);
+        continue;
+      }
+      if (r.state === 'verify-entered') { code = ''; await settle(tabId); continue; }
+      if (r.state === 'verify') {
+        if (!global.MailboxCodes) return { state: 'needs-you', reason: 'The site emailed you a verification code. Enter it on the tab.', steps };
+        say('Waiting for the verification email...');
+        const deadline = Date.now() + 90000;
+        let found = null;
+        while (Date.now() < deadline) {
+          found = await global.MailboxCodes.find({ hosts: [r.host || hostKey], company: o.company || '', since: started });
+          if (found && found.ok) break;
+          if (found && found.reason === 'not-connected') break;
+          await sleep(5000);
+        }
+        if (!found || !found.ok) {
+          return { state: 'needs-you', reason: found && found.reason === 'not-connected'
+            ? 'The site emailed you a verification code. Enter it on the tab, or connect Gmail codes under Settings, Job site accounts.'
+            : 'The verification email did not arrive within 90 seconds. Check your inbox and finish on the tab.', steps };
+        }
+        if (found.link) { await chrome.tabs.update(tabId, { url: found.link }); await settle(tabId); continue; }
+        code = found.code;
+        continue;
+      }
+      if (r.state === 'ready' || r.state === 'needs-you' || r.state === 'blocked') {
+        return Object.assign({ steps }, r, { reason: r.reason || describe(r) });
+      }
+    }
+    return { state: 'needs-you', reason: 'Stopped after ' + MAX_STEPS + ' steps. Everything so far is filled on the tab.', steps };
+  }
+
+  /** One line for the person: what is left before Submit. */
+  function describe(r) {
+    const k = r.check || {};
+    const bits = [];
+    if (k.missing && k.missing.length) bits.push(k.missing.length + ' required field' + (k.missing.length === 1 ? '' : 's') + ' to fill: ' + k.missing.slice(0, 4).join(', '));
+    if (k.errors && k.errors.length) bits.push('the form says: ' + k.errors.slice(0, 2).join('; '));
+    const w = (k.written || []).filter((x) => x.required);
+    if (w.length) bits.push(w.length + ' written question' + (w.length === 1 ? '' : 's') + ' for you: ' + w.slice(0, 2).map((x) => '"' + x.label.slice(0, 60) + '"' + (x.max ? ' (max ' + x.max + ' characters)' : '')).join(', '));
+    if (k.captcha) bits.push('a captcha to tick');
+    const end = (t) => (/[.?!]$/.test(t) ? t : t + '.');
+    if (r.state === 'ready') {
+      return 'Filled and checked on the final page' + (bits.length ? ', with ' + bits.join('; ') : '') + '. Review it and press Submit.';
+    }
+    return bits.length ? bits.map(end).join(' ') : 'Some steps are left for you on the tab.';
+  }
+
+  global.ApplyDriver = { run, describe, accountKey, postingCheck, ENGINE_FILES };
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -156,6 +156,17 @@
       return;
     }
 
+    // A posting the board no longer lists is closed: skipped before any
+    // tailoring, so it costs nothing.
+    if (window.ApplyDriver) {
+      const live = await withTimeout(window.ApplyDriver.postingCheck(app.currentJob.url || ''), 15000, {});
+      if (live && live.live === false) {
+        await report({ ok: true, apply: { state: 'closed', reason: 'This posting is closed on ' + (live.board || 'the job board') + '. Nothing was tailored.' },
+          title: app.currentJob.title, company: app.currentJob.company });
+        return;
+      }
+    }
+
     // What the attach step did, which tailorDocuments does not return.
     let attach = null;
     const origAttach = app.attachBothDocuments.bind(app);
@@ -165,21 +176,49 @@
       return r;
     };
 
+    // Apply for me on a job you already tailored: the same documents are
+    // used again rather than tailored (and paid for) twice.
+    const same = (a, b) => {
+      const k = (u) => (window.BulkQueue ? window.BulkQueue.canonical(u) : String(u || '').split('#')[0]);
+      return !!a && !!b && k(a) === k(b);
+    };
+    let reused = false;
+    if (params.get('reuse') === '1') {
+      try {
+        const last = (await chrome.storage.local.get(['jg_last_tailored_for'])).jg_last_tailored_for;
+        const g0 = app.generatedDocuments || {};
+        if (last && same(last.url, app.currentJob.url) && Date.now() - (last.at || 0) < 12 * 3600 * 1000 && g0.cv) reused = true;
+      } catch (e) {}
+    }
+
     const before = app.generatedDocuments && app.generatedDocuments.cvDocx;
-    try {
-      await app.tailorDocuments({ force: true });
-    } catch (e) {
-      await report({ ok: false, error: 'Tailoring failed: ' + (e && e.message || e), title: app.currentJob.title, company: app.currentJob.company });
-      return;
+    if (!reused) {
+      try {
+        await app.tailorDocuments({ force: true });
+      } catch (e) {
+        await report({ ok: false, error: 'Tailoring failed: ' + (e && e.message || e), title: app.currentJob.title, company: app.currentJob.company });
+        return;
+      }
     }
     const g = app.generatedDocuments || {};
-    if (!g.cvDocx || g.cvDocx === before && !attach) {
+    if (!reused && (!g.cvDocx || g.cvDocx === before && !attach)) {
       await report({ ok: false, error: 'No tailored CV was produced for this job.', title: app.currentJob.title, company: app.currentJob.company });
       return;
     }
 
-    await autofill();
-    const form = await formReport();
+    // Apply for me: open the form, get past a job-site login, attach,
+    // fill every page and stop on the final one. Never Submit.
+    let apply = null;
+    if (window.ApplyDriver) {
+      apply = await withTimeout(window.ApplyDriver.run(tabId, {
+        attach: () => app.attachBothDocuments(),
+        company: app.currentJob.company || '',
+        checkPosting: false,
+      }), 4 * 60 * 1000, { state: 'needs-you', reason: 'Filling the form took longer than 4 minutes. What was done is on the tab.' });
+    } else {
+      await autofill();
+    }
+    const form = apply ? { hasForm: false } : await formReport();
 
     let followup = null;
     try {
@@ -205,6 +244,7 @@
       },
       form,
       followup,
+      apply: apply ? { state: apply.state, reason: apply.reason } : null,
     });
   }
 

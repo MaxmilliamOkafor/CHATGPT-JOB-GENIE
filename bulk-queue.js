@@ -167,6 +167,13 @@
   function classify(result) {
     const r = result || {};
     if (!r.ok) return { status: 'failed', reason: String(r.error || 'Tailoring did not finish.').slice(0, 240) };
+    // Apply for me ran: its own account of the form is the answer.
+    if (r.apply && r.apply.state) {
+      const why = String(r.apply.reason || '').slice(0, 300);
+      if (r.apply.state === 'ready') return { status: 'ready', reason: why || 'Filled and checked on the final page. Review it and press Submit.' };
+      if (r.apply.state === 'closed') return { status: 'skipped', reason: why || 'This posting is closed.' };
+      return { status: 'needs-you', reason: why || 'Some steps are left for you on the tab.' };
+    }
     const a = r.attached || {};
     const f = r.form || {};
     const reasons = [];

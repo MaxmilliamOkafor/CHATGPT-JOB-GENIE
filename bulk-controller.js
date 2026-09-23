@@ -46,6 +46,8 @@
     return p;
   }
 
+  // Your own tab (Apply for me from the popup) is never closed by a run.
+  const ownTabOf = (s, tabId) => !!tabId && (s.jobs || []).some((j) => j.ownTab === tabId);
   const _closeTab = async (id) => { if (id) { try { await chrome.tabs.remove(id); } catch (e) {} } };
 
   // A job tab that is done with. Closing the last tab in the Bulk Apply
@@ -109,6 +111,27 @@
       }
       s = Q.start(s, job.id, Date.now());
       await save(s);
+      // Apply for me from the popup: the job is already open in your own
+      // tab. It is used where it is, and never closed.
+      if (job.ownTab) {
+        try {
+          const t = await chrome.tabs.get(job.ownTab);
+          s.run.jobTabId = t.id;
+          s.run.runnerTabId = null;
+          s.run.phase = 'tailoring';
+          Q.find(s, job.id).tabId = t.id;
+          await save(s);
+          chrome.alarms.create(WATCHDOG, { when: Date.now() + Q.JOB_TIMEOUT_MS });
+          await _launchRunner(t.id, t.windowId, job);
+        } catch (e) {
+          s = Q.finish(await load(), job.id, { status: 'skipped', reason: 'The tab was closed before Apply for me started.' });
+          s.run.jobTabId = null; s.run.phase = '';
+          await save(s);
+          scheduleNext();
+        }
+        badge(s);
+        return;
+      }
       try {
         const win = await ensureWindow(s);
         s.run.windowId = win.windowId;
@@ -143,6 +166,22 @@
     try { chrome.alarms.create(NEXT, { when: Date.now() + 30000 }); } catch (e) {}
   }
 
+  /** Open the runner for the job in this tab. Called inside serial(). */
+  async function _launchRunner(tabId, windowId, job) {
+    const url = chrome.runtime.getURL('popup.html') + '?bulkTab=' + tabId + '&bulkJob=' + encodeURIComponent(job.id)
+      + (job.reuse ? '&reuse=1' : '');
+    try {
+      const r = await chrome.tabs.create({ windowId, url, active: false });
+      const s2 = await load();
+      s2.run.runnerTabId = r.id;
+      await save(s2);
+    } catch (e) {
+      const s2 = Q.finish(await load(), job.id, { ok: false, error: 'Could not start the runner: ' + (e && e.message || e) });
+      await save(s2);
+      scheduleNext();
+    }
+  }
+
   /** The posting has loaded: hand it to a runner. */
   function onJobTabLoaded(tabId) {
     return serial(async () => {
@@ -150,17 +189,7 @@
       if (s.run.jobTabId !== tabId || s.run.phase !== 'loading' || !s.run.currentId) return;
       s.run.phase = 'tailoring';
       await save(s);
-      const url = chrome.runtime.getURL('popup.html') + '?bulkTab=' + tabId + '&bulkJob=' + encodeURIComponent(s.run.currentId);
-      try {
-        const r = await chrome.tabs.create({ windowId: s.run.windowId, url, active: false });
-        const s2 = await load();
-        s2.run.runnerTabId = r.id;
-        await save(s2);
-      } catch (e) {
-        const s2 = Q.finish(await load(), s.run.currentId, { ok: false, error: 'Could not start the runner: ' + (e && e.message || e) });
-        await save(s2);
-        scheduleNext();
-      }
+      await _launchRunner(tabId, s.run.windowId, Q.find(s, s.run.currentId) || { id: s.run.currentId });
     });
   }
 
@@ -177,7 +206,7 @@
       await save(s);
       try { chrome.alarms.clear(WATCHDOG); } catch (e) {}
       await _closeTab(runner);
-      if (j && j.status === 'failed') await _retireJobTab(jobTab);
+      if (j && j.status === 'failed' && !j.ownTab) await _retireJobTab(jobTab);
       badge(s);
       scheduleNext();
     });
@@ -212,7 +241,7 @@
         const jobTab = s.run.jobTabId;
         s.run.runnerTabId = null; s.run.jobTabId = null; s.run.phase = '';
         await save(s);
-        await _retireJobTab(jobTab);
+        if (!ownTabOf(s, jobTab)) await _retireJobTab(jobTab);
         scheduleNext();
       }
     });
@@ -249,6 +278,20 @@
         await save(r.state);
         return { state: r.state, added: r.added, duplicates: r.duplicates, already: r.already };
       }
+      if (a === 'JG_BULK_APPLY_TAB') {
+        // One job, in the tab you are looking at, ahead of anything waiting.
+        const r = Q.addJobs(s, [{ url: msg.url, title: msg.title, company: msg.company, source: 'Apply for me' }], {}, Date.now());
+        let st = r.state;
+        let job = st.jobs.find((j) => j.key === Q.canonical(msg.url));
+        if (job && job.status !== 'running') {
+          job.status = 'queued'; job.reason = ''; job.ownTab = msg.tabId; job.reuse = !!msg.reuse;
+          st.jobs = [job].concat(st.jobs.filter((j) => j !== job));
+        }
+        st.run.state = 'running';
+        await save(st);
+        badge(st);
+        return { state: st, jobId: job && job.id, busy: !!st.run.currentId && st.run.currentId !== (job && job.id) };
+      }
       if (a === 'JG_BULK_START' || a === 'JG_BULK_RESUME') {
         s.run.state = 'running';
         await save(s);
@@ -261,14 +304,14 @@
         if (s.run.currentId) s = Q.requeue(s, s.run.currentId); s.run.runnerTabId = null; s.run.jobTabId = null; s.run.phase = '';
         await save(s);
         try { chrome.alarms.clear(WATCHDOG); } catch (e) {}
-        await _closeTab(runner); await _retireJobTab(jobTab);
+        await _closeTab(runner); if (!ownTabOf(s, jobTab)) await _retireJobTab(jobTab);
       } else if (a === 'JG_BULK_SKIP') {
         if (s.run.currentId) {
           const runner = s.run.runnerTabId, jobTab = s.run.jobTabId;
           s = Q.finish(s, s.run.currentId, { status: 'skipped', reason: 'Skipped by you.' });
           s.run.runnerTabId = null; s.run.jobTabId = null; s.run.phase = '';
           await save(s);
-          await _closeTab(runner); await _retireJobTab(jobTab);
+          await _closeTab(runner); if (!ownTabOf(s, jobTab)) await _retireJobTab(jobTab);
         }
       } else if (a === 'JG_BULK_REQUEUE') {
         for (const id of [].concat(msg.id || [])) s = Q.requeue(s, id);
@@ -293,7 +336,7 @@
       badge(s);
       return { state: s };
     }).then((r) => {
-      if (a === 'JG_BULK_START' || a === 'JG_BULK_RESUME' || a === 'JG_BULK_SKIP' || a === 'JG_BULK_REQUEUE') step();
+      if (a === 'JG_BULK_START' || a === 'JG_BULK_RESUME' || a === 'JG_BULK_SKIP' || a === 'JG_BULK_REQUEUE' || a === 'JG_BULK_APPLY_TAB') step();
       return r;
     });
   }

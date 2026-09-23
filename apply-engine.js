@@ -1,0 +1,488 @@
+/**
+ * Job Genie - Apply for me, the part that works on the page
+ *
+ * Injected into every frame of a job tab when "Apply for me" runs, and
+ * driven one step at a time by apply-driver.js. Each step looks at the
+ * page, does ONE thing, and says what it did:
+ *
+ *   jd       the page is the job description: open the application form
+ *   auth     the site wants an account: fill your saved job-site login,
+ *            create the account or sign in
+ *   verify   the site emailed a code: type the code the driver found
+ *   form     fill the page from your profile and saved answers, then
+ *            Next, or stop at the final page
+ *
+ * IT NEVER SUBMITS. The final page is left filled and checked for you to
+ * review and press Submit. The Submit control is found only so it is
+ * never clicked, and so the driver knows it has reached the last page.
+ *
+ * No AI and no paid service: every answer comes from your profile and
+ * the answers you have saved.
+ *
+ * Ideas adapted, not copied, from two MIT projects: career-ops (opening
+ * the form behind an Apply button, telling apart why a form cannot be
+ * filled, checking the form after filling) and the Jobright automation
+ * layer (job-site account walls, and never pressing a social sign-in).
+ *
+ * window.JGApplyEngine
+ */
+(function (global) {
+  'use strict';
+  if (global.JGApplyEngine && global.JGApplyEngine.__v >= 1) return;
+
+  const C = () => global.AutofillCore;
+  const V = () => global.ApplicationValidator;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const bodyText = (n) => { try { return (document.body && document.body.innerText || '').slice(0, n || 6000); } catch (e) { return ''; } };
+
+  function visible(el) {
+    try {
+      if (C() && C().isVisible) return C().isVisible(el);
+      const r = el.getBoundingClientRect();
+      return r.width > 2 && r.height > 2 && getComputedStyle(el).visibility !== 'hidden';
+    } catch (e) { return false; }
+  }
+
+  /** Elements, including those inside open shadow roots. */
+  function deepAll(sel, limit) {
+    const out = [];
+    const max = limit || 400;
+    const walk = (root) => {
+      if (out.length >= max) return;
+      try { for (const el of root.querySelectorAll(sel)) { out.push(el); if (out.length >= max) return; } } catch (e) {}
+      try {
+        for (const el of root.querySelectorAll('*')) {
+          if (el.shadowRoot) walk(el.shadowRoot);
+          if (out.length >= max) return;
+        }
+      } catch (e) {}
+    };
+    walk(document);
+    return out;
+  }
+
+  const labelOf = (el) => {
+    try { return norm((C() && C().labelFor(el)) || el.getAttribute('aria-label') || el.placeholder || el.name || ''); } catch (e) { return ''; }
+  };
+  const controlText = (el) => norm(el && (el.innerText || el.textContent || el.value
+    || (el.getAttribute && (el.getAttribute('aria-label') || el.getAttribute('title'))) || ''));
+
+  function nativeSet(el, value) {
+    if (C() && C().setValue) return C().setValue(el, value);
+    try {
+      const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+    } catch (e) { el.value = value; }
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  }
+
+  function realClick(el) {
+    try { el.scrollIntoView({ block: 'center' }); } catch (e) {}
+    try {
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+        el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: global }));
+      }
+    } catch (e) {}
+    try { el.click(); } catch (e) {}
+  }
+
+  // ── THE FINAL SUBMIT: found, never pressed ────────────────────────────
+  const SUBMIT_POSITIVE = /\bsubmit\b|^\s*send\b|\bsend\s+(my\s+)?(application|cv|r[eé]sum[eé])\b|^\s*(finish|complete)\s*(my\s+)?(application)?\s*$|\bcomplete\s+(my\s+)?application\b|\babsenden\b|\benvoyer\b|\bsoumettre\b|\benviar\b|\binvia\b|\bverzenden\b/i;
+  const SUBMIT_NEGATIVE = /\b(cancel|back|previous|close|dismiss|skip|delete|remove|discard|withdraw|clear|reset|upload|browse|attach|add|edit|search|subscribe|newsletter|feedback|contact|chat|question|comment|report)\b|\b(sign|log)\s?in\b|\bcreate\s+account\b|\bregister\b|save\s+(as\s+)?draft|^\s*apply\b|apply\s+now|easy\s+apply/i;
+  const isSubmitLabel = (t) => { const s = norm(t); return !!s && s.length <= 60 && !SUBMIT_NEGATIVE.test(s) && SUBMIT_POSITIVE.test(s); };
+  const CLICKABLE = 'button,input[type="submit"],input[type="button"],a[role="button"],[role="button"],a';
+  const enabled = (el) => el && visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true';
+
+  function findSubmit() {
+    return deepAll(CLICKABLE, 300).filter(enabled).find((el) => isSubmitLabel(controlText(el))) || null;
+  }
+
+  const NEXT_RE = /^(next|continue|save (and|&) continue|save (and|&) next|next step|next page|continue to|proceed|review( and continue)?|weiter|suivant|continuer|siguiente|continuar|avanti|volgende|dalej)\b/i;
+  const SOCIAL_RE = /linkedin|google|facebook|apple|microsoft|indeed|github|twitter|\bsso\b|single sign/i;
+  function findNext() {
+    return deepAll(CLICKABLE, 300).filter(enabled).find((el) => {
+      const t = controlText(el);
+      return t.length <= 40 && NEXT_RE.test(t) && !isSubmitLabel(t) && !SOCIAL_RE.test(t);
+    }) || null;
+  }
+
+  // ── WHAT KIND OF PAGE IS THIS ─────────────────────────────────────────
+  function fields() {
+    return deepAll('input,select,textarea,[role="combobox"]', 400).filter((el) => {
+      const type = (el.type || '').toLowerCase();
+      if (['hidden', 'submit', 'button', 'image', 'reset', 'search'].includes(type)) return false;
+      return type === 'file' || visible(el);
+    });
+  }
+
+  function hasApplicationForm() {
+    const fs = fields();
+    if (fs.some((el) => (el.type || '').toLowerCase() === 'file')) return true;
+    if (document.querySelector('#application_form, #application-form, form.application-form, .application-form, [data-qa="application-form"], #application, form[action*="apply" i]')) {
+      return fs.length >= 2;
+    }
+    const personal = fs.filter((el) => /name|e-?mail|phone|resume|cv|linkedin/i.test(labelOf(el) + ' ' + (el.name || '') + ' ' + (el.id || '')));
+    return personal.length >= 3;
+  }
+
+  function passwordFields() { return deepAll('input[type=password]', 12).filter((el) => visible(el) && !el.disabled); }
+  function emailField() {
+    const c = deepAll('input[type=email],input[autocomplete="username"],input[autocomplete="email"],input[name*="email" i],input[id*="email" i],input[name*="user" i],input[id*="user" i],input[type=text],input:not([type])', 80)
+      .filter((el) => visible(el) && !el.disabled && !el.readOnly && el.type !== 'password');
+    return c.find((el) => /e-?mail|user.?name|user.?id|login/i.test(labelOf(el) + ' ' + (el.name || '') + ' ' + (el.id || '') + ' ' + (el.autocomplete || '') + ' ' + (el.type || ''))) || null;
+  }
+  const AUTH_COPY = /(sign|log)\s?in\b|create (an )?(account|profile)|register|welcome back|enter your email|continue with (your )?email|existing (candidate|user)|returning (candidate|applicant)|already have an account|anmelden|konto erstellen|se connecter|cr[ée]er un compte|iniciar sesi[óo]n|crear (una )?cuenta|inloggen|account aanmaken/i;
+  function looksLikeAuth() {
+    if (hasApplicationForm() && !passwordFields().length) return false;
+    if (passwordFields().length) return true;
+    if (!emailField()) return false;
+    const urlSays = /\/(auth|login|signin|sign-in|register|account|candidate-?login)\b/i.test(location.pathname);
+    return urlSays || AUTH_COPY.test(bodyText(3000));
+  }
+  const VERIFY_COPY = /verify your (email|account|address)|verification (email|code|link)|check your (inbox|email)|we('ve| have)? sent (you )?(an? )?(email|code|link)|confirm your email|enter the code we sent|one.?time (code|passcode)/i;
+  function codeField() {
+    return deepAll('input[type=text],input[type=tel],input[type=number],input:not([type])', 60)
+      .filter((el) => visible(el) && !el.disabled && !el.readOnly && !norm(el.value))
+      .find((el) => {
+        const hay = labelOf(el) + ' ' + (el.name || '') + ' ' + (el.id || '') + ' ' + (el.autocomplete || '');
+        return !/password/i.test(hay) && /\b(code|otp|pin|one.?time|verification|passcode|token)\b/i.test(hay);
+      }) || null;
+  }
+  function looksLikeVerify() { return VERIFY_COPY.test(bodyText(4000)) && (!hasApplicationForm() || !!codeField()); }
+
+  function challenge() {
+    const t = (document.title || '').toLowerCase();
+    const b = bodyText(4000).toLowerCase();
+    const u = location.href.toLowerCase();
+    const dom = !!document.querySelector('#challenge-running, #challenge-form, .cf-browser-verification, #px-captcha, #cf-please-wait');
+    const hits = [/just a moment|checking your browser|attention required|verifying you/.test(t),
+      /__cf_chl|challenges\.cloudflare\.com|captcha-delivery|px-captcha/.test(u), dom,
+      /verify (you|that you) are (a )?human|are you human|not a robot|checking your browser/.test(b)].filter(Boolean).length;
+    return hits >= 2;
+  }
+  // Only a captcha a person has to click. The invisible reCAPTCHA badge on
+  // nearly every form needs nothing and is ignored.
+  function interactiveCaptcha() {
+    const sels = ['iframe[src*="recaptcha/api2/anchor"]', '.g-recaptcha[data-size="normal"]', 'iframe[src*="hcaptcha"]',
+      '.cf-turnstile', 'iframe[src*="turnstile"]', 'iframe[src*="arkoselabs"]', 'iframe[src*="funcaptcha"]', '.geetest_holder'];
+    for (const s of sels) {
+      for (const el of deepAll(s, 20)) {
+        const r = el.getBoundingClientRect();
+        if (r.width >= 60 && r.height >= 40 && visible(el)) return true;
+      }
+    }
+    return false;
+  }
+  const CLOSED = /no longer accepting|position has been filled|posting (is|has been) closed|job (is )?no longer available|this (job|position|posting|role) (is |has )?(closed|expired|been filled|no longer)|applications? (are|is) (now )?closed/i;
+
+  function applyTrigger() {
+    // A link straight to the application on a known ATS, or the site's own
+    // apply path: followed in this tab.
+    const links = deepAll('a[href]', 400).filter((a) => visible(a));
+    const ats = links.find((a) => {
+      const h = a.getAttribute('href') || '';
+      return /greenhouse\.io|lever\.co|ashbyhq\.com|rippling|smartrecruiters|workable|recruitee|teamtailor|bamboohr|jobvite|myworkdayjobs|icims|\/apply\b|\/application\b/i.test(h)
+        && !/submit|linkedin\.com|indeed\.com|facebook|twitter|mailto:/i.test(h)
+        && /apply|application|interested/i.test(controlText(a) + ' ' + h);
+    });
+    if (ats) return ats;
+    return deepAll('button,a,[role="button"]', 300).filter(enabled).find((el) => {
+      const t = controlText(el);
+      return t.length <= 40 && /^(apply( now| for this (job|position|role)| to this job| here| online)?|start (your )?application|begin application|i'?m interested)\b/i.test(t)
+        && !/submit|applied|withdraw|save|easy apply|linkedin|indeed/i.test(t);
+    }) || null;
+  }
+
+  function classify() {
+    if (challenge()) return { kind: 'blocked', code: 'bot-challenge', reason: 'The site is asking to check you are human before it shows the form. Open the tab and complete the check.' };
+    if (looksLikeVerify()) return { kind: 'verify' };
+    if (looksLikeAuth()) return { kind: 'auth' };
+    if (hasApplicationForm()) return { kind: 'form' };
+    if (CLOSED.test(bodyText(6000)) || /not found|no longer|expired/i.test(document.title || '')) {
+      return { kind: 'blocked', code: 'expired', reason: 'This posting is closed and no longer takes applications.' };
+    }
+    if (applyTrigger()) return { kind: 'jd' };
+    if (/^(jobs|careers|all jobs|open (positions|roles)|search jobs|current openings)\b/i.test(document.title || '')
+      || /\/(jobs|careers|search|positions)\/?(\?|$)/i.test(location.pathname)) {
+      return { kind: 'blocked', code: 'listing-page', reason: 'This is a careers listing, not a single job. Open the job itself and try again.' };
+    }
+    return { kind: 'blocked', code: 'no-form', reason: 'No application form or Apply button was found on this page.' };
+  }
+
+  /** A fingerprint of the current step, so the driver can tell a new page from the same one. */
+  function signature() {
+    const f = fields();
+    return location.pathname + '|' + f.length + '|' + f.slice(0, 12).map((el) => el.name || el.id || '').join(',');
+  }
+
+  function uploadState() {
+    const inputs = deepAll('input[type=file]', 20);
+    const want = (el, re) => re.test(labelOf(el) + ' ' + (el.name || '') + ' ' + (el.id || '') + ' ' + (el.accept || ''));
+    const cv = inputs.filter((el) => want(el, /resume|cv|curriculum/i) || inputs.length === 1);
+    const has = (el) => !!(el.files && el.files.length);
+    return { any: inputs.length > 0, cvEmpty: cv.length > 0 && !cv.some(has) };
+  }
+
+  // ── ACCOUNT WALLS ─────────────────────────────────────────────────────
+  // Only on job sites. A personal account (LinkedIn, Indeed, Google) is
+  // never signed into here, whatever the page asks.
+  const PERSONAL_HOSTS = /(^|\.)(linkedin|indeed|glassdoor|ziprecruiter|dice|monster|google|facebook|apple|microsoft|github|jobright)\.[a-z.]+$/i;
+
+  function authSubmit(mode) {
+    const SIGNIN = /^(sign ?in|log ?in|continue|next|get started|anmelden|weiter|se connecter|continuer|iniciar sesi[óo]n|entrar|continuar|inloggen|aanmelden)\b/i;
+    const CREATE = /^(create (an? )?(account|profile)|create my account|register|sign ?up|continue|next|get started|konto erstellen|registrieren|cr[ée]er (un )?compte|crear (una )?cuenta|account aanmaken)\b/i;
+    const known = deepAll('[data-automation-id="createAccountSubmitButton"],[data-automation-id="signInSubmitButton"]', 4).find(enabled);
+    if (known) return known;
+    const re = mode === 'create' ? CREATE : SIGNIN;
+    const btns = deepAll('button,input[type=submit],input[type=button],[role="button"],a[role="button"]', 200)
+      .filter(enabled).filter((b) => !SOCIAL_RE.test(controlText(b) + ' ' + (b.className || '')));
+    return btns.find((b) => re.test(controlText(b))) || btns.find((b) => /^(submit|continue|next)\b/i.test(controlText(b))) || null;
+  }
+
+  function inFormLink(re) {
+    return deepAll('button,a,[role="button"]', 200).filter(enabled)
+      .filter((b) => !/utilityButtonSignIn|headerSignIn/i.test(b.getAttribute('data-automation-id') || ''))
+      .find((b) => controlText(b).length < 50 && re.test(controlText(b))) || null;
+  }
+
+  function tickConsents() {
+    for (const c of deepAll('input[type=checkbox]', 40).filter(visible)) {
+      const l = labelOf(c);
+      if (!c.checked && /agree|accept|consent|acknowledge|privacy|terms/i.test(l) && !/marketing|newsletter|subscribe|job alerts?|offers|promotions/i.test(l)) realClick(c);
+    }
+  }
+
+  async function authStep(o) {
+    if (PERSONAL_HOSTS.test(location.hostname)) {
+      return { state: 'needs-you', code: 'personal-login', reason: 'This page wants your personal ' + location.hostname.split('.').slice(-2, -1)[0] + ' login. Sign in on the tab yourself.' };
+    }
+    const acct = o.account || {};
+    if (!acct.email || !acct.password) {
+      return { state: 'needs-you', code: 'login', reason: 'This site needs an account. Add a job-site login under Settings, Job site accounts, or sign in on the tab.' };
+    }
+    const text = bodyText(4000);
+    if (/wrong (email|password)|incorrect (email|password)|invalid (email|password|credentials)|might be locked|locked out/i.test(text) && (o.authAttempts || 0) > 0) {
+      return { state: 'needs-you', code: 'login-failed', reason: 'Your saved job-site password did not work here. Reset it on the site, or sign in on the tab.' };
+    }
+    if ((o.authAttempts || 0) >= 4) {
+      return { state: 'needs-you', code: 'login-stuck', reason: 'The account step did not move on after 4 tries. It is filled in on the tab for you.' };
+    }
+    // A site that already rejected "create" because the address exists:
+    // switch to its sign-in form, same credentials.
+    if (/already (exists|in use|registered)|account.*already exists|email.*(taken|in use)/i.test(text)) {
+      const toSignIn = inFormLink(/^(sign ?in|log ?in|already have)/i) || deepAll('[data-automation-id="signInLink"]', 2).find(enabled);
+      if (toSignIn) { setTimeout(() => realClick(toSignIn), 30); return { state: 'auth', did: 'switch-to-sign-in' }; }
+    }
+    // WHICH FORM IS THIS: decided by the fields, not by the words on the
+    // page. A sign-in page nearly always also says "Create an account".
+    const confirmish = (f) => /confirm|verify|re-?enter|retype|repeat/i.test(labelOf(f) + (f.name || '') + (f.id || '') + (f.getAttribute('data-automation-id') || ''));
+    const heads = deepAll('h1,h2,h3,legend', 20).map((h) => controlText(h)).join(' ');
+    const pws0 = passwordFields();
+    const isCreate = pws0.length > 1 || pws0.some(confirmish)
+      || (pws0.length === 0 && /create (an )?(account|profile)|register|sign ?up/i.test(heads));
+    // A first visit has no account: go to Create Account before trying
+    // to sign in, rather than failing a sign-in first.
+    if (!isCreate && pws0.length && !o.accountKnown) {
+      const toCreate = inFormLink(/^(create (an )?account|create my account|sign ?up|register|new user|don'?t have an account)/i)
+        || deepAll('[data-automation-id="createAccountLink"]', 2).find(enabled);
+      if (toCreate) { setTimeout(() => realClick(toCreate), 30); return { state: 'auth', did: 'open-create-account' }; }
+    }
+
+    const ef = emailField();
+    if (ef && !norm(ef.value)) nativeSet(ef, acct.email);
+    for (const f of passwordFields()) if (!norm(f.value)) nativeSet(f, acct.password);
+    await sleep(250);
+    tickConsents();
+    await sleep(250);
+    let btn = null;
+    for (let i = 0; i < 8 && !btn; i++) {
+      btn = authSubmit(isCreate ? 'create' : 'signin') || authSubmit(isCreate ? 'signin' : 'create');
+      if (!btn) { tickConsents(); await sleep(400); }
+    }
+    if (!btn) return { state: 'needs-you', code: 'login-no-button', reason: 'The login is filled in, but there was no Continue or Sign in button to press. Finish it on the tab.' };
+    setTimeout(() => realClick(btn), 30);
+    return { state: 'auth', did: isCreate ? 'create-account' : 'sign-in', accountHost: location.hostname };
+  }
+
+  function verifyStep(o) {
+    const box = codeField();
+    if (o.code && box) {
+      nativeSet(box, String(o.code));
+      const go = authSubmit('signin') || findNext();
+      if (go) setTimeout(() => realClick(go), 30);
+      return { state: 'verify-entered' };
+    }
+    return { state: 'verify', hasCodeBox: !!box, host: location.hostname };
+  }
+
+  // ── SAVED ANSWERS, MATCHED BY THE QUESTION'S WORDING ─────────────────
+  const STOP = new Set('a an the and or of to for in on at is are you your do does have has with this that what why how please describe tell us about be will would can our we'.split(' '));
+  const words = (s) => new Set(String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !STOP.has(w)));
+  function similarity(a, b) {
+    const A = words(a), B = words(b);
+    if (!A.size || !B.size) return 0;
+    let both = 0;
+    for (const w of A) if (B.has(w)) both++;
+    return both / (A.size + B.size - both);
+  }
+  function savedAnswerFor(label, saved) {
+    let best = null, score = 0;
+    for (const [q, a] of Object.entries(saved || {})) {
+      if (!a) continue;
+      const s = similarity(label, q);
+      if (s > score) { score = s; best = a; }
+    }
+    return score >= 0.6 ? best : null;
+  }
+
+  // Answers you type are remembered for the next form, except anything
+  // that identifies or pays you.
+  const NEVER_SAVE = /password|ssn|social security|passport|national (id|insurance)|bank|iban|sort code|account number|credit card|cvv|date of birth|\bdob\b|e-?mail|phone|first name|last name|full name|address|postcode|zip/i;
+  let learning = false;
+  function learnAnswers() {
+    if (learning) return;
+    learning = true;
+    document.addEventListener('change', (e) => {
+      const el = e.target;
+      if (!el || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      const type = (el.type || '').toLowerCase();
+      if (['password', 'file', 'hidden', 'checkbox'].includes(type)) return;
+      const q = labelOf(el);
+      let a = el.tagName === 'SELECT' ? norm(el.options[el.selectedIndex] && el.options[el.selectedIndex].text) : norm(el.value);
+      if (type === 'radio') a = el.checked ? norm(labelOf(el) || el.value) : '';
+      const question = type === 'radio' && C() ? norm(C().questionFor(el)) : q;
+      if (!question || !a || question.length < 8 || a.length > 3000 || NEVER_SAVE.test(question)) return;
+      try {
+        chrome.storage.local.get(['ua_profile'], (r) => {
+          const prof = (r && r.ua_profile) || {};
+          const answers = Object.assign({}, prof.application_answers || {}, { [question]: a });
+          chrome.storage.local.set({ ua_profile: Object.assign({}, prof, { application_answers: answers }) });
+        });
+      } catch (err) {}
+    }, true);
+  }
+
+  // Questions a person has to write. Left for you unless a saved answer fits.
+  const WRITTEN = /why (do you|are you|this|our)|tell us|describe|cover letter|motivation|what (interests|excites|attracts)|about yourself|additional information|anything else|explain|summar/i;
+
+  async function fillStep(o) {
+    const core = C();
+    if (!core) return { state: 'needs-you', code: 'engine', reason: 'The form filler did not load on this page.' };
+    const profile = await core.loadProfile();
+    const res = await core.fillContainer(document, profile, { allowConsent: true });
+
+    // GREENHOUSE PUBLISHES ITS OWN QUESTION LIST: the exact wording, whether
+    // each is required, and every dropdown choice. Its dropdowns are
+    // custom widgets whose choices are not in the page until opened, so
+    // the answer is matched to a real choice first and then picked.
+    const schema = o.ghSchema || null;
+    let fromSchema = 0;
+    if (schema) {
+      for (const [name, q] of Object.entries(schema)) {
+        if (!q || !Array.isArray(q.options) || !q.options.length) continue;
+        let el = null;
+        try { el = document.getElementById(name) || document.querySelector('[name="' + core.escapeSelector(name) + '"]'); } catch (e) {}
+        if (!el || norm(el.value)) continue;
+        const combo = el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup') === 'listbox';
+        if (!combo && el.tagName !== 'SELECT') continue;
+        let want = core.isYesNoOptions(q.options) ? core.yesNoFor(q.label, profile) : core.answerFor(q.label, profile, {});
+        if (!want) want = savedAnswerFor(q.label, profile.application_answers || {});
+        if (!want) continue;
+        const choice = core.soleMatch(q.options, want, (x) => x);
+        if (!choice) continue;
+        const ok = el.tagName === 'SELECT' ? core.fillSelect(el, choice) : await core.fillCustomDropdown(el, choice, {});
+        if (ok) fromSchema++;
+      }
+    }
+
+    // Saved answers for the questions the profile could not answer.
+    const saved = profile.application_answers || {};
+    let fromSaved = 0;
+    const written = [];
+    for (const el of deepAll('textarea,input[type=text],input:not([type])', 120)) {
+      if (!visible(el) || norm(el.value) || el.readOnly || el.disabled) continue;
+      const label = labelOf(el);
+      if (!label) continue;
+      const a = savedAnswerFor(label, saved);
+      if (a && core.setValue(el, a)) { fromSaved++; continue; }
+      if (el.tagName === 'TEXTAREA' || WRITTEN.test(label)) {
+        const max = Number(el.maxLength) > 0 ? Number(el.maxLength) : null;
+        const req = el.required || el.getAttribute('aria-required') === 'true' || /\*\s*$/.test(label);
+        written.push({ label: label.slice(0, 140), max, required: !!req });
+      }
+    }
+    for (const el of deepAll('select', 60)) {
+      if (!visible(el) || el.value) continue;
+      const a = savedAnswerFor(labelOf(el), saved);
+      if (a) core.fillSelect(el, a);
+    }
+    learnAnswers();
+    await sleep(400);
+    const check = checkPage(written);
+    return { filled: res.filled + fromSaved + fromSchema, check };
+  }
+
+  let attachedNow = null;
+  function checkPage(written) {
+    const v = V();
+    const rep = v && v.checkRequiredFields ? v.checkRequiredFields() : { missing: [] };
+    // A document the attach step reports as attached is not "missing",
+    // even where the site clears its file input and shows the name instead.
+    const att = attachedNow || {};
+    const missing = (rep.missing || []).map((m) => norm(m && m.label || m)).filter(Boolean)
+      .filter((l) => !(att.cv && /resume|\bcv\b|curriculum/i.test(l)) && !(att.cover && /cover letter/i.test(l)));
+    const errors = [];
+    for (const e of deepAll('[aria-invalid="true"], [role="alert"], .error, .field-error, [class*="error-message" i], [class*="errorMessage"]', 60)) {
+      const t = norm(e.textContent);
+      if (t && t.length > 2 && t.length < 160 && visible(e) && /required|invalid|please|must|enter|select|error|missing/i.test(t)) errors.push(t);
+    }
+    const writtenLabels = new Set((written || []).map((w) => w.label));
+    return {
+      missing: Array.from(new Set(missing)).filter((l) => !writtenLabels.has(l.slice(0, 140))).slice(0, 12),
+      errors: Array.from(new Set(errors)).slice(0, 6),
+      written: (written || []).slice(0, 10),
+      captcha: interactiveCaptcha(),
+      finalPage: !!findSubmit(),
+    };
+  }
+
+  /** Look only. */
+  function probe() {
+    const c = classify();
+    return Object.assign(c, { signature: signature(), upload: c.kind === 'form' ? uploadState() : null, url: location.href });
+  }
+
+  /** Look, then do one thing. */
+  async function step(opts) {
+    const o = opts || {};
+    attachedNow = o.attached || null;
+    const c = classify();
+    if (c.kind === 'blocked') return { state: 'blocked', code: c.code, reason: c.reason };
+    if (c.kind === 'verify') return verifyStep(o);
+    if (c.kind === 'auth') return authStep(o);
+    if (c.kind === 'jd') {
+      const t = applyTrigger();
+      if (!t) return { state: 'blocked', code: 'no-form', reason: 'No Apply button was found.' };
+      const href = t.tagName === 'A' && t.getAttribute('href');
+      if (href && /^https?:\/\//i.test(t.href)) { const to = t.href; setTimeout(() => location.assign(to), 30); }
+      else { try { if (t.target) t.target = '_self'; } catch (e) {} setTimeout(() => realClick(t), 30); }
+      return { state: 'opening', label: controlText(t).slice(0, 40) };
+    }
+    // The form.
+    const up = uploadState();
+    if (up.cvEmpty && !o.attachedHere) return { state: 'needs-attach' };
+    const f = await fillStep(o);
+    const k = f.check;
+    const needs = k.missing.length || k.errors.length;
+    if (!k.finalPage && !needs) {
+      const next = findNext();
+      if (next) { setTimeout(() => realClick(next), 30); return { state: 'next', filled: f.filled, label: controlText(next).slice(0, 30) }; }
+    }
+    return { state: needs || k.written.some((w) => w.required) ? 'needs-you' : 'ready', filled: f.filled, check: k };
+  }
+
+  global.JGApplyEngine = { __v: 1, probe, step, classify, isSubmitLabel, similarity, savedAnswerFor };
+})(typeof window !== 'undefined' ? window : globalThis);

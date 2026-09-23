@@ -19,6 +19,13 @@ try {
   console.warn('[ATS Tailor] bulk apply load failed:', e && e.message);
 }
 
+// Apply for me: is the posting still open, and Greenhouse's question list.
+try {
+  importScripts('posting-check.js');
+} catch (e) {
+  console.warn('[ATS Tailor] posting check load failed:', e && e.message);
+}
+
 // Daily Job Search: the optional morning fetch from the boards.
 try {
   importScripts('daily-job-search-engine.js', 'job-board-api.js', 'daily-job-fetch.js', 'daily-job-auto.js');
@@ -404,6 +411,12 @@ async function processNextBulkJob() {
 
 // Keep service worker alive and handle messages
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // ============ APPLY FOR ME: POSTING STILL OPEN? ============
+  if (message && message.action === 'JG_POSTING_CHECK' && typeof PostingCheck !== 'undefined') {
+    PostingCheck.check(message.url).then((r) => sendResponse(r), () => sendResponse({ live: null }));
+    return true;
+  }
+
   // ============ DAILY JOB SEARCH, MORNING FETCH ============
   if (message && (message.action === 'JG_DAILY_SCHEDULE' || message.action === 'JG_DAILY_RUN_NOW' || message.action === 'JG_DAILY_CLEAR_BADGE')
     && typeof DailyJobAuto !== 'undefined') {

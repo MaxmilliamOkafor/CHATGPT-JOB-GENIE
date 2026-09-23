@@ -1,0 +1,166 @@
+/**
+ * Job Genie - Verification codes from your Gmail, read-only
+ *
+ * Some job sites stop after you create an account and email a code or a
+ * link. When you connect this, Apply for me reads that one email and
+ * carries on. Off until you connect it.
+ *
+ * The limits are what make it safe to leave running:
+ *   - READ ONLY. The gmail.readonly permission cannot send, delete or
+ *     change anything. It is a separate permission from the follow-up
+ *     email's send permission, and connected separately.
+ *   - RECENT AND RELEVANT ONLY. Every search is limited to the last 15
+ *     minutes and to the employer or job site being applied to. Nothing
+ *     here lists your mailbox.
+ *   - A LINK MUST LEAD BACK TO THE SAME SITE. A verification link is only
+ *     used when it points at the job site or employer being applied to.
+ *   - NOTHING KEPT. The access token lives in session storage and ends
+ *     with the browser. Email bodies are read for the code and dropped.
+ *
+ * Uses the Google client ID you already saved for the follow-up email.
+ *
+ * window.MailboxCodes
+ */
+(function (global) {
+  'use strict';
+  const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+  const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
+  const K_TOKEN = 'jg_mail_ro_token';       // chrome.storage.session
+  const K_ON = 'jg_mail_ro_enabled';        // chrome.storage.local
+  const MAX_AGE_MIN = 15;
+
+  const F = () => global.FollowupEmail;
+  const store = () => (typeof chrome !== 'undefined' && chrome.storage) ? (chrome.storage.session || chrome.storage.local) : null;
+  const sess = {
+    get: (k) => store().get(k),
+    set: (v) => store().set(v),
+    remove: (k) => store().remove(k),
+  };
+
+  async function _config() {
+    const f = F();
+    if (!f) throw new Error('The Gmail settings did not load.');
+    const cfg = await f.loadOAuthConfig();
+    if (!cfg || !cfg.clientId) throw new Error('Save your Google client ID under Follow-up first. The same one is used here.');
+    const uri = cfg.redirectUri || f.redirectUri();
+    const hint = await f.loadAccountHint();
+    return { clientId: cfg.clientId, uri, hint };
+  }
+
+  function _authUrl(c, prompt) {
+    let url = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=' + encodeURIComponent(c.clientId)
+      + '&response_type=token&redirect_uri=' + encodeURIComponent(c.uri) + '&scope=' + encodeURIComponent(SCOPE)
+      + '&include_granted_scopes=false';
+    if (prompt) url += '&prompt=' + prompt;
+    if (c.hint) url += '&login_hint=' + encodeURIComponent(c.hint);
+    return url;
+  }
+
+  function _flow(url, interactive) {
+    return new Promise((resolve) => {
+      try {
+        chrome.identity.launchWebAuthFlow({ url, interactive }, (r) => { void chrome.runtime.lastError; resolve(r || ''); });
+      } catch (e) { resolve(''); }
+    });
+  }
+
+  async function _store(redirect) {
+    const p = new URLSearchParams(String(redirect).split('#')[1] || '');
+    const token = p.get('access_token');
+    if (!token) return '';
+    await sess.set({ [K_TOKEN]: { token, exp: Date.now() + (Number(p.get('expires_in') || 3600) * 1000) } });
+    return token;
+  }
+
+  async function token(interactive) {
+    const t = (await sess.get([K_TOKEN]))[K_TOKEN];
+    if (t && t.token && t.exp - 60000 > Date.now()) return t.token;
+    const c = await _config();
+    const silent = await _flow(_authUrl(c, 'none'), false);
+    if (silent) { const s = await _store(silent); if (s) return s; }
+    if (!interactive) return '';
+    const r = await _flow(_authUrl(c, c.hint ? '' : 'select_account'), true);
+    if (!r) throw new Error('Google did not finish the sign-in. If it showed a block screen, add your account as a test user and enable the Gmail API.');
+    return _store(r);
+  }
+
+  async function connect() {
+    const t = await token(true);
+    if (!t) throw new Error('No access was granted.');
+    await chrome.storage.local.set({ [K_ON]: true });
+    return true;
+  }
+
+  async function disconnect() {
+    const t = (await sess.get([K_TOKEN]))[K_TOKEN];
+    await sess.remove([K_TOKEN]);
+    await chrome.storage.local.set({ [K_ON]: false });
+    if (t && t.token) { try { await fetch('https://oauth2.googleapis.com/revoke?token=' + encodeURIComponent(t.token), { method: 'POST' }); } catch (e) {} }
+  }
+
+  async function isOn() { return (await chrome.storage.local.get([K_ON]))[K_ON] === true; }
+
+  function _decode(b64) {
+    try {
+      const s = atob(String(b64 || '').replace(/-/g, '+').replace(/_/g, '/'));
+      return decodeURIComponent(Array.prototype.map.call(s, (ch) => '%' + ('00' + ch.charCodeAt(0).toString(16)).slice(-2)).join(''));
+    } catch (e) { return ''; }
+  }
+  function _body(payload) {
+    const out = [];
+    const walk = (p) => {
+      if (!p) return;
+      if (p.body && p.body.data && /text\/(plain|html)/.test(p.mimeType || '')) out.push(_decode(p.body.data));
+      for (const c of p.parts || []) walk(c);
+    };
+    walk(payload);
+    return out.join('\n');
+  }
+
+  const _root = (host) => String(host || '').toLowerCase().replace(/^www\./, '').split('.').slice(-2).join('.');
+
+  /** The code or link in one email, if it belongs to one of the hosts. */
+  function extract(text, hosts) {
+    const t = String(text || '');
+    const plain = t.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ');
+    // Digits after the word "code", or an upper-case code with a digit in
+    // it. Case matters for the second: "expires" is not a code.
+    const m = plain.match(/(?:code|passcode|pin|verification|one[- ]time)[^0-9A-Za-z]{0,40}([0-9]{4,8})\b/i)
+      || plain.match(/(?:[Cc]ode|[Pp]asscode)[^0-9A-Za-z]{0,40}\b((?=[A-Z0-9]*[0-9])[A-Z0-9]{6,8})\b/)
+      || plain.match(/\b([0-9]{6})\b(?=[^0-9]{0,60}(?:code|expire|verif))/i);
+    if (m) return { code: m[1] };
+    const roots = (hosts || []).map(_root).filter(Boolean);
+    const links = t.match(/https?:\/\/[^\s"'<>)]+/g) || [];
+    for (const l of links) {
+      let u;
+      try { u = new URL(l.replace(/&amp;/g, '&')); } catch (e) { continue; }
+      const ok = roots.some((r) => u.hostname.toLowerCase() === r || u.hostname.toLowerCase().endsWith('.' + r));
+      if (ok && /verif|confirm|activat|token|validate/i.test(u.pathname + u.search)) return { link: u.toString() };
+    }
+    return null;
+  }
+
+  /** Look for the verification email that just arrived. */
+  async function find({ hosts, company, since }) {
+    if (!(await isOn())) return { ok: false, reason: 'not-connected' };
+    const t = await token(false).catch(() => '');
+    if (!t) return { ok: false, reason: 'not-connected' };
+    const terms = [...new Set((hosts || []).map(_root).filter(Boolean).concat(company ? ['"' + String(company).replace(/"/g, '') + '"'] : []))];
+    if (!terms.length) return { ok: false, reason: 'nothing-to-search' };
+    const q = 'newer_than:1h {' + terms.join(' ') + '} {verify verification code confirm activate passcode}';
+    const h = { Authorization: 'Bearer ' + t };
+    const list = await fetch(API + '/messages?maxResults=8&q=' + encodeURIComponent(q), { headers: h }).then((r) => r.json()).catch(() => ({}));
+    const cutoff = Math.max(Number(since) || 0, Date.now() - MAX_AGE_MIN * 60000) - 60000;
+    for (const m of (list.messages || [])) {
+      const msg = await fetch(API + '/messages/' + m.id + '?format=full', { headers: h }).then((r) => r.json()).catch(() => null);
+      if (!msg || Number(msg.internalDate) < cutoff) continue;
+      const found = extract(_body(msg.payload), hosts);
+      if (found) return Object.assign({ ok: true }, found);
+    }
+    return { ok: false, reason: 'not-yet' };
+  }
+
+  const api = { connect, disconnect, isOn, find, extract, SCOPE };
+  global.MailboxCodes = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);
