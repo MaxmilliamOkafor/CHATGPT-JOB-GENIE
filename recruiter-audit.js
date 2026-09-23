@@ -1147,6 +1147,18 @@
     t = t.replace(/[\s\-|,(]*\b(?:req(?:uisition)?\.?\s*(?:id|no\.?|#)?\s*)?[#]?\d{4,10}\)?\s*$/i, '');
     t = t.replace(/\s*[-|(]\s*(remote|hybrid|on-?site|full[- ]?time|part[- ]?time|contract|permanent|temporary|fte)\b[^)]*\)?\s*$/i, '');
     t = t.replace(/\s*[-|]\s*[A-Z][a-z]+(?:,\s*[A-Z]{2,})?\s*$/, '');
+    // WHAT A RECRUITER BOLTS ON IS NOT THE TITLE.
+    //
+    // "Starlink Global Operations Manager (Country Launch)" went into the
+    // summary as "...applying this experience to the Starlink Global
+    // Operations Manager (Country Launch) role", which reads as pasted
+    // from the advert, and the same for "(12 months)", "(m/f/d)",
+    // "[Hybrid]" and a star or emoji in front. The role is the words; a
+    // bracketed aside, symbols and decoration are dropped wherever the
+    // title is written. C++, C# and .NET keep their characters.
+    t = t.replace(/\s*[(\[{][^)\]}]*[)\]}]/g, ' ');
+    t = t.replace(/[^\p{L}\p{N}\s&/+#.,'’-]/gu, ' ');
+    t = t.replace(/\s+/g, ' ');
     t = t.replace(/[\s\-|,:]+$/, '').replace(/^[\s\-|,:]+/, '');
     return t.replace(/\s+/g, ' ').trim();
   }
@@ -5193,6 +5205,21 @@
     let summary = summaryLines.join(' ').trim();
     let removedSentences = 0;
 
+    // THE CLOSING LINE IS KEPT WHATEVER ELSE IS CUT. "Interested in applying
+    // this experience to the X role." is the one sentence carrying the
+    // posting's title; when the model had already written it, nothing
+    // re-added it, and the two-line cap cut it as the last sentence.
+    // It is set aside, the rest is cut to what remains of the budget,
+    // and it goes back on the end.
+    let closing = '';
+    const CLOSE_RE = /\s*Interested in applying this experience to the [^.]*?\brole\b[^.]*\.\s*$/;
+    const cm = CLOSE_RE.exec(summary);
+    if (cm) {
+      closing = cm[0].trim();
+      summary = summary.slice(0, cm.index).trim();
+      maxChars = Math.max(120, maxChars - closing.length - 1);
+    }
+
     // Strip "looking to / seeking / open to" sentences first.
     const before = summary;
     summary = summary.replace(LOOKING_SENTENCE_RE, '').replace(/\s{2,}/g, ' ').trim();
@@ -5255,6 +5282,7 @@
       clamped = true;
     }
 
+    if (closing) summary = (summary ? summary.replace(/([^.!?])$/, '$1.') + ' ' : '') + closing;
     const newLines = [...lines.slice(0, headerIdx + 1), summary, ...lines.slice(endIdx)];
     return { text: newLines.join('\n'), clamped, removedSentences };
   }
