@@ -424,6 +424,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // ============ THE FULL POSTING TEXT, FROM THE BOARD'S FEED ============
+  if (message && message.action === 'JG_POSTING_TEXT' && typeof PostingCheck !== 'undefined') {
+    PostingCheck.text(message.url, message.links).then((r) => sendResponse(r), (e) => sendResponse({ ok: false, reason: String(e && e.message || e) }));
+    return true;
+  }
+
   // ============ AUTOPILOT ============
   if (message && message.action === 'JG_AUTOPILOT_RUN' && typeof Autopilot !== 'undefined') {
     const p = Autopilot.run({ limit: message.limit, profile: message.profile });

@@ -95,7 +95,87 @@
     return { live: null };
   }
 
-  const api = { parse, check, schemaFromGreenhouse };
+  // ── THE FULL POSTING, FROM THE BOARD'S OWN FEED ─────────────────────
+  //
+  // A company careers page often shows the title and location and loads
+  // the description late, in an iframe, or behind "show more". The board
+  // behind it publishes the whole text for free, so when the page gives
+  // too little, this reads it there.
+  function htmlToText(html) {
+    let t = String(html || '');
+    // Greenhouse sends the HTML escaped once more.
+    if (/&lt;\/?[a-z]/i.test(t)) t = decode(t);
+    t = t.replace(/<\s*(script|style)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, ' ')
+      .replace(/<\s*li[^>]*>/gi, '\n- ')
+      .replace(/<\s*br\s*\/?>/gi, '\n')
+      .replace(/<\s*\/\s*(p|div|li|ul|ol|h[1-6]|section|tr)\s*>/gi, '\n')
+      .replace(/<\s*(h[1-6])[^>]*>/gi, '\n\n')
+      .replace(/<[^>]+>/g, ' ');
+    t = decode(t);
+    return t.replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').replace(/\n{2,}- /g, '\n- ').trim();
+  }
+  function decode(t) {
+    return String(t || '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (m, n) => String.fromCharCode(parseInt(n, 10)))
+      .replace(/&#x([0-9a-f]+);/gi, (m, n) => String.fromCharCode(parseInt(n, 16))).replace(/&amp;/g, '&');
+  }
+
+  /**
+   * Which board posting this is: from the page's own URL, from a board
+   * link or iframe on it, or from a gh_jid on a company page whose
+   * Greenhouse board is named somewhere on the page.
+   */
+  function locate(url, links) {
+    const all = [url].concat(Array.isArray(links) ? links : []).filter(Boolean);
+    for (const l of all) { const p = parse(l); if (p) return p; }
+    let jid = '';
+    try { jid = new URL(String(url || '')).searchParams.get('gh_jid') || ''; } catch (e) {}
+    if (/^\d+$/.test(jid)) {
+      for (const l of all) {
+        const m = String(l).match(/greenhouse\.io\/(?:embed\/job_board(?:\/js)?\?for=|v1\/boards\/)?([A-Za-z0-9_-]+)/);
+        const q = String(l).match(/[?&]for=([A-Za-z0-9_-]+)/);
+        const token = (q && q[1]) || (m && !/^(embed|v1|jobs?)$/.test(m[1]) && m[1]);
+        if (token) return { board: 'greenhouse', token, id: jid };
+      }
+    }
+    return null;
+  }
+
+  async function text(url, links, fetchImpl) {
+    const p = locate(url, links);
+    if (!p) return { ok: false, reason: 'not a Greenhouse, Lever or Ashby posting' };
+    const get = fetchImpl || ((u) => fetch(u, { headers: { Accept: 'application/json' }, credentials: 'omit' }));
+    try {
+      if (p.board === 'greenhouse') {
+        const r = await get('https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(p.token) + '/jobs/' + encodeURIComponent(p.id) + '?content=true');
+        if (!r.ok) return { ok: false, reason: 'Greenhouse ' + r.status };
+        const d = await r.json();
+        return { ok: true, board: p.board, text: htmlToText(d.content), title: d.title || '', location: (d.location && d.location.name) || '' };
+      }
+      if (p.board === 'lever') {
+        const r = await get('https://api.' + (p.eu ? 'eu.' : '') + 'lever.co/v0/postings/' + encodeURIComponent(p.token) + '/' + encodeURIComponent(p.id));
+        if (!r.ok) return { ok: false, reason: 'Lever ' + r.status };
+        const d = await r.json();
+        const lists = (d.lists || []).map((x) => (x.text || '') + '\n' + htmlToText(x.content)).join('\n\n');
+        return { ok: true, board: p.board, text: [d.descriptionPlain || htmlToText(d.description), lists, d.additionalPlain || htmlToText(d.additional)].filter(Boolean).join('\n\n').trim(),
+          title: d.text || '', location: (d.categories && d.categories.location) || '' };
+      }
+      if (p.board === 'ashby') {
+        const r = await get('https://api.ashbyhq.com/posting-api/job-board/' + encodeURIComponent(p.token));
+        if (!r.ok) return { ok: false, reason: 'Ashby ' + r.status };
+        const d = await r.json();
+        const id = p.id.toLowerCase();
+        const j = ((d && d.jobs) || []).find((x) => String(x.id || '').toLowerCase() === id || String(x.jobUrl || x.applyUrl || '').toLowerCase().includes(id));
+        if (!j) return { ok: false, reason: 'Ashby: posting not on the board' };
+        return { ok: true, board: p.board, text: j.descriptionPlain || htmlToText(j.descriptionHtml), title: j.title || '', location: j.location || '' };
+      }
+    } catch (e) {
+      return { ok: false, reason: String((e && e.message) || e) };
+    }
+    return { ok: false, reason: 'unknown board' };
+  }
+
+  const api = { parse, check, schemaFromGreenhouse, text, locate, htmlToText };
   root.PostingCheck = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -5668,6 +5668,48 @@ class ATSTailor {
   }
 
   /**
+   * The whole posting, when the page gave too little of it: read from the
+   * Greenhouse, Lever or Ashby feed behind the page. Returns true when the
+   * description was replaced with a fuller one.
+   */
+  async ensureFullDescription() {
+    if (!this.currentJob) return false;
+    const d = String(this.currentJob.description || '');
+    const full = d.length >= 1500 && /requirement|qualification|experience|responsib|what you(?:'ll| will)? (?:do|bring|need)|you (?:have|bring|will)/i.test(d);
+    if (full) return false;
+    let links = [];
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab && tab.id) {
+        const res = await chrome.scripting.executeScript({
+          target: { tabId: tab.id, allFrames: true },
+          func: () => {
+            const out = [location.href];
+            for (const el of document.querySelectorAll('iframe[src], a[href], script[src], link[href]')) {
+              const v = el.getAttribute('src') || el.getAttribute('href') || '';
+              if (/greenhouse\.io|lever\.co|ashbyhq\.com/i.test(v)) out.push(new URL(v, location.href).href);
+            }
+            for (const sc of document.querySelectorAll('script:not([src])')) {
+              const m = (sc.textContent || '').match(/https?:\/\/[^"'\s]*greenhouse\.io[^"'\s]*/g);
+              if (m) out.push(...m.slice(0, 5));
+            }
+            return out.slice(0, 60);
+          },
+        });
+        links = (res || []).flatMap((r) => (r && r.result) || []);
+      }
+    } catch (e) { /* the feed can still be found from the URL alone */ }
+    const got = await chrome.runtime.sendMessage({ action: 'JG_POSTING_TEXT', url: this.currentJob.url || '', links }).catch(() => null);
+    if (!got || !got.ok || !got.text || got.text.length < Math.max(200, d.length + 100)) return false;
+    console.log('[ATS Tailor] Description completed from the ' + got.board + ' feed:', d.length, '->', got.text.length, 'chars');
+    this.currentJob.description = got.text.slice(0, MAX_JD_LENGTH);
+    if (!this.currentJob.title && got.title) this.currentJob.title = got.title;
+    if (!this.currentJob.location && got.location) this.currentJob.location = got.location;
+    try { await chrome.storage.local.set({ ats_lastJob: this.currentJob }); } catch (e) {}
+    return true;
+  }
+
+  /**
    * The page's reading of the job, completed from the posting it came
    * from. Safe by construction: JDContext only ever returns a context
    * that resolves to the SAME posting (same requisition id, same tab
@@ -7917,6 +7959,11 @@ class ATSTailor {
         await this.detectCurrentJob();
       }
       
+      // A THIN DESCRIPTION IS COMPLETED FROM THE JOB BOARD. Many careers
+      // pages show the title and location and load the text late or in a
+      // frame; keyword extraction then found nothing and the run stopped.
+      try { await this.ensureFullDescription(); } catch (e) { console.warn('[ATS Tailor] full posting unavailable:', e && e.message); }
+
       if (!this.currentJob?.description || this.currentJob.description.length < 50) {
         throw new Error('No job description found. Please navigate to a job posting page and try again.');
       }
