@@ -5989,6 +5989,24 @@ class ATSTailor {
     return { text: kept.join('\n'), removed };
   }
 
+  /** Up to `max` distinct keywords, high priority first, each under 500 characters. */
+  static topRequirements(keywords, max) {
+    const k = keywords || {};
+    const seen = new Set();
+    const out = [];
+    for (const list of [k.highPriority, k.mediumPriority, k.lowPriority, k.all]) {
+      for (const raw of (Array.isArray(list) ? list : [])) {
+        const term = String(raw == null ? '' : raw).trim().slice(0, 500);
+        const key = term.toLowerCase();
+        if (!term || seen.has(key)) continue;
+        seen.add(key);
+        out.push(term);
+        if (out.length >= max) return out;
+      }
+    }
+    return out;
+  }
+
   /** The posting as it is safe to hand to a model. */
   safeJobDescription() {
     return ATSTailor.sanitiseJobText(this.currentJob?.description || '').text;
@@ -8111,6 +8129,7 @@ class ATSTailor {
       }
 
       const keywordEvidencePlan = this.buildKeywordEvidencePlan(keywords, p);
+      let reqLimit = 200;
       const sendTailor = () => {
       const tailorController = new AbortController();
       const tailorTimeoutId = setTimeout(() => tailorController.abort(), 120_000); // Increased from 75s to 120s for AI tailoring
@@ -8138,7 +8157,10 @@ class ATSTailor {
             const fb = this._defaultLocation || 'Dublin, IE';
             return appLoc && appLoc !== fb ? appLoc : undefined;
           })(),
-          requirements: keywords.all || [],
+          // Every keyword, high priority first. If the server says it takes
+          // fewer, the run is sent again with the number it names rather
+          // than stopping; keywordCoverageTarget still carries them all.
+          requirements: ATSTailor.topRequirements(keywords, reqLimit),
           keywordCoverageTarget: { minimum: 90, ideal: 100, keywords: keywords.all || [], highPriority: keywords.highPriority || [] },
           aiProvider: this.aiProvider, // Pass selected AI provider
           userProfile: {
@@ -8156,7 +8178,7 @@ class ATSTailor {
             skills: Array.isArray(p.skills) ? p.skills : [],
             certifications: Array.isArray(p.certifications) ? p.certifications : [],
             achievements: Array.isArray(p.achievements) ? p.achievements : [],
-            atsStrategy: [p.ats_strategy || '', 'Use this keyword-to-profile evidence map to tailor the existing summary and relevant experience bullets, preserving the CV template, employers, dates and personal facts. Evidence is source material, not permission to change its meaning. Prioritise high-priority requirements. Verify each missing keyword before returning the draft. Do not append a keyword dump. Evidence map: ' + JSON.stringify(keywordEvidencePlan), 'Aim for 90-100% coverage of relevant job keywords using only supported profile evidence. Use the employer wording where accurate (for example BI tools alongside Power BI). Prioritise the most relevant achievements. Never invent tools, experience, metrics or eligibility to reach the target. Report unsupported requirements.'].join('\n'),
+            atsStrategy: [p.ats_strategy || '', 'Use this keyword-to-profile evidence map to tailor the existing summary and relevant experience bullets, preserving the CV template, employers, dates and personal facts. Evidence is source material, not permission to change its meaning. Prioritise high-priority requirements. Verify each missing keyword before returning the draft. Do not append a keyword dump. Evidence map: ' + JSON.stringify(keywordEvidencePlan), 'Aim for 90-100% coverage of relevant job keywords using only supported profile evidence. Use the employer wording where accurate (for example BI tools alongside Power BI). Prioritise the most relevant achievements. Never invent tools, experience, metrics or eligibility to reach the target. Report unsupported requirements.'].join('\n').slice(0, 49000),
             // Job-adaptive location (sanitised; falls back to profile)
             city: this.getApplicationLocation(),
             country: p.country || undefined,
@@ -8174,6 +8196,15 @@ class ATSTailor {
       let response;
       try {
         response = await sendTailor();
+        if (response.status === 400) {
+          const said = await response.clone().text().catch(() => '');
+          const m = said.match(/requirements exceeds maximum of (\d+) items/);
+          if (m && parseInt(m[1], 10) > 0) {
+            reqLimit = parseInt(m[1], 10);
+            console.warn('[ATS Tailor] The server takes ' + reqLimit + ' requirements at most; sending the top ' + reqLimit + '.');
+            response = await sendTailor();
+          }
+        }
       } catch (netErr) {
         // A timeout or dropped connection gets a sentence, not a bare throw.
         response = { ok: false, status: 0, text: async () => String((netErr && netErr.message) || netErr || '') };

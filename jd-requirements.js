@@ -92,7 +92,7 @@
     [SECTION.SOFT, /soft skills|interpersonal|behavio(?:u)?ral|competenc/i],
     [SECTION.PREFERRED, /nice to have|preferred|bonus|desirable|a plus|ideally|good to have|pluses/i],
     [SECTION.REQUIRED, /non[- ]negotiable|requirement|qualification|what you(?:'| a|'l| wi)?l*l? (?:need|bring|have)|what we(?:'| a)?re looking for|who you are|about you\b|skills|experience|we(?:'| a)?re looking for|must[- ]have|you have|your background|your profile|the ideal candidate|candidate profile|what you bring/i],
-    [SECTION.RESPONSIBILITY, /responsibilit|what you(?:'| wi)?ll do|the role|day to day|day-to-day|duties|your impact|what you will be doing|in this role|why this role exists|what you(?:'| wi)?ll own|what success looks like|position summary|job description|scope of|the opportunity|your mission/i],
+    [SECTION.RESPONSIBILITY, /responsibilit|what you(?:'| wi)?ll do|the role|the position|about the (?:role|position|job)|day to day|day-to-day|duties|your impact|what you will be doing|in this role|why this role exists|what you(?:'| wi)?ll own|what success looks like|position summary|job description|scope of|the opportunity|your mission/i],
     [SECTION.BENEFITS, /benefit|perks?|what we offer|compensation|salary|the package|pay and|why (?:join|work)|rewards?|wellbeing|well-being|our offer|why you should apply|what.s in it for you/i],
     [SECTION.COMPANY, /^about\b(?!\s+(?:the\s+)?(?:role|job|position|opportunity|team|work))|who we are\b(?!\s+looking)|our (?:story|values|mission|culture|team|purpose)|core values|company (?:overview|profile)|life at|meet the team/i],
   ];
@@ -271,7 +271,7 @@
     // is a skill: "compensation planning", "comp and ben", "administer
     // compensation". "Competitive compensation" is what you are offered.
     'Compensation': { siblings: false,
-      need: /\bcompensation\s+(?:planning|analysis|analytics|strategy|structures?|benchmarking|reviews? (?:cycles?|process)|cycles?|programmes?|programs?|design|philosophy|and benefits|&\s*benefits|administration)\b|\bcomp(?:ensation)?\s*(?:&|and)\s*ben(?:efits|s)?\b|\b(?:manage|managing|administer|administering|design|designing|run|running|lead|leading|own|owning|benchmark|benchmarking)\s+(?:\w+\s+){0,3}compensation\b|\bexecutive compensation\b/i,
+      need: /\bcompensation\s+(?:planning|analysis|analytics|strategy|structures?|benchmarking|reviews? (?:cycles?|process)|cycles?|programmes?|programs?|design|and benefits|&\s*benefits|administration)\b|\bcomp(?:ensation)?\s*(?:&|and)\s*ben(?:efits|s)?\b|\b(?:manage|managing|administer|administering|design|designing|run|running|lead|leading|own|owning|benchmark|benchmarking)\s+(?:\w+\s+){0,3}compensation\b|\bexecutive compensation\b/i,
       reject: /\b(?:competitive|attractive|generous|your|our|base|total|annual)\s+compensation\b|\bcompensation\s+(?:package|range|is|will|for this|of|includes?|starts?)\b/i },
     // "Languages: English" asks for English, and English is the keyword.
     // The word "Languages" on its own is a heading, not a skill.
@@ -453,7 +453,19 @@
     if (!l || l.length > 70) return false;
     if (/[.,;]$/.test(l)) return false;
     if (/^[-*•·◦]|^\d+[.)]/.test(l)) return false;
-    if (i > 0 && String(lines[i - 1] == null ? '' : lines[i - 1]).trim()) return false;
+    if (i > 0 && String(lines[i - 1] == null ? '' : lines[i - 1]).trim()) {
+      // A HEADING STRAIGHT UNDER A PARAGRAPH. A page's text often comes out
+      // with no blank line before "What you bring", and requiring one read
+      // the whole requirements list as part of "About Remote" and threw it
+      // away. Accepted only for a short line that is a known heading and
+      // names no skill, so "Experience with Kubernetes" stays content.
+      const bare = l.replace(/:$/, '');
+      if (bare.split(/\s+/).length > 6 || !/^[A-Z]/.test(bare) || /[.!?,;]$/.test(bare)) return false;
+      if (!classifyHeading(bare)) return false;
+      const tx = TX();
+      try { if (tx && tx.sweep(bare, 3).length) return false; } catch (e) { return false; }
+      return true;
+    }
     if (/:$/.test(l)) return true;
     const letters = l.replace(/[^A-Za-z]/g, '');
     if (letters.length >= 3 && letters === letters.toUpperCase()) return true;
