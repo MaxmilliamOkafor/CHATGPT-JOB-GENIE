@@ -20,7 +20,7 @@ const fn=m[0];
 // that it can stop a send -- an email to a recruiter cannot be recalled
 // and lands beside every previous application to that company.
 t('gated on the followup_enabled toggle',
-  /followup_enabled/.test(fn) && /cfg\.followup_enabled !== true/.test(fn) && /return;/.test(fn), fn);
+  /followup_enabled/.test(fn) && /cfg\.followup_enabled === false/.test(fn) && /return;/.test(fn), fn);
 t('requires a found recipient', /if \(!ctx\.email\)/.test(fn));
 t('requires documents to attach', /followupAttachments\(\)/.test(fn) && /!files\.length/.test(fn), fn);
 t('routes through followupSend, so anti-spam policy applies', /this\.followupSend\(\{ test: false \}\)/.test(fn));

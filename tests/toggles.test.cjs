@@ -34,15 +34,14 @@ for(const [id,key,owner] of SPEC){
 }
 // followup_enabled must be READ, not just stored -- the original bug.
 //
-// It is OPT-IN now, not default-on, so the gate reads "!== true"
-// rather than "=== false". Sending an email to a real recruiter cannot
-// be undone and it lands in an inbox that already holds every previous
-// application to that company, so an unset preference must mean no.
+// ON BY DEFAULT, at the owner's request: every tailored application gets
+// its follow-up unless the switch is turned off, so only an explicit
+// false stops it. The anti-spam policy still applies to every send.
 t('followup_enabled is acted on, not decorative',
-  js.includes('cfg.followup_enabled !== true'), 'nothing reads it');
-t('...and an unset preference means OFF, because the send is irreversible',
-  !js.includes('cfg.followup_enabled === false'),
-  'the follow-up email would send on a fresh install');
+  js.includes('cfg.followup_enabled === false'), 'nothing reads it');
+t('...and only an explicit off stops it',
+  !js.includes('cfg.followup_enabled !== true'),
+  'an unset preference would still read as off');
 t('followup_attach_enabled is acted on', js.includes('followup_attach_enabled'));
 // auto-submit must depend on auto-advance
 t('auto-submit requires auto-advance', js.includes('Turn on Auto-advance first'));

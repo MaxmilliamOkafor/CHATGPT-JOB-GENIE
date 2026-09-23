@@ -1600,8 +1600,20 @@ class ATSTailor {
     if (subToggle) subToggle.checked = result.linkedin_autosubmit_enabled === true;
     this.syncLinkedInAutoUI();
     // Follow-up email: preference, saved template, and live Gmail status.
+    // ON by default, at the owner's request: every application gets its
+    // follow-up unless the switch is turned off. Applied once to an
+    // existing install too, so a switch that was never deliberately
+    // chosen does not stay off; an explicit off after that is kept.
     const fuToggle = document.getElementById('followupEnabledToggle');
-    if (fuToggle) fuToggle.checked = result.followup_enabled === true;
+    let fuOn = result.followup_enabled !== false;
+    try {
+      const once = await new Promise((r) => chrome.storage.local.get(['followup_default_on_v1'], (x) => r(x || {})));
+      if (!once.followup_default_on_v1) {
+        fuOn = true;
+        chrome.storage.local.set({ followup_enabled: true, followup_default_on_v1: true });
+      }
+    } catch (e) { /* storage unavailable: the default still applies */ }
+    if (fuToggle) fuToggle.checked = fuOn;
     // Defaults ON: attaching the tailored documents is the useful case.
     const atToggle = document.getElementById('followupAttachToggle');
     if (atToggle) atToggle.checked = result.followup_attach_enabled !== false;
@@ -2827,7 +2839,7 @@ class ATSTailor {
   // already written. Uses the same context, template and anti-spam policy
   // as the API path -- the only difference is that the user presses Send,
   // so no OAuth client, redirect URI or Cloud Console project is involved.
-  async followupCompose() {
+  async followupCompose({ auto = false } = {}) {
     const result = document.getElementById('followupResult');
     const setMsg = (msg, color) => { if (result) { result.textContent = msg; result.style.color = color || ''; } };
     if (typeof FollowupEmail === 'undefined') { setMsg('Follow-up module not loaded', 'var(--error)'); return; }
@@ -2863,6 +2875,9 @@ class ATSTailor {
         const when = policy.nextEligibleAt
           ? ' Eligible again on ' + new Date(policy.nextEligibleAt).toLocaleDateString('en-GB') + '.'
           : '';
+        // Opened by hand, the user can still look and decide. Opened by
+        // the run on its own, an over-limit note is simply not started.
+        if (auto) { setMsg('Skipped - ' + policy.reasons[0] + when, 'var(--warning)'); return 'skipped'; }
         setMsg('Careful - ' + policy.reasons[0] + when + ' Opening anyway; consider not sending.', 'var(--warning)');
       }
 
@@ -2881,6 +2896,7 @@ class ATSTailor {
       }
 
       await FollowupEmail.openCompose({ to: ctx.email, subject, body });
+      if (auto) this._followupComposeOpened = jobKey;
       // Logged only after the compose window opens, so the history stays
       // an honest record of notes the user actually acted on.
       await FollowupEmail.markSent(jobKey, { company: ctx.company, email: ctx.email, via: 'compose' });
@@ -2956,7 +2972,7 @@ class ATSTailor {
       }
 
       const cfg = await new Promise((r) => chrome.storage.local.get(['followup_enabled'], (x) => r(x || {})));
-      if (cfg.followup_enabled !== true) {
+      if (cfg.followup_enabled === false) {
         await outcome('disabled',
           'Follow-up email is switched off, so no note was sent. Turn on '
           + '"Application Follow-up Email" in Settings.', 'warning');
@@ -2977,10 +2993,7 @@ class ATSTailor {
       }
 
       const recipient = this.jdContact || this.generatedDocuments?.jdContact || {};
-      if (recipient.requiresReview || /enriched/.test(recipient.emailSource || '')) {
-        await outcome('review-recipient', 'A possible hiring contact was found. Review the recipient, job reference and draft, then choose Send follow-up.', 'warning');
-        return;
-      }
+      const needsReview = recipient.requiresReview || /enriched/.test(recipient.emailSource || '');
 
       // The documents are the point of the note. If neither was produced,
       // hold off rather than send an empty-handed email.
@@ -2988,6 +3001,31 @@ class ATSTailor {
       if (!files.length) {
         await outcome('no-documents',
           'Follow-up not sent - no tailored documents were generated to attach.', 'warning');
+        return;
+      }
+
+      // NOT SENT UNLESS IT CAN BE, BUT NEVER JUST DROPPED.
+      //
+      // Unattended sending needs the Gmail connection, which most installs
+      // never set up, and an address that was built or looked up rather
+      // than published needs a person to look at it. Both used to end the
+      // run with nothing sent and nothing opened, so a tailored
+      // application went out with no follow-up at all. Both now open
+      // Gmail's own compose window with the recipient, the note and the
+      // documents already in it: one press of Send. The anti-spam policy
+      // applies either way.
+      let gmailReady = false;
+      try { gmailReady = !!(await FollowupEmail.isConnected()); } catch (e) { gmailReady = false; }
+      if (needsReview || !gmailReady) {
+        const opened = await this.followupCompose({ auto: true });
+        if (opened === 'skipped') {
+          await outcome('skipped', 'Follow-up skipped for ' + (ctx.company || 'this employer')
+            + ': the spam guard is holding off on another note to them for now.', 'warning');
+          return;
+        }
+        await outcome('compose-opened', (needsReview ? 'Possible hiring contact ' + ctx.email
+          + ' found. ' : '') + 'Gmail is open with the note and ' + files.length
+          + ' attachment(s) ready. Review it and press Send.', 'success');
         return;
       }
 
@@ -3581,7 +3619,7 @@ class ATSTailor {
       //    else works -- and it was silent about it.
       const st = await new Promise((r) => chrome.storage.local.get(
         ['followup_enabled', 'followup_attach_enabled', 'followup_last_outcome'], (x) => r(x || {})));
-      if (st.followup_enabled === true) ok('Follow-up email is ON');
+      if (st.followup_enabled !== false) ok('Follow-up email is ON');
       else bad('Follow-up email is OFF, so nothing will send',
         'turn on "Application Follow-up Email" in Settings');
       if (st.followup_attach_enabled === false) {

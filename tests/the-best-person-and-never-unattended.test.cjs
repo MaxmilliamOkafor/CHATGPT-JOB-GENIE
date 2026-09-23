@@ -50,7 +50,11 @@ t('  the built address is marked for review', /requiresReview: true/.test(fmt), 
 t('  ...with its own source label', /emailSource: 'company-email-format'/.test(fmt), '');
 t('  ...and the panel says it is not verified', /Not verified\. Review before sending/.test(fmt), '');
 const auto = /^  async autoSendFollowup\(\) \{[\s\S]*?\n  \}/m.exec(SRC)[0];
-t('  the automatic send stops on requiresReview', /recipient\.requiresReview/.test(auto) && /'review-recipient'/.test(auto), '');
+// Not sent silently: a built address goes to Gmail's compose window,
+// where the user looks at it and presses Send.
+t('  a recipient that needs review opens compose instead of sending',
+  /recipient\.requiresReview/.test(auto) && /if \(needsReview \|\| !gmailReady\)/.test(auto)
+    && /followupCompose\(\{ auto: true \}\)/.test(auto), '');
 t('  it only runs after the provider lookup', SRC.indexOf('const viaProvider = await this.followupEnrich();')
   < SRC.indexOf('return this.followupFormatEmail();'), '');
 t('  ...and never overwrites an address already found', /if \(!detected\.email\)/.test(fmt) && /!toEl\.value/.test(fmt), '');

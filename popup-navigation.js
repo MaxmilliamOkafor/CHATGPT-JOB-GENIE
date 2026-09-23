@@ -181,7 +181,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   const onOff = section('', fu);
   move(fuRow, onOff);
-  onOff.appendChild(el('p', 'setting-help', 'Offers a short note to the recruiter after you apply, with the job title and ID. Nothing is sent without your review.'));
+  onOff.appendChild(el('p', 'setting-help', 'On by default. After each tailored application it sends your note, with your CV and cover letter, to the recruiter. Without a Gmail connection, or when the address needs checking, Gmail opens with everything ready and you press Send.'));
   move(card('recipient'), fu);
   move(card('message template'), fu);
 

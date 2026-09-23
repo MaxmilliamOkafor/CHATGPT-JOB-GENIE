@@ -23,7 +23,8 @@ const DEFAULT_ON = [
 // company, where a duplicate reads as spam. All three are opt-in, and
 // an unset preference means no. Only auto-ADVANCE ships on, and it
 // cannot act at all until Easy Apply autofill is switched on first.
-const OPT_IN = ['linkedin_autofill_enabled', 'linkedin_autosubmit_enabled', 'followup_enabled'];
+// followup_enabled ships ON at the owner's request; see below.
+const OPT_IN = ['linkedin_autofill_enabled', 'linkedin_autosubmit_enabled'];
 
 console.log('OPT-IN');
 for (const k of OPT_IN) {
@@ -73,7 +74,7 @@ for (const [id,key] of [['advToggle','linkedin_autoadvance_enabled']]) {
   t('the popup shows ' + key + ' as on by default',
     new RegExp(id + '\\.checked = result\\.' + key + ' !== false').test(popupJs), 'shows off on first open');
 }
-for (const [id,key] of [['subToggle','linkedin_autosubmit_enabled'],['fuToggle','followup_enabled']]) {
+for (const [id,key] of [['subToggle','linkedin_autosubmit_enabled']]) {
   t('the popup shows ' + key + ' OFF until switched on',
     new RegExp(id + '\\.checked = result\\.' + key + ' === true').test(popupJs),
     'the switch would draw ON while the action is armed');
@@ -84,9 +85,12 @@ t('auto-submit still depends on auto-advance',
   /if \(!enabled\) patch\.linkedin_autosubmit_enabled = false;/.test(popupJs),
   'submitting without advancing makes no sense');
 
-// The auto-send gate must not re-introduce an off-by-default.
-t('the auto-send gate treats unset as OFF',
-  /cfg\.followup_enabled !== true/.test(popupJs), 'would email a recruiter on a fresh install');
+// The follow-up ships ON: only an explicit off stops it, in the gate and
+// on the switch alike.
+t('the auto-send gate treats unset as ON',
+  /cfg\.followup_enabled === false/.test(popupJs), 'an unset preference would still send nothing');
+t('the popup shows the follow-up switch ON unless turned off',
+  /let fuOn = result\.followup_enabled !== false/.test(popupJs), 'the switch would draw OFF while armed');
 
 // ---- 2. Gmail stays connected until disconnected ---------------------
 t('the link is stored separately from the token',
