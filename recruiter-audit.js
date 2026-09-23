@@ -324,7 +324,19 @@
     /\bI am confident (?:that )?(?:my|I)\b/i,
     /\ba perfect (?:fit|match)\b/i,
     /\bideal candidate\b/i,
+    // From a real Starlink letter: the sentences a recruiter skims past.
+    /\bstrong foundation\b/i,
+    /\baligns? (?:well|closely|perfectly|nicely|directly|strongly) with\b/i,
+    /\b(?:has|have) (?:equipped|prepared) me\b/i,
+    /\bequipped me with\b/i,
+    /\bwell[- ]suited\b/i,
+    /\buniquely (?:positioned|qualified)\b/i,
+    /\bmakes? me an? (?:ideal|strong|excellent|great|perfect) (?:fit|candidate)\b/i,
+    /\bI am (?:writing|excited) to (?:express|apply)\b/i,
   ];
+  // A vague outcome tacked onto a real one: ", which significantly
+  // improved operational efficiency". The work is kept, the claim goes.
+  const _CL_TAIL = /,?\s*(?:which|that|thereby)\s+(?:significantly |greatly |substantially |dramatically |notably )?(?:improved|enhanced|increased|boosted|streamlined|optimi[sz]ed|elevated)\s+(?:the\s+)?(?:\w+\s+){0,2}(?:efficiency|performance|productivity|effectiveness|outcomes|operations|processes|quality|accuracy|visibility|collaboration)\s*(?=[.!?]\s*$)/i;
   const _CL_NUM_WORD = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8,
     nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, fifty: 50,
     hundred: 100 };
@@ -414,9 +426,17 @@
     const lastBody = (() => { for (let i = paras.length - 1; i >= 0; i--) if (paras[i].trim()) return i; return -1; })();
     for (let i = 0; i < paras.length; i++) {
       if (!paras[i].trim()) continue;
-      const sents = _clSentences(paras[i]);
+      const sents = _clSentences(paras[i]).map((x) => {
+        const cut = x.replace(_CL_TAIL, '');
+        if (cut !== x) fixes.push({ kind: 'vague-outcome', text: x.trim() });
+        return cut;
+      });
       const keep = sents.filter((x) => !_CL_STOCK.some((re) => re.test(x)));
-      if (keep.length === sents.length) continue;
+      if (keep.length === sents.length) {
+        const joined = keep.map((x) => x.trim()).join(' ');
+        if (joined !== paras[i].trim()) paras[i] = joined;
+        continue;
+      }
       if (!keep.length && i === lastBody) continue;
       for (const x of sents) if (keep.indexOf(x) === -1) fixes.push({ kind: 'stock-sentence', text: x.trim() });
       paras[i] = keep.map((x) => x.trim()).join(' ');
@@ -486,7 +506,13 @@
       const letterStems = new Set(_clStems(letter));
       const df = new Map();
       for (const b of bullets) for (const st of new Set(_clStems(b.text))) df.set(st, (df.get(st) || 0) + 1);
-      const used = (b) => _clStems(b.text).some((st) => (df.get(st) || 0) <= 1 && letterStems.has(st));
+      // Already told in the letter: two of its own distinctive words, or one
+      // of its figures, are there. One shared word ("client", "reducing")
+      // is a coincidence, and treating it as the same story left letters
+      // short with achievements unused.
+      const letterNums = _clNumsIn(letter);
+      const used = (b) => _clStems(b.text).filter((st) => (df.get(st) || 0) <= 1 && letterStems.has(st)).length >= 2
+        || [..._clNumsIn(b.text)].some((n) => n >= 10 && letterNums.has(n));
       const asked = _flatKeywords(jobKeywords).map((k) => String(k || '').toLowerCase().trim())
         .filter((k) => k.length > 2);
       const pool = bullets
@@ -500,13 +526,19 @@
         .sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
       const added = [];
       let lastCo = null;
+      let linkAt = 0;
       for (const { b } of pool) {
-        if (words() + added.join(' ').split(/\s+/).length >= 150 || added.length >= 3) break;
+        if (words() + added.join(' ').split(/\s+/).length >= 150 || added.length >= 5) break;
         const first = b.text.split(/\s+/)[0];
         const lead = /^[A-Z][a-z]+$/.test(first) ? first.toLowerCase() : first;
         const body = lead + b.text.slice(first.length).replace(/\s*[.;]*\s*$/, '') + '.';
-        const at = b.company && b.company.split(/\s+/).length <= 6 && b.company !== lastCo
-          ? 'At ' + b.company + ', I ' : 'I also ';
+        // "At Citigroup" once. A second opener naming the same employer
+        // reads as a list; "I also" carries it.
+        const named = b.company && new RegExp('\\bAt ' + b.company.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(paras.join(' ') + ' ' + added.join(' '));
+        // And not "I also" three times over: the connectors rotate.
+        const LINKS = ['I also ', 'Alongside that, I ', 'Separately, I ', 'In the same period, I '];
+        const at = b.company && b.company.split(/\s+/).length <= 6 && b.company !== lastCo && !named
+          ? 'At ' + b.company + ', I ' : LINKS[(linkAt++) % LINKS.length];
         lastCo = b.company;
         added.push(at + body);
       }
