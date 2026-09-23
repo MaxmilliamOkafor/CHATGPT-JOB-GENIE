@@ -405,8 +405,10 @@
         if (!combo && el.tagName !== 'SELECT') continue;
         let want = core.isYesNoOptions(q.options) ? core.yesNoFor(q.label, profile) : core.answerFor(q.label, profile, {});
         if (!want) want = savedAnswerFor(q.label, profile.application_answers || {});
-        if (!want) continue;
-        const choice = core.soleMatch(q.options, want, (x) => x);
+        // The real choices are known here, so the one that answers the
+        // question is picked even when its wording differs from the answer.
+        const choice = (want && core.soleMatch(q.options, want, (x) => x))
+          || (core.chooseOption && core.chooseOption(q.label, q.options, profile, want || ''));
         if (!choice) continue;
         const ok = el.tagName === 'SELECT' ? core.fillSelect(el, choice) : await core.fillCustomDropdown(el, choice, {});
         if (ok) fromSchema++;

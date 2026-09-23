@@ -150,7 +150,7 @@
   // veteran", "I do not have a disability"); these do not.
   const DEFAULTS = Object.freeze({
     authorized: '', sponsorship: '', relocation: '', remote: '',
-    country: '', phoneCode: '', availability: '', howHeard: '',
+    country: '', phoneCode: '', availability: '', howHeard: 'Google search',
     gender: 'Prefer not to say', ethnicity: 'Prefer not to say',
     veteran: 'Prefer not to say', disability: 'Prefer not to say',
   });
@@ -804,7 +804,7 @@
       return P.notice_period || DEFAULTS.availability;
     }
     if (/salary|compensation|desired pay|expected pay|rate/.test(l)) return P.expected_salary || '';
-    if (/how .*hear|where .*(find|learn|discover)|source of|^source$|\bsource\b|\breferred\b/.test(l) && !/open source/.test(l)) return P.how_heard || DEFAULTS.howHeard;
+    if (HOW_HEARD.test(l) && !/open source/.test(l)) return P.how_heard || DEFAULTS.howHeard;
     if (/gender|\bsex\b|pronoun/.test(l)) return P.gender || DEFAULTS.gender;
     // The other two EEO questions. Same reasoning as gender and
     // ethnicity: declining is one of the answers the form itself
@@ -1237,7 +1237,165 @@
     return null;
   }
 
-  function fillSelect(el, value) {
+  // ===================================================================
+  // CHOOSING AN OPTION BY WHAT IT MEANS
+  // -------------------------------------------------------------------
+  // Many dropdowns do not offer "Yes", "Ireland" or "LinkedIn". They offer
+  // sentences: "I am authorized to work in this country due to my
+  // nationality", "I will not require sponsorship now or in the future",
+  // "Google search", "3-5 years". The answer is known; only the wording
+  // differs. So when the plain answer matches no option, the question
+  // decides which option is meant, from the profile, and a sentence that
+  // says the opposite ("not", "require") is never picked for a yes.
+  // ===================================================================
+  const HOW_HEARD = /(how|where) .*(hear|heard|find|found|learn|discover|come across|come to know)|find out about|source of|^source$|\bsource\b|\breferr(ed|al) source\b|\breferred\b/;
+  const NEGATIVE = /\b(not|no|don't|do not|won't|will not|cannot|can't|unable|require|requires|need|needs|needing)\b/;
+
+  function _lower(t) { return String(t == null ? '' : t).toLowerCase().replace(/\s+/g, ' ').trim(); }
+  function _pick(texts, tests) {
+    for (const test of tests) {
+      const hits = texts.filter((t) => test(_lower(t)));
+      if (hits.length) return hits[0];
+    }
+    return '';
+  }
+  function _days(t) {
+    const s = _lower(t);
+    if (/immediate|right away|asap|now\b|no notice|0 days|none/.test(s)) return 0;
+    const m = s.match(/(\d+(?:\.\d+)?)\s*(day|week|wk|month|mo)/);
+    if (!m) return null;
+    const n = parseFloat(m[1]);
+    return /day/.test(m[2]) ? n : /w/.test(m[2]) ? n * 7 : n * 30;
+  }
+  function _yearsRange(t) {
+    const s = _lower(t);
+    let m = s.match(/(\d+)\s*(?:-|to|–)\s*(\d+)/);
+    if (m) return [parseInt(m[1], 10), parseInt(m[2], 10)];
+    m = s.match(/(\d+)\s*\+|more than (\d+)|over (\d+)|at least (\d+)/);
+    if (m) return [parseInt(m[1] || m[2] || m[3] || m[4], 10), 99];
+    m = s.match(/less than (\d+)|under (\d+)|fewer than (\d+)/);
+    if (m) return [0, parseInt(m[1] || m[2] || m[3], 10) - 0.01];
+    m = s.match(/^(\d+)\s*years?$/);
+    if (m) return [parseInt(m[1], 10), parseInt(m[1], 10)];
+    return null;
+  }
+
+  /**
+   * The option text that answers `question` for this profile, or ''.
+   * texts: the option labels. wanted: the plain answer, if one exists.
+   */
+  function chooseOption(question, texts, profile, wanted) {
+    const opts = (texts || []).map(String).filter((t) => t.trim() && !/^(select|choose|please select|--|none selected)/i.test(t.trim()));
+    if (!opts.length) return '';
+    const P = normaliseProfile(profile || {});
+    const q = _lower(question);
+    const w = _lower(wanted);
+    const direct = w && soleMatch(opts.map((t) => ({ textContent: t })), wanted);
+    if (direct) return direct.textContent;
+
+    // Where did you hear about this role?
+    if (HOW_HEARD.test(q) && !/open source/.test(q)) {
+      const own = _lower(P.how_heard);
+      return _pick(opts, [
+        (t) => !!own && (t === own || t.startsWith(own) || own.startsWith(t)),
+        (t) => /google|search engine|web search|online search|internet search|internet/.test(t),
+        (t) => /job (board|site|posting|search)|jobs board|online job|indeed|glassdoor/.test(t),
+        (t) => /company('s)? (website|site|careers?)|careers? (page|site|website)|our website/.test(t),
+        (t) => /linkedin/.test(t),
+        (t) => /^other\b|\bother\b/.test(t),
+      ]);
+    }
+
+    const allowed = authorisedCountries(P);
+    const home = _toIso(P.country || '');
+    const iso = countryInQuestion(question) || (/(country|where) (where |in which )?you (live|reside|are based)|your country|country of residence|this country|current country/.test(q) ? home : '');
+    const citizen = _citizenshipCodes(P);
+    const byNationality = !!iso && (citizen.indexOf(iso) !== -1 || (_EEA.indexOf(iso) !== -1 && citizen.some((c) => _EEA.indexOf(c) !== -1))
+      || ((iso === 'IE' || iso === 'GB') && citizen.some((c) => c === 'IE' || c === 'GB' || c === 'UK')));
+    const authorised = iso ? allowed.indexOf(iso) !== -1 : null;
+
+    // Sponsorship: asked the other way round.
+    if (/sponsor/.test(q)) {
+      if (authorised === null) return '';
+      return authorised
+        ? _pick(opts, [(t) => /\b(no|not|don't|do not|won't|will not)\b.*\b(require|need|sponsor)/.test(t) || /no sponsorship|not required/.test(t), (t) => /^no\b/.test(t)])
+        : _pick(opts, [(t) => /\b(require|need)\b/.test(t) && !/\b(not|don't|do not|won't|will not)\b/.test(t), (t) => /^yes\b/.test(t)]);
+    }
+
+    // Work authorisation, however the options put it.
+    if (/authori[sz]|right to work|eligib|legally|entitled to work|work permit|work status|immigration status|permission to work/.test(q)) {
+      if (authorised === null) return '';
+      if (!authorised) return _pick(opts, [(t) => NEGATIVE.test(t) && /authori[sz]|eligib|right|permit|sponsor|visa/.test(t), (t) => /^no\b/.test(t)]);
+      const positive = (t) => !NEGATIVE.test(t.replace(/\bno (sponsorship|visa)\b/g, '')) || /^yes\b/.test(t);
+      return _pick(opts, [
+        (t) => byNationality && positive(t) && /nationality|citizen|national of|passport|by birth|eu\/eea|eea|european union/.test(t),
+        (t) => byNationality && positive(t) && /authori[sz]ed|eligible|right to work|entitled|permitted/.test(t) && !/permit|visa|stamp|residence card|green card|sponsor/.test(t),
+        (t) => !byNationality && positive(t) && /permit|visa|stamp|residence|green card|permanent resident/.test(t),
+        (t) => positive(t) && /authori[sz]ed|eligible|right to work|entitled|permitted/.test(t),
+        (t) => /^yes\b/.test(t),
+      ]);
+    }
+
+    // Relocation.
+    if (/relocat|willing to move|move to/.test(q) && P.willing_to_relocate != null && P.willing_to_relocate !== '') {
+      const yes = P.willing_to_relocate === true || /^(yes|true|y)$/i.test(String(P.willing_to_relocate));
+      return yes ? _pick(opts, [(t) => /^yes\b|willing|open to/.test(t) && !/\bnot\b/.test(t)])
+        : _pick(opts, [(t) => /^no\b|not willing|\bnot\b/.test(t)]);
+    }
+
+    // Notice period / start date: the nearest option to the profile's.
+    if (/notice|start|available|availability|join/.test(q) && P.notice_period) {
+      const want = _days(P.notice_period);
+      if (want != null) {
+        let best = '', gap = Infinity;
+        for (const t of opts) {
+          const d = _days(t);
+          if (d == null) continue;
+          const g = Math.abs(d - want) + (d < want ? 0.5 : 0);   // never promise sooner than true, on a tie
+          if (g < gap) { gap = g; best = t; }
+        }
+        if (best) return best;
+      }
+    }
+
+    // Years of experience given as ranges.
+    if (/years?/.test(q) && /experience/.test(q)) {
+      // A number the plain answer already worked out (it knows skill-specific
+      // years); the whole career only when the question is about the whole
+      // career, never for "years of Kubernetes".
+      const general = /years of (total |overall |professional |work |relevant |industry )?experience\??$|how many years of (total |overall |professional |work |relevant )?experience do you have\??$|total (years of )?experience/.test(q);
+      const n = /^\d+(\.\d+)?$/.test(w) ? parseFloat(w) : (general ? _totalYears(P) : null);
+      if (n != null) {
+        const hit = opts.find((t) => { const r = _yearsRange(t); return r && n >= r[0] && n <= r[1]; });
+        if (hit) return hit;
+      }
+    }
+
+    // A country written another way: "Republic of Ireland", "Ireland (IE)".
+    if (w && /country|nationality|citizenship|location|where/.test(q)) {
+      const code = _toIso(wanted);
+      const hit = opts.find((t) => _toIso(t) === code || _toIso(t.replace(/^republic of /i, '').replace(/\s*\(.*\)$/, '')) === code);
+      if (hit) return hit;
+    }
+
+    // The same answer in more words: the one option that shares most of them.
+    if (w && w.length > 2) {
+      const want = new Set(w.split(/[^a-z0-9]+/).filter((x) => x.length > 2));
+      let best = '', score = 0, tie = false;
+      for (const t of opts) {
+        const words = _lower(t).split(/[^a-z0-9]+/).filter((x) => x.length > 2);
+        if (!words.length) continue;
+        let both = 0;
+        for (const x of words) if (want.has(x)) both++;
+        const sc = both / (new Set(words).size + want.size - both);
+        if (sc > score) { score = sc; best = t; tie = false; } else if (sc === score && sc > 0) tie = true;
+      }
+      if (best && score >= 0.5 && !tie) return best;
+    }
+    return '';
+  }
+
+  function fillSelect(el, value, question, profile) {
     if (!el.options || !el.options.length) return false;
     // Skip if a real (non-placeholder) option is already chosen.
     const cur = el.options[el.selectedIndex];
@@ -1247,8 +1405,12 @@
     // Exact on the label, then exact on the value, then -- only when
     // one option qualifies -- the leading-segment rule that lets
     // "Ireland" select "Ireland (IE)".
-    const best = soleMatch(choosable, value)
-      || soleMatch(choosable, value, (opt) => opt.value);
+    let best = (value && (soleMatch(choosable, value)
+      || soleMatch(choosable, value, (opt) => opt.value))) || null;
+    if (!best && question) {
+      const text = chooseOption(question, choosable.map((o) => o.textContent), profile, value);
+      best = text ? choosable.find((o) => o.textContent === text) || null : null;
+    }
     if (!best) return false;
     const proto = el.ownerDocument.defaultView.HTMLSelectElement.prototype;
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, best.value);
@@ -1257,14 +1419,21 @@
     return el.value === best.value;
   }
 
-  function fillRadioGroup(doc, name, value) {
+  function fillRadioGroup(doc, name, value, question, profile) {
     if (!name) return false;
     const group = doc.querySelectorAll('input[type="radio"][name="' + escapeSelector(name) + '"]');
     if (!group.length) return false;
     for (const r of group) if (r.checked) return false;   // already answered
-    for (const r of group) {
+    const usable = Array.prototype.filter.call(group, (r) => !r.disabled && isVisible(r));
+    for (const r of usable) {
       const t = labelFor(r) || r.value;
-      if (!r.disabled && isVisible(r) && optionMatches(t, value)) { r.click(); return r.checked; }
+      if (value && optionMatches(t, value)) { r.click(); return r.checked; }
+    }
+    if (question) {
+      const texts = usable.map((r) => labelFor(r) || r.value);
+      const text = chooseOption(question, texts, profile, value);
+      const r = text ? usable[texts.indexOf(text)] : null;
+      if (r) { r.click(); return r.checked; }
     }
     return false;
   }
@@ -1278,17 +1447,15 @@
       const isInput = el.tagName === 'INPUT';
       const previous = el.value || '';
       if (previous || el.getAttribute('aria-disabled') === 'true') return false;
+      const question = options.question || '';
+      const profile = options.profile || null;
       el.click();
       try { el.focus(); } catch (e) {}
-
-      // A typeahead (LinkedIn's artdeco combobox, and most modern ATS)
-      // is an <input role="combobox">. Typing is what makes its listbox
-      // appear and filter; without it there is nothing to pick from.
-      if (isInput) {
-        setValue(el, value);
-        el.dispatchEvent(new KeyboardEvent('keydown', { key: value.slice(-1), bubbles: true }));
-        el.dispatchEvent(new KeyboardEvent('keyup', { key: value.slice(-1), bubbles: true }));
+      // Many widgets open on the mouse sequence or ArrowDown, not click().
+      for (const type of ['mousedown', 'mouseup']) {
+        try { el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })); } catch (e) {}
       }
+      try { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true })); } catch (e) {}
       // THE SUGGESTIONS DO NOT ARRIVE IN 350 MILLISECONDS.
       //
       // Greenhouse's Location field, and every other typeahead backed
@@ -1321,8 +1488,26 @@
         return found.filter((o) => isVisible(o) && o.getAttribute('aria-disabled') !== 'true');
       };
 
+      // READ THE LIST FIRST. The dropdown is opened and every option it
+      // offers is read, then the one that answers the question is picked:
+      // typing the answer first filtered away the very option meant
+      // ("Yes" hides "I am authorized to work in this country due to my
+      // nationality"). Typing is kept for search-as-you-type boxes that
+      // list nothing until something is typed.
+      const pickFrom = (list) => {
+        if (!list.length) return null;
+        const exact = value ? soleMatch(list, value) : null;
+        if (exact) return exact;
+        if (!question) return null;
+        const texts = list.map((o) => (o.textContent || '').replace(/\s+/g, ' ').trim());
+        const text = chooseOption(question, texts, profile, value);
+        return text ? list[texts.indexOf(text)] : null;
+      };
+
       let opts = [];
-      const deadline = Date.now() + 1500;
+      let chosen = null;
+      let typed = false;
+      const deadline = Date.now() + 2500;
       do {
         await new Promise((r) => setTimeout(r, 120));
         if (options.shouldContinue && !options.shouldContinue()) {
@@ -1331,10 +1516,34 @@
           return false;
         }
         opts = listOptions();
-        if (soleMatch(opts, value)) break;
+        chosen = pickFrom(opts);
+        if (chosen) break;
+        // Nothing listed yet (or nothing that answers it): a typeahead
+        // needs a few letters. The answer's first word is enough to bring
+        // up its options without filtering out a longer wording of it.
+        if (!typed && isInput && value && Date.now() > deadline - 1900) {
+          const probe = /^(yes|no)$/i.test(value) ? value : String(value).split(/\s+/)[0];
+          setValue(el, probe);
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: probe.slice(-1), bubbles: true }));
+          el.dispatchEvent(new KeyboardEvent('keyup', { key: probe.slice(-1), bubbles: true }));
+          typed = true;
+        }
       } while (Date.now() < deadline);
 
-      const chosen = soleMatch(opts, value);
+      // Still nothing: the whole answer, as the old path did, so a
+      // free-text typeahead (Location) keeps the applicant's own value.
+      if (!chosen && isInput && value) {
+        setValue(el, value);
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: value.slice(-1), bubbles: true }));
+        el.dispatchEvent(new KeyboardEvent('keyup', { key: value.slice(-1), bubbles: true }));
+        typed = true;
+        const until = Date.now() + 1500;
+        while (!chosen && Date.now() < until) {
+          await new Promise((r) => setTimeout(r, 120));
+          chosen = pickFrom(listOptions());
+        }
+      }
+
       if (chosen) {
         chosen.click();
         await new Promise((r) => setTimeout(r, 120));
@@ -1343,9 +1552,11 @@
         // click that put the value into the box IS the selection, and
         // demanding aria-selected as well threw those away.
         const shown = isInput ? el.value : el.textContent;
+        const picked = (chosen.textContent || '').replace(/\s+/g, ' ').trim();
         if (chosen.getAttribute('aria-selected') === 'true'
           || el.getAttribute('aria-expanded') === 'false'
-          || optionMatches(shown, value) || optionStartsWith(shown, value)) return true;
+          || optionMatches(shown, value) || optionStartsWith(shown, value)
+          || (picked && _lower(shown).includes(_lower(picked).slice(0, 20)))) return true;
       }
 
       // NOTHING MATCHED, AND AN EMPTY REQUIRED FIELD IS NOT THE SAFER ANSWER.
@@ -1465,17 +1676,23 @@
         } else {
           value = answerFor(label, profile, o);
         }
-        if (!value) continue;
-        answerable++;
+        // A choice control is answered from its own options even when no
+        // plain answer exists: "Where did you hear about us?" offering
+        // "Google search", or a work-authorisation question whose options
+        // are sentences. Every option is read before one is picked.
+        const isChoice = el.tagName === 'SELECT' || type === 'radio' || customDropdown;
+        if (!value && !isChoice) continue;
+        if (value) answerable++;
 
         if (el.tagName === 'SELECT') {
-          if (fillSelect(el, value)) filled++;
+          if (fillSelect(el, value, label, profile)) { filled++; if (!value) answerable++; }
         } else if (type === 'radio') {
           if (el.name && !seenRadio.has(el.name)) {
             seenRadio.add(el.name);
-            if (fillRadioGroup(doc, el.name, value)) filled++;
+            if (fillRadioGroup(doc, el.name, value, label, profile)) { filled++; if (!value) answerable++; }
           }
         } else if (type === 'checkbox') {
+          if (!value) continue;
           // Only affirmative consent boxes -- never opt-ins to marketing.
           if (o.allowConsent === true && !el.checked && /^(yes|true)$/i.test(String(value)) && /agree|acknowledge|consent|certif|attest|confirm|terms|privacy/i.test(label) && !/marketing|subscribe|newsletter/i.test(label)) {
             el.click();
@@ -1487,8 +1704,9 @@
           // text without ever committing a selection, so the step stays
           // invalid and the flow stalls on a field that looks filled.
           if (String(el.value || '').trim()) { alreadySet++; continue; }
-          if (await fillCustomDropdown(el, value, o)) filled++;
+          if (await fillCustomDropdown(el, value, Object.assign({}, o, { question: label, profile }))) { filled++; if (!value) answerable++; }
         } else {
+          if (!value) continue;
           if (String(el.value || '').trim()) { alreadySet++; continue; }  // respect user input
           if (setValue(el, value)) filled++;
         }
@@ -1558,7 +1776,7 @@
     labelFor, questionFor, answerFor, yesNoFor, isYesNoOptions, fillContainer, loadProfile, isToggleOn, DEFAULT_ON,
     authorisedCountries, countryInQuestion, authorisedForQuestion, _citizenshipCodes,
     normaliseProfile, _fieldOfStudy, _degreeLevel,
-    setValue, valueFitsField, fillSelect, fillRadioGroup, fillCustomDropdown,
+    setValue, valueFitsField, fillSelect, fillRadioGroup, fillCustomDropdown, chooseOption, HOW_HEARD,
     isVisible, optionMatches, optionStartsWith, soleMatch, escapeSelector, DEFAULTS, _isDecline,
     // Exported so the boundary between "motivation" and "claim", and the
     // length clamp, can be asserted directly rather than through a DOM.
