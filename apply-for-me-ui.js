@@ -22,8 +22,8 @@
     return n;
   };
   const send = (msg) => new Promise((r) => { try { chrome.runtime.sendMessage(msg, (x) => { void chrome.runtime.lastError; r(x || {}); }); } catch (e) { r({}); } });
-  const STATUS = { queued: 'Waiting', running: 'Working', ready: 'Ready to submit', 'needs-you': 'Needs you', failed: 'Failed', skipped: 'Skipped' };
-  const COLOR = { ready: 'var(--success)', 'needs-you': 'var(--warning)', failed: 'var(--error)', skipped: 'var(--text-secondary)' };
+  const STATUS = { queued: 'Waiting', running: 'Working', submitted: 'Submitted', ready: 'Ready to submit', 'needs-you': 'Needs you', failed: 'Failed', skipped: 'Skipped' };
+  const COLOR = { submitted: 'var(--success)', ready: 'var(--success)', 'needs-you': 'var(--warning)', failed: 'var(--error)', skipped: 'var(--text-secondary)' };
 
   // ---- the button --------------------------------------------------------
   function buildButton() {
@@ -34,11 +34,17 @@
     const btn = el('button', 'btn btn-primary btn-full', 'Apply for me');
     btn.id = 'jgApplyForMe';
     btn.type = 'button';
-    const help = el('p', 'setting-help', 'Opens the application, signs in to the job site if it asks, attaches your CV and cover letter, and fills every page from your profile and saved answers. It stops before Submit so you can check it.');
+    const help = el('p', 'setting-help', 'Opens the application, signs in to the job site if it asks, attaches your CV and cover letter, fills every page from your profile and saved answers, and submits it. If anything is left it cannot answer, it stops and tells you instead of submitting.');
+    const toggle = el('label', 'setting-help');
+    const box = el('input');
+    box.type = 'checkbox'; box.id = 'jgAutoSubmit';
+    toggle.append(box, ' Submit when everything checks out');
+    chrome.storage.local.get(['jg_auto_submit'], (r) => { box.checked = !(r && r.jg_auto_submit === false); });
+    box.addEventListener('change', () => chrome.storage.local.set({ jg_auto_submit: box.checked }));
     const status = el('p', 'setting-help');
     status.id = 'jgApplyStatus';
     status.setAttribute('aria-live', 'polite');
-    card.append(btn, help, status);
+    card.append(btn, toggle, help, status);
     const actions = panel.querySelector('.actions-card');
     if (actions && actions.nextSibling) panel.insertBefore(card, actions.nextSibling); else panel.appendChild(card);
     btn.addEventListener('click', start);
@@ -50,7 +56,7 @@
     if (!s || !job) return;
     s.textContent = (STATUS[job.status] || job.status) + (job.reason ? ': ' + job.reason : '');
     s.style.color = COLOR[job.status] || '';
-    const done = ['ready', 'needs-you', 'failed', 'skipped'].includes(job.status);
+    const done = ['submitted', 'ready', 'needs-you', 'failed', 'skipped'].includes(job.status);
     const b = $('jgApplyForMe');
     if (b) b.disabled = !done;
   }

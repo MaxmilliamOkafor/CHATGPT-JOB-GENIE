@@ -206,7 +206,8 @@
       await save(s);
       try { chrome.alarms.clear(WATCHDOG); } catch (e) {}
       await _closeTab(runner);
-      if (j && j.status === 'failed' && !j.ownTab) await _retireJobTab(jobTab);
+      // A failed job, and a submitted one, have nothing left to look at.
+      if (j && (j.status === 'failed' || j.status === 'submitted') && !j.ownTab) await _retireJobTab(jobTab);
       badge(s);
       scheduleNext();
     });

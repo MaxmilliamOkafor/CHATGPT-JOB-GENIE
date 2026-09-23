@@ -4,11 +4,12 @@
  * Runs in an extension page (the popup, or Bulk Apply's runner) and drives
  * apply-engine.js one step at a time in the job's tab: open the form,
  * get through the account wall, type a verification code, attach the
- * documents, fill each page, press Next, and stop on the final page with
- * everything checked. It never presses Submit.
+ * documents, fill each page, press Next, and on the final page press
+ * Submit when every check is clean (see apply-engine.js), then wait for the
+ * site to confirm. A posting it has submitted is never submitted again.
  *
  * run() resolves to:
- *   { state: 'ready' | 'needs-you' | 'blocked' | 'closed', reason, check, steps }
+ *   { state: 'submitted' | 'ready' | 'needs-you' | 'blocked' | 'closed' | 'already', reason, check, steps }
  *
  * window.ApplyDriver
  */
@@ -19,7 +20,16 @@
   const K_ACCOUNT = 'jg_ats_account';     // { email, password }
   const K_KNOWN = 'jg_ats_accounts';      // employer key -> when the account was made
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const RANK = { form: 5, verify: 4, auth: 3, jd: 2, blocked: 1 };
+  const RANK = { done: 6, form: 5, verify: 4, auth: 3, jd: 2, blocked: 1 };
+  const K_SUBMITTED = 'jg_submitted';     // posting -> when Job Genie submitted it
+  const K_AUTO = 'jg_auto_submit';        // false turns submitting off
+
+  function postingKey(url) {
+    try {
+      if (global.BulkQueue && global.BulkQueue.canonical) return global.BulkQueue.canonical(url);
+      const u = new URL(url); u.hash = ''; return u.toString();
+    } catch (e) { return String(url || ''); }
+  }
 
   // One employer, one account, across the hosts a job site serves it from.
   function accountKey(host) {
@@ -103,6 +113,12 @@
     }
 
     const { account, known } = await loadAccount();
+    // Submitting: on unless switched off, and never twice for one posting.
+    const store = await chrome.storage.local.get([K_SUBMITTED, K_AUTO]);
+    const jobKey = postingKey(o.jobUrl || tab.url);
+    const before = (store[K_SUBMITTED] || {})[jobKey];
+    const wantSubmit = o.submit !== undefined ? !!o.submit : store[K_AUTO] !== false;
+    let submitted = false;
     let authAttempts = 0;
     let attachedSig = '';
     let attached = null;
@@ -130,12 +146,26 @@
       // The same page three times in a row without progress is a stall.
       if (p.signature === lastSig) sameCount++; else { sameCount = 0; lastSig = p.signature; }
       if (sameCount >= 3 && p.kind !== 'verify' && p.kind !== 'auth') {
-        return { state: 'needs-you', reason: 'The page stopped changing. Everything Job Genie could fill is filled; finish it on the tab.', steps };
+        return { state: 'needs-you', reason: submitted
+          ? 'Submit was pressed, but the site did not show a confirmation. Check the tab.'
+          : 'The page stopped changing. Everything Job Genie could fill is filled; finish it on the tab.', steps };
       }
 
       let hostKey = '';
       try { hostKey = accountKey(new URL(here).hostname); } catch (e) {}
+      // The site's confirmation after our Submit is the finish line.
+      if (p.kind === 'done') {
+        if (submitted) {
+          const rec = (await chrome.storage.local.get([K_SUBMITTED]))[K_SUBMITTED] || {};
+          rec[jobKey] = Date.now();
+          await chrome.storage.local.set({ [K_SUBMITTED]: rec });
+          return { state: 'submitted', reason: 'Submitted. The site confirmed your application.', steps };
+        }
+        return { state: 'already', reason: 'This page already shows an application as received.', steps };
+      }
+
       const r = await stepIn(tabId, best.frameId, {
+        submit: wantSubmit && !submitted && !before,
         account, accountKnown: !!known[hostKey], authAttempts, code,
         attachedHere: attachedSig === p.signature,
         attached: attached ? { cv: !!(attached.cv && attached.cv.success), cover: !!(attached.cover && attached.cover.success) } : null,
@@ -144,6 +174,8 @@
       steps.push({ kind: p.kind, state: r.state, did: r.did || r.label || '' });
 
       if (r.state === 'moved') { await settle(tabId); continue; }
+      if (r.state === 'submitting') { submitted = true; say('Submitting your application...'); await settle(tabId); continue; }
+      if (r.state === 'confirmed') { lastSig = ''; continue; }
       if (r.state === 'opening') { say('Opening the application form...'); await settle(tabId); continue; }
       if (r.state === 'next') { say('Page filled. Going to the next page...'); await settle(tabId); continue; }
       if (r.state === 'needs-attach') {
@@ -181,8 +213,29 @@
         code = found.code;
         continue;
       }
+      if (r.state === 'blocked' && r.code === 'already-applied') return { state: 'already', reason: r.reason, steps };
       if (r.state === 'ready' || r.state === 'needs-you' || r.state === 'blocked') {
-        return Object.assign({ steps }, r, { reason: r.reason || describe(r) });
+        let reason = r.reason || describe(r);
+        if (submitted) {
+          // Submit was pressed and the site did not confirm: the form is
+          // showing why, or it needs a look.
+          reason = r.state === 'ready'
+            ? 'Submit was pressed, but the site did not show a confirmation. Check the tab.'
+            : 'Submit was pressed, but the form did not accept it: ' + reason;
+          return Object.assign({ steps }, r, { state: 'needs-you', reason });
+        }
+        if (r.state === 'ready' && before) {
+          return Object.assign({ steps }, r, { state: 'already', reason: 'Already submitted by Job Genie on ' + new Date(before).toLocaleDateString('en-GB') + ', so it was not sent again.' });
+        }
+        if (r.state === 'ready' && !wantSubmit) reason = describe(r);
+        else if (r.state === 'ready') {
+          const k = r.check || {};
+          const why = k.captcha ? 'there is a captcha only you can tick'
+            : !(attached && attached.cv) && p.upload && p.upload.cvEmpty ? 'your CV could not be confirmed as attached'
+              : 'no Submit button Job Genie could safely press was found';
+          reason = 'Filled and checked on the final page, but not submitted: ' + why + '. Review it and press Submit.';
+        }
+        return Object.assign({ steps }, r, { reason });
       }
     }
     return { state: 'needs-you', reason: 'Stopped after ' + MAX_STEPS + ' steps. Everything so far is filled on the tab.', steps };

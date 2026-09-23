@@ -12,9 +12,12 @@
  *   form     fill the page from your profile and saved answers, then
  *            Next, or stop at the final page
  *
- * IT NEVER SUBMITS. The final page is left filled and checked for you to
- * review and press Submit. The Submit control is found only so it is
- * never clicked, and so the driver knows it has reached the last page.
+ * SUBMITTING. With "Submit when everything checks out" on (the default),
+ * the final Submit is pressed only when the page is completely clean: no
+ * empty required field, no error the form shows, no captcha, the CV
+ * attached and every required written question answered. Anything less
+ * and the page is left filled for you, never submitted half-done. After
+ * the press, the site's own confirmation is what counts as submitted.
  *
  * No AI and no paid service: every answer comes from your profile and
  * the answers you have saved.
@@ -196,7 +199,17 @@
     }) || null;
   }
 
+  // The site's own word that the application went in.
+  const CONFIRMED = /thank(s| you) for (applying|your application|your interest in (joining|working)|submitting)|application (has been |was )?(received|submitted|sent|complete)|we('ve| have) (received|got) your application|successfully (submitted|applied)|your application is (on its way|complete|in)|you('ve| have) (successfully )?applied/i;
+  const ALREADY = /you('ve| have) already applied|already (submitted|applied) (an application|for this|to this)|application already (exists|submitted)/i;
+  function confirmed() {
+    const t = bodyText(5000);
+    return (CONFIRMED.test(t) || /\/(thank-?you|thanks|confirmation|success|submitted)\b/i.test(location.pathname)) && !findSubmit();
+  }
+
   function classify() {
+    if (confirmed()) return { kind: 'done' };
+    if (ALREADY.test(bodyText(5000))) return { kind: 'blocked', code: 'already-applied', reason: 'The site says you have already applied to this job.' };
     if (challenge()) return { kind: 'blocked', code: 'bot-challenge', reason: 'The site is asking to check you are human before it shows the form. Open the tab and complete the check.' };
     if (looksLikeVerify()) return { kind: 'verify' };
     if (looksLikeAuth()) return { kind: 'auth' };
@@ -460,6 +473,7 @@
     const o = opts || {};
     attachedNow = o.attached || null;
     const c = classify();
+    if (c.kind === 'done') return { state: 'confirmed' };
     if (c.kind === 'blocked') return { state: 'blocked', code: c.code, reason: c.reason };
     if (c.kind === 'verify') return verifyStep(o);
     if (c.kind === 'auth') return authStep(o);
@@ -480,6 +494,16 @@
     if (!k.finalPage && !needs) {
       const next = findNext();
       if (next) { setTimeout(() => realClick(next), 30); return { state: 'next', filled: f.filled, label: controlText(next).slice(0, 30) }; }
+    }
+    const clean = !needs && !k.written.some((w) => w.required) && !k.captcha && k.finalPage;
+    const cvOk = !uploadState().any || (o.attached && o.attached.cv) || !uploadState().cvEmpty;
+    // Press Submit only on a completely clean final page, once.
+    if (clean && cvOk && o.submit === true) {
+      const submit = findSubmit();
+      if (submit) {
+        setTimeout(() => realClick(submit), 60);
+        return { state: 'submitting', filled: f.filled, check: k, label: controlText(submit).slice(0, 40) };
+      }
     }
     return { state: needs || k.written.some((w) => w.required) ? 'needs-you' : 'ready', filled: f.filled, check: k };
   }

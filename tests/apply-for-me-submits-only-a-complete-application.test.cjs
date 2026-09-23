@@ -1,10 +1,12 @@
-// APPLY FOR ME DOES EVERYTHING UP TO SUBMIT, AND NEVER SUBMIT.
+// APPLY FOR ME APPLIES, AND SUBMITS ONLY A COMPLETE APPLICATION.
 //
 // One click: the posting is checked (a closed one costs nothing), the
 // form is opened, a job-site account is created or signed into, the
 // documents are attached, every page is filled from the profile and the
-// saved answers, and it stops on the final page with a list of what is
-// left. No AI and no paid service in any of it.
+// saved answers, and the final Submit is pressed only when the page is
+// completely clean. Anything less is left filled, with a list of what is
+// left. The site's own confirmation is what counts as submitted, and a
+// posting is never submitted twice. No AI and no paid service in any of it.
 //
 // Checked end to end in real Chromium against a stand-in job site; these
 // are the rules that make it safe.
@@ -28,15 +30,24 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
     t('"' + l + '" is not', !E.isSubmitLabel(l), l);
   }
 
-  // ---- by construction: Submit is found, never clicked
+  // ---- Submit is pressed in ONE place, and only on a completely clean page
   const engine = read('apply-engine.js');
-  t('the engine never clicks what findSubmit returns', !/realClick\(\s*findSubmit/.test(engine) && !/findSubmit\(\)\.click/.test(engine),
-    'a submit click exists');
-  const uses = (engine.match(/findSubmit\(\)/g) || []).length - 1;   // less its own definition
-  t('findSubmit is only asked whether this is the final page', uses === 1 && /finalPage: !!findSubmit\(\)/.test(engine), uses + ' uses');
-  t('Next is never a submit control', /!isSubmitLabel\(t\)/.test(read('apply-engine.js')), 'Next could be Submit');
+  const presses = engine.match(/realClick\(submit\)/g) || [];
+  t('Submit is pressed in exactly one place', presses.length === 1, presses.length + ' presses');
+  const guard = engine.slice(engine.indexOf('const clean = '), engine.indexOf('realClick(submit)'));
+  t('...only when nothing required is empty and the form shows no error', /const clean = !needs/.test(guard), guard.slice(0, 120));
+  t('...only when every required written question is answered', /!k\.written\.some\(\(w\) => w\.required\)/.test(guard), 'written questions ignored');
+  t('...never with a captcha on the page', /!k\.captcha/.test(guard), 'captcha ignored');
+  t('...only on the final page', /k\.finalPage/.test(guard), 'could submit a middle page');
+  t('...only with the CV attached', /cvOk/.test(guard) && /if \(clean && cvOk && o\.submit === true\)/.test(guard), 'CV not required');
+  t('...and only when asked to', /o\.submit === true/.test(guard), 'submits unasked');
+  t('Next is never a submit control', /!isSubmitLabel\(t\)/.test(engine), 'Next could be Submit');
   const driver = read('apply-driver.js');
   t('the driver has no click of its own', !/\.click\(|realClick/.test(driver), 'the driver clicks');
+  t('a posting already submitted is never submitted again', /submit: wantSubmit && !submitted && !before/.test(driver), 'no guard');
+  t('Submit is pressed at most once per run', /r\.state === 'submitting'\) \{ submitted = true/.test(driver), 'could press twice');
+  t('only the site\'s confirmation counts as submitted', /p\.kind === 'done'[\s\S]{0,80}if \(submitted\)/.test(driver) && /state: 'submitted'/.test(driver), 'no confirmation check');
+  t('submitting can be switched off', /store\[K_AUTO\] !== false/.test(driver) && /jg_auto_submit/.test(read('apply-for-me-ui.js')), 'no switch');
 
   // ---- job-site logins only, never social or personal accounts
   t('a social sign-in button is never pressed', /SOCIAL_RE\.test\(controlText\(b\)/.test(engine), 'social buttons pressable');
@@ -88,6 +99,9 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
 
   // ---- Bulk Apply and the popup use it
   const Q = require(path.join(DIR, 'bulk-queue.js'));
+  t('a confirmed submission is Submitted', Q.classify({ ok: true, apply: { state: 'submitted', reason: 'Submitted.' } }).status === 'submitted', 'status');
+  t('a job the site says you already applied to is Skipped', Q.classify({ ok: true, apply: { state: 'already', reason: 'x' } }).status === 'skipped', 'status');
+  t('a submitted posting counts as applied', Object.keys(Q.appliedIndex([], [{ status: 'submitted', key: 'k', finishedAt: 5 }])).includes('k'), 'not counted');
   t('a finished apply run is Ready to submit', Q.classify({ ok: true, apply: { state: 'ready', reason: 'Filled and checked.' } }).status === 'ready', 'status');
   t('a closed posting is Skipped', Q.classify({ ok: true, apply: { state: 'closed', reason: 'closed' } }).status === 'skipped', 'status');
   t('anything left for you is Needs you, with its reason',
@@ -96,7 +110,7 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
   t('the runner checks the posting before tailoring', runner.indexOf('postingCheck') > 0 && runner.indexOf('postingCheck') < runner.indexOf('app.tailorDocuments'), 'order');
   t('the runner reuses documents already tailored for the same job', /params\.get\('reuse'\) === '1'/.test(runner) && /if \(!reused\)/.test(runner), 'no reuse');
   const ctl = read('bulk-controller.js');
-  t('your own tab is never closed by a run', /ownTabOf/.test(ctl) && /j\.status === 'failed' && !j\.ownTab/.test(ctl), 'own tab closable');
+  t('your own tab is never closed by a run', /ownTabOf/.test(ctl) && /\(j\.status === 'failed' \|\| j\.status === 'submitted'\) && !j\.ownTab/.test(ctl), 'own tab closable');
   const html = read('popup.html');
   for (const f of ['mailbox-codes.js', 'apply-driver.js', 'bulk-queue.js', 'apply-for-me-ui.js']) t('popup.html loads ' + f, html.includes('src="' + f + '"'), f);
   t('the engine files the driver injects exist', ['autofill-core.js', 'application-validator.js', 'apply-engine.js'].every((f) => fs.existsSync(path.join(DIR, f))), 'missing file');

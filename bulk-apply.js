@@ -11,7 +11,7 @@
   let filter = 'all';
 
   const FILTERS = [
-    ['all', 'All'], ['queued', 'Waiting'], ['ready', 'Ready to submit'], ['needs-you', 'Needs you'],
+    ['all', 'All'], ['queued', 'Waiting'], ['submitted', 'Submitted'], ['ready', 'Ready to submit'], ['needs-you', 'Needs you'],
     ['failed', 'Failed'], ['skipped', 'Skipped'],
   ];
 
@@ -62,7 +62,7 @@
   async function renderSettings() {
     const box = $('settingsStrip');
     let cfg = {};
-    try { cfg = await chrome.storage.local.get(['autofill_enabled', 'followup_enabled', 'ats_session']); } catch (e) {}
+    try { cfg = await chrome.storage.local.get(['autofill_enabled', 'followup_enabled', 'ats_session', 'jg_auto_submit']); } catch (e) {}
     box.textContent = '';
     const line = (label, on, onText, offText) => {
       const d = el('div', '', label + ': ');
@@ -72,6 +72,7 @@
     line('Logged in', !!(cfg.ats_session && cfg.ats_session.access_token), 'Yes', 'No, log in from the popup first');
     line('AI ATS Page Autofill', cfg.autofill_enabled === true, 'On, forms are filled', 'Off, forms are left for you');
     line('Follow-up email', cfg.followup_enabled !== false, 'On', 'Off');
+    line('Submit', cfg.jg_auto_submit !== false, 'On, when every check is clean', 'Off, you press Submit');
   }
 
   // ---- render
@@ -87,7 +88,7 @@
     $('skipBtn').disabled = !run.currentId;
     $('stopBtn').disabled = !(running || paused);
 
-    const done = c.ready + c['needs-you'] + c.failed + c.skipped;
+    const done = c.submitted + c.ready + c['needs-you'] + c.failed + c.skipped;
     const total = c.total;
     $('progressFill').style.width = total ? Math.round((done / total) * 100) + '%' : '0';
     const current = run.currentId ? Q.find(state, run.currentId) : null;
@@ -95,7 +96,7 @@
     if (current) line = 'Working on ' + (current.title || hostOf(current.url)) + (current.company ? ' at ' + current.company : '') + '. ' + c.queued + ' waiting.';
     else if (running) line = 'Starting the next job...';
     else if (paused) line = 'Paused. ' + c.queued + ' waiting. The job in progress was allowed to finish.';
-    else if (total) line = done + ' of ' + total + ' done. ' + c.ready + ' ready to submit, ' + c['needs-you'] + ' need you.';
+    else if (total) line = done + ' of ' + total + ' done. ' + c.submitted + ' submitted, ' + c.ready + ' ready to submit, ' + c['needs-you'] + ' need you.';
     else line = 'Nothing running.';
     if (running && c.queued) {
       const avg = averageMinutes();
@@ -168,7 +169,7 @@
 
       const tdA = el('td', 'actions');
       const act = (label, fn) => { const b = el('button', 'btn btn-link', label); b.type = 'button'; b.addEventListener('click', fn); tdA.appendChild(b); };
-      if ((j.status === 'ready' || j.status === 'needs-you') && j.tabId) {
+      if ((j.status === 'ready' || j.status === 'needs-you' || (j.status === 'submitted' && j.ownTab)) && j.tabId) {
         act('Open tab', async () => {
           const r = await send({ action: 'JG_BULK_FOCUS', id: j.id });
           if (r.error) window.open(j.url, '_blank', 'noopener');
@@ -225,7 +226,7 @@
         state = Q.normalise(changes[Q.STORAGE_KEY].newValue);
         render();
       }
-      if (changes.autofill_enabled || changes.followup_enabled || changes.ats_session) renderSettings();
+      if (changes.autofill_enabled || changes.followup_enabled || changes.ats_session || changes.jg_auto_submit) renderSettings();
     });
     renderSettings();
     load();

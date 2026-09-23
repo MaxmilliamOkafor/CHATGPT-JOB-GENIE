@@ -213,6 +213,7 @@
       apply = await withTimeout(window.ApplyDriver.run(tabId, {
         attach: () => app.attachBothDocuments(),
         company: app.currentJob.company || '',
+        jobUrl: app.currentJob.url || '',
         checkPosting: false,
       }), 4 * 60 * 1000, { state: 'needs-you', reason: 'Filling the form took longer than 4 minutes. What was done is on the tab.' });
     } else {

@@ -23,12 +23,13 @@
   const STATUS = {
     queued: 'Waiting',
     running: 'Working',
+    submitted: 'Submitted',
     ready: 'Ready to submit',
     'needs-you': 'Needs you',
     failed: 'Failed',
     skipped: 'Skipped',
   };
-  const FINISHED = new Set(['ready', 'needs-you', 'failed', 'skipped']);
+  const FINISHED = new Set(['submitted', 'ready', 'needs-you', 'failed', 'skipped']);
 
   // Tags the boards and job sites hang off shared links. The same posting
   // behind a different one is the same posting.
@@ -93,7 +94,7 @@
       if (k) idx[k] = Math.max(idx[k] || 0, Number(h.timestamp) || 1);
     }
     for (const j of Array.isArray(jobs) ? jobs : []) {
-      if (j && (j.status === 'ready' || j.status === 'needs-you') && j.key) {
+      if (j && (j.status === 'submitted' || j.status === 'ready' || j.status === 'needs-you') && j.key) {
         idx[j.key] = Math.max(idx[j.key] || 0, Number(j.finishedAt) || 1);
       }
     }
@@ -170,6 +171,8 @@
     // Apply for me ran: its own account of the form is the answer.
     if (r.apply && r.apply.state) {
       const why = String(r.apply.reason || '').slice(0, 300);
+      if (r.apply.state === 'submitted') return { status: 'submitted', reason: why || 'Submitted. The site confirmed your application.' };
+      if (r.apply.state === 'already') return { status: 'skipped', reason: why || 'You have already applied to this job.' };
       if (r.apply.state === 'ready') return { status: 'ready', reason: why || 'Filled and checked on the final page. Review it and press Submit.' };
       if (r.apply.state === 'closed') return { status: 'skipped', reason: why || 'This posting is closed.' };
       return { status: 'needs-you', reason: why || 'Some steps are left for you on the tab.' };
@@ -254,7 +257,7 @@
   }
 
   function counts(state) {
-    const c = { total: 0, queued: 0, running: 0, ready: 0, 'needs-you': 0, failed: 0, skipped: 0 };
+    const c = { total: 0, queued: 0, running: 0, submitted: 0, ready: 0, 'needs-you': 0, failed: 0, skipped: 0 };
     for (const j of normalise(state).jobs) { c.total++; c[j.status] = (c[j.status] || 0) + 1; }
     return c;
   }
