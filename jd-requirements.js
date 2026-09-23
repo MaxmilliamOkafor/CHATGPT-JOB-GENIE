@@ -323,6 +323,26 @@
   const _TOOL_CUE = /\b(?:such as|e\.g\.,?|i\.e\.,?|including|like|for example|experience (?:with|in|using|of)|proficien\w* (?:in|with)|knowledge of|familiar\w* with|expertise (?:in|with)|skills? (?:in|with)|using|with|in|of|on)\s+/gi;
   const _LIST_SPLIT = /\s*(?:,|\/|;|\bor\b|\band\b|&)\s*/;
   const _WORD = /^(?:[A-Z][\w.+#-]*|[a-z]+[A-Z][\w.+#-]*|\d[\w.+#-]*)$/;
+  // Places are not skills: "Washington State" from the pay notice, "Mars"
+  // from a mission statement, a city from the office list.
+  const _PLACE = new RegExp('^(?:' + [
+    'mars', 'moon', 'earth',
+    'alabama', 'alaska', 'arizona', 'arkansas', 'california', 'colorado', 'connecticut', 'delaware', 'florida',
+    'georgia', 'hawaii', 'idaho', 'illinois', 'indiana', 'iowa', 'kansas', 'kentucky', 'louisiana', 'maine',
+    'maryland', 'massachusetts', 'michigan', 'minnesota', 'mississippi', 'missouri', 'montana', 'nebraska',
+    'nevada', 'new hampshire', 'new jersey', 'new mexico', 'new york', 'north carolina', 'north dakota', 'ohio',
+    'oklahoma', 'oregon', 'pennsylvania', 'rhode island', 'south carolina', 'south dakota', 'tennessee', 'texas',
+    'utah', 'vermont', 'virginia', 'washington', 'west virginia', 'wisconsin', 'wyoming',
+    'ireland', 'england', 'scotland', 'wales', 'britain', 'united kingdom', 'united states', 'america', 'canada',
+    'mexico', 'brazil', 'germany', 'france', 'spain', 'italy', 'portugal', 'netherlands', 'belgium', 'poland',
+    'sweden', 'norway', 'denmark', 'finland', 'switzerland', 'austria', 'india', 'china', 'japan', 'singapore',
+    'australia', 'new zealand', 'europe', 'asia', 'africa',
+    'london', 'dublin', 'cork', 'belfast', 'manchester', 'edinburgh', 'paris', 'berlin', 'munich', 'madrid',
+    'barcelona', 'lisbon', 'amsterdam', 'redmond', 'seattle', 'hawthorne', 'austin', 'boston', 'chicago',
+    'san francisco', 'los angeles', 'toronto', 'sydney', 'bangalore',
+  ].join('|') + ')(?:\\s+(?:state|city|county|area|region|office))?$', 'i');
+  function isPlace(term) { return _PLACE.test(String(term || '').trim()); }
+
   function namedTools(statement, header) {
     const text = String(statement || '');
     const out = [];
@@ -333,6 +353,7 @@
       const low = v.toLowerCase();
       if (_NOT_A_TOOL.has(low) || v.split(' ').every((w) => _NOT_A_TOOL.has(w.toLowerCase()))) return;
       if (header && header.has(low)) return;
+      if (isPlace(v)) return;
       if (/^\d+$/.test(v)) return;
       if (!out.some((o) => o.toLowerCase() === low)) out.push(v);
     };
@@ -352,7 +373,13 @@
         for (const item of items) {
           const words = item.trim().split(/\s+/);
           const run = [];
-          for (const w of words) { if (_WORD.test(w.replace(/[(),]/g, ''))) run.push(w); else break; }
+          for (const w of words) {
+            const bare = w.replace(/[(),]/g, '');
+            // "STARLINK services": a word in capitals longer than an
+            // acronym is emphasis or a brand, not a tool the job uses.
+            if (/^[A-Z]{7,}$/.test(bare)) break;
+            if (_WORD.test(bare)) run.push(w); else break;
+          }
           if (run.length && run.length <= 3) add(run.join(' '));
           if (!run.length) break;       // the list has ended
         }
@@ -364,8 +391,22 @@
     // Internal capitals: gRPC, PowerPoint, MongoDB, OpenTelemetry.
     for (const w of text.match(/\b(?:[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*)\b/g) || []) add(w);
     // Acronyms, with a version where one is attached: DAX, CRR, IFRS 9.
-    for (const w of text.match(/\b[A-Z]{2,6}(?:\s\d{1,5}\b)?/g) || []) {
-      if (!_NOT_AN_ACRONYM.has(w.split(' ')[0])) add(w);
+    //
+    // WHOLE WORDS ONLY. Without the closing boundary this took the first
+    // six letters of every capitalised heading word, and a SpaceX posting
+    // written in capitals produced COUNTR, EXPERI, QUALIF, REQUIR, RESPON
+    // and STARLI as requirements, and they went onto a real CV. Text that
+    // is mostly capitals is a heading or a shouted title, not a list of
+    // acronyms, so it is not read for them at all; nor is a degree line,
+    // where "STEM" is a subject, not a skill.
+    const letters = text.replace(/[^A-Za-z]/g, '');
+    const shouting = letters.length >= 12 && letters.replace(/[^A-Z]/g, '').length / letters.length > 0.6;
+    if (!shouting && !scholastic) {
+      // A plural is the same acronym: "payment APIs", "program KPIs".
+      for (const raw of text.match(/\b[A-Z]{2,6}(?:\s\d{1,5})?s?\b/g) || []) {
+        const w = /^[A-Z]{2,6}s$/.test(raw) ? raw.slice(0, -1) : raw;
+        if (!_NOT_AN_ACRONYM.has(w.split(' ')[0])) add(w);
+      }
     }
     return out;
   }
@@ -430,7 +471,18 @@
       offset += line.length + 1;
       if (!line.trim()) continue;
 
-      if (_isHeading(lines, i)) {
+      // A HEADING WRITTEN INLINE IS STILL A HEADING. Scraped postings often
+      // arrive as "RESPONSIBILITIES: - Lead the launch... - Build..." on one
+      // line, and the heading was never seen: the whole posting stayed
+      // unclassified, so the pay notice and the legal footer were read as
+      // requirements. The heading sets the section, and the rest of the
+      // line is read as its content. Offsets still point into the source.
+      let lineRel = 0;
+      const inl = /^\s*([A-Z][A-Za-z &/'’()-]{2,60}?)\s*:\s+(?=\S)/.exec(line);
+      const inlCls = inl ? classifyHeading(inl[1]) : null;
+      if (inlCls) { section = inlCls; lineRel = inl[0].length; }
+
+      if (!lineRel && _isHeading(lines, i)) {
         const cls = classifyHeading(line);
         if (cls) {
           section = cls;
@@ -455,9 +507,24 @@
       // Bullets split on their own; prose splits into sentences, so one
       // paragraph mixing a duty and a benefit is judged per statement.
       const pieces = [];
-      const bullet = /^\s*(?:[-*•·◦]|\d+[.)])\s*/.exec(line);
-      if (bullet) {
-        pieces.push([bullet[0].length, line.slice(bullet[0].length)]);
+      const rest = line.slice(lineRel);
+      const bullet = /^\s*(?:[-*•·◦]|\d+[.)])\s*/.exec(rest);
+      // Bullets run together on one line: " - Lead ... - Build ...".
+      const inlineBullets = [...rest.matchAll(/(?:^|\s)[-•·◦▪]\s+(?=[A-Z0-9])/g)];
+      if (inlineBullets.length >= 2 || (bullet && inlineBullets.length >= 1 && inlineBullets[0].index > 0)) {
+        for (let b = 0; b < inlineBullets.length; b++) {
+          const from = inlineBullets[b].index + inlineBullets[b][0].length;
+          const to = b + 1 < inlineBullets.length ? inlineBullets[b + 1].index : rest.length;
+          if (b === 0 && inlineBullets[0].index > 0) pieces.push([lineRel, rest.slice(0, inlineBullets[0].index)]);
+          pieces.push([lineRel + from, rest.slice(from, to)]);
+        }
+      } else if (bullet) {
+        pieces.push([lineRel + bullet[0].length, rest.slice(bullet[0].length)]);
+      } else if (lineRel) {
+        for (const m of rest.matchAll(/[^.!?]+[.!?]*/g)) {
+          if (m[0].trim()) pieces.push([lineRel + m.index, m[0]]);
+        }
+        if (!pieces.length) pieces.push([lineRel, rest]);
       } else {
         let at = 0;
         for (const m of line.matchAll(/[^.!?]+[.!?]*/g)) {
@@ -567,14 +634,34 @@
         if (p) { header.add(p); for (const w of p.split(/\s+/)) if (w.length > 2) header.add(w); }
       }
     }
-    const scanned = statements.map((st) => {
+    // THE PREAMBLE IS THE COMPANY'S STORY. Where a posting has sections,
+    // everything before the first one is about the employer ("the ultimate
+    // goal of enabling human life on Mars"), and a name read there is a
+    // product or a place, not a tool the job uses.
+    // PAY AND LEGAL TEXT BY WHAT IT SAYS, NOT ONLY BY ITS HEADING. A
+    // posting scraped without its headings leaves the pay notice and the
+    // equal-opportunity paragraph unlabelled, and "Compensation", "Total
+    // Rewards", "Washington State" and "Accessibility" were then read as
+    // requirements. A statement that reads as pay, benefits or the legal
+    // footer is filed there whatever heading it lost.
+    const PAY = /\bpay range\b|\bbase salary\b|\bsalary range\b|\$\s?\d[\d,.]*\s*(?:-|to)\s*\$?\s?\d|\btotal rewards\b|\b401\(?k\)?|\bpaid (?:time off|vacation|holidays?|leave)\b|\bparental leave\b|\bhealth(?:care)? (?:insurance|benefits)\b|\bstock (?:options|grants?)\b|\blong-term incentives\b|\bcompany stock\b|\bthis position may be located\b|\bpension (?:scheme|plan)\b/i;
+    const LEGAL = /\bequal opportunity\b|\breasonable accommodation\b|\bexport (?:regulations|control)\b|\bitar\b|\bu\.s\. (?:citizen|person|government)\b|\bprotected (?:veteran|characteristic)\b|\bregardless of (?:race|gender|age)\b/i;
+    for (const st of statements) {
+      if (st.section === SECTION.BENEFITS || st.section === SECTION.LEGAL) continue;
+      if (PAY.test(st.text)) st.section = SECTION.BENEFITS;
+      else if (LEGAL.test(st.text) && st.section === SECTION.UNKNOWN) st.section = SECTION.LEGAL;
+    }
+    const JOB = new Set([SECTION.REQUIRED, SECTION.PREFERRED, SECTION.RESPONSIBILITY, SECTION.SOFT]);
+    const firstSection = statements.findIndex((st) => JOB.has(st.section));
+    const scanned = statements.map((st, idx) => {
       const named = tx ? tx.sweep(st.text, 12).map((h) => h.label) : [];
       for (const extra of dutyConcepts(st.text)) if (!named.includes(extra)) named.push(extra);
       // Named tools the taxonomy does not carry. Anything it DOES know is
       // already in `named` under its canonical label, so a raw duplicate
       // is not added beside it.
       const known = new Set(named.map((n) => (tx ? tx.keyOf(n) : n.toLowerCase())));
-      for (const tool of namedTools(st.text, header)) {
+      const preamble = firstSection > 0 && idx < firstSection && st.section === SECTION.UNKNOWN;
+      for (const tool of (preamble ? [] : namedTools(st.text, header))) {
         const k = tx ? tx.keyOf(tool) : tool.toLowerCase();
         if (known.has(k)) continue;
         // "BI" is the end of "Power BI", not a second requirement.
@@ -901,7 +988,18 @@
       // It survives only when the posting literally contains it in a
       // section that states requirements.
       if (!tx.groupOf(term)) {
-        const literal = statements.some((st) => COVERED.has(st.section)
+        if (isPlace(term)) {
+          dropped.push({ term, reason: 'a place, not a skill' });
+          continue;
+        }
+        const firstSection = statements.findIndex((st) => st.section === SECTION.REQUIRED
+          || st.section === SECTION.PREFERRED || st.section === SECTION.RESPONSIBILITY || st.section === SECTION.SOFT);
+        // Not from a degree line either: "a STEM discipline" names a
+        // subject to have studied, not a skill to list.
+        const SCHOLASTIC = /\b(?:degree|graduate|bachelor|master'?s|bsc|msc|phd|diploma|discipline|university|college)\b/i;
+        const literal = statements.some((st, idx) => COVERED.has(st.section)
+          && !(firstSection > 0 && idx < firstSection && st.section === SECTION.UNKNOWN)
+          && !SCHOLASTIC.test(st.text)
           && tx.appearsIn(st.text, term));
         if (literal) { kept.push(term); continue; }
         dropped.push({ term, reason: 'not stated in any requirements section' });
@@ -927,7 +1025,7 @@
   global.JDRequirements = {
     extract, toKeywords, segment, resolve, classifyHeading, classifyProse,
     filterAgainstPosting, dutyConcepts,
-    SECTION, COVERED, AMBIGUOUS, VAGUE, CONDITION, VERSION, namedTools,
+    SECTION, COVERED, AMBIGUOUS, VAGUE, CONDITION, VERSION, namedTools, isPlace,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.JDRequirements;
 })(typeof window !== 'undefined' ? window : globalThis);

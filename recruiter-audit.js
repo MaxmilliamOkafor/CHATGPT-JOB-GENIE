@@ -3813,6 +3813,9 @@
     for (const kw of _flatKeywords(jobKeywords)) {
       const term = String(kw || '').trim();
       if (!term || !_TOOL_ITEM.test(term) || term.length > 30) continue;
+      // A word in capitals longer than an acronym ("MANAGE", from a
+      // shouted heading) is never a tool to write into a sentence.
+      if (/^[A-Z]{6,}$/.test(term)) continue;
       if (has(expText(), term)) continue;              // already in a bullet
       const cat = TX && TX.categoryOf ? TX.categoryOf(term) : null;
       if (cat === 'Soft Skills' || cat === 'Domain Expertise') continue;
