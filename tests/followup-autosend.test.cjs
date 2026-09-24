@@ -9,7 +9,10 @@ const iStore=src.indexOf('ats_lastGeneratedDocuments: lastRun');
 const iSend=src.indexOf('await this.autoSendFollowup();');
 t('DOCX artifacts built before send', iDocx>0 && iDocx<iSend, 'docx@'+iDocx+' send@'+iSend);
 t('documents persisted before send', iStore>0 && iStore<iSend, 'store@'+iStore+' send@'+iSend);
-t('send is called exactly once in the flow', (src.match(/await this\.autoSendFollowup\(\);/g)||[]).length===1);
+// Once in the tailoring flow. The uploaded-CV path (followupWithUploadedCv)
+// is a separate run that never tailors.
+const tailorFlow = src.slice(src.indexOf('  async tailorDocuments('), src.indexOf('\n  }\n', src.indexOf('await this.autoSendFollowup();')));
+t('send is called exactly once in the flow', (tailorFlow.match(/await this\.autoSendFollowup\(\);/g)||[]).length===1);
 
 // --- the method's guards
 const m=/^  async autoSendFollowup\(\) \{[\s\S]*?\n  \}/m.exec(src);

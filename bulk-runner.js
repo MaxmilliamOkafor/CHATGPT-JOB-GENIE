@@ -241,6 +241,17 @@
         checkPosting: false,
         onStatus: step,
       }), 4 * 60 * 1000, { state: 'needs-you', reason: 'Filling the form took longer than 4 minutes. What was done is on the tab.' }) : null;
+      // The follow-up, once the site has confirmed the application: a note
+      // saying "I applied" is only sent for an application that went in.
+      let followup = null;
+      if (applied && applied.state === 'submitted' && typeof app.followupWithUploadedCv === 'function') {
+        step('Sending your follow-up email...');
+        try {
+          await withTimeout(app.followupWithUploadedCv(uploaded), 90000, null);
+          const o = (await chrome.storage.local.get(['followup_last_outcome'])).followup_last_outcome;
+          if (o && o.at >= started) followup = { state: o.state, message: o.message };
+        } catch (e) {}
+      }
       await report({
         ok: true,
         title: app.currentJob.title || '',
@@ -249,7 +260,7 @@
         missing: [],
         attached: { cv: !!(attach && attach.cv && attach.cv.success), cvMessage: (attach && attach.cv && attach.cv.message) || '', cover: false, coverMessage: '', coverRequired: false },
         form: { hasForm: false },
-        followup: null,
+        followup,
         usedUploadedCv: uploaded.name,
         apply: applied ? { state: applied.state, reason: applied.reason } : null,
       });

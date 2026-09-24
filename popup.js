@@ -2359,6 +2359,9 @@ class ATSTailor {
   // {{attachment_note}} can never claim an attachment that is not there.
   followupAttachments() {
     if (document.getElementById('followupAttachToggle')?.checked === false) return [];
+    // A job applied to with the CV uploaded on the website: that CV goes
+    // on the note, as it is.
+    if (Array.isArray(this._followupFiles) && this._followupFiles.length) return this._followupFiles.slice();
     const g = this.generatedDocuments || {};
     const safe = (n, fallback) => String(n || fallback).replace(/[\r\n"]/g, '').trim() || fallback;
 
@@ -10658,6 +10661,22 @@ class ATSTailor {
       return this._uploadedCv;
     } catch (e) {
       return null;
+    }
+  }
+
+  /**
+   * The follow-up note for a job applied to with your uploaded CV: the
+   * same note, recipient rules and spam guard as a tailored job, with the
+   * uploaded CV attached.
+   */
+  async followupWithUploadedCv(up) {
+    this._followupFiles = [{ filename: up.name, base64: up.base64, mimeType: up.mime }];
+    try {
+      // followupDetectContact guards itself, so this cannot throw here.
+      this.contactDetection = this.followupDetectContact().catch(() => null);
+      await this.autoSendFollowup().catch((e) => console.warn('[ATS Tailor] follow-up failed:', e && e.message));
+    } finally {
+      this._followupFiles = null;
     }
   }
 
