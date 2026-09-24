@@ -30,7 +30,7 @@ const pop = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
 const auto = /^  async autoSendFollowup\(\) \{[\s\S]*?\n  \}/m.exec(pop)[0];
 t('an address published for hiring is sent in the background', /publishedForHiring = sameAddress/.test(auto) && /company-careers-page/.test(auto) && /job-context\|recruiting-mailbox/.test(auto) && /await this\.followupSend\(\{ test: false \}\)/.test(auto), 'not sent');
 t('...a built, looked-up or stand-in address opens Gmail to check first', /enriched\|company-email-format\|fallback/.test(auto), 'sent unchecked');
-t('the tailoring stores the profile it loaded, so the note has your name', /if \(p && \(p\.first_name \|\| p\.email\)\) \{\s*try \{ await chrome\.storage\.local\.set\(\{ ats_profile: p \}\)/.test(pop), 'not stored');
+t('the tailoring stores the profile it loaded, so the note has your name', /if \(p && \(p\.first_name \|\| p\.email\)\) \{\s*try \{ await chrome\.storage\.local\.set\(\{ ats_profile: ATSTailor\.withoutSecrets\(p\) \}\)/.test(pop), 'not stored');
 t('...and the note falls back to it when nothing is stored', /Object\.assign\(\{\}, this\._cachedProfile \|\| \{\}, storedProfile\)/.test(pop), 'no fallback');
 
 console.log(`\n${PASS} passed, ${FAIL} failed`);

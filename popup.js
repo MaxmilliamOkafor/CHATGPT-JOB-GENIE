@@ -536,7 +536,7 @@ class ATSTailor {
           console.log('[ATS Tailor] ⚡ Using cached profile for base CV');
           this.baseCVContent = cached;
           this.baseCVSource = 'uploaded';
-          await chrome.storage.local.set({ ats_profile: cached });
+          await chrome.storage.local.set({ ats_profile: ATSTailor.withoutSecrets(cached) });
           // Kept on the instance too: _profileEvidenceBlob runs on a
           // synchronous path and cannot await storage.
           this._cachedProfile = cached;
@@ -579,7 +579,7 @@ class ATSTailor {
       const profiles = await profileRes.json();
       const profile = profiles?.[0];
       if (profile && (profile.first_name || profile.email)) {
-        try { await chrome.storage.local.set({ ats_profile: profile }); } catch (e) {}
+        try { await chrome.storage.local.set({ ats_profile: ATSTailor.withoutSecrets(profile) }); } catch (e) {}
         this._cachedProfile = profile;
       }
       
@@ -616,7 +616,7 @@ class ATSTailor {
             }
             
             // Store in chrome.storage for debug panel access
-            await chrome.storage.local.set({ ats_profile: parsedData[0] });
+            await chrome.storage.local.set({ ats_profile: ATSTailor.withoutSecrets(parsedData[0]) });
             this._cachedProfile = parsedData[0];
             
             // WIRE UP Parse CV Debug panel
@@ -5587,6 +5587,17 @@ class ATSTailor {
     this.updateUI();
   }
 
+  /**
+   * The profile as it is kept in the browser for the page filler and the
+   * follow-up: everything except your AI keys, which only the server needs.
+   */
+  static withoutSecrets(profile) {
+    if (!profile || typeof profile !== 'object') return profile;
+    const out = Object.assign({}, profile);
+    for (const k of Object.keys(out)) if (/api_?key|secret|token|password/i.test(k)) delete out[k];
+    return out;
+  }
+
   /** A page off the known hosts counts as a posting when it reads like one. */
   static looksLikePosting(job) {
     if (!job || !String(job.title || '').trim()) return false;
@@ -8150,7 +8161,7 @@ class ATSTailor {
       // storage, and it was only stored when a CV file had been uploaded:
       // without one the note was signed with the login email alone.
       if (p && (p.first_name || p.email)) {
-        try { await chrome.storage.local.set({ ats_profile: p }); } catch (e) {}
+        try { await chrome.storage.local.set({ ats_profile: ATSTailor.withoutSecrets(p) }); } catch (e) {}
       }
       const rawCity = String(p.city || '').split('|')[0].trim();
       const rawCountry = String(p.country || '').trim();

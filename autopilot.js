@@ -36,11 +36,19 @@
   const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndudHBsZG9tZ2p1dHd1ZnBobnBnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjY2MDY0NDAsImV4cCI6MjA4MjE4MjQ0MH0.vOXBQIg6jghsAby2MA1GfE-MNTRZ9Ny1W2kfUHGUzNM';
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // Your AI keys stay on the server's side: never in the browser copy.
+  const withoutSecrets = (p) => {
+    const out = Object.assign({}, p || {});
+    for (const k of Object.keys(out)) if (/api_?key|secret|token|password/i.test(k)) delete out[k];
+    return out;
+  };
+
   /** Your profile: from the popup, from storage, or straight from your account. */
   async function loadProfile(given, session) {
     if (given && typeof given === 'object' && Object.keys(given).length) {
-      await chrome.storage.local.set({ ats_profile: given });
-      return given;
+      const clean = withoutSecrets(given);
+      await chrome.storage.local.set({ ats_profile: clean });
+      return clean;
     }
     const stored = (await chrome.storage.local.get(['ats_profile'])).ats_profile;
     if (stored && (stored.first_name || stored.firstName || stored.email)) return stored;
@@ -52,7 +60,7 @@
       if (!r.ok) return null;
       const rows = await r.json();
       const p = rows && rows[0];
-      if (p) { await chrome.storage.local.set({ ats_profile: p }); return p; }
+      if (p) { const clean = withoutSecrets(p); await chrome.storage.local.set({ ats_profile: clean }); return clean; }
     } catch (e) {}
     return null;
   }
