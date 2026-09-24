@@ -20,7 +20,7 @@
   const K_ACCOUNT = 'jg_ats_account';     // { email, password }
   const K_KNOWN = 'jg_ats_accounts';      // employer key -> when the account was made
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const RANK = { done: 6, form: 5, verify: 4, auth: 3, jd: 2, blocked: 1 };
+  const RANK = { done: 6, form: 5, verify: 4, auth: 3, board: 2, jd: 2, blocked: 1 };
   const K_SUBMITTED = 'jg_submitted';     // posting -> when Job Genie submitted it
   const K_AUTO = 'jg_auto_submit';        // false turns submitting off
 

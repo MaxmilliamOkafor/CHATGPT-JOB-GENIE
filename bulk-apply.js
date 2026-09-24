@@ -48,9 +48,9 @@
 
   // ---- add
   async function addText(text, source) {
-    const urls = Q.parseInput(text);
-    if (!urls.length) { say('No links found. Each job link starts with http:// or https://.', 'error'); return; }
-    const r = await send({ action: 'JG_BULK_ADD', items: urls.map((url) => ({ url, source })) });
+    const jobs = Q.jobsFromText(text);
+    if (!jobs.length) { say('No job links found. Each job link starts with http:// or https://.', 'error'); return; }
+    const r = await send({ action: 'JG_BULK_ADD', items: jobs.map((j) => ({ url: j.url, title: j.title || '', company: j.company || '', source })) });
     if (r.error) { say('Could not add: ' + r.error, 'error'); return; }
     const bits = [r.added + ' job' + (r.added === 1 ? '' : 's') + ' added'];
     if (r.already) bits.push(r.already + ' already applied to (marked Skipped)');

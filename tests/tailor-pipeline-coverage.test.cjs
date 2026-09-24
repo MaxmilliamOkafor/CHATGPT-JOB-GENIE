@@ -50,7 +50,7 @@ t('a frame that has no upload field cannot mask one that does',
 t('frame IDs are discovered without a new permission',
   /allFrames: true[\s\S]{0,200}frameId/.test(popupJs), 'would need webNavigation');
 t('it still works when frame discovery fails',
-  /if \(!frameIds\.length\) return \(await ask\(undefined\)\)/.test(popupJs), 'no top-frame fallback');
+  /if \(!frameIds\.length\) \{\s*const top = await ask\(undefined\);\s*if \(top\) return top;/.test(popupJs), 'no top-frame fallback');
 
 // ---- 5. the attach itself is generic, not per-platform ---------------
 t('any file input is considered, on any ATS',

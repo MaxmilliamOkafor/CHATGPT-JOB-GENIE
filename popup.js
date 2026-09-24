@@ -1839,11 +1839,10 @@ class ATSTailor {
       return;
     }
     
-    const lines = this.bulkCsvRaw.split('\n').map(l => l.trim()).filter(Boolean);
-    this.bulkCsvJobs = lines.slice(1).map(line => {
-      const [url] = line.split(',').map(s => s.trim().replace(/"/g, ''));
-      return { url, status: 'pending' };
-    }).filter(job => job.url && (job.url.includes('job') || job.url.includes('career') || job.url.includes('workday') || job.url.includes('greenhouse')));
+    // The same reader as the Bulk Apply page: the job link column is found
+    // by its header, not assumed to be the first column.
+    this.bulkCsvJobs = (window.BulkQueue ? window.BulkQueue.jobsFromText(this.bulkCsvRaw) : [])
+      .map((j) => Object.assign({ status: 'pending' }, j));
     
     this.updateBulkUI();
     this.showToast(`Parsed ${this.bulkCsvJobs.length} job URLs`, 'success');
@@ -1869,7 +1868,7 @@ class ATSTailor {
       return;
     }
     const send = (msg) => new Promise((r) => chrome.runtime.sendMessage(msg, (x) => { void chrome.runtime.lastError; r(x || {}); }));
-    const added = await send({ action: 'JG_BULK_ADD', items: this.bulkCsvJobs.map((j) => ({ url: j.url, source: 'CSV' })) });
+    const added = await send({ action: 'JG_BULK_ADD', items: this.bulkCsvJobs.map((j) => ({ url: j.url, title: j.title || '', company: j.company || '', source: 'CSV' })) });
     await send({ action: 'JG_BULK_START' });
     this.showToast('Added ' + (added.added || 0) + ' job(s) to Bulk Apply and started.', 'success');
     chrome.tabs.create({ url: chrome.runtime.getURL('bulk-apply.html') });
@@ -5581,6 +5580,14 @@ class ATSTailor {
     this.updateUI();
   }
 
+  /** A page off the known hosts counts as a posting when it reads like one. */
+  static looksLikePosting(job) {
+    if (!job || !String(job.title || '').trim()) return false;
+    const d = String(job.description || '');
+    if (d.length < 150) return false;
+    return /responsibilit|requirement|qualification|what you(?:'ll| will)? (?:do|bring|need)|about the (?:role|job|position)|you (?:have|bring|will)|experience (?:with|in|of)|skills|apply/i.test(d);
+  }
+
   isSupportedHost(hostname) {
     return SUPPORTED_HOSTS.some(h => hostname === h || hostname.endsWith(`.${h}`));
   }
@@ -5611,13 +5618,13 @@ class ATSTailor {
         return false;
       }
 
+      // ANY SITE IS READ. A fixed list of about a hundred hosts used to
+      // refuse everything else before looking, so a CSV of Lever, Ashby,
+      // Indeed, Rippling, BambooHR or company careers links failed almost
+      // entirely. A host outside the list is accepted when the page reads
+      // as a posting; the list only decides who needs that check.
       const url = new URL(tab.url);
-      if (!this.isSupportedHost(url.hostname)) {
-        this.currentJob = null;
-        this.updateJobDisplay();
-        this.setStatus(`Unsupported: ${url.hostname}`, 'error');
-        return false;
-      }
+      const listedHost = this.isSupportedHost(url.hostname);
 
       const results = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
@@ -5643,6 +5650,12 @@ class ATSTailor {
         this.currentJob = null;
         this.updateJobDisplay();
         this.setStatus('This is a results list. Open a job posting.', 'error');
+        return false;
+      }
+      if (!listedHost && !ATSTailor.looksLikePosting(fresh)) {
+        this.currentJob = null;
+        this.updateJobDisplay();
+        this.setStatus('No job posting found on this page', 'error');
         return false;
       }
 
@@ -10568,7 +10581,11 @@ class ATSTailor {
       frameIds = (frames || []).map((f) => f.frameId).filter((id) => id !== undefined);
     } catch (e) { /* fall back to the top frame below */ }
 
-    if (!frameIds.length) return (await ask(undefined)) || { success: false, message: 'No response from the page' };
+    if (!frameIds.length) {
+      const top = await ask(undefined);
+      if (top) return top;
+      return message.action === 'attachDocument' ? this.attachByInjection(tabId, message) : { success: false, message: 'No response from the page' };
+    }
 
     let lastAnswer = null;
     for (const frameId of frameIds) {
@@ -10576,7 +10593,56 @@ class ATSTailor {
       if (r && r.success) return r;
       if (r) lastAnswer = r;
     }
+    // NOBODY ANSWERED: the page scripts only load on the sites they list,
+    // so on any other careers site the CV was never attached and the run
+    // stopped at "Resume/CV required". The attach module is standalone,
+    // so it is put on the page and used directly.
+    if (!lastAnswer && message.action === 'attachDocument') return this.attachByInjection(tabId, message);
     return lastAnswer || { success: false, message: 'No upload field found in any frame' };
+  }
+
+  /** Attach a document on a page where no Job Genie page script is running. */
+  async attachByInjection(tabId, message) {
+    try {
+      await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['document-attachments.js'] });
+      const results = await chrome.scripting.executeScript({
+        target: { tabId, allFrames: true },
+        args: [{ type: message.type, docx: message.docx, filename: message.filename }],
+        func: async (m) => {
+          const A = window.JobGenieAttachments;
+          if (!A) return { success: false, message: 'The attach module did not load on this page.' };
+          const inputs = Array.from(document.querySelectorAll('input[type="file"]'));
+          if (!inputs.length) return { success: false, skipped: true, message: 'No upload field on this page.' };
+          let b64 = String(m.docx || '');
+          if (b64.includes(',')) b64 = b64.split(',')[1];
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          const name = String(m.filename || (m.type === 'cover' ? 'Cover_Letter' : 'CV')).replace(/\.(pdf|docx|txt)$/i, '') + '.docx';
+          const file = new File([bytes], name, { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', lastModified: Date.now() });
+          const labelOf = (el) => {
+            const parts = [el.getAttribute('aria-label') || '', el.name || '', el.id || ''];
+            if (el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) parts.push(l.textContent || ''); }
+            const wrap = el.closest('label'); if (wrap) parts.push(wrap.textContent || '');
+            let p = el.parentElement;
+            for (let i = 0; i < 3 && p; i++, p = p.parentElement) {
+              if (p.querySelectorAll('input[type="file"]').length > 1) break;
+              parts.push((p.textContent || '').slice(0, 200));
+            }
+            return parts.join(' ').toLowerCase();
+          };
+          const kindOf = (el) => { const t = labelOf(el); return /cover/.test(t) ? 'cover' : /resume|r\u00e9sum\u00e9|\bcv\b|curriculum/.test(t) ? 'cv' : ''; };
+          const matches = (el) => kindOf(el) === m.type || (m.type === 'cv' && inputs.length === 1 && kindOf(el) !== 'cover');
+          window.__JG_FILE_ATTACH_AUTHORISED__ = true;
+          try { return await A.replace({ doc: document, file, kind: m.type, matches }); }
+          finally { window.__JG_FILE_ATTACH_AUTHORISED__ = false; }
+        },
+      });
+      const all = (results || []).map((r) => r && r.result).filter(Boolean);
+      return all.find((r) => r.success) || all.find((r) => !r.skipped) || all[0] || { success: false, skipped: true, message: 'No upload field found.' };
+    } catch (e) {
+      return { success: false, message: 'Could not attach on this page: ' + ((e && e.message) || e) };
+    }
   }
 
   async attachDocument(type, tabId) {

@@ -199,6 +199,42 @@
     }) || null;
   }
 
+  // ── COOKIE BANNERS ──────────────────────────────────────────────────
+  // A consent banner sits over the Apply button and the form, and a click
+  // under it lands on the banner. Closed first, with the least consent the
+  // banner offers: "Reject all" or "Necessary only" before "Accept".
+  const COOKIE_BOX = '[id*="cookie" i],[class*="cookie" i],[id*="consent" i],[class*="consent" i],[id*="onetrust" i],[id*="CybotCookiebot" i],[class*="cc-window" i],[id*="didomi" i],[id*="usercentrics" i],[class*="gdpr" i],[aria-label*="cookie" i],[role="dialog"],[role="alertdialog"]';
+  function cookieButton() {
+    const boxes = deepAll(COOKIE_BOX, 40).filter((b) => visible(b) && /cookie|consent|privacy|tracking/i.test(norm(b.textContent).slice(0, 1500)));
+    for (const prefer of [/^(reject|decline|deny|refuse)( all| optional| non-essential| additional)?( cookies)?$|necessary (cookies )?only|only (necessary|essential|required)|essential (cookies )?only|continue without accepting/i,
+      /^(accept|allow|agree|ok|okay|got it|i agree|i understand|understood|close)( all)?( cookies)?$|^accept (all|and close)/i]) {
+      for (const b of boxes) {
+        const btn = Array.from(b.querySelectorAll('button,[role="button"],a,input[type="button"],input[type="submit"]'))
+          .find((x) => visible(x) && prefer.test(controlText(x)) && !/settings|preferences|manage|customi[sz]e|more info|learn more/i.test(controlText(x)));
+        if (btn) return btn;
+      }
+    }
+    return null;
+  }
+
+  // ── JOB BOARDS ──────────────────────────────────────────────────────
+  // Indeed and LinkedIn list jobs whose application is on the employer's
+  // own site: the "Apply on company site" link goes there. Their own
+  // one-click forms need your Indeed or LinkedIn login, which Job Genie
+  // never signs into.
+  const BOARD_HOST = /(^|\.)(indeed\.[a-z.]+|linkedin\.com|glassdoor\.[a-z.]+|ziprecruiter\.com)$/i;
+  function companySiteLink() {
+    return deepAll('a[href],button,[role="button"]', 400).filter(enabled).find((el) => {
+      const t = controlText(el);
+      return /apply on (the )?(company|employer)('?s)? (site|website)|apply on company|continue to (the )?(company|employer) (site|website)|apply externally|external apply/i.test(t)
+        || (el.tagName === 'A' && /^apply( now)?$/i.test(t) && el.href && !BOARD_HOST.test(safeHost(el.href)) && /^https?:/i.test(el.href));
+    }) || null;
+  }
+  function safeHost(u) { try { return new URL(u, location.href).hostname; } catch (e) { return ''; } }
+  function boardOnlyApply() {
+    return deepAll('button,a,[role="button"]', 300).filter(enabled).some((el) => /^(easy apply|apply now|indeed apply|apply with indeed|quick apply)$/i.test(controlText(el)));
+  }
+
   // The site's own word that the application went in.
   const CONFIRMED = /thank(s| you) for (applying|your application|your interest in (joining|working)|submitting)|application (has been |was )?(received|submitted|sent|complete)|we('ve| have) (received|got) your application|successfully (submitted|applied)|your application is (on its way|complete|in)|you('ve| have) (successfully )?applied/i;
   const ALREADY = /you('ve| have) already applied|already (submitted|applied) (an application|for this|to this)|application already (exists|submitted)/i;
@@ -216,6 +252,10 @@
     if (hasApplicationForm()) return { kind: 'form' };
     if (CLOSED.test(bodyText(6000)) || /not found|no longer|expired/i.test(document.title || '')) {
       return { kind: 'blocked', code: 'expired', reason: 'This posting is closed and no longer takes applications.' };
+    }
+    if (BOARD_HOST.test(location.hostname)) {
+      if (companySiteLink()) return { kind: 'board' };
+      if (boardOnlyApply()) return { kind: 'blocked', code: 'board-login', reason: 'This job only takes applications through ' + (/linkedin/i.test(location.hostname) ? 'LinkedIn Easy Apply' : /indeed/i.test(location.hostname) ? 'Indeed\'s own form' : 'the job board\'s own form') + ', which needs your login there. Job Genie never signs into it. Open the tab to apply yourself.' };
     }
     if (applyTrigger()) return { kind: 'jd' };
     if (/^(jobs|careers|all jobs|open (positions|roles)|search jobs|current openings)\b/i.test(document.title || '')
@@ -488,9 +528,19 @@
   async function step(opts) {
     const o = opts || {};
     attachedNow = o.attached || null;
+    const cookie = cookieButton();
+    if (cookie) { realClick(cookie); await new Promise((r) => setTimeout(r, 400)); }
     const c = classify();
     if (c.kind === 'done') return { state: 'confirmed' };
     if (c.kind === 'blocked') return { state: 'blocked', code: c.code, reason: c.reason };
+    if (c.kind === 'board') {
+      const l = companySiteLink();
+      const to = l && l.tagName === 'A' && /^https?:/i.test(l.href) ? l.href : '';
+      // Followed in this tab, so the run stays in the one job tab.
+      if (to) setTimeout(() => location.assign(to), 30);
+      else { try { if (l.target) l.target = '_self'; } catch (e) {} setTimeout(() => realClick(l), 30); }
+      return { state: 'opening', label: controlText(l).slice(0, 40) };
+    }
     if (c.kind === 'verify') return verifyStep(o);
     if (c.kind === 'auth') return authStep(o);
     if (c.kind === 'jd') {

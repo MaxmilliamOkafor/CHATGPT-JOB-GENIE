@@ -69,6 +69,90 @@
     return out;
   }
 
+  // ── A CSV, READ BY ITS HEADERS ──────────────────────────────────────
+  //
+  // Exports carry several links a row: the job, the application, the
+  // company's website, its LinkedIn page, its logo. Every link used to be
+  // queued as a job (the dashboard) or only the first column was read (the
+  // popup), so most rows failed. The job link is now found by its header,
+  // with the title and company from theirs.
+  function csvRows(text) {
+    const rows = [];
+    let row = [], cell = '', q = false;
+    const t = String(text || '').replace(/^\uFEFF/, '');
+    const delim = (t.split('\n')[0].match(/\t/g) || []).length > (t.split('\n')[0].match(/,/g) || []).length ? '\t'
+      : (t.split('\n')[0].match(/;/g) || []).length > (t.split('\n')[0].match(/,/g) || []).length ? ';' : ',';
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (q) {
+        if (c === '"' && t[i + 1] === '"') { cell += '"'; i++; }
+        else if (c === '"') q = false;
+        else cell += c;
+      } else if (c === '"') q = true;
+      else if (c === delim) { row.push(cell.trim()); cell = ''; }
+      else if (c === '\n' || c === '\r') {
+        if (c === '\r' && t[i + 1] === '\n') i++;
+        row.push(cell.trim()); cell = '';
+        if (row.some((x) => x)) rows.push(row);
+        row = [];
+      } else cell += c;
+    }
+    row.push(cell.trim());
+    if (row.some((x) => x)) rows.push(row);
+    return rows;
+  }
+
+  const NOT_A_JOB_LINK = /\.(?:png|jpe?g|gif|svg|webp|ico|css|js)(?:[?#]|$)|linkedin\.com\/(?:company|school|in)\/|glassdoor\.[a-z.]+\/(?:Overview|Reviews)|crunchbase\.com|facebook\.com|twitter\.com|x\.com\/|instagram\.com|youtube\.com|logo\.clearbit\.com|gravatar\.com/i;
+  const BOARD_ONLY = /(?:^|\.)(?:linkedin\.com|indeed\.[a-z.]+|glassdoor\.[a-z.]+|ziprecruiter\.com|jobright\.ai|simplify\.jobs|otta\.com|welcometothejungle\.com|wellfound\.com)$/i;
+
+  /** Could this link be a job posting or its application? */
+  function isJobLink(url) {
+    let u;
+    try { u = new URL(url); } catch (e) { return false; }
+    if (!/^https?:$/.test(u.protocol) || NOT_A_JOB_LINK.test(url)) return false;
+    // A bare homepage is never a posting.
+    if ((u.pathname === '/' || !u.pathname) && !u.search) return false;
+    return true;
+  }
+
+  function _host(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return ''; } }
+
+  /** Jobs from pasted text or a CSV: [{ url, title, company }]. */
+  function jobsFromText(text) {
+    const s = String(text || '');
+    const rows = csvRows(s);
+    const head = rows[0] || [];
+    const headerLike = rows.length >= 2 && head.filter((h) => h && !/^https?:\/\//i.test(h)).length >= Math.max(1, Math.ceil(head.length / 2));
+    if (!headerLike) {
+      return parseInput(s).filter(isJobLink).map((url) => ({ url }));
+    }
+    const H = head.map((h) => h.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim());
+    const skipCol = (h) => /company (?:url|site|website|link|linkedin|page|domain)|website|homepage|domain|logo|image|avatar|icon|photo|linkedin (?:company|profile)|glassdoor|crunchbase|twitter|facebook|recruiter (?:url|linkedin|profile)|hiring manager (?:url|linkedin)|profile/.test(h);
+    const rank = (h) => /apply|application/.test(h) ? 3 : /job (?:url|link|posting)|posting|listing|vacancy|position (?:url|link)|^url$|^link$|^href$|job$/.test(h) ? 2 : /url|link/.test(h) ? 1 : 0;
+    const cols = H.map((h, i) => ({ i, r: skipCol(h) ? -1 : rank(h) })).filter((c) => c.r >= 0).sort((a, b) => b.r - a.r);
+    const col = (re) => H.findIndex((h) => re.test(h));
+    const tCol = col(/^(?:job )?title$|position|role$|job name|^job$/);
+    const cCol = col(/^company(?: name)?$|employer|organi[sz]ation|^org$/);
+    const out = [];
+    for (const r of rows.slice(1)) {
+      const cands = [];
+      for (const c of cols) {
+        const cell = r[c.i] || '';
+        const m = cell.match(/https?:\/\/[^\s,;"'<>|]+/i);
+        if (m) cands.push({ url: m[0].replace(/[).\]}>]+$/, ''), r: c.r });
+      }
+      // A header with no link column at all: any job-like link in the row.
+      if (!cands.length) for (const cell of r) { const m = String(cell).match(/https?:\/\/[^\s,;"'<>|]+/i); if (m) cands.push({ url: m[0], r: 0 }); }
+      const ok = cands.filter((c) => isJobLink(c.url) && canonical(c.url));
+      if (!ok.length) continue;
+      // The employer's own application beats a job board's copy of it: a
+      // LinkedIn or Indeed link needs their login to apply.
+      ok.sort((a, b) => (BOARD_ONLY.test(_host(a.url)) ? 1 : 0) - (BOARD_ONLY.test(_host(b.url)) ? 1 : 0) || b.r - a.r);
+      out.push({ url: ok[0].url, title: tCol >= 0 ? (r[tCol] || '') : '', company: cCol >= 0 ? (r[cCol] || '') : '' });
+    }
+    return out;
+  }
+
   function empty() {
     return { jobs: [], run: { state: 'idle', currentId: null, jobTabId: null, runnerTabId: null, windowId: null, startedAt: 0 }, seq: 0 };
   }
@@ -280,7 +364,7 @@
 
   const api = {
     STORAGE_KEY, JOB_TIMEOUT_MS, GAP_MS, STATUS, FINISHED,
-    canonical, parseInput, empty, normalise, appliedIndex, addJobs, find, next,
+    canonical, parseInput, jobsFromText, csvRows, isJobLink, empty, normalise, appliedIndex, addJobs, find, next,
     classify, start, finish, requeue, remove, clearFinished, isStale, counts, toCsv,
   };
   root.BulkQueue = api;
