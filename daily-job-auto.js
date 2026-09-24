@@ -22,6 +22,7 @@
     companies: 'dailyJobSearchCompanies',
     jobs: 'dailyJobSearchJobs',
     taken: 'dailyJobSearchExported',
+    seen: 'dailyJobSearchSeen',
   };
   const KEEP_DAYS = 30;
 
@@ -42,7 +43,7 @@
   }
 
   async function run() {
-    const got = await chrome.storage.local.get([K.settings, K.companies, K.jobs, K.taken]);
+    const got = await chrome.storage.local.get([K.settings, K.companies, K.jobs, K.taken, K.seen]);
     const companies = got[K.companies] || [];
     if (!companies.length) {
       await chrome.storage.local.set({ [K.last]: { at: Date.now(), fetched: 0, matched: 0, newCount: 0, failed: [], note: 'No companies to ask yet.' } });
@@ -53,7 +54,12 @@
     const matched = F.filterForForm(r.all, got[K.settings] || {}, now);
     const previous = A.pruneOlderThan(got[K.jobs] || [], KEEP_DAYS, now, 'postedAt');
     const m = F.merge(previous, matched, got[K.taken] || {});
+    // New means not seen on an earlier day, the same as on the page.
+    const before = got[K.seen] || {};
+    m.newCount = m.jobs.filter((j) => A.isNew(before, j.url, Date.now()) && !A.wasExported(got[K.taken] || {}, j.url)).length;
+    const seen = A.markSeen(before, m.jobs, Date.now());
     await chrome.storage.local.set({
+      [K.seen]: seen,
       [K.jobs]: m.jobs,
       [K.last]: { at: Date.now(), fetched: r.all.length, matched: matched.length, newCount: m.newCount, failed: r.failed.slice(0, 20) },
     });

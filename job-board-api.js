@@ -238,8 +238,13 @@
           || (Array.isArray(r.departments) && r.departments[0] && r.departments[0].name)),
         remote: r.isRemote === true || r.remote === true
           || /\bremote\b/i.test(_text(r.location || (r.categories && r.categories.location))),
-        postedAt: _iso(r.updated_at || r.createdAt || r.publishedAt || r.published_at
-          || r.first_published || r.updatedAt),
+        // WHEN IT WAS POSTED, NOT WHEN IT WAS LAST TOUCHED. Greenhouse's
+        // updated_at moves every time an employer edits or re-saves a
+        // listing, so a job posted weeks ago read as new every day and
+        // passed "last 24 hours" again. first_published is the real date;
+        // updated_at is used only when a board gives nothing else.
+        postedAt: _iso(r.first_published || r.published_at || r.publishedAt || r.publishedDate
+          || r.createdAt || r.created_at || r.updated_at || r.updatedAt),
         id: _text(r.id || r.jobId),
         url,
         // Everything a filter can be asked about, in one field. Kept off
@@ -511,6 +516,31 @@
   }
 
   /** The ones that have never been exported. */
+  // ── SEEN BEFORE ─────────────────────────────────────────────────────
+  // When each posting was first seen, so what was shown on an earlier day
+  // is not shown as new again. A posting stays "new" for NEW_FOR_MS after
+  // it first appears, so fetching twice in one sitting does not hide it.
+  const NEW_FOR_MS = 12 * 3600 * 1000;
+  const _seenKey = (url) => String(url || '').split('#')[0].split('?')[0].replace(/\/+$/, '').toLowerCase();
+  /** Stamps each job with firstSeen; returns the updated map. */
+  function markSeen(seen, jobs, now) {
+    const map = Object.assign({}, seen || {});
+    const t = Number(now) || Date.now();
+    for (const j of Array.isArray(jobs) ? jobs : []) {
+      if (!j || !j.url) continue;
+      const k = _seenKey(j.url);
+      if (!map[k]) map[k] = t;
+      j.firstSeen = map[k];
+    }
+    // Forget what was seen over 60 days ago; it is long closed.
+    for (const k of Object.keys(map)) if (t - map[k] > 60 * 86400000) delete map[k];
+    return map;
+  }
+  function isNew(seen, url, now) {
+    const at = (seen || {})[_seenKey(url)];
+    return !at || (Number(now) || Date.now()) - at < NEW_FOR_MS;
+  }
+
   function freshOnly(jobs, taken) {
     return (Array.isArray(jobs) ? jobs : []).filter((j) => j && !wasExported(taken, j.url));
   }
@@ -548,7 +578,7 @@
 
   const api = {
     BOARDS, CSV_COLUMNS, WINDOW_HOURS,
-    markExported, wasExported, freshOnly, pruneOlderThan, pruneExported,
+    markExported, wasExported, freshOnly, pruneOlderThan, pruneExported, markSeen, isNew, NEW_FOR_MS,
     boardOf, tokenFromUrl, harvestTokens, apiUrlFor, parseJobs, toCsv, toScraperCsv, dedupe, since,
     isPostingUrl, canonicalPostingUrl, unwrapRedirect, harvestPostings,
     hoursFor, recentOnly, matchesAny, matchJobs,

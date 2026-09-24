@@ -69,6 +69,24 @@
     await _closeTab(id);
   }
 
+  // The queue is done: the Bulk Apply window closes, unless it holds a job
+  // still waiting on you, in which case only the spare blank tab goes.
+  async function _closeFinishedWindow(s) {
+    const wid = s.run.windowId;
+    if (!wid) return;
+    try {
+      const tabs = await chrome.tabs.query({ windowId: wid });
+      const waiting = new Set((s.jobs || []).filter((j) => (j.status === 'needs-you' || j.status === 'ready') && j.tabId).map((j) => j.tabId));
+      if (!tabs.some((t) => waiting.has(t.id))) {
+        await chrome.windows.remove(wid);
+        const n = await load(); n.run.windowId = null; n.run.blankTabId = null; await save(n);
+      } else if (s.run.blankTabId) {
+        await _closeTab(s.run.blankTabId);
+        const n = await load(); n.run.blankTabId = null; await save(n);
+      }
+    } catch (e) {}
+  }
+
   function badge(s) {
     try {
       const c = Q.counts(s);
@@ -107,6 +125,7 @@
         await save(s);
         badge(s);
         try { chrome.alarms.clear(WATCHDOG); } catch (e) {}
+        await _closeFinishedWindow(s);
         return;
       }
       s = Q.start(s, job.id, Date.now());
@@ -206,8 +225,11 @@
       await save(s);
       try { chrome.alarms.clear(WATCHDOG); } catch (e) {}
       await _closeTab(runner);
-      // A failed job, and a submitted one, have nothing left to look at.
-      if (j && (j.status === 'failed' || j.status === 'submitted') && !j.ownTab) await _retireJobTab(jobTab);
+      // DONE MEANS CLOSED. A failed, skipped or submitted job has nothing
+      // left to look at. Your own tab closes once the site has confirmed
+      // the application. A job waiting on you keeps its tab.
+      if (j && (j.status === 'failed' || j.status === 'submitted' || j.status === 'skipped') && !j.ownTab) await _retireJobTab(jobTab);
+      if (j && j.status === 'submitted' && j.ownTab) setTimeout(() => _closeTab(j.ownTab), 3000);
       badge(s);
       scheduleNext();
     });

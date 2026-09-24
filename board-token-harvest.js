@@ -104,4 +104,18 @@
     new MutationObserver(schedule).observe(document.documentElement,
       { childList: true, subtree: true });
   } catch (_) { /* observer unavailable: the single pass above still ran */ }
+
+  // DONE: a tab the Daily Job Search page opened only to read these links
+  // is closed once they are read (the page quiet for a few seconds). A
+  // search you opened yourself is never touched.
+  let doneTimer = null;
+  function doneSoon() {
+    clearTimeout(doneTimer);
+    doneTimer = setTimeout(async () => {
+      try { await harvest(); } catch (_) {}
+      try { chrome.runtime.sendMessage({ action: 'JG_SEARCH_TAB_DONE' }, () => void chrome.runtime.lastError); } catch (_) {}
+    }, 4000);
+  }
+  doneSoon();
+  try { new MutationObserver(doneSoon).observe(document.documentElement, { childList: true, subtree: true }); } catch (_) {}
 })();

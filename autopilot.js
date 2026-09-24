@@ -27,7 +27,7 @@
   if (!F || !A || !D || !M || !Q || !B || typeof chrome === 'undefined' || !chrome.storage) return;
 
   const K = {
-    last: 'jg_autopilot_last', starter: 'jg_starter_seen', progress: 'jg_autopilot_progress',
+    last: 'jg_autopilot_last', starter: 'jg_starter_seen', progress: 'jg_autopilot_progress', offered: 'jg_autopilot_offered',
     settings: 'dailyJobSearchSettings', companies: 'dailyJobSearchCompanies', taken: 'dailyJobSearchExported',
   };
   // Fixed, so there is nothing to set: up to 10 jobs a run, fit of 40% or more.
@@ -127,7 +127,7 @@
   }
 
   async function _run(o) {
-    const got = await chrome.storage.local.get([K.settings, K.companies, K.taken, K.starter, 'ats_job_history', 'jg_submitted', 'ats_session']);
+    const got = await chrome.storage.local.get([K.settings, K.companies, K.taken, K.starter, K.offered, 'ats_job_history', 'jg_submitted', 'ats_session']);
     const finish = async (r) => {
       await chrome.storage.local.set({
         [K.last]: Object.assign({ at: Date.now() }, r),
@@ -186,9 +186,12 @@
     const inQueue = new Set(queue.jobs.map((j) => j.key));
     const taken = got[K.taken] || {};
     const corpus = M.profileText(profile);
+    // FRESH: never a job already offered to you on an earlier day, as well
+    // as never one applied to, queued or exported.
+    const offered = got[K.offered] || {};
     const fresh = matched.filter((j) => {
       const key = Q.canonical(j.url);
-      return key && !applied[key] && !inQueue.has(key) && !A.wasExported(taken, j.url);
+      return key && !applied[key] && !inQueue.has(key) && !A.wasExported(taken, j.url) && A.isNew(offered, j.url, Date.now());
     });
     const scored = fresh.map((j) => {
       const r = M.score(j.text || j.title, corpus);
@@ -205,6 +208,8 @@
       await B.handle({ action: 'JG_BULK_START' });
       await chrome.storage.local.set({ [K.taken]: A.markExported(taken, pick.map((x) => x.j.url)) });
     }
+    // What this run showed you (applied to or listed) is not offered again.
+    await chrome.storage.local.set({ [K.offered]: A.markSeen(offered, scored.slice(0, pick.length + 10).map((x) => x.j), Date.now()) });
     return finish({
       ok: true, companies: companies.length, seeded, discovered: found, fetched: fetched.all.length,
       matched: matched.length, eligible: scored.length, queued: added,
@@ -213,7 +218,7 @@
       more: scored.slice(pick.length, pick.length + 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, url: x.j.url })),
       reason: added
         ? 'Found ' + scored.length + ' job' + (scored.length === 1 ? '' : 's') + ' that fit you. Applying to the best ' + added + '.'
-        : (matched.length ? 'No new jobs fit you well enough today (' + matched.length + ' matched your titles, all applied to or below ' + c.minFit + '% fit).'
+        : (matched.length ? 'No new jobs fit you well enough today (' + matched.length + ' matched your titles, all already offered, applied to or below ' + c.minFit + '% fit).'
           : 'No open jobs matched your titles and locations at the ' + companies.length + ' companies checked.'),
     });
   }

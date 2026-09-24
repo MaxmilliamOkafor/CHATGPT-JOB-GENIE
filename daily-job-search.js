@@ -10,6 +10,7 @@
   const COMPANIES_KEY = 'dailyJobSearchCompanies';
   const HARVEST_KEY = 'dailyJobSearchHarvestedJobs';
   const JOBS_KEY = 'dailyJobSearchJobs';        // survives closing the page
+  const SEEN_KEY = 'dailyJobSearchSeen';        // when each posting was first shown
   const TAKEN_KEY = 'dailyJobSearchExported';   // what has already gone out
   const FIT_KEY = 'dailyJobSearchFit';           // url -> how well it fits the profile
   const AUTO_KEY = 'dailyJobSearchAuto';         // { enabled, hour } of the morning fetch
@@ -305,9 +306,19 @@
     $('batchStatus').textContent = visible.length ? Math.min(batchCursor, visible.length) + ' of ' + visible.length + ' opened' : '';
     $('openBatch').disabled = !visible.length || batchCursor >= visible.length;
   }
+  // A search tab is opened only so its job links can be read. It closes
+  // itself once they are (see board-token-harvest.js).
+  const SEARCH_TABS_KEY = 'jg_daily_search_tabs';
   function openUrl(url) {
-    if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) chrome.tabs.create({ url, active: false });
-    else window.open(url, '_blank', 'noopener');
+    if (typeof chrome !== 'undefined' && chrome.tabs && chrome.tabs.create) {
+      chrome.tabs.create({ url, active: false }, async (t) => {
+        if (!t || !t.id) return;
+        try {
+          const list = (await chrome.storage.local.get([SEARCH_TABS_KEY]))[SEARCH_TABS_KEY] || [];
+          await chrome.storage.local.set({ [SEARCH_TABS_KEY]: list.concat(t.id).slice(-200) });
+        } catch (e) {}
+      });
+    } else window.open(url, '_blank', 'noopener');
   }
   function openBatch() {
     const size = Math.min(50, Math.max(1, Number($('batchSize').value) || 10));
@@ -422,8 +433,13 @@
   }
 
   /** What the table shows: everything, or only what has not gone out. */
+  let seen = {};
+  // What was shown on an earlier day is not shown as new again.
+  function isNewJob(j) { return !j.firstSeen || Date.now() - j.firstSeen < A.NEW_FOR_MS; }
   function shownJobs() {
-    return $('freshOnly').checked ? A.freshOnly(jobs, taken) : jobs;
+    let rows = $('freshOnly').checked ? A.freshOnly(jobs, taken) : jobs;
+    if ($('newOnly').checked) rows = rows.filter(isNewJob);
+    return rows;
   }
 
   function fitOf(j) { const f = fit[j.url]; return f && typeof f.score === 'number' ? f.score : -1; }
@@ -432,6 +448,8 @@
   function sortedJobs() {
     const rows = shownJobs().slice();
     if ($('sortJobs').value === 'fit') rows.sort((a, b) => fitOf(b) - fitOf(a) || String(b.postedAt || '').localeCompare(String(a.postedAt || '')));
+    // New ones first, whatever the sort.
+    rows.sort((a, b) => (isNewJob(b) ? 1 : 0) - (isNewJob(a) ? 1 : 0));
     return rows;
   }
 
@@ -453,7 +471,7 @@
       // Dim what has already gone out, so it reads as taken rather than
       // as new even when the filter is off.
       if (opened.has(j.url) || A.wasExported(taken, j.url)) tr.className = 'opened';
-      const posted = j.postedAt ? j.postedAt.slice(0, 10) : '—';
+      const posted = (j.postedAt ? j.postedAt.slice(0, 10) : '—') + (isNewJob(j) && j.firstSeen ? '  New' : '');
       // A harvested posting has a URL and a company and nothing else --
       // a search result carries no posted date. Showing the URL's own
       // tail beats an empty cell.
@@ -498,8 +516,10 @@
     $('jobSummary').textContent = rows.length && firms
       ? 'across ' + firms + ' compan' + (firms === 1 ? 'y' : 'ies') : '';
     // Never hide silently: say how many are being held back and why.
-    const hidden = jobs.length - rows.length;
-    $('takenCount').textContent = hidden ? '(' + hidden + ' hidden)' : '';
+    const exported = $('freshOnly').checked ? jobs.length - A.freshOnly(jobs, taken).length : 0;
+    const seenBefore = $('newOnly').checked ? A.freshOnly(jobs, $('freshOnly').checked ? taken : {}).filter((j) => !isNewJob(j)).length : 0;
+    $('takenCount').textContent = exported ? '(' + exported + ' hidden)' : '';
+    $('seenCount').textContent = seenBefore ? '(' + seenBefore + ' seen on an earlier day, hidden)' : '';
     updateJobsSoFar();
     for (const id of ['downloadJobsCsv', 'downloadJobsScraperCsv', 'copyJobUrls', 'tickTop']) $(id).disabled = !rows.length;
     $('tickAll').checked = rows.length > 0 && rows.every((j) => ticked.has(j.url));
@@ -614,13 +634,16 @@
       exclude: D.parseKeywords(form.excludeTerms).concat(D.seniorityTerms(form.excludeSeniority)),
       require: D.parseKeywords(form.requireTerms),
     }));
+    seen = A.markSeen((await load(SEEN_KEY)) || {}, jobs, Date.now());
+    await save(SEEN_KEY, seen);
     await save(JOBS_KEY, jobs);
     renderJobs();
     scoreJobs();
     btn.disabled = !companies.length;
 
+    const fresh = jobs.filter(isNewJob).length;
     const bits = [jobs.length + ' of ' + fetched + ' postings match your keywords, '
-      + (D.TIME_FILTERS[form.time] || form.time).toLowerCase() + '.'];
+      + (D.TIME_FILTERS[form.time] || form.time).toLowerCase() + '; ' + fresh + ' new since your last visit.'];
     if (unreadable) bits.push(unreadable + ' record' + (unreadable === 1 ? '' : 's') + ' could not be read.');
     if (failed.length) bits.push('No answer from ' + failed.join(', ') + '.');
     setJobStatus(bits.join(' '), !!failed.length && !jobs.length);
@@ -711,6 +734,7 @@
     taken = A.pruneExported((await load(TAKEN_KEY)) || {}, KEEP_DAYS * 3, now);
     fit = (await load(FIT_KEY)) || {};
     $('freshOnly').addEventListener('change', renderJobs);
+    $('newOnly').addEventListener('change', renderJobs);
     $('sortJobs').addEventListener('change', renderJobs);
     $('tickAll').addEventListener('change', () => {
       for (const j of shownJobs()) { if ($('tickAll').checked) ticked.add(j.url); else ticked.delete(j.url); }

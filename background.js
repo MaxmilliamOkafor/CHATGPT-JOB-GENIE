@@ -430,6 +430,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // ============ DAILY JOB SEARCH: A SEARCH TAB THAT HAS BEEN READ ============
+  if (message && message.action === 'JG_SEARCH_TAB_DONE') {
+    const tabId = sender && sender.tab && sender.tab.id;
+    chrome.storage.local.get(['jg_daily_search_tabs']).then(async (r) => {
+      const list = (r && r.jg_daily_search_tabs) || [];
+      if (!tabId || !list.includes(tabId)) { sendResponse({ closed: false }); return; }
+      await chrome.storage.local.set({ jg_daily_search_tabs: list.filter((x) => x !== tabId) });
+      try { await chrome.tabs.remove(tabId); } catch (e) {}
+      sendResponse({ closed: true });
+    }, () => sendResponse({ closed: false }));
+    return true;
+  }
+
   // ============ YOUR PROFILE, FOR A PAGE THAT HAS NONE SAVED ============
   if (message && message.action === 'JG_PROFILE_GET' && typeof Autopilot !== 'undefined') {
     chrome.storage.local.get(['ats_session'])

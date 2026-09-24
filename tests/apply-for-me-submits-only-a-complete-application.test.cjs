@@ -110,7 +110,9 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
   t('the runner checks the posting before tailoring', runner.indexOf('postingCheck') > 0 && runner.indexOf('postingCheck') < runner.indexOf('app.tailorDocuments'), 'order');
   t('the runner reuses documents already tailored for the same job', /params\.get\('reuse'\) === '1'/.test(runner) && /if \(!reused\)/.test(runner), 'no reuse');
   const ctl = read('bulk-controller.js');
-  t('your own tab is never closed by a run', /ownTabOf/.test(ctl) && /\(j\.status === 'failed' \|\| j\.status === 'submitted'\) && !j\.ownTab/.test(ctl), 'own tab closable');
+  t('your own tab closes only once the site confirms the application', /ownTabOf/.test(ctl)
+    && /\(j\.status === 'failed' \|\| j\.status === 'submitted' \|\| j\.status === 'skipped'\) && !j\.ownTab/.test(ctl)
+    && /if \(j && j\.status === 'submitted' && j\.ownTab\) setTimeout\(\(\) => _closeTab\(j\.ownTab\), 3000\);/.test(ctl), 'own tab closed on a failure');
   const html = read('popup.html');
   for (const f of ['mailbox-codes.js', 'apply-driver.js', 'bulk-queue.js', 'apply-for-me-ui.js']) t('popup.html loads ' + f, html.includes('src="' + f + '"'), f);
   t('the engine files the driver injects exist', ['autofill-core.js', 'application-validator.js', 'apply-engine.js'].every((f) => fs.existsSync(path.join(DIR, f))), 'missing file');
