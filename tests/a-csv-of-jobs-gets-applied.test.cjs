@@ -9,8 +9,6 @@
 //   2. The popup refused every site not on a list of about 100, Lever and
 //      Ashby included. Any site is now read, and one off the list counts
 //      when the page reads as a posting.
-//   3. On those sites no page script ran, so the CV was never attached.
-//      The attach module is now put on the page when nobody answers.
 //   4. Cookie banners sat over the Apply button, and Indeed's "Apply on
 //      company site" was never followed. The banner is closed with the
 //      least consent it offers, and the company site is followed.
@@ -37,7 +35,10 @@ const pop = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
 t('the popup\'s CSV panel uses the same reader', /BulkQueue\.jobsFromText\(this\.bulkCsvRaw\)/.test(pop) && !/line\.split\(','\)/.test(pop), 'first column only');
 t('the dashboard uses it', /Q\.jobsFromText\(text\)/.test(fs.readFileSync(path.join(DIR, 'bulk-apply.js'), 'utf8')), 'every link');
 t('any site is read; one off the list must read as a posting', !/setStatus\(`Unsupported: \$\{url\.hostname\}`/.test(pop) && /if \(!listedHost && !ATSTailor\.looksLikePosting\(fresh\)\)/.test(pop), 'host list still refuses');
-t('the attach module is put on a page where no script answers', /attachByInjection\(tabId, message\)/.test(pop) && /files: \['document-attachments\.js'\]/.test(pop), 'no fallback');
+// Not added: putting an upload module on pages where no Job Genie script
+// runs. The owner did not want it, so CVs are attached only where Job
+// Genie's own page scripts run.
+t('no upload module is put on pages where Job Genie\'s scripts do not run', !/attachByInjection/.test(pop), 'still injected');
 
 const eng = fs.readFileSync(path.join(DIR, 'apply-engine.js'), 'utf8');
 t('a cookie banner is closed with the least consent it offers', /function cookieButton\(\)/.test(eng) && eng.indexOf('reject|decline') < eng.indexOf('^(accept|allow'), 'accept first');
