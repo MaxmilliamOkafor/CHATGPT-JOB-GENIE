@@ -100,7 +100,24 @@
   const enabled = (el) => el && visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true';
 
   function findSubmit() {
-    return deepAll(CLICKABLE, 300).filter(enabled).find((el) => isSubmitLabel(controlText(el))) || null;
+    const labelled = deepAll(CLICKABLE, 300).filter(enabled).find((el) => isSubmitLabel(controlText(el)));
+    if (labelled) return labelled;
+    // THE FORM'S OWN SUBMIT BUTTON, WHATEVER IT IS CALLED. Some forms end
+    // with "Apply" or "Send" rather than "Submit", and those runs stopped
+    // at "Ready to submit". Accepted only when it is the submit button of
+    // the form holding the application (an email or CV field, or several
+    // inputs) and there is no Next button: on a job page, "Apply" opens the
+    // form and is never pressed as a submit.
+    const own = deepAll('form button[type="submit"], form input[type="submit"], form button:not([type])', 40).filter(enabled).find((el) => {
+      const t = controlText(el);
+      if (!/^(apply|apply now|apply for (this )?(job|position|role)|send|done|finish|go)$/i.test(t)) return false;
+      const f = el.closest('form');
+      if (!f) return false;
+      const inputs = f.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]), select, textarea');
+      return inputs.length >= 3 && !!f.querySelector('input[type="email"], input[type="file"], input[name*="email" i]');
+    });
+    if (own && !deepAll(CLICKABLE, 300).filter(enabled).some((el) => NEXT_RE.test(controlText(el)))) return own;
+    return null;
   }
 
   const NEXT_RE = /^(next|continue|save (and|&) continue|save (and|&) next|next step|next page|continue to|proceed|review( and continue)?|weiter|suivant|continuer|siguiente|continuar|avanti|volgende|dalej)\b/i;

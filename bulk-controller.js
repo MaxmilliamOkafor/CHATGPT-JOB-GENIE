@@ -229,7 +229,11 @@
       // left to look at. Your own tab closes once the site has confirmed
       // the application. A job waiting on you keeps its tab.
       if (j && (j.status === 'failed' || j.status === 'submitted' || j.status === 'skipped') && !j.ownTab) await _retireJobTab(jobTab);
-      if (j && j.status === 'submitted' && j.ownTab) setTimeout(() => _closeTab(j.ownTab), 3000);
+      if (j && j.status === 'submitted' && j.ownTab) {
+        const own = j.ownTab;
+        // Not if a new job has started in the same tab meanwhile.
+        setTimeout(() => serial(async () => { const n = await load(); if (n.run.jobTabId !== own) await _closeTab(own); }), 3000);
+      }
       badge(s);
       scheduleNext();
     });

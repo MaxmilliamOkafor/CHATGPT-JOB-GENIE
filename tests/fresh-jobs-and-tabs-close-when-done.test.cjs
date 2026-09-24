@@ -34,5 +34,11 @@ const ctl = read('bulk-controller.js');
 t('a finished job tab closes: submitted, failed or skipped', /j\.status === 'failed' \|\| j\.status === 'submitted' \|\| j\.status === 'skipped'/.test(ctl), 'kept open');
 t('the Bulk Apply window closes when the queue is done, unless a job waits on you', /await _closeFinishedWindow\(s\);/.test(ctl) && /j\.status === 'needs-you' \|\| j\.status === 'ready'/.test(ctl), 'left open');
 t('a Google search tab opened by the Daily page closes once its links are read', /JG_SEARCH_TAB_DONE/.test(read('board-token-harvest.js')) && /jg_daily_search_tabs/.test(read('background.js')) && /jg_daily_search_tabs/.test(page), 'left open');
+const eng = read('apply-engine.js');
+t('a form that ends with "Apply" is submitted, not left at Ready to submit', /THE FORM'S OWN SUBMIT BUTTON/.test(eng) && /\^\(apply\|apply now\|/.test(eng)
+  && /inputs\.length >= 3 && !!f\.querySelector\('input\[type="email"\], input\[type="file"\]/.test(eng)
+  && /if \(own && !deepAll\(CLICKABLE, 300\)\.filter\(enabled\)\.some\(\(el\) => NEXT_RE\.test/.test(eng), 'not accepted, or accepted anywhere');
+t('...and the CV is attached on any job site, so those jobs submit on their own', /attachByInjection\(tabId, message\)/.test(read('popup.js')), 'no attach');
+
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 if (FAIL) process.exit(1);

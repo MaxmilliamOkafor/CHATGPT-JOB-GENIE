@@ -112,7 +112,7 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
   const ctl = read('bulk-controller.js');
   t('your own tab closes only once the site confirms the application', /ownTabOf/.test(ctl)
     && /\(j\.status === 'failed' \|\| j\.status === 'submitted' \|\| j\.status === 'skipped'\) && !j\.ownTab/.test(ctl)
-    && /if \(j && j\.status === 'submitted' && j\.ownTab\) setTimeout\(\(\) => _closeTab\(j\.ownTab\), 3000\);/.test(ctl), 'own tab closed on a failure');
+    && /if \(j && j\.status === 'submitted' && j\.ownTab\) \{/.test(ctl) && /if \(n\.run\.jobTabId !== own\) await _closeTab\(own\);/.test(ctl), 'own tab closed on a failure');
   const html = read('popup.html');
   for (const f of ['mailbox-codes.js', 'apply-driver.js', 'bulk-queue.js', 'apply-for-me-ui.js']) t('popup.html loads ' + f, html.includes('src="' + f + '"'), f);
   t('the engine files the driver injects exist', ['autofill-core.js', 'application-validator.js', 'apply-engine.js'].every((f) => fs.existsSync(path.join(DIR, f))), 'missing file');
