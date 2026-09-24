@@ -451,6 +451,29 @@
               <div id="enrichStatus" class="fu-note"></div>
             </div>
 
+            <!-- 2c. Email check (LeadRocks) -->
+            <div class="fu-card">
+              <div class="fu-card-title">Email check <span class="fu-hint">optional, LeadRocks</span></div>
+              <p class="fu-note">Checks each follow-up address before it is sent. An address that does not exist, a throwaway address, or a looked-up personal mailbox is never emailed. Each new address uses your LeadRocks credits once; repeats are remembered for 30 days.</p>
+              <div class="fu-field">
+                <label class="fu-label" for="leadrocksToken">LeadRocks API token <span class="fu-hint">Realtime API, New app</span></label>
+                <input type="password" id="leadrocksToken" class="fu-input fu-input-mono" autocomplete="off" spellcheck="false" placeholder="Paste your LeadRocks token" />
+              </div>
+              <div class="fu-actions">
+                <button id="leadrocksSaveBtn" class="fu-btn fu-btn-primary">Save token</button>
+                <button id="leadrocksTestBtn" class="fu-btn">Check token</button>
+                <button id="leadrocksClearBtn" class="fu-btn">Clear</button>
+              </div>
+              <div class="fu-field">
+                <label class="fu-label" for="leadrocksTestEmail">Check one address <span class="fu-hint">uses 1 credit</span></label>
+                <input type="email" id="leadrocksTestEmail" class="fu-input" placeholder="recruiter@company.com" />
+              </div>
+              <div class="fu-actions">
+                <button id="leadrocksVerifyBtn" class="fu-btn fu-btn-wide">Check this address</button>
+              </div>
+              <div id="leadrocksStatus" class="fu-note"></div>
+            </div>
+
             <!-- 3. Message -->
             <div class="fu-card">
               <div class="fu-card-title">Message template</div>
@@ -1234,6 +1257,7 @@
   <script src="linkedin-voyager.js"></script>
   <script src="linkedin-profile-memory.js"></script>
   <script src="followup-email.js"></script>
+  <script src="leadrocks-verify.js"></script>
   <script src="mailbox-codes.js"></script>
   <script src="apply-driver.js"></script>
   <script src="cover-letter-generator.js"></script>
