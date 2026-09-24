@@ -1,0 +1,31 @@
+/**
+ * Job Genie - your search list
+ *
+ * The job titles and places you search every day, in one place, so the
+ * Daily Job Search page and "Apply for me" search for the same jobs.
+ * Applied once over the saved search; after that your edits are kept and
+ * "Load my saved list" brings this back.
+ *
+ * window.MySearchList / self.MySearchList
+ */
+(function (root) {
+  'use strict';
+  const TITLES = 'Risk Analyst, Risk Manager, GRC, GRC Analyst, IT Risk Analyst, Cyber Risk, Cyber GRC, Operational Risk, Operational Resilience, ICT Risk, Model Risk, Model Governance, AI Governance, AI Risk, AI Compliance, Responsible AI, AI Assurance, AI Policy, AI Auditor, EU AI Act, ISO 42001, DORA, NIS2, Business Continuity, Third Party Risk, TPRM, Vendor Risk, Supplier Risk, Outsourcing Risk, Compliance Analyst, Compliance Manager, Compliance Officer, Regulatory Compliance, Regulatory Technology, RegTech, Regulatory Reporting, Security Compliance, Security Governance, Information Security Officer, ISMS, ISO 27001, SOC 2, Security Awareness, Trust and Safety, IT Governance, IT Audit, IT Auditor, Internal Audit, Controls Analyst, Controls Testing, SOX, Assurance, AML, KYC, Financial Crime, Sanctions, Transaction Monitoring, Fraud Analyst, Fraud Strategy, Payments Risk, Screening Analyst, Data Governance, Data Steward, Data Quality Analyst, Data Protection Officer, DPO, Data Privacy Analyst, Privacy Analyst, Privacy Program Manager, Records Management, Master Data, CSRD, ESG Reporting, Cloud Governance, Cloud Compliance, FinOps Analyst, Business Analyst, Business Systems Analyst, Systems Analyst, Business Process Analyst, Process Improvement, Reporting Analyst, SQL Analyst, Operations Analyst, Business Operations, Operations Specialist, Operations Manager, IT Operations Manager, Product Operations, Revenue Operations, Customer Success Operations, Service Delivery, Service Delivery Manager, IT Service Manager, Incident Manager, Problem Manager, Change Manager, Change Analyst, Transformation Manager, Project Manager, IT Project Manager, Program Manager, Programme Manager, Technical Program Manager, Project Coordinator, PMO Analyst, PMO Lead, Scrum Master, Delivery Manager, Product Owner, Product Manager, Customer Success Manager, Technical Customer Success, Technical Account Manager, Account Manager, Client Manager, Client Services Manager, Partner Manager, Onboarding Specialist, Onboarding Manager, Customer Onboarding, Implementation Specialist, Implementation Consultant, Implementation Manager, Functional Consultant, Technology Consultant, Solutions Consultant, Presales Consultant, Solutions Engineer, Sales Engineer, Value Engineer, Enablement Manager, AI Adoption, Digital Adoption, Advisory, Risikomanagement, Risikomanager, Informationssicherheit, Informationssicherheitsbeauftragter, Datenschutz, Datenschutzbeauftragter, IT-Revisor, Interne Revision, Regulatorik, Projektleiter, Projektmanager, IT-Berater, Berater, Prozessmanager, Anforderungsmanager, Kundenbetreuer, Governance Spezialist, Analyste Risques, Chef de Projet, Conformité, Gestion des Risques, Consultant Fonctionnel';
+  // "Remote" is the Remote box, so it is not repeated as a place.
+  const PLACES = 'London, Manchester, Edinburgh, Cambridge, Oxford, Bristol, Leeds, Birmingham, Glasgow, Reading, Belfast, Milton Keynes, Zurich, Zürich, Geneva, Genève, Basel, Zug, Lausanne, Bern, Berlin, Munich, München, Frankfurt, Hamburg, Cologne, Köln, Düsseldorf, Stuttgart, Amsterdam, Rotterdam, The Hague, Eindhoven, Dublin, Luxembourg, Brussels, Paris, Stockholm, Copenhagen, Oslo, Helsinki, Vienna, Wien, Barcelona, Madrid, Lisbon, Milan, Warsaw, Kraków, Prague, Tallinn, Vilnius, Hybrid, Remote Europe, Remote UK';
+  const K = { settings: 'dailyJobSearchSettings', preset: 'dailyJobSearchPreset', applied: 'dailyJobSearchMyListV1' };
+
+  /** Put the list in the saved search, once. Returns the saved search. */
+  async function applyOnce() {
+    const got = await chrome.storage.local.get([K.settings, K.preset, K.applied]);
+    if (got[K.applied]) return got[K.settings] || null;
+    const next = Object.assign({}, got[K.settings] || {}, { keywords: TITLES, extraLocations: PLACES, scopes: ['remote', 'any'] });
+    const write = { [K.settings]: next, [K.preset]: { keywords: TITLES, extraLocations: PLACES }, [K.applied]: true };
+    if (got[K.preset]) write[K.preset + 'Backup'] = got[K.preset];
+    await chrome.storage.local.set(write);
+    return next;
+  }
+
+  root.MySearchList = { TITLES, PLACES, applyOnce, KEYS: K };
+  if (typeof module !== 'undefined' && module.exports) module.exports = root.MySearchList;
+})(typeof self !== 'undefined' ? self : globalThis);

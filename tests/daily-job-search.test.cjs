@@ -85,8 +85,7 @@ test('a single keyword longer than the budget still gets its own search', () => 
 });
 
 test('the full pasted list collapses to far fewer boolean searches than exact', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'daily-job-search.js'), 'utf8');
-  const list = src.match(/DEFAULT_PRESET = '([^']+)'/)[1];
+  const list = require(path.join(__dirname, '..', 'my-search-list.js')).TITLES;
   const opts = { keywords: list, platforms: Object.keys(D.PLATFORMS), scopes: ['remote', 'any'],
     pages: 1, showOmitted: false, combineBoards: false };
   const exact = D.generate({ ...opts, mode: 'exact' });
@@ -102,8 +101,7 @@ test('the full pasted list collapses to far fewer boolean searches than exact', 
 });
 
 test('the owner\'s 157-title list fits in a workable number of URLs', () => {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'daily-job-search.js'), 'utf8');
-  const list = src.match(/DEFAULT_PRESET = '([^']+)'/)[1];
+  const list = require(path.join(__dirname, '..', 'my-search-list.js')).TITLES;
   const r = D.generate({ keywords: list, platforms: Object.keys(D.PLATFORMS), scopes: ['remote', 'any'] });
   assert.ok(r.searches.length < 150, r.searches.length + ' URLs');
   // Nothing is lost to the reduction: every keyword still appears.

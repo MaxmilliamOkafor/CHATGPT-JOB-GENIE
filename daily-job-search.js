@@ -19,11 +19,9 @@
   const KEEP_DAYS = 30;                          // a posting older than this is usually filled
 
   // Built-in starting list, used by "Load my saved list" until one is saved.
-  // Your list: the job titles you search every day, and the places.
-  // "Remote" is the Remote box, so it is not repeated as a place.
-  const DEFAULT_PRESET = 'Risk Analyst, Risk Manager, GRC, GRC Analyst, IT Risk Analyst, Cyber Risk, Cyber GRC, Operational Risk, Operational Resilience, ICT Risk, Model Risk, Model Governance, AI Governance, AI Risk, AI Compliance, Responsible AI, AI Assurance, AI Policy, AI Auditor, EU AI Act, ISO 42001, DORA, NIS2, Business Continuity, Third Party Risk, TPRM, Vendor Risk, Supplier Risk, Outsourcing Risk, Compliance Analyst, Compliance Manager, Compliance Officer, Regulatory Compliance, Regulatory Technology, RegTech, Regulatory Reporting, Security Compliance, Security Governance, Information Security Officer, ISMS, ISO 27001, SOC 2, Security Awareness, Trust and Safety, IT Governance, IT Audit, IT Auditor, Internal Audit, Controls Analyst, Controls Testing, SOX, Assurance, AML, KYC, Financial Crime, Sanctions, Transaction Monitoring, Fraud Analyst, Fraud Strategy, Payments Risk, Screening Analyst, Data Governance, Data Steward, Data Quality Analyst, Data Protection Officer, DPO, Data Privacy Analyst, Privacy Analyst, Privacy Program Manager, Records Management, Master Data, CSRD, ESG Reporting, Cloud Governance, Cloud Compliance, FinOps Analyst, Business Analyst, Business Systems Analyst, Systems Analyst, Business Process Analyst, Process Improvement, Reporting Analyst, SQL Analyst, Operations Analyst, Business Operations, Operations Specialist, Operations Manager, IT Operations Manager, Product Operations, Revenue Operations, Customer Success Operations, Service Delivery, Service Delivery Manager, IT Service Manager, Incident Manager, Problem Manager, Change Manager, Change Analyst, Transformation Manager, Project Manager, IT Project Manager, Program Manager, Programme Manager, Technical Program Manager, Project Coordinator, PMO Analyst, PMO Lead, Scrum Master, Delivery Manager, Product Owner, Product Manager, Customer Success Manager, Technical Customer Success, Technical Account Manager, Account Manager, Client Manager, Client Services Manager, Partner Manager, Onboarding Specialist, Onboarding Manager, Customer Onboarding, Implementation Specialist, Implementation Consultant, Implementation Manager, Functional Consultant, Technology Consultant, Solutions Consultant, Presales Consultant, Solutions Engineer, Sales Engineer, Value Engineer, Enablement Manager, AI Adoption, Digital Adoption, Advisory, Risikomanagement, Risikomanager, Informationssicherheit, Informationssicherheitsbeauftragter, Datenschutz, Datenschutzbeauftragter, IT-Revisor, Interne Revision, Regulatorik, Projektleiter, Projektmanager, IT-Berater, Berater, Prozessmanager, Anforderungsmanager, Kundenbetreuer, Governance Spezialist, Analyste Risques, Chef de Projet, Conformité, Gestion des Risques, Consultant Fonctionnel';
-  const DEFAULT_PLACES = 'London, Manchester, Edinburgh, Cambridge, Oxford, Bristol, Leeds, Birmingham, Glasgow, Reading, Belfast, Milton Keynes, Zurich, Zürich, Geneva, Genève, Basel, Zug, Lausanne, Bern, Berlin, Munich, München, Frankfurt, Hamburg, Cologne, Köln, Düsseldorf, Stuttgart, Amsterdam, Rotterdam, The Hague, Eindhoven, Dublin, Luxembourg, Brussels, Paris, Stockholm, Copenhagen, Oslo, Helsinki, Vienna, Wien, Barcelona, Madrid, Lisbon, Milan, Warsaw, Kraków, Prague, Tallinn, Vilnius, Hybrid, Remote Europe, Remote UK';
-  const MY_LIST_APPLIED = 'dailyJobSearchMyListV1';
+  // Your list, shared with "Apply for me" (my-search-list.js).
+  const DEFAULT_PRESET = window.MySearchList.TITLES;
+  const DEFAULT_PLACES = window.MySearchList.PLACES;
 
   const $ = (id) => document.getElementById(id);
   let current = { searches: [] };
@@ -631,18 +629,10 @@
   // ---- wire up
   async function init() {
     buildControls();
-    let savedSettings = await load(SETTINGS_KEY);
-    // YOUR LIST IS THE DEFAULT. Applied once over what was saved, so the
-    // page opens on it every day; after that, whatever you edit is kept,
-    // and "Load my saved list" brings the list back in one click.
-    if (!(await load(MY_LIST_APPLIED))) {
-      const prevPreset = await load(PRESET_KEY);
-      if (prevPreset) await save(PRESET_KEY + 'Backup', prevPreset);
-      savedSettings = Object.assign({}, savedSettings || {}, { keywords: DEFAULT_PRESET, extraLocations: DEFAULT_PLACES, scopes: ['remote', 'any'] });
-      await save(SETTINGS_KEY, savedSettings);
-      await save(PRESET_KEY, { keywords: DEFAULT_PRESET, extraLocations: DEFAULT_PLACES });
-      await save(MY_LIST_APPLIED, true);
-    }
+    // YOUR LIST IS THE DEFAULT, applied once over what was saved: the page
+    // opens on it every day, and your edits after that are kept.
+    let savedSettings = await window.MySearchList.applyOnce().catch(() => null);
+    if (!savedSettings) savedSettings = await load(SETTINGS_KEY);
     writeForm(savedSettings);
     await loadProfile();
     document.querySelector('.settings').addEventListener('input', regenerate);

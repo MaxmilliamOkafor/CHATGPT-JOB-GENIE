@@ -65,9 +65,13 @@
     return null;
   }
 
-  /** What to search for: your saved Daily Job Search settings, or your profile. */
+  /** What to search for: your saved search, your list, or your profile. */
   function searchForm(saved, profile) {
     if (saved && String(saved.keywords || '').trim()) return saved;
+    const L = root.MySearchList;
+    if (L && L.TITLES) {
+      return Object.assign({}, D.DEFAULTS, { keywords: L.TITLES, extraLocations: L.PLACES, scopes: ['remote', 'any'], time: 'week', includeNoLocation: true });
+    }
     const titles = M.profileTitles(profile || {}, 12);
     if (!titles.length) return null;
     const place = [profile.city, profile.country].filter(Boolean).join(', ');
@@ -136,7 +140,10 @@
     if (!got.ats_session || !got.ats_session.access_token) return finish({ ok: false, reason: 'Log in to Job Genie first.' });
     const profile = await loadProfile(o.profile, got.ats_session);
     if (!profile) return finish({ ok: false, reason: 'Your Job Genie profile could not be loaded. Check you are online and logged in.' });
-    const form = searchForm(got[K.settings], profile);
+    // Your list, the same one the Daily Job Search page opens on.
+    let saved = got[K.settings];
+    if (root.MySearchList) { try { saved = (await root.MySearchList.applyOnce()) || saved; } catch (e) {} }
+    const form = searchForm(saved, profile);
     if (!form) return finish({ ok: false, reason: 'Add your work experience (job titles) to your Job Genie profile so it knows which jobs to look for.' });
     const c = DEFAULTS;
 

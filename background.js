@@ -35,7 +35,7 @@ try {
 
 // Autopilot: find jobs that fit, then send them to Bulk Apply.
 try {
-  importScripts('keyword-taxonomy.js', 'jd-requirements.js', 'job-match.js', 'starter-companies.js', 'autopilot.js');
+  importScripts('keyword-taxonomy.js', 'jd-requirements.js', 'job-match.js', 'starter-companies.js', 'my-search-list.js', 'autopilot.js');
 } catch (e) {
   console.warn('[ATS Tailor] autopilot load failed:', e && e.message);
 }
