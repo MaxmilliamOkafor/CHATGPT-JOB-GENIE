@@ -1003,11 +1003,6 @@ class ATSTailor {
     document.getElementById('enrichClearBtn')?.addEventListener('click', () => this.enrichClearKey());
     document.getElementById('enrichFindNowBtn')?.addEventListener('click', () => this.enrichFindNow());
     document.getElementById('enrichResolveProfileBtn')?.addEventListener('click', () => this.enrichResolveProfile());
-    document.getElementById('leadrocksSaveBtn')?.addEventListener('click', () => this.leadrocksSave());
-    document.getElementById('leadrocksTestBtn')?.addEventListener('click', () => this.leadrocksCheckToken());
-    document.getElementById('leadrocksClearBtn')?.addEventListener('click', () => this.leadrocksClear());
-    document.getElementById('leadrocksVerifyBtn')?.addEventListener('click', () => this.leadrocksVerifyOne());
-    this.leadrocksShowSaved();
     document.getElementById('findPeopleBtn')?.addEventListener('click', () => this.findPeopleOnLinkedIn());
     document.getElementById('enrichMoreLink')?.addEventListener('click', (e) => {
       e.preventDefault();
@@ -3075,23 +3070,6 @@ class ATSTailor {
         return;
       }
 
-      // CHECKED BEFORE IT GOES, when a LeadRocks token is saved. An address
-      // that does not exist is never mailed. A mailbox that exists is not
-      // proof it is the right person, so who reviews what is unchanged.
-      // Your own typing is yours, so it is not checked.
-      let checkNote = '';
-      if (!typedByYou && typeof LeadRocksVerify !== 'undefined') {
-        try {
-          const r = await LeadRocksVerify.verify(ctx.email);
-          const d = LeadRocksVerify.decide(ctx.email, r, { published: publishedForHiring });
-          checkNote = d.note ? ' ' + d.note : '';
-          if (d.block) {
-            await outcome('undeliverable', d.note, 'warning');
-            return;
-          }
-        } catch (e) { /* the check never stops a note */ }
-      }
-
       // NOT SENT UNLESS IT CAN BE, BUT NEVER JUST DROPPED.
       //
       // Unattended sending needs the Gmail connection, which most installs
@@ -3113,7 +3091,7 @@ class ATSTailor {
         }
         await outcome('compose-opened', (needsReview ? 'Possible hiring contact ' + ctx.email
           + ' found. ' : '') + 'Gmail is open with the note and ' + files.length
-          + ' attachment(s) ready. Review it and press Send.' + checkNote, 'success');
+          + ' attachment(s) ready. Review it and press Send.', 'success');
         return;
       }
 
@@ -3121,7 +3099,7 @@ class ATSTailor {
       // repeat employer is skipped quietly rather than mailed twice.
       await this.followupSend({ test: false });
       await outcome('sent', 'Follow-up sent to ' + ctx.email + ' with '
-        + files.length + ' attachment(s).' + checkNote, 'success');
+        + files.length + ' attachment(s).', 'success');
     } catch (e) {
       // A failed note must never look like a failed tailoring run, but it
       // must not look like a successful one either.
@@ -10684,61 +10662,6 @@ class ATSTailor {
     } catch (e) {
       return null;
     }
-  }
-
-  // ---- Email check (LeadRocks) ----
-  leadrocksSay(msg, level) {
-    const el = document.getElementById('leadrocksStatus');
-    if (!el) return;
-    el.textContent = msg;
-    el.style.color = level === 'error' ? 'var(--error)' : level === 'success' ? 'var(--success)' : '';
-  }
-
-  async leadrocksShowSaved() {
-    if (typeof LeadRocksVerify === 'undefined') return;
-    const t = await LeadRocksVerify.getToken();
-    const input = document.getElementById('leadrocksToken');
-    if (input && t) input.placeholder = 'Saved (ends ' + t.slice(-4) + ')';
-    if (t) this.leadrocksSay('Token saved. Every follow-up address is checked before it is sent.');
-  }
-
-  async leadrocksSave() {
-    const input = document.getElementById('leadrocksToken');
-    const t = String(input?.value || '').trim();
-    if (!t) { this.leadrocksSay('Paste your LeadRocks token first.', 'error'); return; }
-    await LeadRocksVerify.saveToken(t);
-    if (input) input.value = '';
-    this.leadrocksSay('Checking the token...');
-    const r = await LeadRocksVerify.credits();
-    if (r.ok) this.leadrocksSay('Saved. LeadRocks is connected' + (r.credits != null ? ' with ' + r.credits + ' credits' : '') + '.', 'success');
-    else this.leadrocksSay('Saved, but LeadRocks refused it: ' + r.message, 'error');
-    this.leadrocksShowSaved();
-  }
-
-  async leadrocksCheckToken() {
-    this.leadrocksSay('Checking...');
-    const r = await LeadRocksVerify.credits();
-    if (r.ok) this.leadrocksSay('Connected' + (r.credits != null ? ': ' + r.credits + ' credits left' : '') + '.', 'success');
-    else this.leadrocksSay(r.message, 'error');
-  }
-
-  async leadrocksClear() {
-    await LeadRocksVerify.clearToken();
-    const input = document.getElementById('leadrocksToken');
-    if (input) { input.value = ''; input.placeholder = 'Paste your LeadRocks token'; }
-    this.leadrocksSay('Token removed. Follow-up addresses are no longer checked.');
-  }
-
-  async leadrocksVerifyOne() {
-    const email = String(document.getElementById('leadrocksTestEmail')?.value || '').trim();
-    if (!email) { this.leadrocksSay('Type an address to check.', 'error'); return; }
-    this.leadrocksSay('Checking ' + email + '...');
-    const r = await LeadRocksVerify.verify(email, { useCache: false });
-    if (!r.ok) { this.leadrocksSay(r.message, 'error'); return; }
-    const names = { valid: 'Valid', invalid: 'Not valid', catch_all: 'Catch-all', unknown: 'Unknown' };
-    const flags = [r.roleAccount && 'role inbox', r.freeAccount && 'personal mailbox', r.disposable && 'throwaway'].filter(Boolean);
-    this.leadrocksSay(email + ': ' + names[r.state] + (flags.length ? ' (' + flags.join(', ') + ')' : '') + '.',
-      r.state === 'valid' ? 'success' : r.state === 'invalid' ? 'error' : '');
   }
 
   /**
