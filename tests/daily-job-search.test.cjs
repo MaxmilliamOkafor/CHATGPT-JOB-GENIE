@@ -91,23 +91,24 @@ test('the full pasted list collapses to far fewer boolean searches than exact', 
     pages: 1, showOmitted: false, combineBoards: false };
   const exact = D.generate({ ...opts, mode: 'exact' });
   const bool = D.generate({ ...opts, mode: 'boolean' });
-  assert.equal(exact.titles.length, 100);
-  assert.deepEqual(exact.locations, ['Switzerland', 'Germany']);
+  // The owner's list: 157 job titles, the places kept apart in Locations.
+  assert.equal(exact.titles.length, 157);
+  assert.deepEqual(exact.locations, []);
   // 1 scope, not 2: remote and no-filter collapse to the no-filter run,
   // which already returns both. Asserted on its own above.
-  assert.equal(exact.searches.length, 100 * 4 * 1 * 3);
+  assert.equal(exact.searches.length, 157 * 4 * 1 * 1);
   assert.ok(bool.searches.length < exact.searches.length / 5);
   assert.equal(new Set(bool.searches.map((s) => s.url)).size, bool.searches.length);
 });
 
-test('the real 100-keyword list fits in a workable number of URLs', () => {
+test('the owner\'s 157-title list fits in a workable number of URLs', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'daily-job-search.js'), 'utf8');
   const list = src.match(/DEFAULT_PRESET = '([^']+)'/)[1];
   const r = D.generate({ keywords: list, platforms: Object.keys(D.PLATFORMS), scopes: ['remote', 'any'] });
   assert.ok(r.searches.length < 150, r.searches.length + ' URLs');
   // Nothing is lost to the reduction: every keyword still appears.
   const covered = new Set(r.searches.filter((s) => !s.location && s.page === 1).flatMap((s) => s.keywords));
-  assert.equal(covered.size, 100);
+  assert.equal(covered.size, 157);
   // And every query is inside Google's limit, where terms past the 32nd
   // are ignored rather than reported as missing.
   assert.ok(r.searches.every((s) => D.wordCount(s.query) <= 32));
