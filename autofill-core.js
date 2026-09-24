@@ -861,8 +861,8 @@
       return P.notice_period || DEFAULTS.availability;
     }
     // What you earn now is not what you expect: never the expected figure.
-    if (/current (?:compensation|salary|pay|ctc|base|package)|present (?:salary|compensation)/.test(l)) return P.current_salary || P.current_compensation || '';
-    if (/salary|compensation|desired pay|expected pay|rate/.test(l)) return P.expected_salary || '';
+    if (/current (?:compensation|salary|pay|ctc|base|package)|present (?:salary|compensation)/.test(l)) return _salary(P.current_salary || P.current_compensation);
+    if (/salary|compensation|desired pay|expected pay|rate/.test(l)) return _salary(P.expected_salary);
     if (HOW_HEARD.test(l) && !/open source/.test(l)) return P.how_heard || DEFAULTS.howHeard;
     if (/gender|\bsex\b|pronoun/.test(l)) return P.gender || DEFAULTS.gender;
     // The other two EEO questions. Same reasoning as gender and
@@ -894,6 +894,14 @@
     }
     if (/agree|acknowledge|consent|certif|attest|confirm/.test(l)) return '';
     return '';
+  }
+
+  // A salary as the form wants it: the figure, without a currency code
+  // ("GBP 75,000" or "75,000 GBP" is written 75,000).
+  function _salary(v) {
+    return String(v == null ? '' : v)
+      .replace(/\b(?:GBP|EUR|USD|CAD|AUD|NZD|INR|CHF|SEK|NOK|DKK|PLN|SGD|AED)\b/gi, ' ')
+      .replace(/\s{2,}/g, ' ').replace(/^[\s,;:/-]+|[\s,;:/-]+$/g, '').trim();
   }
 
   /**
