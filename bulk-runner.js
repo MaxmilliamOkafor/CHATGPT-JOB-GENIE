@@ -209,6 +209,53 @@
       } catch (e) {}
     }
 
+    // GREENHOUSE IS TAILORED; EVERY OTHER JOB SITE GETS THE CV YOU UPLOADED
+    // ON THE WEBSITE, as it is, with no tailoring and no AI cost. With no
+    // CV uploaded, the job is tailored as before so nothing stops.
+    const onGreenhouse = (() => {
+      try { const u = new URL(app.currentJob.url || ''); return /(^|\.)greenhouse\.io$/i.test(u.hostname) || u.searchParams.has('gh_jid'); }
+      catch (e) { return false; }
+    })();
+    let uploaded = null;
+    if (!onGreenhouse && !reused && typeof app.loadUploadedCv === 'function') {
+      step('Getting the CV you uploaded on your website...');
+      uploaded = await withTimeout(app.loadUploadedCv(), 30000, null);
+    }
+    if (uploaded) {
+      const profile = app._cachedProfile || (await chrome.storage.local.get(['ats_profile'])).ats_profile || {};
+      const attachUploaded = async () => {
+        const cv = await app.attachUploadedCv(tabId, uploaded);
+        attach = { success: !!(cv && cv.success), cv, cover: { success: false, message: 'No upload field needed: your uploaded CV is used as it is.' } };
+        return attach;
+      };
+      step('Opening the application...');
+      const applied = window.ApplyDriver ? await withTimeout(window.ApplyDriver.run(tabId, {
+        attach: attachUploaded,
+        company: app.currentJob.company || '',
+        jobUrl: app.currentJob.url || '',
+        // Written questions answered from your profile and cover letter.
+        docs: {
+          cv: profileCvText(profile), cover: profile.cover_letter || '',
+          title: app.currentJob.title || '', company: app.currentJob.company || '', description: app.currentJob.description || '',
+        },
+        checkPosting: false,
+        onStatus: step,
+      }), 4 * 60 * 1000, { state: 'needs-you', reason: 'Filling the form took longer than 4 minutes. What was done is on the tab.' }) : null;
+      await report({
+        ok: true,
+        title: app.currentJob.title || '',
+        company: app.currentJob.company || '',
+        matchScore: null,
+        missing: [],
+        attached: { cv: !!(attach && attach.cv && attach.cv.success), cvMessage: (attach && attach.cv && attach.cv.message) || '', cover: false, coverMessage: '', coverRequired: false },
+        form: { hasForm: false },
+        followup: null,
+        usedUploadedCv: uploaded.name,
+        apply: applied ? { state: applied.state, reason: applied.reason } : null,
+      });
+      return;
+    }
+
     const before = app.generatedDocuments && app.generatedDocuments.cvDocx;
     if (!reused) {
       try {
@@ -273,6 +320,30 @@
       followup,
       apply: apply ? { state: apply.state, reason: apply.reason } : null,
     });
+  }
+
+  /** Your profile as CV-shaped text, for written questions when no CV is tailored. */
+  function profileCvText(p) {
+    const lines = [];
+    const name = [p.first_name, p.last_name].filter(Boolean).join(' ');
+    if (name) lines.push(name.toUpperCase(), '');
+    if (p.summary) lines.push('PROFESSIONAL SUMMARY', String(p.summary), '');
+    const exp = Array.isArray(p.professional_experience) ? p.professional_experience : [];
+    if (exp.length) {
+      lines.push('EXPERIENCE');
+      for (const e of exp) {
+        if (!e) continue;
+        const dates = e.dates || [e.start_date || e.startDate, e.end_date || e.endDate].filter(Boolean).join(' - ');
+        lines.push([e.company || e.employer, e.title || e.role, dates].filter(Boolean).join(' | '));
+        const bullets = Array.isArray(e.bullets) ? e.bullets : Array.isArray(e.achievements) ? e.achievements
+          : String(e.description || '').split(/\n+/);
+        for (const b of bullets) if (String(b || '').trim()) lines.push('- ' + String(b).replace(/^[-•*]\s*/, '').trim());
+      }
+      lines.push('');
+    }
+    const skills = Array.isArray(p.skills) ? p.skills : [];
+    if (skills.length) lines.push('TECHNICAL SKILLS', skills.join(', '));
+    return lines.join('\n');
   }
 
   function begin() {

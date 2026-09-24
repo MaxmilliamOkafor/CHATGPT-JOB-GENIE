@@ -1221,9 +1221,9 @@
       
       (async () => {
         try {
-          const { type, docx, pdf, text, filename } = message;
+          const { type, docx, pdf, text, filename, file: given } = message;
 
-          if (!docx && !pdf && !text) {
+          if (!docx && !pdf && !text && !(given && given.base64)) {
             sendResponse({ success: false, message: 'No document data provided' });
             return;
           }
@@ -1232,7 +1232,15 @@
           // pre-built DOCX base64 -> build DOCX on the spot from text ->
           // PDF only as a last resort when there is no text to build from.
           let file = null;
-          if (docx) {
+          // A file as it is, in its own format: the CV uploaded on the website.
+          if (given && given.base64) {
+            try {
+              const bin = atob(String(given.base64).split(',').pop());
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              file = new File([bytes], given.name || 'CV', { type: given.mime || 'application/octet-stream', lastModified: Date.now() });
+            } catch (e) { file = null; }
+          } else if (docx) {
             file = createDocxFile(docx, filename || `${type}.docx`);
           } else if (text) {
             file = buildDocxFileFromText(text, filename, type === 'cover' ? 'cover' : 'cv');

@@ -10619,25 +10619,77 @@ class ATSTailor {
     return lastAnswer || { success: false, message: 'No upload field found in any frame' };
   }
 
+  // ── THE CV YOU UPLOADED ON THE WEBSITE ──────────────────────────────
+  // Used as it is on every job site except Greenhouse (see bulk-runner.js):
+  // no tailoring, no AI cost. Downloaded from your private "cvs" storage
+  // with your own login, in its own format.
+  async loadUploadedCv() {
+    if (this._uploadedCv) return this._uploadedCv;
+    try { await this.refreshSessionIfNeeded(); } catch (e) {}
+    if (!this.session?.access_token || !this.session?.user?.id) return null;
+    const auth = { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${this.session.access_token}` };
+    let path = this._cachedProfile && this._cachedProfile.cv_file_path;
+    let name = this._cachedProfile && this._cachedProfile.cv_file_name;
+    if (!path) {
+      try {
+        const r = await fetch(`${SUPABASE_URL}/rest/v1/profiles?user_id=eq.${this.session.user.id}&select=cv_file_path,cv_file_name`, { headers: auth });
+        const row = r.ok ? (await r.json())[0] : null;
+        path = row && row.cv_file_path; name = row && row.cv_file_name;
+      } catch (e) {}
+    }
+    if (!path) return null;
+    try {
+      const r = await fetch(`${SUPABASE_URL}/storage/v1/object/cvs/${String(path).split('/').map(encodeURIComponent).join('/')}`, { headers: auth });
+      if (!r.ok) return null;
+      const blob = await r.blob();
+      if (!blob.size) return null;
+      const base64 = await new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onload = () => resolve(String(fr.result || '').split(',').pop());
+        fr.onerror = reject;
+        fr.readAsDataURL(blob);
+      });
+      const ext = (String(name || path).match(/\.([a-z0-9]+)$/i) || [])[1] || 'pdf';
+      const mime = blob.type && blob.type !== 'application/octet-stream' ? blob.type
+        : ext.toLowerCase() === 'pdf' ? 'application/pdf'
+          : ext.toLowerCase() === 'doc' ? 'application/msword'
+            : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      this._uploadedCv = { base64, name: name || ('CV.' + ext), mime };
+      return this._uploadedCv;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** Attach the uploaded CV, as it is, to the application in this tab. */
+  async attachUploadedCv(tabId, up) {
+    try {
+      if (!tabId) { const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }); tabId = tab?.id; }
+      return await this.attachInAnyFrame(tabId, { action: 'attachDocument', type: 'cv', file: up, filename: up.name, replaceExisting: true });
+    } catch (e) { return { success: false, message: e.message || 'Attachment failed' }; }
+  }
+
   /** Attach a document on a page where no Job Genie page script is running. */
   async attachByInjection(tabId, message) {
     try {
       await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['document-attachments.js'] });
       const results = await chrome.scripting.executeScript({
         target: { tabId, allFrames: true },
-        args: [{ type: message.type, docx: message.docx, filename: message.filename }],
+        args: [{ type: message.type, docx: message.docx, filename: message.filename, file: message.file || null }],
         func: async (m) => {
           const A = window.JobGenieAttachments;
           if (!A) return { success: false, message: 'The attach module did not load on this page.' };
           const inputs = Array.from(document.querySelectorAll('input[type="file"]'));
           if (!inputs.length) return { success: false, skipped: true, message: 'No upload field on this page.' };
-          let b64 = String(m.docx || '');
+          let b64 = String((m.file && m.file.base64) || m.docx || '');
           if (b64.includes(',')) b64 = b64.split(',')[1];
           const bin = atob(b64);
           const bytes = new Uint8Array(bin.length);
           for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-          const name = String(m.filename || (m.type === 'cover' ? 'Cover_Letter' : 'CV')).replace(/\.(pdf|docx|txt)$/i, '') + '.docx';
-          const file = new File([bytes], name, { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', lastModified: Date.now() });
+          const file = m.file && m.file.base64
+            ? new File([bytes], m.file.name || 'CV', { type: m.file.mime || 'application/octet-stream', lastModified: Date.now() })
+            : new File([bytes], String(m.filename || (m.type === 'cover' ? 'Cover_Letter' : 'CV')).replace(/\.(pdf|docx|txt)$/i, '') + '.docx',
+              { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', lastModified: Date.now() });
           const labelOf = (el) => {
             const parts = [el.getAttribute('aria-label') || '', el.name || '', el.id || ''];
             if (el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) parts.push(l.textContent || ''); }
