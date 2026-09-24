@@ -430,6 +430,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // ============ YOUR PROFILE, FOR A PAGE THAT HAS NONE SAVED ============
+  if (message && message.action === 'JG_PROFILE_GET' && typeof Autopilot !== 'undefined') {
+    chrome.storage.local.get(['ats_session'])
+      .then((r) => Autopilot.loadProfile(null, r && r.ats_session))
+      .then((p) => sendResponse({ profile: p || null }), () => sendResponse({ profile: null }));
+    return true;
+  }
+
   // ============ AUTOPILOT ============
   if (message && message.action === 'JG_AUTOPILOT_RUN' && typeof Autopilot !== 'undefined') {
     const p = Autopilot.run({ limit: message.limit, profile: message.profile });

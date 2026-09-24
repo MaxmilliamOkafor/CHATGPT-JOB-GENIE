@@ -30,7 +30,7 @@
   const KEY_TEMPLATE = 'followup_template';        // legacy single template (migrated)
   const KEY_TEMPLATES = 'followup_templates';      // template library
   const KEY_ACTIVE = 'followup_active_template';   // selected template id
-  const KEY_DEFAULT_SET = 'followup_default_standard_v2';
+  const KEY_DEFAULT_SET = 'followup_default_standard_v3';
   const KEY_ENABLED = 'followup_enabled';
   const KEY_SENT_LOG = 'followup_sent_log';
   const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
@@ -54,6 +54,7 @@
       name: 'Standard follow-up (recommended)',
       builtIn: true,
       subject: 'Application submitted - {{job_title}}{{job_id_suffix}}',
+      // The owner's template, word for word.
       body: [
         'Dear {{greeting_name}},',
         '',
@@ -62,14 +63,21 @@
         'Details to locate my application:',
         '{{reference_block}}',
         '',
-        // The owner's own wording, the default they asked for.
-        'I have submitted my application through the careers page with email ID: ({{my_email}}).',
+        'I submitted my application through the careers page using the email ID: (maxokafordev@gmail.com).',
         '',
+        // Prints "I have attached my CV and cover letter for convenience."
+        // when both are attached, and nothing when they are not, so the
+        // note never claims a file it does not carry.
         '{{attachment_note}}',
         '',
         'I am {{headline}}, and I would be glad to walk through how that maps to what the team needs. Happy to send anything further that would be useful.',
         '',
-        SIGN_OFF,
+        'Kind regards,',
+        '',
+        'Maxmilliam',
+        '+353 874 261 508',
+        'Maxokafordev@gmail.com',
+        'https://www.linkedin.com/in/maxokafor/',
       ].join('\n'),
     },
     {

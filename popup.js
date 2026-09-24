@@ -560,9 +560,12 @@ class ATSTailor {
         }
       }
       
-      // Fetch profile with CV file info
+      // THE WHOLE ROW, STORED EVERY TIME. Page autofill and the follow-up
+      // read the profile from storage, and it was only stored when a CV
+      // file had been uploaded: without one, forms were left empty (First
+      // Name, Email and Phone blank on a real Greenhouse page).
       const profileRes = await fetch(
-        `${SUPABASE_URL}/rest/v1/profiles?user_id=eq.${this.session.user.id}&select=cv_file_path,cv_file_name,cv_uploaded_at`,
+        `${SUPABASE_URL}/rest/v1/profiles?user_id=eq.${this.session.user.id}&select=*`,
         {
           headers: {
             apikey: SUPABASE_ANON_KEY,
@@ -575,6 +578,10 @@ class ATSTailor {
       
       const profiles = await profileRes.json();
       const profile = profiles?.[0];
+      if (profile && (profile.first_name || profile.email)) {
+        try { await chrome.storage.local.set({ ats_profile: profile }); } catch (e) {}
+        this._cachedProfile = profile;
+      }
       
       if (profile?.cv_file_path) {
         // CV file exists in storage - download and parse it

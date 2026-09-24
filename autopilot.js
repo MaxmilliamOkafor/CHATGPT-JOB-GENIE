@@ -43,7 +43,8 @@
       return given;
     }
     const stored = (await chrome.storage.local.get(['ats_profile'])).ats_profile;
-    if (stored && Object.keys(stored).length) return stored;
+    if (stored && (stored.first_name || stored.firstName || stored.email)) return stored;
+    if (!session || !session.access_token || !session.user) return null;
     try {
       const r = await fetch(SUPABASE_URL + '/rest/v1/profiles?user_id=eq.' + encodeURIComponent(session.user.id) + '&select=*', {
         headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + session.access_token },

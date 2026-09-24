@@ -26,7 +26,7 @@ const WANT = [
   'Details to locate my application:',
   'Job title: Engineering Manager',
   '',
-  'I have submitted my application through the careers page with email ID: (maxokafordev@gmail.com).',
+  'I submitted my application through the careers page using the email ID: (maxokafordev@gmail.com).',
   '',
   'I have attached my CV and cover letter for convenience.',
   '',
@@ -36,7 +36,7 @@ const WANT = [
   '',
   'Maxmilliam',
   '+353 874 261 508',
-  'maxokafordev@gmail.com',
+  'Maxokafordev@gmail.com',
   'https://www.linkedin.com/in/maxokafor/',
 ].join('\n');
 t('  renders to the owner\'s text exactly', out === WANT, '\n' + out);
@@ -45,7 +45,7 @@ t('  and never claims an attachment that is not there',
 (async () => {
   const r = await F.listTemplates();
   t('  Standard is the default', r.activeId === 'standard', r.activeId);
-  store = { followup_active_template: 'concise', followup_default_standard_v2: true };
+  store = { followup_active_template: 'concise', followup_default_standard_v3: true };
   const r2 = await F.listTemplates();
   t('  ...once: a template chosen afterwards is kept', r2.activeId === 'concise', r2.activeId);
   store = { followup_templates: [{ id: 'standard', builtIn: true, name: 'old', subject: 's', body: 'old body' }] };

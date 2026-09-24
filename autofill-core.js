@@ -860,6 +860,8 @@
     if (/notice.?period|how soon|when can you start|available .*start|start.?date|availab/.test(l)) {
       return P.notice_period || DEFAULTS.availability;
     }
+    // What you earn now is not what you expect: never the expected figure.
+    if (/current (?:compensation|salary|pay|ctc|base|package)|present (?:salary|compensation)/.test(l)) return P.current_salary || P.current_compensation || '';
     if (/salary|compensation|desired pay|expected pay|rate/.test(l)) return P.expected_salary || '';
     if (HOW_HEARD.test(l) && !/open source/.test(l)) return P.how_heard || DEFAULTS.howHeard;
     if (/gender|\bsex\b|pronoun/.test(l)) return P.gender || DEFAULTS.gender;
@@ -1151,7 +1153,8 @@
       const had = exp.some((j) => { const c = _norm(j && (j.company || j.employer || j.organisation || j.organization) || ''); return c && (c === employer || c.indexOf(employer) === 0 || employer.indexOf(c) === 0); });
       return had ? 'Yes' : 'No';
     }
-    if (/related to|family member|relative .{0,20}(?:work|employ)|know anyone who works/.test(l)) return _pref(P.related_to_employee, 'No');
+    if (/related to|family member|relatives? .{0,30}(?:work|employ)|blood relative|first degree|know anyone who works/.test(l)) return _pref(P.related_to_employee, 'No');
+    if (/(?:hold|have|received|pending) any (?:other )?(?:job )?offers|other (?:job )?offers|offers? (?:in hand|from other)|interviewing (?:elsewhere|with other)/.test(l)) return _pref(P.other_offers, 'No');
     if (/non ?compete|non ?solicit|restrictive covenant|garden leave/.test(l)) return _pref(P.non_compete, 'No');
     if (/first ?time (?:application|applying|applicant)|first application/.test(l)) return _pref(P.applied_before, '') === 'Yes' ? 'No' : 'Yes';
     if (/(?:applied|apply) (?:\w+ ){0,4}before|previously applied|applied (?:to|with) us/.test(l)) return _pref(P.applied_before, 'No');
@@ -1531,7 +1534,8 @@
     const citizen = _citizenshipCodes(P);
     const byNationality = !!iso && (citizen.indexOf(iso) !== -1 || (_EEA.indexOf(iso) !== -1 && citizen.some((c) => _EEA.indexOf(c) !== -1))
       || ((iso === 'IE' || iso === 'GB') && citizen.some((c) => c === 'IE' || c === 'GB' || c === 'UK')));
-    const authorised = iso ? allowed.indexOf(iso) !== -1 : null;
+    // Nothing on file about where you may work is unknown, not "no".
+    const authorised = iso && (allowed.length || citizen.length) ? allowed.indexOf(iso) !== -1 : null;
 
     // Sponsorship: asked the other way round.
     if (/sponsor/.test(q)) {
@@ -2019,7 +2023,17 @@
     return new Promise((resolve) => {
       try {
         chrome.storage.local.get(['ats_profile', 'ua_profile'], (r) => {
-          resolve(Object.assign({}, (r && r.ats_profile) || {}, (r && r.ua_profile) || {}));
+          const stored = (r && r.ats_profile) || {};
+          const done = (base) => resolve(Object.assign({}, base || {}, (r && r.ua_profile) || {}));
+          if (stored.first_name || stored.firstName || stored.email) { done(stored); return; }
+          // Nothing saved in this browser yet: the background loads it
+          // from your account, so a form is never filled from nothing.
+          try {
+            chrome.runtime.sendMessage({ action: 'JG_PROFILE_GET' }, (resp) => {
+              void chrome.runtime.lastError;
+              done((resp && resp.profile) || stored);
+            });
+          } catch (e) { done(stored); }
         });
       } catch (e) {
         resolve({});
