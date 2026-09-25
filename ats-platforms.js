@@ -582,18 +582,30 @@
    * This is what makes an unknown ATS, or one of the 73 employer career
    * sites, read as well as Greenhouse does.
    */
+  const _NAMED = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", rsquo: "'", lsquo: "'",
+    rdquo: '"', ldquo: '"', ndash: '-', mdash: '-', hellip: '...', bull: '-', middot: '-' };
+  function _entities(s) {
+    return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
+      if (e[0] === '#') {
+        const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        try { return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m; } catch (x) { return m; }
+      }
+      const v = _NAMED[e.toLowerCase()];
+      return v == null ? m : v;
+    });
+  }
   function _stripHtml(html) {
-    return String(html || '')
+    let s = String(html || '');
+    // Some careers sites escape the markup itself ("&lt;p&gt;"). Unescape
+    // real tags first so they are stripped, not left in the text.
+    if (/&lt;\/?(?:p|div|li|ul|ol|br|span|strong|b|em|i|u|h[1-6]|a|table|tr|td)\b[^&]*&gt;/i.test(s)) {
+      s = s.replace(/&lt;(\/?(?:p|div|li|ul|ol|br|span|strong|b|em|i|u|h[1-6]|a|table|tr|td)\b[^&]*?)&gt;/gi, '<$1>');
+    }
+    return _entities(s
       // Block boundaries first, or textContent runs sentences together.
       .replace(/<\/(p|div|li|h[1-6]|tr|section|br)[^>]*>/gi, '$& ')
       .replace(/<br\s*\/?>/gi, ' ')
-      .replace(/<[^>]+>/g, '')
-      .replace(/&nbsp;/gi, ' ')
-      .replace(/&amp;/gi, '&')
-      .replace(/&lt;/gi, '<')
-      .replace(/&gt;/gi, '>')
-      .replace(/&#39;|&apos;/gi, "'")
-      .replace(/&quot;/gi, '"')
+      .replace(/<[^>]+>/g, ''))
       .replace(/\s+/g, ' ')
       .trim();
   }

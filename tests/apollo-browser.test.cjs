@@ -3,7 +3,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const { JSDOM } = require('jsdom');
+let JSDOM;
+try { ({ JSDOM } = require('jsdom')); }
+catch (e) { console.log('SKIP apollo-browser: jsdom not installed'); process.exit(0); }
 const root = path.join(__dirname, '..');
 vm.runInThisContext(fs.readFileSync(path.join(root, 'contact-enrichment.js'), 'utf8'));
 const B = require('../apollo-browser.js');

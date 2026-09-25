@@ -167,8 +167,12 @@
         const current = await bounded(chrome.tabs.get(tab.id));
         const cfg = await root.ContactEnrichment.loadConfig();
         if (!cfg.enabled || cfg.provider !== 'apollo-browser') throw new Error('apollo-cancelled');
-        if (!current.url?.startsWith('https://app.apollo.io/')) throw new Error('apollo-navigation-changed');
-        if (action === 'snapshot' && current.status === 'loading') return { rows: [], ready: false };
+        // Right after a navigation the tab reads "loading, about:blank" and
+        // the address is only in pendingUrl: wait, do not call it moved.
+        const url = current.pendingUrl || current.url || '';
+        const loading = current.status === 'loading' || !url || url === 'about:blank';
+        if (action === 'snapshot' && loading) return { rows: [], ready: false };
+        if (!url.startsWith('https://app.apollo.io/')) throw new Error('apollo-navigation-changed');
         const response = await bounded(chrome.scripting.executeScript({ target: { tabId: tab.id }, func: pageStep, args: [action, expected || null] }));
         const value = response?.[0]?.result;
         if (!value) throw new Error('apollo-ui-changed');

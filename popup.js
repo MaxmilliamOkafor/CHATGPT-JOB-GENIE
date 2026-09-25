@@ -3909,7 +3909,7 @@ class ATSTailor {
         say('Using Apollo in this browser. No API key needed. Checking can use up to two email credits for this job.');
         const r = await ContactEnrichment.findContacts(ctx);
         for (const line of r.trace || []) say(line);
-        for (const p of r.results || []) say([p.name, p.title, p.company, p.location, p.email].filter(Boolean).join(' — '));
+        for (const p of r.results || []) say([p.name, p.title, p.company, p.location, p.email].filter(Boolean).join(', '));
         if (!r.results?.length) say(this.apolloLookupMessage(r.reason));
         return;
       }
@@ -4413,7 +4413,7 @@ class ATSTailor {
         }
         if (hit.alternatives?.length && info) {
           info.textContent = 'Contacts need review: ' + hit.alternatives.map(p =>
-            [p.name, p.title, p.location, p.email, p.verificationStatus || 'verification unknown'].filter(Boolean).join(' — ')
+            [p.name, p.title, p.location, p.email, p.verificationStatus || 'verification unknown'].filter(Boolean).join(', ')
           ).join('; ') + '. Confirm the person handles this vacancy before entering their address above.';
           info.style.color = 'var(--warning)';
           return '';
@@ -4471,7 +4471,7 @@ class ATSTailor {
         info.textContent = (hit.personal ? 'Looked up, PERSONAL mailbox: ' : 'Looked up (not published): ') + hit.email
           + (hit.name ? ' - ' + hit.name : '')
           + (hit.title ? ', ' + hit.title : '')
-          + (hit.location ? ' — ' + hit.location : '')
+          + (hit.location ? ', ' + hit.location : '')
           + (hit.matchReasons?.length ? '. ' + hit.matchReasons.join('. ') : '')
           + '. Review before sending.';
         info.style.color = 'var(--warning)';

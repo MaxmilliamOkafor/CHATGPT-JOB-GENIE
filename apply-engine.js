@@ -449,6 +449,9 @@
     const profile = Object.assign({}, await core.loadProfile(), {
       _docText: (o.docs && o.docs.cv) || '',
       _company: o.company || (o.docs && o.docs.company) || '',
+      // Where the job is, so "Do you require sponsorship?" is answered
+      // for that country, not guessed.
+      _jobLocation: (o.docs && o.docs.location) || '',
     });
     const res = await core.fillContainer(document, profile, { allowConsent: true });
 

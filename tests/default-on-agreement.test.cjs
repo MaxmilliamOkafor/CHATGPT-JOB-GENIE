@@ -105,7 +105,7 @@ const enrich = (() => {
 })();
 
 t('the defaults are exported, not scattered',
-  enrich.DEFAULT_ENABLED === false && enrich.DEFAULT_PROVIDER === 'closely',
+  enrich.DEFAULT_ENABLED === true && enrich.DEFAULT_PROVIDER === 'apollo-browser',
   JSON.stringify({ enabled: enrich.DEFAULT_ENABLED, provider: enrich.DEFAULT_PROVIDER }));
 
 const ceSrc = read('contact-enrichment.js');
@@ -123,10 +123,10 @@ t('the popup renders the toggle from loadConfig',
 t('...and the provider select too',
   /const current = cfg\.provider \|\| providers\[0\]\.id;/.test(popupSrc));
 
-// The visible label must agree with the opt-in provider default.
-t('the provider toggle visibly says it is off by default',
-  /Enable lookup[\s\S]{0,80}off by default/i.test(read('popup.html')),
-  'the label would contradict the opt-in behaviour');
+// The visible label must agree with the default: on, no key needed.
+t('the provider toggle label agrees with the on-by-default Apollo mode',
+  /Automatic lookup[\s\S]{0,80}no API key needed/i.test(read('popup.html')) && !/Enable lookup[\s\S]{0,80}off by default/i.test(read('popup.html')),
+  'the label would contradict the default');
 
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
 process.exit(FAIL ? 1 : 0);

@@ -120,13 +120,15 @@ t('the on-demand run bypasses the cache',
 // criterion rather than as a name, so a provider needing no account at
 // all would satisfy this test by replacing it.
 t('the default provider does not require an API key',
-  /const DEFAULT_PROVIDER = '([a-z]+)'/.exec(enrich)
-  && new RegExp("\\b" + /const DEFAULT_PROVIDER = '([a-z]+)'/.exec(enrich)[1]
-    + ":\\s*\\{[\\s\\S]{0,600}?keyKind:\\s*'(?!api-key)").test(enrich),
+  /const DEFAULT_PROVIDER = '([a-z-]+)'/.exec(enrich)
+  && new RegExp("['\"]?\\b" + /const DEFAULT_PROVIDER = '([a-z-]+)'/.exec(enrich)[1]
+    + "['\"]?:\\s*\\{[\\s\\S]{0,600}?keyKind:\\s*'(?!api-key)").test(enrich),
   'the default sends the user to fetch an API key');
-// And provider lookup still ships disabled, so the credential-free
-// published-source path is what actually runs for everyone.
-t('provider lookup ships disabled until explicitly enabled', /DEFAULT_ENABLED = false/.test(enrich));
+// The owner asked for lookup ON with Apollo browser mode, which needs no
+// key. A published address still wins: it is checked before Apollo runs.
+t('provider lookup ships on, with the no-key Apollo browser mode', /DEFAULT_ENABLED = true/.test(enrich) && /DEFAULT_PROVIDER = 'apollo-browser'/.test(enrich));
+t('...and an address the posting published is used before Apollo runs',
+  /=== 'apollo-browser'\) \{\s*const published = /.test(enrich), 'Apollo runs first');
 t('no stale contactout fallback overrides it', !/\|\| 'contactout'/.test(enrich),
   "a leftover || 'contactout' would win over the declared default");
 // ContactOut is still the one that covers both cases with a single key,

@@ -396,7 +396,9 @@
   // '' when the question names no country, so the caller keeps its own
   // default and nothing changes for an ordinary local application.
   function authorisedForQuestion(question, p) {
-    const iso = countryInQuestion(question);
+    // A question that names no country ("Do you require sponsorship?",
+    // "...to work in this country?") is about the country the job is in.
+    const iso = countryInQuestion(question) || (p && p._jobLocation ? countryInQuestion(p._jobLocation) : '');
     if (!iso) return '';
     const allowed = authorisedCountries(p);
     if (!allowed.length) return '';          // nothing known: do not guess
@@ -1156,7 +1158,7 @@
       const stated = _pref(P.worked_here_before, '');
       if (stated) return stated;
       const exp = P.professional_experience || P.professionalExperience || [];
-      const employer = _norm(P._company || (question.match(/\b(?:by|for|at|with)\s+([A-Z][\w&.-]*(?:\s[A-Z][\w&.-]*){0,3})/) || [])[1] || '');
+      const employer = _norm(P._company || (question.match(/\b(?:by|for|at|with|of)\s+([A-Z][\w&.-]*(?:\s[A-Z][\w&.-]*){0,3})/) || [])[1] || '');
       if (!employer || !Array.isArray(exp) || !exp.length) return '';
       const had = exp.some((j) => { const c = _norm(j && (j.company || j.employer || j.organisation || j.organization) || ''); return c && (c === employer || c.indexOf(employer) === 0 || employer.indexOf(c) === 0); });
       return had ? 'Yes' : 'No';
@@ -1181,7 +1183,7 @@
       return mine.length ? 'No' : '';
     }
     if (/clearance/.test(l)) return _pref(P.security_clearance, 'No');
-    if (/driv\w* licen[sc]e|driving permit/.test(l)) return _pref(P.drivers_license, '');
+    if (/driv\w*(?: s)? licen[sc]e|driving (?:licen[sc]e|permit)/.test(l)) return _pref(P.drivers_license, '');
     if (/passport/.test(l)) return _pref(P.has_passport, P.citizenship || P.nationality ? 'Yes' : '');
     if (/\bgraduat(?:e|ed)\b|(?:university|college|third level) (?:degree|education)/.test(l) && !/when|year|date/.test(l)) {
       return P.degree || P.school || P.university ? 'Yes' : '';
@@ -1972,7 +1974,12 @@
         }
 
         let value = '';
-        if (boolOpts && isYesNoOptions(boolOpts)) {
+        if (type === 'checkbox') {
+          // answerFor leaves consent blank on purpose (it is not a field),
+          // so the question answerer decides; the tick below still only
+          // happens on Apply for me, and never on a marketing opt-in.
+          value = yesNoFor(label, profile);
+        } else if (boolOpts && isYesNoOptions(boolOpts)) {
           value = yesNoFor(label, profile);
           // Fall back only if the general mapping produces a usable
           // Yes/No; anything else would never match an option anyway.

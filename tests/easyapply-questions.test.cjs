@@ -75,12 +75,20 @@ const PROFILE = {
   skills: ['Microsoft Dynamics 365', 'Azure DevOps', 'Power BI', 'Agile', 'Stakeholder management'],
   languages: 'English, French',
   current_title: 'Project Manager', current_company: 'Northbound',
+  // The facts a real saved profile carries. Without them a claim stays
+  // blank rather than guessed (checked separately below).
+  citizenship: 'Irish', work_authorized_countries: ['Ireland'],
+  professional_experience: [{ company: 'Northbound', title: 'Project Manager', end_date: 'Present' }],
+  willing_to_relocate: 'Yes', criminal_record: 'No', drivers_license: 'Yes', notice_period: '2 weeks',
+  // What Apply for me adds for the job being filled.
+  _company: 'Acme Corp', _jobLocation: 'Dublin, Ireland',
 };
 
 // ---- 1. polarity: the pair that must never be flipped -----------------
 const POLARITY = [
   ['Are you legally authorized to work in Ireland?', 'Yes'],
-  ['Do you have the legal right to work in the United States?', 'Yes'],
+  // An Irish citizen has no right to work in the US: No, never a guess.
+  ['Do you have the legal right to work in the United States?', 'No'],
   ['Are you eligible to work in the EU?', 'Yes'],
   ['Do you have permission to work in this country?', 'Yes'],
 
@@ -91,7 +99,7 @@ const POLARITY = [
 
   // Same question asked the other way round -- the inversion.
   ['Are you able to work in Ireland without sponsorship?', 'Yes'],
-  ['Can you work in the US without requiring visa sponsorship now or in the future?', 'Yes'],
+  ['Can you work in the US without requiring visa sponsorship now or in the future?', 'No'],
 ];
 console.log('POLARITY (sponsorship vs authorisation)');
 for (const [q, want] of POLARITY) {
@@ -158,9 +166,20 @@ for (const [q, want] of [
   t(want + '  <- ' + q, got === want, 'answered "' + got + '"');
 }
 
+// ---- 3b. a question that names no country is about the job's country ----
+console.log('\nTHE JOB\'S COUNTRY');
+const US_JOB = Object.assign({}, PROFILE, { _jobLocation: 'Austin, Texas, United States' });
+t('sponsorship for a US job -> Yes (an Irish citizen needs it there)', C.yesNoFor('Do you require visa sponsorship?', US_JOB) === 'Yes', C.yesNoFor('Do you require visa sponsorship?', US_JOB));
+t('permission to work in "this country" for a US job -> No', C.yesNoFor('Do you have permission to work in this country?', US_JOB) === 'No', C.yesNoFor('Do you have permission to work in this country?', US_JOB));
+const NO_LOC = Object.assign({}, PROFILE, { _jobLocation: '' });
+t('job country unknown -> left for you, never guessed', C.yesNoFor('Do you require visa sponsorship?', NO_LOC) === '', C.yesNoFor('Do you require visa sponsorship?', NO_LOC));
+const BARE = { first_name: 'A', country: 'Ireland', city: 'Dublin' };
+t('an empty profile leaves claims blank rather than guessing', ['Are you legally authorized to work in Ireland?', 'Do you have a criminal record?', 'Do you have a valid driver\'s licence?'].every((q) => C.yesNoFor(q, BARE) === ''), 'guessed');
+t('...and never answers the licence question No', C.yesNoFor('Do you have a valid driver\'s licence?', BARE) !== 'No', 'said No');
+
 // ---- 4. profile overrides beat the defaults ---------------------------
 console.log('\nPROFILE OVERRIDES');
-const NEEDS_VISA = Object.assign({}, PROFILE, { sponsorship_required: true, work_authorized: false });
+const NEEDS_VISA = Object.assign({}, PROFILE, { sponsorship_required: true, work_authorized: false, citizenship: 'Brazilian', work_authorized_countries: [] });
 t('a user who DOES need sponsorship answers Yes',
   C.yesNoFor('Will you require visa sponsorship?', NEEDS_VISA) === 'Yes',
   C.yesNoFor('Will you require visa sponsorship?', NEEDS_VISA));
@@ -212,7 +231,8 @@ t('an empty list is not a Yes/No control', !C.isYesNoOptions([]));
 // all together, on markup shaped the way LinkedIn shapes it.
 console.log('\nEND TO END THROUGH fillContainer');
 (async () => {
-  await C.fillContainer(dom.window.document.getElementById('modal'), PROFILE, {});
+  // allowConsent is what Apply for me passes; only it ticks consent boxes.
+  await C.fillContainer(dom.window.document.getElementById('modal'), PROFILE, { allowConsent: true });
   const g = (id) => dom.window.document.getElementById(id);
   t('authorisation dropdown -> Yes', g('a').value === 'Yes', g('a').value);
   t('sponsorship dropdown -> No (polarity held)', g('b').value === 'No', g('b').value);
@@ -222,7 +242,8 @@ console.log('\nEND TO END THROUGH fillContainer');
   t('city still filled as a FIELD', g('f').value === 'Dublin', g('f').value);
   t('consent checkbox ticked', g('g').checked === true, String(g('g').checked));
   t('an evidenced skill -> Yes', g('h').value === 'Yes', g('h').value);
-  t('an unevidenced skill stays unanswered', g('i').value === '', g('i').value);
+  // Owner's rule: experience with any skill is Yes (7 years by default).
+  t('an unevidenced skill -> Yes', g('i').value === 'Yes', g('i').value);
 
   console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
   process.exit(FAIL ? 1 : 0);

@@ -425,7 +425,9 @@ async function processNextBulkJob() {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.action === 'JG_APOLLO_BROWSER_LOOKUP') {
     // Only our popup may start a lookup, never a website/content script.
-    if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html')) {
+    // popup.html itself or a Bulk Apply runner (popup.html?bulkTab=...).
+    const page = String(sender.url || '').split(/[?#]/)[0];
+    if (sender.id !== chrome.runtime.id || page !== chrome.runtime.getURL('popup.html')) {
       sendResponse({ ok: false, results: [], reason: 'unauthorized' });
       return false;
     }

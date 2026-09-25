@@ -361,15 +361,22 @@
     const best = found.length ? found[0] : null;
     // A name from the LinkedIn hiring-team card or JSON-LD, when the prose
     // did not name anyone. Name only -- no address is derived from it.
-    const harvestedName = (harvested && harvested.names && harvested.names.length)
-      ? harvested.names[0].name : '';
+    // The one whose name the chosen address is spelled from comes first:
+    // aoife.byrne@ goes with Aoife Byrne, not with the LinkedIn poster.
+    const names = (harvested && Array.isArray(harvested.names)) ? harvested.names.filter((n) => n && n.name) : [];
+    const local = best ? best.email.split('@')[0].toLowerCase().replace(/[^a-z]/g, '') : '';
+    const owns = (n) => {
+      const parts = String(n.name).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/\s+/).map((w) => w.replace(/[^a-z]/g, '')).filter((w) => w.length > 1);
+      return !!local && parts.length > 0 && parts.every((w) => local.indexOf(w) !== -1);
+    };
+    const harvestedName = ((names.find(owns) || names[0]) || {}).name || '';
 
     const result = {
       email: best ? best.email : '',
       emailSource: best ? (best.source || 'job-description') : '',
       allEmails: found.map((f) => f.email).slice(0, 5),
       jobId: extractJobId(jdText, url) || (harvested && harvested.jobId) || '',
-      contactName: best?.contactName || '',
+      contactName: best?.contactName || harvestedName,
       contactEvidence: best?.context || '',
       contactRelevance: best?.relevance || '',
       requiresReview: true,

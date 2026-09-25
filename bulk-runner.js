@@ -237,6 +237,7 @@
         docs: {
           cv: profileCvText(profile), cover: profile.cover_letter || '',
           title: app.currentJob.title || '', company: app.currentJob.company || '', description: app.currentJob.description || '',
+          location: app.currentJob.location || '',
         },
         checkPosting: false,
         onStatus: step,
@@ -247,7 +248,8 @@
       if (applied && applied.state === 'submitted' && typeof app.followupWithUploadedCv === 'function') {
         step('Sending your follow-up email...');
         try {
-          await withTimeout(app.followupWithUploadedCv(uploaded), 90000, null);
+          // Long enough for an Apollo contact lookup (up to 110s) to finish.
+          await withTimeout(app.followupWithUploadedCv(uploaded), 150000, null);
           const o = (await chrome.storage.local.get(['followup_last_outcome'])).followup_last_outcome;
           if (o && o.at >= started) followup = { state: o.state, message: o.message };
         } catch (e) {}
@@ -296,6 +298,7 @@
         docs: {
           cv: g.cv || g.cvText || '', cover: g.coverLetter || g.coverLetterText || '',
           title: app.currentJob.title || '', company: app.currentJob.company || '', description: app.currentJob.description || '',
+          location: app.currentJob.location || '',
         },
         checkPosting: false,
         onStatus: step,
