@@ -4,6 +4,10 @@ const {spawnSync} = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json')));
 const errors = [];
+for (const file of ['apollo-browser.js', 'contact-enrichment.js']) {
+  if (!fs.existsSync(path.join(root, file))) errors.push(`Missing background lookup module: ${file}`);
+  else if (spawnSync(process.execPath, ['--check', path.join(root, file)]).status) errors.push(`Invalid background lookup module: ${file}`);
+}
 if (manifest.description.length > 132) errors.push('Manifest description exceeds 132 characters');
 const files = ['autofill-core.js', 'autofill-runner.js', 'autofill-controller.js', 'followup-email.js', manifest.background.service_worker, manifest.action.default_popup, ...Object.values(manifest.icons), ...manifest.content_scripts.flatMap(c => [...(c.js || []), ...(c.css || [])])];
 for (const group of manifest.web_accessible_resources || []) {

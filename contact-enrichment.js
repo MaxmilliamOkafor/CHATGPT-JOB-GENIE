@@ -1,5 +1,5 @@
 /**
- * Job Genie - Contact enrichment (opt-in, key-based)
+ * Job Genie - Contact enrichment (Apollo browser mode and optional API providers)
  *
  * WHERE THIS SITS IN THE CHAIN
  *   1. jd-contact-extractor.js  - addresses printed in the posting's text
@@ -36,8 +36,8 @@
  *   not one the recipient gave you. In the EU that needs a lawful basis
  *   under GDPR and the obligation sits with the sender.
  *
- *   OFF by default, with Closely as the default provider when enabled. It still costs
- *   nothing and contacts nobody until a provider credential is saved, and
+ *   Apollo browser mode is enabled by the one-time no-key upgrade below.
+ *   The optional API providers cost nothing until a credential is saved, and
  *   it is only ever consulted when the posting, its structured data and
  *   the employer's careers page all published nothing. Every address it
  *   returns is shown for review before any message is sent.
@@ -716,6 +716,12 @@
       }),
     },
 
+    'apollo-browser': {
+      label: 'Apollo in Job Genie — no API key',
+      keyKind: 'browser',
+      keyUrl: 'https://app.apollo.io/',
+      hint: 'Uses your signed-in Apollo website in a background tab. Searches automatically during tailoring and reveals up to two work emails per job. No separate Apollo extension needed. Apollo credits and login requirements still apply.',
+    },
     apollo: {
       label: 'Apollo.io',
       keyKind: 'api-key',
@@ -934,26 +940,9 @@
   // itself what "unset" means is a chance for the interface to draw one
   // thing while the code does another -- which has already happened twice
   // in this extension.
-  const DEFAULT_ENABLED = false;
-  // THE DEFAULT IS THE ONE THAT ASKS FOR THE LEAST.
-  //
-  // Hunter is the better FIT -- it searches by domain and filters to the
-  // HR department, which is the first step this lookup actually needs,
-  // and Closely declares searchByCompany: false and can only resolve a
-  // profile it is handed. But Hunter is keyKind 'api-key': a dashboard
-  // signup and a pasted key. Closely is keyKind 'account', which mints
-  // its own token from a login, so it is the only one here that does not
-  // send the user to fetch a key.
-  //
-  // That is the criterion this default is chosen on. It matters less
-  // than it looks, because enrichment ships OFF and the path that runs
-  // for everyone -- the posting's own text, its mailto: links, its
-  // JSON-LD, and the employer's careers page -- needs no credential of
-  // any kind and is where nearly every address actually comes from.
-  //
-  // If a provider ever appears that needs no account at all, it belongs
-  // here instead.
-  const DEFAULT_PROVIDER = 'closely';
+  const DEFAULT_ENABLED = true;
+  // The requested default uses Apollo’s browser sign-in, with no API setup.
+  const DEFAULT_PROVIDER = 'apollo-browser';
 
   function _withDefaults(c) {
     const out = c || {};
@@ -967,7 +956,15 @@
     return new Promise((resolve) => {
       try {
         chrome.storage.local.get([KEY_CFG], (r) => {
-          resolve(_withDefaults((r && r[KEY_CFG]) || {}));
+          const cfg = _withDefaults((r && r[KEY_CFG]) || {});
+          // This release adopts the owner's requested no-key workflow once.
+          // Later choices (including switching it off) are preserved.
+          if (!cfg.apolloBrowserMigration) {
+            cfg.provider = 'apollo-browser';
+            cfg.enabled = true;
+            cfg.apolloBrowserMigration = 1;
+            chrome.storage.local.set({ [KEY_CFG]: cfg }, () => resolve(cfg));
+          } else resolve(cfg);
         });
       } catch (e) { resolve(_withDefaults({})); }
     });
@@ -1133,6 +1130,7 @@
 
   async function testKey(providerId) {
     const id = providerId || (await loadConfig()).provider || DEFAULT_PROVIDER;
+    if (id === 'apollo-browser') return { ok: true, message: 'No API key needed. Apollo sign-in is checked automatically when a job lookup runs.' };
     const provider = PROVIDERS[id];
     if (!provider || !provider.test) return { ok: false, message: 'No test available for this provider.' };
     let cred = await getCred(id);
@@ -1241,6 +1239,22 @@
     const o = opts || {};
     const cfg = await loadConfig();
     if (cfg.enabled !== true) return { ok: false, results: [], reason: 'disabled' };
+    if ((o.provider || cfg.provider) === 'apollo-browser') {
+      const published = [...(ctx?.emails || []), ...(ctx?.pageEmails || [])]
+        .map(p => typeof p === 'string' ? { email: p } : p).filter(p => p && isRealEmail(p.email));
+      if (published.length) return { ok: true, results: published.map(p => ({ ...p, source: 'job-page', provider: 'job-page', confidence: 'published' })), source: 'job-page' };
+      return new Promise(resolve => {
+        let settled = false;
+        const finish = value => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } };
+        const timer = setTimeout(() => finish({ ok: false, results: [], reason: 'apollo-timeout' }), 110000);
+        try {
+          chrome.runtime.sendMessage({ action: 'JG_APOLLO_BROWSER_LOOKUP', context: ctx }, response => {
+            const error = chrome.runtime.lastError;
+            finish(error || !response ? { ok: false, results: [], reason: 'apollo-browser-unavailable' } : response);
+          });
+        } catch (_) { finish({ ok: false, results: [], reason: 'apollo-browser-unavailable' }); }
+      });
+    }
     if (!ctx || (!ctx.company && !(ctx.linkedinProfiles || []).length)) {
       return { ok: false, results: [], reason: 'no-company' };
     }
@@ -1783,11 +1797,12 @@
         // shows this instead of guessing at generic advice.
         profileWhy: r.profileWhy || '', trace: r.trace || [] };
     }
-    const top = r.results.find(p => !isPersonalEmail(p.email) && _companyAgrees(p.company, ctx?.company) === true && (/recruit|talent|hiring|people|human resources/i.test(p.title || '') || (disciplineOf(ctx?.title) && disciplineOf(p.title) === disciplineOf(ctx.title) && /manager|director|head|chief|vp|lead/i.test(p.title || ''))) && (p.verified === true || p.source === 'job-poster'));
+    const top = r.results.find(p => !isPersonalEmail(p.email) && _companyAgrees(p.company, ctx?.company) === true && (/recruit|talent|hiring|people|human resources/i.test(p.title || '') || (disciplineOf(ctx?.title) && disciplineOf(p.title) === disciplineOf(ctx.title) && /manager|director|head|chief|vp|lead/i.test(p.title || ''))) && (p.verified === true || p.source === 'job-poster' || p.source === 'apollo-browser'));
     if (!top) return {email:'',name:'',reason:'needs-recipient-review',alternatives:r.results,requiresReview:true};
     return {
       email: top.email,
       name: top.name || '',
+      firstName: top.firstName || '',
       title: top.title || '',
       location: top.location || '',
       matchReasons: top.matchReasons || [],

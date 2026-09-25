@@ -78,20 +78,20 @@ t('an intern title is penalised',
 // how a switch ends up drawn ON while the code treats it as OFF.
 await reset({});
 const fresh = await E.loadConfig();
-t('a fresh install has the lookup disabled', fresh.enabled === false, JSON.stringify(fresh));
-t('...with Closely selected', fresh.provider === 'closely', JSON.stringify(fresh));
+t('a fresh install enables automatic browser lookup', fresh.enabled === true, JSON.stringify(fresh));
+t('...with Apollo browser selected', fresh.provider === 'apollo-browser', JSON.stringify(fresh));
 t('...and it is the one that needs no API key',
   (E.listProviders().find((p) => p.id === fresh.provider) || {}).keyKind !== 'api-key',
   JSON.stringify(E.listProviders().find((p) => p.id === fresh.provider)));
 t('...matching the exported defaults',
-  E.DEFAULT_ENABLED === false && E.DEFAULT_PROVIDER === 'closely',
+  E.DEFAULT_ENABLED === true && E.DEFAULT_PROVIDER === 'apollo-browser',
   JSON.stringify({ e: E.DEFAULT_ENABLED, p: E.DEFAULT_PROVIDER }));
 
 // On by default still must not mean "contacts people by default": with no
 // credential saved there is nobody to ask, and nothing may leave the machine.
 let r=await E.findContacts({company:'Nortal'});
-t('a fresh install reports disabled',
-  r.reason==='disabled', JSON.stringify(r));
+t('a missing browser bridge reports an actionable failure',
+  r.reason==='apollo-browser-unavailable', JSON.stringify(r));
 t('and nothing was requested', CALLS.length===0, String(CALLS.length));
 
 // Switching it off must still be honoured, or the toggle is decorative.
@@ -555,8 +555,8 @@ rp=await E.resolveProfile('https://www.linkedin.com/in/aoifebyrne');
 t('resolveProfile respects the master switch', rp.reason==='disabled', JSON.stringify(rp));
 await reset({});
 rp=await E.resolveProfile('https://www.linkedin.com/in/aoifebyrne');
-t('...and a fresh install requires explicit enabling',
-  rp.reason==='disabled', JSON.stringify(rp));
+t('...and a profile-only API lookup still requires a provider credential',
+  rp.reason==='no-api-key', JSON.stringify(rp));
 
 // ---- 16h. a work address, not somebody's private mailbox ---------------
 // Providers hand back personal addresses freely: ContactOut will return a
@@ -628,11 +628,11 @@ t('the trace counts the requests actually made',
 // ---- 18. every provider is declared coherently -------------------------
 for(const p of E.listProviders()){
   const impl=E.PROVIDERS[p.id];
-  const searchable=!!impl.request||!!impl.lookupByProfile;
+  const searchable=!!impl.request||!!impl.lookupByProfile||p.keyKind==='browser';
   t(p.label+' can perform a lookup', searchable, JSON.stringify(Object.keys(impl)));
-  t(p.label+' can be tested', typeof impl.test==='function');
+  t(p.label+' can be tested', typeof impl.test==='function'||p.keyKind==='browser');
   t(p.label+' tells the user where its key comes from', !!p.keyUrl&&!!p.hint);
-  t(p.label+' declares how it is credentialled', p.keyKind==='api-key'||p.keyKind==='account');
+  t(p.label+' declares how it is credentialled', ['api-key','account','browser'].includes(p.keyKind));
 }
 
 console.log('\n'+PASS+' passed, '+FAIL+' failed');

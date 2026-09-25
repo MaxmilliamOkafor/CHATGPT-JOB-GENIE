@@ -1,0 +1,238 @@
+/* Job Genie: no-key Apollo lookup using the signed-in website's visible UI.
+ * No cookies, session tokens, private APIs, extension messaging or plan changes.
+ * The worker owns its tab; it never navigates a user's existing Apollo tab.
+ */
+(function (root) {
+  'use strict';
+  const STORE = 'jg_apollo_browser_jobs';
+  const TTL = 24 * 60 * 60 * 1000;
+  const LIMIT_MS = 90000;
+  const clean = v => String(v || '').replace(/\s+/g, ' ').trim();
+  const companyKey = v => clean(v).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '')
+    .replace(/\b(ltd|limited|inc|incorporated|llc|plc|corp|corporation)\b/g, '').replace(/\s+/g, ' ').trim();
+  const jobKey = c => JSON.stringify([c.url, c.jobId, c.company, c.title, c.location, c.domain].map(v => clean(v).toLowerCase()));
+  const fail = reason => ({ ok: false, results: [], reason, source: 'apollo-browser' });
+  function searchUrls(ctx) {
+    const E = root.ContactEnrichment;
+    const specialized = E.buildQueries(ctx)[0]?.titles || ['recruiter'];
+    const groups = [specialized, ['recruiter', 'talent acquisition', 'talent partner'], E.functionTitles(ctx.title)].filter(g => g.length);
+    return [...new Set(groups.map(titles => {
+      const params = new URLSearchParams({ page: '1', qKeywords: clean(ctx.company) });
+      titles.slice(0, 8).forEach(title => params.append('personTitles[]', title));
+      return 'https://app.apollo.io/#/people?' + params;
+    }))];
+  }
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  async function bounded(promise, ms = 6000) {
+    let timer;
+    try { return await Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('apollo-timeout')), ms); })]); }
+    finally { clearTimeout(timer); }
+  }
+
+  // Serialized by Chrome into an isolated world. Read only rendered contact
+  // rows; a page-wide email regex could pick up the signed-in user's mailbox.
+  function pageStep(action, expected) {
+    if (location.origin !== 'https://app.apollo.io') return { reason: 'apollo-navigation-changed' };
+    const visible = e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+    const text = e => String(e?.innerText || '').replace(/\s+/g, ' ').trim();
+    const body = text(document.body);
+    if (/\/login|\/sign_in|\/signin/.test(location.hash + location.pathname)
+        || [...document.querySelectorAll('input[type="password"]')].some(visible)) return { reason: 'apollo-login-required' };
+    if ([...document.querySelectorAll('iframe')].some(e => visible(e) && /captcha|challenge/i.test(e.title + ' ' + e.src))
+        || /verify (?:that )?you(?:'re| are) human|unusual activity|verify your identity/i.test(body)) return { reason: 'apollo-verification-required' };
+    if (/not enough credits|out of credits|credit limit reached|insufficient credits/i.test(body)) return { reason: 'apollo-credits-required' };
+    if (/too many requests|rate limit exceeded/i.test(body)) return { reason: 'apollo-rate-limited' };
+    if (action === 'status') return { ready: !!document.querySelector('a[href="#/people"]'), reason: '' };
+    if (!location.hash.startsWith('#/people')) return { reason: 'apollo-navigation-changed' };
+    if (expected?.query) {
+      const actual = new URLSearchParams(location.hash.split('?')[1]);
+      const desired = expected.query.startsWith('https://') ? new URLSearchParams(new URL(expected.query).hash.split('?')[1]) : new URLSearchParams({ qKeywords: expected.query });
+      const same = ['qKeywords', 'personTitles[]'].every(k => JSON.stringify(actual.getAll(k).sort()) === JSON.stringify(desired.getAll(k).sort()));
+      if (!same) return action === 'snapshot' ? { rows: [], ready: false } : { reason: 'apollo-navigation-changed' };
+    }
+
+    const tables = [...document.querySelectorAll('table,[role="table"],[role="grid"],[role="treegrid"]')].filter(visible);
+    const rows = [];
+    const bindings = new Map();
+    for (const table of tables) {
+      const headers = [...table.querySelectorAll('th,[role="columnheader"]')].map(e => text(e).toLowerCase());
+      const index = re => headers.findIndex(h => re.test(h));
+      const ni = index(/^name\b|^contact\b/), ti = index(/^job title\b|^title\b/);
+      const ci = index(/^company\b|^organization\b/), li = index(/^location\b/), ei = index(/^email\b|^emails\b/);
+      if ([ni, ti, ci, ei].some(i => i < 0)) continue; // UI changed: do not infer columns by position.
+      for (const row of table.querySelectorAll('tbody tr,[role="row"]')) {
+        if (!visible(row)) continue;
+        const allCells = [...row.querySelectorAll('td,[role="cell"],[role="gridcell"]')];
+        const cells = allCells.filter(c => !allCells.some(parent => parent !== c && parent.contains(c)));
+        if (!cells.length) continue;
+        const anchor = cells[ni]?.querySelector('a[href]');
+        const href = anchor?.getAttribute('href') || '';
+        if (!/^#\/people\/[^/?#]+/.test(href) && !/^https:\/\/app\.apollo\.io\/#\/people\/[^/?#]+/.test(href)) continue;
+        const name = text(anchor), title = text(cells[ti]);
+        const companyAnchor = [...(cells[ci]?.querySelectorAll('a[href]') || [])].find(e => text(e));
+        const company = text(companyAnchor || cells[ci]);
+        if (!name || !title || !company) continue;
+        const emailCell = cells[ei];
+        const emails = [...new Set((text(emailCell).match(/[A-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || []))];
+        const labels = [text(emailCell), ...[...emailCell.querySelectorAll('[aria-label],[title]')].map(e => e.getAttribute('aria-label') || e.title)].join(' ');
+        const email = emails.length === 1 ? emails[0] : '';
+        const verified = /\bverified\b/i.test(labels) && !/unverified|not verified|unavailable|invalid|catch.all/i.test(labels);
+        const buttons = [...emailCell.querySelectorAll('button,[role="button"]')].filter(visible);
+        const reveal = buttons.filter(b => /^(access email|get email|reveal email)$/i.test(text(b) || b.getAttribute('aria-label') || '') && !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+        const p = { id: href, name, title, company, location: li < 0 ? '' : text(cells[li]), email,
+          verified, verificationStatus: verified ? 'verified' : 'unknown', canReveal: reveal.length === 1,
+          sourceUrl: new URL(href, location.href).href };
+        rows.push(p); bindings.set(p.id, { p, button: reveal[0] });
+      }
+    }
+    if (action === 'reveal') {
+      const match = bindings.get(expected.id);
+      if (!match || match.p.name !== expected.name || match.p.company !== expected.company || match.p.title !== expected.title) return { reason: 'apollo-contact-changed' };
+      if (match.p.email) return { rows: [match.p] };
+      if (!match.p.canReveal) return { reason: 'apollo-email-unavailable' };
+      // Only the single email control, never phone, export, sequence or send.
+      match.button.click();
+      return { clicked: true };
+    }
+    const empty = /no (?:people|results|contacts) found|couldn.t find any (?:people|results)|try adjusting your filters/i.test(body);
+    return { rows, empty, ready: rows.length > 0 || empty,
+      hasSearch: [...document.querySelectorAll('input')].some(e => /search people/i.test(e.getAttribute('aria-label') || e.placeholder || '')) };
+  }
+
+  function rank(rows, ctx) {
+    const E = root.ContactEnrichment;
+    const discipline = E.disciplineOf(ctx.title);
+    return rows.filter(p => {
+      if (companyKey(p.company) !== companyKey(ctx.company)) return false;
+      const recruiter = /recruit|talent acquisition|talent partner|hiring/i.test(p.title);
+      const covers = E.recruiterCovers(p.title);
+      if (recruiter) return !(covers && discipline && covers !== discipline);
+      return discipline && E.disciplineOf(p.title) === discipline && /\b(manager|director|head|chief|vp|lead)\b/i.test(p.title);
+    }).map(p => ({ ...p, score: E.scoreCandidate(p, {}, ctx) })).sort((a, b) => b.score - a.score);
+  }
+  function resultFor(p, ctx) {
+    const E = root.ContactEnrichment;
+    if (!E.isRealEmail(p.email) || E.isPersonalEmail(p.email)) return null;
+    let domain = clean(ctx.domain).toLowerCase().replace(/^www\./, '');
+    if (domain) {
+      try { domain = new URL(domain.includes('://') ? domain : 'https://' + domain).hostname.replace(/^www\./, ''); }
+      catch (_) { return null; }
+    }
+    if (domain && p.email.split('@')[1].toLowerCase() !== domain) return null;
+    return { ...p, firstName: p.name.replace(/^(?:(?:mr|mrs|ms|miss|dr|prof)\.?\s+)+/i, '').split(/\s+/)[0],
+      provider: 'apollo-browser', source: 'apollo-browser', requiresReview: true,
+      matchReasons: ['Employer matches the contact row', 'Role: ' + p.title,
+        'Location: ' + (p.location || 'not reported'), 'Email status: ' + p.verificationStatus,
+        'Ownership of this vacancy is not confirmed'] };
+  }
+
+  let active = null;
+  const inFlight = new Map();
+  async function save(key, entry) {
+    const stored = await chrome.storage.local.get(STORE);
+    const entries = Object.entries(stored[STORE] || {}).filter(([k, v]) => k !== key && Date.now() - v.at < TTL).slice(-49);
+    await chrome.storage.local.set({ [STORE]: { ...Object.fromEntries(entries), [key]: { ...entry, at: Date.now() } } });
+  }
+  async function lookup(ctx) {
+    const cfg = await root.ContactEnrichment.loadConfig();
+    if (!cfg.enabled || cfg.provider !== 'apollo-browser') return fail('disabled');
+    if (!ctx || !clean(ctx.company) || !clean(ctx.title)) return fail('no-company-or-title');
+    const key = jobKey(ctx);
+    if (inFlight.has(key)) return inFlight.get(key);
+    if (active) return fail('apollo-busy');
+    active = key;
+    const task = run(ctx, key).finally(() => { active = null; inFlight.delete(key); });
+    inFlight.set(key, task);
+    return task;
+  }
+  async function run(ctx, key) {
+    const previous = (await chrome.storage.local.get(STORE))[STORE]?.[key];
+    if (previous && Date.now() - previous.at < TTL && previous.result?.results?.length) return { ...previous.result, cached: true };
+    // Persist reveals before clicking. A popup close or worker restart must
+    // not spend again on the same person within the same application.
+    const revealed = previous && Date.now() - previous.at < TTL ? previous.revealed || [] : [];
+    if (previous?.state === 'running' && Date.now() - previous.at < LIMIT_MS) return fail('apollo-busy');
+    let tab, result = fail('apollo-timeout');
+    const started = Date.now();
+    const deadline = started + LIMIT_MS;
+    const found = new Map();
+    const results = [];
+    const trace = [];
+    const status = async state => save(key, { state, revealed, company: ctx.company, title: ctx.title, location: ctx.location, result });
+    await status('running');
+    try {
+      const queries = searchUrls(ctx);
+      tab = await chrome.tabs.create({ url: 'https://app.apollo.io/#/people', active: false });
+      const step = async (action, expected) => {
+        const current = await bounded(chrome.tabs.get(tab.id));
+        const cfg = await root.ContactEnrichment.loadConfig();
+        if (!cfg.enabled || cfg.provider !== 'apollo-browser') throw new Error('apollo-cancelled');
+        if (!current.url?.startsWith('https://app.apollo.io/')) throw new Error('apollo-navigation-changed');
+        if (action === 'snapshot' && current.status === 'loading') return { rows: [], ready: false };
+        const response = await bounded(chrome.scripting.executeScript({ target: { tabId: tab.id }, func: pageStep, args: [action, expected || null] }));
+        const value = response?.[0]?.result;
+        if (!value) throw new Error('apollo-ui-changed');
+        if (value.reason) throw new Error(value.reason);
+        return value;
+      };
+      for (const query of queries) {
+        if (Date.now() >= deadline) break;
+        const url = query;
+        await chrome.tabs.update(tab.id, { url, active: false });
+        let snapshot;
+        const until = Math.min(deadline, Date.now() + 20000);
+        do {
+          snapshot = await step('snapshot', { query });
+          if (snapshot.ready) break;
+          await delay(800);
+        } while (Date.now() < until);
+        if (!snapshot.ready) throw new Error('apollo-ui-changed');
+        for (const p of rank(snapshot.rows || [], ctx)) found.set(p.id, { ...p, query });
+        trace.push('Compared ' + (snapshot.rows || []).length + ' contact rows for ' + ctx.company + '.');
+      }
+      const ranked = [...found.values()].sort((a, b) => b.score - a.score);
+      for (const candidate of ranked) {
+        const visibleEmail = resultFor(candidate, ctx);
+        if (visibleEmail) { results.push(visibleEmail); continue; }
+        if (!candidate.canReveal || revealed.length >= 2 || revealed.includes(candidate.id) || Date.now() >= deadline) continue;
+        await chrome.tabs.update(tab.id, { url: candidate.query, active: false });
+        let current;
+        const until = Math.min(deadline, Date.now() + 15000);
+        do {
+          const s = await step('snapshot', { query: candidate.query });
+          current = s.rows?.find(p => p.id === candidate.id && p.name === candidate.name && p.company === candidate.company && p.title === candidate.title);
+          if (current) break;
+          await delay(800);
+        } while (Date.now() < until);
+        if (!current) continue;
+        revealed.push(candidate.id);
+        await status('running');
+        await step('reveal', { ...candidate, query: candidate.query });
+        const revealUntil = Math.min(deadline, Date.now() + 12000);
+        do {
+          await delay(800);
+          const s = await step('snapshot', { query: candidate.query });
+          const p = rank(s.rows || [], ctx).find(p => p.id === candidate.id && p.name === candidate.name && p.company === candidate.company && p.title === candidate.title);
+          const hit = p && resultFor(p, ctx);
+          if (hit) {
+            results.push(hit);
+            result = { ok: true, results: results.slice(), source: 'apollo-browser', trace };
+            await status('running');
+            break;
+          }
+        } while (Date.now() < revealUntil);
+      }
+      result = { ok: true, results: results.sort((a, b) => b.score - a.score).slice(0, 5),
+        source: 'apollo-browser', reason: results.length ? '' : (ranked.length ? 'apollo-email-unavailable' : 'no-match'), trace };
+    } catch (e) {
+      const reason = /^apollo-/.test(e.message || '') ? e.message : 'apollo-browser-unavailable';
+      result = results.length ? { ok: true, results, source: 'apollo-browser', reason, trace: [...trace, reason] } : { ...fail(reason), trace };
+    } finally {
+      if (tab?.id) { try { await bounded(chrome.tabs.remove(tab.id)); } catch (_) {} }
+      await status(result.ok ? 'complete' : 'attention');
+    }
+    return result;
+  }
+  root.ApolloBrowser = { lookup, pageStep, rank, resultFor, jobKey, searchUrls };
+  if (typeof module !== 'undefined') module.exports = root.ApolloBrowser;
+})(globalThis);

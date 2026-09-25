@@ -2,6 +2,11 @@
 // Handles extension lifecycle, Workday full flow coordination, Bulk CSV automation, and Auto-Trigger for ATS
 
 console.log('[ATS Tailor] Background service worker started');
+try {
+  importScripts('contact-enrichment.js', 'apollo-browser.js');
+} catch (e) {
+  console.warn('[Job Genie] Apollo browser lookup unavailable:', e && e.message);
+}
 
 // Cross-origin fetch is only available here, so the published-recruiting-
 // address finder runs in the worker rather than the popup.
@@ -418,6 +423,23 @@ async function processNextBulkJob() {
 
 // Keep service worker alive and handle messages
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.action === 'JG_APOLLO_BROWSER_LOOKUP') {
+    // Only our popup may start a lookup, never a website/content script.
+    if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('popup.html')) {
+      sendResponse({ ok: false, results: [], reason: 'unauthorized' });
+      return false;
+    }
+    if (typeof ApolloBrowser === 'undefined') {
+      sendResponse({ ok: false, results: [], reason: 'apollo-browser-unavailable' });
+      return false;
+    }
+    const ctx = {};
+    for (const key of ['company', 'title', 'location', 'domain', 'url', 'jobId']) {
+      ctx[key] = String(message.context?.[key] || '').slice(0, 2000);
+    }
+    ApolloBrowser.lookup(ctx).then(sendResponse, () => sendResponse({ ok: false, results: [], reason: 'apollo-browser-unavailable' }));
+    return true;
+  }
   // ============ APPLY FOR ME: POSTING STILL OPEN? ============
   if (message && message.action === 'JG_POSTING_CHECK' && typeof PostingCheck !== 'undefined') {
     PostingCheck.check(message.url).then((r) => sendResponse(r), () => sendResponse({ live: null }));

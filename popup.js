@@ -2313,6 +2313,8 @@ class ATSTailor {
       email: (document.getElementById('followupTo')?.value || detected.email || '').trim(),
       jobId: detected.jobId || '',
       contactName: detected.contactName || '',
+      contactFirstName: detected.contactFirstName || '',
+      contactEmail: detected.contactEmail || '',
       title: this.currentJob?.title || job.title || detected.title || '',
       company: this.resolveCompanyName(this.currentJob || job, detected),
       myName: [first, last].filter(Boolean).join(' ').trim(),
@@ -3126,6 +3128,7 @@ class ATSTailor {
       }
       const providers = ContactEnrichment.listProviders();
       const withKeys = [];
+      if (cfg.provider === 'apollo-browser') return 'Apollo browser lookup runs automatically while tailoring. Its result or attention message appears beside the recipient.';
       for (const p of providers) {
         const cred = await ContactEnrichment.getCred(p.id);
         if (cred && (cred.apiKey || cred.token)) withKeys.push(p.label);
@@ -3435,7 +3438,7 @@ class ATSTailor {
     const hint = document.getElementById('enrichHint');
     if (hint) hint.textContent = p.hint || '';
     const getBtn = document.getElementById('enrichGetKeyBtn');
-    if (getBtn) getBtn.textContent = p.keyKind === 'account' ? 'Open provider site ↗' : 'Open provider API keys page ↗';
+    if (getBtn) getBtn.textContent = p.keyKind === 'browser' ? 'Open Apollo sign-in ↗' : p.keyKind === 'account' ? 'Open provider site ↗' : 'Open provider API keys page ↗';
 
     // The saved secret is never written back into the field: a stored key
     // must not be readable from the popup, only replaceable.
@@ -3470,12 +3473,15 @@ class ATSTailor {
       const el = document.getElementById(elId);
       if (el) el.style.display = on ? '' : 'none';
     };
-    show('enrichKeyFields', !isAccount);
+    const isBrowser = p.keyKind === 'browser';
+    show('enrichKeyFields', !isAccount && !isBrowser);
     show('enrichAccountFields', isAccount && !connected);
     show('enrichConnected', connected);
     // Nothing to save while connected: the token is already stored. Test
     // and Clear stay, because those are the two things still worth doing.
-    show('enrichSaveBtn', !connected);
+    show('enrichSaveBtn', !connected && !isBrowser);
+    show('enrichTestBtn', !isBrowser);
+    show('enrichClearBtn', !isBrowser);
     show('enrichSwitchRow', connected);
 
     const saveBtn = document.getElementById('enrichSaveBtn');
@@ -3500,6 +3506,12 @@ class ATSTailor {
       const p = ContactEnrichment.listProviders().find((x) => x.id === id);
       const cred = await ContactEnrichment.getCred(id);
       const saved = !!(cred && (cred.apiKey || cred.token));
+
+      if (p?.keyKind === 'browser') {
+        el.textContent = cfg.enabled ? 'Automatic Apollo lookup is on. Uses your browser sign-in; no API key or separate extension needed.' : 'Automatic Apollo lookup is off.';
+        el.style.color = cfg.enabled ? 'var(--success)' : 'var(--warning)';
+        return;
+      }
 
       if (!saved) {
         el.textContent = 'No key saved for ' + (p ? p.label : id) + '.';
@@ -3893,6 +3905,14 @@ class ATSTailor {
       // as one that ran.
       say('');
       say('Provider: ' + (cfg.provider || 'closely'));
+      if (cfg.provider === 'apollo-browser') {
+        say('Using Apollo in this browser. No API key needed. Checking can use up to two email credits for this job.');
+        const r = await ContactEnrichment.findContacts(ctx);
+        for (const line of r.trace || []) say(line);
+        for (const p of r.results || []) say([p.name, p.title, p.company, p.location, p.email].filter(Boolean).join(' — '));
+        if (!r.results?.length) say(this.apolloLookupMessage(r.reason));
+        return;
+      }
       const keyTest = await ContactEnrichment.testKey(cfg.provider);
       say('  credential: ' + (keyTest.ok ? 'accepted by the provider' : 'REJECTED - ' + keyTest.message));
       const before = await ContactEnrichment.creditBalance(cfg.provider);
@@ -4251,6 +4271,7 @@ class ATSTailor {
     // on with their own key; then the free route, which needs no key at all.
     const viaProvider = await this.followupEnrich();
     if (viaProvider) return viaProvider;
+    if (typeof ContactEnrichment !== 'undefined' && (await ContactEnrichment.loadConfig()).provider === 'apollo-browser') return '';
     return this.followupFormatEmail();
   }
 
@@ -4364,9 +4385,10 @@ class ATSTailor {
     try {
       const cfg = await ContactEnrichment.loadConfig();
       if (cfg.enabled !== true) { nothing(); return ''; }
+      if (document.getElementById('followupTo')?.value.trim()) return '';
 
       if (info) {
-        info.textContent = 'Nothing published for this role - checking your contact lookup provider…';
+        info.textContent = cfg.provider === 'apollo-browser' ? 'Finding a relevant contact through Apollo in the background…' : 'Nothing published for this role - checking your contact lookup provider…';
         info.style.color = 'var(--warning)';
       }
 
@@ -4380,8 +4402,15 @@ class ATSTailor {
         linkedinProfiles: await this.followupProfileHandles(),
       };
 
+      const lookupJob = JSON.stringify([this.currentJob?.url, this.currentJob?.title, this.currentJob?.company, this.currentJob?.location]);
       const hit = await ContactEnrichment.bestEmail(ctx);
+      if (lookupJob !== JSON.stringify([this.currentJob?.url, this.currentJob?.title, this.currentJob?.company, this.currentJob?.location]) || document.getElementById('followupTo')?.value.trim()) return '';
       if (!hit.email) {
+        if (cfg.provider === 'apollo-browser' && !hit.alternatives?.length && info) {
+          info.textContent = this.apolloLookupMessage(hit.reason);
+          info.style.color = 'var(--warning)';
+          return '';
+        }
         if (hit.alternatives?.length && info) {
           info.textContent = 'Contacts need review: ' + hit.alternatives.map(p =>
             [p.name, p.title, p.location, p.email, p.verificationStatus || 'verification unknown'].filter(Boolean).join(' — ')
@@ -4423,10 +4452,12 @@ class ATSTailor {
         return;
       }
 
-      const detected = this.jdContact || this.generatedDocuments?.jdContact;
+      const detected = this.jdContact || this.generatedDocuments?.jdContact || (this.jdContact = {});
       if (detected && !detected.email) {
         detected.email = hit.email;
         detected.contactName = hit.name || detected.contactName;
+        detected.contactFirstName = hit.firstName || '';
+        detected.contactEmail = hit.email;
         detected.emailSource = 'enriched';
         detected.requiresReview = true;
         detected.hasPublishedEmail = false;
@@ -4452,6 +4483,24 @@ class ATSTailor {
       nothing();
     }
     return '';
+  }
+
+  apolloLookupMessage(reason) {
+    return ({
+      'apollo-login-required': 'Sign in to Apollo once using “Open Apollo sign-in” in Contact lookup. Job Genie uses that browser session automatically.',
+      'apollo-verification-required': 'Apollo requires a verification step. Open Apollo and complete it, then Job Genie can resume lookup.',
+      'apollo-credits-required': 'Apollo has no email credits available. The lookup stopped without purchasing anything.',
+      'apollo-rate-limited': 'Apollo is limiting requests. The lookup stopped; try again later.',
+      'apollo-ui-changed': 'Apollo’s search did not load a readable contact table. No recipient was guessed. Open Apollo to check its page.',
+      'apollo-timeout': 'Apollo did not finish loading in time. The lookup stopped without guessing a recipient.',
+      'apollo-busy': 'Another Apollo lookup is running. Let it finish before retrying this job.',
+      'apollo-email-unavailable': 'Relevant contacts were found, but no usable work email was available within the two-contact limit.',
+      'apollo-navigation-changed': 'The Apollo lookup page changed unexpectedly. Lookup stopped.',
+      'apollo-cancelled': 'Apollo lookup was stopped because contact lookup was switched off or the provider changed.',
+      'apollo-browser-unavailable': 'Job Genie could not access Apollo in this browser. Reload the extension and check your Apollo sign-in.',
+      'no-company-or-title': 'The listing needs an employer and job title before Apollo can find a relevant contact.',
+      'no-match': 'No suitable recruiter or hiring manager was found for this employer and role.'
+    })[reason] || 'Apollo could not complete this lookup (' + (reason || 'no-match') + ').';
   }
 
   // resolveCompanyName takes (job, detected). Called bare it resolved to

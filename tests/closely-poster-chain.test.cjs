@@ -112,6 +112,7 @@ t('  jd-contact-sources.js is injected before harvesting',
 console.log('\n5. CLOSELY IS CALLED WITH THAT HANDLE');
 const store = {
   enrichment_config: {
+    apolloBrowserMigration: 1, // Explicitly exercise the selected API provider after upgrade.
     enabled: true, provider: 'closely',
     keys: { closely: { token: 'TESTTOKEN', refreshToken: 'R', at: Date.now() } },
   },

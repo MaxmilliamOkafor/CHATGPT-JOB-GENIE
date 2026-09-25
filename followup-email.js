@@ -379,7 +379,15 @@
   function buildTokens(ctx) {
     const c = ctx || {};
     const jobId = (c.jobId || '').trim();
-    const first = (c.contactName || '').trim().split(/\s+/)[0] || '';
+    const rawFirst = String(c.contactFirstName || c.contactName || '').trim()
+      .replace(/^(?:(?:mr|mrs|ms|miss|dr|prof)\.?\s+)+/i, '').split(/\s+/)[0] || '';
+    const first = /^[\p{L}][\p{L}\p{M}'’\-]*$/u.test(rawFirst)
+      && !/^(unknown|hidden|unavailable|recruiter|hiring|team|talent|contact|n\/a)$/i.test(rawFirst)
+      ? (rawFirst === rawFirst.toUpperCase() || rawFirst === rawFirst.toLowerCase() ? _cap(rawFirst) : rawFirst) : '';
+    // Name and email from the SAME contact record remain linked, even if
+    // the address is opaque (e.g. employee123@company.com). Editing To
+    // breaks that association, so another recipient cannot inherit it.
+    const linkedContact = c.contactEmail && String(c.contactEmail).trim().toLowerCase() === String(c.email || '').trim().toLowerCase();
     return {
       job_title: _cleanTitle(c.title) || 'the advertised role',
       company: c.company || 'your team',
@@ -392,9 +400,9 @@
       // who wants to use a name they trust.
       // Unless the address itself is that person's: "Dear Aoife" to
       // aoife.byrne@ is right, and "Dear Hiring Manager" to her own inbox
-      // reads as a mass mailing. The name is only used when the mailbox
-      // it is going to is spelled from it, so it cannot be the wrong one.
-      greeting_name: _nameOwnsAddress(c.contactName, c.email) ? _cap(first) : 'Hiring Manager',
+      // reads as a mass mailing. A provider contact record can also link
+      // the name directly to an opaque address through contactEmail.
+      greeting_name: first && (linkedContact || _nameOwnsAddress(c.contactName, c.email)) ? first : 'Hiring Manager',
       // Recipient. recipient_first_name degrades to "Hiring Team" so a
       // greeting never reads "Dear ,".
       recipient_name: (c.contactName || '').trim() || 'Hiring Manager',
