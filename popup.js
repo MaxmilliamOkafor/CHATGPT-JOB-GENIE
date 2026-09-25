@@ -3137,7 +3137,11 @@ class ATSTailor {
       }
       const providers = ContactEnrichment.listProviders();
       const withKeys = [];
-      if (cfg.provider === 'apollo-browser') return 'Apollo browser lookup runs automatically while tailoring. Its result or attention message appears beside the recipient.';
+      if (cfg.provider === 'apollo-browser') {
+        // What Apollo itself said for THIS job, so the Follow-up column tells
+        // you why: signed out, out of credits, or nobody right for the role.
+        return this._apolloReason ? this.apolloLookupMessage(this._apolloReason) : 'Apollo found no one for this role.';
+      }
       for (const p of providers) {
         const cred = await ContactEnrichment.getCred(p.id);
         if (cred && (cred.apiKey || cred.token)) withKeys.push(p.label);
@@ -4412,7 +4416,9 @@ class ATSTailor {
       };
 
       const lookupJob = JSON.stringify([this.currentJob?.url, this.currentJob?.title, this.currentJob?.company, this.currentJob?.location]);
+      this._apolloReason = '';
       const hit = await ContactEnrichment.bestEmail(ctx);
+      if (cfg.provider === 'apollo-browser' && !hit.email) this._apolloReason = hit.reason || (hit.alternatives && hit.alternatives.length ? 'needs-recipient-review' : 'no-match');
       if (lookupJob !== JSON.stringify([this.currentJob?.url, this.currentJob?.title, this.currentJob?.company, this.currentJob?.location]) || document.getElementById('followupTo')?.value.trim()) return '';
       if (!hit.email) {
         if (cfg.provider === 'apollo-browser' && !hit.alternatives?.length && info) {
@@ -4515,7 +4521,9 @@ class ATSTailor {
       'apollo-cancelled': 'Apollo lookup was stopped because contact lookup was switched off or the provider changed.',
       'apollo-browser-unavailable': 'Job Genie could not access Apollo in this browser. Reload the extension and check your Apollo sign-in.',
       'no-company-or-title': 'The listing needs an employer and job title before Apollo can find a relevant contact.',
-      'no-match': 'No suitable recruiter or hiring manager was found for this employer and role.'
+      'no-match': 'No suitable recruiter or hiring manager was found for this employer and role.',
+      'needs-recipient-review': 'Apollo found people at this employer, but none is a recruiter or hiring manager for this role, so no note was sent.',
+      'no-company': 'The listing needs an employer before Apollo can find a relevant contact.'
     })[reason] || 'Apollo could not complete this lookup (' + (reason || 'no-match') + ').';
   }
 

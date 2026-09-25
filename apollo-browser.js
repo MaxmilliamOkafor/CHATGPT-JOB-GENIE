@@ -20,16 +20,23 @@
   const sameEmployer = (a, ctxCompany) => companyNames(ctxCompany).some(n => companyKey(n) === companyKey(a));
   const jobKey = c => JSON.stringify([c.url, c.jobId, c.company, c.title, c.location, c.domain].map(v => clean(v).toLowerCase()));
   const fail = reason => ({ ok: false, results: [], reason, source: 'apollo-browser' });
+  // The job's country first, the whole company after. Page one of a
+  // worldwide search at a large employer is often all head office; the
+  // recruiter for a Dublin role is found by asking for Ireland.
   function searchUrls(ctx) {
     const E = root.ContactEnrichment;
     const specialized = E.buildQueries(ctx)[0]?.titles || ['recruiter'];
     const groups = [specialized, ['recruiter', 'talent acquisition', 'talent partner'], E.functionTitles(ctx.title)].filter(g => g.length);
-    return [...new Set(groups.map(titles => {
-      const names = companyNames(ctx.company);
+    const country = E.countryOf ? E.countryOf(ctx.location) : '';
+    const place = country.replace(/\b\w/g, c => c.toUpperCase());
+    const names = companyNames(ctx.company);
+    const url = (titles, where) => {
       const params = new URLSearchParams({ page: '1', qKeywords: names[1] || names[0] });
       titles.slice(0, 8).forEach(title => params.append('personTitles[]', title));
+      if (where) params.append('personLocations[]', where);
       return 'https://app.apollo.io/#/people?' + params;
-    }))];
+    };
+    return [...new Set([...(place ? groups.map(g => url(g, place)) : []), ...groups.map(g => url(g, ''))])];
   }
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   async function bounded(promise, ms = 6000) {
@@ -203,8 +210,12 @@
           await delay(800);
         } while (Date.now() < until);
         if (!snapshot.ready) throw new Error('apollo-ui-changed');
-        for (const p of rank(snapshot.rows || [], ctx)) found.set(p.id, { ...p, query });
+        for (const p of rank(snapshot.rows || [], ctx)) if (!found.has(p.id)) found.set(p.id, { ...p, query });
         trace.push('Compared ' + (snapshot.rows || []).length + ' contact rows for ' + ctx.company + '.');
+        // Two people who can act on this job, in its country: enough.
+        const E = root.ContactEnrichment;
+        const local = [...found.values()].filter(p => E.relevance && E.relevance(p, ctx).country === 'same' && E.relevance(p, ctx).role !== 'other');
+        if (local.length >= 2) break;
       }
       const ranked = [...found.values()].sort((a, b) => b.score - a.score);
       for (const candidate of ranked) {

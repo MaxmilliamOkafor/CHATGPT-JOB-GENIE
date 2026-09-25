@@ -1316,6 +1316,19 @@
       .replace(/[^a-z0-9]/g, '');
   }
 
+  // The full name and each part of a two-part one ("X - Y", "X | Y",
+  // "X (Y)"), normalised the same way.
+  function _companyKeys(c) {
+    const full = String(c || '');
+    const parts = full.split(/\s+[-|\u2013\u2014]\s+|\s*\(|\)/);
+    return [...new Set([full].concat(parts).map(_normCompany).filter((k) => k.length >= 3))];
+  }
+  // An employer's own mail domain; free mailboxes say nothing about who.
+  function _workDomain(email) {
+    const d = String(email || '').toLowerCase().split('@')[1] || '';
+    return /^(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|aol|proton|protonmail|gmx|mail|yandex)\./.test(d) ? '' : d;
+  }
+
   function _readLog() {
     return new Promise((resolve) => {
       try {
@@ -1337,7 +1350,16 @@
     const comp = _normCompany(company);
 
     const toSameAddress = entries.filter((e) => String(e.to || '').toLowerCase() === addr && addr);
-    const toSameCompany = entries.filter((e) => comp && _normCompany(e.company) === comp);
+    // The same employer under another spelling still counts: "Theadvocates",
+    // "The Advocates" and "The Advocates - Driggs, Bills & Day" are one firm,
+    // and so is anyone else at the same work domain. Their inboxes keep
+    // every note, so a second one under a new name reads as spam.
+    const keys = _companyKeys(company);
+    const dom = _workDomain(addr);
+    const toSameCompany = entries.filter((e) => {
+      if (comp && _companyKeys(e.company).some((k) => keys.indexOf(k) !== -1)) return true;
+      return !!dom && _workDomain(e.to) === dom;
+    });
 
     const reasons = [];
     const warnings = [];

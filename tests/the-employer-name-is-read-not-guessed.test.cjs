@@ -42,6 +42,30 @@ t('with no name on the page, the job board is asked before anything is guessed',
   const L = require('../linkedin-people-search.js');
   const u = L.searchUrls({ company: 'The Advocates - Driggs, Bills & Day', title: 'Intake Specialist', location: '' })[0].keywords;
   t('the LinkedIn search quotes the brand, not the whole legal name', /"The Advocates"/.test(u) && !/Driggs/.test(u), u);
+
+  // The job's country first: page one of a worldwide search at a large
+  // employer is often all head office.
+  const E = global.ContactEnrichment;
+  const urls = B.searchUrls({ company: 'Stripe', title: 'Risk Analyst', location: 'Dublin, Ireland' });
+  t('Apollo asks for the job\'s country before the whole company', /personLocations%5B%5D=Ireland/.test(urls[0]) && !/personLocations/.test(urls[urls.length - 1]), urls.join('\n'));
+  t('...and a remote job is searched worldwide', !B.searchUrls({ company: 'Stripe', title: 'Risk Analyst', location: 'Remote' }).some((u) => /personLocations/.test(u)), 'scoped');
+  const where = (l) => E.countryOf(l);
+  t('American locations are read as the US', where('Austin, TX') === 'united states' && where('Salt Lake City, Utah') === 'united states' && where('Dublin, OH') === 'united states', [where('Austin, TX'), where('Salt Lake City, Utah'), where('Dublin, OH')].join());
+  t('..."San Francisco, CA" is never Canada, "Berlin, DE" never Delaware', where('San Francisco, CA') === '' && where('Berlin, DE') === '' && where('Berlin, Germany') === 'germany' && where('Dublin, Ireland') === 'ireland', [where('San Francisco, CA'), where('Berlin, DE')].join());
+
+  // One firm under three spellings is still one inbox history.
+  const mem = {};
+  global.chrome = { storage: { local: { get: (k, cb) => { const o = {}; [].concat(k).forEach((x) => { if (x in mem) o[x] = mem[x]; }); cb(o); }, set: (o, cb) => { Object.assign(mem, o); cb && cb(); } } } };
+  const F = require('../followup-email.js');
+  const logKey = (read('followup-email.js').match(/const KEY_SENT_LOG = '([^']+)'/) || [])[1];
+  const now = new Date().toISOString();
+  mem[logKey] = { a: { at: now, to: 'careers@theadvocates.com', company: 'Theadvocates' }, b: { at: now, to: 'x@theadvocates.com', company: 'Theadvocates' }, c: { at: now, to: 'y@theadvocates.com', company: 'Theadvocates' } };
+  const same = await F.checkSendPolicy({ company: 'The Advocates - Driggs, Bills & Day', email: 'aoife.byrne@theadvocates.com', jobKey: 'j9' });
+  t('the spam guard counts "Theadvocates" and "The Advocates - Driggs, Bills & Day" as one firm', same.history.length === 3 && same.allowed === false, JSON.stringify(same.history.length));
+  const other = await F.checkSendPolicy({ company: 'Stripe', email: 'r@stripe.com', jobKey: 'j10' });
+  t('...another firm is not held back', other.history.length === 0 && other.allowed === true, JSON.stringify(other));
+  const gm = await F.checkSendPolicy({ company: 'Other Co', email: 'jobs@gmail.com', jobKey: 'j11' });
+  t('...and a gmail inbox is not "the same employer" as every other gmail', gm.history.length === 0, 'matched');
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   if (FAIL) process.exit(1);
 })();
