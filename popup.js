@@ -5783,6 +5783,22 @@ class ATSTailor {
 
       const reconciled = await this.reconcileJobContext(fresh, tab);
 
+      // No employer on the page: ask the job board for its official name
+      // before anything falls back to spelling one out of the link
+      // ("theadvocates" -> "Theadvocates", which LinkedIn and Apollo
+      // cannot find).
+      if (reconciled && !String(reconciled.company || '').trim()) {
+        const name = await new Promise((resolve) => {
+          const t = setTimeout(() => resolve(''), 5000);
+          try {
+            chrome.runtime.sendMessage({ action: 'JG_COMPANY_NAME', url: reconciled.url || tab.url || '' }, (r) => {
+              void chrome.runtime.lastError; clearTimeout(t); resolve((r && r.name) || '');
+            });
+          } catch (e) { clearTimeout(t); resolve(''); }
+        });
+        if (name) reconciled.company = name;
+      }
+
       if (reconciled && (reconciled.description || reconciled.title)) {
         this.currentJob = reconciled;
 
@@ -11988,8 +12004,17 @@ function extractJobInfoFromPageInjected() {
 
     // --- Additional Company Fallbacks ---
     if (!result.company || result.company.toLowerCase() === 'company' || result.company.length < 2) {
-      const titleMatch = (result.title || document.title || '').match(/\bat\s+([A-Z][A-Za-z0-9\s&.-]+?)(?:\s*[-|]|\s*$)/i);
+      // The job title rarely says "at Company"; the tab title usually does
+      // ("Job Application for Intake Specialist at The Advocates - ...").
+      // Both are read, then the page's own site name.
+      const atRe = /\bat\s+([A-Z][A-Za-z0-9\s&.'-]+?)(?:\s*[-|]|\s*$)/i;
+      const titleMatch = String(result.title || '').match(atRe) || String(document.title || '').match(atRe);
       if (titleMatch) result.company = titleMatch[1].trim();
+      if (!result.company) {
+        const site = document.querySelector('meta[property="og:site_name"]');
+        const v = site && String(site.getAttribute('content') || '').trim();
+        if (v && v.length < 80 && !/greenhouse|lever|workday|ashby|smartrecruiters|linkedin|indeed/i.test(v)) result.company = v;
+      }
     }
     if (!result.company || result.company.toLowerCase() === 'company' || result.company.length < 2) {
       const subdomain = host.split('.')[0];

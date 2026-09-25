@@ -454,6 +454,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // ============ THE EMPLOYER'S NAME, FROM THE JOB BOARD ============
+  if (message && message.action === 'JG_COMPANY_NAME' && typeof PostingCheck !== 'undefined') {
+    PostingCheck.company(message.url, message.links).then((r) => sendResponse(r), () => sendResponse({ name: '' }));
+    return true;
+  }
+
   // ============ DAILY JOB SEARCH: A SEARCH TAB THAT HAS BEEN READ ============
   if (message && message.action === 'JG_SEARCH_TAB_DONE') {
     const tabId = sender && sender.tab && sender.tab.id;

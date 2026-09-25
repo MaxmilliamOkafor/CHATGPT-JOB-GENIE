@@ -280,8 +280,16 @@
    * Returns [{ tier, why, titles, keywords, url }] -- empty without a
    * company, because an unscoped people search returns strangers.
    */
+  // "The Advocates - Driggs, Bills & Day" is searched as "The Advocates":
+  // a quoted phrase must appear whole, and people list the brand.
+  function brandName(name) {
+    const full = _clean(name);
+    const first = full.split(/\s+[-|\u2013\u2014]\s+|\s*\(/)[0].trim();
+    return first.length >= 3 ? first : full;
+  }
+
   function searchUrls(ctx) {
-    const company = _clean(ctx && ctx.company);
+    const company = brandName(ctx && ctx.company);
     if (!company) return [];
     const location = _clean(ctx && ctx.location);
     const out = [];

@@ -175,7 +175,24 @@
     return { ok: false, reason: 'unknown board' };
   }
 
-  const api = { parse, check, schemaFromGreenhouse, text, locate, htmlToText };
+  /**
+   * The employer's official name from the job board, for a page that did
+   * not show it. Greenhouse publishes it for every board.
+   */
+  async function company(url, links, fetchImpl) {
+    const p = locate(url, links);
+    if (!p || p.board !== 'greenhouse') return { name: '' };
+    const get = fetchImpl || ((u) => fetch(u, { headers: { Accept: 'application/json' }, credentials: 'omit' }));
+    try {
+      const r = await get('https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(p.token));
+      if (!r.ok) return { name: '' };
+      const data = await r.json();
+      const name = decode(String((data && data.name) || '')).replace(/\s+/g, ' ').trim();
+      return { name: name.length < 120 ? name : '' };
+    } catch (e) { return { name: '' }; }
+  }
+
+  const api = { parse, check, schemaFromGreenhouse, text, locate, htmlToText, company };
   root.PostingCheck = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

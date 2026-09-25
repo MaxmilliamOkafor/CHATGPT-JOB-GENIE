@@ -10,6 +10,14 @@
   const clean = v => String(v || '').replace(/\s+/g, ' ').trim();
   const companyKey = v => clean(v).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '')
     .replace(/\b(ltd|limited|inc|incorporated|llc|plc|corp|corporation)\b/g, '').replace(/\s+/g, ' ').trim();
+  // "The Advocates - Driggs, Bills & Day": Apollo lists the firm under
+  // either part, so each part counts as the employer's name, exactly.
+  const companyNames = v => {
+    const full = clean(v);
+    const parts = full.split(/\s+[-|\u2013\u2014]\s+|\s*\(|\)/).map(clean).filter(p => companyKey(p).length >= 3);
+    return [...new Set([full, ...parts])];
+  };
+  const sameEmployer = (a, ctxCompany) => companyNames(ctxCompany).some(n => companyKey(n) === companyKey(a));
   const jobKey = c => JSON.stringify([c.url, c.jobId, c.company, c.title, c.location, c.domain].map(v => clean(v).toLowerCase()));
   const fail = reason => ({ ok: false, results: [], reason, source: 'apollo-browser' });
   function searchUrls(ctx) {
@@ -17,7 +25,8 @@
     const specialized = E.buildQueries(ctx)[0]?.titles || ['recruiter'];
     const groups = [specialized, ['recruiter', 'talent acquisition', 'talent partner'], E.functionTitles(ctx.title)].filter(g => g.length);
     return [...new Set(groups.map(titles => {
-      const params = new URLSearchParams({ page: '1', qKeywords: clean(ctx.company) });
+      const names = companyNames(ctx.company);
+      const params = new URLSearchParams({ page: '1', qKeywords: names[1] || names[0] });
       titles.slice(0, 8).forEach(title => params.append('personTitles[]', title));
       return 'https://app.apollo.io/#/people?' + params;
     }))];
@@ -103,7 +112,7 @@
     const E = root.ContactEnrichment;
     const discipline = E.disciplineOf(ctx.title);
     return rows.filter(p => {
-      if (companyKey(p.company) !== companyKey(ctx.company)) return false;
+      if (!sameEmployer(p.company, ctx.company)) return false;
       const recruiter = /recruit|talent acquisition|talent partner|hiring/i.test(p.title);
       const covers = E.recruiterCovers(p.title);
       if (recruiter) return !(covers && discipline && covers !== discipline);
@@ -240,6 +249,6 @@
     }
     return result;
   }
-  root.ApolloBrowser = { lookup, pageStep, rank, resultFor, jobKey, searchUrls };
+  root.ApolloBrowser = { lookup, pageStep, rank, resultFor, jobKey, searchUrls, companyNames };
   if (typeof module !== 'undefined') module.exports = root.ApolloBrowser;
 })(globalThis);
