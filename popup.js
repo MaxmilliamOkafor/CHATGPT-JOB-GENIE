@@ -3065,13 +3065,15 @@ class ATSTailor {
         && (recipient.emailSource === 'company-careers-page'
           || /job-context|recruiting-mailbox/.test(recipient.contactRelevance || ''));
       // A looked-up contact goes in the background only when the lookup
-      // verified the email AND the person recruits at this employer (a
-      // recruiter, talent acquisition, talent partner or sourcer, on a
-      // work address). Anyone else, including managers, opens in Gmail.
-      const verifiedRecruiter = sameAddress && recipient.emailSource === 'enriched'
+      // verified the work email at this employer AND the person can act
+      // on this job: a recruiter not based in another country, or a
+      // hiring manager for this role's own field in the job's country.
+      // Anyone else, or anyone unverified, opens in Gmail for you.
+      const verifiedContact = sameAddress && recipient.emailSource === 'enriched'
         && recipient.verified === true && !recipient.personal
-        && /recruit|talent acquisition|talent partner|sourc(?:er|ing)/i.test(recipient.contactTitle || '');
-      const needsReview = !typedByYou && !publishedForHiring && !verifiedRecruiter;
+        && ((recipient.contactRole === 'recruiter' && recipient.contactCountry !== 'other')
+          || (recipient.contactRole === 'hiring-manager' && recipient.contactCountry === 'same'));
+      const needsReview = !typedByYou && !publishedForHiring && !verifiedContact;
 
       // The documents are the point of the note. If neither was produced,
       // hold off rather than send an empty-handed email.
@@ -4473,6 +4475,8 @@ class ATSTailor {
         detected.verified = hit.verified === true;
         detected.contactTitle = hit.title || '';
         detected.personal = !!hit.personal;
+        detected.contactRole = (hit.relevance && hit.relevance.role) || 'other';
+        detected.contactCountry = (hit.relevance && hit.relevance.country) || 'unknown';
       }
       const toEl = document.getElementById('followupTo');
       if (toEl && !toEl.value) { toEl.value = hit.email; toEl.dataset.autofilled = '1'; }

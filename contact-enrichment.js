@@ -276,15 +276,25 @@
   // Discipline of a role title OR of a person's title. Matching these is
   // what separates the recruiter who owns this requisition from a
   // colleague who owns a different one.
+  // Order matters: the first match wins, so the narrower fields come
+  // first ("Data Protection Officer" is privacy, not data; "IT Risk
+  // Analyst" is risk). German and French titles from the search list are
+  // included, so those roles find their owners too.
   const DISCIPLINES = [
-    ['data', /data scien|machine learning|\bml\b|\bai\b|analytics|data engineer|bi\b|business intelligence/],
+    ['privacy', /data protection|\bdpo\b|privacy|datenschutz|records management|\bgdpr\b/],
+    ['risk', /\brisk|risiko|risques|\bgrc\b|compliance|conformit|\baml\b|\bkyc\b|anti.?money|fraud|sanction|financial crime|transaction monitoring|screening analyst|controls? (?:analyst|testing)|\bsox\b|(?<!quality )assurance|iso ?27001|iso ?42001|soc ?2\b|\bdora\b|nis ?2\b|business continuity|operational resilience|third.party|\btprm\b|vendor risk|supplier risk|outsourcing|regtech|regulatory|regulatorik|\bisms\b|it governance|model governance|trust and safety|informationssicherheit|revision|revisor|governance spezialist/],
+    ['analysis', /business analyst|systems analyst|business process|process improvement|anforderungs|prozessmanager|requirements analyst/],
+    ['data', /data scien|machine learning|\bml\b|\bai\b|analytics|data engineer|bi\b|business intelligence|data governance|data steward|data quality|master data|reporting analyst|\bsql\b/],
     ['engineering', /engineer|developer|software|devops|platform|sre\b|backend|frontend|full.?stack|infrastructur|cloud|security|qa\b|test automation/],
     ['product', /product manager|product owner|\bproduct\b/],
-    ['delivery', /project manager|programme|program manager|delivery|scrum|agile|pmo\b/],
+    ['delivery', /project manager|programme|program manager|delivery|scrum|agile|pmo\b|project coordinator|projekt|chef de projet|change (?:manager|analyst)|transformation|incident manager|problem manager|service manager|\bitsm\b/],
     ['design', /design|\bux\b|\bui\b|creative/],
     ['marketing', /market|brand|content|seo\b|communications|\bpr\b/],
-    ['sales', /sales|account exec|business development|partnerships|revenue|customer success/],
-    ['finance', /finance|account(ant|ing)|audit|tax\b|treasury|controller/],
+    ['client', /account manager|client|onboarding|implementation|solutions? consultant|enablement|digital adoption|partner manager|kundenbetreuer|customer success/],
+    ['consulting', /consultant|consulting|advisory|berater|conseil/],
+    ['esg', /\besg\b|csrd|sustainab/],
+    ['sales', /sales|account exec|business development|partnerships|revenue/],
+    ['finance', /finance|account(ant|ing)|audit|tax\b|treasury|controller|finops/],
     ['legal', /legal|counsel|solicitor|paralegal|compliance/],
     ['healthcare', /nurse|nursing|clinical|physician|doctor|healthcare|medical|pharmac/],
     ['operations', /operations|logistics|supply chain|warehouse|procurement|facilities/],
@@ -320,7 +330,7 @@
     data: ['Head of Data', 'Data Science Manager', 'Analytics Manager'],
     engineering: ['Engineering Manager', 'Head of Engineering', 'VP Engineering'],
     product: ['Head of Product', 'Product Director'],
-    delivery: ['Head of Delivery', 'Programme Director', 'PMO Manager'],
+    delivery: ['Head of Delivery', 'Programme Director', 'PMO Manager', 'Head of Transformation'],
     design: ['Head of Design', 'Design Director'],
     marketing: ['Head of Marketing', 'Marketing Director'],
     sales: ['Sales Director', 'Head of Sales'],
@@ -329,6 +339,12 @@
     healthcare: ['Clinical Manager', 'Head of Nursing', 'Medical Director'],
     operations: ['Head of Operations', 'Operations Manager'],
     support: ['Head of Customer Support', 'Support Manager'],
+    privacy: ['Data Protection Officer', 'Head of Privacy', 'Privacy Manager'],
+    risk: ['Head of Risk', 'Risk Manager', 'Chief Risk Officer', 'Head of Compliance', 'GRC Manager'],
+    analysis: ['Head of Business Analysis', 'Business Analysis Manager', 'Head of Transformation'],
+    client: ['Head of Customer Success', 'Head of Client Services', 'Head of Implementation', 'Head of Onboarding'],
+    consulting: ['Head of Consulting', 'Practice Lead', 'Consulting Manager'],
+    esg: ['Head of Sustainability', 'ESG Manager'],
   };
 
   function functionTitles(roleTitle) {
@@ -387,6 +403,31 @@
   function _cityOf(loc) {
     const first = String(loc || '').split(/[,/]/)[0];
     return _clean(first).toLowerCase().replace(/^(remote|hybrid|onsite)\s*[-–]?\s*/, '').trim();
+  }
+
+  // WHO THIS PERSON IS TO THIS JOB, in words the follow-up can act on:
+  //   role    recruiter        recruits at the employer, and any field
+  //                            they name is this job's field
+  //           hiring-manager   heads or manages this job's own field
+  //           other            anyone else
+  //   country same | other | unknown   (their base against the job's)
+  //   city    true when they sit in the job's city
+  function relevance(person, ctx) {
+    const title = String((person && person.title) || '');
+    const roleDisc = disciplineOf(ctx && ctx.title);
+    let role = 'other';
+    if (/recruit|talent acquisition|talent partner|sourc(?:er|ing)|head of talent|people partner|hr business partner/i.test(title)) {
+      const covers = recruiterCovers(title);
+      role = covers && roleDisc && covers !== roleDisc ? 'other' : 'recruiter';
+    } else if (roleDisc && disciplineOf(title) === roleDisc
+        && /\b(?:head|manager|director|lead|chief|vp|vice president|principal|officer)\b/i.test(title)) {
+      role = 'hiring-manager';
+    }
+    const want = _countryOf(ctx && ctx.location), have = _countryOf(person && person.location);
+    const country = want && have ? (want === have ? 'same' : 'other') : 'unknown';
+    const wantCity = _cityOf(ctx && ctx.location);
+    const city = !!(wantCity && String((person && person.location) || '').toLowerCase().indexOf(wantCity) !== -1);
+    return { role, country, city };
   }
 
   /**
@@ -1810,6 +1851,7 @@
       source: 'enriched',
       requiresReview: true,
       verified: top.verified === true,
+      relevance: relevance(top, ctx),
       provider: r.source || '',
       alternatives: r.results.filter(p => p !== top),
     };
@@ -1866,7 +1908,7 @@
     listProviders, loadConfig, saveConfig, saveKey, clearKey, getCred, resolveProfile,
     createKey, testKey, refreshCred, creditBalance,
     buildQueries, functionTitles, scoreCandidate, isRealEmail, isPersonalEmail,
-    disciplineOf, recruiterCovers,
+    disciplineOf, recruiterCovers, relevance,
     DEFAULT_ENABLED, DEFAULT_PROVIDER,
     findContacts, bestEmail, clearCache,
     PROVIDERS, TITLE_TIERS,

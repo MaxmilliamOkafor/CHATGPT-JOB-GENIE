@@ -53,15 +53,35 @@ const auto = /^  async autoSendFollowup\(\) \{[\s\S]*?\n  \}/m.exec(SRC)[0];
 // Not sent silently: a built address goes to Gmail's compose window,
 // where the user looks at it and presses Send.
 t('  a recipient that needs review opens compose instead of sending',
-  /const needsReview = !typedByYou && !publishedForHiring && !verifiedRecruiter;/.test(auto) && /enriched\|company-email-format\|fallback/.test(auto) && /if \(needsReview \|\| !gmailReady\)/.test(auto)
+  /const needsReview = !typedByYou && !publishedForHiring && !verifiedContact;/.test(auto) && /enriched\|company-email-format\|fallback/.test(auto) && /if \(needsReview \|\| !gmailReady\)/.test(auto)
     && /followupCompose\(\{ auto: true \}\)/.test(auto), '');
-// The one exception the owner chose: a looked-up contact whose email the
-// lookup VERIFIED and who RECRUITS at this employer, on a work address.
-// A built-from-format address is never verified, and a manager, an
-// unverified email or a personal mailbox still opens in Gmail.
-t('  ...except a verified recruiter at this employer, sent in the background',
-  /recipient\.emailSource === 'enriched'\s*&& recipient\.verified === true && !recipient\.personal\s*&& \/recruit\|talent acquisition\|talent partner\|sourc/.test(auto)
-    && /detected\.verified = hit\.verified === true;/.test(SRC), 'wider or missing');
+// The exception the owner chose: a looked-up contact whose work email the
+// lookup VERIFIED at this employer, who can act on THIS job: a recruiter
+// not based in another country, or a hiring manager for the role's own
+// field in the job's country. Anyone else opens in Gmail.
+t('  ...except a verified recruiter or hiring manager for this role, sent in the background',
+  /recipient\.emailSource === 'enriched'\s*&& recipient\.verified === true && !recipient\.personal/.test(auto)
+    && /recipient\.contactRole === 'recruiter' && recipient\.contactCountry !== 'other'/.test(auto)
+    && /recipient\.contactRole === 'hiring-manager' && recipient\.contactCountry === 'same'/.test(auto)
+    && /detected\.verified = hit\.verified === true;/.test(SRC) && /detected\.contactRole = \(hit\.relevance && hit\.relevance\.role\) \|\| 'other';/.test(SRC), 'wider or missing');
+{
+  global.chrome = global.chrome || { storage: { local: { get: (k, cb) => cb({}), set: (o, cb) => cb && cb() } } };
+  const E = require('../contact-enrichment.js');
+  const job = { title: 'Risk Analyst', location: 'Dublin, Ireland' };
+  const R = (title, location) => E.relevance({ title, location }, job);
+  t('  the head of the role\'s own field in its country is its hiring manager', R('Head of Risk', 'Dublin, Ireland').role === 'hiring-manager' && R('Head of Risk', 'Dublin, Ireland').country === 'same');
+  t('  ...one in another country is labelled so, and is not sent unattended', R('Risk Manager', 'London, United Kingdom').country === 'other');
+  t('  a recruiter who hires for another field is not this job\'s recruiter', R('Technical Recruiter', 'Dublin, Ireland').role === 'other');
+  t('  a general talent partner is', R('Talent Acquisition Partner', '').role === 'recruiter');
+  t('  a manager of a different field is not the hiring manager', R('Engineering Manager', 'Dublin, Ireland').role === 'other');
+  t('  a salesperson is nobody to this application', R('Account Executive', 'Dublin, Ireland').role === 'other');
+  const L = require('../my-search-list.js');
+  const titles = typeof L.TITLES === 'string' ? L.TITLES.split(/,\s*|\n/).filter(Boolean) : L.TITLES;
+  const none = titles.filter((x) => !E.disciplineOf(x));
+  t('  every title on the owner\'s search list has a field, so its owners can be found', none.length === 0, none.join(', '));
+  t('  existing fields are unchanged', E.disciplineOf('Quality Assurance Engineer') === 'engineering' && E.disciplineOf('Senior Software Engineer') === 'engineering'
+    && E.disciplineOf('Sales Recruiter') === 'sales' && E.disciplineOf('Data Scientist') === 'data', 'moved');
+}
 t('  ...and a format-built address can never qualify', !/verified = true/.test(fmt), 'format marked verified');
 t('  it only runs after the provider lookup', SRC.indexOf('const viaProvider = await this.followupEnrich();')
   < SRC.indexOf('return this.followupFormatEmail();'), '');
