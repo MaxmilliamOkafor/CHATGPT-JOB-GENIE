@@ -57,7 +57,7 @@
   // answers instantly, so the very fix that would have found the address
   // never runs. Entries stamped with any other version are ignored, which
   // clears them without the user having to know a cache exists.
-  const CACHE_V = 3;
+  const CACHE_V = 4;
   const log = (...a) => { try { console.log(TAG, ...a); } catch (e) {} };
 
   function _clean(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
@@ -728,7 +728,6 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-api-key': cred.apiKey },
           body: JSON.stringify({
-            q_organization_name: q.company || undefined,
             q_organization_domains_list: q.domain ? [q.domain] : undefined,
             person_titles: q.titles,
             person_locations: q.location ? [q.location] : undefined,
@@ -744,7 +743,8 @@
           name: _clean(p.name || [p.first_name, p.last_name].filter(Boolean).join(' ')),
           title: _clean(p.title),
           company: _clean(p.organization && p.organization.name),
-          location: _clean([p.city, p.country].filter(Boolean).join(', ')),
+          location: _clean([p.city, p.state, p.country].filter(Boolean).join(', ')),
+          domain: _clean(p.organization && p.organization.primary_domain),
           // Apollo returns a masked placeholder unless the record is
           // unlocked; isRealEmail() drops those rather than mailing them.
           email: _clean(p.email),
@@ -760,6 +760,8 @@
         if (!p) return [];
         return [{id:p.id, name:_clean(p.name), title:_clean(p.title),
           company:_clean(p.organization?.name), email:_clean(p.email),
+          domain:_clean(p.organization?.primary_domain),
+          location:_clean([p.city, p.state, p.country].filter(Boolean).join(', ')),
           verified:p.email_status === 'verified', verificationStatus:p.email_status || 'unknown'}];
       },
       test: (cred) => ({
@@ -1176,6 +1178,9 @@
     // returned each other's answers.
     return _clean(ctx && ctx.company).toLowerCase()
       + '|' + _clean(ctx && ctx.title).toLowerCase()
+      + '|' + _clean(ctx && ctx.location).toLowerCase()
+      + '|' + _clean(ctx && ctx.domain).toLowerCase()
+      + '|' + _clean(ctx && (ctx.jobId || ctx.url)).toLowerCase()
       + '|' + ((ctx && ctx.linkedinProfiles) || []).join(',').toLowerCase();
   }
 
@@ -1241,9 +1246,9 @@
     }
 
     // Fixed at entry, before the profile search can rewrite ctx.
-    const cacheKey = _cacheKey(ctx);
+    const cacheKey = (o.provider || cfg.provider || DEFAULT_PROVIDER) + '|' + _cacheKey(ctx);
 
-    if (!o.noCache) {
+    if (!o.noCache && !(ctx.emails || []).length && !(ctx.pageEmails || []).length) {
       const cached = await readCache(cacheKey);
       // An empty array is a cached MISS, and [] is truthy. Returned as a
       // plain success it carried no `reason`, so the caller reported
@@ -1356,7 +1361,8 @@
     // the same job by calling LinkedIn's private API, which works and is
     // against their User Agreement -- it stays off unless deliberately
     // enabled, and is only reached if the safe route found nobody.
-    const needProfiles = () => !(ctx.linkedinProfiles || []).length;
+    const apolloReady = (o.provider || cfg.provider) === 'apollo' && hasCred(await getCred('apollo'), PROVIDERS.apollo);
+    const needProfiles = () => !apolloReady && !(ctx.linkedinProfiles || []).length;
     const searchQuery = {
       title: ctx.searchTitle || ctx.jobTitle || ctx.title || '',
       titles: ctx.searchTitles || [],
@@ -1461,7 +1467,7 @@
     }
     const results = Array.from(byEmail.values()).sort((a, b) => b.score - a.score).slice(0, 5);
 
-    await writeCache(cacheKey, results);
+    if (results.length || lastReason === 'no-match') await writeCache(cacheKey, results);
     if (!results.length) {
       // "Nobody matched" is a successful lookup with an empty answer; only
       // a provider that actually failed is not ok. Collapsing the two would
@@ -1577,7 +1583,7 @@
       // than report nothing and wait for someone to diagnose it, find the
       // addresses in whatever came back. Applies to every provider,
       // because every one of them can change its response.
-      if (!rows.length && json) {
+      if (!rows.length && json && id !== 'apollo') {
         const deep = _deepFindContacts(json);
         if (deep.length) {
           rows = deep;
@@ -1606,6 +1612,48 @@
     };
 
     const out = [];
+
+    if (id === 'apollo') {
+      // Name-only search is not a documented People API filter. Never let
+      // an absent employer domain turn this into a global recruiter search.
+      let domain = _clean(ctx.domain).toLowerCase();
+      try { domain = new URL(domain.includes('://') ? domain : 'https://' + domain).hostname.replace(/^www\./, ''); }
+      catch (_) { domain = ''; }
+      if (!domain || !domain.includes('.') || /(^|\.)(linkedin\.com|indeed\.com|myworkdayjobs\.com|greenhouse\.io|lever\.co)$/.test(domain)) {
+        return { results: [], reason: 'needs-employer-domain', calls, notes };
+      }
+      const queries = buildQueries(ctx);
+      const titles = [...new Set(queries.flatMap(q => q.titles))];
+      const candidates = new Map();
+      // Compare local and distributed hiring teams before spending credits.
+      for (const location of [...new Set([_clean(ctx.location), ''])]) {
+        const q = { company: ctx.company, domain, titles, location };
+        const r = await call(provider.request(q, cred), provider.parse, q, { keepEmpty: true });
+        if (r.fatal) return { results: [], reason: r.fatal, calls, notes };
+        for (const p of r.rows) {
+          if (_companyAgrees(p.company, ctx.company) === false) continue;
+          if (!candidates.has(p.id)) candidates.set(p.id, p);
+        }
+      }
+      const ranked = [...candidates.values()].sort((a, b) => b.score - a.score);
+      for (const p of ranked.slice(0, 2)) {
+        const r = await call(provider.lookupById(p.id, cred), provider.parsePerson, {});
+        if (r.fatal) return { results: out, reason: r.fatal, calls, notes };
+        for (const hit of r.rows) {
+          // Recheck current employment after enrichment: domain search can
+          // include former employers. Never inherit stale preview evidence.
+          if (_companyAgrees(hit.company, ctx.company) !== true || isPersonalEmail(hit.email)) continue;
+          if (hit.domain && hit.domain.toLowerCase().replace(/^www\./, '') !== domain) continue;
+          if (/^(invalid|unavailable|bounced)$/i.test(hit.verificationStatus)) continue;
+          const reasons = ['Current employer matches', 'Title: ' + (hit.title || 'unknown'),
+            'Location: ' + (hit.location || 'not reported'), 'Email: ' + hit.verificationStatus,
+            'Ownership of this vacancy is not confirmed'];
+          out.push({ ...hit, provider: id, requiresReview: true, matchReasons: reasons,
+            score: scoreCandidate(hit, {}, ctx) });
+        }
+      }
+      return { results: out, reason: out.length ? '' : 'no-match', calls, notes };
+    }
 
     // Profile-first: when the posting named the person who posted it, the
     // right answer is that person, not the best guess from a company search.
@@ -1735,18 +1783,20 @@
         // shows this instead of guessing at generic advice.
         profileWhy: r.profileWhy || '', trace: r.trace || [] };
     }
-    const top = r.results.find(p => !isPersonalEmail(p.email) && _companyAgrees(p.company, ctx?.company) === true && /recruit|talent|hiring|people|human resources/i.test(p.title || '') && (p.verified === true || p.source === 'job-poster'));
+    const top = r.results.find(p => !isPersonalEmail(p.email) && _companyAgrees(p.company, ctx?.company) === true && (/recruit|talent|hiring|people|human resources/i.test(p.title || '') || (disciplineOf(ctx?.title) && disciplineOf(p.title) === disciplineOf(ctx.title) && /manager|director|head|chief|vp|lead/i.test(p.title || ''))) && (p.verified === true || p.source === 'job-poster'));
     if (!top) return {email:'',name:'',reason:'needs-recipient-review',alternatives:r.results,requiresReview:true};
     return {
       email: top.email,
       name: top.name || '',
       title: top.title || '',
+      location: top.location || '',
+      matchReasons: top.matchReasons || [],
       personal: isPersonalEmail(top.email),
       source: 'enriched',
       requiresReview: true,
       verified: top.verified === true,
       provider: r.source || '',
-      alternatives: r.results.slice(1),
+      alternatives: r.results.filter(p => p !== top),
     };
   }
 

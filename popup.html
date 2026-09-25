@@ -366,6 +366,11 @@
               <!-- Providers that issue a key from their dashboard. -->
               <div id="enrichKeyFields">
                 <div class="fu-field">
+                  <label class="fu-label" for="enrichEmployerDomain">Employer website for this listing</label>
+                  <input type="text" id="enrichEmployerDomain" class="fu-input" placeholder="company.com" aria-describedby="enrichDomainHelp" />
+                  <p class="fu-note" id="enrichDomainHelp">Optional if detected from the listing. Apollo needs the employer’s own domain, especially on job boards. Applies to this employer while this popup is open.</p>
+                </div>
+                <div class="fu-field">
                   <label class="fu-label" for="enrichApiKey">
                     API key <span class="fu-hint">stored on this device only</span>
                   </label>

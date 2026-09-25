@@ -998,6 +998,9 @@ class ATSTailor {
       this.enrichRefreshStatus();
     });
     document.getElementById('enrichProvider')?.addEventListener('change', (e) => this.enrichSelectProvider(e.target.value));
+    document.getElementById('enrichEmployerDomain')?.addEventListener('input', (e) => {
+      e.target.dataset.company = this.enrichCompanyName();
+    });
     document.getElementById('enrichSaveBtn')?.addEventListener('click', () => this.enrichSaveKey());
     document.getElementById('enrichTestBtn')?.addEventListener('click', () => this.enrichTestKey());
     document.getElementById('enrichClearBtn')?.addEventListener('click', () => this.enrichClearKey());
@@ -3863,6 +3866,8 @@ class ATSTailor {
 
       const ctx = {
         company: this.enrichCompanyName(),
+        url: this.currentJob?.url || '',
+        jobId: this.currentJob?.jobId || '',
         title: this.currentJob?.title || '',
         location: this.currentJob?.location || '',
         domain: this.followupCompanyDomain(),
@@ -4276,7 +4281,9 @@ class ATSTailor {
       if (!people.length) return '';
       const ranked = (typeof LinkedInPeopleSearch !== 'undefined' && LinkedInPeopleSearch.rankPeople)
         ? LinkedInPeopleSearch.rankPeople(people, {
-          company: this.enrichCompanyName(), title: this.currentJob?.title || '',
+          company: this.enrichCompanyName(),
+        url: this.currentJob?.url || '',
+        jobId: this.currentJob?.jobId || '', title: this.currentJob?.title || '',
           location: this.currentJob?.location || this._defaultLocation || '' })
         : people;
 
@@ -4365,6 +4372,8 @@ class ATSTailor {
 
       const ctx = {
         company: this.enrichCompanyName(),
+        url: this.currentJob?.url || '',
+        jobId: this.currentJob?.jobId || '',
         title: this.currentJob?.title || '',
         location: this.currentJob?.location || '',
         domain: this.followupCompanyDomain(),
@@ -4373,7 +4382,15 @@ class ATSTailor {
 
       const hit = await ContactEnrichment.bestEmail(ctx);
       if (!hit.email) {
+        if (hit.alternatives?.length && info) {
+          info.textContent = 'Contacts need review: ' + hit.alternatives.map(p =>
+            [p.name, p.title, p.location, p.email, p.verificationStatus || 'verification unknown'].filter(Boolean).join(' — ')
+          ).join('; ') + '. Confirm the person handles this vacancy before entering their address above.';
+          info.style.color = 'var(--warning)';
+          return '';
+        }
         const why = {
+          'needs-employer-domain': 'Apollo needs the employer’s website domain. Check the company website for this listing; a job-board domain cannot identify the employer.',
           'no-api-key': 'No API key saved for your lookup provider - add one in Settings.',
           // Closely resolves a named poster, and this page named nobody.
           // Reached only when the LinkedIn profile search ALSO came back
@@ -4423,6 +4440,8 @@ class ATSTailor {
         info.textContent = (hit.personal ? 'Looked up, PERSONAL mailbox: ' : 'Looked up (not published): ') + hit.email
           + (hit.name ? ' - ' + hit.name : '')
           + (hit.title ? ', ' + hit.title : '')
+          + (hit.location ? ' — ' + hit.location : '')
+          + (hit.matchReasons?.length ? '. ' + hit.matchReasons.join('. ') : '')
           + '. Review before sending.';
         info.style.color = 'var(--warning)';
       }
@@ -4457,6 +4476,10 @@ class ATSTailor {
   // where "Meta" matches a dozen unrelated companies.
   followupCompanyDomain() {
     try {
+      const override = document.getElementById('enrichEmployerDomain');
+      if (override?.value.trim() && override.dataset.company === this.enrichCompanyName()) {
+        return new URL(/^https?:\/\//i.test(override.value.trim()) ? override.value.trim() : 'https://' + override.value.trim()).hostname.replace(/^www\./, '').toLowerCase();
+      }
       const published = (this.jdContact || this.generatedDocuments?.jdContact)?.email || '';
       if (published.indexOf('@') !== -1) return published.split('@')[1].toLowerCase();
       // The employer's own site, as declared in the posting's JSON-LD.
