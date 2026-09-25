@@ -53,8 +53,16 @@ const auto = /^  async autoSendFollowup\(\) \{[\s\S]*?\n  \}/m.exec(SRC)[0];
 // Not sent silently: a built address goes to Gmail's compose window,
 // where the user looks at it and presses Send.
 t('  a recipient that needs review opens compose instead of sending',
-  /const needsReview = !typedByYou && !publishedForHiring;/.test(auto) && /enriched\|company-email-format\|fallback/.test(auto) && /if \(needsReview \|\| !gmailReady\)/.test(auto)
+  /const needsReview = !typedByYou && !publishedForHiring && !verifiedRecruiter;/.test(auto) && /enriched\|company-email-format\|fallback/.test(auto) && /if \(needsReview \|\| !gmailReady\)/.test(auto)
     && /followupCompose\(\{ auto: true \}\)/.test(auto), '');
+// The one exception the owner chose: a looked-up contact whose email the
+// lookup VERIFIED and who RECRUITS at this employer, on a work address.
+// A built-from-format address is never verified, and a manager, an
+// unverified email or a personal mailbox still opens in Gmail.
+t('  ...except a verified recruiter at this employer, sent in the background',
+  /recipient\.emailSource === 'enriched'\s*&& recipient\.verified === true && !recipient\.personal\s*&& \/recruit\|talent acquisition\|talent partner\|sourc/.test(auto)
+    && /detected\.verified = hit\.verified === true;/.test(SRC), 'wider or missing');
+t('  ...and a format-built address can never qualify', !/verified = true/.test(fmt), 'format marked verified');
 t('  it only runs after the provider lookup', SRC.indexOf('const viaProvider = await this.followupEnrich();')
   < SRC.indexOf('return this.followupFormatEmail();'), '');
 t('  ...and never overwrites an address already found', /if \(!detected\.email\)/.test(fmt) && /!toEl\.value/.test(fmt), '');

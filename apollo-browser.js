@@ -118,7 +118,10 @@
       try { domain = new URL(domain.includes('://') ? domain : 'https://' + domain).hostname.replace(/^www\./, ''); }
       catch (_) { return null; }
     }
-    if (domain && p.email.split('@')[1].toLowerCase() !== domain) return null;
+    // aoife@acme.com is Acme's, whether the job was on acme.com or
+    // careers.acme.com; an address on some other domain is not.
+    const at = p.email.split('@')[1].toLowerCase();
+    if (domain && at !== domain && !domain.endsWith('.' + at) && !at.endsWith('.' + domain)) return null;
     return { ...p, firstName: p.name.replace(/^(?:(?:mr|mrs|ms|miss|dr|prof)\.?\s+)+/i, '').split(/\s+/)[0],
       provider: 'apollo-browser', source: 'apollo-browser', requiresReview: true,
       matchReasons: ['Employer matches the contact row', 'Role: ' + p.title,

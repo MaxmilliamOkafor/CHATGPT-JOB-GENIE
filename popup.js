@@ -3064,7 +3064,14 @@ class ATSTailor {
       const publishedForHiring = sameAddress && !/enriched|company-email-format|fallback/.test(recipient.emailSource || '')
         && (recipient.emailSource === 'company-careers-page'
           || /job-context|recruiting-mailbox/.test(recipient.contactRelevance || ''));
-      const needsReview = !typedByYou && !publishedForHiring;
+      // A looked-up contact goes in the background only when the lookup
+      // verified the email AND the person recruits at this employer (a
+      // recruiter, talent acquisition, talent partner or sourcer, on a
+      // work address). Anyone else, including managers, opens in Gmail.
+      const verifiedRecruiter = sameAddress && recipient.emailSource === 'enriched'
+        && recipient.verified === true && !recipient.personal
+        && /recruit|talent acquisition|talent partner|sourc(?:er|ing)/i.test(recipient.contactTitle || '');
+      const needsReview = !typedByYou && !publishedForHiring && !verifiedRecruiter;
 
       // The documents are the point of the note. If neither was produced,
       // hold off rather than send an empty-handed email.
@@ -4461,6 +4468,11 @@ class ATSTailor {
         detected.emailSource = 'enriched';
         detected.requiresReview = true;
         detected.hasPublishedEmail = false;
+        // What decides whether it may go without you checking it first:
+        // bestEmail only returns a contact whose employer matches.
+        detected.verified = hit.verified === true;
+        detected.contactTitle = hit.title || '';
+        detected.personal = !!hit.personal;
       }
       const toEl = document.getElementById('followupTo');
       if (toEl && !toEl.value) { toEl.value = hit.email; toEl.dataset.autofilled = '1'; }
@@ -4540,7 +4552,10 @@ class ATSTailor {
       // Only the employer's own site identifies them; an ATS host is shared
       // by thousands of employers and would look up the ATS vendor instead.
       const ATS = /(greenhouse|lever|workday|myworkdayjobs|smartrecruiters|taleo|icims|workable|teamtailor|ashbyhq|bamboohr|recruitee|jazzhr|jobvite|successfactors|personio|eightfold|avature|csod|brassring|ultipro|linkedin|indeed|glassdoor)\./;
-      return host && !ATS.test(host) ? host : '';
+      if (!host || ATS.test(host)) return '';
+      // careers.acme.com and jobs.acme.com are Acme's site; the people and
+      // their addresses are on acme.com.
+      return host.replace(/^(?:careers?|jobs?|apply|work|join|talent|recruiting|hiring|opportunities)\./, '');
     } catch (e) { return ''; }
   }
 

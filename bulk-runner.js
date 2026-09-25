@@ -162,6 +162,18 @@
       return;
     }
 
+    // The queue knows the employer and title the CSV or the search gave.
+    // Used where the page did not say, so the contact lookup has a company
+    // and the follow-up names it ("at Delta Fin", not "at your team").
+    try {
+      const q = (await chrome.storage.local.get(['jg_bulk_v2'])).jg_bulk_v2;
+      const qj = q && Array.isArray(q.jobs) ? q.jobs.find((j) => j.id === jobId) : null;
+      if (qj) {
+        if (!app.currentJob.company && qj.company) app.currentJob.company = qj.company;
+        if (!app.currentJob.title && qj.title) app.currentJob.title = qj.title;
+      }
+    } catch (e) {}
+
     // A posting Job Genie already submitted is not tailored (or paid for)
     // again, let alone sent again.
     try {
