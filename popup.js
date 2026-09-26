@@ -12018,6 +12018,25 @@ function extractJobInfoFromPageInjected() {
       const atRe = /\bat\s+([A-Z][A-Za-z0-9\s&.'-]+?)(?:\s*[-|]|\s*$)/i;
       const titleMatch = String(result.title || '').match(atRe) || String(document.title || '').match(atRe);
       if (titleMatch) result.company = titleMatch[1].trim();
+      // "The Advocates - Intake Specialist" (Lever), "Intake Specialist @ The
+      // Advocates" (Ashby), "Intake Specialist - The Advocates" (Workable):
+      // the side the company sits on differs, so the part whose letters
+      // spell the account in the link (jobs.lever.co/theadvocates) is the
+      // one. Only text the page shows is used, never the link itself.
+      if (!result.company) {
+        const norm = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+        const u = new URL(location.href);
+        const slugs = [u.pathname.split('/').filter(Boolean)[0] || '', u.hostname.split('.')[0]]
+          .map(norm).filter((x) => x.length >= 3 && !/^(jobs?|careers?|apply|boards?|jobboards|en|us|www|j|o|embed)$/.test(x));
+        // "The Advocates Intake Specialist | SmartRecruiters": the job title
+        // is taken out of a part that carries both.
+        const jobTitle = String(result.title || '').trim();
+        const bits = String(document.title || '').split(/\s+[-|\u2013\u2014@]\s+|\s+at\s+|\s*\|\s*/i)
+          .map((x) => (jobTitle && x.length > jobTitle.length && x.toLowerCase().endsWith(jobTitle.toLowerCase()) ? x.slice(0, -jobTitle.length) : x).trim())
+          .filter(Boolean);
+        const hit = bits.find((b) => slugs.some((sl) => norm(b) === sl || (norm(b).length >= 4 && (sl.indexOf(norm(b)) === 0 || norm(b).indexOf(sl) === 0))));
+        if (hit && hit.length < 80) result.company = hit;
+      }
       if (!result.company) {
         const site = document.querySelector('meta[property="og:site_name"]');
         const v = site && String(site.getAttribute('content') || '').trim();

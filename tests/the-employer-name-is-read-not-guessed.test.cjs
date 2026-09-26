@@ -17,6 +17,16 @@ t('the tab title is read for "at Company", not only the job title',
   /String\(result\.title \|\| ''\)\.match\(atRe\) \|\| String\(document\.title \|\| ''\)\.match\(atRe\)/.test(pop), 'job title only');
 t('...then the page\'s own site name, never a job board\'s',
   /og:site_name[\s\S]{0,200}!\/greenhouse\|lever\|workday/.test(pop), 'missing');
+// Lever puts the company first, Ashby after "@", Workable after " - ";
+// SmartRecruiters runs it into the job title. The part whose letters
+// spell the account in the link is the company. Checked in Chromium.
+t('the tab-title part that spells the link\'s account is the company, on every site',
+  /const slugs = \[u\.pathname\.split\('\/'\)\.filter\(Boolean\)\[0\] \|\| '', u\.hostname\.split\('\.'\)\[0\]\]/.test(pop)
+  && /split\(\/\\s\+\[-\|\\u2013\\u2014@\]\\s\+\|\\s\+at\\s\+/.test(pop), 'missing');
+t('...with the job title taken out of a part that carries both',
+  /x\.toLowerCase\(\)\.endsWith\(jobTitle\.toLowerCase\(\)\) \? x\.slice\(0, -jobTitle\.length\)/.test(pop), 'title kept');
+t('...and it only ever uses text the page shows',
+  pop.indexOf("const hit = bits.find(") > 0 && /if \(hit && hit\.length < 80\) result\.company = hit;/.test(pop), 'uses the link');
 t('with no name on the page, the job board is asked before anything is guessed',
   /action: 'JG_COMPANY_NAME'/.test(pop) && /'JG_COMPANY_NAME' && typeof PostingCheck/.test(bg)
   && pop.indexOf("action: 'JG_COMPANY_NAME'") < pop.indexOf('this.currentJob = reconciled;'), 'not asked');
