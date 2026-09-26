@@ -76,6 +76,22 @@ t('with no name on the page, the job board is asked before anything is guessed',
   t('...another firm is not held back', other.history.length === 0 && other.allowed === true, JSON.stringify(other));
   const gm = await F.checkSendPolicy({ company: 'Other Co', email: 'jobs@gmail.com', jobKey: 'j11' });
   t('...and a gmail inbox is not "the same employer" as every other gmail', gm.history.length === 0, 'matched');
+
+  // Workday: the job's own data gives the employer and their website.
+  t('a Workday link maps to its public job data', PC.workday('https://theadvocates.wd1.myworkdayjobs.com/en-US/Careers/job/Dublin/Intake-Specialist_R123')
+    === 'https://theadvocates.wd1.myworkdayjobs.com/wday/cxs/theadvocates/Careers/job/Dublin/Intake-Specialist_R123', PC.workday('https://theadvocates.wd1.myworkdayjobs.com/en-US/Careers/job/Dublin/Intake-Specialist_R123'));
+  const wd = await PC.company('https://theadvocates.wd1.myworkdayjobs.com/en-US/Careers/job/Dublin/Intake-Specialist_R123', [],
+    async () => ({ ok: true, json: async () => ({ hiringOrganization: { name: 'The Advocates', url: 'https://www.driggsbillsday.com' } }) }));
+  t('...giving the name and the website', wd.name === 'The Advocates' && wd.website === 'driggsbillsday.com', JSON.stringify(wd));
+  t('a one-word name spelled from the link is checked with the job board', /const linkGuess = /.test(pop) && /if \(reconciled && linkGuess\)/.test(pop), 'missing');
+
+  // The employer's own website decides whose addresses count.
+  t('the website is read from structured data, the logo link or "visit our website"', /hiringOrganization; if \(ho && typeof ho === 'object'\) site = hostOf\(ho\.url/.test(pop)
+    && /visit \(\?:our \)\?website/.test(pop) && /NOT_EMPLOYER = /.test(pop), 'missing');
+  t('...and used as the domain an address must belong to', /const site = this\.currentJob\?\.companyWebsite \|\| '';/.test(pop), 'unused');
+  const ctx2 = { domain: 'driggsbillsday.com' };
+  const otherFirm = B.resultFor({ name: 'Aoife Byrne', title: 'Talent Acquisition Partner', company: 'The Advocates', email: 'aoife@advocates-law.com', verificationStatus: 'verified' }, ctx2);
+  t('a same-name firm\'s address is refused, and the reason says why', otherFirm === null && ctx2._otherFirm === true && /'apollo-other-firm':/.test(pop), 'accepted');
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   if (FAIL) process.exit(1);
 })();

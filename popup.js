@@ -4517,6 +4517,7 @@ class ATSTailor {
       'apollo-timeout': 'Apollo did not finish loading in time. The lookup stopped without guessing a recipient.',
       'apollo-busy': 'Another Apollo lookup is running. Let it finish before retrying this job.',
       'apollo-email-unavailable': 'Relevant contacts were found, but no usable work email was available within the two-contact limit.',
+      'apollo-other-firm': 'Apollo found people under this name, but their emails belong to a different firm than this employer\'s website.',
       'apollo-navigation-changed': 'The Apollo lookup page changed unexpectedly. Lookup stopped.',
       'apollo-cancelled': 'Apollo lookup was stopped because contact lookup was switched off or the provider changed.',
       'apollo-browser-unavailable': 'Job Genie could not access Apollo in this browser. Reload the extension and check your Apollo sign-in.',
@@ -4559,6 +4560,13 @@ class ATSTailor {
       // Checked before the page URL because on an ATS host the page URL
       // belongs to the ATS vendor, not the employer.
       const declared = (this.jdContact || this.generatedDocuments?.jdContact)?.orgUrl || '';
+      // The employer's website read from the page (logo link, "visit our
+      // website") or from the job board, when nothing above gave one.
+      const site = this.currentJob?.companyWebsite || '';
+      if (!declared && site) {
+        return String(site).replace(/^https?:\/\//, '').split('/')[0].replace(/^www\./, '').toLowerCase()
+          .replace(/^(?:careers?|jobs?|apply|work|join|talent|recruiting|hiring|opportunities)\./, '');
+      }
       const url = declared || this.currentJob?.url || '';
       const host = url ? new URL(url).hostname.replace(/^www\./, '').toLowerCase() : '';
       // Only the employer's own site identifies them; an ATS host is shared
@@ -5795,16 +5803,28 @@ class ATSTailor {
       // before anything falls back to spelling one out of the link
       // ("theadvocates" -> "Theadvocates", which LinkedIn and Apollo
       // cannot find).
-      if (reconciled && !String(reconciled.company || '').trim()) {
-        const name = await new Promise((resolve) => {
-          const t = setTimeout(() => resolve(''), 5000);
+      // Also when the name is only the link spelled out ("Theadvocates" from
+      // theadvocates.wd1.myworkdayjobs.com): one word, same letters.
+      const linkGuess = (() => {
+        const c = String((reconciled && reconciled.company) || '').trim();
+        if (!c || /\s/.test(c)) return !c;
+        try {
+          const u = new URL((reconciled && reconciled.url) || tab.url || '');
+          const n = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          return [u.hostname.split('.')[0], u.pathname.split('/').filter(Boolean)[0]].some((x) => n(x) && n(x) === n(c));
+        } catch (e) { return false; }
+      })();
+      if (reconciled && linkGuess) {
+        const got = await new Promise((resolve) => {
+          const t = setTimeout(() => resolve({}), 6000);
           try {
             chrome.runtime.sendMessage({ action: 'JG_COMPANY_NAME', url: reconciled.url || tab.url || '' }, (r) => {
-              void chrome.runtime.lastError; clearTimeout(t); resolve((r && r.name) || '');
+              void chrome.runtime.lastError; clearTimeout(t); resolve(r || {});
             });
-          } catch (e) { clearTimeout(t); resolve(''); }
+          } catch (e) { clearTimeout(t); resolve({}); }
         });
-        if (name) reconciled.company = name;
+        if (got.name) reconciled.company = got.name;
+        if (got.website && !reconciled.companyWebsite) reconciled.companyWebsite = got.website;
       }
 
       if (reconciled && (reconciled.description || reconciled.title)) {
@@ -12009,6 +12029,35 @@ function extractJobInfoFromPageInjected() {
         result.descriptionSource = 'page-text';
       }
     }
+
+    // --- The employer's own website ---
+    // Their structured data, the logo that links home, or a "visit our
+    // website" link. Tells apart two firms with the same name when the
+    // contact lookup checks an address. Job boards and social sites are
+    // never the employer's site.
+    try {
+      const NOT_EMPLOYER = /(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com|myworkdayjobs\.com|workday\.com|icims\.com|taleo\.net|jobvite\.com|bamboohr\.com|recruitee\.com|teamtailor\.com|personio\.(?:de|com)|linkedin\.com|indeed\.com|glassdoor\.[a-z.]+|google\.[a-z.]+|facebook\.com|twitter\.com|x\.com|instagram\.com|youtube\.com|tiktok\.com|apple\.com|microsoft\.com|gstatic\.com|cloudfront\.net|amazonaws\.com|onetrust\.com|cookiebot\.com)$/i;
+      const hostOf = (href) => { try { const h = new URL(href, location.href).hostname.replace(/^www\./, '').toLowerCase(); return h && h !== location.hostname.replace(/^www\./, '').toLowerCase() && !NOT_EMPLOYER.test(h) ? h : ''; } catch (e) { return ''; } };
+      let site = '';
+      for (const el of document.querySelectorAll('script[type="application/ld+json"]')) {
+        try {
+          const walk = (n) => { if (!n || site || typeof n !== 'object') return; if (Array.isArray(n)) return n.forEach(walk);
+            const ho = n.hiringOrganization; if (ho && typeof ho === 'object') site = hostOf(ho.url || '') || hostOf([].concat(ho.sameAs || [])[0] || '');
+            Object.values(n).forEach((v) => { if (v && typeof v === 'object') walk(v); }); };
+          walk(JSON.parse(el.textContent || ''));
+        } catch (e) {}
+        if (site) break;
+      }
+      if (!site) {
+        const logo = Array.from(document.querySelectorAll('a[href]')).find((a) => a.querySelector('img') && /logo/i.test((a.className || '') + ' ' + (a.querySelector('img').alt || '') + ' ' + (a.querySelector('img').className || '') + ' ' + (a.parentElement && a.parentElement.className || '')) && hostOf(a.href));
+        if (logo) site = hostOf(logo.href);
+      }
+      if (!site) {
+        const link = Array.from(document.querySelectorAll('a[href]')).find((a) => /^(?:visit (?:our )?website|company website|our website|website)$/i.test((a.textContent || '').trim()) && hostOf(a.href));
+        if (link) site = hostOf(link.href);
+      }
+      if (site) result.companyWebsite = site;
+    } catch (e) {}
 
     // --- Additional Company Fallbacks ---
     if (!result.company || result.company.toLowerCase() === 'company' || result.company.length < 2) {

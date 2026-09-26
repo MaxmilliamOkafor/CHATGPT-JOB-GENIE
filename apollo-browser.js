@@ -137,7 +137,11 @@
     // aoife@acme.com is Acme's, whether the job was on acme.com or
     // careers.acme.com; an address on some other domain is not.
     const at = p.email.split('@')[1].toLowerCase();
-    if (domain && at !== domain && !domain.endsWith('.' + at) && !at.endsWith('.' + domain)) return null;
+    if (domain && at !== domain && !domain.endsWith('.' + at) && !at.endsWith('.' + domain)) {
+      // Same name, other firm: noted so the reason says so.
+      if (ctx) ctx._otherFirm = true;
+      return null;
+    }
     return { ...p, firstName: p.name.replace(/^(?:(?:mr|mrs|ms|miss|dr|prof)\.?\s+)+/i, '').split(/\s+/)[0],
       provider: 'apollo-browser', source: 'apollo-browser', requiresReview: true,
       matchReasons: ['Employer matches the contact row', 'Role: ' + p.title,
@@ -250,7 +254,7 @@
         } while (Date.now() < revealUntil);
       }
       result = { ok: true, results: results.sort((a, b) => b.score - a.score).slice(0, 5),
-        source: 'apollo-browser', reason: results.length ? '' : (ranked.length ? 'apollo-email-unavailable' : 'no-match'), trace };
+        source: 'apollo-browser', reason: results.length ? '' : (ctx._otherFirm ? 'apollo-other-firm' : ranked.length ? 'apollo-email-unavailable' : 'no-match'), trace };
     } catch (e) {
       const reason = /^apollo-/.test(e.message || '') ? e.message : 'apollo-browser-unavailable';
       result = results.length ? { ok: true, results, source: 'apollo-browser', reason, trace: [...trace, reason] } : { ...fail(reason), trace };

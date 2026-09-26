@@ -179,10 +179,39 @@
    * The employer's official name from the job board, for a page that did
    * not show it. Greenhouse publishes it for every board.
    */
+  // theadvocates.wd1.myworkdayjobs.com/en-US/Careers/job/Dublin/Title_R1
+  // is served from .../wday/cxs/theadvocates/Careers/job/Dublin/Title_R1.
+  function workday(url) {
+    try {
+      const u = new URL(url);
+      if (!/\.myworkdayjobs\.com$/i.test(u.hostname)) return null;
+      const tenant = u.hostname.split('.')[0];
+      const parts = u.pathname.split('/').filter(Boolean);
+      if (/^[a-z]{2}(?:-[A-Z]{2})?$/.test(parts[0] || '')) parts.shift();
+      const at = parts.indexOf('job');
+      if (at < 1) return null;
+      return 'https://' + u.hostname + '/wday/cxs/' + encodeURIComponent(tenant) + '/' + parts.slice(0, at).map(encodeURIComponent).join('/')
+        + '/job/' + parts.slice(at + 1).map(encodeURIComponent).join('/');
+    } catch (e) { return null; }
+  }
+
   async function company(url, links, fetchImpl) {
+    const get = fetchImpl || ((u) => fetch(u, { headers: { Accept: 'application/json' }, credentials: 'omit' }));
+    const wd = workday(url);
+    if (wd) {
+      try {
+        const r = await get(wd);
+        if (!r.ok) return { name: '' };
+        const data = await r.json();
+        const ho = (data && data.hiringOrganization) || {};
+        const name = decode(String(ho.name || '')).replace(/\s+/g, ' ').trim();
+        let website = '';
+        try { website = ho.url ? new URL(String(ho.url)).hostname.replace(/^www\./, '').toLowerCase() : ''; } catch (e) {}
+        return { name: name.length < 120 ? name : '', website };
+      } catch (e) { return { name: '' }; }
+    }
     const p = locate(url, links);
     if (!p || p.board !== 'greenhouse') return { name: '' };
-    const get = fetchImpl || ((u) => fetch(u, { headers: { Accept: 'application/json' }, credentials: 'omit' }));
     try {
       const r = await get('https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(p.token));
       if (!r.ok) return { name: '' };
@@ -192,7 +221,7 @@
     } catch (e) { return { name: '' }; }
   }
 
-  const api = { parse, check, schemaFromGreenhouse, text, locate, htmlToText, company };
+  const api = { parse, check, schemaFromGreenhouse, text, locate, htmlToText, company, workday };
   root.PostingCheck = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
