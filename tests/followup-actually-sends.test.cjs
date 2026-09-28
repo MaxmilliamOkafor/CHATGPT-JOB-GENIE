@@ -140,7 +140,7 @@ console.log('\nTHE NOTE GOES OUT AFTER THE DOCUMENTS EXIST, NEVER BEFORE');
   t('  autoSendFollowup is the last step of the run',
     sendIdx > -1, 'the send is not wired into the tailoring path at all');
   t('  and it cannot fail the tailoring run',
-    /try \{\s*await this\.autoSendFollowup\(\);\s*\} catch/.test(SRC),
+    /try \{\s*(?:\/\/[^\n]*\n\s*)*(?:if \(!\(await this\.handOffFollowup\(\)\)\) )?await this\.autoSendFollowup\(\);\s*\} catch/.test(SRC),
     'a failed note must not look like a failed tailor');
 }
 

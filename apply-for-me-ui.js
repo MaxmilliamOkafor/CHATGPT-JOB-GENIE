@@ -13,7 +13,7 @@
 (function () {
   'use strict';
   if (typeof document === 'undefined' || !window.chrome || !chrome.storage) return;
-  if (window.JG_BULK_RUNNER) return;             // a runner has no buttons to show
+  if (window.JG_BULK_RUNNER || window.JG_FOLLOWUP_RUNNER) return;   // a runner has no buttons to show
 
   const $ = (id) => document.getElementById(id);
   const el = (tag, cls, text) => {

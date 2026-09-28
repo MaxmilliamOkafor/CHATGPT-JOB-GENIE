@@ -1099,7 +1099,7 @@ class ATSTailor {
       if (message.action === 'TRIGGER_EXTRACT_APPLY' || message.action === 'POPUP_TRIGGER_EXTRACT_APPLY') {
         // A Bulk Apply runner works on its own job only; a trigger from
         // some other tab is for the popup.
-        if (window.JG_BULK_RUNNER) return false;
+        if (window.JG_BULK_RUNNER || window.JG_FOLLOWUP_RUNNER) return false;
         console.log('[ATS Tailor Popup] Received trigger message:', message.action, 'with animation:', message.showButtonAnimation);
         this.triggerExtractApplyWithUI(message.jobInfo, message.showButtonAnimation !== false);
         sendResponse({ status: 'triggered' });
@@ -1320,7 +1320,7 @@ class ATSTailor {
    * If automation triggered while popup was closed, execute it now
    */
   async checkPendingAutomationTrigger() {
-    if (window.JG_BULK_RUNNER) return;
+    if (window.JG_BULK_RUNNER || window.JG_FOLLOWUP_RUNNER) return;
     const result = await new Promise(resolve => {
       chrome.storage.local.get(['pending_extract_apply'], resolve);
     });
@@ -9205,7 +9205,9 @@ class ATSTailor {
       // not be able to fail a tailoring run that has already produced both
       // documents. Anything thrown here would surface as a failed tailor.
       try {
-        await this.autoSendFollowup();
+        // By hand in the popup, the follow-up is handed to a background tab
+        // so closing the popup cannot stop it; runners send it themselves.
+        if (!(await this.handOffFollowup())) await this.autoSendFollowup();
       } catch (followupError) {
         console.warn('[ATS Tailor] follow-up step failed (documents are fine):',
           followupError && followupError.message);
@@ -10796,6 +10798,48 @@ class ATSTailor {
       return this._uploadedCv;
     } catch (e) {
       return null;
+    }
+  }
+
+  /**
+   * Hand this job's follow-up to a background tab (followup-runner.js),
+   * which finds the contact, sends, and closes itself. A popup closes the
+   * moment you click elsewhere, and finding the right person can take up
+   * to two minutes. Returns false when the popup should send it itself:
+   * inside a runner, with follow-ups switched off, or if the tab could
+   * not be opened.
+   */
+  async handOffFollowup() {
+    if (window.JG_BULK_RUNNER || window.JG_FOLLOWUP_RUNNER) return false;
+    try {
+      const cfg = await chrome.storage.local.get(['followup_enabled']);
+      if (cfg.followup_enabled === false) return false;
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab || !tab.id || !this.currentJob) return false;
+      const KEY = 'jg_followup_handoff';
+      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      // DOCX is what gets attached; the PDFs are dropped when DOCX exists,
+      // to keep the handoff small.
+      const g = Object.assign({}, this.generatedDocuments || {});
+      if (g.cvDocx) delete g.cvPdf;
+      if (g.coverDocx) delete g.coverPdf;
+      const to = document.getElementById('followupTo');
+      const typedTo = to && to.value.trim() && to.dataset.autofilled !== '1' ? to.value.trim() : '';
+      const all = (await chrome.storage.local.get([KEY]))[KEY] || {};
+      for (const k of Object.keys(all)) if (!all[k] || Date.now() - (all[k].at || 0) > 3600000) delete all[k];
+      all[id] = { at: Date.now(), job: this.currentJob, docs: g, typedTo,
+        files: Array.isArray(this._followupFiles) ? this._followupFiles : null };
+      await chrome.storage.local.set({ [KEY]: all });
+      await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') + '?followupTab=' + tab.id + '&handoff=' + id, active: false });
+      const el = document.getElementById('followupResult');
+      if (el) {
+        el.textContent = 'Finding the right contact and sending your follow-up in the background. You can close this popup.';
+        el.style.color = 'var(--success)';
+      }
+      return true;
+    } catch (e) {
+      console.warn('[ATS Tailor] follow-up handoff failed, sending here:', e && e.message);
+      return false;
     }
   }
 
