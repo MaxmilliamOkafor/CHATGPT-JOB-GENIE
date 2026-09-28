@@ -5,9 +5,14 @@
  * background worker (the morning fetch), so both ask the same way and
  * filter the same way.
  *
- * A small pool rather than all at once: these are open endpoints offered
- * for free, and firing fifty parallel requests at them is the behaviour
- * that gets such endpoints closed. Four is quick and still polite.
+ * A small pool per board rather than all at once: these are open endpoints
+ * offered for free, and firing fifty parallel requests at one of them is
+ * the behaviour that gets such endpoints closed. Four at a time per board
+ * (Greenhouse, Lever and Ashby are separate services) is quick and still
+ * polite to each.
+ *
+ * Every request has a time limit. One board that never answers used to
+ * hold the whole fetch at "148 of 149" for good.
  *
  * globalThis.DailyJobFetch / module.exports
  */
@@ -17,6 +22,8 @@
   const A = () => root.JobBoardApi;
   const D = () => root.DailyJobSearch;
 
+  const TIMEOUT_MS = 20000;
+
   async function fetchCompanies(companies, opts) {
     const o = opts || {};
     const doFetch = o.fetch || ((u, init) => fetch(u, init));
@@ -25,26 +32,41 @@
     const all = [], failed = [];
     let unreadable = 0, done = 0;
     const total = list.length;
-    async function worker() {
+    const limit = o.timeoutMs || TIMEOUT_MS;
+    // A request that does not answer in time is given up on, and counted
+    // as failed, so the rest of the fetch finishes.
+    function timed(url) {
+      const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      let timer;
+      const giveUp = new Promise((_, reject) => { timer = setTimeout(() => { try { ctl && ctl.abort(); } catch (e) {} reject(new Error('timeout')); }, limit); });
+      const req = Promise.resolve(doFetch(url, { headers: { Accept: 'application/json' }, credentials: 'omit', signal: ctl ? ctl.signal : undefined }))
+        .then(async (res) => ({ res, body: res.ok ? await res.json() : null }));
+      return Promise.race([req, giveUp]).finally(() => clearTimeout(timer));
+    }
+    // One queue per board, each with its own small pool.
+    const queues = {};
+    for (const c of list) (queues[c.board] = queues[c.board] || []).push(c);
+    async function worker(queue) {
       for (;;) {
-        const c = list.shift();
+        const c = queue.shift();
         if (!c) return;
         try {
-          const res = await doFetch(api.apiUrlFor(c.board, c.token), { headers: { Accept: 'application/json' }, credentials: 'omit' });
+          const { res, body } = await timed(api.apiUrlFor(c.board, c.token));
           if (!res.ok) failed.push(c.token + ' (' + res.status + ')');
           else {
-            const parsed = api.parseJobs(c.board, await res.json(), c.token);
+            const parsed = api.parseJobs(c.board, body, c.token);
             all.push.apply(all, parsed.jobs);
             unreadable += parsed.skipped;
           }
         } catch (e) {
-          failed.push(c.token);
+          failed.push(c.token + (e && e.message === 'timeout' ? ' (no answer)' : ''));
         }
         done++;
         if (typeof o.onProgress === 'function') { try { o.onProgress(done, total); } catch (e) {} }
       }
     }
-    await Promise.all(Array.from({ length: Math.min(o.pool || POOL, total) }, worker));
+    const pool = o.pool || POOL;
+    await Promise.all(Object.values(queues).flatMap((q) => Array.from({ length: Math.min(pool, q.length) }, () => worker(q))));
     return { all, failed, unreadable };
   }
 
