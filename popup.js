@@ -159,6 +159,35 @@ const SUPPORTED_HOSTS = [
 
 // Performance constants
 const MAX_JD_LENGTH = 10000; // Limit JD to 10k chars for faster processing
+
+// NOT A JOB TITLE.
+//
+// A CV went out headed "Thank you for applying." and a letter "Re:
+// Application for Thank you for applying.": the page after submitting was
+// read as the job. A confirmation, sign-in, error or closed-posting
+// heading is never a job title, so nothing is tailored, written or sent
+// with one.
+const NOT_A_JOB_TITLE = /^(?:thanks?\b.*|thank you\b.*|application (?:submitted|received|complete|completed|sent|successful)\b.*|(?:your |the )?application (?:has been|was|is) (?:submitted|received|sent|complete)\b.*|you(?:'ve| have)? (?:successfully )?(?:applied|submitted)\b.*|successfully (?:submitted|applied)\b.*|we(?:'ve| have) (?:received|got) your application\b.*|submission (?:received|complete|successful)\b.*|(?:job )?application(?: form)?|apply(?: now| here| for this (?:job|role|position))?|careers?|jobs?|job openings?|open (?:positions|roles)|current (?:openings|vacancies)|sign ?in|log ?in|create (?:an |your )?account|page not found|not found|404\b.*|oops\b.*|error|an error (?:has )?occurred\b.*|something went wrong\b.*|access denied|this (?:job|position|posting|role) (?:is no longer|has been|was)\b.*|(?:job|position|posting) (?:closed|filled|expired|no longer available)\b.*|cookie (?:settings|preferences|policy|consent)|privacy (?:policy|notice))$/i;
+// The page after submitting: nothing on it is the job any more.
+const CONFIRMATION_HEADING = /^(?:thanks?\b|thank you\b|application (?:submitted|received|complete|completed|sent|successful)\b|(?:your |the )?application (?:has been|was|is) (?:submitted|received|sent|complete)\b|you(?:'ve| have)? (?:successfully )?(?:applied|submitted)\b|successfully (?:submitted|applied)\b|we(?:'ve| have) (?:received|got) your application\b|submission (?:received|complete|successful)\b)/i;
+function isConfirmationHeading(title) {
+  return CONFIRMATION_HEADING.test(String(title || '').replace(/\s+/g, ' ').trim());
+}
+function isNotAJobTitle(title) {
+  const t = String(title || '').replace(/\s+/g, ' ').trim().replace(/[.!\s]+$/, '');
+  return !t || NOT_A_JOB_TITLE.test(t);
+}
+
+// The tailoring service rewrites "native speaker" as "fluent", and its
+// pattern also caught "native" in front of any word, gluing the two:
+// "cloud-native applications" arrived as "cloud-fluentapplications" and
+// "React Native apps" as "React fluentapps". Only that glued form is
+// repaired; "fluently", "fluency" and "Fluentd" are real words.
+function repairNativeRewrite(text) {
+  if (!text || typeof text !== 'string') return text;
+  return text.replace(/\b(React )?fluent(?!ly\b|d\b|y\b)(?=[a-z])/gi, (m, react) => (react ? 'React Native ' : 'native '));
+}
+if (typeof window !== 'undefined') { window.JGIsNotAJobTitle = isNotAJobTitle; window.JGRepairNativeRewrite = repairNativeRewrite; }
 const CACHE_EXPIRY_MS = 30 * 60 * 1000; // 30 minutes
 
 // ███ WORK EXPERIENCE IMMUTABILITY VALIDATOR ███
@@ -3013,6 +3042,13 @@ class ATSTailor {
         await outcome('module-missing', 'Follow-up module did not load, so no note was sent.', 'error');
         return;
       }
+      // "Application submitted - Thank you for applying." must never reach
+      // a recruiter.
+      if (!this.currentJob || isNotAJobTitle(this.currentJob.title)) {
+        await outcome('not-a-job', 'Not sent: the job title was read as "' + String((this.currentJob && this.currentJob.title) || '').slice(0, 60)
+          + '", which is not a job. Open the job posting itself.', 'error');
+        return;
+      }
       // A placeholder token the model left behind is harmless in a chat
       // window, where it is proof-read before submission. Here the document
       // is attached and emailed unattended, so it would reach a recruiter.
@@ -5799,6 +5835,24 @@ class ATSTailor {
 
       const reconciled = await this.reconcileJobContext(fresh, tab);
 
+      // A confirmation, sign-in or error heading is not the job. The tab
+      // title often still names it ("Job Application for X at Y"); if it
+      // does not, this page has no job on it.
+      if (reconciled && isNotAJobTitle(reconciled.title)) {
+        const fromTab = String((tab && tab.title) || '').match(/^(?:job application for\s+)?(.+?)\s+(?:at|@|-|\|)\s+.+$/i);
+        const alt = fromTab && fromTab[1] ? fromTab[1].trim() : '';
+        if (alt && !isConfirmationHeading(reconciled.title) && !isNotAJobTitle(alt) && !/^job application$/i.test(alt)) {
+          reconciled.title = alt;
+        } else {
+          console.log('[ATS Tailor] not a job page, heading was:', reconciled.title);
+          this.currentJob = null;
+          this._notAJobHeading = String(reconciled.title || '').slice(0, 80);
+          this.updateUI && this.updateUI();
+          return false;
+        }
+      }
+      this._notAJobHeading = '';
+
       // No employer on the page: ask the job board for its official name
       // before anything falls back to spelling one out of the link
       // ("theadvocates" -> "Theadvocates", which LinkedIn and Apollo
@@ -8001,8 +8055,16 @@ class ATSTailor {
    */
   async tailorDocuments(options = {}) {
     if (!this.currentJob) {
-      this.showToast('No job detected', 'error');
+      this.showToast(this._notAJobHeading
+        ? 'This page is not a job posting ("' + this._notAJobHeading + '"). Open the job itself.'
+        : 'No job detected', 'error');
       return;
+    }
+    // Nothing is tailored, paid for or sent against a heading like
+    // "Thank you for applying".
+    if (isNotAJobTitle(this.currentJob.title)) {
+      this.showToast('This page is not a job posting ("' + String(this.currentJob.title || '').slice(0, 60) + '"). Open the job itself.', 'error');
+      throw new Error('Not a job posting: ' + String(this.currentJob.title || '').slice(0, 60));
     }
     // THE GAUGE IS AN ANSWER, NOT A PROGRESS BAR.
     //
@@ -8610,6 +8672,7 @@ class ATSTailor {
       const cqe = (typeof ContentQualityEngine !== 'undefined' ? ContentQualityEngine : globalThis.ContentQualityEngine);
       const sanitise = (text) => {
         if (!text || typeof text !== 'string') return text;
+        text = repairNativeRewrite(text);
         try {
           return cqe?.sanitiseCVBlock ? cqe.sanitiseCVBlock(text) : text;
         } catch (e) {
