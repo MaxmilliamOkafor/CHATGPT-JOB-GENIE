@@ -183,7 +183,9 @@
   }
 
   function _text(v) {
-    if (v == null) return '';
+    // A field that is absent reads as blank, never as "false" or "true"
+    // (an empty `a && b` chain yields false).
+    if (v == null || typeof v === 'boolean') return '';
     if (typeof v === 'string') return v.trim();
     if (typeof v === 'object') return _text(v.name || v.text || v.label || v.location || '');
     return String(v).trim();

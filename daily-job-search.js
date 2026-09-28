@@ -720,7 +720,34 @@
     $('resetBatch').addEventListener('click', () => { batchCursor = 0; opened.clear(); renderTable(); setStatus(''); });
 
     companies = (await load(COMPANIES_KEY)) || [];
+    // THE STARTER EMPLOYERS, HERE TOO.
+    //
+    // Every board API needs the company, and this list was only ever built
+    // from Google results you opened, so "Actual jobs" asked a handful of
+    // companies and found a handful of jobs. The built-in employers join
+    // once, shared with Apply for me: one you remove does not come back.
+    if (hasChromeStorage && Array.isArray(window.StarterCompanies)) {
+      try {
+        const STARTER_KEY = 'jg_starter_seen';
+        const seen = new Set((await load(STARTER_KEY)) || []);
+        const have = new Set(companies.map((x) => x.board + ':' + String(x.token).toLowerCase()));
+        const add = [];
+        for (const x of window.StarterCompanies) {
+          const k = x.board + ':' + String(x.token).toLowerCase();
+          if (!seen.has(k) && !have.has(k)) add.push({ board: x.board, token: x.token });
+          seen.add(k);
+        }
+        if (add.length) {
+          companies = companies.concat(add);
+          await save(COMPANIES_KEY, companies);
+        }
+        await save(STARTER_KEY, [...seen]);
+      } catch (e) {}
+    }
     renderCompanies();
+    // Real job links are what this page is for; the Google searches are
+    // the way to find more employers, one tab over.
+    showTab('tabJobs');
 
     // THE LIST SURVIVES CLOSING THE PAGE.
     //
