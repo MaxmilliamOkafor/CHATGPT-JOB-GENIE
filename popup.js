@@ -4607,7 +4607,9 @@ class ATSTailor {
       const host = url ? new URL(url).hostname.replace(/^www\./, '').toLowerCase() : '';
       // Only the employer's own site identifies them; an ATS host is shared
       // by thousands of employers and would look up the ATS vendor instead.
-      const ATS = /(greenhouse|lever|workday|myworkdayjobs|smartrecruiters|taleo|icims|workable|teamtailor|ashbyhq|bamboohr|recruitee|jazzhr|jobvite|successfactors|personio|eightfold|avature|csod|brassring|ultipro|linkedin|indeed|glassdoor)\./;
+      // Job boards and hiring systems are shared by thousands of employers;
+      // the Dublin and UK boards and the smaller systems count too.
+      const ATS = /(?:^|\.)(greenhouse|lever|workday|myworkdayjobs|smartrecruiters|taleo|icims|workable|teamtailor|ashbyhq|bamboohr|recruitee|jazzhr|applytojob|jobvite|successfactors|personio|eightfold|avature|csod|brassring|ultipro|ukg|paylocity|adp|oraclecloud|phenompeople|breezy|pinpointhq|rippling|rippling-ats|dover|comeet|jobscore|freshteam|zohorecruit|hibob|softgarden|jobylon|homerun|manatal|recruitcrm|join|linkedin|indeed|glassdoor|irishjobs|jobs|wellfound|angel|otta|welcometothejungle|builtin|remoteok|weworkremotely|himalayas|dice|monster|reed|totaljobs|cv-library|stepstone|xing|jooble|simplyhired|ziprecruiter|adzuna|careerjet|gradireland|jobsireland|publicjobs|eurojobs|efinancialcareers|hays|michaelpage|roberthalf)\./;
       if (!host || ATS.test(host)) return '';
       // careers.acme.com and jobs.acme.com are Acme's site; the people and
       // their addresses are on acme.com.
@@ -12143,7 +12145,7 @@ function extractJobInfoFromPageInjected() {
     // contact lookup checks an address. Job boards and social sites are
     // never the employer's site.
     try {
-      const NOT_EMPLOYER = /(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com|myworkdayjobs\.com|workday\.com|icims\.com|taleo\.net|jobvite\.com|bamboohr\.com|recruitee\.com|teamtailor\.com|personio\.(?:de|com)|linkedin\.com|indeed\.com|glassdoor\.[a-z.]+|google\.[a-z.]+|facebook\.com|twitter\.com|x\.com|instagram\.com|youtube\.com|tiktok\.com|apple\.com|microsoft\.com|gstatic\.com|cloudfront\.net|amazonaws\.com|onetrust\.com|cookiebot\.com)$/i;
+      const NOT_EMPLOYER = /(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com|myworkdayjobs\.com|workday\.com|icims\.com|taleo\.net|jobvite\.com|bamboohr\.com|recruitee\.com|teamtailor\.com|personio\.(?:de|com)|applytojob\.com|breezy\.hr|pinpointhq\.com|rippling(?:-ats)?\.com|dover\.com|comeet\.com|hibob\.com|jobscore\.com|linkedin\.com|indeed\.com|glassdoor\.[a-z.]+|irishjobs\.ie|jobs\.ie|wellfound\.com|otta\.com|welcometothejungle\.com|builtin\.com|reed\.co\.uk|totaljobs\.com|cv-library\.co\.uk|stepstone\.[a-z.]+|ziprecruiter\.[a-z.]+|google\.[a-z.]+|facebook\.com|twitter\.com|x\.com|instagram\.com|youtube\.com|tiktok\.com|apple\.com|microsoft\.com|gstatic\.com|cloudfront\.net|amazonaws\.com|onetrust\.com|cookiebot\.com|bit\.ly|lnkd\.in)$/i;
       const hostOf = (href) => { try { const h = new URL(href, location.href).hostname.replace(/^www\./, '').toLowerCase(); return h && h !== location.hostname.replace(/^www\./, '').toLowerCase() && !NOT_EMPLOYER.test(h) ? h : ''; } catch (e) { return ''; } };
       let site = '';
       for (const el of document.querySelectorAll('script[type="application/ld+json"]')) {

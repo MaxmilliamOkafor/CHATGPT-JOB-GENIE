@@ -63,7 +63,11 @@
     if (expected?.query) {
       const actual = new URLSearchParams(location.hash.split('?')[1]);
       const desired = expected.query.startsWith('https://') ? new URLSearchParams(new URL(expected.query).hash.split('?')[1]) : new URLSearchParams({ qKeywords: expected.query });
-      const same = ['qKeywords', 'personTitles[]'].every(k => JSON.stringify(actual.getAll(k).sort()) === JSON.stringify(desired.getAll(k).sort()));
+      // Apollo re-writes its own address after loading (titles lowercased,
+      // a sort added), so the search is compared by what it asks for, not
+      // by spelling.
+      const norm = (vals) => JSON.stringify(vals.map(v => String(v).toLowerCase().replace(/\s+/g, ' ').trim()).sort());
+      const same = ['qKeywords', 'personTitles[]'].every(k => norm(actual.getAll(k)) === norm(desired.getAll(k)));
       if (!same) return action === 'snapshot' ? { rows: [], ready: false } : { reason: 'apollo-navigation-changed' };
     }
 
@@ -110,7 +114,7 @@
       match.button.click();
       return { clicked: true };
     }
-    const empty = /no (?:people|results|contacts) found|couldn.t find any (?:people|results)|try adjusting your filters/i.test(body);
+    const empty = /no (?:people|results|contacts|records|matches) (?:found|match)|couldn.t find any (?:people|results)|try adjusting your filters|\b0 (?:people|results|contacts|records)\b|no records match/i.test(body);
     return { rows, empty, ready: rows.length > 0 || empty,
       hasSearch: [...document.querySelectorAll('input')].some(e => /search people/i.test(e.getAttribute('aria-label') || e.placeholder || '')) };
   }
@@ -179,6 +183,7 @@
     const started = Date.now();
     const deadline = started + LIMIT_MS;
     const found = new Map();
+    let readable = 0;
     const results = [];
     const trace = [];
     const status = async state => save(key, { state, revealed, company: ctx.company, title: ctx.title, location: ctx.location, result });
@@ -202,8 +207,10 @@
         if (value.reason) throw new Error(value.reason);
         return value;
       };
+      let skipScoped = false;
       for (const query of queries) {
         if (Date.now() >= deadline) break;
+        if (skipScoped && /personLocations/.test(query)) continue;
         const url = query;
         await chrome.tabs.update(tab.id, { url, active: false });
         let snapshot;
@@ -213,7 +220,17 @@
           if (snapshot.ready) break;
           await delay(800);
         } while (Date.now() < until);
-        if (!snapshot.ready) throw new Error('apollo-ui-changed');
+        // One search that shows nothing readable (a country with nobody in
+        // it, worded in a way not recognised) must not end the lookup: the
+        // next search may well work. Only if none does is the page unreadable.
+        if (!snapshot.ready) {
+          trace.push('One search showed no readable results; trying the next.');
+          // The other searches in the same country will read the same way:
+          // go straight to the worldwide ones.
+          if (/personLocations/.test(query)) skipScoped = true;
+          continue;
+        }
+        readable++;
         for (const p of rank(snapshot.rows || [], ctx)) if (!found.has(p.id)) found.set(p.id, { ...p, query });
         trace.push('Compared ' + (snapshot.rows || []).length + ' contact rows for ' + ctx.company + '.');
         // Two people who can act on this job, in its country: enough.
@@ -221,6 +238,7 @@
         const local = [...found.values()].filter(p => E.relevance && E.relevance(p, ctx).country === 'same' && E.relevance(p, ctx).role !== 'other');
         if (local.length >= 2) break;
       }
+      if (!readable) throw new Error('apollo-ui-changed');
       const ranked = [...found.values()].sort((a, b) => b.score - a.score);
       for (const candidate of ranked) {
         const visibleEmail = resultFor(candidate, ctx);
