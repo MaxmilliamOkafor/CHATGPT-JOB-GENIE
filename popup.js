@@ -9271,8 +9271,10 @@ class ATSTailor {
       // documents. Anything thrown here would surface as a failed tailor.
       try {
         // By hand in the popup, the follow-up is handed to a background tab
-        // so closing the popup cannot stop it; runners send it themselves.
-        if (!(await this.handOffFollowup())) await this.autoSendFollowup();
+        // so closing the popup cannot stop it. A Bulk Apply runner holds it
+        // and sends it only once the site confirms the submission.
+        if (window.JG_HOLD_FOLLOWUP) this._followupHeld = true;
+        else if (!(await this.handOffFollowup())) await this.autoSendFollowup();
       } catch (followupError) {
         console.warn('[ATS Tailor] follow-up step failed (documents are fine):',
           followupError && followupError.message);

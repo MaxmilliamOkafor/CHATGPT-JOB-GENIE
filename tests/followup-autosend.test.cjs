@@ -95,7 +95,7 @@ t('and cannot leave an unhandled rejection',
 t('nothing in detection runs outside its own try',
   /async followupDetectContact\(\)\s*\{\s*\n\s*try \{/.test(src), 'unguarded statements before the try');
 t('the send step is isolated from the tailoring run',
-  /try \{\s*\n\s*(?:\/\/[^\n]*\n\s*)*(?:if \(!\(await this\.handOffFollowup\(\)\)\) )?await this\.autoSendFollowup\(\);\s*\n\s*\} catch/.test(src),
+  /try \{\s*\n\s*(?:\/\/[^\n]*\n\s*)*(?:if \(window\.JG_HOLD_FOLLOWUP\) this\._followupHeld = true;\s*else )?(?:if \(!\(await this\.handOffFollowup\(\)\)\) )?await this\.autoSendFollowup\(\);\s*\n\s*\} catch/.test(src),
   'a failed note would report as a failed tailor');
 t('reporting a failed send cannot itself fail the run',
   /catch \(reportError\)/.test(src), 'the error reporter can throw too');

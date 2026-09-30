@@ -18,7 +18,7 @@ const runner = read('bulk-runner.js'), pop = read('popup.js'), content = read('c
 t('Greenhouse is told apart by its host or a gh_jid link', runner.includes("/(^|\\.)greenhouse\\.io$/i.test(u.hostname) || u.searchParams.has('gh_jid')"), 'no split');
 t('any other job site uses the uploaded CV, and is not tailored', /if \(!onGreenhouse && !reused && typeof app\.loadUploadedCv === 'function'\)/.test(runner)
   && runner.indexOf('if (uploaded) {') < runner.indexOf("step('Tailoring your CV and cover letter to this job...')"), 'tailored anyway');
-t('...with no CV uploaded, the job is tailored as before', /\n    const before = app\.generatedDocuments && app\.generatedDocuments\.cvDocx;\n    if \(!reused\) \{/.test(runner), 'stops instead');
+t('...with no CV uploaded, the job is tailored as before', /\n    const before = app\.generatedDocuments && app\.generatedDocuments\.cvDocx;[\s\S]{0,800}?\n    if \(!reused\) \{/.test(runner), 'stops instead');
 t('the uploaded CV is read from your private storage with your own login', /\/storage\/v1\/object\/cvs\//.test(pop) && /Authorization: `Bearer \$\{this\.session\.access_token\}`/.test(pop), 'wrong source');
 t('...and attached in its own format, PDF or Word', /file: up, filename: up\.name/.test(pop) && /given && given\.base64/.test(content) && /m\.file && m\.file\.base64/.test(pop), 'converted');
 t('written questions are answered from your profile when nothing is tailored', /cv: profileCvText\(profile\), cover: profile\.cover_letter/.test(runner), 'unanswered');

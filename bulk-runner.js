@@ -282,6 +282,13 @@
     }
 
     const before = app.generatedDocuments && app.generatedDocuments.cvDocx;
+    // THE FOLLOW-UP WAITS FOR THE SUBMISSION.
+    //
+    // It used to go out as the last step of tailoring, before the form was
+    // even opened, so "I submitted my application" reached recruiters for
+    // applications the site then refused. Tailoring still finds the
+    // contact; the note is sent below, only once the site confirms.
+    window.JG_HOLD_FOLLOWUP = true;
     if (!reused) {
       try {
         step('Tailoring your CV and cover letter to this job...');
@@ -319,6 +326,11 @@
       await autofill();
     }
     const form = apply ? { hasForm: false } : await formReport();
+
+    if (apply && apply.state === 'submitted') {
+      step('Sending your follow-up email...');
+      try { await withTimeout(app.autoSendFollowup(), 150000, null); } catch (e) {}
+    }
 
     let followup = null;
     try {
