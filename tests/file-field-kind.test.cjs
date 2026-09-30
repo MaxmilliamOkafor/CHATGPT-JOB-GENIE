@@ -35,9 +35,10 @@ function extract(name) {
   throw new Error('unterminated: ' + name);
 }
 const CV_WORDS_SRC = /const CV_WORDS = .*;/.exec(src)[0];
+const PARSER_BOX_SRC = /const PARSER_BOX = .*;/.exec(src)[0];
 const body = [
   extract('_attachedFileNames'), extract('_withoutAttachmentNoise'),
-  extract('_fieldOwnText'), CV_WORDS_SRC,
+  extract('_fieldOwnText'), CV_WORDS_SRC, PARSER_BOX_SRC, extract('isParserBox'),
   extract('fileFieldKind'), extract('soleCandidate'),
   extract('isCVField'), extract('isCoverField'),
 ].join('\n');

@@ -119,6 +119,31 @@
     return labelFor(el);
   }
 
+  // "ARE YOU CURRENTLY BASED IN ANY OF THESE COUNTRIES?"
+  //
+  // The places are not in the question: they sit in the description
+  // under it. Read alone, the label cannot be answered, and on Vercel's
+  // form both of these went unanswered and the application stopped. So
+  // for a question that points at a list, the field's own text, which
+  // holds the list, goes with it.
+  const _LISTS_PLACES = /\b(?:any|one|either) of (?:these|the following|the listed|those)\b|\bthe following (?:countries|states|locations|regions|provinces|cities|areas)\b|\bthese (?:countries|states|locations|regions|provinces|cities|areas)\b|\blisted (?:countries|states|locations|regions|provinces)\b/i;
+  function _withListedPlaces(el, label) {
+    try {
+      if (!label || !el || !_LISTS_PLACES.test(label)) return label;
+      const head = _clean(label).toLowerCase().slice(0, 30);
+      let node = el.parentElement;
+      for (let i = 0; i < 6 && node; i++, node = node.parentElement) {
+        const all = _clean(node.textContent);
+        if (all.toLowerCase().indexOf(head) === -1) continue;
+        if (all.length > 3000) break;                      // the whole form, not the field
+        const rest = all.slice(all.toLowerCase().indexOf(head) + head.length);
+        const extra = rest.slice(rest.indexOf('?') + 1).trim();
+        return extra ? (label.replace(/\?*\s*$/, '?') + ' ' + extra).slice(0, 1600) : label;
+      }
+    } catch (e) {}
+    return label;
+  }
+
   // ===================================================================
   // PROFILE ANSWER MAPPING
   // Ordering is load-bearing: narrow/compound questions must be tested
@@ -1064,6 +1089,43 @@
     return false;
   }
 
+  // "Are you currently based in any of these countries?", "Do you live in
+  // one of the following states?": Yes when the list names where you
+  // live, No when a visible list does not. With no list to read, only the
+  // case that cannot be wrong is answered: someone living in a country
+  // with no states does not live in one of them.
+  const _ASKS_RESIDENCE = /\b(?:based|live|living|reside|residing|located|resident)\b.{0,40}\b(?:(?:any|one|either) of (?:these|the following|the listed|those)|the following|these|listed)\b/;
+  const _HAS_STATES = ['US', 'AU', 'IN', 'MX', 'BR', 'NG', 'MY', 'DE', 'AT', 'VE'];
+  function _residenceAnswer(question, P) {
+    const text = String(question || '');
+    const home = _toIso(P.country || _country(P) || '');
+    if (!home) return '';
+    const flat = (s) => ' ' + String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+    const qEnd = text.indexOf('?');
+    const asked = qEnd === -1 ? text : text.slice(0, qEnd);
+    const tail = qEnd === -1 ? '' : text.slice(qEnd + 1);
+    const all = flat(text), list = flat(tail);
+    const asksStates = /\b(?:states?|provinces?|territor(?:y|ies))\b/i.test(asked);
+    if (asksStates) {
+      // Your own state named in the list.
+      const state = String(P.state || '').trim();
+      if (state && _HAS_STATES.indexOf(home) !== -1 && list.indexOf(flat(state)) !== -1) return 'Yes';
+      if (_HAS_STATES.indexOf(home) === -1) return 'No';
+      return state && list.trim() ? 'No' : '';
+    }
+    const names = [ISO2_NAMES[home]]
+      .concat(Object.keys(_NAME_ALIASES).filter((k) => _NAME_ALIASES[k] === home))
+      .concat(home === 'GB' ? ['UK'] : [])
+      .filter(Boolean).map(flat);
+    if (names.some((n) => all.indexOf(n) !== -1)) return 'Yes';
+    if ((_EEA.indexOf(home) !== -1 || home === 'GB') && / (?:europe|european union|eu|eea|emea) /.test(list)) return 'Yes';
+    // A visible list: one known place, or something that reads as a list.
+    let known = 0;
+    for (const iso of Object.keys(ISO2_NAMES)) if (list.indexOf(flat(ISO2_NAMES[iso])) !== -1) known++;
+    const listed = known > 0 || (tail.match(/[,;\n•]/g) || []).length >= 2;
+    return listed ? 'No' : '';
+  }
+
   /** "Are you 18 or older?": the profile's answer, or what its history shows. */
   function _adult(P, age) {
     const flag = age > 18 ? (P.over_21 != null ? P.over_21 : '') : (P.over_18 != null ? P.over_18 : (P.is_over_18 != null ? P.is_over_18 : P.age_18_or_over));
@@ -1135,6 +1197,8 @@
     }
 
     // --- location / working pattern ----------------------------------
+    const askedPart = String(question).split('?')[0].toLowerCase();
+    if (_ASKS_RESIDENCE.test(askedPart)) return _residenceAnswer(question, P);
     // "commute" is the one that used to resolve to the user's city.
     // The job was picked for where you live (or will move to), so Yes,
     // unless the question names somewhere else: then your relocation
@@ -1523,6 +1587,22 @@
     const w = _lower(wanted);
     const direct = w && soleMatch(opts.map((t) => ({ textContent: t })), wanted);
     if (direct) return direct.textContent;
+
+    // "Which of these countries are you based in?" with the places as the
+    // choices: yours, or the "none of these" choice when yours is not there.
+    if (_ASKS_RESIDENCE.test(q.split('?')[0]) || /^(?:which|what|in which) (?:of (?:these|the following) )?(?:country|countries|state|states)\b.{0,30}\b(?:based|live|reside|located)\b/.test(q)) {
+      const home = _toIso(P.country || '');
+      const state = _lower(P.state), city = _lower(P.city);
+      // "No" is an answer, not Norway.
+      const bare = (t) => (/^(?:yes|no)$/i.test(String(t).trim()) ? '-' : _lower(t).replace(/\s*\(.*\)$/, '').replace(/^republic of /, '').trim());
+      const place = (t) => !!ISO2_NAMES[_toIso(bare(t))] || !!_REGION_COUNTRY[bare(t)];
+      const own = opts.find((t) => (home && _toIso(bare(t)) === home) || (state && bare(t) === state) || (city && bare(t) === city));
+      if (own) return own;
+      if (home && opts.some(place)) {
+        const none = _pick(opts, [(t) => /none of (?:these|the above)|not listed|\bother\b|outside|elsewhere|not applicable|\bn\/a\b|i do not|i don't|neither|\bno\b/.test(t)]);
+        if (none) return none;
+      }
+    }
 
     // Where did you hear about this role?
     if (HOW_HEARD.test(q) && !/open source/.test(q)) {
@@ -1954,7 +2034,7 @@
 
         // Radios must resolve the GROUP question; their own label is just
         // the option text ("Yes"/"No") and yields no answer.
-        const label = (type === 'radio') ? questionFor(el) : labelFor(el);
+        const label = _withListedPlaces(el, (type === 'radio') ? questionFor(el) : labelFor(el));
         if (!label) continue;
 
         // A control that only offers Yes and No has to be answered as a
@@ -2024,6 +2104,38 @@
           if (String(el.value || '').trim()) { alreadySet++; continue; }  // respect user input
           if (setValue(el, value)) filled++;
         }
+      } catch (e) { /* one bad field must never abort the pass */ }
+    }
+
+    // YES/NO ASKED WITH TWO BUTTONS.
+    //
+    // Ashby shows a Yes/No question as a pair of buttons over a hidden
+    // checkbox. The loop above skips buttons, so every such question was
+    // left blank, the site refused the application, and the job came back
+    // as "Needs you". Each pair is answered exactly like a Yes/No radio
+    // group: from the field's own question, and only with a real answer.
+    const pressed = new Set();
+    for (const box of scope.querySelectorAll('[class*="yesno" i]')) {
+      if (o.shouldContinue && !o.shouldContinue()) break;
+      try {
+        const buttons = Array.prototype.filter.call(box.querySelectorAll('button'), (b) => /^(yes|no)$/i.test(_clean(b.textContent)));
+        if (buttons.length !== 2 || buttons.some((b) => pressed.has(b)) || !isVisible(buttons[0])) continue;
+        if (buttons.some((b) => b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true'
+          || /active|selected|checked/i.test(String(b.className || '')))) { alreadySet++; continue; }
+        let question = '';
+        for (let node = box.parentElement, i = 0; node && i < 3 && !question; node = node.parentElement, i++) {
+          const head = node.querySelector('label, legend, [class*="title" i], [class*="question" i], [class*="label" i]');
+          const t = head && !box.contains(head) ? _clean(head.textContent) : '';
+          if (t && !/^(yes|no)$/i.test(t)) question = t;
+        }
+        if (!question) continue;
+        const value = yesNoFor(_withListedPlaces(box, question), profile);
+        if (!/^(yes|no)$/i.test(String(value || '').trim())) continue;
+        answerable++;
+        const b = buttons.find((x) => _clean(x.textContent).toLowerCase() === String(value).trim().toLowerCase());
+        buttons.forEach((x) => pressed.add(x));
+        b.click();
+        filled++;
       } catch (e) { /* one bad field must never abort the pass */ }
     }
     // answerable = fields we had an answer for; alreadySet = of those, the
