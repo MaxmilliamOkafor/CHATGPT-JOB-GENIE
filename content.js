@@ -2301,7 +2301,23 @@
     return null;
   }
 
+  // A "resume parser" box ("Autofill from resume") is not the Resume field;
+  // it is left alone whenever the page has a real CV field to fill.
+  const PARSER_BOX = /autofill|auto-fill|auto fill|autocomplete|parse (?:your )?(?:resume|cv)|import (?:from )?(?:your )?(?:resume|cv)|apply with (?:your )?(?:resume|cv)/i;
+  function isParserBox(input) {
+    try {
+      let node = input && input.parentElement;
+      for (let i = 0; i < 4 && node; i++, node = node.parentElement) {
+        if (typeof node.querySelectorAll === 'function' && node.querySelectorAll('input[type="file"]').length > 1) break;
+        if (PARSER_BOX.test(String(node.textContent || '').slice(0, 300))) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
   function isCVField(input) {
+    if (isParserBox(input) && Array.from(document.querySelectorAll('input[type="file"]'))
+      .some((other) => other !== input && !isParserBox(other) && fileFieldKind(other) === 'cv')) return false;
     if (fileFieldKind(input) === 'cv') return true;
     return soleCandidate('cv') === input;
   }

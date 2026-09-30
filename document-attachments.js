@@ -57,7 +57,25 @@
   // field; the field already holding an attachment wins, because that
   // is the one the applicant can see and the one that must be
   // replaced. Genuinely ambiguous cases still refuse.
+  // A "resume parser" box ("Autofill from resume. Upload your resume here
+  // to autofill key application fields.") is not the Resume field. The CV
+  // went into it on Ashby, the required Resume field stayed empty, and the
+  // site refused the application. It is skipped whenever a real field exists.
+  const PARSER_BOX = /autofill|auto-fill|auto fill|autocomplete|parse (?:your )?(?:resume|cv)|import (?:from )?(?:your )?(?:resume|cv)|apply with (?:your )?(?:resume|cv)/i;
+  function isParserBox(input) {
+    try {
+      let node = input && input.parentElement;
+      for (let i = 0; i < 4 && node; i++, node = node.parentElement) {
+        if (typeof node.querySelectorAll === 'function' && node.querySelectorAll('input[type="file"]').length > 1) break;
+        if (PARSER_BOX.test(String(node.textContent || '').slice(0, 300))) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
   function pickTarget(candidates) {
+    const real = candidates.filter(i => !isParserBox(i));
+    if (real.length && real.length < candidates.length) candidates = real;
     const usable = candidates.filter(i => !i.disabled);
     const pool = usable.length ? usable : candidates;
     if (pool.length <= 1) return pool[0] || null;
