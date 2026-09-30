@@ -187,7 +187,43 @@ function repairNativeRewrite(text) {
   if (!text || typeof text !== 'string') return text;
   return text.replace(/\b(React )?fluent(?!ly\b|d\b|y\b)(?=[a-z])/gi, (m, react) => (react ? 'React Native ' : 'native '));
 }
-if (typeof window !== 'undefined') { window.JGIsNotAJobTitle = isNotAJobTitle; window.JGRepairNativeRewrite = repairNativeRewrite; }
+// STOCK LETTER PHRASES, REPLACED WITH WHAT A PERSON WRITES.
+//
+// A cover letter shipped closing "I look forward to the opportunity to
+// discuss how my skills and experiences can contribute to the success of
+// DLR Group. Thank you for considering my application." These swaps were
+// written for that (content-quality-engine.js, letterBoilerplate), but the
+// engine is not loaded in the popup: loaded whole, its other passes break
+// email addresses and cut sentences into fragments. So only the phrase
+// list runs here, on the letter only, replacing, never deleting.
+function plainLetterPhrases(text) {
+  if (!text || typeof text !== 'string') return text;
+  const SWAPS = [
+    [/\bI look forward to (?:the opportunity (?:of|to) )?discuss(?:ing)? how my (?:skills|experience|background)(?: and (?:experiences?|skills))? (?:can |could |would |will )?contribute to (?:the success of |the work of )?([A-Z][^.\n]*?)\./g, 'I would welcome the chance to discuss how I could contribute at $1.'],
+    [/\bI look forward to (?:the opportunity (?:of|to) )?discuss(?:ing)? how my (?:skills|experience|background)(?: and (?:experiences?|skills))? align(?:s)? with your (?:goals|needs|team|requirements)\./gi, 'I would welcome the chance to talk it through.'],
+    [/\bdriving innovative solutions\b/gi, 'building what the team needs'],
+      [/\bI am writing to (?:express|convey|share) my (?:strong |keen |genuine )?interest in\b/gi, 'I am applying for'],
+      [/\bI am writing to apply for\b/gi, 'I am applying for'],
+      [/\bI am (?:very |really |truly )?excited (?:about|for) the opportunity to\b/gi, 'I would like to'],
+      [/\bI am (?:very |really |truly )?(?:excited|thrilled|delighted) to (?:apply|submit)\b/gi, 'I am applying'],
+      [/\bat your earliest convenience\b/gi, 'whenever suits you'],
+      [/\bI look forward to (?:the opportunity of )?discussing how my skills(?: and experiences?)? align with your needs\b/gi,
+        'I would welcome the chance to talk it through'],
+      [/\bthis experience honed my skills in\b/gi, 'that work taught me'],
+      [/\bwhich further solidified my expertise in\b/gi, 'which deepened my work in'],
+      [/\bcontribute to innovative projects that make a difference\b/gi, 'do work that matters'],
+      [/\bwith a strong (?:foundation|background) in\b/gi, 'having worked in'],
+      [/\bI have successfully (\w+ed)\b/gi, 'I $1'],
+      [/\bwhich aligns well with\b/gi, 'which matches'],
+      [/\bleveraging my expertise in\b/gi, 'using my work in'],
+      [/\bI am confident that my (?:skills and )?experience\b/gi, 'My experience'],
+      [/\bthank you for (?:your time and )?considering my application\b/gi, 'Thank you for reading this'],
+    ];
+  let out = text;
+  for (const [re, to] of SWAPS) out = out.replace(re, to);
+  return out;
+}
+if (typeof window !== 'undefined') { window.JGIsNotAJobTitle = isNotAJobTitle; window.JGRepairNativeRewrite = repairNativeRewrite; window.JGPlainLetterPhrases = plainLetterPhrases; }
 const CACHE_EXPIRY_MS = 30 * 60 * 1000; // 30 minutes
 
 // ███ WORK EXPERIENCE IMMUTABILITY VALIDATOR ███
@@ -8703,7 +8739,7 @@ class ATSTailor {
           jobTitle: this.currentJob && this.currentJob.title,
         });
       }
-      const sanitisedCover = sanitise(this.normalizeDocumentText(result.tailoredCoverLetter || result.coverLetter, 'cover'));
+      const sanitisedCover = plainLetterPhrases(sanitise(this.normalizeDocumentText(result.tailoredCoverLetter || result.coverLetter, 'cover')));
 
       this.generatedDocuments = {
         cv: sanitisedCv,
