@@ -102,7 +102,10 @@
     return rows;
   }
 
-  const NOT_A_JOB_LINK = /\.(?:png|jpe?g|gif|svg|webp|ico|css|js)(?:[?#]|$)|linkedin\.com\/(?:company|school|in)\/|glassdoor\.[a-z.]+\/(?:Overview|Reviews)|crunchbase\.com|facebook\.com|twitter\.com|x\.com\/|instagram\.com|youtube\.com|logo\.clearbit\.com|gravatar\.com/i;
+  // The apply tools' own dashboards (LazyApply's app.lazyapply.com came
+  // through as a "job"), mail, documents and extension stores are never
+  // a posting either.
+  const NOT_A_JOB_LINK = /\.(?:png|jpe?g|gif|svg|webp|ico|css|js)(?:[?#]|$)|linkedin\.com\/(?:company|school|in)\/|glassdoor\.[a-z.]+\/(?:Overview|Reviews)|crunchbase\.com|facebook\.com|twitter\.com|x\.com\/|instagram\.com|youtube\.com|logo\.clearbit\.com|gravatar\.com|\/\/(?:[a-z0-9-]+\.)*(?:lazyapply\.com|apollo\.io|contactout\.com|hunter\.io|calendly\.com|mail\.google\.com|docs\.google\.com|drive\.google\.com|accounts\.google\.com|chromewebstore\.google\.com|chrome\.google\.com\/webstore|outlook\.(?:live|office)\.com)(?:[/:?#]|$)|^chrome(?:-extension)?:/i;
   const BOARD_ONLY = /(?:^|\.)(?:linkedin\.com|indeed\.[a-z.]+|glassdoor\.[a-z.]+|ziprecruiter\.com|jobright\.ai|simplify\.jobs|otta\.com|welcometothejungle\.com|wellfound\.com)$/i;
 
   /** Could this link be a job posting or its application? */
@@ -161,7 +164,9 @@
     const s = state && typeof state === 'object' ? state : {};
     const e = empty();
     return {
-      jobs: Array.isArray(s.jobs) ? s.jobs.filter((j) => j && j.url) : [],
+      // A queued link that is not a job (a tool's dashboard) is dropped
+      // before it is ever opened.
+      jobs: Array.isArray(s.jobs) ? s.jobs.filter((j) => j && j.url && !(j.status === 'queued' && NOT_A_JOB_LINK.test(String(j.url)))) : [],
       run: Object.assign(e.run, s.run || {}),
       seq: Number(s.seq) || 0,
     };
@@ -204,7 +209,7 @@
     for (const raw of Array.isArray(items) ? items : []) {
       const it = typeof raw === 'string' ? { url: raw } : (raw || {});
       const key = canonical(it.url);
-      if (!key) continue;
+      if (!key || NOT_A_JOB_LINK.test(String(it.url))) continue;
       if (have.has(key)) { duplicates++; continue; }
       have.add(key);
       const job = {
