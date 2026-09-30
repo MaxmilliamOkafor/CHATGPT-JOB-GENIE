@@ -10912,8 +10912,11 @@ class ATSTailor {
    * inside a runner, with follow-ups switched off, or if the tab could
    * not be opened.
    */
-  async handOffFollowup() {
-    if (window.JG_BULK_RUNNER || window.JG_FOLLOWUP_RUNNER) return false;
+  async handOffFollowup(opts) {
+    const o = opts || {};
+    // A Bulk Apply runner hands over only a job it could not submit itself,
+    // so the note still goes if you (or another tool) submit it later.
+    if ((window.JG_BULK_RUNNER && !o.fromRunner) || window.JG_FOLLOWUP_RUNNER) return false;
     try {
       const cfg = await chrome.storage.local.get(['followup_enabled']);
       if (cfg.followup_enabled === false) return false;
@@ -10930,13 +10933,15 @@ class ATSTailor {
       const typedTo = to && to.value.trim() && to.dataset.autofilled !== '1' ? to.value.trim() : '';
       const all = (await chrome.storage.local.get([KEY]))[KEY] || {};
       for (const k of Object.keys(all)) if (!all[k] || Date.now() - (all[k].at || 0) > 3600000) delete all[k];
-      all[id] = { at: Date.now(), job: this.currentJob, docs: g, typedTo,
+      // The note waits for the site to confirm the application, whoever
+      // submits it: you, Apply for me, or another tool such as LazyApply.
+      all[id] = { at: Date.now(), job: this.currentJob, docs: g, typedTo, waitForSubmit: o.waitForSubmit !== false,
         files: Array.isArray(this._followupFiles) ? this._followupFiles : null };
       await chrome.storage.local.set({ [KEY]: all });
       await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') + '?followupTab=' + tab.id + '&handoff=' + id, active: false });
       const el = document.getElementById('followupResult');
       if (el) {
-        el.textContent = 'Finding the right contact and sending your follow-up in the background. You can close this popup.';
+        el.textContent = 'Follow-up ready: it is sent in the background once the site confirms your application. You can close this popup.';
         el.style.color = 'var(--success)';
       }
       return true;

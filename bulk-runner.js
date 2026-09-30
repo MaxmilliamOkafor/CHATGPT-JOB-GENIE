@@ -265,6 +265,14 @@
           const o = (await chrome.storage.local.get(['followup_last_outcome'])).followup_last_outcome;
           if (o && o.at >= started) followup = { state: o.state, message: o.message };
         } catch (e) {}
+      } else if (applied && /^(needs-you|ready)$/.test(applied.state) && typeof app.handOffFollowup === 'function') {
+        // Not submitted here: if it is submitted later, the note still goes.
+        try {
+          app._followupFiles = [{ filename: uploaded.name, base64: uploaded.base64, mimeType: uploaded.mime }];
+          if (await app.handOffFollowup({ fromRunner: true, waitForSubmit: true })) {
+            followup = { state: 'waiting', message: 'Sent once the site confirms your application (the tab stays open).' };
+          }
+        } catch (e) {} finally { app._followupFiles = null; }
       }
       await report({
         ok: true,
@@ -337,6 +345,15 @@
       const o = (await chrome.storage.local.get(['followup_last_outcome'])).followup_last_outcome;
       if (o && o.at >= started) followup = { state: o.state, message: o.message };
     } catch (e) {}
+    // Not submitted here: the tab stays open for you. If it is submitted
+    // later, by you or another tool, the follow-up still goes then.
+    if (apply && /^(needs-you|ready)$/.test(apply.state) && typeof app.handOffFollowup === 'function') {
+      try {
+        if (await app.handOffFollowup({ fromRunner: true, waitForSubmit: true })) {
+          followup = { state: 'waiting', message: 'Sent once the site confirms your application (the tab stays open).' };
+        }
+      } catch (e) {}
+    }
 
     // The cover letter only counts as missing where the page had
     // somewhere to put it.
