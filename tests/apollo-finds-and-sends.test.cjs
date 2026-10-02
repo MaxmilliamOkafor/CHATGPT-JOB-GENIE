@@ -103,3 +103,26 @@ test('a send Gmail refused, or the spam guard held, is never reported as sent', 
   const auto = pop.slice(pop.indexOf('  async autoSendFollowup() {'), pop.indexOf('  async followupEnrichmentState() {'));
   assert.match(auto, /const sent = await this\.followupSend\(\{ test: false \}\);[\s\S]{0,200}sent\.state === 'skipped'[\s\S]{0,200}sent\.state !== 'sent'/);
 });
+
+test('a checkbox column with no heading does not shift the name into the wrong cell', () => {
+  page(`<div role="treegrid"><div role="row"><div role="columnheader">Name</div><div role="columnheader">Job title</div>
+    <div role="columnheader">Company</div><div role="columnheader">Emails</div><div role="columnheader">Location</div></div>
+    <div role="row"><div role="gridcell"><input type="checkbox"></div><div role="gridcell"><a href="#/people/p1">Aoife Byrne</a></div><div role="gridcell">Technical Recruiter</div>
+    <div role="gridcell"><a href="#/organizations/acme">Acme</a></div><div role="gridcell">aoife.byrne@acme.ai</div><div role="gridcell">Dublin, Ireland</div></div></div>`);
+  const p = B.pageStep('snapshot', {}).rows[0];
+  assert.deepEqual([p.name, p.title, p.company, p.email, p.location], ['Aoife Byrne', 'Technical Recruiter', 'Acme', 'aoife.byrne@acme.ai', 'Dublin, Ireland']);
+});
+
+test('headings are read by meaning: Title, Organization, Work email', () => {
+  page(grid('aoife.byrne@acme.ai').replace('>Job title<', '>Title<').replace('>Company<', '>Organization<').replace('>Emails<', '>Work email<'));
+  assert.equal(B.pageStep('snapshot', {}).rows[0].email, 'aoife.byrne@acme.ai');
+});
+
+test('"Access email" is clicked for the checked person even after Apollo rewrites its address', () => {
+  page(grid('<button>Access email</button>'));
+  const p = B.pageStep('snapshot', {}).rows[0];
+  let clicked = 0;
+  document.querySelector('[role="gridcell"] button').addEventListener('click', () => clicked++);
+  assert.equal(B.pageStep('reveal', { ...p, query: 'https://app.apollo.io/#/people?qKeywords=Acme&personTitles[]=Recruiter' }).clicked, true);
+  assert.equal(clicked, 1);
+});

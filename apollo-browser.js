@@ -6,7 +6,7 @@
   'use strict';
   const STORE = 'jg_apollo_browser_jobs';
   const TTL = 24 * 60 * 60 * 1000;
-  const LIMIT_MS = 90000;
+  const LIMIT_MS = 120000;
   const clean = v => String(v || '').replace(/\s+/g, ' ').trim();
   const companyKey = v => clean(v).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '')
     .replace(/\b(ltd|limited|inc|incorporated|llc|plc|corp|corporation)\b/g, '').replace(/\s+/g, ' ').trim();
@@ -69,7 +69,7 @@
     if (/too many requests|rate limit exceeded/i.test(body)) return { reason: 'apollo-rate-limited' };
     if (action === 'status') return { ready: !!document.querySelector('a[href="#/people"]'), reason: '' };
     if (!location.hash.startsWith('#/people')) return { reason: 'apollo-navigation-changed' };
-    if (expected?.query) {
+    if (expected?.query && action !== 'reveal') {
       const actual = new URLSearchParams(location.hash.split('?')[1]);
       const desired = expected.query.startsWith('https://') ? new URLSearchParams(new URL(expected.query).hash.split('?')[1]) : new URLSearchParams({ qKeywords: expected.query });
       // Apollo re-writes its own address after loading (titles lowercased,
@@ -111,14 +111,26 @@
     for (const table of tables) {
       const headers = [...table.querySelectorAll('th,[role="columnheader"]')].map(e => text(e).toLowerCase());
       const index = re => headers.findIndex(h => re.test(h));
-      const ni = index(/^name\b|^contact\b/), ti = index(/^job title\b|^title\b/);
-      const ci = index(/^company\b|^organization\b/), li = index(/^location\b/), ei = index(/^email\b|^emails\b/);
+      // Headings by meaning, not exact wording: "Job Title", "Title",
+      // "Position"; "Company", "Organization", "Account"; "Emails",
+      // "Work email".
+      const ni = index(/^(?:full )?name\b|^contact\b|^person\b/), ti = index(/^(?:job |current )?title\b|^position\b|^role\b/);
+      const ci = index(/^(?:current )?company\b|^organi[sz]ation\b|^account\b|^employer\b/), li = index(/^location\b|^(?:city|country|region)\b/);
+      const ei = index(/^(?:work |business |contact )?e-?mails?\b/);
       if ([ni, ti, ci, ei].some(i => i < 0)) continue; // UI changed: do not infer columns by position.
       for (const row of table.querySelectorAll('tbody tr,[role="row"]')) {
         if (!visible(row)) continue;
         const allCells = [...row.querySelectorAll('td,[role="cell"],[role="gridcell"]')];
-        const cells = allCells.filter(c => !allCells.some(parent => parent !== c && parent.contains(c)));
-        if (!cells.length) continue;
+        const raw = allCells.filter(c => !allCells.some(parent => parent !== c && parent.contains(c)));
+        if (!raw.length) continue;
+        // A select-row checkbox column with no heading shifts every cell by
+        // one, and the name was then read from the checkbox. The column is
+        // re-anchored on the one cell holding the person's own link, and
+        // only a whole-row shift is accepted.
+        const personCell = raw.findIndex(c => [...c.querySelectorAll('a[href]')].some(a => /^#\/people\/[^/?#]+|^https:\/\/app\.apollo\.io\/#\/people\/[^/?#]+/.test(a.getAttribute('href') || '')));
+        const shift = personCell < 0 ? 0 : personCell - ni;
+        if (Math.abs(shift) > 2) continue;
+        const cells = shift > 0 ? raw.slice(shift) : shift < 0 ? [...Array(-shift).fill(null), ...raw] : raw;
         const anchor = cells[ni]?.querySelector('a[href]');
         const href = anchor?.getAttribute('href') || '';
         if (!/^#\/people\/[^/?#]+/.test(href) && !/^https:\/\/app\.apollo\.io\/#\/people\/[^/?#]+/.test(href)) continue;

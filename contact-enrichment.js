@@ -1299,7 +1299,7 @@
       return new Promise(resolve => {
         let settled = false;
         const finish = value => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } };
-        const timer = setTimeout(() => finish({ ok: false, results: [], reason: 'apollo-timeout' }), 200000);
+        const timer = setTimeout(() => finish({ ok: false, results: [], reason: 'apollo-timeout' }), 260000);
         try {
           chrome.runtime.sendMessage({ action: 'JG_APOLLO_BROWSER_LOOKUP', context: ctx }, response => {
             const error = chrome.runtime.lastError;
