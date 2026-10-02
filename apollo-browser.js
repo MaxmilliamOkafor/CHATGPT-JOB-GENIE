@@ -18,6 +18,15 @@
     return [...new Set([full, ...parts])];
   };
   const sameEmployer = (a, ctxCompany) => companyNames(ctxCompany).some(n => companyKey(n) === companyKey(a));
+  // "Perplexity AI" on the posting is "Perplexity" in Apollo. Accepted only
+  // when the employer's domain is known, because the email must then be at
+  // that domain before it is used: "Acme" can never borrow "Acme Robotics".
+  const SUFFIX = /^(?:ai|labs?|technologies|technology|tech|software|group|holdings|hq|io|app|careers|jobs|global|international|systems|solutions|company|co)$/;
+  const looseEmployer = (a, ctxCompany) => companyNames(ctxCompany).some(n => {
+    const x = companyKey(n).split(' '), y = companyKey(a).split(' ');
+    const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+    return short[0] && short.every((w, i) => long[i] === w) && long.slice(short.length).every(w => SUFFIX.test(w));
+  });
   const jobKey = c => JSON.stringify([c.url, c.jobId, c.company, c.title, c.location, c.domain].map(v => clean(v).toLowerCase()));
   const fail = reason => ({ ok: false, results: [], reason, source: 'apollo-browser' });
   // The job's country first, the whole company after. Page one of a
@@ -71,6 +80,31 @@
       if (!same) return action === 'snapshot' ? { rows: [], ready: false } : { reason: 'apollo-navigation-changed' };
     }
 
+    // WHICH ADDRESS IN A CELL IS THE WORK ONE.
+    // After "Access email" Apollo can show a work and a personal address
+    // side by side. Either used to blank the row. The employer's own
+    // domain wins, then the one address that is not a personal mailbox.
+    const PERSONAL = /@(?:gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|me|mac|aol|proton|protonmail|pm|gmx|mail|yandex|zoho|hey|fastmail)\.[a-z.]+$/i;
+    const domain = String(expected?.domain || '').toLowerCase().replace(/^www\./, '');
+    const atEmployer = e => { const at = e.split('@')[1].toLowerCase(); return !!domain && (at === domain || at.endsWith('.' + domain) || domain.endsWith('.' + at)); };
+    const pickEmail = list => {
+      const all = [...new Set(list.map(e => e.replace(/[.,;:]+$/, '')))];
+      const own = all.filter(atEmployer);
+      if (own.length === 1) return own[0];
+      const work = all.filter(e => !PERSONAL.test(e));
+      if (work.length === 1) return work[0];
+      return all.length === 1 ? all[0] : '';
+    };
+    const EMAIL_RE = /[A-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+    // Everything a status badge can carry: Apollo marks a verified address
+    // with an icon whose words live in a tooltip, a class or an SVG title.
+    const badgeWords = el => [el, ...el.querySelectorAll('*')].map(e => [e.getAttribute && e.getAttribute('aria-label'), e.getAttribute && e.getAttribute('title'),
+      e.getAttribute && e.getAttribute('data-tooltip'), e.getAttribute && e.getAttribute('data-tip'), e.getAttribute && e.getAttribute('data-testid'),
+      e.getAttribute && e.getAttribute('alt'), typeof e.className === 'string' ? e.className : (e.className && e.className.baseVal) || '',
+      e.tagName && e.tagName.toLowerCase() === 'title' ? e.textContent : ''].filter(Boolean).join(' ')).join(' ');
+    const isVerified = words => /(?:^|[^a-z])verified/i.test(words) && !/unverified|not[ _-]?verified|unavailable|invalid|catch[ _-]?all|guess/i.test(words);
+    const REVEAL = /\b(?:access|get|reveal|show|view|unlock)\s+(?:work\s+|business\s+)?e-?mails?\b/i;
+
     const tables = [...document.querySelectorAll('table,[role="table"],[role="grid"],[role="treegrid"]')].filter(visible);
     const rows = [];
     const bindings = new Map();
@@ -93,16 +127,36 @@
         const company = text(companyAnchor || cells[ci]);
         if (!name || !title || !company) continue;
         const emailCell = cells[ei];
-        const emails = [...new Set((text(emailCell).match(/[A-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || []))];
-        const labels = [text(emailCell), ...[...emailCell.querySelectorAll('[aria-label],[title]')].map(e => e.getAttribute('aria-label') || e.title)].join(' ');
-        const email = emails.length === 1 ? emails[0] : '';
-        const verified = /\bverified\b/i.test(labels) && !/unverified|not verified|unavailable|invalid|catch.all/i.test(labels);
+        if (!emailCell) continue;
+        const email = pickEmail(text(emailCell).match(EMAIL_RE) || []);
+        const verified = !!email && isVerified(text(emailCell) + ' ' + badgeWords(emailCell));
         const buttons = [...emailCell.querySelectorAll('button,[role="button"]')].filter(visible);
-        const reveal = buttons.filter(b => /^(access email|get email|reveal email)$/i.test(text(b) || b.getAttribute('aria-label') || '') && !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+        const reveal = buttons.filter(b => { const label = (text(b) + ' ' + (b.getAttribute('aria-label') || '')).trim();
+          return REVEAL.test(label) && !/mobile|phone|number|export|sequence|send/i.test(label) && !b.disabled && b.getAttribute('aria-disabled') !== 'true'; });
         const p = { id: href, name, title, company, location: li < 0 ? '' : text(cells[li]), email,
           verified, verificationStatus: verified ? 'verified' : 'unknown', canReveal: reveal.length === 1,
           sourceUrl: new URL(href, location.href).href };
         rows.push(p); bindings.set(p.id, { p, button: reveal[0] });
+      }
+    }
+    // Right after "Access email" for this person, Apollo may show the address
+    // in a small popup rather than in the row. Read there too, but only an
+    // address at the employer, or one carrying the person's own name: the
+    // account menu's address is never taken for theirs.
+    if (action === 'snapshot' && expected?.revealing) {
+      const match = bindings.get(expected.revealing);
+      if (match && !match.p.email) {
+        const pops = [...document.querySelectorAll('[role="dialog"],[role="menu"],[role="tooltip"],[role="listbox"],[data-radix-popper-content-wrapper],[class*="popover" i],[class*="dropdown" i],[class*="tippy" i]')].filter(visible);
+        const names = match.p.name.toLowerCase().split(/\s+/).map(n => n.replace(/[^a-z]/g, '')).filter(n => n.length >= 3);
+        const ok = e => atEmployer(e) || (!domain && !PERSONAL.test(e) && names.some(n => e.split('@')[0].toLowerCase().includes(n)));
+        const seen = pops.flatMap(p => text(p).match(EMAIL_RE) || []).filter(ok);
+        const email = pickEmail(seen);
+        if (email) {
+          const pop = pops.find(p => text(p).includes(email));
+          match.p.email = email;
+          match.p.verified = isVerified(text(pop) + ' ' + badgeWords(pop));
+          match.p.verificationStatus = match.p.verified ? 'verified' : 'unknown';
+        }
       }
     }
     if (action === 'reveal') {
@@ -123,12 +177,12 @@
     const E = root.ContactEnrichment;
     const discipline = E.disciplineOf(ctx.title);
     return rows.filter(p => {
-      if (!sameEmployer(p.company, ctx.company)) return false;
+      if (!sameEmployer(p.company, ctx.company) && !looseEmployer(p.company, ctx.company)) return false;
       const recruiter = /recruit|talent acquisition|talent partner|hiring/i.test(p.title);
       const covers = E.recruiterCovers(p.title);
       if (recruiter) return !(covers && discipline && covers !== discipline);
       return discipline && E.disciplineOf(p.title) === discipline && /\b(manager|director|head|chief|vp|lead)\b/i.test(p.title);
-    }).map(p => ({ ...p, score: E.scoreCandidate(p, {}, ctx) })).sort((a, b) => b.score - a.score);
+    }).map(p => ({ ...p, loose: !sameEmployer(p.company, ctx.company), score: E.scoreCandidate(p, {}, ctx) })).sort((a, b) => b.score - a.score);
   }
   function resultFor(p, ctx) {
     const E = root.ContactEnrichment;
@@ -141,6 +195,13 @@
     // aoife@acme.com is Acme's, whether the job was on acme.com or
     // careers.acme.com; an address on some other domain is not.
     const at = p.email.split('@')[1].toLowerCase();
+    // A near-match name ("Acme" for "Acme AI") with no website to check
+    // against: the address itself must carry the employer's name.
+    if (!domain && p.loose) {
+      const label = at.split('.')[0].replace(/[^a-z0-9]/g, '');
+      const names = companyNames(ctx.company).map(n => companyKey(n).replace(/ /g, '')).filter(n => n.length >= 3);
+      if (!label || label.length < 3 || !names.some(n => n.startsWith(label) || label.startsWith(n))) { if (ctx) ctx._otherFirm = true; return null; }
+    }
     if (domain && at !== domain && !domain.endsWith('.' + at) && !at.endsWith('.' + domain)) {
       // Same name, other firm: noted so the reason says so.
       if (ctx) ctx._otherFirm = true;
@@ -154,6 +215,7 @@
   }
 
   let active = null;
+  let queue = Promise.resolve();
   const inFlight = new Map();
   async function save(key, entry) {
     const stored = await chrome.storage.local.get(STORE);
@@ -166,9 +228,13 @@
     if (!ctx || !clean(ctx.company) || !clean(ctx.title)) return fail('no-company-or-title');
     const key = jobKey(ctx);
     if (inFlight.has(key)) return inFlight.get(key);
-    if (active) return fail('apollo-busy');
-    active = key;
-    const task = run(ctx, key).finally(() => { active = null; inFlight.delete(key); });
+    // ONE AT A TIME, IN TURN. Bulk Apply tailors the next job while the
+    // last one's follow-up is still looking: the second lookup used to be
+    // refused as "busy" and that job went without a contact. It now waits
+    // its turn (one Apollo tab at a time is still the rule).
+    const turn = queue;
+    const task = turn.then(() => { active = key; return run(ctx, key); }).finally(() => { if (active === key) active = null; inFlight.delete(key); });
+    queue = task.catch(() => {});
     inFlight.set(key, task);
     return task;
   }
@@ -190,6 +256,8 @@
     await status('running');
     try {
       const queries = searchUrls(ctx);
+      let domain = clean(ctx.domain).toLowerCase();
+      try { domain = domain ? new URL(domain.includes('://') ? domain : 'https://' + domain).hostname.replace(/^www\./, '') : ''; } catch (_) { domain = ''; }
       tab = await chrome.tabs.create({ url: 'https://app.apollo.io/#/people', active: false });
       const step = async (action, expected) => {
         const current = await bounded(chrome.tabs.get(tab.id));
@@ -216,7 +284,7 @@
         let snapshot;
         const until = Math.min(deadline, Date.now() + 20000);
         do {
-          snapshot = await step('snapshot', { query });
+          snapshot = await step('snapshot', { query, domain });
           if (snapshot.ready) break;
           await delay(800);
         } while (Date.now() < until);
@@ -248,7 +316,7 @@
         let current;
         const until = Math.min(deadline, Date.now() + 15000);
         do {
-          const s = await step('snapshot', { query: candidate.query });
+          const s = await step('snapshot', { query: candidate.query, domain });
           current = s.rows?.find(p => p.id === candidate.id && p.name === candidate.name && p.company === candidate.company && p.title === candidate.title);
           if (current) break;
           await delay(800);
@@ -260,7 +328,7 @@
         const revealUntil = Math.min(deadline, Date.now() + 12000);
         do {
           await delay(800);
-          const s = await step('snapshot', { query: candidate.query });
+          const s = await step('snapshot', { query: candidate.query, domain, revealing: candidate.id });
           const p = rank(s.rows || [], ctx).find(p => p.id === candidate.id && p.name === candidate.name && p.company === candidate.company && p.title === candidate.title);
           const hit = p && resultFor(p, ctx);
           if (hit) {

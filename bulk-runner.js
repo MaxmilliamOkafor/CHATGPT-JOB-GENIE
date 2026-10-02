@@ -261,7 +261,7 @@
         step('Sending your follow-up email...');
         try {
           // Long enough for an Apollo contact lookup (up to 110s) to finish.
-          await withTimeout(app.followupWithUploadedCv(uploaded), 150000, null);
+          await withTimeout(app.followupWithUploadedCv(uploaded), 240000, null);
           const o = (await chrome.storage.local.get(['followup_last_outcome'])).followup_last_outcome;
           if (o && o.at >= started) followup = { state: o.state, message: o.message };
         } catch (e) {}
@@ -337,7 +337,7 @@
 
     if (apply && apply.state === 'submitted') {
       step('Sending your follow-up email...');
-      try { await withTimeout(app.autoSendFollowup(), 150000, null); } catch (e) {}
+      try { await withTimeout(app.autoSendFollowup(), 240000, null); } catch (e) {}
     }
 
     let followup = null;

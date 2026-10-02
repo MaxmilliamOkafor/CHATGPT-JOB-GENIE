@@ -85,7 +85,7 @@ t('  ...except a verified recruiter or hiring manager for this role, sent in the
 t('  ...and a format-built address can never qualify', !/verified = true/.test(fmt), 'format marked verified');
 t('  it only runs after the provider lookup', SRC.indexOf('const viaProvider = await this.followupEnrich();')
   < SRC.indexOf('return this.followupFormatEmail();'), '');
-t('  ...and never overwrites an address already found', /if \(!detected\.email\)/.test(fmt) && /!toEl\.value/.test(fmt), '');
+t('  ...and never overwrites an address already found', /if \(!detected\.email\)/.test(fmt) && /!this\.followupToTaken\(\)/.test(fmt), '');
 
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
 process.exit(FAIL ? 1 : 0);

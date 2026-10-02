@@ -15,7 +15,7 @@ const runner = read('bulk-runner.js'), pop = read('popup.js');
 const hold = runner.indexOf('window.JG_HOLD_FOLLOWUP = true;');
 const tailor = runner.indexOf("await app.tailorDocuments({ force: true });");
 const apply = runner.indexOf('apply = await withTimeout(window.ApplyDriver.run(tabId, {');
-const send = runner.indexOf('try { await withTimeout(app.autoSendFollowup(), 150000, null); } catch (e) {}');
+const send = runner.indexOf('try { await withTimeout(app.autoSendFollowup(), 240000, null); } catch (e) {}');
 t('the runner holds the follow-up before tailoring', hold > 0 && hold < tailor, 'not held');
 t('tailoring does not send it while held', /if \(window\.JG_HOLD_FOLLOWUP\) this\._followupHeld = true;\s*else if \(!\(await this\.handOffFollowup\(\)\)\) await this\.autoSendFollowup\(\);/.test(pop), 'sends anyway');
 t('...but still finds the contact meanwhile', /this\.contactDetection = /.test(pop), 'no detection');

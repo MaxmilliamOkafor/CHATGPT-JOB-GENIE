@@ -21,7 +21,7 @@ t('a Bulk Apply runner page may start a lookup', /String\(sender\.url \|\| ''\)\
 t('...and no website or content script can', /sender\.id !== chrome\.runtime\.id/.test(handler) && !/sender\.url !== chrome\.runtime\.getURL/.test(handler), 'opened up');
 t('a loading tab is waited on, not treated as moved', /current\.pendingUrl \|\| current\.url/.test(ab)
   && ab.indexOf("if (action === 'snapshot' && loading)") < ab.indexOf("if (!url.startsWith('https://app.apollo.io/')) throw"), 'stops while loading');
-t('the uploaded-CV follow-up waits long enough for Apollo', /followupWithUploadedCv\(uploaded\), 150000/.test(runner), 'cut short');
+t('the uploaded-CV follow-up waits long enough for Apollo', /followupWithUploadedCv\(uploaded\), 240000/.test(runner), 'cut short');
 t('no em dashes in what Apollo shows you', !/—/.test(read('contact-enrichment.js').match(/'apollo-browser': \{[\s\S]*?\n    \},/)[0]), 'em dash');
 
 // Found running a CSV job whose page named no employer: the lookup got

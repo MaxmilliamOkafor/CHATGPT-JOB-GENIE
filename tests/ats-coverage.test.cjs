@@ -220,7 +220,8 @@ t('enrichment runs only after the careers-page fallback',
   t('the followupEnrich body is actually under test', body.length > 200,
     'slice boundaries wrong: ' + body.length + ' chars');
   t('a looked-up address never overwrites one already found',
-    /if \(toEl && !toEl\.value\)/.test(body) && /if \(detected && !detected\.email\)/.test(body),
+    /if \(toEl && !this\.followupToTaken\(\)\)/.test(body) && /if \(detected && !detected\.email\)/.test(body)
+      && /followupToTaken\(\) \{\s*const toEl = document\.getElementById\('followupTo'\);\s*return !!\(toEl && toEl\.value\.trim\(\) && toEl\.dataset\.fallback !== '1'\);/.test(popupJs),
     'would clobber a published address');
 }
 t('a looked-up address is labelled as not published',

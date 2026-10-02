@@ -3183,7 +3183,17 @@ class ATSTailor {
 
       // followupSend applies the company-level anti-spam policy, so a
       // repeat employer is skipped quietly rather than mailed twice.
-      await this.followupSend({ test: false });
+      // Reported as sent only when Gmail took it. A spam-guard skip or a
+      // refused send used to be recorded as "Follow-up sent" all the same.
+      const sent = await this.followupSend({ test: false });
+      if (sent && sent.state === 'skipped') { await outcome('skipped', sent.message, 'warning'); return; }
+      if (!sent || sent.state !== 'sent') {
+        // Never just dropped: the note opens in Gmail for one press of Send.
+        const opened = await this.followupCompose({ auto: true });
+        await outcome(opened === 'skipped' ? 'skipped' : 'compose-opened', ((sent && sent.message) || 'Gmail did not take the note.')
+          + (opened === 'skipped' ? '' : ' Gmail is open with the note and ' + files.length + ' attachment(s) ready. Press Send.'), 'error');
+        return;
+      }
       await outcome('sent', 'Follow-up sent to ' + ctx.email + ' with '
         + files.length + ' attachment(s).', 'success');
     } catch (e) {
@@ -3245,7 +3255,7 @@ class ATSTailor {
       if (leftover.length) {
         setMsg('Not sent - unknown variable(s) in your template: ' + leftover.join(' ')
           + '. Remove them or use one of the listed variables.', 'var(--error)');
-        return;
+        return { state: 'failed', message: 'Not sent: unknown variable(s) in your template: ' + leftover.join(' ') + '.' };
       }
 
       if (test) {
@@ -3268,10 +3278,10 @@ class ATSTailor {
         setMsg('Test sent to ' + ctx.myEmail
           + (testFiles.length ? ' with ' + testFiles.length + ' attachment(s)' : ' (no documents generated yet, so nothing attached)')
           + ' ✓', 'var(--success)');
-        return;
+        return { state: 'test-sent' };
       }
 
-      if (!ctx.email) { setMsg(this.followupNoRecipientMessage(), 'var(--error)'); return; }
+      if (!ctx.email) { setMsg(this.followupNoRecipientMessage(), 'var(--error)'); return { state: 'no-recipient', message: this.followupNoRecipientMessage() }; }
       const jobKey = (this.currentJob?.url || ctx.title || '') + '|' + ctx.email;
 
       // Anti-spam policy: email is permanent in the recipient's mailbox and
@@ -3288,7 +3298,7 @@ class ATSTailor {
           : '';
         setMsg('Skipped - ' + policy.reasons[0] + when, 'var(--warning)');
         console.log('[ATS Tailor] follow-up skipped:', policy.reasons[0]);
-        return;
+        return { state: 'skipped', message: 'Skipped: ' + policy.reasons[0] + when };
       }
       if (policy.warnings.length) setMsg(policy.warnings[0], 'var(--warning)');
 
@@ -3300,8 +3310,10 @@ class ATSTailor {
       });
       setMsg('Follow-up sent to ' + ctx.email + ' ✓', 'var(--success)');
       this.showToast('Follow-up email sent', 'success');
+      return { state: 'sent' };
     } catch (e) {
       setMsg('Send failed: ' + (e.message || e), 'var(--error)');
+      return { state: 'failed', message: 'Send failed: ' + (e && e.message ? e.message : e) + '.' };
     }
   }
 
@@ -3320,6 +3332,16 @@ class ATSTailor {
       if (toEl0 && toEl0.dataset && toEl0.dataset.autofilled === '1') {
         toEl0.value = '';
         delete toEl0.dataset.autofilled;
+        delete toEl0.dataset.fallback;
+        delete toEl0.dataset.formatMatched;
+      }
+      // An address you type is yours: it is no longer a stand-in.
+      if (toEl0 && !toEl0.dataset.jgTyped) {
+        toEl0.dataset.jgTyped = '1';
+        toEl0.addEventListener('input', (e) => {
+          if (!e.isTrusted) return;
+          delete toEl0.dataset.autofilled; delete toEl0.dataset.fallback; delete toEl0.dataset.formatMatched;
+        });
       }
 
       if (typeof JDContactExtractor === 'undefined') return;
@@ -4303,6 +4325,15 @@ class ATSTailor {
    * there skips the application exactly as before while reporting
    * success, which is the worst of both.
    */
+  // A real recipient is already in the To field: one you typed or one that
+  // was found for this job. The general-inbox stand-in does not count. It
+  // used to, so any posting with an hr@ or info@ on it never reached the
+  // careers lookup or Apollo, and the note went to that inbox instead.
+  followupToTaken() {
+    const toEl = document.getElementById('followupTo');
+    return !!(toEl && toEl.value.trim() && toEl.dataset.fallback !== '1');
+  }
+
   followupFallbackRecipient() {
     const detected = this.jdContact || this.generatedDocuments?.jdContact || {};
     if (detected.email) return null;
@@ -4341,7 +4372,7 @@ class ATSTailor {
         detected.emailSource = 'company-careers-page';
       }
       const toEl = document.getElementById('followupTo');
-      if (toEl && !toEl.value) { toEl.value = resp.email; toEl.dataset.autofilled = '1'; }
+      if (toEl && !this.followupToTaken()) { toEl.value = resp.email; toEl.dataset.autofilled = '1'; delete toEl.dataset.fallback; }
       if (info) {
         info.textContent = '✓ Company\'s published recruiting address: ' + resp.email +
           (detected && detected.jobId ? ' · Job ID ' + detected.jobId : '') +
@@ -4433,7 +4464,7 @@ class ATSTailor {
         if (this.generatedDocuments) this.generatedDocuments.jdContact = detected;
       }
       const toEl = document.getElementById('followupTo');
-      if (toEl && !toEl.value) { toEl.value = resp.email; toEl.dataset.autofilled = '1'; toEl.dataset.formatMatched = '1'; }
+      if (toEl && !this.followupToTaken()) { toEl.value = resp.email; toEl.dataset.autofilled = '1'; toEl.dataset.formatMatched = '1'; delete toEl.dataset.fallback; }
       if (info) {
         info.textContent = 'Built from the company\'s own format (' + resp.format + ', as in '
           + (resp.evidence || []).slice(0, 2).join(', ') + '): ' + resp.email
@@ -4470,7 +4501,7 @@ class ATSTailor {
     try {
       const cfg = await ContactEnrichment.loadConfig();
       if (cfg.enabled !== true) { nothing(); return ''; }
-      if (document.getElementById('followupTo')?.value.trim()) return '';
+      if (this.followupToTaken()) return '';
 
       if (info) {
         info.textContent = cfg.provider === 'apollo-browser' ? 'Finding a relevant contact through Apollo in the background…' : 'Nothing published for this role - checking your contact lookup provider…';
@@ -4491,7 +4522,7 @@ class ATSTailor {
       this._apolloReason = '';
       const hit = await ContactEnrichment.bestEmail(ctx);
       if (cfg.provider === 'apollo-browser' && !hit.email) this._apolloReason = hit.reason || (hit.alternatives && hit.alternatives.length ? 'needs-recipient-review' : 'no-match');
-      if (lookupJob !== JSON.stringify([this.currentJob?.url, this.currentJob?.title, this.currentJob?.company, this.currentJob?.location]) || document.getElementById('followupTo')?.value.trim()) return '';
+      if (lookupJob !== JSON.stringify([this.currentJob?.url, this.currentJob?.title, this.currentJob?.company, this.currentJob?.location]) || this.followupToTaken()) return '';
       if (!hit.email) {
         if (cfg.provider === 'apollo-browser' && !hit.alternatives?.length && info) {
           info.textContent = this.apolloLookupMessage(hit.reason);
@@ -4557,7 +4588,7 @@ class ATSTailor {
         detected.contactCountry = (hit.relevance && hit.relevance.country) || 'unknown';
       }
       const toEl = document.getElementById('followupTo');
-      if (toEl && !toEl.value) { toEl.value = hit.email; toEl.dataset.autofilled = '1'; }
+      if (toEl && !this.followupToTaken()) { toEl.value = hit.email; toEl.dataset.autofilled = '1'; delete toEl.dataset.fallback; }
 
       if (info) {
         // Labelled honestly. This is not an address the employer published,
@@ -4628,6 +4659,18 @@ class ATSTailor {
       }
       const published = (this.jdContact || this.generatedDocuments?.jdContact)?.email || '';
       if (published.indexOf('@') !== -1) return published.split('@')[1].toLowerCase();
+      // A general inbox on the posting (hello@acme.ai) names the employer's
+      // domain even though it is not the one to write to. Taken only when
+      // the domain carries the employer's name, so a hiring system's own
+      // support address never counts.
+      const seenOnPage = (this.jdContact || this.generatedDocuments?.jdContact || {});
+      const company = String(this.enrichCompanyName() || '').toLowerCase()
+        .replace(/\b(?:ltd|limited|inc|incorporated|llc|plc|corp|corporation|gmbh|the)\b/g, '').replace(/[^a-z0-9]/g, '');
+      for (const d of [seenOnPage.fallback].concat(Array.isArray(seenOnPage.declined) ? seenOnPage.declined : [])) {
+        const at = String((d && d.email) || '').split('@')[1] || '';
+        const label = at.toLowerCase().split('.')[0].replace(/[^a-z0-9]/g, '');
+        if (company.length >= 3 && label.length >= 3 && (company.startsWith(label) || label.startsWith(company))) return at.toLowerCase();
+      }
       // The employer's own site, as declared in the posting's JSON-LD.
       // Checked before the page URL because on an ATS host the page URL
       // belongs to the ATS vendor, not the employer.
