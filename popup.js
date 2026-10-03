@@ -2976,7 +2976,7 @@ class ATSTailor {
       // absent Job ID or phone number leaves no trace in the message.
       const subject = FollowupEmail.renderBlock(document.getElementById('followupSubject')?.value || '', tokens)
         .replace(/\s{2,}/g, ' ').trim();
-      const body = FollowupEmail.renderBlock(document.getElementById('followupBody')?.value || '', tokens);
+      const body = (typeof PlainWording !== 'undefined' ? PlainWording.clean : (t) => t)(FollowupEmail.renderBlock(document.getElementById('followupBody')?.value || '', tokens), 'email');
 
       // Final gate: an unsubstituted token must never reach a recruiter.
       const leftover = FollowupEmail.findUnfilledTokens(subject + '\n' + body);
@@ -3248,7 +3248,7 @@ class ATSTailor {
       // absent Job ID or phone number leaves no trace in the message.
       const subject = FollowupEmail.renderBlock(document.getElementById('followupSubject')?.value || '', tokens)
         .replace(/\s{2,}/g, ' ').trim();
-      const body = FollowupEmail.renderBlock(document.getElementById('followupBody')?.value || '', tokens);
+      const body = (typeof PlainWording !== 'undefined' ? PlainWording.clean : (t) => t)(FollowupEmail.renderBlock(document.getElementById('followupBody')?.value || '', tokens), 'email');
 
       // Final gate: an unsubstituted token must never reach a recruiter.
       const leftover = FollowupEmail.findUnfilledTokens(subject + '\n' + body);
@@ -8762,7 +8762,13 @@ class ATSTailor {
         }
       };
 
-      const sanitisedCv = sanitise(this.normalizeDocumentText(result.tailoredResume, 'cv'));
+      // Wording that reads as machine-written is swapped for plain words
+      // (plain-wording.js). The job's keywords are passed in so an ATS check
+      // still finds every one of them word for word.
+      const keepWords = [].concat(result.keywordsMatched || result.matchedKeywords || [], result.keywordsMissing || result.missingKeywords || [],
+        Array.isArray(result.keywords) ? result.keywords : []).map((k) => (k && typeof k === 'object' ? k.keyword || k.term || k.name : k)).filter(Boolean);
+      const plain = (text, kind) => (typeof PlainWording !== 'undefined' && text ? PlainWording.clean(text, kind, keepWords) : text);
+      const sanitisedCv = plain(sanitise(this.normalizeDocumentText(result.tailoredResume, 'cv')), 'cv');
       // The run happened. Whether it produced usable text is a separate
       // question the panel answers from the text itself.
       this._tailoringRanThisJob = true;
@@ -8782,7 +8788,7 @@ class ATSTailor {
           jobTitle: this.currentJob && this.currentJob.title,
         });
       }
-      const sanitisedCover = plainLetterPhrases(sanitise(this.normalizeDocumentText(result.tailoredCoverLetter || result.coverLetter, 'cover')));
+      const sanitisedCover = plain(plainLetterPhrases(sanitise(this.normalizeDocumentText(result.tailoredCoverLetter || result.coverLetter, 'cover'))), 'letter');
 
       this.generatedDocuments = {
         cv: sanitisedCv,

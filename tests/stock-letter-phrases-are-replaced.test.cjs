@@ -23,7 +23,7 @@ t('"I am excited about the opportunity to" -> "I would like to"', /^I would like
 t('"...aligns with your goals." -> a plain close', plainLetterPhrases('I look forward to discussing how my experience aligns with your goals.') === 'I would welcome the chance to talk it through.', plainLetterPhrases('I look forward to discussing how my experience aligns with your goals.'));
 const header = 'Dublin, Ireland | Email: maxokafordev@gmail.com | +353 087 426 1508\nhttps://maxmilliamlabs-ai.web.app';
 t('addresses and links are never touched', plainLetterPhrases(header) === header, plainLetterPhrases(header));
-t('it runs on the cover letter, not the CV', /const sanitisedCover = plainLetterPhrases\(sanitise\(/.test(src) && !/const sanitisedCv = plainLetterPhrases/.test(src), 'wrong document');
+t('it runs on the cover letter, not the CV', /const sanitisedCover = plain\(plainLetterPhrases\(sanitise\(/.test(src) && !/const sanitisedCv = plainLetterPhrases/.test(src), 'wrong document');
 t('the whole engine is still not loaded in the popup', !/content-quality-engine\.js/.test(fs.readFileSync(path.join(__dirname, '..', 'popup.html'), 'utf8')), 'loaded');
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 if (FAIL) process.exit(1);
