@@ -43,6 +43,9 @@
   }
 
   async function run() {
+    // The morning fetch uses the same window as the page, widened once.
+    try { if (root.MySearchList && root.MySearchList.widenWindowOnce) await root.MySearchList.widenWindowOnce(); } catch (e) {}
+    try { await F.addKnownEmployers(); } catch (e) {}
     const got = await chrome.storage.local.get([K.settings, K.companies, K.jobs, K.taken, K.seen]);
     const companies = got[K.companies] || [];
     if (!companies.length) {

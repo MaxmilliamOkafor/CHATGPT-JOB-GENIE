@@ -10,7 +10,7 @@ const base = { mode: 'exact', platforms: ['greenhouse'], scopes: ['remote'],
   includeNoLocation: true, pages: 1, showOmitted: false, combineBoards: false };
 
 test('exact mode builds the same Google URL as briansjobsearch.com', () => {
-  const r = D.generate({ ...base, keywords: 'Risk Analyst', platforms: ['greenhouse', 'lever', 'ashby', 'rippling'], extraLocations: 'switzerland', includeNoLocation: false });
+  const r = D.generate({ ...base, time: '24hours', keywords: 'Risk Analyst', platforms: ['greenhouse', 'lever', 'ashby', 'rippling'], extraLocations: 'switzerland', includeNoLocation: false });
   assert.deepEqual(r.searches.map((s) => s.url), [
     'https://www.google.com/search?q=%22Risk%20Analyst%22%20site%3Agreenhouse.io%20remote%20switzerland&tbs=qdr:d',
     'https://www.google.com/search?q=%22Risk%20Analyst%22%20site%3Alever.co%20remote%20-jobgether%20switzerland&tbs=qdr:d',

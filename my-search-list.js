@@ -26,6 +26,20 @@
     return next;
   }
 
-  root.MySearchList = { TITLES, PLACES, applyOnce, KEYS: K };
+  // "PAST 24 HOURS" HID MOST OF THE JOBS. A posting a company put up two
+  // days ago is still open and still new to you, and the one-day window
+  // dropped it. The old default moves to the past week, once; a window you
+  // picked yourself is kept, and you can still choose 24 hours.
+  async function widenWindowOnce() {
+    const got = await chrome.storage.local.get([K.settings]);
+    const cur = got[K.settings];
+    if (!cur || cur.windowWidenedV1) return cur || null;
+    const next = Object.assign({}, cur, { windowWidenedV1: true });
+    if (!next.time || next.time === '24hours') next.time = 'week';
+    await chrome.storage.local.set({ [K.settings]: next });
+    return next;
+  }
+
+  root.MySearchList = { TITLES, PLACES, applyOnce, widenWindowOnce, KEYS: K };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.MySearchList;
 })(typeof self !== 'undefined' ? self : globalThis);

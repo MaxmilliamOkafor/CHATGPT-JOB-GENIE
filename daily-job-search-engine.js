@@ -347,7 +347,7 @@
     platforms: ['greenhouse', 'lever', 'ashby', 'rippling'],
     scopes: ['remote', 'any'],        // remote = adds "remote"; any = no remote filter (Brian's "Exclude remote")
     strictOnsite: false,              // when true, non-remote searches use -remote (on-site/hybrid only)
-    time: '24hours',
+    time: 'week',                     // a day hid most open jobs; still selectable
     engine: 'google',
     mode: 'boolean',                  // boolean = OR-batches, exact = one keyword per search
     combineBoards: true,              // all boards in one site: clause, quartering the URL count

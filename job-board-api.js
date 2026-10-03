@@ -45,7 +45,9 @@
     lever: {
       label: 'Lever',
       token: [/jobs\.(?:eu\.)?lever\.co\/([A-Za-z0-9_-]+)(?:\/|$|\?)/i],
-      api: (t) => 'https://api.lever.co/v0/postings/' + encodeURIComponent(t) + '?mode=json',
+      // European Lever accounts (jobs.eu.lever.co) live on api.eu.lever.co;
+      // asked on the US address they returned nothing.
+      api: (t, eu) => 'https://api.' + (eu ? 'eu.' : '') + 'lever.co/v0/postings/' + encodeURIComponent(t) + '?mode=json',
       skip: [],
     },
     ashby: {
@@ -78,7 +80,7 @@
       const token = m[1];
       // "embed" is a path segment on Greenhouse, never a company.
       if (BOARDS[board].skip.indexOf(token.toLowerCase()) !== -1) continue;
-      return { board, token };
+      return board === 'lever' && /jobs\.eu\.lever\.co/i.test(u) ? { board, token, eu: true } : { board, token };
     }
     return null;
   }
@@ -168,7 +170,7 @@
     for (const url of Array.isArray(urls) ? urls : []) {
       const hit = tokenFromUrl(url);
       if (!hit) continue;
-      const key = hit.board + ':' + hit.token.toLowerCase();
+      const key = hit.board + ':' + hit.token.toLowerCase() + (hit.eu ? ':eu' : '');
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(hit);
@@ -176,10 +178,10 @@
     return out;
   }
 
-  function apiUrlFor(board, token) {
+  function apiUrlFor(board, token, eu) {
     const b = BOARDS[board];
     if (!b || !String(token || '').trim()) return '';
-    return b.api(String(token).trim());
+    return b.api(String(token).trim(), !!eu);
   }
 
   function _text(v) {
@@ -230,6 +232,18 @@
       const title = _text(r.title || r.text || r.name);
       const url = _text(r.absolute_url || r.hostedUrl || r.jobUrl || r.applyUrl || r.url);
       if (!title || !/^https?:\/\//i.test(url)) { skipped++; continue; }
+      // EVERY PLACE THE JOB IS OFFERED. Lever lists them in allLocations,
+      // Ashby in secondaryLocations, Greenhouse in offices; only the first
+      // was read, so "Berlin, also London" never matched London.
+      const places = [];
+      const addPlace = (v) => { const t = _text(v); if (t && places.indexOf(t) === -1) places.push(t); };
+      addPlace(r.location || (r.categories && r.categories.location) || r.locationName);
+      for (const x of (r.categories && Array.isArray(r.categories.allLocations) ? r.categories.allLocations : [])) addPlace(x);
+      for (const x of (Array.isArray(r.secondaryLocations) ? r.secondaryLocations : [])) addPlace(x && (x.location || x.locationName || x));
+      for (const x of (Array.isArray(r.offices) ? r.offices : [])) { addPlace(x && x.name); addPlace(x && x.location); }
+      const country = r.address && r.address.postalAddress && r.address.postalAddress.addressCountry;
+      if (country) addPlace(country);
+      const workplace = String(r.workplaceType || '').toLowerCase();
       jobs.push({
         board: label,
         company,
@@ -238,8 +252,12 @@
           || (Array.isArray(r.offices) && r.offices[0] && r.offices[0].name)),
         department: _text(r.department || (r.categories && r.categories.team)
           || (Array.isArray(r.departments) && r.departments[0] && r.departments[0].name)),
-        remote: r.isRemote === true || r.remote === true
-          || /\bremote\b/i.test(_text(r.location || (r.categories && r.categories.location))),
+        locations: places,
+        // The boards say so themselves: Ashby's isRemote and workplaceType,
+        // Lever's workplaceType. The word "remote" in a location is the
+        // fallback, not the only test.
+        remote: r.isRemote === true || r.remote === true || workplace === 'remote'
+          || places.some((p) => /\bremote\b/i.test(p)),
         // WHEN IT WAS POSTED, NOT WHEN IT WAS LAST TOUCHED. Greenhouse's
         // updated_at moves every time an employer edits or re-saves a
         // listing, so a job posted weeks ago read as new every day and
@@ -253,7 +271,7 @@
         // CSV_COLUMNS on purpose: a job description in a spreadsheet
         // cell is not something anyone reads, but "must mention visa
         // sponsorship" is a question only the description can answer.
-        text: _strip([title, _text(r.location), _text(r.department),
+        text: _strip([title, places.join(' '), _text(r.department),
           r.content || r.descriptionPlain || r.description || r.descriptionHtml || '']
           .filter(Boolean).join(' ')).slice(0, 20000),
       });
@@ -446,6 +464,137 @@
     return re ? _anyOn(_norm(field), re) : true;
   }
 
+  // ── THE SAME JOB, HOWEVER IT IS WORDED ────────────────────────────────
+  // "Third-Party Risk" and "Third Party Risk", "Risk & Compliance" and
+  // "Risk and Compliance", "Analyst, Third-Party Risk" and "Third Party
+  // Risk Analyst" are the same job. A posting counts when every word of a
+  // keyword is in its title, in any order; written-out forms of the usual
+  // acronyms count; and Manager, Head, Lead and Director are one level of
+  // the same role, as are Analyst and Specialist.
+  const _FAMILY = { head: 'manager', lead: 'manager', director: 'manager', manager: 'manager', specialist: 'analyst', analyst: 'analyst' };
+  const _LONG = [
+    [/\bgovernance,? risk,? (?:and |& )?compliance\b/g, ' grc '],
+    [/\bthird[- ]party risk management\b/g, ' tprm third party risk '],
+    [/\b3rd[- ]party\b/g, ' third party '],
+    [/\bartificial intelligence\b/g, ' ai '],
+    [/\binfo ?sec\b/g, ' information security '],
+    [/\bcyber[- ]?security\b/g, ' cyber security '],
+  ];
+  function _words(s) {
+    let t = ' ' + String(s == null ? '' : s).toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9+#]+/g, ' ') + ' ';
+    for (const [re, to] of _LONG) t = t.replace(re, to);
+    return t.split(' ').filter(Boolean).map((w) => _FAMILY[w] || w.replace(/(?<=[a-z]{3})s$/, ''));
+  }
+  const _STOP = new Set(['and', 'of', 'the', 'for', 'in', 'a', 'an', 'to', 'with']);
+  function _compileTitles(phrases) {
+    const list = (Array.isArray(phrases) ? phrases : []).map((p) => _words(p).filter((w) => !_STOP.has(w))).filter((w) => w.length);
+    if (!list.length) return null;
+    // Another kind of job named in the title: "Engineering Manager, Risk
+    // Platform" has both words of "Risk Manager" and is not that job. The
+    // keyword as a phrase still counts ("Security Compliance Engineer").
+    const OTHER_JOB = /\b(?:engineer(?:ing)?|developer|designer|design|sales|account executive|recruit\w*|marketing|nurse|driver|chef|teacher|software|frontend|backend|scientist|architect|devops|sre|support|customer success|product designer)\b/;
+    // Indexed by each keyword's first word, so a title is only checked
+    // against keywords it could match: a thousand keywords stay fast.
+    const byFirst = new Map();
+    for (const need of list) { const k = need[0]; if (!byFirst.has(k)) byFirst.set(k, []); byFirst.get(k).push(need); }
+    return (title) => {
+      const words = _words(title);
+      const line = ' ' + words.join(' ') + ' ';
+      const have = new Set(words);
+      const candidates = [];
+      for (const w of have) { const hit = byFirst.get(w); if (hit) candidates.push.apply(candidates, hit); }
+      return candidates.some((need) => {
+        if (line.indexOf(' ' + need.join(' ') + ' ') !== -1) return true;
+        if (!need.every((w) => have.has(w))) return false;
+        // Read on the title's own words: "Sales" trimmed to "sale" must still read as sales.
+        const rest = String(title || '').toLowerCase().replace(/[^a-z0-9+#]+/g, ' ').split(' ')
+          .filter((w) => w && need.indexOf(_words(w)[0]) === -1).join(' ');
+        return !OTHER_JOB.test(rest);
+      });
+    };
+  }
+
+  // ── PLACES: A COUNTRY COUNTS FOR ITS CITIES ──────────────────────────
+  // A posting in "Ireland", "Germany" or "United Kingdom" names no city,
+  // and was dropped for not saying "Dublin". It counts when you listed a
+  // city in that country, unless it names a city of its own you did not
+  // list ("Cork, Ireland"). "EMEA" and "Europe" count for European places.
+  const _COUNTRY = [
+    ['GB', /^(?:uk|u\.k\.|united kingdom|great britain|britain|gb|england|scotland|wales|northern ireland)$/],
+    ['IE', /^(?:ireland|ie|republic of ireland|eire)$/], ['DE', /^(?:germany|deutschland|de)$/],
+    ['CH', /^(?:switzerland|schweiz|suisse|svizzera|ch)$/], ['NL', /^(?:netherlands|the netherlands|holland|nl)$/],
+    ['LU', /^(?:luxembourg|lu)$/], ['BE', /^(?:belgium|belgique|belgie|be)$/], ['FR', /^(?:france|fr)$/],
+    ['SE', /^(?:sweden|sverige|se)$/], ['DK', /^(?:denmark|danmark|dk)$/], ['NO', /^(?:norway|norge|no)$/],
+    ['FI', /^(?:finland|suomi|fi)$/], ['AT', /^(?:austria|osterreich|österreich|at)$/], ['ES', /^(?:spain|espana|españa|es)$/],
+    ['PT', /^(?:portugal|pt)$/], ['IT', /^(?:italy|italia|it)$/], ['PL', /^(?:poland|polska|pl)$/],
+    ['CZ', /^(?:czechia|czech republic|cz)$/], ['EE', /^(?:estonia|ee)$/], ['LT', /^(?:lithuania|lt)$/], ['LV', /^(?:latvia|lv)$/],
+    ['US', /^(?:us|usa|u\.s\.|u\.s\.a\.|united states|united states of america|america)$/], ['CA', /^(?:canada)$/],
+    ['IN', /^(?:india)$/], ['SG', /^(?:singapore)$/], ['AU', /^(?:australia)$/],
+  ];
+  const _CITY_COUNTRY = {
+    london: 'GB', manchester: 'GB', edinburgh: 'GB', cambridge: 'GB', oxford: 'GB', bristol: 'GB', leeds: 'GB', birmingham: 'GB',
+    glasgow: 'GB', reading: 'GB', belfast: 'GB', 'milton keynes': 'GB', liverpool: 'GB', newcastle: 'GB', cardiff: 'GB', sheffield: 'GB', nottingham: 'GB',
+    dublin: 'IE', cork: 'IE', galway: 'IE', limerick: 'IE',
+    zurich: 'CH', 'zürich': 'CH', geneva: 'CH', 'genève': 'CH', geneve: 'CH', basel: 'CH', zug: 'CH', lausanne: 'CH', bern: 'CH',
+    berlin: 'DE', munich: 'DE', 'münchen': 'DE', munchen: 'DE', frankfurt: 'DE', hamburg: 'DE', cologne: 'DE', 'köln': 'DE', koln: 'DE',
+    'düsseldorf': 'DE', dusseldorf: 'DE', stuttgart: 'DE', amsterdam: 'NL', rotterdam: 'NL', 'the hague': 'NL', eindhoven: 'NL', utrecht: 'NL',
+    luxembourg: 'LU', brussels: 'BE', paris: 'FR', lyon: 'FR', stockholm: 'SE', copenhagen: 'DK', oslo: 'NO', helsinki: 'FI',
+    vienna: 'AT', wien: 'AT', barcelona: 'ES', madrid: 'ES', lisbon: 'PT', porto: 'PT', milan: 'IT', rome: 'IT', warsaw: 'PL',
+    'kraków': 'PL', krakow: 'PL', 'wrocław': 'PL', wroclaw: 'PL', prague: 'CZ', tallinn: 'EE', vilnius: 'LT', riga: 'LV',
+  };
+  const _EUROPE = new Set(['GB', 'IE', 'DE', 'CH', 'NL', 'LU', 'BE', 'FR', 'SE', 'DK', 'NO', 'FI', 'AT', 'ES', 'PT', 'IT', 'PL', 'CZ', 'EE', 'LT', 'LV']);
+  const _US_STATE = /^(?:al|ak|az|ar|ca|co|ct|de|dc|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|vt|va|wa|wv|wi|wy)$/;
+  const _GENERIC_PLACE = /^(?:remote|hybrid|on ?site|onsite|in office|office|hq|headquarters|anywhere|flexible|multiple locations|various|home based|work from home|wfh)$/;
+  const _REGION = /^(?:emea|europe|eu|european union|eea|dach|nordics|benelux|western europe|central europe|ukie|uk and ireland|uk & ireland)$/;
+  function _countryOfPart(p, last) {
+    for (const [cc, re] of _COUNTRY) if (re.test(p)) return cc;
+    if (last && _US_STATE.test(p)) return 'US';
+    return '';
+  }
+  function _parts(loc) {
+    return String(loc || '').toLowerCase().split(/[,;|/()]|\s[-–]\s|\bor\b/).map((x) => x.replace(/^\s*(?:remote|hybrid)\s*[-–:]?\s*/, (m) => (x.trim() === m.trim() ? m : '')).trim()).filter(Boolean);
+  }
+  function _compilePlaces(places) {
+    const list = (Array.isArray(places) ? places : []).map((p) => String(p).toLowerCase().trim()).filter(Boolean);
+    if (!list.length) return null;
+    const phrase = _compileAny(list);
+    const countries = new Set();
+    for (const p of list) {
+      const cc = _CITY_COUNTRY[p] || _countryOfPart(p.replace(/^(?:remote|hybrid)\s+/, ''), true);
+      if (cc) countries.add(cc);
+    }
+    const european = [...countries].some((c) => _EUROPE.has(c));
+    const cityOk = (p) => _CITY_COUNTRY[p] && countries.has(_CITY_COUNTRY[p]) && list.indexOf(p) !== -1;
+    // A remote posting tied only to countries you did not list ("Remote -
+    // US", "Remote, Canada") is not one you can take from here.
+    const elsewhereOnly = (locs) => {
+      const named = [];
+      for (const loc of locs) { const parts = _parts(loc); parts.forEach((p, i) => { const c = _countryOfPart(p, i === parts.length - 1 && parts.length > 1); if (c) named.push(c); }); }
+      return !!countries.size && named.length > 0 && !named.some((c) => countries.has(c));
+    };
+    const test = (locs) => {
+      for (const loc of locs) {
+        const parts = _parts(loc);
+        const named = parts.map((p, i) => _countryOfPart(p, i === parts.length - 1 && parts.length > 1)).filter(Boolean);
+        // A city you listed, in no other country than its own:
+        // "Cambridge, MA" is not Cambridge, England.
+        if (phrase && _anyOn(_norm(loc), phrase)) {
+          const cities = parts.filter((p) => _CITY_COUNTRY[p] && list.indexOf(p) !== -1);
+          if (!cities.length || !named.length || cities.some((c) => named.indexOf(_CITY_COUNTRY[c]) !== -1)) return true;
+        }
+        const rest = parts.filter((p) => !_countryOfPart(p, false) && !_GENERIC_PLACE.test(p) && !_REGION.test(p) && !_US_STATE.test(p));
+        // Only a country (and words like "Remote"): any of your cities there.
+        if (named.length && !rest.length && named.some((c) => countries.has(c))) return true;
+        // Only a region: EMEA, Europe.
+        if (european && !named.length && parts.length && parts.every((p) => _REGION.test(p) || _GENERIC_PLACE.test(p)) && parts.some((p) => _REGION.test(p))) return true;
+        if (rest.length && rest.every(cityOk) && (!named.length || rest.every((p) => named.indexOf(_CITY_COUNTRY[p]) !== -1))) return true;
+      }
+      return false;
+    };
+    test.elsewhereOnly = elsewhereOnly;
+    return test;
+  }
+
   /**
    * The board returns everything the company has open. This keeps the
    * ones the search was actually about.
@@ -458,8 +607,8 @@
   function matchJobs(jobs, opts) {
     const o = opts || {};
     // Every pattern built once, here, instead of once per posting.
-    const titles = _compileAny(o.titles);
-    const locations = _compileAny(o.locations);
+    const titles = _compileTitles(o.titles);
+    const locations = _compilePlaces(o.locations);
     const exclude = _compileAny(o.exclude);
     // Required terms are checked one at a time -- ALL of them must hit,
     // not any -- so they cannot share an alternation.
@@ -471,9 +620,9 @@
       // Cheapest test first: a boolean beats normalising a string.
       if (remote === 'remote' && !j.remote) return false;
       if (remote === 'onsite' && j.remote) return false;
-      if (titles && !_anyOn(_norm(j.title), titles)) return false;
-      if (locations && !_anyOn(_norm(j.location), locations)
-        && !(j.remote && remoteWanted)) return false;
+      if (titles && !titles(j.title)) return false;
+      const locs = [j.location].concat(Array.isArray(j.locations) ? j.locations : []).filter(Boolean);
+      if (locations && !locations(locs) && !(j.remote && remoteWanted && !locations.elsewhereOnly(locs))) return false;
       // An exclusion reads the whole posting where there is one, and the
       // title where there is not: "-senior" should catch a Senior role
       // whichever board it came from.

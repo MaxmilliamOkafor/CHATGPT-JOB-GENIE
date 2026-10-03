@@ -51,7 +51,7 @@
         const c = queue.shift();
         if (!c) return;
         try {
-          const { res, body } = await timed(api.apiUrlFor(c.board, c.token));
+          const { res, body } = await timed(api.apiUrlFor(c.board, c.token, c.eu));
           if (!res.ok) failed.push(c.token + ' (' + res.status + ')');
           else {
             const parsed = api.parseJobs(c.board, body, c.token);
@@ -118,7 +118,46 @@
     return { jobs, newCount: newOnes.length };
   }
 
-  const api = { fetchCompanies, remoteMode, filterForForm, nextAt, merge, POOL };
+  // EVERY EMPLOYER YOU ALREADY APPLY TO IS ONE TO ASK.
+  //
+  // The list of companies only grew from Google result pages you opened,
+  // so the fetch asked the same few boards every day. Each Greenhouse,
+  // Lever or Ashby job in your Bulk Apply queue or your application history
+  // is an employer hiring for jobs like yours; it joins the list once.
+  // One you remove is remembered and not added again.
+  const COMPANIES_KEY = 'dailyJobSearchCompanies';
+  const KNOWN_KEY = 'jg_employers_seen';
+  function employersFrom(store) {
+    const urls = [];
+    const bulk = store && store.jg_bulk_v2;
+    for (const j of (bulk && Array.isArray(bulk.jobs) ? bulk.jobs : [])) if (j && j.url) urls.push(j.url);
+    for (const h of (store && Array.isArray(store.ats_job_history) ? store.ats_job_history : [])) if (h && h.url) urls.push(h.url);
+    for (const h of (store && Array.isArray(store.dailyJobSearchHarvestedJobs) ? store.dailyJobSearchHarvestedJobs : [])) if (h && h.url) urls.push(h.url);
+    return A().harvestTokens(urls);
+  }
+  async function addKnownEmployers() {
+    if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return { companies: null, added: 0 };
+    const store = await chrome.storage.local.get([COMPANIES_KEY, KNOWN_KEY, 'jg_bulk_v2', 'ats_job_history', 'dailyJobSearchHarvestedJobs']);
+    const companies = Array.isArray(store[COMPANIES_KEY]) ? store[COMPANIES_KEY].slice() : [];
+    const seen = new Set(store[KNOWN_KEY] || []);
+    const have = new Set(companies.map((c) => c.board + ':' + String(c.token).toLowerCase()));
+    let added = 0;
+    for (const c of employersFrom(store)) {
+      const k = c.board + ':' + String(c.token).toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (have.has(k)) continue;
+      companies.push(c.eu ? { board: c.board, token: c.token, eu: true } : { board: c.board, token: c.token });
+      have.add(k);
+      added++;
+    }
+    // What is already on the list counts as known, so a removal sticks.
+    for (const k of have) seen.add(k);
+    await chrome.storage.local.set({ [COMPANIES_KEY]: companies, [KNOWN_KEY]: [...seen].slice(-5000) });
+    return { companies, added };
+  }
+
+  const api = { fetchCompanies, remoteMode, filterForForm, nextAt, merge, employersFrom, addKnownEmployers, POOL };
   root.DailyJobFetch = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

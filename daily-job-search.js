@@ -655,6 +655,7 @@
     // YOUR LIST IS THE DEFAULT, applied once over what was saved: the page
     // opens on it every day, and your edits after that are kept.
     let savedSettings = await window.MySearchList.applyOnce().catch(() => null);
+    savedSettings = (await window.MySearchList.widenWindowOnce().catch(() => null)) || savedSettings;
     if (!savedSettings) savedSettings = await load(SETTINGS_KEY);
     writeForm(savedSettings);
     await loadProfile();
@@ -719,6 +720,7 @@
     $('openBatch').addEventListener('click', openBatch);
     $('resetBatch').addEventListener('click', () => { batchCursor = 0; opened.clear(); renderTable(); setStatus(''); });
 
+    try { await F.addKnownEmployers(); } catch (e) {}
     companies = (await load(COMPANIES_KEY)) || [];
     // THE STARTER EMPLOYERS, HERE TOO.
     //
