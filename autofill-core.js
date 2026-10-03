@@ -186,7 +186,8 @@
   // Every way a form writes "I would rather not say". Treated as one
   // answer, so "Prefer not to say" finds an option reading "I don't
   // wish to answer" or "Decline to self-identify".
-  const _DECLINE_RE = /^(i )?(prefer not|would rather not|do ?n(?:o|')t wish|do not wish|do ?n(?:o|')t want to|decline|choose not|wish not|rather not)\b|^(not disclosed|undisclosed|no answer|n\/a)$/i;
+  // Workday writes "Not Declared" and "I do not wish to self-identify".
+  const _DECLINE_RE = /^(i )?(prefer not|would rather not|do ?n(?:o|')t wish|do not wish|do ?n(?:o|')t want to|decline|choose not|wish not|rather not)\b|^(not disclosed|undisclosed|not declared|undeclared|no answer|n\/a)$/i;
   function _isDecline(text) {
     const s = String(text || '').replace(/\s+/g, ' ').trim();
     return !!s && _DECLINE_RE.test(s);
@@ -782,7 +783,7 @@
     // "+353 874 261 508" written into it, which is visibly wrong on a
     // submitted application. Checked before the number rule, and only
     // answered when the profile says which kind of number it is.
-    if (/phone.?type|type of phone|number type/.test(l)) return P.phone_type || 'Mobile';
+    if (/phone.?(?:device.?)?type|device type|type of phone|number type/.test(l)) return P.phone_type || 'Mobile';
     if (/country.?code|phone.?code|dial.?code|calling.?code/.test(l)) {
       // Derived from the number itself when the profile has no separate
       // field for it. A required country-code select left empty blocks
@@ -1554,7 +1555,10 @@
     return '';
   }
   // "1 month" notice, asked as a date: the day you could start.
+  function _isoDay(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function _startDate(label, value, profile) {
+    // The date you sign a self-identification form on is today.
+    if (/^\s*(?:today'?s )?date\s*\*?\s*$|signature date|date signed|today'?s date/i.test(String(label || ''))) return _isoDay(new Date());
     if (!/start|available|availability|join|commence/i.test(String(label || ''))) return /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) ? value : '';
     const P = normaliseProfile(profile || {});
     const days = _days(P.notice_period || value || '');
@@ -2055,6 +2059,28 @@
     // A required field, rejected, on a form the user cannot submit. So
     // the number is passed to answerFor as national when, and only when,
     // the country code has somewhere else to go.
+    // A DATE SPLIT INTO MONTH, DAY AND YEAR BOXES (Workday). Read as one
+    // field, the month box got "1 month" typed into it. The boxes are
+    // grouped and filled as one date further down.
+    const _part = (el) => {
+      const t = ((el.getAttribute('data-automation-id') || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('placeholder') || '')).toLowerCase();
+      return /datesectionmonth|\bmonth\b|\bmm\b/.test(t) ? 'm' : /datesectionday|\bday\b|\bdd\b/.test(t) ? 'd' : /datesectionyear|\byear\b|\byyyy\b/.test(t) ? 'y' : '';
+    };
+    const dateGroups = new Map();
+    for (const el of controls) {
+      if (el.tagName !== 'INPUT' || (el.type && !/^(text|tel|number|)$/i.test(el.type))) continue;
+      const part = _part(el);
+      if (!part || !el.parentElement) continue;
+      const g = dateGroups.get(el.parentElement) || {};
+      g[part] = el;
+      dateGroups.set(el.parentElement, g);
+    }
+    const datePart = new Set();
+    for (const [box, g] of dateGroups) {
+      if (Object.keys(g).length < 2) { dateGroups.delete(box); continue; }
+      for (const el of Object.values(g)) datePart.add(el);
+    }
+
     let hasCountryCodeField = false;
     for (const el of controls) {
       try {
@@ -2074,6 +2100,7 @@
         const customDropdown = el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup') === 'listbox';
         if (['hidden', 'file', 'submit', 'reset', 'image', 'password'].includes(type) || (type === 'button' && !customDropdown)) continue;
         if (!isVisible(el)) continue;
+        if (datePart.has(el)) continue;           // filled as one date below
 
         // Radios must resolve the GROUP question; their own label is just
         // the option text ("Yes"/"No") and yields no answer.
@@ -2118,6 +2145,9 @@
         // "Google search", or a work-authorisation question whose options
         // are sentences. Every option is read before one is picked.
         const isChoice = el.tagName === 'SELECT' || type === 'radio' || customDropdown;
+        // A date box: the day you could start (today plus your notice
+        // period), or today on a form you sign. Anything else is left.
+        if (type === 'date') value = _startDate(label, value, profile);
         if (!value && !isChoice) continue;
         if (value) answerable++;
 
@@ -2143,13 +2173,58 @@
           if (String(el.value || '').trim()) { alreadySet++; continue; }
           if (await fillCustomDropdown(el, value, Object.assign({}, o, { question: label, profile }))) { filled++; if (!value) answerable++; }
         } else {
-          // A date box for when you can start: today plus your notice period.
-          if (type === 'date') value = _startDate(label, value, profile);
           if (!value) continue;
           if (String(el.value || '').trim()) { alreadySet++; continue; }  // respect user input
           if (setValue(el, value)) filled++;
         }
       } catch (e) { /* one bad field must never abort the pass */ }
+    }
+
+    // The split dates, each as one date: the day you could start, or
+    // today on a form you sign. Any other date (employment history) is
+    // left alone.
+    for (const [box, g] of dateGroups) {
+      try {
+        const first = g.m || g.d || g.y;
+        let question = '';
+        for (let node = box, i = 0; node && i < 4 && !question; node = node.parentElement, i++) {
+          const lab = node.querySelector && node.querySelector('label');
+          if (lab && !box.contains(lab)) question = _clean(lab.textContent);
+        }
+        question = question || labelFor(first);
+        const iso = _startDate(question, answerFor(question, profile, o), profile);
+        if (!iso) continue;
+        answerable++;
+        const [y, m, d] = iso.split('-');
+        let did = false;
+        if (g.m && !String(g.m.value || '').trim()) did = setValue(g.m, m) || did;
+        if (g.d && !String(g.d.value || '').trim()) did = setValue(g.d, d) || did;
+        if (g.y && !String(g.y.value || '').trim()) did = setValue(g.y, y) || did;
+        if (did) filled++;
+      } catch (e) {}
+    }
+
+    // "PLEASE CHECK ONE OF THE BOXES BELOW": a voluntary self-identification
+    // answered with checkboxes (Workday's disability page). Your saved
+    // answer when there is one, else the decline option the form offers;
+    // nothing else is ever ticked here.
+    for (const grp of scope.querySelectorAll('fieldset, [role="group"]')) {
+      try {
+        const boxes = Array.prototype.filter.call(grp.querySelectorAll('input[type="checkbox"]'), (c) => isVisible(c));
+        if (boxes.length < 2 || boxes.some((c) => c.checked)) continue;
+        const opts = boxes.map((c) => _clean(labelFor(c) || c.value));
+        const legend = grp.querySelector('legend');
+        const topic = (legend ? _clean(legend.textContent) : '') + ' ' + opts.join(' ') + ' ' + (grp.getAttribute('data-automation-id') || '');
+        if (!/disabilit|veteran|gender|ethnic|\brace\b|self.?identif|sexual|lgbt|pronoun/i.test(topic)) continue;
+        const P = normaliseProfile(profile || {});
+        const saved = /disabilit/i.test(topic) ? P.disability : /veteran/i.test(topic) ? (P.veteran || P.veteran_status) : '';
+        let k = saved ? opts.findIndex((t) => optionMatches(t, saved) || optionStartsWith(t, saved)) : -1;
+        if (k < 0) { const dec = opts.map((t, i) => (_isDecline(t) ? i : -1)).filter((i) => i >= 0); k = dec.length === 1 ? dec[0] : -1; }
+        if (k < 0) continue;
+        answerable++;
+        boxes[k].click();
+        filled++;
+      } catch (e) {}
     }
 
     // YES/NO ASKED WITH TWO BUTTONS.
