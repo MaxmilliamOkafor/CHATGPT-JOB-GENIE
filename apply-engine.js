@@ -440,6 +440,20 @@
   // Questions a person has to write. Left for you unless a saved answer fits.
   const WRITTEN = /why (do you|are you|this|our)|tell us|describe|cover letter|motivation|what (interests|excites|attracts)|about yourself|additional information|anything else|explain|summar/i;
 
+  // WHERE THE JOB IS, FROM THE PAGE ITSELF, when the documents did not
+  // carry it. "Will you require sponsorship?" names no country, and is
+  // answered for the job's country: without one it was left for you.
+  function pageLocation() {
+    try {
+      const sel = '.job__location, .location, [class*="job-location" i], [class*="jobLocation" i], .posting-categories .location, [class*="_location_" i], [data-automation-id="locations"], [itemprop="jobLocation"]';
+      for (const e of deepAll(sel, 20)) {
+        const t = norm(e.textContent);
+        if (t && t.length > 2 && t.length < 90 && visible(e)) return t;
+      }
+    } catch (e) {}
+    return '';
+  }
+
   async function fillStep(o) {
     const core = C();
     if (!core) return { state: 'needs-you', code: 'engine', reason: 'The form filler did not load on this page.' };
@@ -451,7 +465,7 @@
       _company: o.company || (o.docs && o.docs.company) || '',
       // Where the job is, so "Do you require sponsorship?" is answered
       // for that country, not guessed.
-      _jobLocation: (o.docs && o.docs.location) || '',
+      _jobLocation: (o.docs && o.docs.location) || pageLocation(),
     });
     const res = await core.fillContainer(document, profile, { allowConsent: true });
 
