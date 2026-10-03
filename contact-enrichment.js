@@ -286,15 +286,15 @@
     ['analysis', /business analyst|systems analyst|business process|process improvement|anforderungs|prozessmanager|requirements analyst/],
     ['data', /data scien|machine learning|\bml\b|\bai\b|analytics|data engineer|bi\b|business intelligence|data governance|data steward|data quality|master data|reporting analyst|\bsql\b/],
     ['engineering', /engineer|developer|software|devops|platform|sre\b|backend|frontend|full.?stack|infrastructur|cloud|security|qa\b|test automation/],
+    ['design', /design|\bux\b|\bui\b|creative/],
     ['product', /product manager|product owner|\bproduct\b/],
     ['delivery', /project manager|programme|program manager|delivery|scrum|agile|pmo\b|project coordinator|projekt|chef de projet|change (?:manager|analyst)|transformation|incident manager|problem manager|service manager|\bitsm\b/],
-    ['design', /design|\bux\b|\bui\b|creative/],
     ['marketing', /market|brand|content|seo\b|communications|\bpr\b/],
     ['client', /account manager|client|onboarding|implementation|solutions? consultant|enablement|digital adoption|partner manager|kundenbetreuer|customer success/],
     ['consulting', /consultant|consulting|advisory|berater|conseil/],
     ['esg', /\besg\b|csrd|sustainab/],
     ['sales', /sales|account exec|business development|partnerships|revenue/],
-    ['finance', /finance|account(ant|ing)|audit|tax\b|treasury|controller|finops/],
+    ['finance', /financ|account(ant|ing)|audit|tax\b|treasury|controller|finops|fp&a|payroll|accounts (?:payable|receivable)|bookkeep|actuar/],
     ['legal', /legal|counsel|solicitor|paralegal|compliance/],
     ['healthcare', /nurse|nursing|clinical|physician|doctor|healthcare|medical|pharmac/],
     ['operations', /operations|logistics|supply chain|warehouse|procurement|facilities/],
@@ -302,9 +302,22 @@
     ['hr', /\bhr\b|human resources|people ops|people partner|talent|recruit/],
   ];
 
+  // Chief officers name their field in an abbreviation: a CTO runs
+  // engineering, a CFO finance.
+  const _CHIEFS = [
+    ['engineering', /\b(?:cto|chief (?:technology|technical|engineering) officer|ciso|chief (?:information )?security officer|vp,? (?:of )?engineering)\b/],
+    ['data', /\b(?:cdo|chief data(?: and analytics)? officer|chief ai officer)\b/],
+    ['finance', /\b(?:cfo|chief financial officer|financial controller)\b/],
+    ['marketing', /\b(?:cmo|chief marketing officer)\b/],
+    ['product', /\b(?:cpo|chief product officer)\b/],
+    ['sales', /\b(?:chief revenue officer|chief commercial officer|chief sales officer)\b/],
+    ['risk', /\b(?:chief risk officer|chief compliance officer)\b/],
+    ['operations', /\b(?:coo|chief operating officer)\b/],
+  ];
   function disciplineOf(text) {
     const t = String(text || '').toLowerCase();
     if (!t) return '';
+    for (const [name, re] of _CHIEFS) if (re.test(t)) return name;
     for (const [name, re] of DISCIPLINES) if (re.test(t)) return name;
     return '';
   }
@@ -320,6 +333,101 @@
     // "Technical Recruiter" says engineering without naming it.
     if (!d && /\btech(nical)?\b|\beng\b/.test(t)) return 'engineering';
     return d === 'hr' ? '' : d;
+  }
+
+  // WHO A RECRUITER HIRES FOR, AS A SET. A "Technical Recruiter" hires
+  // engineers and usually the product, design and data people beside them;
+  // a "GTM" or "Commercial" recruiter hires sales, marketing and customer
+  // teams; a "Corporate" recruiter hires finance, legal, risk and the other
+  // business functions. A recruiter who names none is a generalist.
+  const ADJACENT = {
+    engineering: ['data', 'product', 'design', 'delivery', 'analysis'],
+    data: ['engineering', 'analysis'],
+    product: ['engineering', 'design', 'data'],
+    design: ['product', 'engineering', 'marketing'],
+    sales: ['client', 'marketing', 'support'],
+    marketing: ['sales', 'client', 'design'],
+    client: ['sales', 'support', 'consulting'],
+    support: ['client'],
+    finance: ['risk', 'analysis', 'legal', 'operations'],
+    legal: ['risk', 'privacy', 'finance'],
+    risk: ['finance', 'legal', 'privacy'],
+    privacy: ['legal', 'risk'],
+    delivery: ['engineering', 'analysis', 'consulting'],
+    consulting: ['delivery', 'analysis', 'client'],
+    analysis: ['delivery', 'data', 'finance'],
+    operations: ['finance', 'support'],
+  };
+  function recruiterScope(title) {
+    const t = String(title || '').toLowerCase();
+    if (!/talent|recruit|sourc|hiring/.test(t)) return null;
+    const covers = new Set();
+    if (/\bgtm\b|go.to.market|commercial|revenue/.test(t)) ['sales', 'marketing', 'client', 'support'].forEach((d) => covers.add(d));
+    if (/corporate|\bg\s?&\s?a\b|business functions|non.?tech/.test(t)) ['finance', 'legal', 'risk', 'privacy', 'operations', 'analysis', 'esg', 'delivery'].forEach((d) => covers.add(d));
+    if (/\btech(nical|nology)?\b|\beng\b|\bit\b|r\s?&\s?d|engineering/.test(t)) covers.add('engineering');
+    // "Senior Recruiter, Data & AI", "Finance & Legal Recruiter": each named field.
+    const stripped = t.replace(/talent acquisition|talent|recruit(ing|ment|er)?|sourcer|sourcing|hiring|partner|specialist|manager|lead|head of|senior|principal|\bsr\b|contract|emea|apac|amer|global/g, ' ');
+    for (const piece of stripped.split(/[,&/|()\-]|\band\b/)) { const d = disciplineOf(piece); if (d && d !== 'hr') covers.add(d); }
+    return covers;
+  }
+  // exact | adjacent | generic | other, or 'not-recruiter'.
+  function coverageFit(personTitle, roleTitle) {
+    const covers = recruiterScope(personTitle);
+    if (!covers) return 'not-recruiter';
+    const role = disciplineOf(roleTitle);
+    if (!covers.size || !role) return 'generic';
+    if (covers.has(role)) return 'exact';
+    if ([...covers].some((c) => (ADJACENT[c] || []).indexOf(role) !== -1)) return 'adjacent';
+    return 'other';
+  }
+  // The level a job is hired at, and the level a recruiter specialises in.
+  // Graduates and interns go through early-careers recruiters; directors
+  // and above through executive recruiters.
+  const _EARLY = /\b(?:intern(?:ship)?s?|graduates?|grad|new grad|entry.level|junior|apprentice(?:ship)?|trainee|placement|working student|early careers?|campus|student)\b/i;
+  const _EXEC = /\b(?:director|vp|vice president|head of|chief|cto|cfo|ceo|coo|cio|ciso|cpo|cmo|svp|evp|general manager|managing director)\b/i;
+  function jobLevel(title) { const t = String(title || ''); return _EARLY.test(t) ? 'early' : _EXEC.test(t) ? 'exec' : ''; }
+  function recruiterLevel(title) {
+    const t = String(title || '').toLowerCase();
+    if (!/talent|recruit|sourc|hiring/.test(t)) return '';
+    if (/university|campus|early (?:careers?|talent)|graduate|intern(?:ship)?s?\b|emerging talent|student|apprentice/.test(t)) return 'early';
+    if (/executive|leadership hiring|leadership recruit|c.suite/.test(t)) return 'exec';
+    return '';
+  }
+
+  // HOW SENIOR A TITLE IS, so the hiring manager is someone above the role
+  // and not a colleague doing the same job. "Product Manager", "Account
+  // Manager" and "Customer Success Manager" are the names of jobs, not of
+  // people who manage a team.
+  const _IC_MANAGER = /\b(?:product|project|program(?:me)?|account|customer success|success|community|office|partner|portfolio|relationship|territory|key account|content|social media|event|campaign|brand|case|category|release|test|quality)\s+manager\b/;
+  function seniorityOf(title) {
+    const t = String(title || '').toLowerCase();
+    if (/\b(?:chief|cto|cfo|ceo|coo|cio|ciso|cpo|cmo|cro|founder|co-founder|president|managing director|general manager)\b/.test(t)) return 6;
+    if (/\b(?:vp|vice president|svp|evp)\b/.test(t)) return 5;
+    if (/\b(?:director|head)\b/.test(t)) return 4;
+    if (_IC_MANAGER.test(t) && !/\b(?:group|lead)\s+(?:product|project|program)/.test(t)) return 2;
+    if (/\b(?:manager|lead|supervisor|team lead)\b/.test(t)) return 3;
+    if (/\b(?:senior|staff|principal|sr)\b/.test(t)) return 2;
+    return 1;
+  }
+  // The words that say which corner of a field a title is in: "Security"
+  // Engineer, "Data" Engineer, "Infrastructure", "Payments".
+  const _GENERIC_WORDS = new Set('senior junior staff principal lead head director manager vp vice president chief engineer engineering developer software analyst specialist associate officer consultant executive coordinator the of and for in at i ii iii iv sr jr intern graduate recruiter recruiting talent acquisition partner hiring team group global emea apac amer remote hybrid'.split(' '));
+  const _SYNONYM = { sre: 'reliab', reliability: 'reliab', infra: 'infra', infrastructure: 'infra', platform: 'platf', devops: 'infra', cloud: 'cloud', ml: 'machi', ai: 'machi', frontend: 'front', backend: 'backe', fullstack: 'full', mobile: 'mobil', ios: 'mobil', android: 'mobil', security: 'secur', cyber: 'secur', cybersecurity: 'secur' };
+  const _specialties = (title) => new Set(String(title || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/)
+    .filter((w) => w.length >= 2 && !_GENERIC_WORDS.has(w)).map((w) => _SYNONYM[w] || w.slice(0, 5)));
+  function specialtyFit(personTitle, roleTitle) {
+    const want = _specialties(roleTitle), have = _specialties(personTitle);
+    let shared = 0, foreign = 0;
+    for (const w of have) { if (want.has(w)) shared++; else if (disciplineOf(w) === '' ) foreign++; }
+    return { shared, foreign };
+  }
+  // Can this person hire for this role: the role's own field, a people
+  // manager, and above the role in seniority.
+  function isHiringManagerFor(personTitle, roleTitle) {
+    const roleDisc = disciplineOf(roleTitle);
+    if (!roleDisc || _isRecruiterTitle(personTitle) || disciplineOf(personTitle) !== roleDisc) return false;
+    const p = seniorityOf(personTitle);
+    return p >= 3 && p > seniorityOf(roleTitle);
   }
 
   const _isRecruiterTitle = (t) => /talent|recruit|sourc|hiring manager|people partner|\bhr\b|human resources/i.test(String(t || ''));
@@ -415,6 +523,14 @@
     }
     return '';
   }
+  const _STATE_NAMES = { al: 'alabama', ak: 'alaska', az: 'arizona', ar: 'arkansas', ca: 'california', co: 'colorado', ct: 'connecticut', de: 'delaware', dc: 'district of columbia', fl: 'florida', ga: 'georgia', hi: 'hawaii', id: 'idaho', il: 'illinois', in: 'indiana', ia: 'iowa', ks: 'kansas', ky: 'kentucky', la: 'louisiana', me: 'maine', md: 'maryland', ma: 'massachusetts', mi: 'michigan', mn: 'minnesota', ms: 'mississippi', mo: 'missouri', mt: 'montana', ne: 'nebraska', nv: 'nevada', nh: 'new hampshire', nj: 'new jersey', nm: 'new mexico', ny: 'new york', nc: 'north carolina', nd: 'north dakota', oh: 'ohio', ok: 'oklahoma', or: 'oregon', pa: 'pennsylvania', ri: 'rhode island', sc: 'south carolina', sd: 'south dakota', tn: 'tennessee', tx: 'texas', ut: 'utah', vt: 'vermont', va: 'virginia', wa: 'washington', wv: 'west virginia', wi: 'wisconsin', wy: 'wyoming' };
+  function _usStateOf(loc) {
+    for (const p of String(loc || '').split(',').map((x) => _clean(x).toLowerCase())) {
+      if (_STATE_NAMES[p]) return _STATE_NAMES[p];
+      if (_US_STATES.test(p)) return p;
+    }
+    return '';
+  }
   function _cityOf(loc) {
     const first = String(loc || '').split(/[,/]/)[0];
     return _clean(first).toLowerCase().replace(/^(remote|hybrid|onsite)\s*[-–]?\s*/, '').trim();
@@ -432,10 +548,8 @@
     const roleDisc = disciplineOf(ctx && ctx.title);
     let role = 'other';
     if (/recruit|talent acquisition|talent partner|sourc(?:er|ing)|head of talent|people partner|hr business partner/i.test(title)) {
-      const covers = recruiterCovers(title);
-      role = covers && roleDisc && covers !== roleDisc ? 'other' : 'recruiter';
-    } else if (roleDisc && disciplineOf(title) === roleDisc
-        && /\b(?:head|manager|director|lead|chief|vp|vice president|principal|officer)\b/i.test(title)) {
+      role = coverageFit(title, ctx && ctx.title) === 'other' ? 'other' : 'recruiter';
+    } else if (isHiringManagerFor(title, ctx && ctx.title)) {
       role = 'hiring-manager';
     }
     const want = _countryOf(ctx && ctx.location), have = _countryOf(person && person.location);
@@ -499,9 +613,22 @@
       healthcare: ['Clinical Recruiter', 'Healthcare Recruiter'],
       operations: ['Operations Recruiter', 'Corporate Recruiter'],
       delivery: ['Technical Recruiter', 'Corporate Recruiter'],
-      support: ['Corporate Recruiter'],
+      support: ['Customer Support Recruiter', 'Corporate Recruiter'],
+      client: ['Customer Success Recruiter', 'GTM Recruiter', 'Commercial Recruiter'],
+      risk: ['Corporate Recruiter', 'Risk Recruiter', 'Compliance Recruiter', 'Finance Recruiter'],
+      privacy: ['Legal Recruiter', 'Corporate Recruiter', 'Compliance Recruiter'],
+      analysis: ['Technical Recruiter', 'Corporate Recruiter'],
+      consulting: ['Consulting Recruiter', 'Experienced Hire Recruiter'],
+      esg: ['Corporate Recruiter'],
+      hr: ['HR Recruiter', 'Corporate Recruiter'],
     };
-    if (DISC_RECRUITERS[disc]) out.push(Object.assign({}, base, { titles: DISC_RECRUITERS[disc] }));
+    // Graduates and interns are hired by early-careers recruiters, and
+    // directors and above by executive recruiters: asked for first.
+    const level = jobLevel(ctx && ctx.title);
+    const LEVEL_RECRUITERS = level === 'early' ? ['University Recruiter', 'Early Careers Recruiter', 'Campus Recruiter', 'Graduate Recruiter']
+      : level === 'exec' ? ['Executive Recruiter', 'Executive Search', 'Head of Talent Acquisition'] : [];
+    const first = LEVEL_RECRUITERS.concat(DISC_RECRUITERS[disc] || []).slice(0, 8);
+    if (first.length) out.push(Object.assign({}, base, { titles: first }));
 
     for (const titles of TITLE_TIERS) out.push(Object.assign({}, base, { titles }));
 
@@ -526,10 +653,14 @@
     const loc = String(person.location || '').toLowerCase();
     let s = 0;
 
-    for (let tier = 0; tier < TITLE_TIERS.length; tier++) {
-      if (TITLE_TIERS[tier].some((t) => title.indexOf(t.toLowerCase()) !== -1)) {
-        s += 30 - tier * 8;                       // tier 0 is the best match
-        break;
+    // The kind of job, not its exact words: "Recruitment Lead", "Talent
+    // Acquisition Advisor" and "Recruiter" all hire for a living.
+    if (/head of (?:talent|recruit)|(?:talent acquisition|recruiting|recruitment) (?:manager|director)|director of (?:talent|recruit)|\bvp\b.{0,12}(?:talent|recruit)/.test(title)) s += 24;
+    else if (/recruit|talent acquisition|talent partner|sourc(?:er|ing)/.test(title)) s += 30;
+    else if (/people partner|hr business partner|\bhrbp\b|people operations|hr manager|head of people|human resources|\bhr\b/.test(title)) s += 12;
+    else {
+      for (let tier = 0; tier < TITLE_TIERS.length; tier++) {
+        if (TITLE_TIERS[tier].some((t) => title.indexOf(t.toLowerCase()) !== -1)) { s += 30 - tier * 8; break; }
       }
     }
     if (/talent|recruit/.test(title)) s += 10;
@@ -541,18 +672,37 @@
     // this requisition, and the title usually says which: a "Sales
     // Recruiter" will not read an application for a platform engineer.
     const roleDisc = disciplineOf(ctx && ctx.title);
-    const covers = recruiterCovers(person.title);
+    const fit = coverageFit(person.title, ctx && ctx.title);
     const personDisc = disciplineOf(person.title);
 
-    if (roleDisc && covers) {
-      // A recruiter who names a discipline: strong either way.
-      s += covers === roleDisc ? 16 : -18;
-    } else if (roleDisc && !_isRecruiterTitle(person.title) && personDisc) {
+    if (fit === 'exact') s += 16;          // hires for this very field
+    else if (fit === 'adjacent') s += 8;   // hires the teams beside it
+    else if (fit === 'other') s -= 18;     // hires for another field
+    // Graduates and interns through early careers, directors and above
+    // through executive search; each is the wrong desk for other jobs.
+    const rl = recruiterLevel(person.title);
+    if (rl) s += rl === jobLevel(ctx && ctx.title) ? 25 : -15;
+    // Coordinators schedule interviews and sourcers find people; neither
+    // owns the requisition.
+    if (fit !== 'not-recruiter' && /coordinator|scheduler|administrator|assistant|recruiting operations|\bops\b/.test(title)) s -= 14;
+    if (fit !== 'not-recruiter' && /sourc/.test(title)) s -= 6;
+    if (fit === 'not-recruiter' && roleDisc && !_isRecruiterTitle(person.title) && personDisc) {
       // Not a recruiter -- so this is a line manager. The head of the
       // role's own function is the decision maker; the head of a
       // different one is a stranger.
       s += personDisc === roleDisc ? 14 : -12;
+      // Closest manager above the role first: an Engineering Manager for an
+      // engineer, a Director for a manager. A colleague at the same level
+      // is not the hiring manager at all.
+      if (personDisc === roleDisc) {
+        const gap = seniorityOf(person.title) - seniorityOf(ctx && ctx.title);
+        s += gap <= 0 ? -25 : gap <= 2 ? 10 : gap === 3 ? 4 : -2;
+      }
     }
+    // The same corner of the field: a Security Engineering Manager for a
+    // Security Engineer; another specialism counts a little against.
+    const sp = specialtyFit(person.title, ctx && ctx.title);
+    s += Math.min(12, sp.shared * 6) - Math.min(6, sp.foreign * 3);
 
     // A sales rep with "partnerships" in the title is noise -- unless the
     // job itself is a sales job, where that is exactly the right desk.
@@ -581,6 +731,11 @@
     }
     const wantCity = _cityOf(wantLoc);
     if (wantCity && loc && loc.indexOf(wantCity) !== -1) s += 12;
+    // Same American state, when not the same city: Tysons and McLean.
+    else if (wantCountry === 'united states' && haveCountry === 'united states') {
+      const a = _usStateOf(wantLoc), b = _usStateOf(person.location);
+      if (a && b && a === b) s += 6;
+    }
     // Providers that report their own confidence: fold it in, scaled well
     // below the title signal so a confident wrong person never wins.
     if (typeof person.confidence === 'number') s += Math.round(person.confidence / 10);
@@ -1853,7 +2008,7 @@
         // shows this instead of guessing at generic advice.
         profileWhy: r.profileWhy || '', trace: r.trace || [] };
     }
-    const top = r.results.find(p => !isPersonalEmail(p.email) && _companyAgrees(p.company, ctx?.company) === true && (/recruit|talent|hiring|people|human resources/i.test(p.title || '') || (disciplineOf(ctx?.title) && disciplineOf(p.title) === disciplineOf(ctx.title) && /manager|director|head|chief|vp|lead/i.test(p.title || ''))) && (p.verified === true || p.source === 'job-poster' || p.source === 'apollo-browser'));
+    const top = r.results.find(p => !isPersonalEmail(p.email) && _companyAgrees(p.company, ctx?.company) === true && (/recruit|talent|hiring|people|human resources/i.test(p.title || '') ? coverageFit(p.title, ctx?.title) !== 'other' : isHiringManagerFor(p.title, ctx?.title)) && (p.verified === true || p.source === 'job-poster' || p.source === 'apollo-browser'));
     if (!top) return {email:'',name:'',reason:'needs-recipient-review',alternatives:r.results,requiresReview:true};
     return {
       email: top.email,
@@ -1923,7 +2078,7 @@
     listProviders, loadConfig, saveConfig, saveKey, clearKey, getCred, resolveProfile,
     createKey, testKey, refreshCred, creditBalance,
     buildQueries, functionTitles, scoreCandidate, isRealEmail, isPersonalEmail,
-    disciplineOf, recruiterCovers, relevance, countryOf: _countryOf,
+    disciplineOf, recruiterCovers, recruiterScope, coverageFit, jobLevel, recruiterLevel, seniorityOf, specialtyFit, isHiringManagerFor, relevance, countryOf: _countryOf,
     DEFAULT_ENABLED, DEFAULT_PROVIDER,
     findContacts, bestEmail, clearCache,
     PROVIDERS, TITLE_TIERS,

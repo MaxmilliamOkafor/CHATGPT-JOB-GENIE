@@ -224,9 +224,10 @@
     return rows.filter(p => {
       if (!sameEmployer(p.company, ctx.company) && !looseEmployer(p.company, ctx.company)) return false;
       const recruiter = /recruit|talent acquisition|talent partner|hiring/i.test(p.title);
-      const covers = E.recruiterCovers(p.title);
-      if (recruiter) return !(covers && discipline && covers !== discipline);
-      return discipline && E.disciplineOf(p.title) === discipline && /\b(manager|director|head|chief|vp|lead)\b/i.test(p.title);
+      // A recruiter who hires for another field is out; one who hires this
+      // field, the teams beside it, or anyone at all stays in to be ranked.
+      if (recruiter) return E.coverageFit ? E.coverageFit(p.title, ctx.title) !== 'other' : true;
+      return E.isHiringManagerFor ? E.isHiringManagerFor(p.title, ctx.title) : discipline && E.disciplineOf(p.title) === discipline && /\b(manager|director|head|chief|vp|lead)\b/i.test(p.title);
     }).map(p => ({ ...p, loose: !sameEmployer(p.company, ctx.company), score: E.scoreCandidate(p, {}, ctx) })).sort((a, b) => b.score - a.score);
   }
   function resultFor(p, ctx) {
