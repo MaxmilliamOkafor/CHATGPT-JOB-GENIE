@@ -64,10 +64,10 @@
   // a range and stays a range.
   function dashes(text) {
     return text
-      .replace(/(\d)\s*[–—]\s*(\d)/g, '$1-$2')
-      .replace(/(\w)\s*—\s*(\w)/g, '$1, $2')
-      .replace(/\s+–\s+/g, ', ')
-      .replace(/—/g, ', ');
+      .replace(/(\d)\s*[\u2013\u2014]\s*(\d)/g, '$1-$2')
+      .replace(/(\w)\s*\u2014\s*(\w)/g, '$1, $2')
+      .replace(/\s+\u2013\s+/g, ', ')
+      .replace(/\u2014/g, ', ');
   }
 
   function capitalLike(original, replacement) {

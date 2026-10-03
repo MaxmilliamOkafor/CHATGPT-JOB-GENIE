@@ -13,7 +13,7 @@ const W = require('../plain-wording.js');
 
 test('the giveaway words become plain ones, keeping grammar and capitals', () => {
   const cv = 'SUMMARY\nResults-driven, highly motivated risk analyst with a proven track record in third-party risk.\n'
-    + '- Spearheaded the ServiceNow GRC rollout, leveraging ISO 27001 controls.\n- Utilised Power BI dashboards — cutting review time by 30%.';
+    + '- Spearheaded the ServiceNow GRC rollout, leveraging ISO 27001 controls.\n- Utilised Power BI dashboards \u2014 cutting review time by 30%.';
   assert.equal(W.clean(cv, 'cv', ['ServiceNow', 'ISO 27001', 'Power BI']),
     'SUMMARY\nRisk analyst with experience in third-party risk.\n- Led the ServiceNow GRC rollout, using ISO 27001 controls.\n- Used Power BI dashboards, cutting review time by 30%.');
 });
@@ -26,7 +26,7 @@ test('a job keyword is never changed, even one that looks like a giveaway', () =
     'Leveraged buyout modelling and seamless integration testing');
 });
 test('email addresses, links, numbers and date ranges are untouched', () => {
-  assert.equal(W.clean('Contact max.leveraged@gmail.com or https://example.com/spearheaded. 2019 – 2021, 30%.', 'email'),
+  assert.equal(W.clean('Contact max.leveraged@gmail.com or https://example.com/spearheaded. 2019 \u2013 2021, 30%.', 'email'),
     'Contact max.leveraged@gmail.com or https://example.com/spearheaded. 2019-2021, 30%.');
 });
 test('it runs on the CV, the cover letter and both follow-up email paths', () => {
