@@ -397,7 +397,10 @@
   const _US_CODES = new Set('al ak az ar ca co ct de dc fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy'.split(' '));
   const _US_STATES = /^(alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|district of columbia|florida|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming)$/;
   function _countryOf(loc) {
-    const parts = String(loc || '').split(',').map((p) => _clean(p).toLowerCase()).filter(Boolean);
+    // "Remote - Ireland", "Hybrid (USA)" and "Dublin / Ireland" are split
+    // into their pieces too, so the country after a dash counts.
+    const parts = String(loc || '').split(/,|\s[-–|\/]\s|[()]/).map((p) => _clean(p).toLowerCase()
+      .replace(/^(?:usa?|u\.s\.a?\.?)$/, 'united states').replace(/^uk$/, 'united kingdom')).filter(Boolean);
     // Scan from the end: the country is conventionally last, but "Dublin,
     // County Dublin, Ireland" and "Remote - Ireland" both put it there too.
     for (let i = parts.length - 1; i >= 0; i--) {

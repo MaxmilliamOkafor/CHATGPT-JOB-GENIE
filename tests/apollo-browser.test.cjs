@@ -80,7 +80,9 @@ test('ranking rejects wrong company and specialism, and prefers matching geograp
   assert.equal(B.resultFor({ ...p, email: 'employee123@acme.test' }, ctx).firstName, 'Aoife');
   assert.notEqual(B.jobKey(ctx), B.jobKey({ ...ctx, location: 'London, UK' }));
 });
-test('worker uses at most two reveals, survives popup closure, caches and closes only owned tab', async () => {
+// Equally good people: one credit buys the address, and a second is spent
+// only on someone better matched than the one already found.
+test('worker spends a credit only when it buys a better match, caches and closes only owned tab', async () => {
   let store = {}, created = 0, closed = [], revealed = [], url = '';
   const people = [1, 2, 3].map(n => ({ id: '#/people/' + n, name: 'Person ' + n, company: 'Acme', title: 'Technical Recruiter', location: 'Dublin, Ireland', canReveal: true }));
   global.chrome = { storage: { local: {
@@ -95,8 +97,8 @@ test('worker uses at most two reveals, survives popup closure, caches and closes
     return [{ result: { ready: true, rows: people.map(p => ({ ...p, email: revealed.includes(p.id) ? 'person' + p.id.slice(-1) + '@acme.test' : '', verified: true })) } }];
   } } };
   const result = await B.lookup(ctx);
-  assert.equal(result.results.length, 2); assert.equal(revealed.length, 2); assert.deepEqual(closed, [91]);
-  await B.lookup(ctx); assert.equal(created, 1); assert.equal(revealed.length, 2);
+  assert.equal(result.results.length, 1); assert.equal(revealed.length, 1); assert.deepEqual(closed, [91]);
+  await B.lookup(ctx); assert.equal(created, 1); assert.equal(revealed.length, 1);
   await E.saveConfig({ enabled: false }); assert.equal((await B.lookup(ctx)).reason, 'disabled');
 });
 test('no-key result reaches automatic recipient selection with its first name', async () => {

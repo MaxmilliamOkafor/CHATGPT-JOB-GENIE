@@ -126,3 +126,55 @@ test('"Access email" is clicked for the checked person even after Apollo rewrite
   assert.equal(B.pageStep('reveal', { ...p, query: 'https://app.apollo.io/#/people?qKeywords=Acme&personTitles[]=Recruiter' }).clicked, true);
   assert.equal(clicked, 1);
 });
+
+// From a real Apollo table (Alarm.com): the addresses were on screen with
+// Apollo's envelope-and-tick icon, and the follow-up still was not sent.
+test('Apollo\'s envelope-and-tick icon counts as verified; a warning icon does not', () => {
+  page(grid('<i class="zp-icon mdi mdi-email-check-outline"></i><span>aoife.byrne@acme.ai</span>'));
+  assert.equal(B.pageStep('snapshot', {}).rows[0].verified, true);
+  page(grid('<i class="zp-icon mdi mdi-email-alert-outline"></i><span>aoife.byrne@acme.ai</span>'));
+  assert.equal(B.pageStep('snapshot', {}).rows[0].verified, false);
+});
+
+test('an icon with no words is hovered and its tooltip read', () => {
+  const dom = page(grid('<svg class="zp-icon"><path d="M1 1"></path></svg><span>aoife.byrne@acme.ai</span>'));
+  document.querySelector('svg').addEventListener('mouseover', () => {
+    const tip = dom.window.document.createElement('div'); tip.setAttribute('role', 'tooltip'); tip.textContent = 'Verified'; document.body.appendChild(tip);
+  });
+  assert.equal(B.pageStep('snapshot', {}).rows[0].verified, false);
+  assert.equal(B.pageStep('hover', { id: '#/people/p1' }).hovered, true);
+  assert.equal(B.pageStep('snapshot', { hovering: '#/people/p1' }).rows[0].verified, true);
+});
+
+test('a tooltip that says unverified keeps it unverified', () => {
+  const dom = page(grid('<svg class="zp-icon"></svg><span>aoife.byrne@acme.ai</span>'));
+  document.querySelector('svg').addEventListener('mouseover', () => {
+    const tip = dom.window.document.createElement('div'); tip.setAttribute('role', 'tooltip'); tip.textContent = 'Unverified email'; document.body.appendChild(tip);
+  });
+  B.pageStep('hover', { id: '#/people/p1' });
+  assert.equal(B.pageStep('snapshot', { hovering: '#/people/p1' }).rows[0].verified, false);
+});
+
+test('a known person is read even after Apollo rewrites its address', () => {
+  page(grid('aoife.byrne@acme.ai'));
+  const q = 'https://app.apollo.io/#/people?qKeywords=Other&personTitles[]=Recruiter';
+  assert.equal(B.pageStep('snapshot', { query: q }).ready, false);
+  assert.equal(B.pageStep('snapshot', { query: q, person: '#/people/p1' }).rows[0].email, 'aoife.byrne@acme.ai');
+});
+
+test('searching stops with time left to read and reveal the email', () => {
+  const src = fs.readFileSync(path.join(root, 'apollo-browser.js'), 'utf8');
+  assert.match(src, /const searchUntil = deadline - 45000;/);
+  assert.match(src, /if \(Date\.now\(\) >= searchUntil\) break;/);
+  // Credits are spent only on someone better than the best already found.
+  assert.match(src, /if \(candidate\.score <= best\) continue;/);
+});
+
+test('"Remote - US", "Hybrid (USA)" and "Remote - Ireland" name their country', () => {
+  const E = global.ContactEnrichment;
+  assert.equal(E.countryOf('Remote - US'), 'united states');
+  assert.equal(E.countryOf('Hybrid (USA)'), 'united states');
+  assert.equal(E.countryOf('Remote - Ireland'), 'ireland');
+  assert.equal(E.countryOf('Tysons, VA'), 'united states');
+  assert.equal(E.countryOf('Remote'), '');
+});

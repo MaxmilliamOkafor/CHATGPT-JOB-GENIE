@@ -69,14 +69,18 @@
     if (/too many requests|rate limit exceeded/i.test(body)) return { reason: 'apollo-rate-limited' };
     if (action === 'status') return { ready: !!document.querySelector('a[href="#/people"]'), reason: '' };
     if (!location.hash.startsWith('#/people')) return { reason: 'apollo-navigation-changed' };
-    if (expected?.query && action !== 'reveal') {
-      const actual = new URLSearchParams(location.hash.split('?')[1]);
-      const desired = expected.query.startsWith('https://') ? new URLSearchParams(new URL(expected.query).hash.split('?')[1]) : new URLSearchParams({ qKeywords: expected.query });
+    // Once a particular person is being read (same profile link, name,
+    // employer and title are checked on every row), the address Apollo
+    // shows no longer matters. Before that, the search must be ours.
+    if (expected?.query && action !== 'reveal' && !expected.person && !expected.revealing && !expected.hovering) {
+      const params = q => { const out = new URLSearchParams(); for (const [k, v] of new URLSearchParams(q)) out.append(k.toLowerCase(), v); return out; };
+      const actual = params(location.hash.split('?')[1]);
+      const desired = params(expected.query.startsWith('https://') ? new URL(expected.query).hash.split('?')[1] : new URLSearchParams({ qKeywords: expected.query }).toString());
       // Apollo re-writes its own address after loading (titles lowercased,
       // a sort added), so the search is compared by what it asks for, not
       // by spelling.
       const norm = (vals) => JSON.stringify(vals.map(v => String(v).toLowerCase().replace(/\s+/g, ' ').trim()).sort());
-      const same = ['qKeywords', 'personTitles[]'].every(k => norm(actual.getAll(k)) === norm(desired.getAll(k)));
+      const same = ['qkeywords', 'persontitles[]'].every(k => norm(actual.getAll(k)) === norm(desired.getAll(k)));
       if (!same) return action === 'snapshot' ? { rows: [], ready: false } : { reason: 'apollo-navigation-changed' };
     }
 
@@ -102,7 +106,10 @@
       e.getAttribute && e.getAttribute('data-tooltip'), e.getAttribute && e.getAttribute('data-tip'), e.getAttribute && e.getAttribute('data-testid'),
       e.getAttribute && e.getAttribute('alt'), typeof e.className === 'string' ? e.className : (e.className && e.className.baseVal) || '',
       e.tagName && e.tagName.toLowerCase() === 'title' ? e.textContent : ''].filter(Boolean).join(' ')).join(' ');
-    const isVerified = words => /(?:^|[^a-z])verified/i.test(words) && !/unverified|not[ _-]?verified|unavailable|invalid|catch[ _-]?all|guess/i.test(words);
+    // Apollo's verified mark is an envelope with a tick: its name says so
+    // ("email-check", "mail-verified") even when no word is on screen.
+    const NOT_VERIFIED = /unverified|not[ _-]?verified|unavailable|invalid|catch[ _-]?all|guess|extrapolat|risky|alert|warning|question|error|bounce/i;
+    const isVerified = words => (/(?:^|[^a-z])verified/i.test(words) || /(?:e-?mail|envelope|message)[ _-]?(?:check|ok|success|valid)|check[ _-]?(?:circle|mark|badge)|(?:^|[^a-z])valid(?:ated)?(?:[^a-z]|$)/i.test(words)) && !NOT_VERIFIED.test(words);
     const REVEAL = /\b(?:access|get|reveal|show|view|unlock)\s+(?:work\s+|business\s+)?e-?mails?\b/i;
 
     const tables = [...document.querySelectorAll('table,[role="table"],[role="grid"],[role="treegrid"]')].filter(visible);
@@ -148,7 +155,7 @@
         const p = { id: href, name, title, company, location: li < 0 ? '' : text(cells[li]), email,
           verified, verificationStatus: verified ? 'verified' : 'unknown', canReveal: reveal.length === 1,
           sourceUrl: new URL(href, location.href).href };
-        rows.push(p); bindings.set(p.id, { p, button: reveal[0] });
+        rows.push(p); bindings.set(p.id, { p, button: reveal[0], cell: emailCell });
       }
     }
     // Right after "Access email" for this person, Apollo may show the address
@@ -168,6 +175,32 @@
           match.p.email = email;
           match.p.verified = isVerified(text(pop) + ' ' + badgeWords(pop));
           match.p.verificationStatus = match.p.verified ? 'verified' : 'unknown';
+        }
+      }
+    }
+    // The status word lives in a tooltip shown on hover: point at the icon
+    // beside the address, as you would, and read what it says.
+    if (action === 'hover') {
+      const match = bindings.get(expected.id);
+      if (!match || !match.p.email) return { hovered: false };
+      const icons = [...match.cell.querySelectorAll('svg,i,img,[class*="icon" i],[data-icon]')].slice(0, 3);
+      for (const el of icons.length ? icons : [match.cell]) {
+        for (const type of ['pointerover', 'pointerenter', 'mouseover', 'mouseenter', 'mousemove']) {
+          const win = el.ownerDocument.defaultView;
+          try { el.dispatchEvent(new win.MouseEvent(type, { bubbles: type !== 'mouseenter' && type !== 'pointerenter', cancelable: true, view: win })); } catch (_) {}
+        }
+      }
+      return { hovered: true };
+    }
+    if (action === 'snapshot' && expected?.hovering) {
+      const match = bindings.get(expected.hovering);
+      if (match && match.p.email && !match.p.verified) {
+        const tips = [...document.querySelectorAll('[role="tooltip"],[class*="tooltip" i],[class*="tippy" i],[data-radix-popper-content-wrapper],[class*="popover" i]')].filter(visible);
+        const words = tips.map(t => text(t) + ' ' + badgeWords(t)).join(' ');
+        if (words.trim()) {
+          match.p.verified = isVerified(words);
+          match.p.verificationStatus = match.p.verified ? 'verified' : 'unknown';
+          match.p.tooltip = words.slice(0, 120);
         }
       }
     }
@@ -288,13 +321,31 @@
         return value;
       };
       let skipScoped = false;
+      const E = root.ContactEnrichment;
+      // TIME FOR THE EMAIL, NOT ONLY THE SEARCH. Every search used to run
+      // first, each waiting up to 20s, and with no Location column nothing
+      // ever counted as "enough": the time was gone before an address was
+      // read or revealed ("no usable work email within the two-contact
+      // limit", with the emails sitting in the table). Searching stops with
+      // 45s still left, and as soon as the best person is in hand.
+      const searchUntil = deadline - 45000;
+      const where = q => { try { return new URLSearchParams(new URL(q).hash.split('?')[1]).get('personLocations[]') || ''; } catch (_) { return ''; } };
+      // The same person seen again: keep the sighting that shows an email,
+      // and the country Apollo filtered by when the table shows no location.
+      const take = (p, query) => {
+        const prev = found.get(p.id);
+        const next = { ...p, query: prev && !p.email ? prev.query : query };
+        if (!next.location && (prev?.location || where(query))) next.location = prev?.location || where(query);
+        next.score = E.scoreCandidate(next, {}, ctx);
+        if (!prev || (!prev.email && next.email) || (!prev.location && next.location)) found.set(p.id, next);
+      };
+      const usable = p => !!resultFor(p, { ...ctx });
       for (const query of queries) {
-        if (Date.now() >= deadline) break;
+        if (Date.now() >= searchUntil) break;
         if (skipScoped && /personLocations/.test(query)) continue;
-        const url = query;
-        await chrome.tabs.update(tab.id, { url, active: false });
+        await chrome.tabs.update(tab.id, { url: query, active: false });
         let snapshot;
-        const until = Math.min(deadline, Date.now() + 20000);
+        const until = Math.min(searchUntil, Date.now() + 15000);
         do {
           snapshot = await step('snapshot', { query, domain });
           if (snapshot.ready) break;
@@ -311,45 +362,72 @@
           continue;
         }
         readable++;
-        for (const p of rank(snapshot.rows || [], ctx)) if (!found.has(p.id)) found.set(p.id, { ...p, query });
+        for (const p of rank(snapshot.rows || [], ctx)) take(p, query);
         trace.push('Compared ' + (snapshot.rows || []).length + ' contact rows for ' + ctx.company + '.');
-        // Two people who can act on this job, in its country: enough.
-        const E = root.ContactEnrichment;
-        const local = [...found.values()].filter(p => E.relevance && E.relevance(p, ctx).country === 'same' && E.relevance(p, ctx).role !== 'other');
-        if (local.length >= 2) break;
+        // Enough to choose well: someone in the job's country who can act on
+        // it and whose work email is already showing, or three such people
+        // to compare.
+        const fit = [...found.values()].filter(p => { const r = E.relevance(p, ctx); return r.role !== 'other' && r.country !== 'other'; });
+        if (fit.some(p => usable(p) && E.relevance(p, ctx).country === 'same') || fit.filter(usable).length >= 2 || fit.length >= 3) break;
       }
       if (!readable) throw new Error('apollo-ui-changed');
       const ranked = [...found.values()].sort((a, b) => b.score - a.score);
-      for (const candidate of ranked) {
-        const visibleEmail = resultFor(candidate, ctx);
-        if (visibleEmail) { results.push(visibleEmail); continue; }
-        if (!candidate.canReveal || revealed.length >= 2 || revealed.includes(candidate.id) || Date.now() >= deadline) continue;
-        await chrome.tabs.update(tab.id, { url: candidate.query, active: false });
-        let current;
-        const until = Math.min(deadline, Date.now() + 15000);
+      const waitFor = async (candidate, ms, revealing) => {
+        const until = Math.min(deadline, Date.now() + ms);
         do {
-          const s = await step('snapshot', { query: candidate.query, domain });
-          current = s.rows?.find(p => p.id === candidate.id && p.name === candidate.name && p.company === candidate.company && p.title === candidate.title);
-          if (current) break;
+          const s = await step('snapshot', { query: candidate.query, domain, person: candidate.id, revealing: revealing ? candidate.id : '' });
+          const p = (s.rows || []).find(p => p.id === candidate.id && p.name === candidate.name && p.company === candidate.company && p.title === candidate.title);
+          if (p && (!revealing || p.email)) return p;
           await delay(800);
         } while (Date.now() < until);
+        return null;
+      };
+      for (const candidate of ranked) {
+        if (Date.now() >= deadline) break;
+        const visibleEmail = resultFor(candidate, ctx);
+        if (visibleEmail) { results.push(visibleEmail); continue; }
+        // Credits go only on someone better than the best already found.
+        const best = results.length ? Math.max(...results.map(r => r.score)) : -Infinity;
+        if (candidate.score <= best) continue;
+        const already = revealed.includes(candidate.id);
+        if (!already && (!candidate.canReveal || revealed.length >= 2)) continue;
+        await chrome.tabs.update(tab.id, { url: candidate.query, active: false });
+        const current = await waitFor(candidate, 15000, false);
         if (!current) continue;
-        revealed.push(candidate.id);
-        await status('running');
-        await step('reveal', { ...candidate, query: candidate.query });
-        const revealUntil = Math.min(deadline, Date.now() + 12000);
-        do {
-          await delay(800);
-          const s = await step('snapshot', { query: candidate.query, domain, revealing: candidate.id });
-          const p = rank(s.rows || [], ctx).find(p => p.id === candidate.id && p.name === candidate.name && p.company === candidate.company && p.title === candidate.title);
-          const hit = p && resultFor(p, ctx);
-          if (hit) {
-            results.push(hit);
-            result = { ok: true, results: results.slice(), source: 'apollo-browser', trace };
-            await status('running');
-            break;
+        let shown = current.email ? current : null;
+        if (!shown && !already && current.canReveal) {
+          revealed.push(candidate.id);
+          await status('running');
+          await step('reveal', { ...candidate, query: candidate.query });
+          trace.push('Asked Apollo for ' + candidate.name + '\'s email.');
+        }
+        // Revealed now or on an earlier run: wait for the address to show.
+        if (!shown) shown = await waitFor(candidate, 20000, true);
+        const hit = shown && resultFor({ ...candidate, ...shown, loose: candidate.loose, score: candidate.score, location: shown.location || candidate.location }, ctx);
+        if (hit) {
+          results.push(hit);
+          result = { ok: true, results: results.slice(), source: 'apollo-browser', trace };
+          await status('running');
+        } else trace.push('No usable email showed for ' + candidate.name + '.');
+      }
+      // The best address found, but not marked verified in what is on
+      // screen: hover its status icon and read the tooltip, once.
+      results.sort((a, b) => b.score - a.score);
+      const top = results[0];
+      if (top && !top.verified && Date.now() < deadline + 15000) {
+        try {
+          await chrome.tabs.update(tab.id, { url: top.query, active: false });
+          const shown = await waitFor(top, 15000, true);
+          if (shown) {
+            await step('hover', { id: top.id });
+            for (let i = 0; i < 4; i++) {
+              await delay(500);
+              const s = await step('snapshot', { query: top.query, domain, hovering: top.id });
+              const p = (s.rows || []).find(p => p.id === top.id && p.name === top.name);
+              if (p && p.verified) { top.verified = true; top.verificationStatus = 'verified'; top.matchReasons = top.matchReasons.map(r => /^Email status/.test(r) ? 'Email status: verified' : r); break; }
+            }
           }
-        } while (Date.now() < revealUntil);
+        } catch (_) { /* the status stays unknown; the address is still offered for review */ }
       }
       result = { ok: true, results: results.sort((a, b) => b.score - a.score).slice(0, 5),
         source: 'apollo-browser', reason: results.length ? '' : (ctx._otherFirm ? 'apollo-other-firm' : ranked.length ? 'apollo-email-unavailable' : 'no-match'), trace };
