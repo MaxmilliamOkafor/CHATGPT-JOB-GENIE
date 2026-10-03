@@ -714,7 +714,9 @@
     // --- compound / trap questions FIRST -----------------------------
     // Referral-name asks for a person we don't have; the /state/ rule
     // below would otherwise write the user's region into it.
-    if (/referral.*name|referr(er|ing).*name|employee.?s? .*name|name of .*(referr|employee)/.test(l)) return '';
+    // Not referred (the default): "N/A" is the true answer, and a required
+    // box left empty stopped the form. Referred: the name is yours to give.
+    if (/referral.*name|referr(er|ing).*name|employee.?s? .*name|name of .*(referr|employee)/.test(l)) return /^(yes|true)$/i.test(String(P.was_referred || '')) ? (P.referrer_name || '') : 'N/A';
     // "What sponsorship would you require" needs a sentence, not Yes/No.
     if (/what .*sponsor|which .*sponsor|sponsor(ship)? .*(would|do) .*(require|need)/.test(l)) {
       return P.sponsorship_details || '';
@@ -770,7 +772,9 @@
     if (/full.?name|your name|legal.?name|^name$/.test(l) && !/company|user|referr|employee/.test(l)) {
       return ((P.first_name || P.firstName || '') + ' ' + (P.last_name || P.lastName || '')).trim();
     }
-    if (/\bemail\b/.test(l)) return P.email || '';
+    // "E-mail address" is normalised to "e mail address": it went to the
+    // street-address rule below and put the street in the email box.
+    if (/\be ?mail\b/.test(l)) return P.email || '';
     // A PHONE NUMBER IS NOT A PHONE TYPE.
     //
     // "Phone Type" is a dropdown offering Mobile, Home and Work, and it
@@ -810,7 +814,7 @@
     if (/zip|postal|eircode|post.?code/.test(l)) return P.postal_code || P.zip || '';
     if (/nationality|citizenship/.test(l)) return P.nationality || P.citizenship || '';
     if (/country/.test(l) && !/code|phone|dial/.test(l)) return _country(P);
-    if (/address|street/.test(l) && !/email/.test(l)) return P.address || '';
+    if (/address|street/.test(l) && !/e ?mail/.test(l)) return P.address || '';
     // Location FIELDS only -- not eligibility questions mentioning "location".
     if (/location|where .*(you|do you) (live|based|located|reside)|where are you|based in|current.?residence/.test(l) && !/authoriz|authoris|sponsor|relocat|eligib|stated|willing/.test(l)) {
       return P.city ? (P.city + (P.state ? ', ' + P.state : '')) : '';
@@ -900,6 +904,10 @@
     if (/ethnic|\brace\b|racial|heritage/.test(l)) return P.ethnicity || P.race || DEFAULTS.ethnicity;
     if (/veteran|military|armed forces/.test(l)) return P.veteran || DEFAULTS.veteran;
     if (/disabilit/.test(l)) return P.disability || DEFAULTS.disability;
+    // An age BRACKET is a voluntary question like gender: declining is one
+    // of its own answers. A date of birth is never invented.
+    if (/date of birth|\bdob\b|birth ?date/.test(l)) return P.date_of_birth || P.dob || '';
+    if (/age (?:range|group|bracket|band)|^age$|^your age$/.test(l)) return P.age_range || DEFAULTS.gender;
     if (/\bage\b|over 18|at least 18|18 years|18 or older/.test(l)) return yesNoFor(raw, P);
     if (/convicted|criminal|felony/.test(l)) return _pref(P.criminal_record, '');
     if (/driv\w* licen[sc]e/.test(l)) return _pref(P.drivers_license, '');
@@ -1199,6 +1207,18 @@
     // --- location / working pattern ----------------------------------
     const askedPart = String(question).split('?')[0].toLowerCase();
     if (_ASKS_RESIDENCE.test(askedPart)) return _residenceAnswer(question, P);
+    // "Are you currently based in Ireland?", "Do you live in Dublin?"
+    if (/\b(?:based|live|living|reside|residing|located|resident)\b.{0,20}\b(?:in|within)\b/.test(askedPart)
+        && !/willing|able to|relocat|commut|prepared|open to|eligib|authori/.test(askedPart)) {
+      const named = countryInQuestion(question);
+      const home = _toIso(P.country || '');
+      const city = _lower(P.city);
+      if (city && city.length > 2 && new RegExp('\\b' + city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(askedPart)) return 'Yes';
+      if (named && home) return named === home ? 'Yes' : 'No';
+    }
+    // The standard question on doing the job "with or without reasonable
+    // accommodation": the job can be done with adjustments, so Yes.
+    if (/essential (?:functions|duties|requirements)/.test(l)) return _pref(P.essential_functions, 'Yes');
     // "commute" is the one that used to resolve to the user's city.
     // The job was picked for where you live (or will move to), so Yes,
     // unless the question names somewhere else: then your relocation
@@ -1533,6 +1553,15 @@
     }
     return '';
   }
+  // "1 month" notice, asked as a date: the day you could start.
+  function _startDate(label, value, profile) {
+    if (!/start|available|availability|join|commence/i.test(String(label || ''))) return /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) ? value : '';
+    const P = normaliseProfile(profile || {});
+    const days = _days(P.notice_period || value || '');
+    if (days == null) return '';
+    const d = new Date(Date.now() + days * 86400000);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
   function _days(t) {
     const s = _lower(t);
     if (/immediate|right away|asap|now\b|no notice|0 days|none/.test(s)) return 0;
@@ -1620,7 +1649,7 @@
     const allowed = authorisedCountries(P);
     const home = _toIso(P.country || '');
     // "What is your current visa or immigration status?" is about where you live now.
-    const iso = countryInQuestion(question) || (/(country|where) (where |in which )?you (live|reside|are based)|your country|country of residence|this country|current country|(visa|immigration|residency|residence|citizenship|work) status/.test(q) ? home : '');
+    const iso = countryInQuestion(question) || (/(country|where) (where |in which )?you (live|reside|are based)|your country|country of residence|this country|current country|(visa|immigration|residency|residence|citizenship|work) status|(?:work )?authori[sz]ation status|right to work status|work permit status/.test(q) ? home : '');
     const citizen = _citizenshipCodes(P);
     const byNationality = !!iso && (citizen.indexOf(iso) !== -1 || (_EEA.indexOf(iso) !== -1 && citizen.some((c) => _EEA.indexOf(c) !== -1))
       || ((iso === 'IE' || iso === 'GB') && citizen.some((c) => c === 'IE' || c === 'GB' || c === 'UK')));
@@ -1675,6 +1704,20 @@
     if (/consent|agree|acknowledge|privacy|terms|gdpr|data (?:protection|processing|storage)|store (?:my|your) data|retain (?:my|your)|background check|drug (?:test|screen)|reference check/.test(q)
         && !/marketing|newsletter|subscribe|promotional|job alerts?/.test(q)) {
       const hit = _pick(opts, [(t) => /^(?:yes|i agree|i consent|i accept|i acknowledge|i understand|agree|accept|consent|acknowledged?)\b/.test(t) && !/\b(?:not|don't|do not|decline|disagree)\b/.test(t)]);
+      if (hit) return hit;
+    }
+
+    // Which office: the one in your city, or your country.
+    if (/which office|office location|preferred (?:office|location)|work location|location preference|which location/.test(q)) {
+      const city = _lower(P.city), home = _toIso(P.country || '');
+      const hit = _pick(opts, [(t) => !!city && t.indexOf(city) !== -1, (t) => !!home && _toIso(t.replace(/\s*\(.*\)$/, '')) === home]);
+      if (hit) return hit;
+    }
+    // Remote, hybrid or on-site: your saved preference, else hybrid, the
+    // arrangement that fits either way.
+    if (/work(?:ing)? (?:arrangement|model|setup|style|preference|mode)|workplace (?:type|preference)|remote,? hybrid|prefer to work|working pattern/.test(q)) {
+      const want = _lower(P.work_mode || P.preferred_work_arrangement || P.workplace_preference || 'hybrid');
+      const hit = _pick(opts, [(t) => t.indexOf(want) !== -1, (t) => /hybrid|flexible/.test(t)]);
       if (hit) return hit;
     }
 
@@ -2100,6 +2143,8 @@
           if (String(el.value || '').trim()) { alreadySet++; continue; }
           if (await fillCustomDropdown(el, value, Object.assign({}, o, { question: label, profile }))) { filled++; if (!value) answerable++; }
         } else {
+          // A date box for when you can start: today plus your notice period.
+          if (type === 'date') value = _startDate(label, value, profile);
           if (!value) continue;
           if (String(el.value || '').trim()) { alreadySet++; continue; }  // respect user input
           if (setValue(el, value)) filled++;

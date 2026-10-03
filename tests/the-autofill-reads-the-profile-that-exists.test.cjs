@@ -240,7 +240,6 @@ console.log('\nA REAL COLUMN BEATS THE PARSER, AND THE PARSER COVERS THE GAP');
 
 console.log('\nAND THE TRAPS STILL CATCH');
 for (const [label, why] of [
-  ['Name of referring employee', 'asks for a person we do not have'],
   ['Please state your eligibility', '"state" is a verb here, not a region'],
   ['Middle Name', 'nothing in the profile says'],
 ]) {
@@ -256,6 +255,9 @@ for (const [label, why] of [
       C.answerFor(label, bare) === '', JSON.stringify(C.answerFor(label, bare)));
   }
 }
+
+t('  Name of referring employee     is N/A, never a made-up person',
+  C.answerFor('Name of referring employee', ROW) === 'N/A', JSON.stringify(C.answerFor('Name of referring employee', ROW)));
 
 console.log('\nAND THE ADAPTER NEVER MUTATES THE CALLER\'S ROW');
 {

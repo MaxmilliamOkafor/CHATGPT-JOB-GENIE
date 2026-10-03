@@ -175,8 +175,10 @@ console.log('\nAND NONE OF THE EXISTING ANSWERS MOVED');
   t('  cover letter field', C.answerFor('Cover letter', PROFILE) === PROFILE.cover_letter, 'regressed');
   t('  about yourself', C.answerFor('Tell us about yourself', PROFILE) === PROFILE.summary, 'regressed');
   t('  skills', /Python/.test(C.answerFor('Skills', PROFILE)), 'regressed');
-  t('  referral name stays empty',
-    C.answerFor('Name of referring employee', PROFILE) === '', 'regressed');
+  // Not referred: "N/A" is true, and a required box left empty stops the form.
+  t('  referral name is N/A when not referred, never a made-up person',
+    C.answerFor('Name of referring employee', PROFILE) === 'N/A'
+      && C.answerFor('Name of referring employee', Object.assign({}, PROFILE, { was_referred: 'Yes' })) === '', 'regressed');
   // Ticking a consent box is an action with legal weight taken in the
   // applicant's name, so it is opt-in: answered blank here, and filled
   // only when the caller passes allowConsent explicitly.
