@@ -1,4 +1,11 @@
-// ONE PAGE.
+// TWO PAGES AT FULL SIZE, NEVER SHRUNK TEXT.
+//
+// The generator no longer shrinks the type to squeeze a CV onto one page:
+// 9.5pt with no spacing reads as crammed, the look recruiters skip. A CV
+// that does not fit one page at full size runs to two, and the audit only
+// drops a bullet when the CV would run past the second page.
+//
+// (Previously: ONE PAGE.)
 //
 // A recruiter working through a stack decides whether to read a CV
 // before they decide what it says, and a second page is where a lot of
@@ -95,22 +102,31 @@ console.log('THE GENERATOR TIGHTENS BEFORE ANYTHING IS DROPPED');
   const m = DG.measureCv(out.cvText);
   t('  a CV that fits once tightened keeps every bullet',
     bullets(out.cvText) === before, before + ' -> ' + bullets(out.cvText));
-  t('  and it does fit', m.fitsOnePage, JSON.stringify(m));
+  t('  and it fits within two pages', m.heightTwips <= m.pageHeightTwips * 2, JSON.stringify(m));
+  t('  the type is never shrunk to fit', ['comfortable', 'tight'].indexOf(m.density) !== -1, m.density);
 }
 
 console.log('\nWHEN TYPOGRAPHY IS NOT ENOUGH, THE LEAST RELEVANT GO');
 {
-  const big = cvWith([6, 6, 5, 5]);
-  t('  the oversized CV genuinely does not fit at any density',
-    !DG.measureCv(big).fitsOnePage, JSON.stringify(DG.measureCv(big)));
+  {
+    // A CV that runs to a second page keeps every bullet.
+    const two = cvWith([6, 6, 5, 5]);
+    const out2 = audit(two);
+    t('  a two-page CV keeps every bullet', bullets(out2.cvText) === bullets(two), bullets(two) + ' -> ' + bullets(out2.cvText));
+  }
+  const big = cvWith([14, 14, 13, 13]);
+  const mb = DG.measureCv(big);
+  t('  the oversized CV genuinely runs past two pages',
+    mb.heightTwips > mb.pageHeightTwips * 2, JSON.stringify(mb));
 
   const out = audit(big);
   const m = DG.measureCv(out.cvText);
-  t('  after the audit it fits', m.fitsOnePage, JSON.stringify(m));
-  t('  and the report agrees with the generator', out.report.onePage === m.fitsOnePage,
-    'report.onePage=' + out.report.onePage + ' generator=' + m.fitsOnePage);
+  const fitsTwo = m.heightTwips <= m.pageHeightTwips * 2;
+  t('  after the audit it fits two pages', fitsTwo, JSON.stringify(m));
+  t('  and the report agrees with the generator', !!out.report.onePage === fitsTwo,
+    'report.onePage=' + out.report.onePage + ' generator=' + fitsTwo);
   t('  the drop is reported as a fix',
-    out.report.fixes.some((f) => /Fitted to one page/.test(f)),
+    out.report.fixes.some((f) => /Fitted to two pages/.test(f)),
     JSON.stringify(out.report.fixes));
 
   const pr = perRole(out.cvText);
@@ -130,7 +146,7 @@ console.log('\nWHAT IT WILL NOT DO TO GET THERE');
 {
   // A keyword that appears in exactly one bullet, in the oldest role --
   // the first place a bottom-up trim would take from.
-  const big = cvWith([6, 6, 5, 5])
+  const big = cvWith([14, 14, 13, 13])
     .replace('Data Analyst\nAugust 2017 - March 2021\n' + BULLET + '1.',
              'Data Analyst\nAugust 2017 - March 2021\n- Owned the Snowflake migration end to end.');
   const out = audit(big, ['Kafka', 'Snowflake']);

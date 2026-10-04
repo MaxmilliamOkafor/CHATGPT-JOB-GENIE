@@ -2601,8 +2601,11 @@
   function _fits(cvText) {
     const G = (typeof window !== 'undefined' && window.DocxGenerator)
       || (typeof global !== 'undefined' && global.DocxGenerator);
+    // TWO PAGES AT FULL SIZE. The text is no longer shrunk to make one page
+    // (docx-generator.js), so a bullet is only spent when the CV would run
+    // past a second page; a CV with real experience on it keeps it.
     if (G && typeof G.measureCv === 'function') {
-      try { return !!G.measureCv(cvText).fitsOnePage; } catch (e) { return true; }
+      try { const m = G.measureCv(cvText); return !!m.fitsOnePage || !m.pageHeightTwips || m.heightTwips <= m.pageHeightTwips * 2; } catch (e) { return true; }
     }
     return true;
   }
@@ -8943,7 +8946,7 @@
               + 'across the longest roles (never below two per role, never the sole '
               + 'mention of a keyword)');
           }
-          report.fixes.push('Fitted to one page: ' + spent.join('; '));
+          report.fixes.push('Fitted to two pages: ' + spent.join('; '));
         }
         report.onePage = fitted.fits;
         // NOTHING WAS CUT, BECAUSE CUTTING WOULD NOT HAVE WORKED.

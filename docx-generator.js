@@ -534,11 +534,14 @@
   // tightest is used and the CV runs to two pages -- which is the
   // honest outcome for a CV with more on it than a page holds, and far
   // better than a page of unreadable 7pt or a silently truncated role.
+  // THE TEXT IS NEVER SHRUNK. Two smaller-font profiles used to squeeze a
+  // long CV onto one page at 9.5pt with almost no spacing, which is the
+  // crammed, small-print look recruiters read as overqualified and skip.
+  // A CV that does not fit one page at full size now runs to two pages at
+  // normal spacing instead.
   const DENSITY = [
     { name: 'comfortable', sz: 0, space: 1.00 },
     { name: 'tight', sz: 0, space: 0.70 },
-    { name: 'compact', sz: -1, space: 0.55 },
-    { name: 'dense', sz: -2, space: 0.45 },
   ];
   // 9pt body is the floor. Below that a document stops reading as a
   // professional CV and starts reading as someone hiding how much they
@@ -1849,6 +1852,12 @@
         density = DENSITY[i].name;
         heightTwips = h;
         if (h <= usableH) break;
+      }
+      // Two pages either way: give them normal spacing, not the tight one.
+      if (heightTwips > usableH) {
+        bodyXml = applyDensity(baseXml, DENSITY[0]);
+        density = DENSITY[0].name;
+        heightTwips = estimateHeightTwips(bodyXml, usableW);
       }
 
       const files = [

@@ -264,6 +264,7 @@
       if (r.apply.state === 'already') return { status: 'skipped', reason: why || 'You have already applied to this job.' };
       if (r.apply.state === 'ready') return { status: 'ready', reason: why || 'Filled and checked on the final page. Review it and press Submit.' };
       if (r.apply.state === 'closed') return { status: 'skipped', reason: why || 'This posting is closed.' };
+      if (r.apply.state === 'held') return { status: 'skipped', reason: why || 'Held back so this employer does not see too many applications from you.', held: true };
       return { status: 'needs-you', reason: why || 'Some steps are left for you on the tab.' };
     }
     const a = r.attached || {};
@@ -306,6 +307,7 @@
     const c = r.status ? { status: r.status, reason: r.reason || '' } : classify(r);
     j.status = c.status;
     j.reason = c.reason;
+    if (c.held) { j.held = true; j.alreadyApplied = true; } else delete j.held;
     j.finishedAt = Number(now) || Date.now();
     if (r.title && !j.title) j.title = String(r.title).slice(0, 160);
     if (r.company && !j.company) j.company = String(r.company).slice(0, 120);
@@ -321,10 +323,45 @@
     const s = normalise(state);
     const j = find(s, id);
     if (!j || j.status === 'running' && s.run.currentId === id && s.run.state === 'running') return s;
+    // Run anyway on a held job is your decision: the limit is not applied again.
+    if (j.held) { j.override = true; delete j.held; }
     j.status = 'queued';
     j.reason = '';
     if (s.run.currentId === id) { s.run.currentId = null; s.run.startedAt = 0; }
     return s;
+  }
+
+  // ── NOT TOO MANY AT ONE EMPLOYER, NOT ALL OVER THE PLACE ─────────────
+  // One company's recruiters see every application you send them, in one
+  // list. Five jobs there reads as someone who will take anything; two
+  // jobs in two different fields reads as someone who does not know what
+  // they do. So, per employer and per 30 days: at most two applications,
+  // both in the same field. A job well below your level (intern, graduate,
+  // junior with years of experience behind you) is held too. Each hold
+  // says why, and Run anyway goes ahead.
+  const HOLD_DAYS = 30, PER_COMPANY = 2;
+  function companyKey(name) {
+    return String(name || '').toLowerCase().replace(/&/g, ' and ').replace(/\b(?:inc|ltd|limited|llc|plc|gmbh|corp|corporation|co|group|holdings|the)\b/g, ' ')
+      .replace(/[^a-z0-9]+/g, '');
+  }
+  const EARLY = /\b(?:intern(?:ship)?s?|graduate|grad|new grad|entry[- ]level|junior|jr\.?|apprentice(?:ship)?|trainee|working student|placement|student)\b/i;
+  function holdFor(job, jobs, opts) {
+    const o = opts || {};
+    const now = Number(o.now) || Date.now();
+    const title = String(job && job.title || ''), company = companyKey(job && job.company);
+    if (o.years >= 3 && EARLY.test(title)) return 'Held: "' + title + '" is well below your level, and applying reads as overqualified. Press Run anyway to apply.';
+    if (!company) return '';
+    const key = canonical(job && job.url);
+    const earlier = (Array.isArray(jobs) ? jobs : []).filter((x) => x && x !== job && canonical(x.url) !== key
+      && /^(submitted|ready|needs-you)$/.test(x.status || '') && companyKey(x.company) === company
+      && now - (Number(x.finishedAt) || 0) < HOLD_DAYS * 86400000);
+    const name = String(job.company || '').trim();
+    if (earlier.length >= PER_COMPANY) return 'Held: you have already applied to ' + earlier.length + ' jobs at ' + name + ' in the last 30 days, and their recruiters see them all together. Press Run anyway to apply.';
+    const fieldOf = typeof o.fieldOf === 'function' ? o.fieldOf : () => '';
+    const mine = fieldOf(title);
+    const other = earlier.find((x) => { const f = fieldOf(x.title); return mine && f && f !== mine; });
+    if (other) return 'Held: you applied for "' + other.title + '" at ' + name + ' recently, and a job in another field there makes you look unfocused. Press Run anyway to apply.';
+    return '';
   }
 
   function remove(state, id) {
@@ -369,7 +406,7 @@
 
   const api = {
     STORAGE_KEY, JOB_TIMEOUT_MS, GAP_MS, STATUS, FINISHED,
-    canonical, parseInput, jobsFromText, csvRows, isJobLink, empty, normalise, appliedIndex, addJobs, find, next,
+    canonical, parseInput, jobsFromText, csvRows, isJobLink, empty, normalise, appliedIndex, addJobs, find, next, holdFor, companyKey,
     classify, start, finish, requeue, remove, clearFinished, isStale, counts, toCsv,
   };
   root.BulkQueue = api;

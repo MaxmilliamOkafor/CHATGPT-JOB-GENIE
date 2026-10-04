@@ -33,9 +33,21 @@
   async function widenWindowOnce() {
     const got = await chrome.storage.local.get([K.settings]);
     const cur = got[K.settings];
-    if (!cur || cur.windowWidenedV1) return cur || null;
-    const next = Object.assign({}, cur, { windowWidenedV1: true });
-    if (!next.time || next.time === '24hours') next.time = 'week';
+    if (!cur || (cur.windowWidenedV1 && cur.levelSetV1)) return cur || null;
+    const next = Object.assign({}, cur);
+    if (!cur.windowWidenedV1) {
+      next.windowWidenedV1 = true;
+      if (!next.time || next.time === '24hours') next.time = 'week';
+    }
+    // Intern and junior/graduate jobs are well below your level and read
+    // as overqualified: left out by default, once. Untick them on the page
+    // to see them again.
+    if (!cur.levelSetV1) {
+      next.levelSetV1 = true;
+      const lv = Array.isArray(next.excludeSeniority) ? next.excludeSeniority.slice() : [];
+      for (const k of ['intern', 'junior']) if (lv.indexOf(k) === -1) lv.push(k);
+      next.excludeSeniority = lv;
+    }
     await chrome.storage.local.set({ [K.settings]: next });
     return next;
   }

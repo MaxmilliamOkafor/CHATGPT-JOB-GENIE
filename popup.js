@@ -2427,6 +2427,27 @@ class ATSTailor {
   // The tailored CV and cover letter already generated for THIS job, ready
   // to attach. Only files that actually exist are returned, so
   // {{attachment_note}} can never claim an attachment that is not there.
+  // "DEAR WHITNEY", NOT "DEAR HIRING TEAM". When the note goes to a named
+  // person, the cover letter attached to it greets them by name. Only the
+  // copy on the email changes, only a generic greeting is replaced, and
+  // only when that person is the one the note is addressed to.
+  followupNamedCover() {
+    try {
+      const g = this.generatedDocuments || {};
+      const d = this.jdContact || g.jdContact || {};
+      const first = String(d.contactFirstName || '').trim();
+      const to = document.getElementById('followupTo')?.value.trim().toLowerCase() || '';
+      if (!first || !/^[A-Za-z\u00C0-\u024F'-]{2,30}$/.test(first) || !g.coverLetter || typeof DocxGenerator === 'undefined' || !DocxGenerator.fromCoverLetterText) return null;
+      if (!to || String(d.email || '').toLowerCase() !== to) return null;
+      const GENERIC = /^(\s*)Dear (?:Hiring (?:Team|Manager|Committee)|Recruitment Team|Recruiting Team|Talent (?:Acquisition )?Team|Sir or Madam|Sir\/Madam|[A-Z][\w&.' -]{0,40} (?:Team|Hiring Team)),/m;
+      if (!GENERIC.test(g.coverLetter)) return null;
+      const text = g.coverLetter.replace(GENERIC, '$1Dear ' + first.charAt(0).toUpperCase() + first.slice(1) + ',');
+      const baseName = String(g.coverDocxFileName || g.coverFileName || 'Cover_Letter').replace(/\.(pdf|docx|txt)$/i, '');
+      const r = DocxGenerator.fromCoverLetterText(text, { name: baseName, filename: baseName + '.docx' });
+      return r && r.success && r.base64 ? { filename: r.filename || baseName + '.docx', base64: r.base64 } : null;
+    } catch (e) { return null; }
+  }
+
   followupAttachments() {
     if (document.getElementById('followupAttachToggle')?.checked === false) return [];
     // A job applied to with the CV uploaded on the website: that CV goes
@@ -2449,7 +2470,7 @@ class ATSTailor {
     const out = [];
     const cv = pick(g.cvDocx, g.cvDocxFileName, g.cvPdf, g.cvFileName, 'CV');
     if (cv) out.push(cv);
-    const cover = pick(g.coverDocx, g.coverDocxFileName, g.coverPdf, g.coverFileName, 'Cover_Letter');
+    const cover = this.followupNamedCover() || pick(g.coverDocx, g.coverDocxFileName, g.coverPdf, g.coverFileName, 'Cover_Letter');
     if (cover) out.push(cover);
     return out;
   }

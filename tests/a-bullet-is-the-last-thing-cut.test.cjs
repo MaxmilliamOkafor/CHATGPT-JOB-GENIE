@@ -119,12 +119,11 @@ console.log('WHEN THE PAGE CANNOT BE REACHED, NOTHING IS CUT');
   t('  no role was taken to the floor of two',
     !bulletsPerRole(out.cvText).some((n) => n === 2),
     JSON.stringify(bulletsPerRole(out.cvText)));
-  t('  and the report says so, rather than claiming a fix',
-    out.report.warnings.some((w) => w.kind === 'two-pages'),
+  // Two pages at full size is now the intended layout (text is never
+  // shrunk to make one), so a CV within two pages is not a problem to warn about.
+  t('  and a CV within two pages is not reported as a problem',
+    !out.report.warnings.some((w) => w.kind === 'two-pages'),
     JSON.stringify(out.report.warnings.map((w) => w.kind)));
-  t('  ...naming what would actually have to come down',
-    out.report.warnings.some((w) => w.kind === 'two-pages'
-      && /project|certification|summary/i.test(w.note)), 'the warning gives no direction');
   t('  and no trim is reported as a fix',
     !out.report.fixes.some((f) => /Fitted to one page/.test(f)),
     JSON.stringify(out.report.fixes.filter((f) => /Fitted/.test(f))));

@@ -186,6 +186,27 @@
       }
     } catch (e) {}
 
+    // NOT TOO MANY AT ONE EMPLOYER, NOT ALL OVER THE PLACE (bulk-queue.js
+    // holdFor). Checked before any tailoring, so a held job costs nothing.
+    try {
+      const store = await chrome.storage.local.get(['jg_bulk_v2', 'ats_profile']);
+      const q = store.jg_bulk_v2;
+      const jobs = q && Array.isArray(q.jobs) ? q.jobs : [];
+      const qj = jobs.find((j) => j.id === jobId);
+      if (window.BulkQueue && window.BulkQueue.holdFor && !(qj && qj.override)) {
+        const prof = app._cachedProfile || store.ats_profile || {};
+        const exp = prof.professional_experience || prof.professionalExperience || [];
+        const starts = (Array.isArray(exp) ? exp : []).map((e) => String((e && (e.start_date || e.startDate || e.dates || e.start)) || '').match(/(19|20)\d\d/)).filter(Boolean).map((m) => Number(m[0]));
+        const years = starts.length ? new Date().getFullYear() - Math.min.apply(null, starts) : 0;
+        const fieldOf = (window.ContactEnrichment && window.ContactEnrichment.disciplineOf) || null;
+        const why = window.BulkQueue.holdFor({ title: app.currentJob.title, company: app.currentJob.company, url: app.currentJob.url }, jobs, { years, fieldOf });
+        if (why) {
+          await report({ ok: true, apply: { state: 'held', reason: why }, title: app.currentJob.title, company: app.currentJob.company });
+          return;
+        }
+      }
+    } catch (e) {}
+
     // A posting the board no longer lists is closed: skipped before any
     // tailoring, so it costs nothing.
     if (window.ApplyDriver) {
