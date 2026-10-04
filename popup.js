@@ -4640,7 +4640,7 @@ class ATSTailor {
       'apollo-ui-changed': 'Apollo’s search did not load a readable contact table. No recipient was guessed. Open Apollo to check its page.',
       'apollo-timeout': 'Apollo did not finish loading in time. The lookup stopped without guessing a recipient.',
       'apollo-busy': 'Another Apollo lookup is running. Let it finish before retrying this job.',
-      'apollo-email-unavailable': 'Relevant contacts were found, but no usable work email was available within the two-contact limit.',
+      'apollo-email-unavailable': 'Relevant contacts were found, but Apollo showed no usable work email for the best match after one credit.',
       'apollo-other-firm': 'Apollo found people under this name, but their emails belong to a different firm than this employer\'s website.',
       'apollo-navigation-changed': 'The Apollo lookup page changed unexpectedly. Lookup stopped.',
       'apollo-cancelled': 'Apollo lookup was stopped because contact lookup was switched off or the provider changed.',

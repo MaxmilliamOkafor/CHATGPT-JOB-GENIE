@@ -112,9 +112,59 @@
     const isVerified = words => (/(?:^|[^a-z])verified/i.test(words) || /(?:e-?mail|envelope|message)[ _-]?(?:check|ok|success|valid)|check[ _-]?(?:circle|mark|badge)|(?:^|[^a-z])valid(?:ated)?(?:[^a-z]|$)/i.test(words)) && !NOT_VERIFIED.test(words);
     const REVEAL = /\b(?:access|get|reveal|show|view|unlock)\s+(?:work\s+|business\s+)?e-?mails?\b/i;
 
-    const tables = [...document.querySelectorAll('table,[role="table"],[role="grid"],[role="treegrid"]')].filter(visible);
+    // Any link to a person's page, however Apollo writes it: "#/people/x",
+    // "/#/people/x" or the full address.
+    const PERSON = /#\/people\/[^/?#]+/;
     const rows = [];
     const bindings = new Map();
+    // An address shown as text, or only as a mailto link behind an icon.
+    const emailsOf = cell => [...(text(cell).match(EMAIL_RE) || []),
+      ...[...cell.querySelectorAll('a[href^="mailto:" i]')].map(a => (a.getAttribute('href') || '').replace(/^mailto:/i, '').split('?')[0])].filter(Boolean);
+    // At the employer: its known domain, or a domain carrying its name
+    // ("shift-technology.com" for "Shift Technology") when the domain is unknown.
+    const atCompany = (e, company) => {
+      if (atEmployer(e)) return true;
+      if (domain) return false;
+      const label = e.split('@')[1].toLowerCase().split('.')[0].replace(/[^a-z0-9]/g, '');
+      const co = String(company || '').toLowerCase().replace(/\b(?:inc|ltd|limited|llc|plc|gmbh|corp|group|the)\b/g, '').replace(/[^a-z0-9]/g, '');
+      return label.length >= 3 && co.length >= 3 && (co.startsWith(label) || label.startsWith(co));
+    };
+    const addRow = (href, name, title, company, place, emailCell) => {
+      if (!href || bindings.has(href) || !name || !title || !company || !emailCell) return;
+      const email = pickEmail(emailsOf(emailCell));
+      const words = text(emailCell) + ' ' + badgeWords(emailCell);
+      // SHOWN BY APOLLO AT THE EMPLOYER, WITH NO WARNING: good to send.
+      // Apollo marks a verified address with an icon only, whose name the page
+      // may not give away, and an address held back as unverified, guessed or
+      // risky with a warning. So an address at the employer's own domain with
+      // no warning on it counts; one with a warning still waits for you.
+      const marked = isVerified(words);
+      const warned = NOT_VERIFIED.test(words);
+      const verified = !!email && (marked || (!warned && atCompany(email, company)));
+      const buttons = [...emailCell.querySelectorAll('button,[role="button"]')].filter(visible);
+      const reveal = buttons.filter(b => { const label = (text(b) + ' ' + (b.getAttribute('aria-label') || '')).trim();
+        return REVEAL.test(label) && !/mobile|phone|number|export|sequence|send/i.test(label) && !b.disabled && b.getAttribute('aria-disabled') !== 'true'; });
+      const p = { id: href, name, title, company, location: place, email,
+        verified, verificationStatus: marked ? 'verified' : verified ? 'shown-by-apollo' : warned ? 'warned' : 'unknown', canReveal: reveal.length === 1,
+        sourceUrl: new URL(href, location.href).href };
+      rows.push(p); bindings.set(p.id, { p, button: reveal[0], cell: emailCell });
+    };
+    // APOLLO'S OWN COLUMN LABELS FIRST. Each cell carries what it holds
+    // (data-id="contact.emails", "contact.job_title", "contact.account",
+    // "contact.location"), which stays right when columns are renamed,
+    // reordered or hidden. The headings are the fallback below.
+    for (const row of document.querySelectorAll('[role="row"]')) {
+      const emailCell = row.querySelector('[data-id="contact.emails"]');
+      if (!emailCell || !visible(row)) continue;
+      const anchor = [...row.querySelectorAll('a[href]')].find(a => PERSON.test(a.getAttribute('href') || ''));
+      if (!anchor) continue;
+      const account = row.querySelector('[data-id="contact.account"]');
+      const companyAnchor = [...(account?.querySelectorAll('a[href]') || [])].find(e => text(e));
+      addRow(anchor.getAttribute('href'), text(anchor), text(row.querySelector('[data-id="contact.job_title"]')),
+        text(companyAnchor || account).replace(/\s*\b(?:Save|Access)\b.*$/i, '').trim(), text(row.querySelector('[data-id="contact.location"]')), emailCell);
+    }
+
+    const tables = [...document.querySelectorAll('table,[role="table"],[role="grid"],[role="treegrid"]')].filter(visible);
     for (const table of tables) {
       const headers = [...table.querySelectorAll('th,[role="columnheader"]')].map(e => text(e).toLowerCase());
       const index = re => headers.findIndex(h => re.test(h));
@@ -134,28 +184,15 @@
         // one, and the name was then read from the checkbox. The column is
         // re-anchored on the one cell holding the person's own link, and
         // only a whole-row shift is accepted.
-        const personCell = raw.findIndex(c => [...c.querySelectorAll('a[href]')].some(a => /^#\/people\/[^/?#]+|^https:\/\/app\.apollo\.io\/#\/people\/[^/?#]+/.test(a.getAttribute('href') || '')));
+        const personCell = raw.findIndex(c => [...c.querySelectorAll('a[href]')].some(a => PERSON.test(a.getAttribute('href') || '')));
         const shift = personCell < 0 ? 0 : personCell - ni;
         if (Math.abs(shift) > 2) continue;
         const cells = shift > 0 ? raw.slice(shift) : shift < 0 ? [...Array(-shift).fill(null), ...raw] : raw;
         const anchor = cells[ni]?.querySelector('a[href]');
         const href = anchor?.getAttribute('href') || '';
-        if (!/^#\/people\/[^/?#]+/.test(href) && !/^https:\/\/app\.apollo\.io\/#\/people\/[^/?#]+/.test(href)) continue;
-        const name = text(anchor), title = text(cells[ti]);
+        if (!PERSON.test(href)) continue;
         const companyAnchor = [...(cells[ci]?.querySelectorAll('a[href]') || [])].find(e => text(e));
-        const company = text(companyAnchor || cells[ci]);
-        if (!name || !title || !company) continue;
-        const emailCell = cells[ei];
-        if (!emailCell) continue;
-        const email = pickEmail(text(emailCell).match(EMAIL_RE) || []);
-        const verified = !!email && isVerified(text(emailCell) + ' ' + badgeWords(emailCell));
-        const buttons = [...emailCell.querySelectorAll('button,[role="button"]')].filter(visible);
-        const reveal = buttons.filter(b => { const label = (text(b) + ' ' + (b.getAttribute('aria-label') || '')).trim();
-          return REVEAL.test(label) && !/mobile|phone|number|export|sequence|send/i.test(label) && !b.disabled && b.getAttribute('aria-disabled') !== 'true'; });
-        const p = { id: href, name, title, company, location: li < 0 ? '' : text(cells[li]), email,
-          verified, verificationStatus: verified ? 'verified' : 'unknown', canReveal: reveal.length === 1,
-          sourceUrl: new URL(href, location.href).href };
-        rows.push(p); bindings.set(p.id, { p, button: reveal[0], cell: emailCell });
+        addRow(href, text(anchor), text(cells[ti]), text(companyAnchor || cells[ci]), li < 0 ? '' : text(cells[li]), cells[ei]);
       }
     }
     // Right after "Access email" for this person, Apollo may show the address
@@ -164,6 +201,21 @@
     // account menu's address is never taken for theirs.
     if (action === 'snapshot' && expected?.revealing) {
       const match = bindings.get(expected.revealing);
+      // Some accounts ask to confirm after "Access email". Pressed once, for
+      // the person Job Genie just asked about, and never on a popup about
+      // upgrading, buying or a plan.
+      if (match && !match.p.email) {
+        const done = (globalThis.__jgConfirmed = globalThis.__jgConfirmed || new Set());
+        if (!done.has(expected.revealing)) {
+          for (const dlg of [...document.querySelectorAll('[role="dialog"],[role="alertdialog"]')].filter(visible)) {
+            const words = text(dlg);
+            if (!/e-?mail|credit|reveal|access/i.test(words) || /upgrade|purchase|\bbuy\b|billing|subscri|pricing|\bplan\b|trial|payment/i.test(words)) continue;
+            const ok = [...dlg.querySelectorAll('button,[role="button"]')].filter(visible)
+              .find(b => /^(?:access(?: email)?|reveal(?: email)?|confirm|continue|yes)\b/i.test(text(b)) && !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+            if (ok) { done.add(expected.revealing); ok.click(); break; }
+          }
+        }
+      }
       if (match && !match.p.email) {
         const pops = [...document.querySelectorAll('[role="dialog"],[role="menu"],[role="tooltip"],[role="listbox"],[data-radix-popper-content-wrapper],[class*="popover" i],[class*="dropdown" i],[class*="tippy" i]')].filter(visible);
         const names = match.p.name.toLowerCase().split(/\s+/).map(n => n.replace(/[^a-z]/g, '')).filter(n => n.length >= 3);
@@ -173,8 +225,10 @@
         if (email) {
           const pop = pops.find(p => text(p).includes(email));
           match.p.email = email;
-          match.p.verified = isVerified(text(pop) + ' ' + badgeWords(pop));
-          match.p.verificationStatus = match.p.verified ? 'verified' : 'unknown';
+          const pw = text(pop) + ' ' + badgeWords(pop);
+          const pm = isVerified(pw), pwarn = NOT_VERIFIED.test(pw);
+          match.p.verified = pm || (!pwarn && atCompany(email, match.p.company));
+          match.p.verificationStatus = pm ? 'verified' : match.p.verified ? 'shown-by-apollo' : pwarn ? 'warned' : 'unknown';
         }
       }
     }
@@ -194,12 +248,14 @@
     }
     if (action === 'snapshot' && expected?.hovering) {
       const match = bindings.get(expected.hovering);
-      if (match && match.p.email && !match.p.verified) {
+      // Read for every address not explicitly marked verified: a warning in
+      // the tooltip ("Unverified email") always wins over "no warning shown".
+      if (match && match.p.email && match.p.verificationStatus !== 'verified') {
         const tips = [...document.querySelectorAll('[role="tooltip"],[class*="tooltip" i],[class*="tippy" i],[data-radix-popper-content-wrapper],[class*="popover" i]')].filter(visible);
         const words = tips.map(t => text(t) + ' ' + badgeWords(t)).join(' ');
         if (words.trim()) {
-          match.p.verified = isVerified(words);
-          match.p.verificationStatus = match.p.verified ? 'verified' : 'unknown';
+          if (NOT_VERIFIED.test(words)) { match.p.verified = false; match.p.verificationStatus = 'warned'; }
+          else if (isVerified(words)) { match.p.verified = true; match.p.verificationStatus = 'verified'; }
           match.p.tooltip = words.slice(0, 120);
         }
       }
@@ -391,7 +447,9 @@
         const best = results.length ? Math.max(...results.map(r => r.score)) : -Infinity;
         if (candidate.score <= best) continue;
         const already = revealed.includes(candidate.id);
-        if (!already && (!candidate.canReveal || revealed.length >= 2)) continue;
+        // ONE CREDIT PER JOB, on the best-matched person: the candidates are
+        // in score order, so the first one without a free email is the one.
+        if (!already && (!candidate.canReveal || revealed.length >= 1)) continue;
         await chrome.tabs.update(tab.id, { url: candidate.query, active: false });
         const current = await waitFor(candidate, 15000, false);
         if (!current) continue;
@@ -415,7 +473,7 @@
       // screen: hover its status icon and read the tooltip, once.
       results.sort((a, b) => b.score - a.score);
       const top = results[0];
-      if (top && !top.verified && Date.now() < deadline + 15000) {
+      if (top && top.verificationStatus !== 'verified' && Date.now() < deadline + 15000) {
         try {
           await chrome.tabs.update(tab.id, { url: top.query, active: false });
           const shown = await waitFor(top, 15000, true);
@@ -425,7 +483,11 @@
               await delay(500);
               const s = await step('snapshot', { query: top.query, domain, hovering: top.id });
               const p = (s.rows || []).find(p => p.id === top.id && p.name === top.name);
-              if (p && p.verified) { top.verified = true; top.verificationStatus = 'verified'; top.matchReasons = top.matchReasons.map(r => /^Email status/.test(r) ? 'Email status: verified' : r); break; }
+              if (p && (p.verificationStatus === 'verified' || p.verificationStatus === 'warned')) {
+                top.verified = p.verified; top.verificationStatus = p.verificationStatus;
+                top.matchReasons = top.matchReasons.map(r => /^Email status/.test(r) ? 'Email status: ' + p.verificationStatus : r);
+                break;
+              }
             }
           }
         } catch (_) { /* the status stays unknown; the address is still offered for review */ }

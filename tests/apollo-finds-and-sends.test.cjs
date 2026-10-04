@@ -141,9 +141,12 @@ test('an icon with no words is hovered and its tooltip read', () => {
   document.querySelector('svg').addEventListener('mouseover', () => {
     const tip = dom.window.document.createElement('div'); tip.setAttribute('role', 'tooltip'); tip.textContent = 'Verified'; document.body.appendChild(tip);
   });
-  assert.equal(B.pageStep('snapshot', {}).rows[0].verified, false);
+  // Before the hover: shown by Apollo at the employer with no warning, but not
+  // explicitly marked, so the tooltip is still read.
+  assert.equal(B.pageStep('snapshot', {}).rows[0].verificationStatus, 'shown-by-apollo');
   assert.equal(B.pageStep('hover', { id: '#/people/p1' }).hovered, true);
-  assert.equal(B.pageStep('snapshot', { hovering: '#/people/p1' }).rows[0].verified, true);
+  const after = B.pageStep('snapshot', { hovering: '#/people/p1' }).rows[0];
+  assert.equal(after.verified, true); assert.equal(after.verificationStatus, 'verified');
 });
 
 test('a tooltip that says unverified keeps it unverified', () => {
@@ -177,4 +180,43 @@ test('"Remote - US", "Hybrid (USA)" and "Remote - Ireland" name their country', 
   assert.equal(E.countryOf('Remote - Ireland'), 'ireland');
   assert.equal(E.countryOf('Tysons, VA'), 'united states');
   assert.equal(E.countryOf('Remote'), '');
+});
+
+// From the user's own Apollo: every email sits behind "Access email", the
+// verified mark is an icon with no readable name, and some accounts ask to
+// confirm. One credit, on the best match, and the address is used.
+test('an address Apollo shows at the employer, with no warning, is good to send', () => {
+  page(grid('<svg class="zp_k3"><path d="M1 1"></path></svg><span class="zp_q7">aoife.byrne@acme.ai</span>'));
+  const p = B.pageStep('snapshot', {}).rows[0];
+  assert.equal(p.verified, true);
+  page(grid('<span>aoife.byrne@gmail.com</span>'));
+  assert.equal(B.pageStep('snapshot', {}).rows[0].verified, false);
+  page(grid('<span title="Risky email">aoife.byrne@acme.ai</span>'));
+  assert.equal(B.pageStep('snapshot', {}).rows[0].verified, false);
+});
+test('Apollo\'s own column labels and "/#/people/" links are read', () => {
+  page(`<div role="grid"><div role="row" aria-rowindex="2"><div role="cell" data-id="contact.name"><a href="/#/people/p9">Tallulah Axinn</a></div>
+    <div role="cell" data-id="contact.job_title">Data Science Manager</div><div role="cell" data-id="contact.account"><a href="#/organizations/s">Shift Technology</a><button>Save</button></div>
+    <div role="cell" data-id="contact.emails"><a href="mailto:tallulah.axinn@shift-technology.com"><svg></svg></a></div></div></div>`);
+  const p = B.pageStep('snapshot', {}).rows[0];
+  assert.deepEqual([p.name, p.title, p.company, p.email], ['Tallulah Axinn', 'Data Science Manager', 'Shift Technology', 'tallulah.axinn@shift-technology.com']);
+});
+test('Apollo\'s confirm popup is pressed once after Access email, never an upgrade popup', () => {
+  const dom = page(grid('<button>Access email</button>') + '<div role="dialog"><p>Access email? This uses 1 credit.</p><button id="ok">Confirm</button></div>'
+    + '<div role="dialog"><p>Upgrade your plan to get more credits</p><button id="up">Continue</button></div>');
+  let ok = 0, up = 0;
+  document.getElementById('ok').addEventListener('click', () => ok++);
+  document.getElementById('up').addEventListener('click', () => up++);
+  globalThis.__jgConfirmed = new Set();
+  B.pageStep('snapshot', { revealing: '#/people/p1' });
+  B.pageStep('snapshot', { revealing: '#/people/p1' });
+  assert.equal(ok, 1); assert.equal(up, 0);
+  // Without a reveal in progress, no popup is ever pressed.
+  globalThis.__jgConfirmed = new Set();
+  B.pageStep('snapshot', {});
+  assert.equal(ok, 1);
+});
+test('one credit per job, on the best match', () => {
+  const src = fs.readFileSync(path.join(root, 'apollo-browser.js'), 'utf8');
+  assert.match(src, /if \(!already && \(!candidate\.canReveal \|\| revealed\.length >= 1\)\) continue;/);
 });
