@@ -408,6 +408,8 @@
   const STOCK_CLOSE = /^(?:I (?:would )?welcome the (?:opportunity|chance) to discuss|I look forward to (?:the opportunity (?:of|to) )?discuss(?:ing)?|I would (?:love|welcome) the (?:opportunity|chance) to discuss) (?:how|my|the ways?)\b[^.]*\.$/i;
   const EXCITED = /^I am (?:excited|thrilled|eager|enthusiastic) (?:about|by|at) (?:the )?(?:opportunity|prospect|chance)\b[^.]*\.$/i;
   const CLOSE_LINE = 'I am available for a call whenever suits you.';
+  const FIT_TALK = /\b(?:resonates? with|aligns? (?:well |closely |perfectly |strongly )?with (?:the |your |their )?(?:requirements|role|position|needs|values|goals|vision)|particularly (?:motivating|exciting|appealing)|professional values|I am confident (?:that )?(?:my|I)\b|(?:deeply |truly )?passionate about)\b/i;
+  const FLUFF = /\b(?:effective|innovative|impactful|tailored|meaningful) (?:digital )?solutions\b|\bdirectly impact\w*|\bmake a (?:real |meaningful |lasting )?(?:difference|impact)\b|\binnovative digital\b/i;
   // A full stop inside "£3.2m" or "Node.js" does not end a sentence.
   const sentencesOf = (p) => (String(p).match(/(?:[^.!?]|[.!?](?![\s]|$))+(?:[.!?]+(?=\s|$)|$)/g) || []).map((s) => s.trim()).filter(Boolean);
   const upperFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -512,6 +514,18 @@
         s = s.replace(/,\s*(?:where|as|since|because)\s+(?:my|I)\b[^.]*?\balign(?:s|ed)?\s+(?:perfectly |closely |well |strongly )?with\b[^.]*\./i, '.');
         if (/\balign(?:s|ed)?\s+(?:perfectly |closely |well |strongly )?with (?:your|the company['’]s|its|our) (?:mission|values|vision|goals|purpose|culture)\b/i.test(s)) continue;
         if (EXCITED.test(s)) continue;
+        // Sentences that only praise the fit, with nothing checkable in
+        // them: "This experience aligns well with the requirements",
+        // "This mission resonates with my experience", "...is
+        // particularly motivating", "solutions that directly impact...".
+        if (FIT_TALK.test(s) || (!/\d/.test(s) && FLUFF.test(s))) continue;
+        // "As a Full Stack Engineer, I..." claims the job's title. Kept
+        // only when the CV shows it was held.
+        s = s.replace(/^As an? ([A-Z][\w&/+ -]{0,40}?\b(?:Engineer|Developer|Manager|Analyst|Designer|Architect|Scientist|Lead|Director|Consultant|Specialist|Officer|Administrator|Technician|Coordinator|Associate|Head|Executive|Advisor|Strategist|Researcher))(?=,| with\b)(?:\s+with\b[^,]*)?,\s+I\b/, (m0, title) => (roleLines && new RegExp('\\b' + esc(title) + '\\b', 'i').test(roleLines) ? m0 : 'I'));
+        // "with a strong background in product design": a field the CV
+        // never names is not claimed.
+        s = s.replace(/,?\s+with an? (?:strong |solid |proven |deep |extensive )?(?:background|expertise|experience) in ([a-z][\w &/-]{2,40}?)(?=,|\.|\s+and\b|\s+I\b)/i, (m0, field) => (o.cvText && new RegExp('\\b' + esc(field) + '\\b', 'i').test(o.cvText) ? m0 : ''));
+        s = cutPadding(s.replace(/,?\s+through effective (?:communication|collaboration)(?: of [^,.]*)?(?=[,.])/i, ''));
         if (STOCK_CLOSE.test(s)) {
           if (haveClose || /whenever suits you/i.test(out.slice(i).join(' '))) continue;
           s = CLOSE_LINE;
@@ -524,7 +538,7 @@
           (m0, at, v) => (PAST[v.toLowerCase()] ? 'At ' + at + ', I ' + PAST[v.toLowerCase()] : m0));
         // The words that say nothing: the figure says it, or nothing does.
         s = s.replace(/\s+(?:significantly|substantially|dramatically|greatly|effectively|efficiently|seamlessly|successfully)(?=[\s,.;])/gi, '')
-          .replace(/\b(?:impactful|cutting[- ]edge|state[- ]of[- ]the[- ]art|world[- ]class|best[- ]in[- ]class|seamless|robust)\s+/gi, '')
+          .replace(/\b(?:impactful|innovative|cutting[- ]edge|state[- ]of[- ]the[- ]art|world[- ]class|best[- ]in[- ]class|seamless|robust)\s+/gi, '')
           .replace(/\bactionable insights\b/gi, 'insights')
           .replace(/\bleverag(e|es|ed|ing)\b/gi, (m0, e) => ({ e: 'use', es: 'uses', ed: 'used', ing: 'using' })[e.toLowerCase()])
           .replace(/\butili[sz](e|es|ed|ing)\b/gi, (m0, e) => ({ e: 'use', es: 'uses', ed: 'used', ing: 'using' })[e.toLowerCase()]);

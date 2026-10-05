@@ -97,6 +97,35 @@ const usJob = P.polishLetter('Dear Hiring Team,\nI built things.\nI do not need 
   usStyle: true, jobLocation: 'New York, NY', authorisedFor: (s) => A.authorisedForQuestion(s, irish) });
 t('the claim goes, the notice period stays', !/sponsorship/.test(usJob) && /I can give a one-month notice period\./.test(usJob), usJob);
 
+console.log('\nTHE TWO LETTERS THE DEPLOYED WEBSITE WROTE');
+{
+  const cvFull = cv.replace('Software Engineer\tDublin, Ireland', 'Software Engineer\tDublin, Ireland').replace('TECHNICAL SKILLS', 'PROJECTS\nDesigned and delivered the AI systems.\n\nTECHNICAL SKILLS');
+  const site1 = ['Dear Hiring Team,', '',
+    'As a Full Stack Engineer, I have successfully cut response times for Meta\'s ads delivery platform by implementing parallel processing for downstream calls. This experience aligns well with the requirements at Nametag, where speed and efficiency are crucial for identity verification.', '',
+    'In my previous role, I rebuilt an internal campaign diagnostics tool using React and TypeScript, which reduced the ticket queue for sales engineers through effective communication of the tool\'s improvements. I delivered ranking model improvements in Python, showcasing my ability to work with critical technologies.', '',
+    'This mission resonates with my experience in developing secure applications that prioritise user safety and data integrity.', '',
+    'As an EU citizen, I have a notice period of 1 month. I am available for a call whenever suits you.', '', 'Sincerely,', 'Max'].join('\n');
+  const o1 = P.polishLetter(site1, { usStyle: true, company: 'Nametag', cvText: cvFull });
+  t('"As a Full Stack Engineer, I" (never held) becomes "I"', /\nI have cut response times for Meta/.test(o1), o1);
+  t('"successfully" goes', !/successfully/.test(o1));
+  t('"aligns well with the requirements" goes', !/aligns/.test(o1), o1);
+  t('"through effective communication of..." goes', !/effective communication/.test(o1), o1);
+  t('"showcasing my ability" goes', !/showcasing/.test(o1), o1);
+  t('"This mission resonates..." goes, with its empty paragraph', !/resonates/.test(o1) && !/\n\n\n/.test(o1), o1);
+  t('"As an EU citizen" is not read as a job title', /As an EU citizen, I have a notice period/.test(o1), o1);
+
+  const site2 = ['Dear Hiring Team,', '',
+    'As a Software Engineer with a strong background in product design, I have successfully improved response times for backend services, enhancing user experience. My focus on end-to-end design has allowed me to create effective solutions that directly impact patient engagement and satisfaction.', '',
+    'Eucalyptus\'s commitment to improving patient access to healthcare through innovative digital solutions resonates with my professional values. The opportunity to contribute to products that directly impact patient journeys is particularly motivating.', '',
+    'I have a notice period of 1 month and am available for a call whenever suits you.', '', 'Kind regards,', 'Max'].join('\n');
+  const o2 = P.polishLetter(site2, { usStyle: false, company: 'Eucalyptus', cvText: cvFull });
+  t('a title the CV shows is kept', /As a Software Engineer, I have improved response times for backend services\./.test(o2), o2);
+  t('"a strong background in product design" (not in the CV) goes', !/product design/.test(o2), o2);
+  t('", enhancing user experience" goes', !/enhancing user experience/.test(o2), o2);
+  t('"effective solutions that directly impact..." goes', !/effective solutions|directly impact/.test(o2), o2);
+  t('"particularly motivating" and "professional values" go', !/motivating|professional values/.test(o2), o2);
+}
+
 console.log('\nWIRED IN');
 const html = fs.readFileSync(path.join(DIR, 'popup.html'), 'utf8');
 const pop = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
