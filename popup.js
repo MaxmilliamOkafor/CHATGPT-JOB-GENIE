@@ -8916,7 +8916,13 @@ class ATSTailor {
       const keepWords = [].concat(result.keywordsMatched || result.matchedKeywords || [], result.keywordsMissing || result.missingKeywords || [],
         Array.isArray(result.keywords) ? result.keywords : []).map((k) => (k && typeof k === 'object' ? k.keyword || k.term || k.name : k)).filter(Boolean);
       const plain = (text, kind) => (typeof PlainWording !== 'undefined' && text ? PlainWording.clean(text, kind, keepWords) : text);
-      const sanitisedCv = plain(sanitise(this.normalizeDocumentText(result.tailoredResume, 'cv')), 'cv');
+      // The last pass for the reader (cv-polish.js): bullets that end on a
+      // full line, skills in labelled lines, tool names spelt right. Every
+      // job keyword is kept.
+      const polishCv = (text) => {
+        try { return typeof CvPolish !== 'undefined' && text ? CvPolish.polishCv(text, { keep: keepWords }).text : text; } catch (e) { return text; }
+      };
+      const sanitisedCv = polishCv(plain(sanitise(this.normalizeDocumentText(result.tailoredResume, 'cv')), 'cv'));
       // The run happened. Whether it produced usable text is a separate
       // question the panel answers from the text itself.
       this._tailoringRanThisJob = true;
@@ -8936,7 +8942,18 @@ class ATSTailor {
           jobTitle: this.currentJob && this.currentJob.title,
         });
       }
-      const sanitisedCover = plain(plainLetterPhrases(sanitise(this.normalizeDocumentText(result.tailoredCoverLetter || result.coverLetter, 'cover'))), 'letter');
+      // The letter's date as the employer's country writes it, and the
+      // LinkedIn the CV carries in its header too.
+      const polishLetter = (text) => {
+        try {
+          if (typeof CvPolish === 'undefined' || !text) return text;
+          const where = String((this.currentJob && this.currentJob.location) || '');
+          const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
+          const p = this._cachedProfile || {};
+          return CvPolish.polishLetter(text, { usStyle, linkedin: p.linkedin_url || p.linkedin || '' });
+        } catch (e) { return text; }
+      };
+      const sanitisedCover = polishLetter(plain(plainLetterPhrases(sanitise(this.normalizeDocumentText(result.tailoredCoverLetter || result.coverLetter, 'cover'))), 'letter'));
 
       this.generatedDocuments = {
         cv: sanitisedCv,

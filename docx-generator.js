@@ -1831,8 +1831,8 @@
       const t = lines[i].trim();
       if (!t) continue;
       if (/^(re:|dear\b|sincerely|yours\s+(sincerely|truly))/i.test(t)) break;
-      // Date line: e.g. "June 10, 2026"
-      if (/^[A-Za-z]+\s+\d{1,2},\s+\d{4}$/.test(t)) break;
+      // Date line: "June 10, 2026", "10 June 2026", with or without "Date:".
+      if (LETTER_DATE.test(t)) break;
       out.push(contactParagraph(t, rels, { align: 'left', sz: 19, spacingAfter: 40 }));
     }
 
@@ -1845,8 +1845,8 @@
       if (!t) { out.push(paragraph('', { spacingAfter: 80 })); continue; }
 
       // Date
-      if (/^[A-Za-z]+\s+\d{1,2},\s+\d{4}$/.test(t)) {
-        out.push(paragraph(run(t, { color: C.MUTED, sz: 21 }), { spacingAfter: 120 }));
+      if (LETTER_DATE.test(t)) {
+        out.push(paragraph(run(t.replace(/^date:\s*/i, ''), { color: C.MUTED, sz: 21 }), { spacingAfter: 120 }));
         continue;
       }
       // "Re: Job Title"
@@ -1988,6 +1988,7 @@
     }
   }
 
+  const LETTER_DATE = /^(?:date:\s*)?(?:[A-Za-z]+\s+\d{1,2},\s+\d{4}|\d{1,2}\s+[A-Za-z]+\s+\d{4})$/i;
   function fromCoverLetterText(coverText, opts = {}) {
     try {
       if (!coverText || typeof coverText !== 'string') {
