@@ -75,6 +75,16 @@ t('a file with no jobs gives none', A.postingsInText('a,b\n1,2').length === 0);
       t('the page imports the scraped file as four jobs', after.harvested === 4 && after.count === '4', JSON.stringify(after));
       t('and their employers join the daily check', ['stripe', 'vanta', 'plaid', 'personio'].every((k) => after.companies.includes(k)), JSON.stringify(after.companies));
       t('and says what it did', /Imported 4 jobs from scraped\.csv/.test(after.status), after.status);
+      // All jobs .csv: every job in the list, nothing marked exported.
+      await page.evaluate(() => { document.getElementById('freshOnly').checked = true; });
+      const dl2 = page.waitForEvent('download', { timeout: 5000 }).catch(() => null);
+      await page.evaluate(() => document.getElementById('downloadAllJobsCsv').click());
+      const all = await dl2;
+      let lines = [];
+      if (all) lines = require('fs').readFileSync(await all.path(), 'utf8').trim().split(/\r?\n/);
+      const takenAfter = await page.evaluate(() => Object.keys(window.__store.dailyJobSearchExported || {}).length);
+      t('All jobs .csv saves every job in the list', all && /^all-jobs-\d{4}-\d{2}-\d{2}\.csv$/.test(all.suggestedFilename()) && lines.length === 5 && lines.slice(1).every((l) => /https:\/\//.test(l)), all ? all.suggestedFilename() + ' ' + lines.length : 'no download');
+      t('and marks nothing exported', takenAfter === 0, takenAfter);
       // Collect every job automatically: the searches go to the background.
       await page.evaluate(() => document.getElementById('collectAll').click());
       await page.waitForTimeout(200);

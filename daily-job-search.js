@@ -524,6 +524,7 @@
     $('seenCount').textContent = seenBefore ? '(' + seenBefore + ' seen on an earlier day, hidden)' : '';
     updateJobsSoFar();
     for (const id of ['downloadJobsCsv', 'downloadJobsScraperCsv', 'copyJobUrls', 'tickTop']) $(id).disabled = !rows.length;
+    $('downloadAllJobsCsv').disabled = !jobs.length;
     $('tickAll').checked = rows.length > 0 && rows.every((j) => ticked.has(j.url));
     updateSendButton();
   }
@@ -875,6 +876,19 @@
       renderJobs();
     }
 
+    // EVERY JOB, AND NOTHING TAKEN.
+    //
+    // The whole list, whatever the filters show, as a copy: nothing is
+    // marked exported, so tomorrow's list and Find jobs for me still have
+    // them. The same file a Collect run saves at the end.
+    $('downloadAllJobsCsv').addEventListener('click', () => {
+      if (refuseEmpty(jobs.length, companies.length
+        ? 'press "Fetch today\'s postings" or Collect first.'
+        : 'add a company, then fetch.', setJobStatus)) return;
+      const stamp = new Date().toISOString().slice(0, 10);
+      downloadAs(A.toCsv(jobs), 'all-jobs-' + stamp + '.csv', 'text/csv');
+      setJobStatus('Downloaded all ' + jobs.length + ' job' + (jobs.length === 1 ? '' : 's') + '. Nothing was marked exported.');
+    });
     $('downloadJobsCsv').addEventListener('click', async () => {
       const rows = shownJobs();
       if (refuseEmpty(rows.length, companies.length
