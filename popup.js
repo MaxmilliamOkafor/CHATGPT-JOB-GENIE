@@ -1311,8 +1311,39 @@ class ATSTailor {
     }
   }
 
+  // The posting's names as a person writes them: "Eucalyptus", not
+  // "Careers at Eucalyptus"; "Senior Product Designer - CRO", not
+  // "... - CRO, London, UK".
+  cleanJobNames() {
+    if (typeof CvPolish === 'undefined' || !this.currentJob) return;
+    try {
+      this.currentJob.company = CvPolish.cleanEmployerName(this.currentJob.company) || this.currentJob.company;
+      this.currentJob.title = CvPolish.cleanJobTitle(this.currentJob.title, this.currentJob.location) || this.currentJob.title;
+    } catch (e) {}
+  }
+
   prepareDocumentText() {
     if (!this.generatedDocuments || typeof DocxGenerator === 'undefined') return;
+    // THE LAST PASS FOR THE READER RUNS LAST (cv-polish.js). It ran where
+    // the text first arrived, and later passes (the audit, the projects
+    // restore) put back what it had fixed. Here nothing comes after it but
+    // the DOCX.
+    if (typeof CvPolish !== 'undefined') {
+      try {
+        const p = this._cachedProfile || this.profileInfo || {};
+        const g = this.generatedDocuments;
+        if (g.cv) g.cv = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [] }).text;
+        if (g.coverLetter) {
+          const where = String((this.currentJob && this.currentJob.location) || '');
+          const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
+          const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
+          const loc = [p.city, p.country].filter(Boolean).join(', ') || p.location || '';
+          g.coverLetter = CvPolish.polishLetter(g.coverLetter, { usStyle, name, location: loc, email: p.email || '', phone: p.phone || '',
+            linkedin: p.linkedin_url || p.linkedin || '', portfolio: p.portfolio_url || p.website || p.portfolio || '',
+            company: (this.currentJob && this.currentJob.company) || '' });
+        }
+      } catch (e) { console.warn('[ATS Tailor] polish failed (documents unchanged):', e && e.message); }
+    }
     for (const key of ['cv', 'coverLetter']) {
       let text = DocxGenerator.normalizeText(this.generatedDocuments[key] || '');
       const phone = String((this._cachedProfile || this.profileInfo || {}).phone || '').trim();
@@ -8280,6 +8311,7 @@ class ATSTailor {
         : 'No job detected', 'error');
       return;
     }
+    this.cleanJobNames();
     // Nothing is tailored, paid for or sent against a heading like
     // "Thank you for applying".
     if (isNotAJobTitle(this.currentJob.title)) {
@@ -8919,6 +8951,7 @@ class ATSTailor {
       // The last pass for the reader (cv-polish.js): bullets that end on a
       // full line, skills in labelled lines, tool names spelt right. Every
       // job keyword is kept.
+      this._polishKeep = keepWords;
       const polishCv = (text) => {
         try { return typeof CvPolish !== 'undefined' && text ? CvPolish.polishCv(text, { keep: keepWords }).text : text; } catch (e) { return text; }
       };

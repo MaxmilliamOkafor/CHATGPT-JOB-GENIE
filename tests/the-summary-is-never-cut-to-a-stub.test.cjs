@@ -154,8 +154,9 @@ console.log('\nAND THE REST OF THE CV IS NEVER TOUCHED');
   t('  and the summary itself is a real summary',
     prose.length > CAP * 0.45 && prose.length <= CAP,
     prose.length + ' chars: ' + JSON.stringify(prose));
-  t('  ...with the target role named at the end of it',
-    !!closing, JSON.stringify(summaryLine));
+  // The owner asked for the closing "Interested in applying..." line gone.
+  t('  ...and no "Interested in applying" line is added to it',
+    !closing, JSON.stringify(summaryLine));
 }
 
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');

@@ -1089,7 +1089,9 @@
       // the contact line first still gets its role line emphasised.
       let i = firstNonEmpty + 1;
       let headerLineCount = 0;
-      const looksLikeContact = (s) => /[|@]|https?:\/\/|www\.|\d[\d\s().-]{6,}/.test(s);
+      // An email, a link or a phone number makes a contact line. A "|" on
+      // its own does not: "Software Engineer | AI and Data" is a headline.
+      const looksLikeContact = (s) => /@|https?:\/\/|www\.|\d[\d\s().-]{6,}|\b[\w-]+\.(?:com|io|dev|app|me|net|org|ai|co)\b/i.test(s);
       // The contact lines are gathered and laid out together (two lines
       // that fit, see fitHeaderLines), after the headline.
       const contactLines = [];

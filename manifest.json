@@ -336,6 +336,7 @@
         "career-boost-engine.js",
         "recruiter-audit.js",
         "application-validator.js",
+        "cv-polish.js",
         "docx-generator.js",
         "text-pdf.js",
         "workday-handlers.js",

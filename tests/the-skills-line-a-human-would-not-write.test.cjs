@@ -264,16 +264,14 @@ console.log('\nAND THE AUDIT RUNS IT, IN THE ONE PLACE IT CAN');
 {
   const src = fs.readFileSync(path.join(DIR, 'recruiter-audit.js'), 'utf8');
   t('  the module exports it', typeof RA.ensureTitleInSummary === 'function', 'not exported');
-  t('  the audit calls it', /const st = ensureTitleInSummary\(outCV, jdTitle, jdCompany, jdText\);/.test(src),
-    'the pass exists but nothing runs it');
+  // The owner asked for the closing "Interested in applying..." line gone:
+  // the audit no longer calls it (it stays exported).
+  t('  the audit no longer adds the closing line', !/const st = ensureTitleInSummary\(outCV, jdTitle, jdCompany, jdText\);/.test(src)
+    && /const st = \{ text: outCV, added: false \};/.test(src), 'still added');
   // AFTER repairSummary, which rebuilds a summary whose opening claims
   // an unheld title, and BEFORE the clamp, so the paragraph is still
   // cut to the two lines a recruiter reads.
-  t('  ...after the summary rebuild',
-    src.indexOf('const sr = repairSummary(') < src.indexOf('ensureTitleInSummary(outCV'),
-    'the rebuild would read the closing line and rewrite the paragraph');
-  t('  ...before the clamp', src.indexOf('ensureTitleInSummary(outCV') < src.indexOf('clampSummary(st.added'),
-    'the summary would go out longer than two lines');
+  t('  ...and the clamp still runs on the summary', /clampSummary\(st\.added \? st\.text : outCV/.test(src), 'clamp gone');
   t('  ...and the clamp is given room for it, so it is not what gets cut',
     /maxChars: 220 \+ \(st\.added \? st\.sentence\.length \+ 1 : 0\)/.test(src),
     'the sentence carrying the title would be the first thing trimmed');

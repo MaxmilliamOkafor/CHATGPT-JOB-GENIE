@@ -43,7 +43,9 @@ const build = (title) => [
   'EDUCATION', 'MSc Artificial Intelligence (Distinction)',
 ].join('\n');
 
-console.log('THE QUALIFIER LEAVES THE TITLE AND KEEPS ITS MEANING');
+// The owner's choice: "(Contract)" stays after the job title. A lone
+// "- Contract." bullet read as a broken line, so it goes back on the title.
+console.log('THE QUALIFIER STAYS AFTER THE TITLE');
 for (const [title, clean, moved] of [
   ['AI Product Manager (Contract, part-time)', 'AI Product Manager', 'Contract, part-time'],
   ['Data Analyst (Internship)', 'Data Analyst', 'Internship'],
@@ -56,9 +58,8 @@ for (const [title, clean, moved] of [
   const expAt2 = all2.findIndex((l) => /^PROFESSIONAL EXPERIENCE$/i.test(l.trim()));
   const lines = all2.slice(expAt2 + 1);
   const titleLine = lines.find((l) => l.trim().startsWith(clean));
-  t('  ' + title, titleLine && titleLine.trim() === clean, 'title line: ' + JSON.stringify(titleLine));
-  t('    -> kept as "' + moved + '"',
-    lines.some((l) => new RegExp('^\\s*-\\s*' + moved.replace(/[-[\]{}()*+?.\\^$|]/g, '\\$&') + '\\.', 'i').test(l)),
+  t('  ' + title, titleLine && titleLine.trim() === title, 'title line: ' + JSON.stringify(titleLine));
+  t('    -> and no bullet of its own', !lines.some((l) => new RegExp('^\\s*-\\s*' + moved.replace(/[-[\]{}()*+?.\\^$|]/g, '\\$&') + '\\.?\\s*$', 'i').test(l)),
     JSON.stringify(lines.filter((l) => /^\s*-/.test(l))));
 }
 
@@ -90,23 +91,25 @@ console.log('\nAND THE DATE STAYS GLUED TO ITS TITLE');
   const all = run(build('AI Product Manager (Contract, part-time)')).filter((l) => l.trim());
   const expAt = all.findIndex((l) => /^PROFESSIONAL EXPERIENCE$/i.test(l.trim()));
   const lines = all.slice(expAt + 1);
-  const ti = lines.findIndex((l) => l.trim() === 'AI Product Manager');
+  const ti = lines.findIndex((l) => l.trim() === 'AI Product Manager (Contract, part-time)');
   const di = lines.findIndex((l) => /August 2022/.test(l));
   t('  the date is the very next line', ti > -1 && di === ti + 1,
     'title at ' + ti + ', date at ' + di + ': ' + JSON.stringify(lines));
-  t('  and the qualifier sits after it, as a bullet',
-    /^\s*-\s*Contract, part-time\./i.test(lines[di + 1] || ''),
-    JSON.stringify(lines[di + 1]));
+  t('  and no bullet is put between the date and the real bullets',
+    /Built a GenAI system/.test(lines[di + 1] || ''), JSON.stringify(lines[di + 1]));
+  // A lone bullet from elsewhere goes back after the title.
+  const lone = ['Max Okafor', '', 'PROFESSIONAL EXPERIENCE', 'SolimHealth', 'AI Product Manager', 'August 2022 - December 2022', '- Contract.', '- Built a GenAI system.', '', 'EDUCATION', 'MSc AI'].join('\n');
+  const back = global.RecruiterAudit.moveEmploymentType(lone).text.split('\n');
+  t('  a lone "- Contract." bullet goes back after the title', back.includes('AI Product Manager (Contract)') && !back.some((l) => /^- Contract\.$/.test(l)), JSON.stringify(back));
   t('  the role\'s real bullets survive',
     lines.some((l) => /Built a GenAI system/.test(l)), JSON.stringify(lines));
 }
 
-console.log('\nAND IT IS REPORTED AS A FIX, NOT A WARNING');
+console.log('\nAND A LONE BULLET PUT BACK IS REPORTED AS A FIX');
 {
-  const out = global.RecruiterAudit.runRecruiterAudit({
-    cvText: build('AI Product Manager (Contract, part-time)'),
-    jdText: 'product', jdTitle: 'AI Product Manager', jobKeywords: ['genai'],
-  });
+  const lone = ['Max Okafor', '', 'PROFESSIONAL EXPERIENCE', 'SolimHealth', 'AI Product Manager', 'August 2022 - December 2022',
+    '- Contract.', '- Built a GenAI system.', '', 'EDUCATION', 'MSc AI'].join('\n');
+  const out = global.RecruiterAudit.runRecruiterAudit({ cvText: lone, jdText: 'product', jdTitle: 'AI Product Manager', jobKeywords: ['genai'] });
   t('  the change is stated', out.report.fixes.some((f) => /employment type/i.test(f)),
     JSON.stringify(out.report.fixes));
 }
@@ -127,13 +130,13 @@ console.log('\nAND IT STILL REACHES THE CV WHEN THE PROFILE HOLDS IT SEPARATELY'
   for (const type of ['Contract, part-time', 'Internship', 'Freelance', 'Fixed-term']) {
     const out = withField(type);
     const lines = out.cvText.split('\n');
-    t('  "' + type + '" is stated in the description',
-      lines.some((l) => l.trim().toLowerCase() === '- ' + type.toLowerCase() + '.'),
+    const first = type.split(',')[0].trim();
+    t('  "' + first + '" is stated after the job title',
+      lines.some((l) => l.trim().toLowerCase() === ('AI Product Manager (' + first + ')').toLowerCase()),
       JSON.stringify(lines));
-    t('    -> and never in the title',
-      lines.some((l) => l.trim() === 'AI Product Manager')
-        && !lines.some((l) => /AI Product Manager.*\(/.test(l)),
-      JSON.stringify(lines.filter((l) => /Product Manager/.test(l))));
+    t('    -> and not as a bullet of its own',
+      !lines.some((l) => /^\s*-\s*(contract|internship|freelance|fixed)/i.test(l)),
+      JSON.stringify(lines.filter((l) => /^\s*-/.test(l))));
   }
 
   // The date must still sit directly under the title.
@@ -141,7 +144,7 @@ console.log('\nAND IT STILL REACHES THE CV WHEN THE PROFILE HOLDS IT SEPARATELY'
     const lines = withField('Contract').cvText.split('\n').filter((l) => l.trim());
     const ti = lines.findIndex((l) => l.trim() === 'AI Product Manager' && lines[lines.indexOf(l) + 1]);
     const exp = lines.slice(lines.findIndex((l) => /^PROFESSIONAL EXPERIENCE$/i.test(l.trim())) + 1);
-    const at = exp.findIndex((l) => l.trim() === 'AI Product Manager');
+    const at = exp.findIndex((l) => l.trim() === 'AI Product Manager (Contract)');
     t('  the date is still the line after the title',
       at > -1 && /August 2022/.test(exp[at + 1] || ''),
       JSON.stringify(exp.slice(0, 5)) + ' (ti ' + ti + ')');
@@ -263,9 +266,8 @@ console.log('\nAND THE COMPANY FIELD IS THE COMPANY\'S NAME');
       jdText: 'x', jdTitle: 'Engineer', jobKeywords: ['python'],
       experience: [{ company: 'Meta', location: 'Dublin, Ireland' }],
     });
-    t('  the title keeps losing its employment type, not the company',
-      /^Senior Software Engineer$/m.test(typed.cvText)
-        && /Contract, part-time/.test(typed.cvText),
+    t('  the title keeps its employment type, and the company is untouched',
+      /^Senior Software Engineer \(Contract, part-time\)$/m.test(typed.cvText) && /^Meta\tDublin, Ireland$/m.test(typed.cvText),
       JSON.stringify(typed.cvText));
   }
 

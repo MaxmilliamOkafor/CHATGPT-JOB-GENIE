@@ -3179,6 +3179,18 @@
           }
         }
       } catch (e) {}
+      // The last pass for the reader, as in the popup (cv-polish.js).
+      try {
+        if (typeof CvPolish !== 'undefined') {
+          if (cvTextOut) cvTextOut = CvPolish.polishCv(cvTextOut, {}).text;
+          if (coverTextOut) {
+            const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
+            coverTextOut = CvPolish.polishLetter(coverTextOut, { name, location: [p.city, p.country].filter(Boolean).join(', '),
+              email: p.email || '', phone: p.phone || '', linkedin: p.linkedin_url || p.linkedin || '',
+              portfolio: p.portfolio_url || p.website || '', company: (jobInfo && jobInfo.company) || '' });
+          }
+        }
+      } catch (e) {}
       let cvDocxB64 = null, cvDocxName = null, coverDocxB64 = null, coverDocxName = null;
       try {
         if (typeof DocxGenerator !== 'undefined') {

@@ -2410,7 +2410,11 @@
       }
       const bits = first.split(',').map((x) => x.trim()).filter(Boolean);
       const country = bits.length > 1 ? norm(bits[bits.length - 1].toLowerCase()) : '';
-      return { city: bits[0] || '', country };
+      // "HQ - London", "Head Office - London": the office is not the city.
+      let city = bits[0] || '';
+      const office = /^(hq|head ?office|headquarters|main office|office|campus|site|location|base)\s+[-–]\s+(.+)$/i.exec(city);
+      if (office) city = office[2].trim();
+      return { city, country };
     };
     // "Berlin, Germany (Hybrid)" is in Germany, not "germany (hybrid)".
     const countryOf = (v) => placeOf(v).country;
@@ -3351,31 +3355,44 @@
     return { text: out.join('\n'), cleaned };
   }
 
+  // "(Contract)" STAYS AFTER THE JOB TITLE.
+  //
+  // It used to be moved off the title into a bullet of its own, "- Contract.",
+  // so the title field held the title alone. On the page that bullet read
+  // as a broken line, the first thing under a role, and the owner asked for
+  // "AI Product Manager (Contract)" instead: a parser still reads the title
+  // (the parenthetical is a common shape), and a short role reads as a
+  // contract at a glance rather than as job hopping. So this now does the
+  // reverse: a lone employment-type bullet goes back after the title.
+  const _EMP_BULLET = /^\s*[-•*]\s*(contract|contractor|part[\s-]?time|freelance|temporary|temp|fixed[\s-]?term|interim|internship|seasonal|maternity cover|parental cover|secondment)(?:\s*,\s*[a-z\s-]+)*\.?\s*$/i;
+  function withEmploymentType(titleLine, label) {
+    const tag = ' (' + label.charAt(0).toUpperCase() + label.slice(1).replace(/\.*$/, '') + ')';
+    if (/\((?:contract|contractor|part[\s-]?time|freelance|temporary|temp|fixed[\s-]?term|interim|internship|seasonal|secondment)[^)]*\)/i.test(titleLine)) return titleLine;
+    const tab = titleLine.indexOf('\t');
+    return tab === -1 ? titleLine.replace(/\s*$/, '') + tag : titleLine.slice(0, tab).replace(/\s*$/, '') + tag + titleLine.slice(tab);
+  }
   function moveEmploymentType(cvText) {
     if (!cvText || typeof cvText !== 'string') return { text: cvText || '', moved: 0 };
     const lines = cvText.split('\n');
-    const out = [];
     let inExp = false, moved = 0;
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const bare = line.trim();
-      if (_EXP_HEAD.test(bare)) { inExp = true; out.push(line); continue; }
-      if (inExp && _ANY_HEAD.test(bare) && !_EXP_HEAD.test(bare)) { inExp = false; out.push(line); continue; }
-
-      const m = (inExp && bare && !/^\s*[-*•]/.test(line)) ? line.match(_EMP_TYPE) : null;
-      if (!m) { out.push(line); continue; }
-
-      out.push(line.replace(_EMP_TYPE, ''));
-      // The date line, when there is one, must stay immediately under the
-      // title: that adjacency is how a parser binds a date to a role.
-      const next = lines[i + 1];
-      if (next && ROLE_DATE_RE.test(next.trim())) { out.push(next); i++; }
-      const label = m[1].replace(/\s+/g, ' ').trim();
-      out.push('- ' + label.charAt(0).toUpperCase() + label.slice(1) + '.');
+      const bare = lines[i].trim();
+      if (_EXP_HEAD.test(bare)) { inExp = true; continue; }
+      if (inExp && _ANY_HEAD.test(bare) && !_EXP_HEAD.test(bare)) { inExp = false; continue; }
+      const m = inExp ? _EMP_BULLET.exec(lines[i]) : null;
+      if (!m) continue;
+      // The title is the nearest non-bullet, non-date line above.
+      let t = i - 1;
+      while (t >= 0 && (!lines[t].trim() || ROLE_DATE_RE.test(lines[t].trim()))) t--;
+      if (t < 0 || /^\s*[-•*]/.test(lines[t])) continue;
+      lines[t] = withEmploymentType(lines[t], m[1].replace(/\s+/g, ' '));
+      lines.splice(i, 1);
+      i--;
       moved++;
     }
-    return { text: out.join('\n'), moved };
+    return { text: lines.join('\n'), moved };
   }
+
 
   /**
    * THE EMPLOYMENT TYPE NOW ARRIVES IN ITS OWN FIELD.
@@ -4026,10 +4043,9 @@
         const first = raw.split(',')[0].trim().toLowerCase();
         if (first && already.indexOf(first) !== -1) break;
 
-        const label = raw.charAt(0).toUpperCase() + raw.slice(1);
-        lines.splice(at, 0, '- ' + label.replace(/\.*$/, '') + '.');
+        // After the job title, as "(Contract)" (see moveEmploymentType).
+        lines[i + 1] = withEmploymentType(lines[i + 1], raw.split(',')[0].trim());
         attached++;
-        i = at;                       // resume past what was inserted
         break;
       }
     }
@@ -8172,9 +8188,8 @@
       const emp = moveEmploymentType(outCV);
       outCV = emp.text;
       if (emp.moved) {
-        report.fixes.push('Moved the employment type out of ' + emp.moved
-          + ' job title(s) and into the role description, so the title field '
-          + 'a recruiter searches on is the title alone');
+        report.fixes.push('Put the employment type back after ' + emp.moved
+          + ' job title(s), as "(Contract)", instead of a bullet of its own');
       }
     }
 
@@ -8186,9 +8201,8 @@
       const et = attachEmploymentTypes(outCV, Array.isArray(experience) ? experience : []);
       if (et.attached) {
         outCV = et.text;
-        report.fixes.push('Stated the employment type on ' + et.attached
-          + ' role(s) from your profile, in the description rather than the '
-          + 'title field, so a contract or part-time role is not read as permanent');
+        report.fixes.push('Stated the employment type after ' + et.attached
+          + ' job title(s) from your profile, so a contract or part-time role is not read as permanent');
       }
     }
 
@@ -8664,7 +8678,11 @@
         // lines a recruiter reads -- and the clamp's budget is reduced
         // by what the closing line costs, so the sentence carrying the
         // title is not the one the clamp throws away.
-        const st = ensureTitleInSummary(outCV, jdTitle, jdCompany, jdText);
+        // No closing "Interested in applying this experience to the X role"
+        // sentence: the owner asked for it gone, and the tailoring writes a
+        // summary that names the field already. ensureTitleInSummary stays
+        // exported for callers that ask for it.
+        const st = { text: outCV, added: false };
         const c = clampSummary(st.added ? st.text : outCV, {
           maxChars: 220 + (st.added ? st.sentence.length + 1 : 0),
         });
@@ -9091,6 +9109,7 @@
     sanitiseSkillsSection, regroupSkills, stripPaddingTails, leadWithLeadership, repairCoverLetter,
     weaveToolsIntoBullets,
     ensureTitleInSummary,
+    moveEmploymentType,
     echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,
     // v2

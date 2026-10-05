@@ -180,6 +180,88 @@
 
   const BULLET = /^(\s*(?:[•●▪◦‣∙·]|-|\*)\s+)(.*)$/;
 
+  // ---- the posting's own names, cleaned --------------------------------
+  // A careers page titled "Careers at Eucalyptus" gave the letter "the
+  // Senior Product Designer position at Careers at Eucalyptus"; a title
+  // scraped with its place gave "Senior Product Designer - CRO, London, UK"
+  // under the name.
+  function cleanEmployerName(v) {
+    return String(v || '').replace(/^\s*(?:careers?|jobs?|work|working|life|join us)\s+(?:at|@|with)\s+/i, '')
+      .replace(/^\s*join\s+(?=[A-Z])/, '')
+      .replace(/\s*(?:[-|–:]\s*)?(?:careers?|jobs?|job board|careers page|hiring)\s*$/i, '').trim();
+  }
+  const PLACE_END = /(?:\s*[,|–-]\s*(?:[Rr]emote|[Hh]ybrid|[Oo]n[- ]?[Ss]ite|[Ii]n[- ][Oo]ffice))+\s*$|\s*,\s*[A-Z][\w .'-]{1,40}(?:,\s*(?:UK|U\.K\.|US|USA|[A-Z]{2}|United Kingdom|United States|Ireland|England|Scotland|Wales|Germany|France|Netherlands|Spain|Italy|Portugal|Belgium|Switzerland|Sweden|Denmark|Norway|Finland|Poland|Austria|Canada|Australia|India|Singapore))\s*$/;
+  function cleanJobTitle(v, location) {
+    let t = String(v || '').trim();
+    const loc = String(location || '').toLowerCase();
+    // ", London, UK" first, then ", London" when London is where the job is.
+    for (let i = 0; i < 3 && PLACE_END.test(t); i++) t = t.replace(PLACE_END, '').trim();
+    const m = /^(.*\S)(?:\s*[,|]\s*|\s+[-–]\s+)([A-Z][\w .'-]{1,40})$/.exec(t);
+    if (m && loc && loc.indexOf(m[2].toLowerCase()) !== -1) t = m[1];
+    return t;
+  }
+
+  // The header block: one headline under the name. A second one ("Software
+  // Engineer | Go and AI", written by another pass) is dropped; it held
+  // "|" and was taken for the contact line, which broke the header.
+  const CONTACTISH = (t) => /@|https?:\/\/|www\.|\+?\d[\d\s().-]{6,}/.test(t)
+    || /\b[\w-]+\.(?:com|io|dev|app|me|net|org|ai|co)\b/i.test(t);
+  function oneHeadline(lines) {
+    const first = lines.findIndex((l) => l.trim());
+    if (first < 0) return lines;
+    const out = lines.slice(0, first + 1);
+    let headlines = 0, i = first + 1;
+    for (; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (!t) { out.push(lines[i]); continue; }
+      if (/^[A-Z][A-Z &/-]{3,}$/.test(t)) break;       // first section heading
+      if (CONTACTISH(t)) { out.push(lines[i]); continue; }
+      headlines++;
+      if (headlines === 1) out.push(lines[i].replace(PLACE_END, '').replace(PLACE_END, '').trimEnd());
+      // any further headline line is dropped
+    }
+    return out.concat(lines.slice(i));
+  }
+
+  // "..., enhancing overall system efficiency and user experience." A
+  // clause bolted on to fill a line, with no number and only vague words,
+  // says nothing the bullet did not; it is cut.
+  const VAGUE = /\b(overall|efficiency|experience|decision making|ownership|accessibility|reliability|effectively|seamless|robust|impactful|value|quality|engagement|collaboration|best practices?)\b/i;
+  function cutPadding(text) {
+    const m = /^(.*?\S),\s+((?:enhancing|improving|ensuring|boosting|driving|fostering|supporting|covering|strengthening|demonstrating|showcasing)\b[^,.;]*)\.?\s*$/i.exec(text);
+    if (!m || /\d/.test(m[2]) || !VAGUE.test(m[2]) || m[1].length < 50) return text;
+    return m[1].replace(/[,;]\s*$/, '') + '.';
+  }
+  // A lone "Contract." bullet goes back after the job title above it, as
+  // "(Contract)": a bullet of one word reads as a broken line.
+  const EMP_BULLET = /^\s*(?:[•●▪◦‣∙·]|-|\*)\s*(contract|contractor|part[\s-]?time|freelance|temporary|fixed[\s-]?term|interim|internship|secondment)\.?\s*$/i;
+  const ROLE_DATE = /\b(?:19|20)\d{2}\b|\bpresent\b/i;
+  function employmentTypeOnTitle(lines) {
+    const out = lines.slice();
+    for (let i = 0; i < out.length; i++) {
+      const m = EMP_BULLET.exec(out[i]);
+      if (!m) continue;
+      let t = i - 1;
+      while (t >= 0 && !out[t].trim()) t--;
+      if (t < 0 || BULLET.test(out[t])) continue;
+      // The title line, not the company-and-dates line.
+      if (ROLE_DATE.test(out[t]) && t > 0 && !ROLE_DATE.test(out[t - 1])) { /* title above dates */ }
+      const label = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
+      if (!/\((?:contract|part|freelance|temporary|fixed|interim|intern|secondment)/i.test(out[t])) {
+        const tab = out[t].indexOf('\t');
+        out[t] = tab === -1 ? out[t].replace(/\s*$/, '') + ' (' + label + ')' : out[t].slice(0, tab).replace(/\s*$/, '') + ' (' + label + ')' + out[t].slice(tab);
+      }
+      out.splice(i, 1);
+      i--;
+    }
+    return out;
+  }
+  const ARTICLES = [[/\b(an?) (LLMs|APIs|SDKs|GPUs|KPIs)\b/g, (m0, a, w) => a + ' ' + w.slice(0, -1)]];
+  const fixArticles = (t) => ARTICLES.reduce((s, [re, to]) => s.replace(re, to), t);
+  // "Interested in applying this experience to the X role, bringing 9 years
+  // of relevant experience..." The owner asked for it gone.
+  const SUMMARY_FILLER = /\s*Interested in applying (?:this|my|these) (?:experience|skills?)[^.]*\.?/gi;
+
   /**
    * The CV, polished. opts.keep: the job's keywords (never cut).
    * Returns { text, changes: [what changed] }.
@@ -189,17 +271,19 @@
     const changes = [];
     let lines = String(text || '').split('\n');
     const before = lines.join('\n');
+    lines = employmentTypeOnTitle(oneHeadline(lines));
+    if (lines.join('\n') !== before) changes.push('headline');
     lines = lines.map((l) => {
       const m = BULLET.exec(l);
-      if (!m) return l;
-      const t = tightenBullet(m[2], o.keep);
+      if (!m) return l.replace(SUMMARY_FILLER, '');
+      const t = tightenBullet(cutPadding(m[2]), o.keep);
       if (t !== m[2]) changes.push('bullet');
       return m[1] + t;
     });
     const labelled = labelSkills(lines);
     if (labelled.join('\n') !== lines.join('\n')) changes.push('skills');
     let out = labelled.join('\n');
-    const named = fixNames(out);
+    const named = fixArticles(fixNames(out));
     if (named !== out) changes.push('names');
     out = named;
     return { text: out, changes, changed: out !== before };
@@ -214,6 +298,27 @@
   function polishLetter(text, opts) {
     const o = opts || {};
     let lines = String(text || '').split('\n');
+    // THE LETTER STARTS WITH WHO IT IS FROM. A letter that came back
+    // starting at the date had no name or contact line, and the DOCX took
+    // the date for the name.
+    const name = String(o.name || '').trim();
+    const firstAt = lines.findIndex((l) => l.trim());
+    if (name && firstAt >= 0 && lines[firstAt].trim().toLowerCase() !== name.toLowerCase()) {
+      const contact = [o.location, o.email, o.phone].map((x) => String(x || '').trim()).filter(Boolean).join('  |  ');
+      const links = [o.linkedin, o.portfolio].map((x) => String(x || '').trim()).filter(Boolean)
+        .map((u) => (/^https?:\/\//i.test(u) ? u : 'https://' + u.replace(/^\/+/, ''))).join('  |  ');
+      lines = [name].concat(contact ? [contact] : [], links ? [links] : [], [''], lines.slice(firstAt));
+    }
+    if (o.company) {
+      const clean = cleanEmployerName(o.company);
+      if (clean && clean !== o.company) lines = lines.map((l) => l.split(o.company).join(clean));
+    }
+    lines = lines.map((l) => l.replace(/\b(?:careers?|jobs?) at (?=[A-Z])/g, ''));
+    // The subject line names the job, not its place.
+    lines = lines.map((l) => /^\s*re:/i.test(l) ? l.replace(PLACE_END, '').replace(PLACE_END, '') : l);
+    // ", showing my ability to create impactful solutions": a clause that
+    // claims a quality instead of showing it.
+    lines = lines.map((l) => l.replace(/,?\s*(?:showing|demonstrating|showcasing|highlighting|proving) (?:my|our|an?|the)? ?(?:ability|abilities|capabilit(?:y|ies)|skills?|talent|aptitude|commitment|passion|strength)\b[^.]*\./gi, '.'));
     lines = lines.map((l) => {
       const m = /^\s*(?:date:\s*)?([A-Za-z]+)\s+(\d{1,2}),\s+(\d{4})\s*$/i.exec(l);
       const n = /^\s*(?:date:\s*)?(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\s*$/i.exec(l);
@@ -241,7 +346,8 @@
     return fixNames(lines.join('\n'));
   }
 
-  const api = { polishCv, polishLetter, tightenBullet, layout, labelSkills, groupSkills, fixNames, widthPt, BULLET_WIDTH_PT };
+  const api = { polishCv, polishLetter, tightenBullet, layout, labelSkills, groupSkills, fixNames, widthPt, BULLET_WIDTH_PT,
+    cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
