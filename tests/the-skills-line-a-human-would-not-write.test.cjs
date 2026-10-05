@@ -201,62 +201,30 @@ console.log('\nAND THE AWKWARD SHAPES DO NOT BREAK IT');
     'it would be named twice');
 }
 
-console.log('\nAND THE YEARS CLAUSE IS MADE ONLY WHERE IT IS TRUE');
+console.log('\nAND IT NEVER CLAIMS A NUMBER OF YEARS');
 {
-  // "bringing 8 years of relevant experience that meets the position's
-  // stated experience requirement" is an assertion about eligibility. A
-  // posting stating a number does not license it, because the number is
-  // almost always domain-qualified and the domain is the whole of it.
-  //
-  // Measured on the posting that produced this rule:
-  //
-  //   1+ years of hands-on, front-of-house hospitality operations
-  //   experience at a hotel or resort ... (Airline, event, or food &
-  //   beverage-only experience does not meet this requirement.)
-  //
-  // A software engineer of eight years clears the number and fails the
-  // requirement. Triggering on "the posting mentions years" alone sends
-  // a CV that claims a bar it does not meet, three lines above a history
-  // that says so.
+  // "Bringing 9 years of relevant experience" can read as overqualified,
+  // counts roles that are not relevant, and the dates already say it. The
+  // owner asked for the plain line only, whatever the posting asks.
   const has = (title, jd) => {
     const o = RA.ensureTitleInSummary(CV, title, 'Acme', jd);
     return o.added ? o.sentence : '';
   };
-  const hospitality = has('Customer Support Coach',
-    '1+ years of hands-on, front-of-house hospitality operations experience at a hotel or resort.');
-  t('  a hospitality bar gets no years claim from a software history',
-    !/years of relevant experience/.test(hospitality), hospitality);
-  t('  ...and the role is still named', /Customer Support Coach role\.$/.test(hospitality),
-    hospitality);
-
-  const matched = has('Senior Backend Engineer',
-    '5+ years of software engineering experience building backend services.');
-  t('  a software bar does get one from a software history',
-    /^Bringing \d+ years of relevant experience to the Senior Backend Engineer role\.$/.test(matched), matched);
-  t('  ...written as a digit, which is what a reader and a parser both scan for',
-    /Bringing \d+ years/.test(matched) && !/Bringing (?:five|eight|nine|ten) years/.test(matched),
-    matched);
-
-  t('  an unqualified bar is met by the number alone',
-    /Bringing \d+ years/.test(has('Operations Lead', 'Minimum 3 years of experience required.')),
-    has('Operations Lead', 'Minimum 3 years of experience required.'));
-  t('  a bar the history does not clear gets no claim',
-    !/years of relevant experience/.test(
-      has('Principal Engineer', '12+ years of software engineering experience.')),
-    has('Principal Engineer', '12+ years of software engineering experience.'));
-  t('  a posting that states no number says nothing about years',
-    !/years/.test(has('Customer Support Coach', 'Excellent communication skills.')),
-    has('Customer Support Coach', 'Excellent communication skills.'));
-
-  // A number in a posting is not always a number of years of experience.
-  t('  "delivering 47 services in 11 months" is not an experience bar',
-    !/years of relevant experience/.test(
-      has('Customer Support Coach', 'Our team ships in 2 years of platform history.')),
-    has('Customer Support Coach', 'Our team ships in 2 years of platform history.'));
-
-  t('  and no job text at all falls back to the plain line',
-    /^Bringing this experience to the/.test(has('Customer Support Coach', '')),
-    has('Customer Support Coach', ''));
+  for (const [title, jd] of [
+    ['Senior Backend Engineer', '5+ years of software engineering experience building backend services.'],
+    ['Operations Lead', 'Minimum 3 years of experience required.'],
+    ['Customer Support Coach', '1+ years of hands-on, front-of-house hospitality operations experience at a hotel or resort.'],
+    ['Customer Support Coach', ''],
+  ]) {
+    const line = has(title, jd);
+    t('  ' + (title + ' / ' + (jd || 'no job text')).slice(0, 60) + ': the plain line',
+      line === 'Bringing this experience to the ' + title + ' role.', line);
+  }
+  const old = CV.replace('Cut the overnight run from six hours to under one.',
+    'Cut the overnight run from six hours to under one. Interested in applying this experience to the Data Analyst role, bringing 9 years of relevant experience that meets the position\u2019s stated experience requirement.');
+  const o = RA.ensureTitleInSummary(old, 'Data Analyst', 'Acme', '');
+  t('  an old line with years is reworded without them',
+    /Bringing this experience to the Data Analyst role\./.test(o.text) && !/9 years/.test(o.text), o.text);
 }
 
 console.log('\nAND THE AUDIT RUNS IT, IN THE ONE PLACE IT CAN');

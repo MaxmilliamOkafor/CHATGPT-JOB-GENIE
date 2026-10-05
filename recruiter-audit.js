@@ -1824,8 +1824,8 @@
     // The old closing line, in the new words, so a saved CV that has it
     // reads the same as a new one.
     const text = String(cvText || '').replace(
-      /Interested in applying (?:this|my|these) (?:experience|skills?) to the (.+?) role(?:,\s*bringing (\d+) years of relevant experience[^.]*)?\./gi,
-      (m0, t, y) => 'Bringing ' + (y ? y + ' years of relevant experience' : 'this experience') + ' to the ' + t + ' role.');
+      /Interested in applying (?:this|my|these) (?:experience|skills?) to the (.+?) role(?:,\s*bringing \d+ years of relevant experience[^.]*)?\./gi,
+      (m0, t) => 'Bringing this experience to the ' + t + ' role.');
     let title = normaliseJobTitle(jdTitle);
     // "Senior Product Designer - CRO, London, UK role": the place is not
     // part of the title.
@@ -1929,61 +1929,6 @@
     if (employers.some((e) => _same(e, title))) return { text, added: false };
     if (!held.length) return { text, added: false };
 
-    // ── THE YEARS CLAUSE, AND WHEN IT IS TRUE ────────────────────────
-    //
-    // "bringing 8 years of relevant experience that meets the position's
-    // stated experience requirement" is an assertion about eligibility,
-    // not a description. It is worth making when it is true and it is a
-    // false statement on an application when it is not.
-    //
-    // A posting stating a number is NOT enough to license it. Almost
-    // every such requirement is domain-qualified, and the domain is the
-    // whole of it. The posting that produced this rule reads:
-    //
-    //   1+ years of hands-on, front-of-house hospitality operations
-    //   experience at a hotel or resort ... (Airline, event, or food &
-    //   beverage-only experience does not meet this requirement.)
-    //
-    // A software engineer of eight years satisfies the number and none
-    // of the requirement. On the trigger "the posting mentions years"
-    // alone, that CV goes out asserting it meets a bar it fails, under a
-    // history that says otherwise three lines down.
-    //
-    // So the domain is checked too. Not through the evidence machinery:
-    // this compares the qualifying words of the posting's own sentence
-    // against the titles the employment block states. No overlap, no
-    // claim, and the plain closing line is used instead.
-    const _yearsAsked = (text) => {
-      const src = String(text || '');
-      const re = /(\d{1,2})\s*\+?\s*years?[^.\n]{0,90}/gi;
-      let m;
-      while ((m = re.exec(src)) !== null) {
-        const clause = m[0];
-        // A sentence about years that is not about the candidate's:
-        // "delivering 47 services in 11 months" shapes, and the
-        // employer's own age.
-        if (!/experience|background|working|worked|hands[- ]on|track record/i.test(clause)) continue;
-        return { years: parseInt(m[1], 10), clause };
-      }
-      return null;
-    };
-
-    // The words that qualify the requirement, minus the furniture. What
-    // is left is the domain: for the posting above, hospitality,
-    // operations, hotel, resort, desk.
-    const _STOP = new Set(['years', 'year', 'experience', 'of', 'in', 'the', 'a', 'an',
-      'and', 'or', 'with', 'at', 'to', 'for', 'on', 'plus', 'minimum', 'least',
-      'proven', 'relevant', 'related', 'similar', 'working', 'worked', 'hands',
-      'track', 'record', 'previous', 'prior', 'strong', 'solid', 'demonstrable',
-      'progressive', 'professional', 'full', 'time', 'role', 'roles', 'position',
-      // "Minimum 3 years of experience required" qualifies no domain. Left
-      // in, "required" became the domain and the clause never fired on the
-      // one shape where the number genuinely is the whole requirement.
-      'required', 'requirement', 'requirements', 'preferred', 'desirable',
-      'must', 'have', 'ideally', 'equivalent', 'combined', 'total', 'least']);
-    const _domainWords = (clause) => String(clause || '').toLowerCase()
-      .split(/[^a-z]+/).filter((w) => w.length > 3 && !_STOP.has(w));
-
     // AT THE END, NOT THE FRONT.
     //
     // A first version opened the summary with the title: "Customer
@@ -2006,40 +1951,11 @@
     let last = body;
     for (let i = body; i < end; i++) if (lines[i].trim()) last = i;
 
-    // THREE OUTCOMES, AND ONLY ONE OF THEM MENTIONS YEARS.
-    //
-    //   The posting states a number, the domain is one this history
-    //   covers, and the span clears the bar: the claim is made, with a
-    //   digit, because "8" is what a reader and a parser both scan for
-    //   and "eight" is what neither does.
-    //
-    //   The posting states a number and the domain is somebody else's:
-    //   NO number. The plain line. This is the branch that keeps a
-    //   software engineer from telling a hotel he meets their bar.
-    //
-    //   The posting states no number: the plain line, because there is
-    //   no requirement to say anything about.
-    const asked = _yearsAsked(jobText);
-    let sentence = 'Bringing this experience to the ' + title + ' role.';
-    if (asked) {
-      const facts = _historyFacts(text);
-      const want = _domainWords(asked.clause);
-      const mine = (facts.titles || []).join(' ').toLowerCase();
-      // Overlap on the posting's own qualifying words. A requirement
-      // with no domain words at all ("5+ years of experience") is
-      // unqualified, so the number is the whole of it.
-      const covered = !want.length || want.some((w) => mine.indexOf(w) !== -1);
-      if (covered && facts.years >= asked.years) {
-        // "Interested in", not "Seeking to". The writing prompt bans
-        // "seeking" from a summary outright as objective-statement
-        // language, and a pass that appends what the prompt forbids is
-        // two rules pulling against each other inside one paragraph.
-        // Both branches open identically now, so the clause about years
-        // is the only thing that differs between them.
-        sentence = 'Bringing ' + facts.years + ' years of relevant experience to the '
-          + title + ' role.';
-      }
-    }
+    // NO NUMBER OF YEARS. "Bringing 9 years of relevant experience" can
+    // read as overqualified, counts roles that are not relevant, and the
+    // dates in the experience section already say it. The owner asked for
+    // the plain line only.
+    const sentence = 'Bringing this experience to the ' + title + ' role.';
     lines[last] = lines[last].replace(/\s+$/, '').replace(/([^.!?])$/, '$1.')
       + ' ' + sentence;
     return { text: lines.join('\n'), added: true, sentence };
@@ -5303,7 +5219,7 @@
     // It is set aside, the rest is cut to what remains of the budget,
     // and it goes back on the end.
     let closing = '';
-    const CLOSE_RE = /\s*(?:Interested in applying this experience|Bringing (?:this experience|\d+ years of relevant experience)) to the [^.]*?\brole\b[^.]*\.\s*$/;
+    const CLOSE_RE = /\s*(?:Interested in applying this experience|Bringing this experience) to the [^.]*?\brole\b[^.]*\.\s*$/;
     const cm = CLOSE_RE.exec(summary);
     if (cm) {
       closing = cm[0].trim();

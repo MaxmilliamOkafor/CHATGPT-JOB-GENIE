@@ -62,7 +62,7 @@ t('no "Email:" or "Phone:" label in the header text', labelled === 'Dublin, Irel
 // The owner wants the role named in the summary (an ATS reads the job
 // title there): the polish keeps it, and the audit names it without the place.
 t('the polish keeps the line naming the role, in the new words, without the place',
-  /Bringing 9 years of relevant experience to the Senior Product Designer - CRO role\./.test(cv) && !/Interested in applying/.test(cv), lines[6]);
+  /Bringing this experience to the Senior Product Designer - CRO role\./.test(cv) && !/Interested in applying|9 years/.test(cv), lines[6]);
 {
   const plain = 'Max\nAnalyst\n\nPROFESSIONAL SUMMARY\nBackground in AI product management. Cut the overnight run from six hours to under one.\n\nPROFESSIONAL EXPERIENCE\nMeta\tJanuary 2023 - Present\nSoftware Engineer\tDublin, Ireland\n•  Built things.';
   const st = R.ensureTitleInSummary(plain, 'Senior Product Designer - CRO, London, UK', 'Eucalyptus', '');

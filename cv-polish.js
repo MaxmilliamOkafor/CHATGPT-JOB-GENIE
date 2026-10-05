@@ -305,7 +305,7 @@
   // experience to the X role, bringing 9 years of relevant experience that
   // meets the position's stated experience requirement." reads as a
   // template. The role stays named (an ATS looks for it there).
-  const OLD_CLOSE = /\s*Interested in applying (?:this|my|these) (?:experience|skills?) to the (.+?) role(?:,\s*bringing (\d+) years of relevant experience[^.]*)?\./gi;
+  const OLD_CLOSE = /\s*Interested in applying (?:this|my|these) (?:experience|skills?) to the (.+?) role(?:,\s*bringing \d+ years of relevant experience[^.]*)?\./gi;
 
   /**
    * The CV, polished. opts.keep: the job's keywords (never cut).
@@ -320,7 +320,7 @@
     if (lines.join('\n') !== before) changes.push('headline');
     lines = lines.map((l) => {
       const m = BULLET.exec(l);
-      if (!m) return l.replace(OLD_CLOSE, (m0, title, years) => ' Bringing ' + (years ? years + ' years of relevant experience' : 'this experience') + ' to the ' + (cleanJobTitle(title) || title) + ' role.');
+      if (!m) return l.replace(OLD_CLOSE, (m0, title) => ' Bringing this experience to the ' + (cleanJobTitle(title) || title) + ' role.');
       const t = tightenBullet(cutPadding(dropUnnamedTools(m[2], o.profileText || '', o.keep)), o.keep);
       if (t !== m[2]) changes.push('bullet');
       return m[1] + t;
