@@ -244,9 +244,10 @@
   // "..., enhancing overall system efficiency and user experience." A
   // clause bolted on to fill a line, with no number and only vague words,
   // says nothing the bullet did not; it is cut.
-  const VAGUE = /\b(overall|efficiency|experience|decision making|ownership|accessibility|reliability|effectively|seamless|robust|impactful|value|quality|engagement|collaboration|best practices?)\b/i;
+  const VAGUE = /\b(overall|efficiency|experience|decision making|ownership|accessibility|reliability|effectively|seamless|robust|impactful|value|quality|engagement|collaboration|communication|teams?|performance|productivity|best practices?)\b/i;
   function cutPadding(text) {
-    const m = /^(.*?\S),\s+((?:enhancing|improving|ensuring|boosting|driving|fostering|supporting|covering|strengthening|demonstrating|showcasing)\b[^,.;]*)\.?\s*$/i.exec(text);
+    // ", enhancing ..." and "... and enhancing ..." at the end alike.
+    const m = /^(.*?\S)(?:,\s+|\s+and\s+)((?:enhancing|improving|ensuring|boosting|driving|fostering|supporting|covering|strengthening|demonstrating|showcasing)\b[^,.;]*)\.?\s*$/i.exec(text);
     if (!m || /\d/.test(m[2]) || !VAGUE.test(m[2]) || m[1].length < 50) return text;
     return m[1].replace(/[,;]\s*$/, '') + '.';
   }
@@ -274,6 +275,29 @@
     }
     return out;
   }
+  // A WORD THAT IS NO TOOL. "React, TypeScript, Java, Frontend and
+  // GraphQL", "Python, js and PyTorch": a fragment like "js" or "Frontend"
+  // in a list of tools reads as a slip and is taken out. The job's keywords
+  // always stay (the ATS asks for them). Any other item, named neither in
+  // the profile nor in the job, goes too. With no profile to check
+  // against, only the fragments go.
+  const NOT_A_TOOL = /^(?:js|ts|ui|ux|api|apis|frontend|backend|front[- ]end|back[- ]end|fullstack|full[- ]stack|coding|programming|software|development|technology|tools?)$/i;
+  function dropUnnamedTools(text, corpus, jobWords) {
+    const wanted = new Set([].concat(jobWords || []).map((k) => String(k).toLowerCase().trim()));
+    const has = (w) => !corpus || wanted.has(w.toLowerCase()) || new RegExp('(^|[^a-z0-9+#.])' + w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9+#])', 'i').test(corpus);
+    const ITEM = '(?:[A-Z][\\w.+#-]*(?:\\s[A-Z][\\w.+#-]*)?|js|ts|[a-z][\\w-]*\\.js)';
+    const LIST = new RegExp('\\b(' + ITEM + '(?:,\\s+' + ITEM + ')+,?\\s+and\\s+' + ITEM + ')(?![\\w.+#-])', 'g');
+    return String(text).replace(LIST, (list, _l, at, whole) => {
+      // Places, offices and teams are facts, not tools.
+      if (/\b(?:across|between|from|to)\s*$/i.test(whole.slice(0, at)) || /^\s*(?:offices?|markets?|countries|regions?|cities|sites?|teams?|hubs?)\b/i.test(whole.slice(at + list.length))) return list;
+      const items = list.split(/,\s+|,?\s+and\s+/).map((x) => x.trim()).filter(Boolean);
+      if (items.length < 3) return list;
+      const keep = items.filter((x) => /^(?:apis?|ui|ux)$/i.test(x) || (!NOT_A_TOOL.test(x) && has(x)));
+      // Most of the list must be known tools, or it is not a list of tools.
+      if (keep.length === items.length || keep.length < 2 || keep.length * 2 < items.length) return list;
+      return keep.length === 2 ? keep[0] + ' and ' + keep[1] : keep.slice(0, -1).join(', ') + ' and ' + keep[keep.length - 1];
+    });
+  }
   const ARTICLES = [[/\b(an?) (LLMs|APIs|SDKs|GPUs|KPIs)\b/g, (m0, a, w) => a + ' ' + w.slice(0, -1)]];
   const fixArticles = (t) => ARTICLES.reduce((s, [re, to]) => s.replace(re, to), t);
   // "Interested in applying this experience to the X role, bringing 9 years
@@ -294,7 +318,7 @@
     lines = lines.map((l) => {
       const m = BULLET.exec(l);
       if (!m) return l.replace(SUMMARY_FILLER, '');
-      const t = tightenBullet(cutPadding(m[2]), o.keep);
+      const t = tightenBullet(cutPadding(dropUnnamedTools(m[2], o.profileText || '', o.keep)), o.keep);
       if (t !== m[2]) changes.push('bullet');
       return m[1] + t;
     });
@@ -364,7 +388,7 @@
     return fixNames(lines.join('\n'));
   }
 
-  const api = { polishCv, polishLetter, tightenBullet, layout, labelSkills, groupSkills, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { polishCv, polishLetter, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

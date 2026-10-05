@@ -1332,7 +1332,12 @@ class ATSTailor {
       try {
         const p = this._cachedProfile || this.profileInfo || {};
         const g = this.generatedDocuments;
-        if (g.cv) g.cv = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [] }).text;
+        // The candidate's own words, so a tool the tailoring added to a
+        // bullet's list (one never named in the profile) can be told apart.
+        const exp = [].concat(p.work_experience || p.experience || p.professionalExperience || []);
+        const profileText = [p.skills, p.technical_skills, p.summary, p.base_cv, JSON.stringify(exp), JSON.stringify(p.relevant_projects || p.projects || [])]
+          .map((x) => (typeof x === 'string' ? x : x ? JSON.stringify(x) : '')).join(' ');
+        if (g.cv) g.cv = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], profileText: profileText.length > 200 ? profileText : '' }).text;
         if (g.coverLetter) {
           const where = String((this.currentJob && this.currentJob.location) || '');
           const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
