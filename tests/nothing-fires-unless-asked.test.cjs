@@ -1,6 +1,6 @@
-// Apollo and tailoring start only when you asked for them: Apollo when a
-// follow-up is about to be sent, tailoring when you press a button (or
-// switched "Auto-trigger on ATS detection" on yourself).
+// Apollo starts only when a follow-up is about to be sent, and a note for a
+// job a page tailored by itself waits until the site confirms you applied.
+// (Tailoring only on job pages: tailoring-starts-only-on-a-job.test.cjs.)
 let PASS = 0, FAIL = 0;
 const t = (name, ok, info) => { if (ok) PASS++; else { FAIL++; console.log('FAIL', name, info || ''); } };
 const fs = require('fs'), path = require('path');
@@ -40,15 +40,7 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
   t('not for a note without documents', /if \(!this\.followupAttachments\(\)\.length\)/.test(now));
   t('not for an employer the spam guard is holding', /checkSendPolicy\(/.test(now) && /policy\.skip/.test(now) && now.indexOf('policy.skip') < now.indexOf('this._apolloNow = true'));
 
-  // ---- Tailoring: a job page opening does not start it
-  const bg = read('background.js');
-  t('the worker ignores a page asking to be tailored unless you switched it on',
-    /return data\.jg_auto_trigger_on === true;/.test(bg) && /if \(!on\) \{ sendResponse\(\{ status: 'off' \}\); return; \}\s*forwardTailorTrigger\(message\);/.test(bg));
-  t('only the toggle switches it on', /jg_auto_trigger_on: message\.enabled === true/.test(bg) && !/jg_auto_trigger_on: true/.test(bg));
-  t('the popup ignores it too, and an old pending one', /this\.autoTriggerAllowed\(\)\.then\(\(on\) => \{\s*if \(!on\)/.test(pop)
-    && /if \(!\(await this\.autoTriggerAllowed\(\)\)\) \{ try \{ await chrome\.storage\.local\.remove\(\['pending_extract_apply'\]\)/.test(pop));
-  t('the job page itself does not ask unless switched on', /const on = await new Promise[\s\S]{0,200}jg_auto_trigger_on === true[\s\S]{0,200}if \(!on\) \{/.test(read('content.js')));
-  t('the toggle starts unticked', /<input type="checkbox" id="autoTriggerToggle" \/>/.test(read('popup.html')));
+  // ---- A run a job page started by itself sends its note only once you applied
   t('a run a page started waits for the site to confirm before its follow-up', /waitForSubmit: o\.waitForSubmit === true \|\| !!this\._autoTriggered/.test(pop) && /this\._autoTriggered = true;/.test(pop) && /this\._autoTriggered = false;   \/\/ you pressed it/.test(pop));
 
   console.log(`\n${PASS} passed, ${FAIL} failed`);

@@ -889,10 +889,10 @@ class ATSTailor {
     });
     
     // Load auto-trigger setting and set checkbox
-    chrome.storage.local.get(['jg_auto_trigger_on'], (result) => {
+    chrome.storage.local.get(['autoTriggerEnabled'], (result) => {
       const toggle = document.getElementById('autoTriggerToggle');
       if (toggle) {
-        toggle.checked = result.jg_auto_trigger_on === true; // off unless you turned it on
+        toggle.checked = result.autoTriggerEnabled !== false; // Default enabled
       }
     });
     
@@ -1166,14 +1166,9 @@ class ATSTailor {
         // A Bulk Apply runner works on its own job only; a trigger from
         // some other tab is for the popup.
         if (window.JG_BULK_RUNNER || window.JG_FOLLOWUP_RUNNER) return false;
-        // A job page opening is not you asking for a tailoring run: only
-        // with "Auto-trigger on ATS detection" switched on by you.
-        this.autoTriggerAllowed().then((on) => {
-          if (!on) { sendResponse({ status: 'off' }); return; }
-          console.log('[ATS Tailor Popup] Received trigger message:', message.action, 'with animation:', message.showButtonAnimation);
-          this.triggerExtractApplyWithUI(message.jobInfo, message.showButtonAnimation !== false);
-          sendResponse({ status: 'triggered' });
-        });
+        console.log('[ATS Tailor Popup] Received trigger message:', message.action, 'with animation:', message.showButtonAnimation);
+        this.triggerExtractApplyWithUI(message.jobInfo, message.showButtonAnimation !== false);
+        sendResponse({ status: 'triggered' });
         return true;
       }
     });
@@ -1390,14 +1385,8 @@ class ATSTailor {
    * Check for pending automation trigger when popup opens
    * If automation triggered while popup was closed, execute it now
    */
-  /** Tailoring started by a page, not by you: only if you switched it on. */
-  async autoTriggerAllowed() {
-    try { return (await chrome.storage.local.get(['jg_auto_trigger_on'])).jg_auto_trigger_on === true; } catch (e) { return false; }
-  }
-
   async checkPendingAutomationTrigger() {
     if (window.JG_BULK_RUNNER || window.JG_FOLLOWUP_RUNNER) return;
-    if (!(await this.autoTriggerAllowed())) { try { await chrome.storage.local.remove(['pending_extract_apply']); } catch (e) {} return; }
     const result = await new Promise(resolve => {
       chrome.storage.local.get(['pending_extract_apply'], resolve);
     });

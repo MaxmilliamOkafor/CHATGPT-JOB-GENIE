@@ -3626,14 +3626,7 @@
   
   // Open popup and trigger Extract & Apply Keywords button automatically
   async function triggerPopupExtractApply() {
-    // Only when you switched on "Auto-trigger on ATS detection": a job page
-    // opening is not you asking for a tailoring run.
-    const on = await new Promise((r) => { try { chrome.storage.local.get(['jg_auto_trigger_on'], (x) => r(!!(x && x.jg_auto_trigger_on === true))); } catch (e) { r(false); } });
-    if (!on) {
-      createStatusBanner();
-      updateBanner('Job page found. Press Tailor in Job Genie when you want this CV tailored.', 'success');
-      return;
-    }
+    if (!looksLikeJobPage()) return;   // see looksLikeJobPage
     const jobInfo = extractJobInfo();
     console.log('[ATS Tailor] Triggering popup Extract & Apply for:', jobInfo.title);
     
@@ -3683,11 +3676,59 @@
     return false;
   }
 
+  // A JOB, NOT JUST A JOB SITE.
+  //
+  // This script runs on whole websites: oracle.com, workday.com, adp.com,
+  // gusto.com, personio.com, icims.com and the rest, because their job
+  // pages live there. Starting on any page of them tailored a CV while you
+  // read Oracle's docs or checked your payslip. A run now starts only on a
+  // page that is one job: the page says it is a JobPosting (what careers
+  // sites publish for Google), it has the application form with a CV
+  // upload, it is Workday's own job or apply page, or its address is one
+  // posting's address. Pages that turn into a job later (Workday and other
+  // single-page sites) are watched for a short while.
+  const JOB_ADDRESS = new RegExp([
+    '/(?:jobs?|careers?|positions?|openings?|vacanc(?:y|ies)|postings?|requisitions?|opportunit(?:y|ies)|roles?)/(?:[^?#]*/)?[^/?#]*(?:\\d{3,}|[0-9a-f]{8}-[0-9a-f]{4})',
+    '/(?:job|jobs/view|posting|jobdetail|job-details?|jobdetails|viewjob|apply|application|candidate/jobs?)(?:[/?#.]|$)',
+    // Workable (/j/ABC123DEF) and Recruitee (/o/risk-analyst) postings.
+    '/j/[A-Za-z0-9]{6,}', '^/o/[a-z0-9-]{4,}',
+    '[?&](?:gh_jid|jobid|job_id|jobreq|req_id|requisitionid|reqid|postingid|jid|jobpostingid|vacancyid|career_job_req_id)=',
+  ].join('|'), 'i');
+  function looksLikeJobPage() {
+    try {
+      for (const el of document.querySelectorAll('script[type="application/ld+json"]')) {
+        if (/"@type"\s*:\s*\[?\s*"JobPosting"/i.test(el.textContent || '')) return true;
+      }
+      if (isWorkdayHost() && (isWorkdayJobPage() || isWorkdayMyExperiencePage() || isWorkdayCreateAccountPage())) return true;
+      if (hasUploadFields() && /\b(?:resume|résumé|cv|curriculum vitae|cover letter)\b/i.test((document.body && (document.body.innerText || document.body.textContent) || '').slice(0, 60000))) return true;
+      if (JOB_ADDRESS.test(location.pathname + location.search) && document.querySelector('h1, h2, [role="heading"]')) return true;
+    } catch (e) {}
+    return false;
+  }
+
   function initAutoTailor() {
     if (isGreenhouseDashboard()) {
       console.log('[Job Genie] ⛔ Greenhouse dashboard/browse page detected - skipping auto-tailor');
       return;
     }
+    if (!looksLikeJobPage()) {
+      // Not a job (yet). A single-page site can become one without a page
+      // load, so look again for 30 seconds after each change of address.
+      let lastUrl = location.href, since = Date.now();
+      const timer = setInterval(() => {
+        if (location.href !== lastUrl) { lastUrl = location.href; since = Date.now(); }
+        // After 30 quiet seconds only the address is watched, so a page
+        // left open costs nothing.
+        if (Date.now() - since > 30000) return;
+        if (looksLikeJobPage()) { clearInterval(timer); startOnJobPage(); }
+      }, 1500);
+      console.log('[Job Genie] Not a job page: nothing is tailored here.');
+      return;
+    }
+    startOnJobPage();
+  }
+
+  function startOnJobPage() {
     
     // Immediately show banner on ATS detection
     createStatusBanner();
