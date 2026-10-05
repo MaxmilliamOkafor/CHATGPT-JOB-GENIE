@@ -47,14 +47,26 @@ const searches = Array.from({ length: 6 }, (_, i) => ({ query: '("Risk Analyst" 
   const r3 = await S.collect(items, { fetch: async () => ({ ok: false, status: 429, text: async () => '' }), gapMs: 0 });
   t('"too many requests" stops it too', r3.reason === 'blocked' && r3.next === 0 && !r3.done);
 
+  // Offline: nothing is counted as read, and the run stops to wait.
+  const r4 = await S.collect(items, { fetch: async () => { throw new Error('offline'); }, gapMs: 0 });
+  t('offline, it stops and no search is counted as read', r4.reason === 'offline' && r4.next === 0 && !r4.done, JSON.stringify(r4));
+  let n4 = 0;
+  const flaky = async () => { n4++; if (n4 === 2) throw new Error('blip'); return { ok: true, status: 200, text: async () => page([]) }; };
+  const r5 = await S.collect(items.slice(0, 4), { fetch: flaky, gapMs: 0 });
+  t('one dropped answer does not stop the run', r5.done && r5.next === 4, JSON.stringify(r5));
+  // DuckDuckGo's 202 "are you a bot" page
+  const r6 = await S.collect(items, { fetch: async () => ({ ok: true, status: 202, text: async () => '<html>Unfortunately, bots use DuckDuckGo too.</html>' }), gapMs: 0 });
+  t('DuckDuckGo\'s bot page stops the run', r6.reason === 'blocked' && r6.next === 0);
+
   // The whole run in the background worker
   store.dailyJobSearchJobs = [];
   let n = 0;
   const fresh = async () => { n++; return { ok: true, status: 200, text: async () => page(['https://jobs.ashbyhq.com/acme/0f1e2d3c-4b5a-6789-abcd-ef01234567' + String(n).padStart(2, '0'), 'https://www.google.com/search?q=x']) }; };
   const out = await S.run({ searches, fetch: fresh, gapMs: 0 });
   t('the jobs land in Actual jobs', (store.dailyJobSearchJobs || []).length === 6 && (store.dailyJobSearchHarvestedJobs || []).length === 6, JSON.stringify(out));
+  const csvText = downloads[0] ? Buffer.from(downloads[0].url.split('base64,')[1] || '', 'base64').toString('utf8') : '';
   t('one CSV of all of them is saved to Downloads, nothing marked exported',
-    downloads.length === 1 && /^Job Genie\/all-jobs-\d{4}-\d{2}-\d{2}\.csv$/.test(downloads[0].filename) && /ashbyhq/.test(decodeURIComponent(downloads[0].url)) && !store.dailyJobSearchExported);
+    downloads.length === 1 && /^Job Genie\/all-jobs-\d{4}-\d{2}-\d{2}\.csv$/.test(downloads[0].filename) && (csvText.match(/ashbyhq/g) || []).length === 6 && !store.dailyJobSearchExported, csvText.slice(0, 200));
   t('and the page is told it is done', store.jg_collect_progress.running === false && /Done: 6 searches read, 6 new jobs/.test(store.jg_collect_progress.message), store.jg_collect_progress.message);
 
   // Stop, then carry on where it stopped

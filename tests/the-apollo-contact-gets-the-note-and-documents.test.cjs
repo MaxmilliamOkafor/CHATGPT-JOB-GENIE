@@ -24,7 +24,7 @@ t('it is sent through the same path as Send test to me, with the documents', /th
 t('it waits for the site to confirm the application first', /waitForSubmit: o\.waitForSubmit !== false/.test(pop));
 t('it waits for the documents and the lookup first',
   pop.indexOf('if (this.contactDetection) { try { await this.contactDetection; }') !== -1
-  && pop.indexOf("// Documents exist and are stored: the note can now carry them.") < pop.indexOf("else if (!(await this.handOffFollowup())) await this.autoSendFollowup();"));
+  && pop.indexOf("// Documents exist and are stored: the note can now carry them.") < pop.indexOf("else await this.handOffFollowup();"));
 
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

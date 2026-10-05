@@ -10,17 +10,19 @@ const src = fs.readFileSync(path.join(DIR, 'followup-runner.js'), 'utf8');
 const body = src.slice(src.indexOf('  const WAIT_MS = '), src.indexOf('  async function run() {'));
 
 function harness(state, store) {
-  const listeners = { msg: [], upd: [] };
+  const listeners = { msg: [], upd: [], created: [] };
   const chrome = {
     runtime: { onMessage: { addListener: (f) => listeners.msg.push(f), removeListener: (f) => { listeners.msg = listeners.msg.filter((x) => x !== f); } } },
     tabs: {
+      onCreated: { addListener: (f) => listeners.created.push(f), removeListener: (f) => { listeners.created = listeners.created.filter((x) => x !== f); } },
       get: async () => { if (state.closed) throw new Error('gone'); return { id: 7, url: state.url }; },
       onUpdated: { addListener: (f) => listeners.upd.push(f), removeListener: (f) => { listeners.upd = listeners.upd.filter((x) => x !== f); } },
     },
     scripting: { executeScript: async (o) => {
       if (o.args.length === 3) { state.watchers = (state.watchers || 0) + 1; return [{ result: true }]; }
       const R = new RegExp(o.args[0], 'i'), S = new RegExp(o.args[1], 'i');
-      return [{ result: { head: R.test(state.head), headStrong: S.test(state.head), body: R.test(state.body), bodyStrong: S.test(state.body), advert: !!state.advert } }];
+      const hs = String(state.head || '').split(' | ').filter(Boolean);
+      return [{ result: { heads: hs.filter((x) => R.test(x)), headStrong: hs.some((x) => S.test(x)), bodyStrong: S.test(state.body), advert: !!state.advert } }];
     } },
     storage: { local: { get: async () => ({ jg_followup_handoff: store }) } },
   };
@@ -28,9 +30,9 @@ function harness(state, store) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 5)));
   const make = new Function('chrome', 'window', 'KEY', 'handoffId', 'sleep', body + '\nreturn { waitForConfirmation, watchTab };');
   const api = make(chrome, window, 'jg_followup_handoff', 'mine', sleep);
-  return { api, listeners, fire: { msg: (m) => listeners.msg.forEach((f) => f(m, { tab: { id: 7 } })), upd: (info) => listeners.upd.forEach((f) => f(7, info, { url: info.url || state.url })) } };
+  return { api, listeners, fire: { created: (tab) => listeners.created.forEach((f) => f(tab)), msgFrom: (id, m) => listeners.msg.forEach((f) => f(m, { tab: { id } })), msg: (m) => listeners.msg.forEach((f) => f(m, { tab: { id: 7 } })), upd: (info) => listeners.upd.forEach((f) => f(7, info, { url: info.url || state.url })) } };
 }
-const job = { at: 1000, tab: 7 };
+const job = { at: 1000, tab: 7, job: { url: 'https://job-boards.greenhouse.io/acme/jobs/8822832002', company: 'Acme', title: 'Risk Analyst' } };
 const tick = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
@@ -52,7 +54,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     const h = harness(state, store);
     const p = h.api.waitForConfirmation(7, 400, job);
     await tick(20);
-    state.url = 'https://job-boards.greenhouse.io/acme/jobs/8822839999'; state.head = 'Thank you for your interest in joining Acme'; state.body = 'Thank you for your interest in Acme. Apply now.';
+    state.url = 'https://job-boards.greenhouse.io/acme/jobs/8822839999'; state.head = 'Thank you for your interest in joining Acme'; state.body = 'Thank you for your interest in Acme. Apply now.'; state.advert = true;
     h.fire.upd({ url: state.url }); h.fire.upd({ status: 'complete' });
     const r = await p;
     t('the next job\'s "thank you for your interest" is not this job\'s confirmation', r === 'moved-on', r);
@@ -64,9 +66,19 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     const h = harness(state, store);
     const p = h.api.waitForConfirmation(7, 3000, job);
     await tick(20);
-    store.next = { at: 2000, tab: 7 };
+    store.next = { at: 2000, tab: 7, job: { url: 'https://job-boards.greenhouse.io/acme/jobs/8822839999' } };
     const r = await p;
     t('a newer job in the same tab ends the wait', r === 'moved-on', r);
+  }
+  // 3b. The same job tailored again in the same tab: the newer one carries on.
+  {
+    const state = { url: 'https://job-boards.greenhouse.io/acme/jobs/8822832002', head: 'Risk Analyst', body: 'Apply' };
+    const store = { mine: job };
+    const h = harness(state, store);
+    const p = h.api.waitForConfirmation(7, 3000, job);
+    await tick(20);
+    store.again = { at: 2000, tab: 7, job: { url: 'https://job-boards.greenhouse.io/acme/jobs/8822832002' } };
+    t('the same job tailored again hands over quietly', (await p) === 'replaced');
     store.other = { at: 3000, tab: 9 };
   }
   // 4. The address passes through /thank-you on its way to the next job.
@@ -93,6 +105,45 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     const h = harness(state, { mine: job });
     const r = await h.api.waitForConfirmation(7, 300, job);
     t('wording already on the advert sends nothing', r === 'timeout', r);
+  }
+  // 5b. Apply opens the application in a new tab; the thank-you is shown there.
+  {
+    const state = { url: 'https://acme.com/careers/jobs/123456', head: 'Risk Analyst', body: 'Apply', advert: true };
+    const h = harness(state, { mine: job });
+    let settled = false;
+    const p = h.api.waitForConfirmation(7, 3000, job).then((r) => { settled = true; return r; });
+    await tick(20);
+    h.fire.msgFrom(99, { action: 'JG_APPLICATION_CONFIRMED' });
+    await tick(300);
+    t('a thank-you in an unrelated tab does not count', settled === false);
+    h.fire.created({ id: 8, openerTabId: 7 });
+    h.fire.msgFrom(8, { action: 'JG_APPLICATION_CONFIRMED' });
+    t('a thank-you in the application tab opened from the job is caught', (await p) === 'confirmed');
+  }
+  // 6a. A careers page that says "Thank you for your interest" in a heading all along.
+  {
+    const state = { url: 'https://acme.com/careers/jobs/123456', head: 'Risk Analyst | Thank you for your interest in joining Acme', body: 'Apply', advert: true };
+    const h = harness(state, { mine: job });
+    const r = await h.api.waitForConfirmation(7, 400, job);
+    t('a heading that was on the advert all along sends nothing', r === 'timeout', r);
+  }
+  // 6c. A candidate number in the form's address is not another job.
+  {
+    const state = { url: 'https://careers-acme.icims.com/jobs/12345/risk-analyst/job', head: 'Risk Analyst', body: 'Apply', advert: true };
+    const h = harness(state, { mine: job });
+    const p = h.api.waitForConfirmation(7, 3000, job);
+    await tick(20);
+    state.url = 'https://careers-acme.icims.com/jobs/candidate/7654321/profile'; state.head = 'Your profile'; state.advert = true;
+    await tick(60);
+    h.fire.msg({ action: 'JG_APPLICATION_CONFIRMED' });
+    t('a candidate number in the form\'s address keeps waiting', (await p) === 'confirmed');
+  }
+  // 6d. A host named "success" is not a thank-you page.
+  {
+    const state = { url: 'https://success.acme.com/jobs/123456', head: 'Risk Analyst', body: 'Apply', advert: true };
+    const h = harness(state, { mine: job });
+    const r = await h.api.waitForConfirmation(7, 300, job);
+    t('a site called success.acme.com is not a thank-you page', r === 'timeout', r);
   }
   // 6b. The next steps of the same job's form are not another job.
   {

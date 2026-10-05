@@ -532,12 +532,9 @@
     'application complete',
     'we have received your application',
     'your application has been submitted',
-    'you have successfully applied',
-    'thank you for your interest',
-    'thanks for your interest',
-    'we will review your application',
-    'our team will review',
-    'we appreciate your interest'
+    'you have successfully applied'
+    // Not "thank you for your interest", "we will review your application"
+    // or "we appreciate your interest": job adverts say those too.
   ];
   
   function isThankYouPage(url, checkContent = true) {
@@ -558,7 +555,9 @@
       const AC = globalThis.ApplicationConfirmed;
       if (AC) {
         const heads = Array.from(document.querySelectorAll('h1, h2, h3, [role="heading"], [role="alert"], [role="status"]')).map(el => el.textContent || '').join(' | ');
-        if (AC.test(heads) || AC.test(bodyText.slice(0, 600))) return true;
+        // Only wording that says an application went in: a careers page may
+        // open with "Thank you for your interest in joining us".
+        if (AC.testStrong(heads) || AC.testStrong(bodyText.slice(0, 600))) return true;
       }
       for (const pattern of THANK_YOU_TEXT_PATTERNS) {
         if (bodyText.includes(pattern)) {

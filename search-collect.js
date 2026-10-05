@@ -33,7 +33,8 @@
   const SAVE_EVERY = 10;
   const MORNING_SLICE = 100;    // searches read each morning, the next ones the day after
   // What a "prove you are human" page says. Seen, the engine is left alone.
-  const BLOCKED = /captcha|unusual traffic|are you a robot|verify you are (?:a )?human|anomaly-modal|challenge-form|detected unusual/i;
+  const BLOCKED = /captcha|unusual traffic|are you a robot|verify you are (?:a )?human|anomaly-modal|anomaly\.js|bots use duckduckgo|challenge-form|detected unusual/i;
+  const OFFLINE_AFTER = 5;      // searches in a row with no answer at all
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   /** One item per search and page; the board list and the engine are ours. */
@@ -87,7 +88,7 @@
     const gap = o.gapMs == null ? GAP_MS : o.gapMs;
     const now = o.now || new Date();
     const blocked = {};
-    let i = Math.max(0, o.start || 0), stopped = false, reason = '';
+    let i = Math.max(0, o.start || 0), stopped = false, reason = '', unanswered = 0;
     for (; i < items.length; i++) {
       if (typeof o.shouldStop === 'function' && o.shouldStop()) { stopped = true; reason = 'stopped'; break; }
       const live = ENGINES.filter((e) => !blocked[e]);
@@ -95,15 +96,25 @@
       // With more than one engine they take turns.
       const first = live[i % live.length];
       const order = [first].concat(live.filter((e) => e !== first));
-      let found = [];
+      let found = [], answered = false;
       for (const engine of order) {
         let r;
         try { r = await timed(doFetch, urlFor(engine, items[i], now)); } catch (e) { continue; }
+        answered = true;
         const jobs = r.ok ? A().postingsInText(r.text) : [];
-        if (r.status === 429 || r.status === 403 || (!jobs.length && BLOCKED.test(r.text || ''))) { blocked[engine] = true; continue; }
+        // 202 with no results is DuckDuckGo's "are you a bot" answer.
+        if (r.status === 429 || r.status === 403 || (!jobs.length && (r.status === 202 || BLOCKED.test(r.text || '')))) { blocked[engine] = true; continue; }
         found = jobs;
         break;
       }
+      // No answer at all (offline, or the engine down): not counted as
+      // read, and after a few in a row the run stops to wait.
+      if (!answered) {
+        if (++unanswered >= OFFLINE_AFTER) { i -= OFFLINE_AFTER - 1; reason = 'offline'; break; }
+        if (gap) await sleep(gap);
+        continue;
+      }
+      unanswered = 0;
       // Nobody left to ask: this search is not counted as read, so the
       // next run starts with it.
       if (ENGINES.every((e) => blocked[e])) { reason = 'blocked'; break; }
@@ -153,7 +164,9 @@
     const jobs = (await chrome.storage.local.get([K.jobs]))[K.jobs] || [];
     if (!jobs.length) return '';
     const name = 'Job Genie/all-jobs-' + new Date().toISOString().slice(0, 10) + '.csv';
-    const url = 'data:text/csv;charset=utf-8,' + encodeURIComponent(A().toCsv(jobs));
+    const csv = A().toCsv(jobs);
+    const b64 = typeof btoa === 'function' ? btoa(unescape(encodeURIComponent(csv))) : Buffer.from(csv, 'utf8').toString('base64');
+    const url = 'data:text/csv;base64,' + b64;
     try { await chrome.downloads.download({ url, filename: name, conflictAction: 'uniquify', saveAs: false }); return name; } catch (e) { return ''; }
   }
 
@@ -209,7 +222,9 @@
       ? 'Stopped by you after ' + r.next + ' of ' + total + ' searches. ' + added + ' new jobs added.' + where + ' Press Collect again to carry on.'
       : r.reason === 'blocked'
         ? 'DuckDuckGo asked for a robot check after ' + r.next + ' of ' + total + ' searches, so it stopped there. ' + added + ' new jobs added.' + where + ' Press Collect again in an hour or so to carry on.'
-        : 'Done: ' + total + ' searches read, ' + added + ' new jobs added to Actual jobs.' + where;
+        : r.reason === 'offline'
+          ? 'DuckDuckGo did not answer (offline?) after ' + r.next + ' of ' + total + ' searches, so it stopped there. ' + added + ' new jobs added.' + where + ' Press Collect again to carry on.'
+          : 'Done: ' + total + ' searches read, ' + added + ' new jobs added to Actual jobs.' + where;
     const out = { running: false, ok: true, done: r.next, total, found, added, file, stopped: r.stopped, reason: r.reason, message };
     await progress(out);
     return out;

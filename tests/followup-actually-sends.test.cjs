@@ -132,7 +132,9 @@ console.log('\nTHE NOTE GOES OUT AFTER THE DOCUMENTS EXIST, NEVER BEFORE');
   // 10 MB quota and made the write reject mid-run. The ORDER this
   // suite cares about is unchanged.
   const storeIdx = SRC.indexOf('ats_lastGeneratedDocuments: lastRun');
-  const sendIdx = SRC.indexOf('await this.autoSendFollowup()');
+  // The note is handed to the background runner, which sends it once the
+  // site confirms the application; the ordering is the same.
+  const sendIdx = SRC.indexOf('else await this.handOffFollowup();');
   t('  documents are generated and attached first',
     attachIdx > -1 && attachIdx < sendIdx, 'attach=' + attachIdx + ' send=' + sendIdx);
   t('  and stored before the note is composed',
@@ -140,7 +142,7 @@ console.log('\nTHE NOTE GOES OUT AFTER THE DOCUMENTS EXIST, NEVER BEFORE');
   t('  autoSendFollowup is the last step of the run',
     sendIdx > -1, 'the send is not wired into the tailoring path at all');
   t('  and it cannot fail the tailoring run',
-    /try \{\s*(?:\/\/[^\n]*\n\s*)*(?:if \(window\.JG_HOLD_FOLLOWUP\) this\._followupHeld = true;\s*else )?(?:if \(!\(await this\.handOffFollowup\(\)\)\) )?await this\.autoSendFollowup\(\);\s*\} catch/.test(SRC),
+    /try \{\s*(?:\/\/[^\n]*\n\s*)*if \(window\.JG_HOLD_FOLLOWUP\) this\._followupHeld = true;\s*else await this\.handOffFollowup\(\);\s*\} catch/.test(SRC),
     'a failed note must not look like a failed tailor');
 }
 

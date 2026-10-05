@@ -14,11 +14,11 @@ const path = require('path');
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const pop = read('popup.js'), run = read('followup-runner.js'), html = read('popup.html');
 
-t('by hand, the popup hands the follow-up over instead of sending it', /if \(!\(await this\.handOffFollowup\(\)\)\) await this\.autoSendFollowup\(\);/.test(pop), 'sent in the popup');
+t('by hand, the popup hands the follow-up over instead of sending it', /else await this\.handOffFollowup\(\);/.test(pop), 'sent in the popup');
 t('...but a runner sends it itself, unless it hands over a job it could not submit', /if \(\(window\.JG_BULK_RUNNER && !o\.fromRunner\) \|\| window\.JG_FOLLOWUP_RUNNER\) return false;/.test(pop), 'loops');
 t('...and with follow-ups switched off nothing is handed over', /if \(cfg\.followup_enabled === false\) return false;/.test(pop), 'handed over');
-t('...if the tab cannot be opened, the popup sends it as before', /follow-up handoff failed, sending here/.test(pop) && /catch \(e\) \{[\s\S]{0,120}return false;/.test(pop.slice(pop.indexOf('async handOffFollowup('))), 'dropped');
-t('the handoff carries the job, the documents and an address you typed', /all\[id\] = \{ at: Date\.now\(\), tab: tab\.id, job: this\.currentJob, docs: g, typedTo,/.test(pop), 'missing');
+t('...if the tab cannot be opened, nothing is sent unconfirmed', /follow-up handoff failed, nothing sent/.test(pop) && /catch \(e\) \{[\s\S]{0,200}return false;/.test(pop.slice(pop.indexOf('async handOffFollowup('))), 'sent unconfirmed');
+t('the handoff carries the job, the documents and an address you typed', /all\[id\] = \{ at: Date\.now\(\), tab: tab\.id, fromRunner: !!o\.fromRunner, job: this\.currentJob, docs: g, typedTo,/.test(pop), 'missing');
 t('the runner loads before popup.js, so the job\'s tab is its "active tab"', html.indexOf('followup-runner.js') > 0 && html.indexOf('followup-runner.js') < html.indexOf('src="popup.js"'), 'order');
 t('the runner finds the contact on the job page and sends under the same rules', /app\.followupDetectContact\(\)/.test(run) && /await app\.autoSendFollowup\(\);/.test(run), 'own rules');
 t('...keeps an address you typed as the recipient', /if \(to && h\.typedTo\) \{ to\.value = h\.typedTo;/.test(run), 'overridden');

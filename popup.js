@@ -2448,6 +2448,53 @@ class ATSTailor {
     } catch (e) { return null; }
   }
 
+  // ONLY FOR A JOB JOB GENIE TAILORED, ON A SITE IT SUPPORTS.
+  //
+  // A follow-up (and the Apollo credit behind it) is for an application
+  // Job Genie prepared: a tailored CV and cover letter generated for this
+  // job, on a job site it works with. A "Thank you for applying" anywhere
+  // else, or for a job applied to without tailoring, starts nothing.
+  // Returns '' when it may go, or why not.
+  followupNotOurs(job) {
+    const g = this.generatedDocuments || {};
+    if (Array.isArray(this._followupFiles) && this._followupFiles.length) return 'Job Genie did not tailor this application (it went with your uploaded CV)';
+    if (!(g.cvDocx || g.cvPdf)) return 'no tailored CV was generated for this job';
+    if (!(g.coverDocx || g.coverPdf || g.coverLetter)) return 'no tailored cover letter was generated for this job';
+    const url = (job && job.url) || '';
+    if (!url) return 'the job\'s address is unknown';
+    // Lever, Ashby and Rippling are not tailored from the job page; they
+    // are applied to by Apply for me and Bulk Apply, so a job there counts
+    // only when one of those applied to it.
+    const byRunner = !!(window.JG_BULK_RUNNER || this._appliedByRunner);
+    if (!this.supportedJobSite(url, { applying: byRunner })) return 'the job is not on a job site Job Genie supports';
+    return '';
+  }
+
+  /**
+   * A job site Job Genie tailors on: a known ATS, or a careers site its
+   * page script runs on. Lever, Ashby and Rippling only with
+   * { applying: true }: Apply for me and Bulk Apply fill and submit there.
+   */
+  supportedJobSite(url, opts) {
+    let u;
+    try { u = new URL(String(url)); } catch (e) { return false; }
+    try { if (typeof ATSPlatforms !== 'undefined' && ATSPlatforms.detect(u.hostname, u.href)) return true; } catch (e) {}
+    if (/(?:^|\.)(?:lever\.co|ashbyhq\.com|rippling\.com|rippling-ats\.com)$/i.test(u.hostname)) return !!(opts && opts.applying);
+    try {
+      const m = chrome.runtime.getManifest();
+      const pats = (m.content_scripts || []).filter((c) => (c.js || []).indexOf('content.js') !== -1).flatMap((c) => c.matches || []);
+      return pats.some((p) => {
+        const mm = /^(\*|https?):\/\/([^/]+)(\/.*)$/.exec(p);
+        if (!mm) return false;
+        const host = mm[2].toLowerCase(), h = u.hostname.toLowerCase();
+        const hostOk = host.startsWith('*.') ? (h === host.slice(2) || h.endsWith(host.slice(1))) : h === host;
+        if (!hostOk) return false;
+        const path = new RegExp('^' + mm[3].replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
+        return path.test(u.pathname + u.search);
+      });
+    } catch (e) { return false; }
+  }
+
   followupAttachments() {
     if (document.getElementById('followupAttachToggle')?.checked === false) return [];
     // A job applied to with the CV uploaded on the website: that CV goes
@@ -2991,7 +3038,14 @@ class ATSTailor {
     if (typeof FollowupEmail === 'undefined') { setMsg('Follow-up module not loaded', 'var(--error)'); return; }
 
     try {
-      const ctx = await this.followupContext();
+      let ctx = await this.followupContext();
+      // Opened by you with nobody in To: Apollo is asked now.
+      if (!auto && !ctx.email) {
+        setMsg('Finding the right contact through Apollo...');
+        const held = await this.followupApolloNow(ctx);
+        if (held) { setMsg(held.message, 'var(--warning)'); return; }
+        ctx = await this.followupContext();
+      }
       const tokens = FollowupEmail.buildTokens(ctx);
       // renderBlock drops lines whose tokens resolved to nothing, so an
       // absent Job ID or phone number leaves no trace in the message.
@@ -3123,6 +3177,10 @@ class ATSTailor {
           return;
         }
       }
+
+      // Only for a job Job Genie tailored, on a site it supports.
+      const notOurs = this.followupNotOurs(this.currentJob);
+      if (notOurs) { await outcome('not-ours', 'No follow-up: ' + notOurs + '.', 'warning'); return; }
 
       const cfg = await new Promise((r) => chrome.storage.local.get(['followup_enabled'], (x) => r(x || {})));
       if (cfg.followup_enabled === false) {
@@ -3298,7 +3356,15 @@ class ATSTailor {
     if (typeof FollowupEmail === 'undefined') { setMsg('Follow-up module not loaded', 'var(--error)'); return; }
 
     try {
-      const ctx = await this.followupContext();
+      let ctx = await this.followupContext();
+      // Pressed by you with nobody in To: Apollo is asked now, as the
+      // automatic send would (it is no longer asked at tailoring time).
+      if (!test && !ctx.email) {
+        setMsg('Finding the right contact through Apollo...');
+        const held = await this.followupApolloNow(ctx);
+        if (held) { setMsg(held.message, 'var(--warning)'); return { state: held.state, message: held.message }; }
+        ctx = await this.followupContext();
+      }
       const tokens = FollowupEmail.buildTokens(ctx);
       // renderBlock drops lines whose tokens resolved to nothing, so an
       // absent Job ID or phone number leaves no trace in the message.
@@ -9438,8 +9504,11 @@ class ATSTailor {
         // By hand in the popup, the follow-up is handed to a background tab
         // so closing the popup cannot stop it. A Bulk Apply runner holds it
         // and sends it only once the site confirms the submission.
+        // Never sent here at once: a note goes only after the site (or the
+        // employer's email) confirms the application, so a handover that
+        // could not start sends nothing.
         if (window.JG_HOLD_FOLLOWUP) this._followupHeld = true;
-        else if (!(await this.handOffFollowup())) await this.autoSendFollowup();
+        else await this.handOffFollowup();
       } catch (followupError) {
         console.warn('[ATS Tailor] follow-up step failed (documents are fine):',
           followupError && followupError.message);
@@ -11051,6 +11120,13 @@ class ATSTailor {
       if (cfg.followup_enabled === false) return false;
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab || !tab.id || !this.currentJob) return false;
+      // Nothing is watched for a job Job Genie did not tailor.
+      if (o.fromRunner) this._appliedByRunner = true;
+      const notOurs = this.followupNotOurs(this.currentJob);
+      if (notOurs) {
+        try { await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'not-ours', job: this.currentJob.title || '', message: 'No follow-up: ' + notOurs + '.' } }); } catch (e) {}
+        return true;
+      }
       const KEY = 'jg_followup_handoff';
       const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       // DOCX is what gets attached; the PDFs are dropped when DOCX exists,
@@ -11071,7 +11147,7 @@ class ATSTailor {
       // on an application that was never sent.
       // The tab is kept with it, so a later job in the same tab (a tool
       // moving on after Submit) is told apart from this one.
-      all[id] = { at: Date.now(), tab: tab.id, job: this.currentJob, docs: g, typedTo, waitForSubmit: o.waitForSubmit !== false,
+      all[id] = { at: Date.now(), tab: tab.id, fromRunner: !!o.fromRunner, job: this.currentJob, docs: g, typedTo, waitForSubmit: o.waitForSubmit !== false,
         files: Array.isArray(this._followupFiles) ? this._followupFiles : null };
       await chrome.storage.local.set({ [KEY]: all });
       await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') + '?followupTab=' + tab.id + '&handoff=' + id, active: false });
@@ -11082,7 +11158,8 @@ class ATSTailor {
       }
       return true;
     } catch (e) {
-      console.warn('[ATS Tailor] follow-up handoff failed, sending here:', e && e.message);
+      // Not sent here instead: a note goes only after the confirmation.
+      console.warn('[ATS Tailor] follow-up handoff failed, nothing sent:', e && e.message);
       return false;
     }
   }

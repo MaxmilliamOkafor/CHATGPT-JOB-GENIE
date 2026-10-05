@@ -6,13 +6,14 @@ const iDocx=src.indexOf('this.buildDocxArtifact();');
 // See followup-actually-sends: the key no longer carries the base64,
 // only the ordering matters here.
 const iStore=src.indexOf('ats_lastGeneratedDocuments: lastRun');
-const iSend=src.indexOf('await this.autoSendFollowup();');
+// Handed to the background runner, which sends once the site confirms.
+const iSend=src.indexOf('else await this.handOffFollowup();');
 t('DOCX artifacts built before send', iDocx>0 && iDocx<iSend, 'docx@'+iDocx+' send@'+iSend);
 t('documents persisted before send', iStore>0 && iStore<iSend, 'store@'+iStore+' send@'+iSend);
 // Once in the tailoring flow. The uploaded-CV path (followupWithUploadedCv)
 // is a separate run that never tailors.
-const tailorFlow = src.slice(src.indexOf('  async tailorDocuments('), src.indexOf('\n  }\n', src.indexOf('await this.autoSendFollowup();')));
-t('send is called exactly once in the flow', (tailorFlow.match(/await this\.autoSendFollowup\(\);/g)||[]).length===1);
+const tailorFlow = src.slice(src.indexOf('  async tailorDocuments('), src.indexOf('\n  }\n', src.indexOf('else await this.handOffFollowup();')));
+t('handed over exactly once in the flow, never sent there at once', (tailorFlow.match(/await this\.handOffFollowup\(\);/g)||[]).length===1 && !/await this\.autoSendFollowup\(\);/.test(tailorFlow));
 
 // --- the method's guards
 const m=/^  async autoSendFollowup\(\) \{[\s\S]*?\n  \}/m.exec(src);
@@ -95,7 +96,7 @@ t('and cannot leave an unhandled rejection',
 t('nothing in detection runs outside its own try',
   /async followupDetectContact\(\)\s*\{\s*\n\s*try \{/.test(src), 'unguarded statements before the try');
 t('the send step is isolated from the tailoring run',
-  /try \{\s*\n\s*(?:\/\/[^\n]*\n\s*)*(?:if \(window\.JG_HOLD_FOLLOWUP\) this\._followupHeld = true;\s*else )?(?:if \(!\(await this\.handOffFollowup\(\)\)\) )?await this\.autoSendFollowup\(\);\s*\n\s*\} catch/.test(src),
+  /try \{\s*\n\s*(?:\/\/[^\n]*\n\s*)*if \(window\.JG_HOLD_FOLLOWUP\) this\._followupHeld = true;\s*else await this\.handOffFollowup\(\);\s*\n\s*\} catch/.test(src),
   'a failed note would report as a failed tailor');
 t('reporting a failed send cannot itself fail the run',
   /catch \(reportError\)/.test(src), 'the error reporter can throw too');

@@ -17,7 +17,7 @@ const tailor = runner.indexOf("await app.tailorDocuments({ force: true });");
 const apply = runner.indexOf('apply = await withTimeout(window.ApplyDriver.run(tabId, {');
 const send = runner.indexOf('try { await withTimeout(app.autoSendFollowup(), 300000, null); } catch (e) {}');
 t('the runner holds the follow-up before tailoring', hold > 0 && hold < tailor, 'not held');
-t('tailoring does not send it while held', /if \(window\.JG_HOLD_FOLLOWUP\) this\._followupHeld = true;\s*else if \(!\(await this\.handOffFollowup\(\)\)\) await this\.autoSendFollowup\(\);/.test(pop), 'sends anyway');
+t('tailoring does not send it while held', /if \(window\.JG_HOLD_FOLLOWUP\) this\._followupHeld = true;\s*else await this\.handOffFollowup\(\);/.test(pop), 'sends anyway');
 t('...but still finds the contact meanwhile', /this\.contactDetection = /.test(pop), 'no detection');
 t('it is sent after Apply for me, only when the site confirmed the submission',
   send > apply && /if \(apply && apply\.state === 'submitted'\) \{\s*step\('Sending your follow-up email\.\.\.'\);/.test(runner), 'sent regardless');

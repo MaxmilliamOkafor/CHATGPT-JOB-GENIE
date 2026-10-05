@@ -42,7 +42,7 @@ t('a job address does not', !C.testUrl('https://job-boards.greenhouse.io/acme/jo
 const run = fs.readFileSync(path.join(DIR, 'followup-runner.js'), 'utf8');
 t('the follow-up waits with the full list', /const AC = window\.ApplicationConfirmed;/.test(run) && /args: \[CONFIRM_TEXT, CONFIRM_STRONG\]/.test(run) && /const RE = new RegExp\(source, 'i'\), STRONG = new RegExp\(strongSource, 'i'\);/.test(run));
 t('the list loads before the runner', /<script src="application-confirmed\.js"><\/script>\s*<script src="followup-runner\.js"><\/script>/.test(fs.readFileSync(path.join(DIR, 'popup.html'), 'utf8')));
-t('text that was on the job advert already does not count', /if \(first\) \{ bodyAtStart = body;/.test(run) && /samePage \? !bodyAtStart : !advert/.test(run));
+t('text that was on the job advert already does not count', /headsAtStart = new Set\(heads\)/.test(run) && /heads\.some\(\(x\) => !headsAtStart\.has\(x\)\) \|\| \(body && !bodyAtStart\)/.test(run));
 const drv = fs.readFileSync(path.join(DIR, 'apply-driver.js'), 'utf8');
 t('Apply for me finishes on the same list', /ENGINE_FILES = \['application-confirmed\.js'/.test(drv) && /globalThis\.ApplicationConfirmed\.TEXT/.test(fs.readFileSync(path.join(DIR, 'apply-engine.js'), 'utf8')));
 const man = JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json'), 'utf8'));
@@ -58,9 +58,9 @@ if (JSDOM) {
   const fn = (html) => { const dom = new JSDOM('<!doctype html><body>' + html + '</body>', { runScripts: 'outside-only' });
     dom.window.__src = C.SOURCE; dom.window.__strong = C.STRONG_SOURCE; return dom.window.eval('(' + fnSrc.replace(/,\s*$/, '') + ')(window.__src, window.__strong)'); };
   const done = fn('<h1>Thanks for applying, Max!</h1><p>We will be in touch.</p>');
-  t('a confirmation heading is read', done.head === true, JSON.stringify(done));
+  t('a confirmation heading is read', done.heads.length === 1 && done.headStrong === true, JSON.stringify(done));
   const advert = fn('<h1>Risk Analyst</h1><p>... Thank you for your interest in Acme.</p><button>Submit application</button>');
-  t('the advert\'s own "thank you for your interest" is only body text, and weak', advert.head === false && advert.body === true && advert.bodyStrong === false, JSON.stringify(advert));
+  t('the advert\'s own "thank you for your interest" is only body text, and weak', advert.heads.length === 0 && advert.bodyStrong === false, JSON.stringify(advert));
   t('and the advert is known by its Submit button', advert.advert === true && done.advert === false);
 }
 

@@ -186,10 +186,15 @@
     if (!AC) return null;
     const text = [mail.subject, mail.snippet, mail.body].join('\n');
     if (!AC.test(text)) return null;
+    // "Thank you for your interest in Acme" alone is also how a newsletter
+    // starts: with only that, the email must be about an application.
+    if (!AC.testStrong(text) && !/\b(?:appl(?:y|ied|ying|ication)|candida|position|role|vacanc|bewerb|sollicit|solicitud)/i.test(text)) return null;
     const co = _companyWords(job && job.company);
     const all = _norm([mail.from, mail.subject, mail.snippet, mail.body].join(' '));
     if (!co || co.length < 2 || (' ' + all + ' ').indexOf(' ' + co + ' ') === -1) return null;
-    const title = _norm(job && job.title).replace(/\b(?:senior|junior|lead|principal|staff|sr|jr|ii|iii|i)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    // The title as an email would write it: "Risk Analyst", not "Risk
+    // Analyst (Remote) - Dublin".
+    const title = _norm(String((job && job.title) || '').split(/\s+[-|\u2013\u2014]\s+|\s*[(,]/)[0]).replace(/\b(?:senior|junior|lead|principal|staff|sr|jr|ii|iii|i)\b/g, ' ').replace(/\s+/g, ' ').trim();
     return { ok: true, mentionsTitle: !!(title && all.indexOf(title) !== -1), subject: mail.subject || '' };
   }
 
