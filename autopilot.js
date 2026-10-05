@@ -28,10 +28,11 @@
 
   const K = {
     last: 'jg_autopilot_last', starter: 'jg_starter_seen', progress: 'jg_autopilot_progress', offered: 'jg_autopilot_offered',
+    discoverNext: 'jg_autopilot_discover_next',
     settings: 'dailyJobSearchSettings', companies: 'dailyJobSearchCompanies', taken: 'dailyJobSearchExported',
   };
   // Fixed, so there is nothing to set: up to 10 jobs a run, fit of 40% or more.
-  const DEFAULTS = { perRun: 10, minFit: 40, discover: true };
+  const DEFAULTS = { perRun: 10, minFit: 40, discover: true, searches: 11 };
   const SUPABASE_URL = 'https://wntpldomgjutwufphnpg.supabase.co';
   const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndudHBsZG9tZ2p1dHd1ZnBobnBnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjY2MDY0NDAsImV4cCI6MjA4MjE4MjQ0MH0.vOXBQIg6jghsAby2MA1GfE-MNTRZ9Ny1W2kfUHGUzNM';
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -82,20 +83,36 @@
 
   // Board links in a search results page, including links a search engine
   // wraps in its own redirect (DuckDuckGo's uddg=).
-  const BOARD_LINK = /https?:\/\/(?:(?:job-)?boards\.greenhouse\.io\/[A-Za-z0-9_-]+(?:\/jobs\/\d+)?|jobs\.(?:eu\.)?lever\.co\/[A-Za-z0-9_-]+|jobs\.ashbyhq\.com\/[A-Za-z0-9_.-]+)/g;
+  const BOARD_LINK = /https?:\/\/(?:(?:job-)?boards\.(?:eu\.)?greenhouse\.io\/[A-Za-z0-9_-]+(?:\/jobs\/\d+)?|jobs\.(?:eu\.)?lever\.co\/[A-Za-z0-9_-]+|jobs\.ashbyhq\.com\/[A-Za-z0-9_.-]+)/g;
   function boardLinks(html) {
     const t = String(html || '').replace(/%3A/gi, ':').replace(/%2F/gi, '/');
     return t.match(BOARD_LINK) || [];
   }
 
   /**
-   * A few searches for your titles, read in the background: no window, no
-   * tab, nothing on screen. The employers in the results join your list.
+   * Searches for your titles, read in the background: no window, no tab,
+   * nothing on screen. The employers in the results join your list.
+   *
+   * EVERY TITLE GETS ITS TURN. Your list makes about twenty searches (seven
+   * or eight titles each). Only the first three were ever run, so the same
+   * risk titles were searched every day and the employers hiring for
+   * compliance, operations, projects or customer success were never found.
+   * Each run now takes the next n searches and the one after picks up
+   * where it stopped, so every title is searched every second run.
    */
+  const ENGINE_GAP_MS = 600;
   async function discover(form, n) {
-    let queries = [];
-    try { queries = D.generate(Object.assign({}, form, { pages: 1, combineBoards: true })).searches.slice(0, n).map((x) => x.query); } catch (e) {}
-    if (!queries.length) return 0;
+    let all = [];
+    try {
+      all = D.generate(Object.assign({}, form, { pages: 1, combineBoards: true })).searches
+        .filter((x) => !x.location).map((x) => x.query);
+    } catch (e) {}
+    all = [...new Set(all)];
+    if (!all.length) return 0;
+    const start = Number((await chrome.storage.local.get([K.discoverNext]))[K.discoverNext]) || 0;
+    const queries = [];
+    for (let i = 0; i < Math.min(n, all.length); i++) queries.push(all[(start + i) % all.length]);
+    await chrome.storage.local.set({ [K.discoverNext]: (start + queries.length) % all.length });
     const links = [];
     for (const q of queries) {
       for (const url of ['https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q), 'https://www.bing.com/search?q=' + encodeURIComponent(q)]) {
@@ -103,6 +120,8 @@
           const r = await fetch(url, { credentials: 'omit' });
           if (r.ok) links.push.apply(links, boardLinks(await r.text()));
         } catch (e) { /* one engine down is fine */ }
+        // A short gap, so neither engine reads the run as a robot.
+        await sleep(ENGINE_GAP_MS);
       }
     }
     const found = A.harvestTokens(links);
@@ -148,6 +167,12 @@
     const c = DEFAULTS;
 
     // 1. employers
+    // Every Greenhouse, Lever or Ashby employer in your Bulk Apply queue,
+    // your application history and the Daily Job Search results joins the
+    // list too, as it does when the Daily Job Search runs.
+    try { await F.addKnownEmployers(); } catch (e) {}
+    const known = (await chrome.storage.local.get([K.companies]))[K.companies];
+    if (Array.isArray(known)) got[K.companies] = known;
     // Starter employers join your list the first time they are seen, so
     // ones added to the list later (Stripe, Squarespace) arrive too, and one
     // you removed does not come back.
@@ -169,7 +194,7 @@
     let found = 0;
     if (c.discover && o.discover !== false) {
       await progress('Looking for more employers hiring for your titles...');
-      found = await discover(form, 3);
+      found = await discover(form, c.searches);
       if (found) companies = (await chrome.storage.local.get([K.companies]))[K.companies] || companies;
     }
 
@@ -178,6 +203,9 @@
     const fetched = await F.fetchCompanies(companies, {
       onProgress: (done, total) => { if (done % 10 === 0 || done === total) progress('Checking employers for open jobs... ' + done + ' of ' + total, { done, total }); },
     });
+    // Boards that answered "not found" twice leave the list.
+    let dropped = 0;
+    try { dropped = await F.forgetMissing(fetched.missing || []); } catch (e) {}
     await progress('Matching ' + fetched.all.length + ' open jobs against your titles and profile...');
     const matched = F.filterForForm(fetched.all, form, new Date());
     const applied = Q.appliedIndex(got.ats_job_history || [], []);
@@ -211,7 +239,7 @@
     // What this run showed you (applied to or listed) is not offered again.
     await chrome.storage.local.set({ [K.offered]: A.markSeen(offered, scored.slice(0, pick.length + 10).map((x) => x.j), Date.now()) });
     return finish({
-      ok: true, companies: companies.length, seeded, discovered: found, fetched: fetched.all.length,
+      ok: true, companies: companies.length, seeded, discovered: found, dropped, fetched: fetched.all.length,
       matched: matched.length, eligible: scored.length, queued: added,
       top: pick.slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, url: x.j.url })),
       // The next best, not sent this run: shown so you can see what else fits.

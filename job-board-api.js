@@ -34,12 +34,14 @@
     greenhouse: {
       label: 'Greenhouse',
       // boards.greenhouse.io/acme/jobs/123, job-boards.greenhouse.io/acme/jobs/123,
+      // job-boards.eu.greenhouse.io/acme/jobs/123 (European accounts),
       // and the embedded form, which carries the token in ?for=
       token: [
-        /(?:job-)?boards\.greenhouse\.io\/embed\/job_app\?[^#]*\bfor=([A-Za-z0-9_-]+)/i,
-        /(?:job-)?boards\.greenhouse\.io\/([A-Za-z0-9_-]+)(?:\/|$|\?)/i,
+        /(?:job-)?boards\.(?:eu\.)?greenhouse\.io\/embed\/job_app\?[^#]*\bfor=([A-Za-z0-9_-]+)/i,
+        /(?:job-)?boards\.(?:eu\.)?greenhouse\.io\/([A-Za-z0-9_-]+)(?:\/|$|\?)/i,
       ],
-      api: (t) => 'https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(t) + '/jobs?content=true',
+      // European accounts answer on their own address, like Lever's.
+      api: (t, eu) => 'https://boards-api.' + (eu ? 'eu.' : '') + 'greenhouse.io/v1/boards/' + encodeURIComponent(t) + '/jobs?content=true',
       skip: ['embed'],
     },
     lever: {
@@ -60,7 +62,7 @@
 
   function boardOf(url) {
     const u = String(url || '');
-    if (/(?:job-)?boards\.greenhouse\.io/i.test(u)) return 'greenhouse';
+    if (/(?:job-)?boards\.(?:eu\.)?greenhouse\.io/i.test(u)) return 'greenhouse';
     if (/jobs\.(?:eu\.)?lever\.co/i.test(u)) return 'lever';
     if (/jobs\.ashbyhq\.com/i.test(u)) return 'ashby';
     return '';
@@ -80,7 +82,8 @@
       const token = m[1];
       // "embed" is a path segment on Greenhouse, never a company.
       if (BOARDS[board].skip.indexOf(token.toLowerCase()) !== -1) continue;
-      return board === 'lever' && /jobs\.eu\.lever\.co/i.test(u) ? { board, token, eu: true } : { board, token };
+      const eu = board === 'lever' ? /jobs\.eu\.lever\.co/i.test(u) : board === 'greenhouse' && /boards\.eu\.greenhouse\.io/i.test(u);
+      return eu ? { board, token, eu: true } : { board, token };
     }
     return null;
   }

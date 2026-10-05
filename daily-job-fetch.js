@@ -29,7 +29,7 @@
     const doFetch = o.fetch || ((u, init) => fetch(u, init));
     const api = A();
     const list = Array.isArray(companies) ? companies.slice() : [];
-    const all = [], failed = [];
+    const all = [], failed = [], missing = [];
     let unreadable = 0, done = 0;
     const total = list.length;
     const limit = o.timeoutMs || TIMEOUT_MS;
@@ -52,7 +52,10 @@
         if (!c) return;
         try {
           const { res, body } = await timed(api.apiUrlFor(c.board, c.token, c.eu));
-          if (!res.ok) failed.push(c.token + ' (' + res.status + ')');
+          if (!res.ok) {
+            failed.push(c.token + ' (' + res.status + ')');
+            if (res.status === 404) missing.push(c);
+          }
           else {
             const parsed = api.parseJobs(c.board, body, c.token);
             all.push.apply(all, parsed.jobs);
@@ -67,7 +70,7 @@
     }
     const pool = o.pool || POOL;
     await Promise.all(Object.values(queues).flatMap((q) => Array.from({ length: Math.min(pool, q.length) }, () => worker(q))));
-    return { all, failed, unreadable };
+    return { all, failed, unreadable, missing };
   }
 
   /** How the two "Remote" boxes read to a list of real postings. */
@@ -157,7 +160,38 @@
     return { companies, added };
   }
 
-  const api = { fetchCompanies, remoteMode, filterForForm, nextAt, merge, employersFrom, addKnownEmployers, POOL };
+  // A BOARD THAT IS NOT THERE IS DROPPED.
+  //
+  // An employer that left Greenhouse, Lever or Ashby (or a name that was
+  // never there) answers "not found" every day and only slows the check.
+  // Two "not found" answers on different runs and it leaves the list; a
+  // board that answers again starts from zero. A timeout or a server error
+  // is not counted: that board is still there.
+  const MISSES_KEY = 'jg_board_misses';
+  const MISSES_TO_DROP = 2;
+  const boardKey = (c) => c.board + ':' + String(c.token).toLowerCase() + (c.eu ? ':eu' : '');
+  function dropMissing(companies, missing, misses) {
+    const count = Object.assign({}, misses || {});
+    const gone = new Set();
+    const now = new Set((missing || []).map(boardKey));
+    for (const c of companies || []) {
+      const k = boardKey(c);
+      if (now.has(k)) {
+        count[k] = (count[k] || 0) + 1;
+        if (count[k] >= MISSES_TO_DROP) { gone.add(k); delete count[k]; }
+      } else delete count[k];
+    }
+    return { companies: (companies || []).filter((c) => !gone.has(boardKey(c))), misses: count, dropped: gone.size };
+  }
+  async function forgetMissing(missing) {
+    if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.local) return 0;
+    const store = await chrome.storage.local.get([COMPANIES_KEY, MISSES_KEY]);
+    const r = dropMissing(Array.isArray(store[COMPANIES_KEY]) ? store[COMPANIES_KEY] : [], missing, store[MISSES_KEY]);
+    await chrome.storage.local.set({ [COMPANIES_KEY]: r.companies, [MISSES_KEY]: r.misses });
+    return r.dropped;
+  }
+
+  const api = { fetchCompanies, remoteMode, filterForForm, nextAt, merge, employersFrom, addKnownEmployers, dropMissing, forgetMissing, POOL };
   root.DailyJobFetch = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
