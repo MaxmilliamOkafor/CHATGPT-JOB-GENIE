@@ -727,7 +727,7 @@
       downloadAs(A.toScraperCsv(rows, ['location', 'remote', 'page']), 'searches-for-scraper-' + stamp + '.csv', 'text/csv');
       const engine = ($('engine') && $('engine').value) || 'google';
       setStatus('Downloaded ' + rows.length + ' search URLs for the scraper. In Ultimate Web Scraper: Extract lists, Upload CSV, pick the result links on the first page, set a delay between pages, run, export one CSV, then use "Import scraped .csv" on the Actual jobs tab.'
-        + (engine === 'google' && rows.length > 100 ? ' Google shows a robot check after many pages in a row: for a big run, pick Bing or DuckDuckGo under Search engine first, or export a smaller batch with the filter.' : ''));
+        + (engine === 'google' && rows.length > 100 ? ' Google shows a robot check after many pages in a row: for a big run, pick DuckDuckGo under Search engine first, or export a smaller batch with the filter.' : ''));
     });
     // COLLECT EVERY JOB AUTOMATICALLY.
     //

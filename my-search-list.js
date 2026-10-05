@@ -33,7 +33,7 @@
   async function widenWindowOnce() {
     const got = await chrome.storage.local.get([K.settings]);
     const cur = got[K.settings];
-    if (!cur || (cur.windowWidenedV1 && cur.levelSetV1)) return cur || null;
+    if (!cur || (cur.windowWidenedV1 && cur.levelSetV1 && cur.engineSetV1)) return cur || null;
     const next = Object.assign({}, cur);
     if (!cur.windowWidenedV1) {
       next.windowWidenedV1 = true;
@@ -47,6 +47,12 @@
       const lv = Array.isArray(next.excludeSeniority) ? next.excludeSeniority.slice() : [];
       for (const k of ['intern', 'junior']) if (lv.indexOf(k) === -1) lv.push(k);
       next.excludeSeniority = lv;
+    }
+    // DuckDuckGo for your searches, as you chose, once. Pick another
+    // engine on the page and it stays.
+    if (!cur.engineSetV1) {
+      next.engineSetV1 = true;
+      next.engine = 'duckduckgo';
     }
     await chrome.storage.local.set({ [K.settings]: next });
     return next;

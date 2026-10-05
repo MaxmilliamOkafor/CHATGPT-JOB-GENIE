@@ -30,6 +30,8 @@
     "https://*.avature.net/*",
     "https://*.bamboohr.com/*",
     "https://*.bing.com/*",
+    "https://duckduckgo.com/*",
+    "https://html.duckduckgo.com/*",
     "https://*.blackrock.com/*",
     "https://*.blockchain.com/*",
     "https://*.bloomberg.com/*",
@@ -396,7 +398,9 @@
     {
       "matches": [
         "https://*.google.com/search*",
-        "https://*.bing.com/search*"
+        "https://*.bing.com/search*",
+        "https://duckduckgo.com/*",
+        "https://html.duckduckgo.com/*"
       ],
       "js": [
         "job-board-api.js",

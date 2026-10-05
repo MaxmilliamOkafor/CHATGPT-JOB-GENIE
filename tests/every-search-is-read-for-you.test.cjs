@@ -25,30 +25,27 @@ const searches = Array.from({ length: 6 }, (_, i) => ({ query: '("Risk Analyst" 
   // Plan
   const items = S.plan(searches.concat(searches[0], { query: searches[0].query, page: 2 }));
   t('one item per search and page', items.length === 7, items.length);
-  t('Bing and DuckDuckGo URLs, never Google', /^https:\/\/www\.bing\.com\/search\?q=/.test(S.urlFor('bing', items[0], new Date()))
-    && /^https:\/\/html\.duckduckgo\.com\/html\/\?q=/.test(S.urlFor('duckduckgo', items[0], new Date())));
-  t('a second page goes to Bing with its offset', /first=11/.test(S.urlFor('bing', items[6], new Date())));
+  t('DuckDuckGo only, as chosen, never Google', S.ENGINES.join() === 'duckduckgo' && /^https:\/\/html\.duckduckgo\.com\/html\/\?q=/.test(S.urlFor('duckduckgo', items[0], new Date())));
+  t('a second page is DuckDuckGo\'s next 30', /&s=30&dc=31$/.test(S.urlFor('duckduckgo', items[6], new Date())), S.urlFor('duckduckgo', items[6], new Date()));
 
   // Taking turns, and reading the jobs
   const asked = [];
   const ok = async (u) => { asked.push(/bing/.test(u) ? 'bing' : 'ddg'); return { ok: true, status: 200, text: async () => page(['https://job-boards.greenhouse.io/acme/jobs/' + (100 + asked.length)]) }; };
   const got = [];
   const r = await S.collect(items.slice(0, 4), { fetch: ok, gapMs: 0, onStep: (jobs) => { got.push(...jobs); } });
-  t('the engines take turns', asked.join(',') === 'bing,ddg,bing,ddg', asked.join(','));
+  t('every search goes to DuckDuckGo', asked.join(',') === 'ddg,ddg,ddg,ddg', asked.join(','));
   t('every job on each results page is kept', got.length === 4 && got.every((j) => /greenhouse\.io\/acme\/jobs\/\d+$/.test(j.url)), JSON.stringify(got));
   t('and it finishes', r.done && r.next === 4);
 
-  // A robot check: that engine is left alone, the other carries on
-  const asked2 = [];
-  const ddgBlocks = async (u) => {
-    const e = /bing/.test(u) ? 'bing' : 'ddg'; asked2.push(e);
-    if (e === 'ddg') return { ok: true, status: 200, text: async () => '<form id="challenge-form">Please verify you are a human</form>' };
-    return { ok: true, status: 200, text: async () => page(['https://jobs.lever.co/acme/1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d']) };
-  };
-  const r2 = await S.collect(items.slice(0, 5), { fetch: ddgBlocks, gapMs: 0 });
-  t('an engine that asks for a robot check is not asked again', asked2.filter((e) => e === 'ddg').length === 1 && r2.done && r2.blocked.join() === 'duckduckgo', asked2.join(','));
+  // A robot check: it stops there, asks nothing more and solves nothing
+  let asked2 = 0;
+  const ddgBlocks = async () => { asked2++; return asked2 < 3
+    ? { ok: true, status: 200, text: async () => page(['https://jobs.lever.co/acme/1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6' + asked2]) }
+    : { ok: true, status: 202, text: async () => '<div class="anomaly-modal">Unfortunately, bots use DuckDuckGo too</div>' }; };
+  const r2 = await S.collect(items, { fetch: ddgBlocks, gapMs: 0 });
+  t('a robot check stops the run where it was', r2.reason === 'blocked' && r2.next === 2 && asked2 === 3 && !r2.done, JSON.stringify(r2) + ' ' + asked2);
   const r3 = await S.collect(items, { fetch: async () => ({ ok: false, status: 429, text: async () => '' }), gapMs: 0 });
-  t('both blocked: it stops and says so, nothing solved', r3.reason === 'blocked' && r3.next === 0 && !r3.done);
+  t('"too many requests" stops it too', r3.reason === 'blocked' && r3.next === 0 && !r3.done);
 
   // The whole run in the background worker
   store.dailyJobSearchJobs = [];
@@ -81,6 +78,10 @@ const searches = Array.from({ length: 6 }, (_, i) => ({ query: '("Risk Analyst" 
   t('the worker loads it and answers Start and Stop', /'search-collect\.js'/.test(bg) && /JG_COLLECT_START/.test(bg) && /JG_COLLECT_STOP/.test(bg));
   t('the morning fetch reads its share first', /SearchCollect\.morning\(\)/.test(fs.readFileSync(path.join(DIR, 'daily-job-auto.js'), 'utf8')));
   const html = fs.readFileSync(path.join(DIR, 'daily-job-search.html'), 'utf8');
+  const ml = fs.readFileSync(path.join(DIR, 'my-search-list.js'), 'utf8');
+  t('your searches switch to DuckDuckGo once', /next\.engine = 'duckduckgo'/.test(ml) && /engineSetV1/.test(ml));
+  const man = JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json'), 'utf8'));
+  t('DuckDuckGo results tabs are read for jobs', man.content_scripts.some((c) => c.js.includes('board-token-harvest.js') && c.matches.includes('https://duckduckgo.com/*') && c.matches.includes('https://html.duckduckgo.com/*')));
   t('the page has Collect and Stop', /id="collectAll"/.test(html) && /id="collectStop"/.test(html));
 
   console.log(`\n${PASS} passed, ${FAIL} failed`);

@@ -3,17 +3,15 @@
  *
  * The Daily Job Search builds thousands of search URLs. Opening them by
  * hand, or through a scraper, is the slow part. This runs them in the
- * background instead: each search is asked of Bing or DuckDuckGo (taking
- * turns, so neither sees a flood), every Greenhouse, Lever and Ashby job
+ * background instead: each search is asked of DuckDuckGo (its plain HTML
+ * page, one search every few seconds), every Greenhouse, Lever and Ashby job
  * on the results page is kept, and at the end the jobs are in your
  * Actual jobs list, their employers join the boards checked each day, and
  * one CSV of all of them is saved to your Downloads.
  *
  * Google is not asked: it answers a run like this with a robot check, and
- * a robot check is never solved here. An engine that shows one is left
- * alone for the rest of the run and the other carries on; if both do, the
- * run stops and says so, and "Collect" again later picks up where it
- * stopped.
+ * a robot check is never solved here. If DuckDuckGo shows one, the run
+ * stops and says so, and "Collect" again later picks up where it stopped.
  *
  * Runs in the background worker, so closing the page does not stop it.
  *
@@ -28,8 +26,9 @@
     progress: 'jg_collect_progress', cursor: 'jg_collect_cursor', morning: 'jg_collect_morning',
     harvest: 'dailyJobSearchHarvestedJobs', jobs: 'dailyJobSearchJobs', settings: 'dailyJobSearchSettings',
   };
-  const ENGINES = ['bing', 'duckduckgo'];
-  const GAP_MS = 1500;          // between two requests to the same engine, at most one every 3s
+  // DuckDuckGo only, as you chose. Another engine can be added back here.
+  const ENGINES = ['duckduckgo'];
+  const GAP_MS = 2000;          // one search every few seconds
   const TIMEOUT_MS = 20000;
   const SAVE_EVERY = 10;
   const MORNING_SLICE = 100;    // searches read each morning, the next ones the day after
@@ -53,8 +52,11 @@
 
   function urlFor(engine, item, now) {
     const u = D().buildUrl(engine, item.query, item.time, item.page - 1, now);
+    if (engine !== 'duckduckgo') return u;
     // The plain HTML page: the same results, no script needed to read them.
-    return engine === 'duckduckgo' ? u.replace('https://duckduckgo.com/html/', 'https://html.duckduckgo.com/html/') : u;
+    // A later page is the offset (s=30) and the first result on it (dc=31).
+    const p = item.page - 1;
+    return u.replace('https://duckduckgo.com/html/', 'https://html.duckduckgo.com/html/') + (p ? '&dc=' + (p * 30 + 1) : '');
   }
 
   // The same list of searches is the same run, so it can be resumed.
@@ -90,9 +92,8 @@
       if (typeof o.shouldStop === 'function' && o.shouldStop()) { stopped = true; reason = 'stopped'; break; }
       const live = ENGINES.filter((e) => !blocked[e]);
       if (!live.length) { reason = 'blocked'; break; }
-      // Taking turns; DuckDuckGo's HTML page has no second page, so later
-      // pages go to Bing while it answers.
-      const first = items[i].page > 1 && live.includes('bing') ? 'bing' : live[i % live.length];
+      // With more than one engine they take turns.
+      const first = live[i % live.length];
       const order = [first].concat(live.filter((e) => e !== first));
       let found = [];
       for (const engine of order) {
@@ -207,7 +208,7 @@
     const message = r.reason === 'stopped'
       ? 'Stopped by you after ' + r.next + ' of ' + total + ' searches. ' + added + ' new jobs added.' + where + ' Press Collect again to carry on.'
       : r.reason === 'blocked'
-        ? 'Bing and DuckDuckGo both asked for a robot check after ' + r.next + ' of ' + total + ' searches, so it stopped there. ' + added + ' new jobs added.' + where + ' Press Collect again in an hour or so to carry on.'
+        ? 'DuckDuckGo asked for a robot check after ' + r.next + ' of ' + total + ' searches, so it stopped there. ' + added + ' new jobs added.' + where + ' Press Collect again in an hour or so to carry on.'
         : 'Done: ' + total + ' searches read, ' + added + ' new jobs added to Actual jobs.' + where;
     const out = { running: false, ok: true, done: r.next, total, found, added, file, stopped: r.stopped, reason: r.reason, message };
     await progress(out);
