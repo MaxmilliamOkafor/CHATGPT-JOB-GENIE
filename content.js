@@ -3626,6 +3626,14 @@
   
   // Open popup and trigger Extract & Apply Keywords button automatically
   async function triggerPopupExtractApply() {
+    // Only when you switched on "Auto-trigger on ATS detection": a job page
+    // opening is not you asking for a tailoring run.
+    const on = await new Promise((r) => { try { chrome.storage.local.get(['jg_auto_trigger_on'], (x) => r(!!(x && x.jg_auto_trigger_on === true))); } catch (e) { r(false); } });
+    if (!on) {
+      createStatusBanner();
+      updateBanner('Job page found. Press Tailor in Job Genie when you want this CV tailored.', 'success');
+      return;
+    }
     const jobInfo = extractJobInfo();
     console.log('[ATS Tailor] Triggering popup Extract & Apply for:', jobInfo.title);
     

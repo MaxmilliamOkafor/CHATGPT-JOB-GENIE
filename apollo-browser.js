@@ -343,6 +343,11 @@
   async function run(ctx, key) {
     const previous = (await chrome.storage.local.get(STORE))[STORE]?.[key];
     if (previous && Date.now() - previous.at < TTL && previous.result?.results?.length) return { ...previous.result, cached: true };
+    // Nobody right for this job yesterday is nobody right today: the same
+    // search is not run again (and no credit spent) for a day. A sign-in,
+    // a timeout or a busy page is not remembered, so those are tried again.
+    if (previous && previous.state === 'complete' && Date.now() - previous.at < TTL
+      && /^(?:no-match|apollo-email-unavailable|apollo-other-firm)$/.test(previous.result?.reason || '')) return { ...previous.result, cached: true };
     // Persist reveals before clicking. A popup close or worker restart must
     // not spend again on the same person within the same application.
     const revealed = previous && Date.now() - previous.at < TTL ? previous.revealed || [] : [];

@@ -212,13 +212,17 @@ function detectATSPlatform(url) {
 }
 
 // Check if auto-trigger is enabled
+// OFF UNLESS YOU SWITCHED IT ON. Opening a job page used to start a
+// tailoring run (and with it a follow-up and an Apollo lookup) whenever the
+// popup was open or opened within 30 seconds. It now needs the toggle in
+// Automation & preferences turned on by you; jg_auto_trigger_on is written
+// only by that toggle, so an old default of "on" does not count.
 async function isAutoTriggerEnabled() {
   try {
-    const data = await chrome.storage.local.get(['autoTriggerEnabled']);
-    return data.autoTriggerEnabled !== false; // Default enabled
+    const data = await chrome.storage.local.get(['jg_auto_trigger_on']);
+    return data.jg_auto_trigger_on === true;
   } catch (error) {
-    console.error('[ATS Tailor] Error checking auto-trigger setting:', error);
-    return true; // Default enabled
+    return false;
   }
 }
 
@@ -590,7 +594,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   
   // Toggle auto-trigger setting
   if (message.action === 'SET_AUTO_TRIGGER') {
-    chrome.storage.local.set({ autoTriggerEnabled: message.enabled });
+    chrome.storage.local.set({ autoTriggerEnabled: message.enabled, jg_auto_trigger_on: message.enabled === true });
     console.log('[ATS Tailor] Auto-trigger setting changed to:', message.enabled);
     sendResponse({ success: true });
     return true;
@@ -653,6 +657,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   
   // Handle TRIGGER_EXTRACT_APPLY from content script - forward to popup or queue
   if (message.action === 'TRIGGER_EXTRACT_APPLY') {
+    // A page asking to be tailored is ignored unless you switched that on.
+    isAutoTriggerEnabled().then((on) => {
+      if (!on) { sendResponse({ status: 'off' }); return; }
+      forwardTailorTrigger(message);
+      sendResponse({ status: 'queued' });
+    });
+    return true;
+  }
+  function forwardTailorTrigger(message) {
     console.log('[ATS Tailor Background] Received TRIGGER_EXTRACT_APPLY, forwarding to popup');
     
     chrome.action.setBadgeText({ text: '⚡' });
@@ -674,9 +687,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }).catch(() => {
       console.log('[ATS Tailor Background] Popup not open, stored pending trigger');
     });
-    
-    sendResponse({ status: 'queued' });
-    return true;
   }
   
   // Handle completion from popup to clear badge

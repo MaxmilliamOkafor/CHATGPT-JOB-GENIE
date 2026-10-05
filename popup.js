@@ -821,6 +821,7 @@ class ATSTailor {
     // the catch there, so all that is needed here is to stop the
     // rejection escaping as an unhandled one.
     document.getElementById('tailorBtn')?.addEventListener('click', () => {
+      this._autoTriggered = false;   // you pressed it
       this.tailorDocuments({ force: true }).catch(() => {});
     });
     document.getElementById('refreshJob')?.addEventListener('click', () => this.detectCurrentJob());
@@ -888,10 +889,10 @@ class ATSTailor {
     });
     
     // Load auto-trigger setting and set checkbox
-    chrome.storage.local.get(['autoTriggerEnabled'], (result) => {
+    chrome.storage.local.get(['jg_auto_trigger_on'], (result) => {
       const toggle = document.getElementById('autoTriggerToggle');
       if (toggle) {
-        toggle.checked = result.autoTriggerEnabled !== false; // Default enabled
+        toggle.checked = result.jg_auto_trigger_on === true; // off unless you turned it on
       }
     });
     
@@ -1165,9 +1166,14 @@ class ATSTailor {
         // A Bulk Apply runner works on its own job only; a trigger from
         // some other tab is for the popup.
         if (window.JG_BULK_RUNNER || window.JG_FOLLOWUP_RUNNER) return false;
-        console.log('[ATS Tailor Popup] Received trigger message:', message.action, 'with animation:', message.showButtonAnimation);
-        this.triggerExtractApplyWithUI(message.jobInfo, message.showButtonAnimation !== false);
-        sendResponse({ status: 'triggered' });
+        // A job page opening is not you asking for a tailoring run: only
+        // with "Auto-trigger on ATS detection" switched on by you.
+        this.autoTriggerAllowed().then((on) => {
+          if (!on) { sendResponse({ status: 'off' }); return; }
+          console.log('[ATS Tailor Popup] Received trigger message:', message.action, 'with animation:', message.showButtonAnimation);
+          this.triggerExtractApplyWithUI(message.jobInfo, message.showButtonAnimation !== false);
+          sendResponse({ status: 'triggered' });
+        });
         return true;
       }
     });
@@ -1384,8 +1390,14 @@ class ATSTailor {
    * Check for pending automation trigger when popup opens
    * If automation triggered while popup was closed, execute it now
    */
+  /** Tailoring started by a page, not by you: only if you switched it on. */
+  async autoTriggerAllowed() {
+    try { return (await chrome.storage.local.get(['jg_auto_trigger_on'])).jg_auto_trigger_on === true; } catch (e) { return false; }
+  }
+
   async checkPendingAutomationTrigger() {
     if (window.JG_BULK_RUNNER || window.JG_FOLLOWUP_RUNNER) return;
+    if (!(await this.autoTriggerAllowed())) { try { await chrome.storage.local.remove(['pending_extract_apply']); } catch (e) {} return; }
     const result = await new Promise(resolve => {
       chrome.storage.local.get(['pending_extract_apply'], resolve);
     });
@@ -1417,6 +1429,8 @@ class ATSTailor {
    * DIRECT API CALL: Calls tailorDocuments() directly for reliability
    */
   async triggerExtractApplyWithUI(jobInfo, showAnimation = true) {
+    // Started by a job page, not by you (see handOffFollowup).
+    this._autoTriggered = true;
     const btn = document.getElementById('tailorBtn');
     const progressContainer = document.getElementById('progressContainer');
     const pipelineSteps = document.getElementById('pipelineSteps');
@@ -3137,7 +3151,13 @@ class ATSTailor {
       // write to, or a slow page turns into a silently unsent note.
       if (this.contactDetection) { try { await this.contactDetection; } catch (e) {} }
 
-      const ctx = await this.followupContext();
+      let ctx = await this.followupContext();
+      // Nothing published: now, and only now, Apollo is asked.
+      if (!ctx.email) {
+        const held = await this.followupApolloNow(ctx);
+        if (held) { await outcome(held.state, held.message, 'warning'); return; }
+        ctx = await this.followupContext();
+      }
       if (!ctx.email) {
         const enrichState = await this.followupEnrichmentState();
         await outcome('no-recipient',
@@ -3227,6 +3247,34 @@ class ATSTailor {
         console.warn('[ATS Tailor] could not report follow-up failure:', reportError && reportError.message);
       }
     }
+  }
+
+  /**
+   * The one place Apollo is opened for a follow-up. Only when the note is
+   * really going: documents attached, and the spam guard not holding this
+   * employer (a held note would waste the credit). Returns why it held
+   * off, or null once the lookup has run.
+   */
+  async followupApolloNow(ctx) {
+    if (typeof ContactEnrichment === 'undefined') return null;
+    let cfg = {};
+    try { cfg = await ContactEnrichment.loadConfig(); } catch (e) { return null; }
+    if (cfg.enabled !== true || cfg.provider !== 'apollo-browser') return null;
+    if (!this.followupAttachments().length) {
+      return { state: 'no-documents', message: 'Follow-up not sent - no tailored documents were generated to attach, so Apollo was not used.' };
+    }
+    if (typeof FollowupEmail !== 'undefined' && FollowupEmail.checkSendPolicy) {
+      try {
+        const policy = await FollowupEmail.checkSendPolicy({ company: ctx.company || this.currentJob?.company || '', email: '', jobKey: this.currentJob?.url || '' });
+        if (policy && policy.skip) {
+          const when = policy.nextEligibleAt ? ' Eligible again on ' + new Date(policy.nextEligibleAt).toLocaleDateString('en-GB') + '.' : '';
+          return { state: 'skipped', message: 'Follow-up skipped for ' + (ctx.company || 'this employer') + ': ' + (policy.reasons && policy.reasons[0] || 'the spam guard is holding off') + '.' + when + ' Apollo was not used.' };
+        }
+      } catch (e) {}
+    }
+    this._apolloNow = true;
+    try { await this.followupEnrich(); } finally { this._apolloNow = false; }
+    return null;
   }
 
   // One line explaining why no address turned up, so "no email was found"
@@ -4524,6 +4572,21 @@ class ATSTailor {
       const cfg = await ContactEnrichment.loadConfig();
       if (cfg.enabled !== true) { nothing(); return ''; }
       if (this.followupToTaken()) return '';
+      // APOLLO ONLY WHEN A NOTE IS ABOUT TO GO.
+      //
+      // Contact detection starts with every tailoring run, and again in the
+      // background follow-up tab, so Apollo opened for jobs whose note was
+      // then never sent: switched off, held by the spam guard, not
+      // submitted, or a second time for the same job. Apollo is now opened
+      // from one place only, autoSendFollowup, once the documents exist and
+      // the note is going out (or by your own "Find contact" button).
+      if (cfg.provider === 'apollo-browser' && !this._apolloNow) {
+        if (info) {
+          info.textContent = 'Nothing published for this role. Apollo is used only when the follow-up is about to be sent, so no credit goes on a note that is not.';
+          info.style.color = 'var(--warning)';
+        }
+        return '';
+      }
 
       if (info) {
         info.textContent = cfg.provider === 'apollo-browser' ? 'Finding a relevant contact through Apollo in the background…' : 'Nothing published for this role - checking your contact lookup provider…';
@@ -11017,7 +11080,9 @@ class ATSTailor {
       // submits it: you, Apply for me, or another tool such as LazyApply.
       // Tailored by hand: sent as soon as the CV and cover letter exist.
       // Only a Bulk Apply job it could not submit waits for the site.
-      all[id] = { at: Date.now(), job: this.currentJob, docs: g, typedTo, waitForSubmit: o.waitForSubmit === true,
+      // A run a job page started by itself (auto-trigger) is not an
+      // application yet: its note waits for the site to confirm one.
+      all[id] = { at: Date.now(), job: this.currentJob, docs: g, typedTo, waitForSubmit: o.waitForSubmit === true || !!this._autoTriggered,
         files: Array.isArray(this._followupFiles) ? this._followupFiles : null };
       await chrome.storage.local.set({ [KEY]: all });
       await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') + '?followupTab=' + tab.id + '&handoff=' + id, active: false });
