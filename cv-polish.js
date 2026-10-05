@@ -206,6 +206,24 @@
   // "|" and was taken for the contact line, which broke the header.
   const CONTACTISH = (t) => /@|https?:\/\/|www\.|\+?\d[\d\s().-]{6,}/.test(t)
     || /\b[\w-]+\.(?:com|io|dev|app|me|net|org|ai|co)\b/i.test(t);
+  // THE HEADER TEXT AS THE DOCX SHOWS IT. The preview and Copy show the
+  // text, and it still read "Email: ..." and "EU citizen, no visa
+  // sponsorship needed" after the DOCX header had been shortened.
+  const SHORT_RTW = [
+    [/^\s*(?:irish|british) citizen,? (?:with )?full right to work in the uk and ireland\b.*$/i, 'UK & Ireland work authorised'],
+    [/^\s*(?:eu|european union|eea) citizen\b.*$/i, 'EU work authorised'],
+  ];
+  function tidyContactLine(line) {
+    if (!CONTACTISH(line) || !/[|·]/.test(line)) return line;
+    const segs = line.split(/\s*[|·]\s*/).map((x) => x.trim()).filter(Boolean).map((x) => {
+      const lab = /^(?:e-?mail|phone|mobile|tel|linkedin|github|portfolio|website)\s*:\s*(.+)$/i.exec(x);
+      if (lab) x = lab[1].trim();
+      const r = SHORT_RTW.find(([re]) => re.test(x));
+      return r ? r[1] : x;
+    });
+    return segs.join('  |  ');
+  }
+
   function oneHeadline(lines) {
     const first = lines.findIndex((l) => l.trim());
     if (first < 0) return lines;
@@ -215,7 +233,7 @@
       const t = lines[i].trim();
       if (!t) { out.push(lines[i]); continue; }
       if (/^[A-Z][A-Z &/-]{3,}$/.test(t)) break;       // first section heading
-      if (CONTACTISH(t)) { out.push(lines[i]); continue; }
+      if (CONTACTISH(t)) { out.push(tidyContactLine(lines[i])); continue; }
       headlines++;
       if (headlines === 1) out.push(lines[i].replace(PLACE_END, '').replace(PLACE_END, '').trimEnd());
       // any further headline line is dropped

@@ -126,10 +126,32 @@
 
   const _root = (host) => String(host || '').toLowerCase().replace(/^www\./, '').split('.').slice(-2).join('.');
 
+  // A code of the length the page asked for ("the 8-character code"), any
+  // case: Greenhouse sends mixed-case letters and digits. Taken from the
+  // words after "code", and only a token that cannot be an ordinary word
+  // (it has a digit, a capital after the first letter, or is all capitals).
+  function codeOfLength(plain, n) {
+    if (!n || n < 4 || n > 12) return '';
+    // "Your security code is: abcdefgh" — written as the code, any case.
+    const said = new RegExp('\\b(?:code|passcode|pin)\\b(?:\\s+is)?\\s*[:\\-]\\s*([A-Za-z0-9]{' + n + '})\\b', 'i').exec(plain);
+    if (said) return said[1];
+    const re = /\b(?:security|verification|confirmation|one[- ]time|access)?\s*(?:code|passcode|pin)\b/gi;
+    let m;
+    while ((m = re.exec(plain))) {
+      const after = plain.slice(m.index, m.index + 300);
+      const toks = after.match(new RegExp('\\b[A-Za-z0-9]{' + n + '}\\b', 'g')) || [];
+      const tok = toks.find((x) => /\d/.test(x) || /^.+[A-Z]/.test(x) || /^[A-Z0-9]+$/.test(x));
+      if (tok) return tok;
+    }
+    return '';
+  }
+
   /** The code or link in one email, if it belongs to one of the hosts. */
-  function extract(text, hosts) {
+  function extract(text, hosts, length) {
     const t = String(text || '');
     const plain = t.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ');
+    const sized = codeOfLength(plain, Number(length) || 0);
+    if (sized) return { code: sized };
     // Digits after the word "code", or an upper-case code with a digit in
     // it. Case matters for the second: "expires" is not a code.
     const m = plain.match(/(?:code|passcode|pin|verification|one[- ]time)[^0-9A-Za-z]{0,40}([0-9]{4,8})\b/i)
@@ -148,20 +170,23 @@
   }
 
   /** Look for the verification email that just arrived. */
-  async function find({ hosts, company, since }) {
+  async function find({ hosts, company, since, length }) {
     if (!(await isOn())) return { ok: false, reason: 'not-connected' };
     const t = await token(false).catch(() => '');
     if (!t) return { ok: false, reason: 'not-connected' };
-    const terms = [...new Set((hosts || []).map(_root).filter(Boolean).concat(company ? ['"' + String(company).replace(/"/g, '') + '"'] : []))];
+    // The site's name alone too: Greenhouse mails from greenhouse-mail.io,
+    // which "greenhouse.io" does not match.
+    const names = (hosts || []).map(_root).filter(Boolean).map((r) => r.split('.')[0]).filter((x) => x && x.length > 3);
+    const terms = [...new Set((hosts || []).map(_root).filter(Boolean).concat(names, company ? ['"' + String(company).replace(/"/g, '') + '"'] : []))];
     if (!terms.length) return { ok: false, reason: 'nothing-to-search' };
-    const q = 'newer_than:1h {' + terms.join(' ') + '} {verify verification code confirm activate passcode}';
+    const q = 'newer_than:1h -in:sent {' + terms.join(' ') + '} {verify verification code confirm activate passcode security}';
     const h = { Authorization: 'Bearer ' + t };
     const list = await fetch(API + '/messages?maxResults=8&q=' + encodeURIComponent(q), { headers: h }).then((r) => r.json()).catch(() => ({}));
     const cutoff = Math.max(Number(since) || 0, Date.now() - MAX_AGE_MIN * 60000) - 60000;
     for (const m of (list.messages || [])) {
       const msg = await fetch(API + '/messages/' + m.id + '?format=full', { headers: h }).then((r) => r.json()).catch(() => null);
       if (!msg || Number(msg.internalDate) < cutoff) continue;
-      const found = extract(_body(msg.payload), hosts);
+      const found = extract(_body(msg.payload) + '\n' + (msg.snippet || ''), hosts, length);
       if (found) return Object.assign({ ok: true }, found);
     }
     return { ok: false, reason: 'not-yet' };

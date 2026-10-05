@@ -54,6 +54,10 @@ const lines = cv.split('\n');
 t('one headline under the name', lines[1] === 'Senior Product Designer - CRO' && !cv.includes('Software Engineer | Go and AI'), JSON.stringify(lines.slice(0, 4)));
 t('the headline carries no place', !/,\s*London/.test(lines[1]));
 t('"Hq - London, UK" is read as London', /Relocating to London, United Kingdom/.test(cv) && !/Hq/.test(cv), lines[2]);
+// The header TEXT (what the popup preview and Copy show) matches the DOCX.
+t('the preview text says "EU work authorised", not the long wording', /\|  EU work authorised$/m.test(cv) && !/visa sponsorship/i.test(cv), lines[2]);
+const labelled = P.polishCv('Max\nAnalyst\nDublin, Ireland  |  Email: max@x.com  |  Phone: +353 087 426 1508\n\nPROFESSIONAL SUMMARY\nx', {}).text.split('\n')[2];
+t('no "Email:" or "Phone:" label in the header text', labelled === 'Dublin, Ireland  |  max@x.com  |  +353 087 426 1508', labelled);
 // Summary
 t('no "Interested in applying" line', !/Interested in applying/i.test(cv));
 // Bullets

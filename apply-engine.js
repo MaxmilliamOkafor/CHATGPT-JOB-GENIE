@@ -163,13 +163,40 @@
     return urlSays || AUTH_COPY.test(bodyText(3000));
   }
   const VERIFY_COPY = /verify your (email|account|address)|verification (email|code|link)|check your (inbox|email)|we('ve| have)? sent (you )?(an? )?(email|code|link)|confirm your email|enter the code we sent|one.?time (code|passcode)/i;
+  // A CODE SPLIT ACROSS BOXES. Greenhouse's newer form asks for "the
+  // 8-character code" in eight one-letter boxes under "Security code", and
+  // none of them is labelled "code" on its own. Four or more empty
+  // one-character boxes side by side are that code.
+  function codeBoxes() {
+    const one = deepAll('input[type=text],input[type=tel],input[type=number],input:not([type])', 120)
+      .filter((el) => visible(el) && !el.disabled && !el.readOnly && (el.maxLength === 1 || el.getAttribute('maxlength') === '1'));
+    if (one.length < 4) return [];
+    // The largest set sharing a close ancestor, in page order.
+    let best = [];
+    for (const el of one) {
+      const host = el.parentElement && (el.parentElement.parentElement || el.parentElement);
+      const group = one.filter((x) => host && host.contains(x));
+      if (group.length > best.length) best = group;
+    }
+    return best.length >= 4 ? best : [];
+  }
   function codeField() {
+    const boxes = codeBoxes();
+    if (boxes.length && boxes.some((b) => !norm(b.value))) return boxes[0];
     return deepAll('input[type=text],input[type=tel],input[type=number],input:not([type])', 60)
       .filter((el) => visible(el) && !el.disabled && !el.readOnly && !norm(el.value))
       .find((el) => {
-        const hay = labelOf(el) + ' ' + (el.name || '') + ' ' + (el.id || '') + ' ' + (el.autocomplete || '');
-        return !/password/i.test(hay) && /\b(code|otp|pin|one.?time|verification|passcode|token)\b/i.test(hay);
+        const hay = labelOf(el) + ' ' + (el.name || '') + ' ' + (el.id || '') + ' ' + (el.autocomplete || '') + ' ' + (el.getAttribute('aria-label') || '');
+        return !/password/i.test(hay) && /\b(code|otp|pin|one.?time|verification|passcode|token|security)\b/i.test(hay);
       }) || null;
+  }
+  // How long the code is: the boxes, or the page's own words ("the
+  // 8-character code").
+  function codeLength() {
+    const n = codeBoxes().length;
+    if (n) return n;
+    const m = /\b(\d{1,2})[- ](?:character|digit|letter)s?\b[^.]{0,30}\bcode\b/i.exec(bodyText(4000));
+    return m ? Number(m[1]) : 0;
   }
   function looksLikeVerify() { return VERIFY_COPY.test(bodyText(4000)) && (!hasApplicationForm() || !!codeField()); }
 
@@ -384,12 +411,27 @@
   function verifyStep(o) {
     const box = codeField();
     if (o.code && box) {
-      nativeSet(box, String(o.code));
-      const go = authSubmit('signin') || findNext();
-      if (go) setTimeout(() => realClick(go), 30);
+      const code = String(o.code).trim();
+      const boxes = codeBoxes();
+      if (boxes.length > 1) {
+        // One character per box, in order, as typing would.
+        boxes.forEach((b, i) => {
+          try { b.focus(); } catch (e) {}
+          nativeSet(b, code.charAt(i) || '');
+          try { b.dispatchEvent(new KeyboardEvent('keyup', { key: code.charAt(i) || '', bubbles: true })); } catch (e) {}
+        });
+      } else nativeSet(box, code);
+      // The code is part of the application (Greenhouse): its Submit sends
+      // it, and only when this run already pressed Submit on the checked,
+      // complete form (the code is what that Submit asked for). Otherwise
+      // it is a sign-in step: Continue, Verify or Next.
+      let go = (o.afterSubmit && hasApplicationForm() && findSubmit()) || authSubmit('signin') || findNext();
+      // A sign-in fallback must not be the application's Submit.
+      if (go && !o.afterSubmit && isSubmitLabel(controlText(go))) go = null;
+      if (go) setTimeout(() => realClick(go), 300);
       return { state: 'verify-entered' };
     }
-    return { state: 'verify', hasCodeBox: !!box, host: location.hostname };
+    return { state: 'verify', hasCodeBox: !!box, host: location.hostname, length: codeLength() };
   }
 
   // ── SAVED ANSWERS, MATCHED BY THE QUESTION'S WORDING ─────────────────

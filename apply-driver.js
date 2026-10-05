@@ -169,7 +169,7 @@
 
       const r = await stepIn(tabId, best.frameId, {
         submit: wantSubmit && !submitted && !before,
-        account, accountKnown: !!known[hostKey], authAttempts, code,
+        account, accountKnown: !!known[hostKey], authAttempts, code, afterSubmit: !!submitted,
         attachedHere: attachedSig === p.signature,
         attached: attached ? { cv: !!(attached.cv && attached.cv.success), cover: !!(attached.cover && attached.cover.success) } : null,
         ghSchema: schema,
@@ -204,7 +204,7 @@
         const deadline = Date.now() + 90000;
         let found = null;
         while (Date.now() < deadline) {
-          found = await global.MailboxCodes.find({ hosts: [r.host || hostKey], company: o.company || '', since: started });
+          found = await global.MailboxCodes.find({ hosts: [r.host || hostKey], company: o.company || '', since: started, length: r.length || 0 });
           if (found && found.ok) break;
           if (found && found.reason === 'not-connected') break;
           await sleep(5000);
