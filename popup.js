@@ -3040,7 +3040,7 @@ class ATSTailor {
     try {
       let ctx = await this.followupContext();
       // Opened by you with nobody in To: Apollo is asked now.
-      if (!auto && !ctx.email) {
+      if (!auto && !this.followupToTaken()) {
         setMsg('Finding the right contact through Apollo...');
         const held = await this.followupApolloNow(ctx);
         if (held) { setMsg(held.message, 'var(--warning)'); return; }
@@ -3196,8 +3196,10 @@ class ATSTailor {
       if (this.contactDetection) { try { await this.contactDetection; } catch (e) {} }
 
       let ctx = await this.followupContext();
-      // Nothing published: now, and only now, Apollo is asked.
-      if (!ctx.email) {
+      // Nothing published: now, and only now, Apollo is asked. A general
+      // inbox standing in for nobody (careers@, marked fallback) is not a
+      // recipient yet: it is what Apollo replaces with the right person.
+      if (!this.followupToTaken()) {
         const held = await this.followupApolloNow(ctx);
         if (held) { await outcome(held.state, held.message, 'warning'); return; }
         ctx = await this.followupContext();
@@ -3359,7 +3361,7 @@ class ATSTailor {
       let ctx = await this.followupContext();
       // Pressed by you with nobody in To: Apollo is asked now, as the
       // automatic send would (it is no longer asked at tailoring time).
-      if (!test && !ctx.email) {
+      if (!test && !this.followupToTaken()) {
         setMsg('Finding the right contact through Apollo...');
         const held = await this.followupApolloNow(ctx);
         if (held) { setMsg(held.message, 'var(--warning)'); return { state: held.state, message: held.message }; }

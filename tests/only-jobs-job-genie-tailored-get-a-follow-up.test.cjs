@@ -42,7 +42,7 @@ t('a tailoring run never sends at once when the handover cannot start', /if \(wi
 // The manual buttons still find a contact now Apollo waits for the send.
 const send = method('async followupSend');
 const compose = method('async followupCompose');
-t('Send follow-up with nobody in To asks Apollo', /if \(!test && !ctx\.email\) \{[\s\S]{0,200}await this\.followupApolloNow\(ctx\)/.test(pop.slice(pop.indexOf('  async followupSend({ test }) {'))));
-t('Open in Gmail with nobody in To asks Apollo', /if \(!auto && !ctx\.email\) \{[\s\S]{0,200}await this\.followupApolloNow\(ctx\)/.test(pop.slice(pop.indexOf('  async followupCompose({ auto = false } = {}) {'))));
+t('Send follow-up with nobody in To asks Apollo', /if \(!test && !this\.followupToTaken\(\)\) \{[\s\S]{0,200}await this\.followupApolloNow\(ctx\)/.test(pop.slice(pop.indexOf('  async followupSend({ test }) {'))));
+t('Open in Gmail with nobody in To asks Apollo', /if \(!auto && !this\.followupToTaken\(\)\) \{[\s\S]{0,200}await this\.followupApolloNow\(ctx\)/.test(pop.slice(pop.indexOf('  async followupCompose({ auto = false } = {}) {'))));
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

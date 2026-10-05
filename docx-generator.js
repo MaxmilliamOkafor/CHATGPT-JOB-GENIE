@@ -237,6 +237,109 @@
     return /^[+(]?[\d][\d\s:+()\-.]{6,}$/.test(s) && (s.match(/\d/g) || []).length >= 7;
   }
 
+  // ---- the header in two lines -------------------------------------------
+  //
+  // The header had three items too many for its lines: "EU citizen, no
+  // visa sponsorship needed" was added to the end of the contact line and
+  // wrapped onto a line of its own, so the first thing a recruiter reads
+  // looked broken. The header now holds at most two lines that each fit
+  // the page:
+  //
+  //   Dublin, Ireland | Relocating to London, UK | +353 ... | Email: ...
+  //   https://linkedin.com/in/... | https://github.com/... | EU citizen, ...
+  //
+  // Measured with Calibri's own letter widths at the header's size, on an
+  // A4 page (the narrower of A4 and Letter). Shortened only as far as it
+  // must be, in this order: the country in the relocation note ("United
+  // Kingdom" to "UK"), the right-to-work wording (always keeping "no
+  // sponsorship needed"), then which line it sits on. The phone format,
+  // the "Email:" label and the links' https:// stay as they are: each is
+  // there so a job site reads the field.
+  const CALIBRI = { ' ': 226, a: 479, b: 525, c: 423, d: 525, e: 498, f: 305, g: 471, h: 525, i: 229, j: 239, k: 455, l: 229, m: 799,
+    n: 525, o: 527, p: 525, q: 525, r: 349, s: 391, t: 335, u: 525, v: 452, w: 715, x: 433, y: 453, z: 395,
+    A: 579, B: 544, C: 533, D: 615, E: 488, F: 459, G: 631, H: 623, I: 252, J: 319, K: 520, L: 420, M: 855, N: 646, O: 662,
+    P: 517, Q: 673, R: 543, S: 459, T: 487, U: 642, V: 567, W: 890, X: 519, Y: 487, Z: 468,
+    '0': 507, '1': 507, '2': 507, '3': 507, '4': 507, '5': 507, '6': 507, '7': 507, '8': 507, '9': 507,
+    '.': 252, ',': 250, ':': 268, ';': 268, '-': 306, '/': 386, '@': 899, '+': 498, '(': 303, ')': 303, '|': 460, '_': 498, '&': 682, "'": 221 };
+  const HEADER_WIDTH_PT = (11906 - 1800) / 20;      // A4 less the 900-twip margins
+  function textWidthPt(text, sz) {
+    let w = 0;
+    for (const ch of String(text || '')) w += CALIBRI[ch] || 520;
+    return w * (sz / 2) / 1000;
+  }
+  const LINKEDIN = /linkedin\.com\//i;
+  function shownSegment(seg, o) {
+    const opt = o || {};
+    const isEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(seg);
+    if (isEmail) return (opt.noEmailLabel ? '' : 'Email: ') + seg;
+    if (/^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(seg)) return displayUrl(seg, opt);
+    if (looksLikePhone(seg)) return normalizePhoneToken(seg);
+    return seg;
+  }
+  // The scheme stays on LinkedIn (an ATS profile check looks for it there)
+  // and, unless the header is short of room, on every link.
+  function displayUrl(seg, opt) {
+    const full = (/^https?:\/\//i.test(seg) ? seg : 'https://' + seg).replace(/^(https?:\/\/)www\./i, '$1').replace(/\/+$/, '');
+    return opt && opt.bareLinks && !LINKEDIN.test(full) ? full.replace(/^https?:\/\//i, '') : full;
+  }
+  function lineWidthPt(segs, sz, o) { return textWidthPt(segs.map((x) => shownSegment(x, o)).join((o && o.sep) || '  |  '), sz); }
+
+  const RTW = /\b(citizen|sponsorship|right to work|work permit|visa)\b/i;
+  function fitHeaderLines(contactLines, sz) {
+    const max = HEADER_WIDTH_PT * 0.97;
+    const segsOf = (l) => String(l).split(/\s*[|·]\s*/).map((x) => x.trim()).filter(Boolean);
+    const all = [].concat(...contactLines.map(segsOf));
+    if (!all.length) return { lines: contactLines, opts: {} };
+    // A header that already fits is left exactly as it was.
+    if (contactLines.length <= 2 && contactLines.every((l) => lineWidthPt(segsOf(l), sz, {}) <= max)) return { lines: contactLines, opts: {} };
+    const isLink = (x) => !/@/.test(x) && /^(https?:\/\/|www\.)|^[\w-]+\.[\w.-]+\/\S+$|^[\w-]+\.(?:com|io|dev|app|me|net|org|ai|co)(?:\/\S*)?$/i.test(x);
+    let rtw = all.filter((x) => RTW.test(x) && !/^relocating\b/i.test(x)).slice(0, 1);
+    const links = all.filter((x) => isLink(x) && !rtw.includes(x));
+    let main = all.filter((x) => !links.includes(x) && !rtw.includes(x));
+    // One statement of the right to work: "(EU citizen)" on the relocation
+    // note says it again when the statement is there.
+    if (rtw.length) main = main.map((x) => /^relocating\b/i.test(x) ? x.replace(/\s*\((?:eu|irish|british)[^)]*\)\s*$/i, '') : x);
+    const shortCountry = (segs) => segs.map((x) => /^relocating\b/i.test(x)
+      ? x.replace(/\bUnited Kingdom\b/, 'UK').replace(/\bUnited States\b/, 'US').replace(/\bUnited Arab Emirates\b/, 'UAE') : x);
+    // Laid out like wrapped text, but only between items, in order:
+    // where you are, the move, phone, email, links, then the statement.
+    const wrap = (segs, o) => {
+      const out = [[]];
+      for (const seg of segs) {
+        const cur = out[out.length - 1];
+        if (cur.length && lineWidthPt(cur.concat(seg), sz, o) > max) out.push([seg]);
+        else cur.push(seg);
+      }
+      return out.every((l) => lineWidthPt(l, sz, o) <= max) ? out : null;
+    };
+    const st = rtw[0] || '';
+    const who = (/^\s*([A-Za-z]+(?: [A-Za-z]+)?) citizen\b/i.exec(st) || [])[1] || '';
+    const statements = st ? [st].concat(who ? [who + ' citizen, no sponsorship needed'] : [], ['No visa sponsorship needed', 'No sponsorship needed']) : [''];
+    // Each step is tried with every wording of the statement before the
+    // next step is taken, so the fewest things change.
+    const steps = [
+      { m: main, o: {} },
+      { m: shortCountry(main), o: {} },
+      { m: shortCountry(main), o: { bareLinks: true } },
+      { m: shortCountry(main), o: { bareLinks: true, noEmailLabel: true } },
+      { m: shortCountry(main), o: { bareLinks: true, noEmailLabel: true, sep: ' | ' } },
+    ];
+    for (const step of steps) {
+      for (const v of statements) {
+        // The statement after the links, or at the end of the first line
+        // when that is where the room is.
+        for (const segs of [step.m.concat(links, v ? [v] : []), step.m.concat(v ? [v] : [], links)]) {
+          const w = wrap(segs, step.o);
+          if (w && w.length <= 2) return { lines: w.map((l) => l.join('  |  ')), opts: step.o };
+        }
+      }
+    }
+    // Nothing fits on two: the statement keeps a line of its own.
+    const last = steps[steps.length - 1];
+    const w = wrap(last.m.concat(links), last.o) || [last.m, links];
+    return { lines: w.concat(st ? [[st]] : []).filter((l) => l.length).map((l) => l.join('  |  ')), opts: last.o };
+  }
+
   // ---- contact line with real hyperlinks -------------------------------
   // Splits a contact/links line on " | " or " · " and renders each segment;
   // email/URL segments become clickable hyperlinks (collected into rels).
@@ -253,7 +356,7 @@
         seen.add(key); return true;
       }).join(', ');
     }).filter(Boolean);
-    const sep = '  |  ';
+    const sep = opts.sep || '  |  ';
     const pieces = [];
     segs.forEach((seg, i) => {
       if (i > 0) pieces.push(run(sep, { color: C.MUTED, sz: opts.sz || 19 }));
@@ -275,15 +378,12 @@
         // employers require a LinkedIn profile" on a CV that had one.
         // Detection beats tidiness, so only "www." and the trailing slash
         // go: still ~12 characters shorter than the raw value.
-        const display = isEmail ? seg
-          : (/^https?:\/\//i.test(seg) ? seg : 'https://' + seg)
-              .replace(/^(https?:\/\/)www\./i, '$1')
-              .replace(/\/+$/, '');
+        const display = isEmail ? seg : displayUrl(seg, opts);
         // Same reason as the phone: a label identifies the field without
         // the parser having to recognise the value. Email already parses
         // everywhere on its @ shape, so this costs nothing and helps the
         // parsers that key on the label.
-        if (isEmail) pieces.push(run('Email: ', { color: C.MUTED, sz: opts.sz || 19 }));
+        if (isEmail && !opts.noEmailLabel) pieces.push(run('Email: ', { color: C.MUTED, sz: opts.sz || 19 }));
         pieces.push(`<w:hyperlink r:id="${id}">${run(display, { color: C.LINK, sz: opts.sz || 19, underline: true })}</w:hyperlink>`);
       } else if (looksLikePhone(seg)) {
         // A PLAIN-TEXT "Phone:" LABEL IN FRONT OF THE NUMBER.
@@ -990,6 +1090,9 @@
       let i = firstNonEmpty + 1;
       let headerLineCount = 0;
       const looksLikeContact = (s) => /[|@]|https?:\/\/|www\.|\d[\d\s().-]{6,}/.test(s);
+      // The contact lines are gathered and laid out together (two lines
+      // that fit, see fitHeaderLines), after the headline.
+      const contactLines = [];
       for (; i < lines.length; i++) {
         const t = lines[i].trim();
         if (!t) continue;
@@ -1001,9 +1104,13 @@
             { align: 'center', spacingAfter: 50 }
           ));
         } else {
-          out.push(contactParagraph(t, rels, { align: 'center', sz: SZ.date, spacingAfter: 40 }));
+          contactLines.push(t);
         }
         headerLineCount++;
+      }
+      const fitted = contactLines.length ? fitHeaderLines(contactLines, SZ.date) : { lines: [], opts: {} };
+      for (const t of fitted.lines) {
+        out.push(contactParagraph(t, rels, Object.assign({ align: 'center', sz: SZ.date, spacingAfter: 40 }, fitted.opts)));
       }
 
       // Full-width navy hairline under the header block.

@@ -2377,17 +2377,43 @@
     // would not.
     const job = String(jobLocation || '').replace(/\s+/g, ' ').trim();
     const REMOTE = /\b(remote|anywhere|work from home|wfh|distributed|virtual)\b/i;
-    const countryOf = (v) => {
-      // "Berlin, Germany (Hybrid)" is in Germany, not "germany (hybrid)".
-      const first = String(v).split(/\s*(?:;|\/)\s*/)[0].replace(/\([^)]*\)/g, ' ');
-      const bits = first.split(',').map((x) => x.trim()).filter(Boolean);
-      return (bits.length > 1 ? bits[bits.length - 1] : '').toLowerCase();
-    };
-    const ISO = { ie: 'ireland', gb: 'united kingdom', uk: 'united kingdom',
+    const ISO = { ie: 'ireland', gb: 'united kingdom', uk: 'united kingdom', england: 'united kingdom',
+      scotland: 'united kingdom', wales: 'united kingdom', 'northern ireland': 'united kingdom',
       us: 'united states', usa: 'united states', de: 'germany', fr: 'france',
       nl: 'netherlands', es: 'spain', it: 'italy', pt: 'portugal', br: 'brazil',
-      ca: 'canada', au: 'australia', in: 'india', sg: 'singapore', ch: 'switzerland' };
+      ca: 'canada', au: 'australia', in: 'india', sg: 'singapore', ch: 'switzerland',
+      be: 'belgium', at: 'austria', se: 'sweden', dk: 'denmark', fi: 'finland', no: 'norway',
+      pl: 'poland', lu: 'luxembourg', cz: 'czechia' };
     const norm = (c) => ISO[c] || c;
+    const COUNTRY_NAMES = new Set(Object.values(ISO).concat(['ireland', 'united kingdom', 'united states', 'germany', 'france',
+      'netherlands', 'spain', 'italy', 'portugal', 'belgium', 'austria', 'sweden', 'denmark', 'finland', 'norway', 'poland',
+      'switzerland', 'luxembourg', 'canada', 'australia', 'india', 'singapore', 'czechia', 'czech republic', 'greece', 'hungary', 'romania']));
+    const titleCase = (t) => String(t).toLowerCase().replace(/(^|[\s-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+    // WHERE A POSTING IS, AS CITY AND COUNTRY.
+    //
+    // Sites write it many ways: "Berlin, Germany (Hybrid)", "Hybrid -
+    // London, England, United Kingdom; Manchester", and Workday's "UK -
+    // London" with the country first. That last one was read from its
+    // end ("IN" taken for India) and printed as it came: "Relocating to
+    // Uk - London, IN". A leading country code or name before a dash is
+    // now the country, and the city follows it.
+    const placeOf = (v) => {
+      let first = String(v).split(/\s*(?:;|\/|\bor\b)\s*/i)[0].replace(/\([^)]*\)/g, ' ')
+        .replace(/^\s*(hybrid|on[- ]?site|onsite|in[- ]office|office|remote)\s*[-–:,]?\s*/i, '').replace(/\s+/g, ' ').trim();
+      const lead = /^([A-Za-z][A-Za-z .]{1,30}?)\s+[-–]\s+(.+)$/.exec(first);
+      if (lead) {
+        const c = lead[1].trim().toLowerCase().replace(/\./g, '');
+        if (ISO[c] || COUNTRY_NAMES.has(c)) {
+          const city = lead[2].split(',')[0].trim();
+          return { city: /^[a-z\s-]+$|^[A-Z\s-]+$/.test(city) ? titleCase(city) : city, country: norm(c) };
+        }
+      }
+      const bits = first.split(',').map((x) => x.trim()).filter(Boolean);
+      const country = bits.length > 1 ? norm(bits[bits.length - 1].toLowerCase()) : '';
+      return { city: bits[0] || '', country };
+    };
+    // "Berlin, Germany (Hybrid)" is in Germany, not "germany (hybrid)".
+    const countryOf = (v) => placeOf(v).country;
     // Where an EU citizenship is an actual right to work. The UK is
     // deliberately absent.
     const _IN_EU = new Set(['ireland', 'germany', 'france', 'netherlands', 'spain',
@@ -2444,14 +2470,10 @@
         where = 'within ' + (REGION_NAME[(job.match(REGION) || [''])[0].toLowerCase()] || 'Europe');
       } else {
         // The first place the posting names, as city and country. "Hybrid
-        // - London, England, United Kingdom; Manchester" becomes "London,
-        // United Kingdom".
-        const first = job.split(/\s*(?:;|\/|\bor\b)\s*/i)[0]
-          .replace(/\([^)]*\)/g, ' ')
-          .replace(/^\s*(hybrid|on[- ]?site|onsite|in[- ]office|office)\s*[-–:,]?\s*/i, '')
-          .replace(/\s+/g, ' ').trim();
-        const bits = first.split(',').map((x) => x.trim()).filter(Boolean);
-        where = 'to ' + (bits.length > 2 ? bits[0] + ', ' + bits[bits.length - 1] : bits.join(', '));
+        // - London, England, United Kingdom; Manchester" and "UK - London"
+        // both become "London, United Kingdom".
+        const pl = placeOf(job);
+        where = 'to ' + [pl.city, pl.country ? titleCase(pl.country) : ''].filter(Boolean).join(', ');
       }
       const date = String(opts.relocationDate || '').trim();
       reloc = 'Relocating ' + where + (date ? ' from ' + date : '')
