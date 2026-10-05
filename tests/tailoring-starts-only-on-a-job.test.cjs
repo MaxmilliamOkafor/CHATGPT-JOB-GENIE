@@ -34,6 +34,8 @@ const notJobs = [
   'https://stripe.com/jobs/search',
   'https://acme.wd5.myworkdayjobs.com/en-US/External',
   'https://www.workable.com/pricing',
+  'https://docs.oracle.com/cd/E11882_01/appdev.112/e10646/application.htm',
+  'https://www.oracle.com/application-development/',
 ];
 for (const u of notJobs) t('not a job: ' + u, check(u) === false);
 
@@ -51,6 +53,8 @@ const jobs = [
   'https://acme.taleo.net/careersection/2/jobdetail.ftl?job=12345',
   'https://eeho.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX/job/12345',
   'https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=abc&jobId=123456',
+  'https://acme.bamboohr.com/careers/123/apply',
+  'https://boards.greenhouse.io/embed/job_app?for=acme&token=4012345&gh_jid=4012345',
 ];
 for (const u of jobs) t('a job: ' + u, check(u) === true);
 t('any page that says it is a JobPosting', check('https://jobs.smartrecruiters.com/Acme/743999912345678-risk-analyst', LD) === true);

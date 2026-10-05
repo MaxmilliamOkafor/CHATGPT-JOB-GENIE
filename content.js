@@ -3694,7 +3694,10 @@
   // single-page sites) are watched for a short while.
   const JOB_ADDRESS = new RegExp([
     '/(?:jobs?|careers?|positions?|openings?|vacanc(?:y|ies)|postings?|requisitions?|opportunit(?:y|ies)|roles?)/(?:[^?#]*/)?[^/?#]*(?:\\d{3,}|[0-9a-f]{8}-[0-9a-f]{4})',
-    '/(?:job|jobs/view|posting|jobdetail|job-details?|jobdetails|viewjob|apply|application|candidate/jobs?)(?:[/?#.]|$)',
+    // jobdetail.ftl (Taleo) may end in a file name; /apply and /application
+    // must be a whole step, so a help page "application.htm" is not one.
+    '/(?:job|jobs/view|posting|jobdetail|job-details?|jobdetails|viewjob|candidate/jobs?)(?:[/?#.]|$)',
+    '/(?:apply|application)(?:[/?#]|$)',
     // Workable (/j/ABC123DEF) and Recruitee (/o/risk-analyst) postings.
     '/j/[A-Za-z0-9]{6,}', '^/o/[a-z0-9-]{4,}',
     '[?&](?:gh_jid|jobid|job_id|jobreq|req_id|requisitionid|reqid|postingid|jid|jobpostingid|vacancyid|career_job_req_id)=',
