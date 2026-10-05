@@ -8551,6 +8551,15 @@ class ATSTailor {
             // Pass CV file info so backend knows user has uploaded a base CV
             cvFilePath: p.cv_file_path || undefined,
             cvFileName: p.cv_file_name || undefined,
+            // THE FACTS THE TAILORING STATES FOR YOU. Without these the
+            // right-to-work line in the CV header, the notice period in the
+            // cover letter and the languages line had nothing to go on: the
+            // tailoring only loads the full profile when none is sent here.
+            citizenship: p.citizenship || p.citizenship_status || p.nationality || undefined,
+            workAuthorizedCountries: Array.isArray(p.work_authorized_countries) ? p.work_authorized_countries
+              : (Array.isArray(p.work_authorized_country_names) ? p.work_authorized_country_names : undefined),
+            noticePeriod: p.notice_period || undefined,
+            languages: Array.isArray(p.languages) ? p.languages : undefined,
           },
         }),
       }).finally(() => clearTimeout(tailorTimeoutId));

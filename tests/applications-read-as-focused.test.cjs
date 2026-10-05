@@ -56,3 +56,12 @@ test('Daily Job Search leaves out intern and junior jobs once by default', () =>
   const ml = fs.readFileSync(path.join(__dirname, '..', 'my-search-list.js'), 'utf8');
   assert.match(ml, /for \(const k of \['intern', 'junior'\]\)/);
 });
+
+// The tailoring only loads the full website profile when the extension
+// sends none, and the copy it sent left out what the right-to-work line,
+// the notice period and the languages line are built from.
+test('the tailoring request carries citizenship, work rights, notice period and languages', () => {
+  const pop = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8');
+  const req = pop.slice(pop.indexOf("fetch(`${SUPABASE_URL}/functions/v1/tailor-application`"), pop.indexOf("}).finally(() => clearTimeout(tailorTimeoutId));"));
+  for (const k of ['citizenship:', 'workAuthorizedCountries:', 'noticePeriod:', 'languages:']) assert.ok(req.includes(k), k + ' is sent');
+});
