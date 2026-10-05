@@ -821,7 +821,6 @@ class ATSTailor {
     // the catch there, so all that is needed here is to stop the
     // rejection escaping as an unhandled one.
     document.getElementById('tailorBtn')?.addEventListener('click', () => {
-      this._autoTriggered = false;   // you pressed it
       this.tailorDocuments({ force: true }).catch(() => {});
     });
     document.getElementById('refreshJob')?.addEventListener('click', () => this.detectCurrentJob());
@@ -1418,8 +1417,6 @@ class ATSTailor {
    * DIRECT API CALL: Calls tailorDocuments() directly for reliability
    */
   async triggerExtractApplyWithUI(jobInfo, showAnimation = true) {
-    // Started by a job page, not by you (see handOffFollowup).
-    this._autoTriggered = true;
     const btn = document.getElementById('tailorBtn');
     const progressContainer = document.getElementById('progressContainer');
     const pipelineSteps = document.getElementById('pipelineSteps');
@@ -11067,19 +11064,20 @@ class ATSTailor {
       for (const k of Object.keys(all)) if (!all[k] || Date.now() - (all[k].at || 0) > 3600000) delete all[k];
       // The note waits for the site to confirm the application, whoever
       // submits it: you, Apply for me, or another tool such as LazyApply.
-      // Tailored by hand: sent as soon as the CV and cover letter exist.
-      // Only a Bulk Apply job it could not submit waits for the site.
-      // A run a job page started by itself (auto-trigger) is not an
-      // application yet: its note waits for the site to confirm one.
-      all[id] = { at: Date.now(), job: this.currentJob, docs: g, typedTo, waitForSubmit: o.waitForSubmit === true || !!this._autoTriggered,
+      // SENT ONCE THE SITE SAYS YOU APPLIED. The note says "I applied",
+      // so it waits for the site's own confirmation (application-
+      // confirmed.js has every wording), whoever submits: you, Apply for
+      // me or another tool. Apollo is asked only then, so no credit goes
+      // on an application that was never sent.
+      // The tab is kept with it, so a later job in the same tab (a tool
+      // moving on after Submit) is told apart from this one.
+      all[id] = { at: Date.now(), tab: tab.id, job: this.currentJob, docs: g, typedTo, waitForSubmit: o.waitForSubmit !== false,
         files: Array.isArray(this._followupFiles) ? this._followupFiles : null };
       await chrome.storage.local.set({ [KEY]: all });
       await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') + '?followupTab=' + tab.id + '&handoff=' + id, active: false });
       const el = document.getElementById('followupResult');
       if (el) {
-        el.textContent = o.waitForSubmit === true
-          ? 'Follow-up ready: it is sent in the background once the site confirms your application. You can close this popup.'
-          : 'Follow-up on its way: the contact is found and the note sent in the background with your CV and cover letter. You can close this popup.';
+        el.textContent = 'Follow-up ready: once the site confirms your application, the contact is found and the note sent in the background with your CV and cover letter. You can close this popup.';
         el.style.color = 'var(--success)';
       }
       return true;

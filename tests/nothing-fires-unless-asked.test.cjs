@@ -1,5 +1,5 @@
-// Apollo starts only when a follow-up is about to be sent, and a note for a
-// job a page tailored by itself waits until the site confirms you applied.
+// Apollo starts only when a follow-up is about to be sent, and a follow-up
+// waits until the site confirms you applied.
 // (Tailoring only on job pages: tailoring-starts-only-on-a-job.test.cjs.)
 let PASS = 0, FAIL = 0;
 const t = (name, ok, info) => { if (ok) PASS++; else { FAIL++; console.log('FAIL', name, info || ''); } };
@@ -40,8 +40,8 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
   t('not for a note without documents', /if \(!this\.followupAttachments\(\)\.length\)/.test(now));
   t('not for an employer the spam guard is holding', /checkSendPolicy\(/.test(now) && /policy\.skip/.test(now) && now.indexOf('policy.skip') < now.indexOf('this._apolloNow = true'));
 
-  // ---- A run a job page started by itself sends its note only once you applied
-  t('a run a page started waits for the site to confirm before its follow-up', /waitForSubmit: o\.waitForSubmit === true \|\| !!this\._autoTriggered/.test(pop) && /this\._autoTriggered = true;/.test(pop) && /this\._autoTriggered = false;   \/\/ you pressed it/.test(pop));
+  // ---- The note, and Apollo with it, wait for the site to confirm you applied
+  t('a follow-up waits for the site to confirm the application', /waitForSubmit: o\.waitForSubmit !== false/.test(pop));
 
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   process.exit(FAIL ? 1 : 0);

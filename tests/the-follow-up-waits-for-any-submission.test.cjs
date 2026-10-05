@@ -13,14 +13,14 @@ const path = require('path');
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const run = read('followup-runner.js'), pop = read('popup.js'), runner = read('bulk-runner.js');
 
-// Tailored by hand, the note goes as soon as the CV and cover letter exist
-// (the owner's choice); only a Bulk Apply job it could not submit waits.
-t('a follow-up tailored by hand is sent once the documents exist', /waitForSubmit: o\.waitForSubmit === true/.test(pop), 'waits');
-t('...the runner waits, and sends only once the site confirms', /if \(h\.waitForSubmit\) \{[\s\S]{0,400}const ok = await waitForConfirmation\(tabId, WAIT_MS\);\s*if \(!ok\) \{[\s\S]{0,300}return;\s*\}\s*\}\s*await app\.autoSendFollowup\(\);/.test(run), 'sends anyway');
+// The note says "I applied", so it waits for the site to confirm it (the
+// owner's choice), and Apollo is asked only then.
+t('a handed-over follow-up waits for the submission by default', /waitForSubmit: o\.waitForSubmit !== false/.test(pop), 'sends at once');
+t('...the runner waits, and sends only once the site confirms', /if \(h\.waitForSubmit\) \{[\s\S]{0,400}const got = await waitForConfirmation\(tabId, WAIT_MS, h\);\s*if \(got !== 'confirmed'\) \{[\s\S]{0,700}return;\s*\}\s*\}\s*await app\.autoSendFollowup\(\);/.test(run), 'sends anyway');
 t('...the contact is found while it waits', run.indexOf('app.contactDetection = app.followupDetectContact()') < run.indexOf('if (h.waitForSubmit)'), 'found late');
 t('confirmation is read from the address and the headings', /CONFIRM_URL = /.test(run) && /h1,h2,h3,\[role="heading"\],\[role="alert"\],\[role="status"\]/.test(run), 'missing');
-t('...page wording already there at the start never counts', /if \(first\) \{ bodyAtStart = body;/.test(run) && /else if \(head \|\| \(body && !bodyAtStart\)\) return true;/.test(run), 'any wording');
-t('a closed tab means no confirmation, and nothing is sent', /try \{ tab = await chrome\.tabs\.get\(tid\); \} catch \(e\) \{ return false; \}/.test(run), 'sends');
+t('...page wording already there at the start never counts', /if \(first\) \{ bodyAtStart = body;/.test(run) && /samePage \? !bodyAtStart : !advert/.test(run), 'any wording');
+t('a closed tab means no confirmation, and nothing is sent', /try \{ tab = await chrome\.tabs\.get\(tid\); \} catch \(e\) \{ return seen \? 'confirmed' : 'closed'; \}/.test(run) && /got === 'closed'/.test(run), 'sends');
 t('Bulk Apply hands over a job it could not submit, so a later submission still gets the note',
   /if \(apply && \/\^\(needs-you\|ready\)\$\/\.test\(apply\.state\) && typeof app\.handOffFollowup === 'function'\)/.test(runner)
   && /else if \(applied && \/\^\(needs-you\|ready\)\$\/\.test\(applied\.state\)/.test(runner), 'dropped');

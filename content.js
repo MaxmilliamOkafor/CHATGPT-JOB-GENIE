@@ -554,6 +554,12 @@
     // Check page content if requested
     if (checkContent) {
       const bodyText = document.body?.textContent?.toLowerCase() || '';
+      // The full list (application-confirmed.js), in a heading or near the top.
+      const AC = globalThis.ApplicationConfirmed;
+      if (AC) {
+        const heads = Array.from(document.querySelectorAll('h1, h2, h3, [role="heading"], [role="alert"], [role="status"]')).map(el => el.textContent || '').join(' | ');
+        if (AC.test(heads) || AC.test(bodyText.slice(0, 600))) return true;
+      }
       for (const pattern of THANK_YOU_TEXT_PATTERNS) {
         if (bodyText.includes(pattern)) {
           // Additional check: make sure it's not just in a sidebar or small text
@@ -3696,6 +3702,15 @@
   ].join('|'), 'i');
   function looksLikeJobPage() {
     try {
+      // The page after Submit ("Thank you for applying", /confirmation) is
+      // the end of an application, not a job to tailor for. A tool moving
+      // on to the next job loads that job's own page, which is one.
+      const AC = globalThis.ApplicationConfirmed;
+      if (AC) {
+        if (AC.testUrl(location.href)) return false;
+        const heads = Array.from(document.querySelectorAll('h1, h2, [role="heading"], [role="alert"], [role="status"]')).map((e) => e.textContent || '').join(' | ').slice(0, 4000);
+        if (AC.testStrong(heads)) return false;
+      }
       for (const el of document.querySelectorAll('script[type="application/ld+json"]')) {
         if (/"@type"\s*:\s*\[?\s*"JobPosting"/i.test(el.textContent || '')) return true;
       }

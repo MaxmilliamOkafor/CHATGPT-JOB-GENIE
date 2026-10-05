@@ -9,11 +9,13 @@ let JSDOM;
 try { ({ JSDOM } = require('jsdom')); } catch (e) { console.log('SKIP: jsdom not installed'); process.exit(0); }
 const src = fs.readFileSync(path.join(DIR, 'content.js'), 'utf8');
 const grab = (name) => { const i = src.indexOf('  function ' + name + '('); const j = src.indexOf('\n  }\n', i); return src.slice(i, j + 4); };
+const AC_SRC = fs.readFileSync(path.join(DIR, 'application-confirmed.js'), 'utf8');
 const code = [grab('isWorkdayHost'), grab('isWorkdayJobPage'), grab('isWorkdayCreateAccountPage'), grab('isWorkdayMyExperiencePage'), grab('hasUploadFields'),
   src.slice(src.indexOf('  const JOB_ADDRESS = '), src.indexOf('  function looksLikeJobPage()')), grab('looksLikeJobPage')].join('\n') + '\nwindow.__job = looksLikeJobPage();';
 
 function check(url, body) {
   const dom = new JSDOM('<!doctype html><html><body>' + (body || '<h1>Title</h1><p>Some text</p>') + '</body></html>', { url, runScripts: 'outside-only' });
+  dom.window.eval(AC_SRC);
   dom.window.eval(code);
   return dom.window.__job;
 }
@@ -56,6 +58,9 @@ t('any page with the application form and a CV upload', check('https://www.oracl
 t('Workday\'s own job page markers', check('https://acme.myworkdayjobs.com/External', '<div data-automation-id="jobPostingHeader">Risk Analyst</div>') === true);
 t('a file upload with nothing about a CV is not one', check('https://my.adp.com/documents', '<h1>Documents</h1><input type="file">') === false);
 
+t('the thank-you page after Submit is not tailored', check('https://job-boards.greenhouse.io/acme/jobs/8822832002/confirmation') === false
+  && check('https://job-boards.greenhouse.io/acme/jobs/8822832002', '<h1>Thank you for applying to Acme!</h1>') === false);
+t('the next job\'s own page still is', check('https://job-boards.greenhouse.io/acme/jobs/8822839999', '<h1>GRC Analyst</h1><p>Thank you for your interest in Acme.</p>') === true);
 t('the start waits for a job page', /if \(!looksLikeJobPage\(\)\) \{[\s\S]{0,700}startOnJobPage\(\)/.test(src) && /async function triggerPopupExtractApply\(\) \{\s*if \(!looksLikeJobPage\(\)\) return;/.test(src));
 t('auto-trigger stays on by default', /return data\.autoTriggerEnabled !== false;/.test(fs.readFileSync(path.join(DIR, 'background.js'), 'utf8'))
   && /<input type="checkbox" id="autoTriggerToggle" checked \/>/.test(fs.readFileSync(path.join(DIR, 'popup.html'), 'utf8')));

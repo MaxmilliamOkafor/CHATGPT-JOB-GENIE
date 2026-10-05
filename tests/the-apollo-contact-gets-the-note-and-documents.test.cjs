@@ -21,7 +21,7 @@ t('a shown-by-Apollo recruiter or hiring manager is sent in the background where
   /\(recipient\.contactRole === 'recruiter' \|\| recipient\.contactRole === 'hiring-manager'\)/.test(auto) && !/contactCountry/.test(auto));
 t('a warned or unverified address still opens in Gmail', /recipient\.verified === true && !recipient\.personal/.test(auto));
 t('it is sent through the same path as Send test to me, with the documents', /this\.followupSend\(\{ test: false \}\)/.test(auto) && /const files = this\.followupAttachments\(\);/.test(auto));
-t('tailored by hand, it does not wait for the site to confirm', /waitForSubmit: o\.waitForSubmit === true/.test(pop));
+t('it waits for the site to confirm the application first', /waitForSubmit: o\.waitForSubmit !== false/.test(pop));
 t('it waits for the documents and the lookup first',
   pop.indexOf('if (this.contactDetection) { try { await this.contactDetection; }') !== -1
   && pop.indexOf("// Documents exist and are stored: the note can now carry them.") < pop.indexOf("else if (!(await this.handOffFollowup())) await this.autoSendFollowup();"));

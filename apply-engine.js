@@ -253,11 +253,15 @@
   }
 
   // The site's own word that the application went in.
-  const CONFIRMED = /thank(s| you) for (applying|your application|your interest in (joining|working)|submitting)|application (has been |was )?(received|submitted|sent|complete)|we('ve| have) (received|got) your application|successfully (submitted|applied)|your application is (on its way|complete|in)|you('ve| have) (successfully )?applied/i;
+  // Every way a site says it (application-confirmed.js, loaded first); the
+  // short list stays for a page where that file did not load.
+  const CONFIRMED = (globalThis.ApplicationConfirmed && globalThis.ApplicationConfirmed.TEXT)
+    || /thank(s| you) for (applying|your application|your interest in (joining|working)|submitting)|application (has been |was )?(received|submitted|sent|complete)|we('ve| have) (received|got) your application|successfully (submitted|applied)|your application is (on its way|complete|in)|you('ve| have) (successfully )?applied/i;
   const ALREADY = /you('ve| have) already applied|already (submitted|applied) (an application|for this|to this)|application already (exists|submitted)/i;
   function confirmed() {
     const t = bodyText(5000);
-    return (CONFIRMED.test(t) || /\/(thank-?you|thanks|confirmation|success|submitted)\b/i.test(location.pathname)) && !findSubmit();
+    const url = globalThis.ApplicationConfirmed ? globalThis.ApplicationConfirmed.URL : /\/(thank-?you|thanks|confirmation|success|submitted)\b/i;
+    return (CONFIRMED.test(t) || url.test(location.pathname)) && !findSubmit();
   }
 
   function classify() {

@@ -341,6 +341,7 @@
         "workday-handlers.js",
         "autofill-controller.js",
         "document-attachments.js",
+        "application-confirmed.js",
         "content.js"
       ],
       "css": [
