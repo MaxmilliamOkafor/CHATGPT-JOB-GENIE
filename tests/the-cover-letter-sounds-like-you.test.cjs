@@ -71,6 +71,15 @@ t('a US letter signs off "Sincerely"', /\nSincerely,\n/.test(done));
 t('no em dashes', !/—/.test(done));
 t('the story is not added twice', L.applyOpening(done, L.pickStory(S, nametag), { title: nametag.title, company: 'Nametag' }) === done);
 
+{
+  // The website kept the story but dropped the line naming the role.
+  const story = L.pickStory(S, nametag);
+  const fromSite = 'Dear Hiring Team,\n\n' + story.text + '\n\nAt Accenture, I led the work.\n\nSincerely,\nMax';
+  const fixed = L.applyOpening(fromSite, story, { title: nametag.title, company: 'Nametag' });
+  t('a story the website kept gets its line naming the role', fixed.indexOf(story.text + ' That is what drew me to the Full Stack Engineer, Product Platform role at Nametag.') !== -1, fixed);
+  t('...and only once', L.applyOpening(fixed, story, { title: nametag.title, company: 'Nametag' }) === fixed);
+}
+
 console.log('\nTHE REAL EUCALYPTUS LETTER (UK)');
 const ukIn = ['Maxmilliam Okafor', '5 October 2026', 'Dear Hiring Team,',
   'I am applying for the Senior Product Designer - CRO position at Eucalyptus. At SolimHealth, I designed AI systems that improved clinician interventions.',

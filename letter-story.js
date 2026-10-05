@@ -144,8 +144,6 @@
       body.push(i);
     }
     if (!body.length) return text;
-    // The first paragraph only: the story is not repeated if it is there.
-    if (alreadyIn(lines.slice(body[0], body[0] + 1).join(' '), s)) return text;
     const j = job || {};
     const CP = root.CvPolish;
     const title = String((CP && CP.cleanJobTitle ? CP.cleanJobTitle(j.title || '') : j.title) || '').trim();
@@ -153,6 +151,19 @@
     const bridge = title
       ? 'That is what drew me to the ' + title + ' role' + (company && company.toLowerCase() !== title.toLowerCase() ? ' at ' + company : '') + '.'
       : '';
+    // The first paragraph only: the story is not repeated if it is there.
+    // When the website kept the story but not a line naming the role,
+    // that line is added.
+    if (alreadyIn(lines.slice(body[0], body[0] + 1).join(' '), s)) {
+      const p1 = lines[body[0]];
+      const names = [title, company].filter((x) => x && x.length > 2);
+      if (bridge && names.length && !names.some((n) => p1.toLowerCase().indexOf(n.toLowerCase()) !== -1)) {
+        const out = lines.slice();
+        out[body[0]] = p1.replace(/\s*$/, '') + ' ' + bridge;
+        return out.join('\n');
+      }
+      return text;
+    }
     // The stock opening sentence goes; the rest of the first paragraph
     // moves to the start of the next, so the letter keeps its shape.
     const first = sentencesOf(lines[body[0]]);
