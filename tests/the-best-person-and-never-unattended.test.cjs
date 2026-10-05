@@ -56,13 +56,13 @@ t('  a recipient that needs review opens compose instead of sending',
   /const needsReview = !typedByYou && !publishedForHiring && !verifiedContact;/.test(auto) && /enriched\|company-email-format\|fallback/.test(auto) && /if \(needsReview \|\| !gmailReady\)/.test(auto)
     && /followupCompose\(\{ auto: true \}\)/.test(auto), '');
 // The exception the owner chose: a looked-up contact whose work email the
-// lookup VERIFIED at this employer, who can act on THIS job: a recruiter
-// not based in another country, or a hiring manager for the role's own
-// field in the job's country. Anyone else opens in Gmail.
+// lookup showed at this employer with no warning, who can act on THIS job:
+// a recruiter for its field or a hiring manager for it. The lookup ranks
+// the job's own country first; the owner asked for it all done without
+// them, so the best one found is sent. Anyone else opens in Gmail.
 t('  ...except a verified recruiter or hiring manager for this role, sent in the background',
   /recipient\.emailSource === 'enriched'\s*&& recipient\.verified === true && !recipient\.personal/.test(auto)
-    && /recipient\.contactRole === 'recruiter' && recipient\.contactCountry !== 'other'/.test(auto)
-    && /recipient\.contactRole === 'hiring-manager' && recipient\.contactCountry === 'same'/.test(auto)
+    && /\(recipient\.contactRole === 'recruiter' \|\| recipient\.contactRole === 'hiring-manager'\)/.test(auto)
     && /detected\.verified = hit\.verified === true;/.test(SRC) && /detected\.contactRole = \(hit\.relevance && hit\.relevance\.role\) \|\| 'other';/.test(SRC), 'wider or missing');
 {
   global.chrome = global.chrome || { storage: { local: { get: (k, cb) => cb({}), set: (o, cb) => cb && cb() } } };

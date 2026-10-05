@@ -221,6 +221,8 @@
     box.className = 'autopilot' + (p.running ? '' : (p.ok && p.queued ? ' done' : ' none'));
     $('autopilotText').textContent = p.running ? p.message : (p.message || 'Finished.') + (p.ok && p.queued ? ' The jobs are in the list below.' : '');
     $('findJobs').disabled = !!p.running;
+    const stop = $('autopilotStop');
+    if (stop) { stop.style.display = p.running ? '' : 'none'; stop.disabled = false; }
   }
 
   // ---- wire up
@@ -241,9 +243,17 @@
     });
     $('startBtn').addEventListener('click', () => send({ action: state.run.state === 'paused' ? 'JG_BULK_RESUME' : 'JG_BULK_START' }));
     $('pauseBtn').addEventListener('click', () => send({ action: 'JG_BULK_PAUSE' }));
+    $('autopilotStop').addEventListener('click', () => {
+      $('autopilotStop').disabled = true;
+      $('autopilotText').textContent = 'Stopping...';
+      Promise.resolve(send({ action: 'JG_AUTOPILOT_STOP' })).then((r) => {
+        // Nothing was searching (the browser ended it earlier): clear the line.
+        if (r && r.searching === false) chrome.storage.local.set({ jg_autopilot_progress: { running: false, message: 'Stopped.', at: Date.now() } });
+      });
+    });
     $('skipBtn').addEventListener('click', () => send({ action: 'JG_BULK_SKIP' }));
     $('stopBtn').addEventListener('click', () => {
-      if (confirm('Stop the run? The job in progress goes back into the queue.')) send({ action: 'JG_BULK_STOP' });
+      if (confirm('Stop the run? The job in progress goes back into the queue.')) { send({ action: 'JG_AUTOPILOT_STOP' }); send({ action: 'JG_BULK_STOP' }); }
     });
     $('exportCsv').addEventListener('click', () => {
       const blob = new Blob([Q.toCsv(state)], { type: 'text/csv' });

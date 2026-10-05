@@ -3157,15 +3157,16 @@ class ATSTailor {
       const publishedForHiring = sameAddress && !/enriched|company-email-format|fallback/.test(recipient.emailSource || '')
         && (recipient.emailSource === 'company-careers-page'
           || /job-context|recruiting-mailbox/.test(recipient.contactRelevance || ''));
-      // A looked-up contact goes in the background only when the lookup
-      // verified the work email at this employer AND the person can act
-      // on this job: a recruiter not based in another country, or a
-      // hiring manager for this role's own field in the job's country.
-      // Anyone else, or anyone unverified, opens in Gmail for you.
+      // A looked-up contact goes in the background when the lookup showed
+      // the work email at this employer with no warning on it, and the
+      // person can act on this job: a recruiter for its field or a hiring
+      // manager for it. The lookup already put the ones in the job's own
+      // country first; only when nobody there was found is the best one
+      // elsewhere used, and still sent, as you asked for it done without
+      // you. A warned, unverified or personal address opens in Gmail.
       const verifiedContact = sameAddress && recipient.emailSource === 'enriched'
         && recipient.verified === true && !recipient.personal
-        && ((recipient.contactRole === 'recruiter' && recipient.contactCountry !== 'other')
-          || (recipient.contactRole === 'hiring-manager' && recipient.contactCountry === 'same'));
+        && (recipient.contactRole === 'recruiter' || recipient.contactRole === 'hiring-manager');
       const needsReview = !typedByYou && !publishedForHiring && !verifiedContact;
 
       // The documents are the point of the note. If neither was produced,
@@ -11014,13 +11015,17 @@ class ATSTailor {
       for (const k of Object.keys(all)) if (!all[k] || Date.now() - (all[k].at || 0) > 3600000) delete all[k];
       // The note waits for the site to confirm the application, whoever
       // submits it: you, Apply for me, or another tool such as LazyApply.
-      all[id] = { at: Date.now(), job: this.currentJob, docs: g, typedTo, waitForSubmit: o.waitForSubmit !== false,
+      // Tailored by hand: sent as soon as the CV and cover letter exist.
+      // Only a Bulk Apply job it could not submit waits for the site.
+      all[id] = { at: Date.now(), job: this.currentJob, docs: g, typedTo, waitForSubmit: o.waitForSubmit === true,
         files: Array.isArray(this._followupFiles) ? this._followupFiles : null };
       await chrome.storage.local.set({ [KEY]: all });
       await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') + '?followupTab=' + tab.id + '&handoff=' + id, active: false });
       const el = document.getElementById('followupResult');
       if (el) {
-        el.textContent = 'Follow-up ready: it is sent in the background once the site confirms your application. You can close this popup.';
+        el.textContent = o.waitForSubmit === true
+          ? 'Follow-up ready: it is sent in the background once the site confirms your application. You can close this popup.'
+          : 'Follow-up on its way: the contact is found and the note sent in the background with your CV and cover letter. You can close this popup.';
         el.style.color = 'var(--success)';
       }
       return true;

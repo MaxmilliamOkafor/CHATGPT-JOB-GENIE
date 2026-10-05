@@ -39,10 +39,64 @@
     const status = el('p', 'setting-help');
     status.id = 'jgApplyStatus';
     status.setAttribute('aria-live', 'polite');
-    card.append(btn, help, status);
+    // Pause and Stop, shown while Apply for me is finding or applying.
+    const controls = el('div', 'jg-row');
+    controls.id = 'jgApplyControls';
+    controls.style.display = 'none';
+    const pause = el('button', 'btn btn-secondary btn-small', 'Pause');
+    pause.id = 'jgApplyPause';
+    const stop = el('button', 'btn btn-secondary btn-small', 'Stop');
+    stop.id = 'jgApplyStop';
+    for (const b of [pause, stop]) b.type = 'button';
+    controls.append(pause, stop);
+    card.append(btn, help, controls, status);
     const actions = panel.querySelector('.actions-card');
     if (actions && actions.nextSibling) panel.insertBefore(card, actions.nextSibling); else panel.appendChild(card);
     btn.addEventListener('click', start);
+    pause.addEventListener('click', async () => {
+      const paused = pause.dataset.paused === '1';
+      await send({ action: paused ? 'JG_BULK_RESUME' : 'JG_BULK_PAUSE' });
+      status.style.color = '';
+      status.textContent = paused ? 'Resumed.' : 'Paused. The job in progress finishes, then it waits until you press Resume.';
+      refreshControls();
+    });
+    stop.addEventListener('click', async () => {
+      stop.disabled = true;
+      await send({ action: 'JG_AUTOPILOT_STOP' });
+      await send({ action: 'JG_BULK_STOP' });
+      status.style.color = '';
+      status.textContent = 'Stopped. The job in progress went back into the queue; nothing else is applied to.';
+      watching = '';
+      const b = $('jgApplyForMe');
+      if (b) b.disabled = false;
+      stop.disabled = false;
+      refreshControls();
+    });
+    refreshControls();
+  }
+
+  // The two buttons follow what is happening: Pause or Resume while
+  // applying, Stop while finding or applying, hidden otherwise.
+  async function refreshControls() {
+    const box = $('jgApplyControls');
+    if (!box) return;
+    let run = {}, finding = false;
+    try {
+      const got = await chrome.storage.local.get(['jg_bulk_v2', 'jg_autopilot_progress']);
+      run = (got.jg_bulk_v2 && got.jg_bulk_v2.run) || {};
+      const p = got.jg_autopilot_progress;
+      // A search line older than ten minutes is from a run the browser ended.
+      finding = !!(p && p.running && Date.now() - (p.at || 0) < 10 * 60 * 1000);
+    } catch (e) {}
+    const applying = run.state === 'running' || run.state === 'paused';
+    // style, not hidden: .jg-row's display: flex would override it.
+    box.style.display = applying || finding ? '' : 'none';
+    const pause = $('jgApplyPause');
+    if (pause) {
+      pause.style.display = applying ? '' : 'none';
+      pause.dataset.paused = run.state === 'paused' ? '1' : '';
+      pause.textContent = run.state === 'paused' ? 'Resume' : 'Pause';
+    }
   }
 
   let watching = '';
@@ -97,6 +151,7 @@
   }
 
   chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === 'local' && (changes.jg_bulk_v2 || changes.jg_autopilot_progress)) refreshControls();
     if (area !== 'local' || !watching || !changes.jg_bulk_v2) return;
     const s = changes.jg_bulk_v2.newValue || {};
     const job = (s.jobs || []).find((j) => j.id === watching);

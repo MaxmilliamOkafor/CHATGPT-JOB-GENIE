@@ -488,6 +488,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // Stop for Apply for me: ends the job search, and the applying with it.
+  if (message && message.action === 'JG_AUTOPILOT_STOP') {
+    const searching = typeof Autopilot !== 'undefined' ? Autopilot.stop() : false;
+    sendResponse({ ok: true, searching });
+    return false;
+  }
+
   // ============ DAILY JOB SEARCH, MORNING FETCH ============
   if (message && (message.action === 'JG_DAILY_SCHEDULE' || message.action === 'JG_DAILY_RUN_NOW' || message.action === 'JG_DAILY_CLEAR_BADGE')
     && typeof DailyJobAuto !== 'undefined') {

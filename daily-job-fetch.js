@@ -48,6 +48,8 @@
     for (const c of list) (queues[c.board] = queues[c.board] || []).push(c);
     async function worker(queue) {
       for (;;) {
+        // Stopped by you: the boards not yet asked are left.
+        if (typeof o.shouldStop === 'function' && o.shouldStop()) return;
         const c = queue.shift();
         if (!c) return;
         try {

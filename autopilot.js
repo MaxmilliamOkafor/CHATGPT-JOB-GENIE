@@ -115,6 +115,7 @@
     await chrome.storage.local.set({ [K.discoverNext]: (start + queries.length) % all.length });
     const links = [];
     for (const q of queries) {
+      if (stopAsked) break;
       for (const url of ['https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q), 'https://www.bing.com/search?q=' + encodeURIComponent(q)]) {
         try {
           const r = await fetch(url, { credentials: 'omit' });
@@ -139,10 +140,17 @@
   }
 
   let running = null;
+  let stopAsked = false;
   function run(opts) {
     if (running) return running;
-    running = _run(opts || {}).finally(() => { running = null; });
+    stopAsked = false;
+    running = _run(opts || {}).finally(() => { running = null; stopAsked = false; });
     return running;
+  }
+  /** Stop button: the search ends at the next step and nothing more is added. */
+  function stop() {
+    if (running) stopAsked = true;
+    return !!running;
   }
 
   async function _run(o) {
@@ -155,6 +163,7 @@
       });
       return r;
     };
+    const STOPPED = 'Stopped by you. Nothing more was added to Bulk Apply.';
     await progress('Loading your profile...');
     if (!got.ats_session || !got.ats_session.access_token) return finish({ ok: false, reason: 'Log in to Job Genie first.' });
     const profile = await loadProfile(o.profile, got.ats_session);
@@ -191,6 +200,7 @@
       seeded = add.length;
       await chrome.storage.local.set({ [K.companies]: companies, [K.starter]: [...seen] });
     }
+    if (stopAsked) return finish({ ok: false, stopped: true, reason: STOPPED });
     let found = 0;
     if (c.discover && o.discover !== false) {
       await progress('Looking for more employers hiring for your titles...');
@@ -200,7 +210,9 @@
 
     // 2. their open jobs, 3. the ones for you
     await progress('Checking ' + companies.length + ' employers for open jobs...', { done: 0, total: companies.length });
+    if (stopAsked) return finish({ ok: false, stopped: true, reason: STOPPED });
     const fetched = await F.fetchCompanies(companies, {
+      shouldStop: () => stopAsked,
       onProgress: (done, total) => { if (done % 10 === 0 || done === total) progress('Checking employers for open jobs... ' + done + ' of ' + total, { done, total }); },
     });
     // Boards that answered "not found" twice leave the list.
@@ -227,6 +239,7 @@
     }).filter((x) => x.fit !== null && x.fit >= c.minFit)
       .sort((a, b) => b.fit - a.fit || String(b.j.postedAt || '').localeCompare(String(a.j.postedAt || '')));
 
+    if (stopAsked) return finish({ ok: false, stopped: true, reason: STOPPED });
     // 4. the best of them to Bulk Apply
     const pick = scored.slice(0, o.limit || c.perRun);
     let added = 0;
@@ -251,5 +264,5 @@
     });
   }
 
-  root.Autopilot = { run, searchForm, loadProfile, DEFAULTS };
+  root.Autopilot = { run, stop, isRunning: () => !!running, searchForm, loadProfile, DEFAULTS };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -547,7 +547,9 @@
     const title = String((person && person.title) || '');
     const roleDisc = disciplineOf(ctx && ctx.title);
     let role = 'other';
-    if (/recruit|talent acquisition|talent partner|sourc(?:er|ing)|head of talent|people partner|hr business partner/i.test(title)) {
+    // The same recruiting titles bestEmail accepts ("Talent Lead", "People
+    // Business Partner"), so a contact it chose is not then read as "other".
+    if (/recruit|talent|sourc(?:er|ing)|hiring|people partner|people business partner|hr business partner|human resources/i.test(title) && !/hiring manager/i.test(title)) {
       role = coverageFit(title, ctx && ctx.title) === 'other' ? 'other' : 'recruiter';
     } else if (isHiringManagerFor(title, ctx && ctx.title)) {
       role = 'hiring-manager';
