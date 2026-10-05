@@ -312,9 +312,18 @@
       }
       return out.every((l) => lineWidthPt(l, sz, o) <= max) ? out : null;
     };
-    const st = rtw[0] || '';
-    const who = (/^\s*([A-Za-z]+(?: [A-Za-z]+)?) citizen\b/i.exec(st) || [])[1] || '';
-    const statements = st ? [st].concat(who ? [who + ' citizen, no sponsorship needed'] : [], ['No visa sponsorship needed', 'No sponsorship needed']) : [''];
+    // THE RIGHT TO WORK IN THREE WORDS. "EU citizen, no visa sponsorship
+    // needed" took a line of its own; "EU work authorised" is the wording
+    // recruiters scan for, and the cover letter keeps the full sentence.
+    const SHORT_RTW = [
+      [/^\s*(?:irish|british) citizen,? (?:with )?full right to work in the uk and ireland\b.*$/i, 'UK & Ireland work authorised'],
+      [/^\s*(?:eu|european union|eea) citizen\b.*$/i, 'EU work authorised'],
+    ];
+    const raw = rtw[0] || '';
+    const short = (SHORT_RTW.find(([re]) => re.test(raw)) || [null, ''])[1];
+    const st = short || raw;
+    const statements = st ? [st].concat(st === 'UK & Ireland work authorised' ? ['UK & Irish work rights'] : [],
+      st === 'No sponsorship needed' ? [] : ['No sponsorship needed']) : [''];
     // Each step is tried with every wording of the statement before the
     // next step is taken, so the fewest things change.
     const steps = [

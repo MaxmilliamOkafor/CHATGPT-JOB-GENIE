@@ -38,7 +38,7 @@ const short = ['Ann Lee', 'Analyst', 'Dublin, Ireland  |  +353 087 426 1508  |  
     };
     const h = await header(cv);
     t('the header is two lines', h.lines.length === 2, JSON.stringify(h.lines));
-    t('"no sponsorship needed" is kept', h.lines.some((l) => /no (?:visa )?sponsorship needed/i.test(l)), JSON.stringify(h.lines));
+    t('the right to work reads "EU work authorised"', h.lines.some((l) => /\|  ?EU work authorised$/.test(l) || /EU work authorised/.test(l)) && !h.lines.some((l) => /visa sponsorship/i.test(l)), JSON.stringify(h.lines));
     t('LinkedIn keeps https:// for the ATS profile check', h.lines.some((l) => /https:\/\/linkedin\.com\/in\/maxokafor/.test(l)));
     t('every link still opens the full address', /Target="https:\/\/github\.com\/MaxmilliamOkafor"/.test(h.rels) && /Target="https:\/\/maxmilliamlabs-ai\.web\.app"/.test(h.rels));
     t('the phone keeps the format job sites read', h.lines.some((l) => l.includes('+353 087 426 1508')));
@@ -49,6 +49,14 @@ const short = ['Ann Lee', 'Analyst', 'Dublin, Ireland  |  +353 087 426 1508  |  
   // The follow-up asks Apollo when only a stand-in inbox is in To.
   const pop = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
   const auto = /^  async autoSendFollowup\(\) \{[\s\S]*?\n  \}/m.exec(pop)[0];
+  // Irish and British citizens for a UK or Irish job.
+  const uk = cv.replace('EU citizen, no visa sponsorship needed', 'Irish citizen, full right to work in the UK and Ireland');
+  if (JSZip) {
+    const r = D.fromCvText(uk, { name: 'cv', filename: 'cv.docx' });
+    const zip = await JSZip.loadAsync(Buffer.from(r.base64, 'base64'));
+    const xml = await zip.file('word/document.xml').async('string');
+    t('Irish citizen for a UK job reads "UK & Ireland work authorised" or, short of room, "UK & Irish work rights"', /UK &amp; Ireland work authorised|UK &amp; Irish work rights/.test(xml));
+  }
   t('a careers@ stand-in in To does not stop Apollo finding the person', /if \(!this\.followupToTaken\(\)\) \{\s*const held = await this\.followupApolloNow\(ctx\);/.test(auto));
   t('nor on Send follow-up or Open in Gmail', /if \(!test && !this\.followupToTaken\(\)\) \{/.test(pop) && /if \(!auto && !this\.followupToTaken\(\)\) \{/.test(pop));
   console.log(`\n${PASS} passed, ${FAIL} failed`);
