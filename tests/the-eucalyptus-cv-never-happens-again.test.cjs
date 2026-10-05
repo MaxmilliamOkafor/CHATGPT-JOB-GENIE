@@ -59,7 +59,15 @@ t('the preview text says "EU work authorised", not the long wording', /\|  EU wo
 const labelled = P.polishCv('Max\nAnalyst\nDublin, Ireland  |  Email: max@x.com  |  Phone: +353 087 426 1508\n\nPROFESSIONAL SUMMARY\nx', {}).text.split('\n')[2];
 t('no "Email:" or "Phone:" label in the header text', labelled === 'Dublin, Ireland  |  max@x.com  |  +353 087 426 1508', labelled);
 // Summary
-t('no "Interested in applying" line', !/Interested in applying/i.test(cv));
+// The owner wants the role named in the summary (an ATS reads the job
+// title there): the polish keeps it, and the audit names it without the place.
+t('the polish keeps the line naming the role, in the new words, without the place',
+  /Bringing 9 years of relevant experience to the Senior Product Designer - CRO role\./.test(cv) && !/Interested in applying/.test(cv), lines[6]);
+{
+  const plain = 'Max\nAnalyst\n\nPROFESSIONAL SUMMARY\nBackground in AI product management. Cut the overnight run from six hours to under one.\n\nPROFESSIONAL EXPERIENCE\nMeta\tJanuary 2023 - Present\nSoftware Engineer\tDublin, Ireland\n•  Built things.';
+  const st = R.ensureTitleInSummary(plain, 'Senior Product Designer - CRO, London, UK', 'Eucalyptus', '');
+  t('the audit names the role, without its place', st.sentence === 'Bringing this experience to the Senior Product Designer - CRO role.' && !/London/.test(st.text), st.text);
+}
 // Bullets
 t('padding cut: "enhancing overall system efficiency and user experience"', !/enhancing overall/i.test(cv) && /serving billions of requests daily\./.test(cv));
 t('padding cut: "covering access control and encryption effectively"', !/encryption effectively/i.test(cv) && /financial services client\./.test(cv));

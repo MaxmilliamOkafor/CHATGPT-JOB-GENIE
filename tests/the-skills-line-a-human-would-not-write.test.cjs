@@ -156,26 +156,25 @@ console.log('\nA HEADLINE IS NOT READ AS A JOB TITLE');
   // application: "Meta candidate with a background as a Software
   // Engineer". A closing line leaves the opening saying what it said.
   t('  ...at the end, not the front',
-    /Interested in applying this experience to the Customer Support Coach role\.$/.test(summary),
+    /Bringing this experience to the Customer Support Coach role\.$/.test(summary),
     summary);
   t('  ...and the opening still names the real profession',
     /^Software Engineer working across/.test(summary), summary);
   t('  it claims no title', !/Customer Support Coach (?:with|at |, January)/.test(out.text), summary);
-  t('  ...and no number of years', !/applying.*\b(?:\d+|eight|ten|five)\b.*years/i.test(summary), summary);
+  t('  ...and no number of years', !/Bringing.*\b(?:\d+|eight|ten|five)\b.*years/i.test(summary), summary);
   t('  and the summary that was there is kept',
     /Cut the overnight run from six hours to under one\./.test(summary), summary);
   t('  the employment history is untouched',
     out.text.indexOf('Meta January 2023 - Present\nSoftware Engineer') !== -1, 'history rewritten');
 }
 
-console.log('\nAND A TITLE ACTUALLY HELD IS NOT CALLED A CANDIDACY');
+console.log('\nAND A TITLE ACTUALLY HELD IS STILL NAMED, NEVER AS A CANDIDACY');
 {
-  // The scanner reads held titles out of the employment block, so this
-  // one already passes. Writing "candidate" over a genuine match sells
-  // it short, which is worse than the red X it would clear.
-  const out = RA.ensureTitleInSummary(CV, 'Software Engineer', 'Acme');
-  t('  nothing is added', !out.added, out.sentence || '');
-  t('  ...and the summary is byte-identical', out.text === CV, 'the summary was rewritten');
+  // The owner wants the job title in the summary, where an ATS looks for
+  // it below the header, held or not. It is never called "candidate".
+  const out = RA.ensureTitleInSummary(CV, 'Data Analyst', 'Acme');
+  t('  the role is named', out.added && out.sentence === 'Bringing this experience to the Data Analyst role.', out.sentence || '');
+  t('  ...and never as a candidacy', !/candidate/i.test(out.text), out.text);
 }
 
 console.log('\nAND THE AWKWARD SHAPES DO NOT BREAK IT');
@@ -233,13 +232,13 @@ console.log('\nAND THE YEARS CLAUSE IS MADE ONLY WHERE IT IS TRUE');
   const matched = has('Senior Backend Engineer',
     '5+ years of software engineering experience building backend services.');
   t('  a software bar does get one from a software history',
-    /bringing \d+ years of relevant experience that meets/.test(matched), matched);
+    /^Bringing \d+ years of relevant experience to the Senior Backend Engineer role\.$/.test(matched), matched);
   t('  ...written as a digit, which is what a reader and a parser both scan for',
-    /bringing \d+ years/.test(matched) && !/bringing (?:five|eight|nine|ten) years/.test(matched),
+    /Bringing \d+ years/.test(matched) && !/Bringing (?:five|eight|nine|ten) years/.test(matched),
     matched);
 
   t('  an unqualified bar is met by the number alone',
-    /bringing \d+ years/.test(has('Operations Lead', 'Minimum 3 years of experience required.')),
+    /Bringing \d+ years/.test(has('Operations Lead', 'Minimum 3 years of experience required.')),
     has('Operations Lead', 'Minimum 3 years of experience required.'));
   t('  a bar the history does not clear gets no claim',
     !/years of relevant experience/.test(
@@ -256,7 +255,7 @@ console.log('\nAND THE YEARS CLAUSE IS MADE ONLY WHERE IT IS TRUE');
     has('Customer Support Coach', 'Our team ships in 2 years of platform history.'));
 
   t('  and no job text at all falls back to the plain line',
-    /^Interested in applying this experience to the/.test(has('Customer Support Coach', '')),
+    /^Bringing this experience to the/.test(has('Customer Support Coach', '')),
     has('Customer Support Coach', ''));
 }
 
@@ -264,10 +263,9 @@ console.log('\nAND THE AUDIT RUNS IT, IN THE ONE PLACE IT CAN');
 {
   const src = fs.readFileSync(path.join(DIR, 'recruiter-audit.js'), 'utf8');
   t('  the module exports it', typeof RA.ensureTitleInSummary === 'function', 'not exported');
-  // The owner asked for the closing "Interested in applying..." line gone:
-  // the audit no longer calls it (it stays exported).
-  t('  the audit no longer adds the closing line', !/const st = ensureTitleInSummary\(outCV, jdTitle, jdCompany, jdText\);/.test(src)
-    && /const st = \{ text: outCV, added: false \};/.test(src), 'still added');
+  // The owner wants the role named in the summary (an ATS reads the job
+  // title there), so the audit adds the closing line.
+  t('  the audit adds the closing line', /const st = ensureTitleInSummary\(outCV, jdTitle, jdCompany, jdText\);/.test(src), 'not added');
   // AFTER repairSummary, which rebuilds a summary whose opening claims
   // an unheld title, and BEFORE the clamp, so the paragraph is still
   // cut to the two lines a recruiter reads.

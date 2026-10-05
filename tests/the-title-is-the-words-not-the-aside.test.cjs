@@ -38,7 +38,7 @@ t('  no "(Country Launch)" anywhere in the CV', !/Country Launch/.test(r.cvText)
 t('  ...or in the letter', !/Country Launch/.test(r.coverLetterText), r.coverLetterText);
 t('  the headline is the clean title', r.cvText.split('\n')[1] === 'Starlink Global Operations Manager', r.cvText.split('\n')[1]);
 const summary = r.cvText.split('\n')[r.cvText.split('\n').indexOf('PROFESSIONAL SUMMARY') + 1];
-t('  the summary still closes on the role', /Interested in applying this experience to the Starlink Global Operations Manager role\.$/.test(summary), summary);
+t('  the summary still closes on the role', /Bringing this experience to the Starlink Global Operations Manager role\.$/.test(summary), summary);
 t('  ...within the length the summary is allowed', summary.length <= 300, summary.length);
 
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');

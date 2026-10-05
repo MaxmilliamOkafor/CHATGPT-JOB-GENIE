@@ -1821,8 +1821,19 @@
    * match sells it short.
    */
   function ensureTitleInSummary(cvText, jdTitle, jdCompany, jobText) {
-    const text = String(cvText || '');
-    const title = normaliseJobTitle(jdTitle);
+    // The old closing line, in the new words, so a saved CV that has it
+    // reads the same as a new one.
+    const text = String(cvText || '').replace(
+      /Interested in applying (?:this|my|these) (?:experience|skills?) to the (.+?) role(?:,\s*bringing (\d+) years of relevant experience[^.]*)?\./gi,
+      (m0, t, y) => 'Bringing ' + (y ? y + ' years of relevant experience' : 'this experience') + ' to the ' + t + ' role.');
+    let title = normaliseJobTitle(jdTitle);
+    // "Senior Product Designer - CRO, London, UK role": the place is not
+    // part of the title.
+    try {
+      const CP = (typeof globalThis !== 'undefined' && globalThis.CvPolish)
+        || (typeof require === 'function' ? require('./cv-polish.js') : null);
+      if (CP && CP.cleanJobTitle && title) title = CP.cleanJobTitle(title) || title;
+    } catch (e) { /* keep the title as it is */ }
     if (!text || !title) return { text, added: false };
     const _same = (a, b) => {
       const n = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -1873,8 +1884,9 @@
     // application. Two words or more, or the full title only.
     const coreTitle = core(title);
     const coreUsable = /\s/.test(coreTitle);
-    if (body14.indexOf(title.toLowerCase()) !== -1
-      || (coreUsable && body14.indexOf(coreTitle.toLowerCase()) !== -1)) {
+    // As whole words: "software engineering" is not "Software Engineer".
+    const said = (w) => new RegExp('(?:^|[^a-z0-9])' + w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z0-9])').test(body14);
+    if (said(title) || (coreUsable && said(coreTitle))) {
       return { text, added: false };
     }
 
@@ -1912,9 +1924,8 @@
     // Held it, under this name or a longer one ("Software Engineer II"
     // answers a posting for "Software Engineer"). The history states it
     // with dates, which is stronger than anything the summary could say.
-    if (held.some((h) => _same(h, title) || _same(core(h), core(title)))) {
-      return { text, added: false };
-    }
+    // A title already held is still named: the owner wants the job title
+    // in the summary, where an ATS looks for it below the header.
     if (employers.some((e) => _same(e, title))) return { text, added: false };
     if (!held.length) return { text, added: false };
 
@@ -2009,7 +2020,7 @@
     //   The posting states no number: the plain line, because there is
     //   no requirement to say anything about.
     const asked = _yearsAsked(jobText);
-    let sentence = 'Interested in applying this experience to the ' + title + ' role.';
+    let sentence = 'Bringing this experience to the ' + title + ' role.';
     if (asked) {
       const facts = _historyFacts(text);
       const want = _domainWords(asked.clause);
@@ -2025,9 +2036,8 @@
         // two rules pulling against each other inside one paragraph.
         // Both branches open identically now, so the clause about years
         // is the only thing that differs between them.
-        sentence = 'Interested in applying this experience to the ' + title + ' role, bringing '
-          + facts.years + ' years of relevant experience that meets the position’s '
-          + 'stated experience requirement.';
+        sentence = 'Bringing ' + facts.years + ' years of relevant experience to the '
+          + title + ' role.';
       }
     }
     lines[last] = lines[last].replace(/\s+$/, '').replace(/([^.!?])$/, '$1.')
@@ -5293,7 +5303,7 @@
     // It is set aside, the rest is cut to what remains of the budget,
     // and it goes back on the end.
     let closing = '';
-    const CLOSE_RE = /\s*Interested in applying this experience to the [^.]*?\brole\b[^.]*\.\s*$/;
+    const CLOSE_RE = /\s*(?:Interested in applying this experience|Bringing (?:this experience|\d+ years of relevant experience)) to the [^.]*?\brole\b[^.]*\.\s*$/;
     const cm = CLOSE_RE.exec(summary);
     if (cm) {
       closing = cm[0].trim();
@@ -8678,11 +8688,10 @@
         // lines a recruiter reads -- and the clamp's budget is reduced
         // by what the closing line costs, so the sentence carrying the
         // title is not the one the clamp throws away.
-        // No closing "Interested in applying this experience to the X role"
-        // sentence: the owner asked for it gone, and the tailoring writes a
-        // summary that names the field already. ensureTitleInSummary stays
-        // exported for callers that ask for it.
-        const st = { text: outCV, added: false };
+        // The owner wants it: an ATS reads the job title from the summary
+        // below the header, so the closing line names the role.
+        const st = ensureTitleInSummary(outCV, jdTitle, jdCompany, jdText);
+        if (!st.added) outCV = st.text;
         const c = clampSummary(st.added ? st.text : outCV, {
           maxChars: 220 + (st.added ? st.sentence.length + 1 : 0),
         });

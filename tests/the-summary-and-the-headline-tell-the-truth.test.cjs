@@ -155,7 +155,7 @@ console.log('\nAND THE SKILLS LINE IS NOT EVIDENCE OF DOING THE WORK');
   // and no years. What must not appear is payroll as something the
   // candidate has DONE, which is what the rebuilt prose would be
   // asserting.
-  const closing = / (?:Interested in applying this experience|Seeking to apply this background) to the [\s\S]*$/.exec(summary);
+  const closing = / (?:Interested in applying this experience|Seeking to apply this background|Bringing (?:this experience|\d+ years of relevant experience)) to the [\s\S]*$/.exec(summary);
   const prose = closing ? summary.slice(0, closing.index) : summary;
   t('  the rebuilt summary does not claim payroll',
     !/payroll/i.test(prose), JSON.stringify(prose));
@@ -210,7 +210,7 @@ console.log('\nAND IT IS BUILT TO BE READ, NOT SKIMMED PAST');
   t('  ...and the small count did not displace it',
     !/12 dashboards/.test(summary), JSON.stringify(summary));
   t('  and it is trimmed at a clause, not mid-phrase',
-    /portfolio\.$|three\.$|suite\.$/.test(summary), JSON.stringify(summary));
+    /portfolio\.$|three\.$|suite\.$/.test(summary.replace(/\s*Bringing (?:this experience|\d+ years of relevant experience) to the [^.]*\brole\.$/, '')), JSON.stringify(summary));
 }
 {
   // WHERE TWO FIT, TWO ARE USED. A single figure reads as the one good
@@ -251,7 +251,7 @@ for (const good of [
   // this guards against: nothing they wrote is touched.
   t('  "' + good.slice(0, 46) + '..." survives', summary.indexOf(good) === 0, JSON.stringify(summary));
   t('  ...and gains only the closing line',
-    / (?:Interested in applying this experience|Seeking to apply this background) to the [\s\S]*$/
+    / (?:Interested in applying this experience|Seeking to apply this background|Bringing (?:this experience|\d+ years of relevant experience)) to the [\s\S]*$/
       .test(summary.slice(good.length)) || summary === good,
     JSON.stringify(summary.slice(good.length)));
 }
