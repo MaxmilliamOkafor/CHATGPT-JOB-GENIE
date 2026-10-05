@@ -138,11 +138,48 @@
   function unwrapRedirect(url) {
     let u;
     try { u = new URL(String(url)); } catch (_) { return String(url || ''); }
-    for (const key of ['q', 'url', 'u', 'target', 'r']) {
+    // DuckDuckGo's results link through duckduckgo.com/l/?uddg=<address>.
+    for (const key of ['q', 'url', 'u', 'uddg', 'target', 'r']) {
       const v = u.searchParams.get(key);
       if (v && /^https?:\/\//i.test(v)) return v;
     }
+    // Bing's link through bing.com/ck/a?...&u=a1<the address in base64>.
+    const b = u.searchParams.get('u');
+    if (b && /^a1[A-Za-z0-9_-]+=*$/.test(b) && /(^|\.)bing\.com$/i.test(u.hostname)) {
+      try {
+        const s = b.slice(2).replace(/-/g, '+').replace(/_/g, '/');
+        const text = typeof atob === 'function' ? atob(s + '==='.slice((s.length + 3) % 4))
+          : Buffer.from(s, 'base64').toString('binary');
+        if (/^https?:\/\//i.test(text)) return text;
+      } catch (_) { /* not an address */ }
+    }
     return u.toString();
+  }
+
+  /**
+   * Every posting in a file of any shape: a scraper's export, a page of
+   * results saved as text, a list pasted from anywhere. Addresses are
+   * read wherever they are, including inside another link
+   * (google.com/url?q=, duckduckgo.com/l/?uddg=) or written %3A%2F%2F.
+   */
+  // A comma ends an address here: in a CSV it is the next cell.
+  const _ANY_URL = /https?:\/\/[^\s"'<>|\\,]+/gi;
+  function postingsInText(text) {
+    const raw = String(text || '');
+    const found = raw.match(_ANY_URL) || [];
+    let decoded = '';
+    try { decoded = decodeURIComponent(raw.replace(/%(?![0-9a-f]{2})/gi, '%25')); } catch (_) { decoded = raw.replace(/%3A/gi, ':').replace(/%2F/gi, '/'); }
+    if (decoded !== raw) found.push.apply(found, decoded.match(_ANY_URL) || []);
+    // A posting needs nothing after its path; what a search engine or a
+    // wrapper left there (&rut=, &sa=) would make one job look like two.
+    const seen = new Set();
+    return harvestPostings(found.map((x) => x.replace(/[),.;\]]+$/, ''))).filter((j) => {
+      try { const u = new URL(j.url); u.search = ''; j.url = u.toString(); } catch (_) { return false; }
+      const k = j.url.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
   }
 
   function harvestPostings(urls) {
@@ -734,7 +771,7 @@
     BOARDS, CSV_COLUMNS, WINDOW_HOURS,
     markExported, wasExported, freshOnly, pruneOlderThan, pruneExported, markSeen, isNew, NEW_FOR_MS,
     boardOf, tokenFromUrl, harvestTokens, apiUrlFor, parseJobs, toCsv, toScraperCsv, dedupe, since,
-    isPostingUrl, canonicalPostingUrl, unwrapRedirect, harvestPostings,
+    isPostingUrl, canonicalPostingUrl, unwrapRedirect, harvestPostings, postingsInText,
     hoursFor, recentOnly, matchesAny, matchJobs,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

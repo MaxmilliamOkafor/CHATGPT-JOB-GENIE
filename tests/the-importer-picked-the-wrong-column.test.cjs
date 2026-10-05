@@ -175,9 +175,17 @@ console.log('\nAND AN EMPTY EXPORT SAYS SO INSTEAD OF WRITING A FILE');
   const page = fs.readFileSync(path.join(DIR, 'daily-job-search.html'), 'utf8');
   t('  the jobs scraper export is reachable',
     /id="downloadJobsScraperCsv"/.test(page), 'the export is unreachable');
-  t('  and the search one is deliberately absent',
+  t('  and the old search one is still absent',
     !/id="downloadScraperCsv"/.test(page),
-    'search URLs are being offered as a scraper feed again');
+    'the old search feed is back');
+  // The new search export, read by the same importer: every search URL is
+  // picked from the url column, whole.
+  const rows = searches.map((s) => ({ url: s.url, location: s.location || 'any', remote: s.scope || '', page: s.page || 1 }));
+  const csv = A.toScraperCsv(rows, ['location', 'remote', 'page']);
+  const got = uwsImport(csv);
+  t('  the search export imports every search, from the url column',
+    got.picked === 'url' && got.urls.length === searches.length && got.urls.every((u, i) => decodeURIComponent(u) === decodeURIComponent(searches[i].url.replace(/,/g, '%2C').replace(/"/g, '%22').replace(/\s/g, '%20'))),
+    got.picked + ' ' + got.urls.length + ' of ' + searches.length);
 }
 
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');

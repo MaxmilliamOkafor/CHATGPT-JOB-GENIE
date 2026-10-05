@@ -222,7 +222,7 @@
       : '';
     updateJobsSoFar();
     for (const id of ['copyUrls', 'copyQueries', 'downloadTxt', 'downloadCsv',
-      'downloadJson', 'openBatch']) $(id).disabled = !visible.length;
+      'downloadJson', 'downloadSearchScraperCsv', 'openBatch']) $(id).disabled = !visible.length;
     updateBatchStatus();
   }
 
@@ -710,13 +710,23 @@
     $('downloadCsv').addEventListener('click', () => download(D.toCsv(visible), 'csv', 'text/csv'));
     $('downloadJson').addEventListener('click', () => download(JSON.stringify(visible, null, 2), 'json', 'application/json'));
 
-    // THERE IS DELIBERATELY NO SCRAPER EXPORT ON THIS TAB.
+    // EVERY SEARCH IN ONE FILE FOR THE SCRAPER, AND ITS RESULTS BACK IN.
     //
-    // There was one, and it exported these search URLs, which nothing
-    // downstream wants: an application queue takes job postings, and a
-    // file of google.com/search pages imports as zero every time. The
-    // exports here are for opening the searches, which is what they are
-    // for. Real job URLs live on the Actual jobs tab.
+    // An earlier export of these search URLs was removed: imported into an
+    // application queue, a file of search pages is zero jobs. This one is a
+    // round trip. Ultimate Web Scraper (Extract lists, Upload CSV) opens
+    // each search and writes every result into one CSV; "Import scraped
+    // .csv" on the Actual jobs tab reads the jobs out of that file. Same
+    // format as the jobs export: nothing in a cell its importer can trip on.
+    $('downloadSearchScraperCsv').addEventListener('click', () => {
+      if (refuseEmpty(visible.length, 'press Build searches first.', setStatus)) return;
+      const stamp = new Date().toISOString().slice(0, 10);
+      const rows = visible.map((s) => ({ url: s.url, location: s.location || 'any', remote: s.scope || '', page: s.page || 1 }));
+      downloadAs(A.toScraperCsv(rows, ['location', 'remote', 'page']), 'searches-for-scraper-' + stamp + '.csv', 'text/csv');
+      const engine = ($('engine') && $('engine').value) || 'google';
+      setStatus('Downloaded ' + rows.length + ' search URLs for the scraper. In Ultimate Web Scraper: Extract lists, Upload CSV, pick the result links on the first page, set a delay between pages, run, export one CSV, then use "Import scraped .csv" on the Actual jobs tab.'
+        + (engine === 'google' && rows.length > 100 ? ' Google shows a robot check after many pages in a row: for a big run, pick Bing or DuckDuckGo under Search engine first, or export a smaller batch with the filter.' : ''));
+    });
     $('openBatch').addEventListener('click', openBatch);
     $('resetBatch').addEventListener('click', () => { batchCursor = 0; opened.clear(); renderTable(); setStatus(''); });
 
@@ -872,6 +882,36 @@
       if (r.already) bits.push(r.already + ' you already applied to were marked Skipped');
       if (r.duplicates) bits.push(r.duplicates + ' were already in the queue');
       setJobStatus(bits.join(', ') + '. Open Bulk Apply and press Start.');
+    });
+    // The scraper's file, any columns: every job in it joins this list (and
+    // "job URLs found so far"), and every employer in it joins the
+    // companies whose boards are asked each day.
+    $('importScraped').addEventListener('click', () => $('importScrapedFile').click());
+    $('importScrapedFile').addEventListener('change', async (e) => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (!f) return;
+      let text = '';
+      try { text = await f.text(); } catch (err) { setJobStatus('Could not read ' + f.name + '.', true); return; }
+      const found = A.postingsInText(text);
+      if (!found.length) {
+        setJobStatus('No Greenhouse, Lever or Ashby job links in ' + f.name + '. In the scraper, make sure the column with each result\'s link is included.', true);
+        return;
+      }
+      const now = Date.now();
+      const before = new Set(harvested.map((h) => String(h.url).toLowerCase()));
+      const add = found.filter((j) => !before.has(j.url.toLowerCase())).map((j) => ({ url: j.url, board: j.board, company: j.company, seenAt: now }));
+      harvested = harvested.concat(add);
+      await save(HARVEST_KEY, harvested);
+      const hits = A.harvestTokens(found.map((j) => j.url));
+      const have = new Set(companies.map((c) => c.board + ':' + String(c.token).toLowerCase()));
+      const newCompanies = hits.filter((c) => !have.has(c.board + ':' + String(c.token).toLowerCase()));
+      if (newCompanies.length) { companies = companies.concat(newCompanies); await save(COMPANIES_KEY, companies); renderCompanies(); }
+      await loadHarvested();
+      await useHarvested();
+      setJobStatus('Imported ' + found.length + ' job' + (found.length === 1 ? '' : 's') + ' from ' + f.name
+        + ' (' + add.length + ' new)' + (newCompanies.length ? ', and ' + newCompanies.length + ' new employer' + (newCompanies.length === 1 ? '' : 's') + ' whose boards are now checked each day' : '')
+        + '. Press "Fetch today\'s postings" for their titles and dates, or send them to Bulk Apply.');
     });
     $('copyJobUrls').addEventListener('click', async () => {
       const rows = shownJobs();

@@ -144,17 +144,19 @@ console.log('\nTHESE URLS ARE THE ONES A QUEUE ACCEPTS');
   t('  ...with url first', csv.split(/\r?\n/)[0] === 'url,board,company', csv.split(/\r?\n/)[0]);
 }
 
-console.log('\nAND THE SEARCH TAB NO LONGER PRETENDS TO FEED A SCRAPER');
+// The search URLs go to the scraper again, but only as half of a round
+// trip: what the scraper makes of them is imported back as jobs. A file of
+// search pages on its own is still never offered as a list of jobs.
+console.log('\nAND THE SEARCH TAB FEEDS THE SCRAPER ONLY AS A ROUND TRIP');
 {
   const html = fs.readFileSync(path.join(DIR, 'daily-job-search.html'), 'utf8');
   const js = fs.readFileSync(path.join(DIR, 'daily-job-search.js'), 'utf8');
-  t('  the search-URL scraper export is gone',
-    !/id="downloadScraperCsv"/.test(html), 'it still exports search URLs as a scraper feed');
-  t('  ...and nothing is wired to it',
-    !/\$\('downloadScraperCsv'\)/.test(js), 'a dangling handler');
+  t('  the old search export stays gone', !/id="downloadScraperCsv"/.test(html) && !/\$\('downloadScraperCsv'\)/.test(js), 'it came back');
+  t('  the searches export for the scraper', /id="downloadSearchScraperCsv"/.test(html) && /\$\('downloadSearchScraperCsv'\)/.test(js), 'missing');
+  t('  ...and what it scraped comes back as jobs', /id="importScraped"/.test(html) && /A\.postingsInText\(text\)/.test(js), 'no way back');
   t('  the jobs one stays', /id="downloadJobsScraperCsv"/.test(html), 'the real export went too');
-  t('  and the removal is explained where someone would re-add it',
-    /NO SCRAPER EXPORT ON THIS TAB/.test(js), 'it will come back');
+  t('  and the round trip is explained where someone would change it',
+    /AND ITS RESULTS BACK IN/.test(js), 'unexplained');
 }
 
 console.log('\nAND THE HARVESTER IS LOADED WHERE THE RESULTS ARE');
