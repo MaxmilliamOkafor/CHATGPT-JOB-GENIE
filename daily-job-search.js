@@ -27,6 +27,7 @@
   const $ = (id) => document.getElementById(id);
   let current = { searches: [] };
   let visible = [];
+  let collecting = false;   // a background collect is running (search-collect.js)
   let batchCursor = 0;
   const opened = new Set();
   let companies = [];   // [{ board, token }] -- remembered between runs
@@ -223,6 +224,7 @@
     updateJobsSoFar();
     for (const id of ['copyUrls', 'copyQueries', 'downloadTxt', 'downloadCsv',
       'downloadJson', 'downloadSearchScraperCsv', 'openBatch']) $(id).disabled = !visible.length;
+    $('collectAll').disabled = collecting || !visible.length;
     updateBatchStatus();
   }
 
@@ -727,6 +729,41 @@
       setStatus('Downloaded ' + rows.length + ' search URLs for the scraper. In Ultimate Web Scraper: Extract lists, Upload CSV, pick the result links on the first page, set a delay between pages, run, export one CSV, then use "Import scraped .csv" on the Actual jobs tab.'
         + (engine === 'google' && rows.length > 100 ? ' Google shows a robot check after many pages in a row: for a big run, pick Bing or DuckDuckGo under Search engine first, or export a smaller batch with the filter.' : ''));
     });
+    // COLLECT EVERY JOB AUTOMATICALLY.
+    //
+    // The searches below, read in the background (search-collect.js): no
+    // tabs, no scraper, nothing to press after this. The jobs land in
+    // Actual jobs as they are found, and one CSV of all of them is saved
+    // to your Downloads at the end.
+    let collectWasRunning = false;
+    function showCollect(p) {
+      const running = !!(p && p.running && Date.now() - (p.at || 0) < 10 * 60 * 1000);
+      collecting = running;
+      $('collectAll').disabled = running || !visible.length;
+      $('collectStop').style.display = running ? '' : 'none';
+      $('collectStatus').textContent = p && p.message ? p.message : '';
+      if (collectWasRunning && !running) {
+        load(JOBS_KEY).then((j) => { jobs = j || []; renderJobs(); scoreJobs(); });
+        loadHarvested();
+      }
+      collectWasRunning = running;
+    }
+    $('collectAll').addEventListener('click', () => {
+      if (refuseEmpty(visible.length, 'press Build searches first.', setStatus)) return;
+      const searches = visible.map((s) => ({ query: s.query, time: s.time, page: s.page }));
+      showCollect({ running: true, at: Date.now(), message: 'Starting ' + searches.length + ' searches...' });
+      try { chrome.runtime.sendMessage({ action: 'JG_COLLECT_START', searches }, () => void chrome.runtime.lastError); } catch (e) {}
+    });
+    $('collectStop').addEventListener('click', () => {
+      $('collectStatus').textContent = 'Stopping...';
+      try { chrome.runtime.sendMessage({ action: 'JG_COLLECT_STOP' }, () => void chrome.runtime.lastError); } catch (e) {}
+    });
+    if (hasChromeStorage) {
+      load('jg_collect_progress').then((p) => showCollect(p || null));
+      if (chrome.storage.onChanged) chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === 'local' && changes.jg_collect_progress) showCollect(changes.jg_collect_progress.newValue);
+      });
+    }
     $('openBatch').addEventListener('click', openBatch);
     $('resetBatch').addEventListener('click', () => { batchCursor = 0; opened.clear(); renderTable(); setStatus(''); });
 

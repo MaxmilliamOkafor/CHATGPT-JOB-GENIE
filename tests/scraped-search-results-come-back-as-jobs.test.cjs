@@ -48,7 +48,7 @@ t('a file with no jobs gives none', A.postingsInText('a,b\n1,2').length === 0);
           remove: (k, cb) => { for (const x of [].concat(k)) delete store[x]; if (cb) cb(); return Promise.resolve(); },
         };
         window.__store = store;
-        window.chrome = { storage: { local: area, onChanged: { addListener() {} } }, runtime: { sendMessage: (m, cb) => cb && cb({}), lastError: null, getURL: (p) => p }, tabs: { create() {} } };
+        window.chrome = { storage: { local: area, onChanged: { addListener() {} } }, runtime: { sendMessage: (m, cb) => { (window.__sent = window.__sent || []).push(m); if (cb) cb({}); }, lastError: null, getURL: (p) => p }, tabs: { create() {} } };
       });
       const errors = [];
       page.on('pageerror', (e) => errors.push(e.message));
@@ -75,6 +75,13 @@ t('a file with no jobs gives none', A.postingsInText('a,b\n1,2').length === 0);
       t('the page imports the scraped file as four jobs', after.harvested === 4 && after.count === '4', JSON.stringify(after));
       t('and their employers join the daily check', ['stripe', 'vanta', 'plaid', 'personio'].every((k) => after.companies.includes(k)), JSON.stringify(after.companies));
       t('and says what it did', /Imported 4 jobs from scraped\.csv/.test(after.status), after.status);
+      // Collect every job automatically: the searches go to the background.
+      await page.evaluate(() => document.getElementById('collectAll').click());
+      await page.waitForTimeout(200);
+      const start = await page.evaluate(() => (window.__sent || []).find((m) => m.action === 'JG_COLLECT_START'));
+      t('Collect sends every search to the background', start && start.searches.length > 0 && start.searches.every((x) => x.query && x.page), JSON.stringify(start && start.searches.length));
+      t('and shows Stop while it runs', await page.evaluate(() => document.getElementById('collectStop').style.display !== 'none'));
+      await page.evaluate(() => { window.__store.jg_collect_progress = null; });
       t('no errors on the page', !errors.length, errors.join(' | '));
       await browser.close();
     }

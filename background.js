@@ -33,7 +33,7 @@ try {
 
 // Daily Job Search: the optional morning fetch from the boards.
 try {
-  importScripts('daily-job-search-engine.js', 'job-board-api.js', 'daily-job-fetch.js', 'daily-job-auto.js');
+  importScripts('daily-job-search-engine.js', 'job-board-api.js', 'daily-job-fetch.js', 'daily-job-auto.js', 'search-collect.js');
 } catch (e) {
   console.warn('[ATS Tailor] daily job search load failed:', e && e.message);
 }
@@ -486,6 +486,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const p = Autopilot.run({ limit: message.limit, profile: message.profile });
     p.then((r) => sendResponse(r || { ok: true }), (e) => sendResponse({ ok: false, reason: String(e && e.message || e) }));
     return true;
+  }
+
+  // Every search read in the background, and its Stop.
+  if (message && message.action === 'JG_COLLECT_START' && typeof SearchCollect !== 'undefined') {
+    const busy = SearchCollect.isRunning();
+    SearchCollect.run({ searches: message.searches, restart: !!message.restart })
+      .catch((e) => console.warn('[Daily Job Search] collect failed:', e && e.message));
+    sendResponse({ ok: true, busy });
+    return false;
+  }
+  if (message && message.action === 'JG_COLLECT_STOP' && typeof SearchCollect !== 'undefined') {
+    sendResponse({ ok: true, running: SearchCollect.stop() });
+    return false;
   }
 
   // Stop for Apply for me: ends the job search, and the applying with it.

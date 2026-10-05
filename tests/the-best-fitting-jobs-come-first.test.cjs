@@ -89,7 +89,7 @@ for (const id of ['sendToBulk', 'tickTop', 'tickAll', 'sortJobs', 'fillFromProfi
 t('  the advanced settings are folded away', /<details class="field advanced">\s*<summary>More options<\/summary>[\s\S]*id="engine"[\s\S]*name="mode"[\s\S]*id="maxWords"[\s\S]*<\/details>/.test(html), 'not folded');
 t('  a first visit starts from the profile', /if \(!savedSettings && !\$\('keywords'\)\.value\.trim\(\)\) fillFromProfile\(true\)/.test(js), 'no first-run fill');
 const bg = fs.readFileSync(path.join(DIR, 'background.js'), 'utf8');
-t('  the worker loads the morning fetch', /importScripts\('daily-job-search-engine\.js', 'job-board-api\.js', 'daily-job-fetch\.js', 'daily-job-auto\.js'\)/.test(bg), 'not imported');
+t('  the worker loads the morning fetch', /importScripts\('daily-job-search-engine\.js', 'job-board-api\.js', 'daily-job-fetch\.js', 'daily-job-auto\.js'[,)]/.test(bg), 'not imported');
 
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 if (FAIL) process.exit(1);

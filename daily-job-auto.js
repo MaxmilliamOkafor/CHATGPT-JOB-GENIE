@@ -45,6 +45,9 @@
   async function run() {
     // The morning fetch uses the same window as the page, widened once.
     try { if (root.MySearchList && root.MySearchList.widenWindowOnce) await root.MySearchList.widenWindowOnce(); } catch (e) {}
+    // The next share of your searches, read in the background: their jobs
+    // join the list and their employers the boards asked below.
+    try { if (root.SearchCollect) await root.SearchCollect.morning(); } catch (e) {}
     try { await F.addKnownEmployers(); } catch (e) {}
     const got = await chrome.storage.local.get([K.settings, K.companies, K.jobs, K.taken, K.seen]);
     const companies = got[K.companies] || [];

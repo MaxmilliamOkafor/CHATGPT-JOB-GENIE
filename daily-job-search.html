@@ -150,6 +150,12 @@
         </div>
 
         <div class="open-bar">
+          <button type="button" class="btn btn-primary" id="collectAll" title="Reads every search below in the background through Bing and DuckDuckGo, keeps every Greenhouse, Lever and Ashby job, and saves them all in one CSV. Closing this page does not stop it.">Collect every job automatically</button>
+          <button type="button" class="btn btn-ghost" id="collectStop" style="display:none">Stop</button>
+          <span class="muted" id="collectStatus" aria-live="polite"></span>
+        </div>
+
+        <div class="open-bar">
           <label for="batchSize" class="muted">Open in tabs, </label>
           <input type="number" id="batchSize" min="1" max="50" value="10" aria-label="Tabs per batch">
           <span class="muted">at a time</span>
