@@ -19,6 +19,13 @@
  *
  * Uses the Google client ID you already saved for the follow-up email.
  *
+ * Also the backup for the follow-up: when a site's "Thank you for
+ * applying" was not seen on the page (a tool closed the tab or moved on
+ * at once), the confirmation email the employer sends ("Application
+ * received - Risk Analyst") is looked for. Same limits: read-only, only
+ * mail from after you started that application, only mail naming that
+ * employer, never your own sent mail.
+ *
  * window.MailboxCodes
  */
 (function (global) {
@@ -160,7 +167,53 @@
     return { ok: false, reason: 'not-yet' };
   }
 
-  const api = { connect, disconnect, isOn, find, extract, SCOPE };
+  // ---- the confirmation email, for the follow-up -------------------------
+  const _norm = (v) => String(v || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const _companyWords = (c) => _norm(c).replace(/\b(?:inc|ltd|limited|llc|plc|gmbh|corp|corporation|group|holdings|the|ag|sa|bv|co)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  function _header(msg, name) {
+    const h = ((msg && msg.payload && msg.payload.headers) || []).find((x) => String(x.name).toLowerCase() === name);
+    return h ? String(h.value || '') : '';
+  }
+
+  /**
+   * Is this email the employer confirming THIS application? It must say an
+   * application went in (application-confirmed.js), name the employer, and
+   * arrive after you started. mentionsTitle says whether it names the job,
+   * which decides it when more than one job at the employer is waiting.
+   */
+  function confirmationIn(mail, job) {
+    const AC = global.ApplicationConfirmed;
+    if (!AC) return null;
+    const text = [mail.subject, mail.snippet, mail.body].join('\n');
+    if (!AC.test(text)) return null;
+    const co = _companyWords(job && job.company);
+    const all = _norm([mail.from, mail.subject, mail.snippet, mail.body].join(' '));
+    if (!co || co.length < 2 || (' ' + all + ' ').indexOf(' ' + co + ' ') === -1) return null;
+    const title = _norm(job && job.title).replace(/\b(?:senior|junior|lead|principal|staff|sr|jr|ii|iii|i)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    return { ok: true, mentionsTitle: !!(title && all.indexOf(title) !== -1), subject: mail.subject || '' };
+  }
+
+  async function findConfirmation({ job, since }) {
+    if (!(await isOn())) return { ok: false, reason: 'not-connected' };
+    const t = await token(false).catch(() => '');
+    if (!t) return { ok: false, reason: 'not-connected' };
+    const co = String((job && job.company) || '').replace(/["{}()]/g, ' ').trim();
+    if (!co) return { ok: false, reason: 'nothing-to-search' };
+    const q = 'newer_than:2d -in:sent -from:me "' + co + '" {application applying applied applications candidature candidatura bewerbung sollicitatie solicitud}';
+    const h = { Authorization: 'Bearer ' + t };
+    const list = await fetch(API + '/messages?maxResults=10&q=' + encodeURIComponent(q), { headers: h }).then((r) => r.json()).catch(() => ({}));
+    const cutoff = (Number(since) || Date.now()) - 2 * 60000;
+    for (const m of (list.messages || [])) {
+      const msg = await fetch(API + '/messages/' + m.id + '?format=full', { headers: h }).then((r) => r.json()).catch(() => null);
+      if (!msg || Number(msg.internalDate) < cutoff) continue;
+      const hit = confirmationIn({ from: _header(msg, 'from'), subject: _header(msg, 'subject'), snippet: msg.snippet || '',
+        body: _body(msg.payload).replace(/<[^>]+>/g, ' ').slice(0, 20000) }, job);
+      if (hit) return Object.assign({ at: Number(msg.internalDate) }, hit);
+    }
+    return { ok: false, reason: 'not-yet' };
+  }
+
+  const api = { connect, disconnect, isOn, find, extract, findConfirmation, confirmationIn, SCOPE };
   global.MailboxCodes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -16,7 +16,7 @@ const run = read('followup-runner.js'), pop = read('popup.js'), runner = read('b
 // The note says "I applied", so it waits for the site to confirm it (the
 // owner's choice), and Apollo is asked only then.
 t('a handed-over follow-up waits for the submission by default', /waitForSubmit: o\.waitForSubmit !== false/.test(pop), 'sends at once');
-t('...the runner waits, and sends only once the site confirms', /if \(h\.waitForSubmit\) \{[\s\S]{0,400}const got = await waitForConfirmation\(tabId, WAIT_MS, h\);\s*if \(got !== 'confirmed'\) \{[\s\S]{0,700}return;\s*\}\s*\}\s*await app\.autoSendFollowup\(\);/.test(run), 'sends anyway');
+t('...the runner waits, and sends only once the site confirms', /if \(h\.waitForSubmit\) \{[\s\S]{0,400}let got = await waitForConfirmation\(tabId, WAIT_MS, h\);[\s\S]{0,900}if \(got !== 'confirmed'\) \{[\s\S]{0,900}return;\s*\}\s*\}\s*await app\.autoSendFollowup\(\);/.test(run), 'sends anyway');
 t('...the contact is found while it waits', run.indexOf('app.contactDetection = app.followupDetectContact()') < run.indexOf('if (h.waitForSubmit)'), 'found late');
 t('confirmation is read from the address and the headings', /CONFIRM_URL = /.test(run) && /h1,h2,h3,\[role="heading"\],\[role="alert"\],\[role="status"\]/.test(run), 'missing');
 t('...page wording already there at the start never counts', /if \(first\) \{ bodyAtStart = body;/.test(run) && /samePage \? !bodyAtStart : !advert/.test(run), 'any wording');

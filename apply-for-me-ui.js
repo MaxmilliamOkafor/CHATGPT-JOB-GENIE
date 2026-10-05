@@ -191,7 +191,7 @@
 
     // Gmail verification codes, read-only.
     card.appendChild(el('h3', 'jg-card-title', 'Verification codes from Gmail'));
-    card.appendChild(el('p', 'setting-help', 'Some sites email a code after you create the account. Connect this and Apply for me reads that one email and carries on. Read-only: it cannot send, delete or change anything, and it only looks at the last 15 minutes of mail from the site you are applying to. Uses the Google client ID saved under Follow-up.'));
+    card.appendChild(el('p', 'setting-help', 'Some sites email a code after you create the account. Connect this and Apply for me reads that one email and carries on. It is also the backup for your follow-up: when a site\'s "Thank you for applying" was not seen on the page, the employer\'s confirmation email counts instead. Read-only: it cannot send, delete or change anything, and it only looks at recent mail from the site or employer you are applying to. Uses the Google client ID saved under Follow-up.'));
     const mailBtn = el('button', 'btn btn-secondary btn-small', 'Connect');
     mailBtn.type = 'button';
     const mailNote = el('p', 'setting-help');

@@ -159,6 +159,28 @@
     } catch (e) { return false; }
   }
 
+  // THE GMAIL BACKUP. The employer's own email ("Application received -
+  // Risk Analyst") also says it went in. Looked for through the read-only
+  // Gmail connection, when you connected it (Settings, Job site accounts):
+  // once a minute while waiting, and for ten minutes after the tab closed
+  // or moved on without the page saying so. An email that does not name
+  // the job only counts when no other job at that employer is waiting.
+  const MAIL_EVERY_MS = 60000, MAIL_AFTER_MS = 10 * 60000;
+  async function mailConfirms(h) {
+    const M = window.MailboxCodes;
+    if (!M || !M.findConfirmation) return false;
+    try {
+      if (!(await M.isOn())) return false;
+      const r = await M.findConfirmation({ job: h.job, since: h.at });
+      if (!r || !r.ok) return false;
+      if (r.mentionsTitle) return true;
+      const all = (await chrome.storage.local.get([KEY]))[KEY] || {};
+      const co = String((h.job && h.job.company) || '').toLowerCase().trim();
+      return !!co && !Object.keys(all).some((k) => k !== handoffId && all[k] && all[k].job
+        && String(all[k].job.company || '').toLowerCase().trim() === co);
+    } catch (e) { return false; }
+  }
+
   async function waitForConfirmation(tid, maxMs, h) {
     let seen = false, startUrl = '';
     const onMessage = (m, sender) => {
@@ -178,8 +200,10 @@
       const startId = jobIdOf(startUrl);
       await watchTab(tid, true);
       const until = Date.now() + maxMs;
+      let lastMail = Date.now();
       while (Date.now() < until) {
         if (seen) return 'confirmed';
+        if (Date.now() - lastMail >= MAIL_EVERY_MS) { lastMail = Date.now(); if (await mailConfirms(h)) return 'confirmed'; }
         let tab;
         try { tab = await chrome.tabs.get(tid); } catch (e) { return seen ? 'confirmed' : 'closed'; }
         const url = noHash(tab && tab.url);
@@ -236,11 +260,23 @@
       if (h.waitForSubmit) {
         await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'waiting', job: (h.job && h.job.title) || '',
           message: 'Waiting for the site to confirm your application; the follow-up is sent then.' } });
-        const got = await waitForConfirmation(tabId, WAIT_MS, h);
+        let got = await waitForConfirmation(tabId, WAIT_MS, h);
+        // Not seen on the page: the employer's email may still say so.
+        if (got !== 'confirmed' && window.MailboxCodes && (await window.MailboxCodes.isOn().catch(() => false))) {
+          await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'waiting', job: (h.job && h.job.title) || '',
+            message: 'The page did not show a confirmation. Checking your Gmail for the employer\'s confirmation email for 10 minutes.' } });
+          const until = Date.now() + MAIL_AFTER_MS;
+          while (Date.now() < until) {
+            if (await mailConfirms(h)) { got = 'confirmed'; break; }
+            await sleep(MAIL_EVERY_MS);
+          }
+        }
         if (got !== 'confirmed') {
-          const why = got === 'moved-on' ? 'the tab moved on to another job before the site confirmed this one'
+          const mail = window.MailboxCodes && (await window.MailboxCodes.isOn().catch(() => false));
+          const why = (got === 'moved-on' ? 'the tab moved on to another job before the site confirmed this one'
             : got === 'closed' ? 'the tab was closed before the site confirmed the application'
-              : 'no confirmation from the site within 30 minutes';
+              : 'no confirmation from the site within 30 minutes')
+            + (mail ? ', and no confirmation email arrived' : '');
           await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'not-submitted', job: (h.job && h.job.title) || '',
             message: 'Not sent for ' + ((h.job && h.job.title) || 'this job') + ': ' + why + '.' } });
           return;
@@ -255,9 +291,9 @@
   }
 
   // Four minutes is ample for the lookup (under two) and the send; waiting
-  // for a submission adds up to thirty. A stuck run must not leave a tab
+  // for a submission adds up to thirty, and the Gmail backup ten more. A stuck run must not leave a tab
   // open forever.
-  const start = () => withTimeout(run(), 36 * 60 * 1000, null).then(finish, finish);
+  const start = () => withTimeout(run(), 46 * 60 * 1000, null).then(finish, finish);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
   else start();
 })();

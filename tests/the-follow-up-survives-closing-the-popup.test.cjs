@@ -23,7 +23,7 @@ t('the runner loads before popup.js, so the job\'s tab is its "active tab"', htm
 t('the runner finds the contact on the job page and sends under the same rules', /app\.followupDetectContact\(\)/.test(run) && /await app\.autoSendFollowup\(\);/.test(run), 'own rules');
 t('...keeps an address you typed as the recipient', /if \(to && h\.typedTo\) \{ to\.value = h\.typedTo;/.test(run), 'overridden');
 t('...never starts tailoring again', /JG_BULK_RUNNER \|\| window\.JG_FOLLOWUP_RUNNER\) return false;/.test(pop) && /if \(window\.JG_BULK_RUNNER \|\| window\.JG_FOLLOWUP_RUNNER\) return;/.test(pop), 'retailors');
-t('...and cleans up and closes its tab, with a ceiling (lookup plus a 30-minute wait)', /delete all\[handoffId\]/.test(run) && /chrome\.tabs\.remove\(me\.id\)/.test(run) && /withTimeout\(run\(\), 36 \* 60 \* 1000/.test(run), 'left open');
+t('...and cleans up and closes its tab, with a ceiling (lookup, a 30-minute wait and the 10-minute Gmail backup)', /delete all\[handoffId\]/.test(run) && /chrome\.tabs\.remove\(me\.id\)/.test(run) && /withTimeout\(run\(\), 46 \* 60 \* 1000/.test(run), 'left open');
 t('the manifest-checked page loads it', /<script src="followup-runner\.js"><\/script>/.test(html), 'missing');
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 if (FAIL) process.exit(1);
