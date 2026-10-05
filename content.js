@@ -2782,10 +2782,39 @@
       }
     }
     if (!company) {
-      // Look for company logo alt text or nearby text
-      const logoEl = document.querySelector('[class*="logo"] img, [class*="company"] img, header img');
+      // Look for company logo alt text or nearby text. The newer Greenhouse
+      // board puts the class on the image itself (img.logo, alt "Flow
+      // Traders Logo"), which a parent-class selector never matched.
+      const logoEl = document.querySelector('img[class*="logo" i], img[alt*="logo" i], [class*="logo" i] img, [class*="company" i] img, header img');
       if (logoEl?.alt && logoEl.alt.length > 2 && logoEl.alt.length < 50) {
         company = logoEl.alt.replace(/\s*logo\s*/i, '').trim();
+      }
+    }
+    if (!company) {
+      // THE BOARD'S OWN ADDRESS NAMES THE EMPLOYER. job-boards.greenhouse.io/
+      // flowtraders/jobs/..., jobs.lever.co/acme/..., jobs.ashbyhq.com/acme,
+      // apply.workable.com/acme: the first path segment is the employer's
+      // board name. Written as the page writes it when the page has it
+      // ("Flow Traders" for "flowtraders"), otherwise from the name itself.
+      const board = /(?:^|\.)(?:job-boards(?:\.eu)?\.greenhouse\.io|boards(?:\.eu)?\.greenhouse\.io|jobs(?:\.eu)?\.lever\.co|jobs\.ashbyhq\.com|apply\.workable\.com|jobs\.smartrecruiters\.com)$/i.test(hostname);
+      const token = board ? (window.location.pathname.split('/').filter(Boolean)[0] || '') : '';
+      if (token && !/^(embed|jobs?|j|o)$/i.test(token)) {
+        const key = token.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const pageText = ((document.title || '') + ' ' + (document.body ? (document.body.innerText || document.body.textContent || '').slice(0, 20000) : ''));
+        let shown = '';
+        const words = pageText.match(/[A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*){0,3}/g) || [];
+        for (const w of words) {
+          const parts = w.split(/\s+/);
+          // Any run of words in it: "Junior Trader Flow Traders" holds "Flow Traders".
+          for (let i = 0; i < parts.length && !shown; i++) {
+            for (let n = parts.length; n > i && !shown; n--) {
+              const cand = parts.slice(i, n).join(' ');
+              if (cand.toLowerCase().replace(/[^a-z0-9]/g, '') === key) shown = cand;
+            }
+          }
+          if (shown) break;
+        }
+        company = shown || token.replace(/[-_]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
       }
     }
     // STRATEGY: Use TIER1_COMPANY_DOMAINS map as definitive fallback
@@ -2810,7 +2839,10 @@
         console.log(`[extractJobInfo] ✅ Tier 1 fallback resolved company: "${company}"`);
       } else {
         company = '';
-        console.warn('[extractJobInfo] ⚠️ Could not extract company name');
+        // Not an error: the popup asks the page again and the job's own
+        // data usually names the employer. A warning here filled the
+        // extension's Errors page on every board that hides the name.
+        console.log('[extractJobInfo] No company name on this page yet');
       }
     }
 
