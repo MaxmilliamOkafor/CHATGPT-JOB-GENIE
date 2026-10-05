@@ -144,6 +144,17 @@
           </label>
         </div>
         <p class="setting-help">Runs once per job when upload fields are detected.</p>
+
+        <!-- My stories: the cover letter opens with one of these when it fits the job -->
+        <div class="setting-row my-stories-setting">
+          <label class="toggle-label" for="myStories">
+            <span class="setting-icon">📖</span>
+            My stories (cover letter opening)
+          </label>
+        </div>
+        <textarea id="myStories" class="fu-textarea" rows="7" spellcheck="true"
+          placeholder="[risk, fraud, banking, compliance]&#10;At Citigroup, the anti money laundering team had a two-year backlog of alerts, most of them false. I reworked how those alerts were grouped and scored in Python, and the team cleared the backlog.&#10;&#10;[health, patients, clinical]&#10;At SolimHealth, patients found cognitive screenings uncomfortable..."></textarea>
+        <p class="setting-help" id="myStoriesHelp">Write 4 to 6 true moments from your work, 2 or 3 sentences each, with a blank line between them. Tags in [brackets] are optional and help match each story to the right jobs. Each letter opens with the story that fits that job, in your words, then names the role. When none fits, the letter opens plainly. Stories about personal hardship, health, religion, politics or money are never used.</p>
         
         <!-- AI Page Autofill Toggle - master kill-switch for the autofill engine -->
         <div class="setting-row autofill-setting">
@@ -1227,6 +1238,7 @@
   <script src="email-reveal.js"></script>
   <script src="jd-contact-extractor.js"></script>
   <script src="ats-platforms.js"></script>
+  <script src="autofill-core.js"></script>
   <script src="jd-context.js"></script>
   <script src="jg-trace.js"></script>
   <script src="validation-engine.js"></script>
@@ -1268,6 +1280,7 @@
   <script src="bulk-runner.js"></script>
   <script src="application-confirmed.js"></script>
   <script src="followup-runner.js"></script>
+  <script src="letter-story.js"></script>
   <script src="plain-wording.js"></script>
   <script src="cv-polish.js"></script>
   <script src="popup.js"></script>

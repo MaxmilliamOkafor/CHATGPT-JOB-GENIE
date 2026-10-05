@@ -1,0 +1,107 @@
+// A recruiter bins a letter that reads as ChatGPT wrote it. Checked on the
+// real Nametag and Eucalyptus letters that went out: the opening is your
+// own story when one fits the job, the stock phrases go, nothing false is
+// said about your right to work or where you used a tool.
+let PASS = 0, FAIL = 0;
+const t = (name, ok, info) => { if (ok) PASS++; else { FAIL++; console.log('FAIL', name, info || ''); } };
+const fs = require('fs');
+const path = require('path');
+const DIR = path.join(__dirname, '..');
+const log = console.log; console.log = () => {};
+global.window = global;
+require(path.join(DIR, 'autofill-core.js'));
+const P = require(path.join(DIR, 'cv-polish.js'));
+const L = require(path.join(DIR, 'letter-story.js'));
+console.log = log;
+const A = globalThis.AutofillCore;
+
+const STORIES = `[risk, fraud, identity, banking, compliance, verification]
+At Citigroup, the anti money laundering team had a two-year backlog of alerts — most of them false. I reworked how those alerts were grouped and scored in Python, and the team cleared the backlog without missing genuine cases.
+
+[health, clinical, patients, healthcare]
+At SolimHealth, patients found cognitive screenings uncomfortable and often stopped halfway. We built a browser avatar that ran the assessment as a conversation, which kept them engaged to the end.
+
+[security, cloud, audit, iso 27001]
+At Accenture, a regulated financial services client faced an ISO 27001 pre-audit with gaps across access control and encryption. I led the security architecture work, and all but three of those gaps were closed before the audit.
+
+My mother died when I was young and it taught me resilience in every job I have had since then.`;
+
+console.log('\nTHE STORIES');
+const S = L.parseStories(STORIES);
+t('three usable stories; the personal one is never used', S.length === 3 && !S.some((s) => /mother/.test(s.text)), S.length);
+t('tags are read', S[0].tags.includes('fraud'), JSON.stringify(S[0].tags));
+t('no em dash in a story', !S.some((s) => /—|–/.test(s.text)), S[0].text);
+
+console.log('\nTHE STORY THAT FITS THE ROLE');
+const nametag = { title: 'Full Stack Engineer, Product Platform', description: 'Nametag builds identity verification for help desks. Stop account takeover and fraud. Verification flows in React and Go. Identity, security, fraud prevention.', keywords: ['React', 'Go', 'identity verification'] };
+const euc = { title: 'Senior Product Designer - CRO', description: 'Eucalyptus is a digital healthcare company helping patients living with obesity. Improve conversion for patients. Patient journeys.', keywords: ['Figma', 'conversion', 'healthcare'] };
+const field = { title: 'IT Field Operations Engineer', description: 'Hardware troubleshooting, retail PoS, networking, Meraki, Fortinet, on-site support, service requests.', keywords: ['Meraki', 'Fortinet'] };
+t('identity verification gets the anti money laundering story', /Citigroup/.test((L.pickStory(S, nametag) || {}).text || ''));
+t('a healthcare company gets the patients story', /SolimHealth/.test((L.pickStory(S, euc) || {}).text || ''));
+t('a job no story fits gets none, so nothing is forced in', L.pickStory(S, field) === null);
+
+console.log('\nTHE REAL NAMETAG LETTER');
+const letter = ['Maxmilliam Okafor', 'Dublin, Ireland  |  +353 087 426 1508  |  maxokafordev@gmail.com', '', '5 October 2026', '', 'Dear Hiring Team,', '',
+  'I am applying for the Full Stack Engineer, Product Platform position at Nametag, where my experience with PostgreSQL and Go aligns with your mission to enhance identity verification. At Accenture, I led the security architecture for a regulated financial services client, closing gaps found in their ISO 27001 pre-audit.', '',
+  'My work at Meta involved building backend services using Go, which improved response times significantly. Js, having authored Terraform modules that streamlined environment provisioning for clients.', '',
+  'Alongside that, I acted as technical lead on five pre-sales bids across engagements totalling £3.2m. Also, my experience at Meta involved improving services, where I implemented to refine user experiences.', '',
+  'As an EU citizen, I am authorized to work in the United States without the need for visa sponsorship. I welcome the opportunity to discuss how my skills can contribute to your team.', '',
+  'Sincerely,', 'Maxmilliam Okafor'].join('\n');
+const cv = ['PROFESSIONAL EXPERIENCE', 'Meta\tJanuary 2023 - Present', 'Software Engineer\tDublin, Ireland', '•  Build backend services in Python and C++.',
+  'Accenture\tApril 2021 - July 2022', 'Solutions Architect\tLondon, United Kingdom', '•  Introduced Go based deployment tooling.', '',
+  'TECHNICAL SKILLS', 'Programming: Python, SQL, C++, TypeScript', '', 'EDUCATION', 'MSc'].join('\n');
+const irish = A.normaliseProfile({ citizenship: 'Irish', work_authorized_countries: ['IE'] });
+const us = P.polishLetter(letter, { usStyle: true, company: 'Nametag', cvText: cv, jobLocation: 'Seattle, WA, United States',
+  authorisedFor: (s) => A.authorisedForQuestion(s, irish) });
+const done = L.applyOpening(us, L.pickStory(S, nametag), { title: nametag.title, company: 'Nametag' });
+const body = done.slice(done.indexOf('Dear'));
+t('it opens with your story', /^Dear Hiring Team,\n\nAt Citigroup, the anti money laundering team/.test(body), body.slice(0, 120));
+t('...then one line naming the role', /That is what drew me to the Full Stack Engineer, Product Platform role at Nametag\./.test(done), done);
+t('the stock opening sentence is gone', !/I am applying for/.test(done) && !/aligns with/.test(done), done);
+t('...and what followed it is kept', /At Accenture, I led the security architecture/.test(done));
+t('a false US right to work is never said', !/authori[sz]ed to work in the United States|without the need for visa sponsorship/i.test(done), done);
+t('"Go at Meta" goes (the CV puts Go at Accenture)', /At Meta, I built backend services, which improved response times\./.test(done), done);
+t('"significantly" goes', !/significantly/.test(done));
+t('"Js, having authored..." goes', !/\bJs,/.test(done));
+t('"where I implemented to refine" goes', !/implemented to/.test(done), done);
+t('"Alongside that," and "Also," go', !/Alongside that|Also,/.test(done), done);
+t('"£3.2m" is kept whole', /totalling £3\.2m\./.test(done), done);
+t('the stock closing line is replaced', /I am available for a call whenever suits you\./.test(done) && !/welcome the opportunity/.test(done), done);
+t('a US letter signs off "Sincerely"', /\nSincerely,\n/.test(done));
+t('no em dashes', !/—/.test(done));
+t('the story is not added twice', L.applyOpening(done, L.pickStory(S, nametag), { title: nametag.title, company: 'Nametag' }) === done);
+
+console.log('\nTHE REAL EUCALYPTUS LETTER (UK)');
+const ukIn = ['Maxmilliam Okafor', '5 October 2026', 'Dear Hiring Team,',
+  'I am applying for the Senior Product Designer - CRO position at Eucalyptus. At SolimHealth, I designed AI systems that improved clinician interventions.',
+  'At Accenture, I led the security architecture, covering access control and encryption effectively.',
+  'I am an EU citizen with the right to work in the UK and can provide a one-month notice period.', 'Sincerely,', 'Maxmilliam Okafor'].join('\n');
+let uk = P.polishLetter(ukIn, { usStyle: false, company: 'Eucalyptus', jobLocation: 'London, UK', authorisedFor: (s) => A.authorisedForQuestion(s, irish) });
+uk = L.applyOpening(uk, L.pickStory(S, euc), { title: euc.title, company: 'Eucalyptus' });
+t('a true UK right to work is kept', /right to work in the UK and can provide a one-month notice period/.test(uk), uk);
+t('the same employer twice in a row reads "There, I also"', /\nThere, I also designed AI systems/.test(uk), uk);
+t('"effectively" goes', !/effectively/.test(uk));
+t('a UK letter signs off "Kind regards"', /\nKind regards,\n/.test(uk), uk);
+
+console.log('\nA FALSE RIGHT TO WORK, THE NOTICE PERIOD KEPT');
+const usJob = P.polishLetter('Dear Hiring Team,\nI built things.\nI do not need visa sponsorship and can provide a one-month notice period.\nSincerely,\nMax', {
+  usStyle: true, jobLocation: 'New York, NY', authorisedFor: (s) => A.authorisedForQuestion(s, irish) });
+t('the claim goes, the notice period stays', !/sponsorship/.test(usJob) && /I can give a one-month notice period\./.test(usJob), usJob);
+
+console.log('\nWIRED IN');
+const html = fs.readFileSync(path.join(DIR, 'popup.html'), 'utf8');
+const pop = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
+const man = fs.readFileSync(path.join(DIR, 'manifest.json'), 'utf8');
+const content = fs.readFileSync(path.join(DIR, 'content.js'), 'utf8');
+t('the popup loads both before popup.js', html.indexOf('letter-story.js') > 0 && html.indexOf('autofill-core.js') > 0
+  && html.indexOf('letter-story.js') < html.indexOf('src="popup.js"') && html.indexOf('autofill-core.js') < html.indexOf('src="popup.js"'));
+t('job pages load both before content.js', man.indexOf('"letter-story.js"') > 0 && man.indexOf('"letter-story.js"') < man.indexOf('"content.js"')
+  && man.indexOf('"autofill-core.js"') < man.indexOf('"content.js"'));
+t('Settings has the "My stories" box', /id="myStories"/.test(html));
+t('the story goes to the website with the request', /openingStory: this\._openingStory \? this\._openingStory\.text : undefined/.test(pop)
+  && /openingStory: openingStory \? openingStory\.text : undefined/.test(content));
+t('the popup opens with it after the final polish', pop.indexOf('LetterStory.applyOpening(g.coverLetter') > pop.indexOf('cvText: g.cv'));
+t('...and so does the job page', content.indexOf('LetterStory.applyOpening(coverTextOut') > content.indexOf('cvText: cvTextOut'));
+
+console.log(`the-cover-letter-sounds-like-you: ${PASS} passed, ${FAIL} failed`);
+process.exit(FAIL ? 1 : 0);

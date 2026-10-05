@@ -3111,6 +3111,16 @@
       console.log('[ATS Tailor] Job detected:', jobInfo.title, 'at', jobInfo.company);
       updateBanner(`Tailoring for: ${jobInfo.title}...`, 'working');
 
+      // The story the cover letter opens with (Settings > My stories).
+      let openingStory = null;
+      try {
+        if (typeof LetterStory !== 'undefined') {
+          const r = await new Promise((res) => chrome.storage.local.get(['jg_my_stories'], res));
+          const raw = [(r && r.jg_my_stories) || '', typeof p.career_stories === 'string' ? p.career_stories : ''].filter(Boolean).join('\n\n');
+          openingStory = LetterStory.pickStory(LetterStory.parseStories(raw), { title: jobInfo.title || '', description: jobInfo.description || '', keywords: [] });
+        }
+      } catch (e) { openingStory = null; }
+
       // Call tailor API
       const response = await fetch(`${SUPABASE_URL}/functions/v1/tailor-application`, {
         method: 'POST',
@@ -3158,6 +3168,7 @@
             certifications: Array.isArray(p.certifications) ? p.certifications : [],
             achievements: Array.isArray(p.achievements) ? p.achievements : [],
             atsStrategy: p.ats_strategy || '',
+            openingStory: openingStory ? openingStory.text : undefined,
             city: p.city || undefined,
             country: p.country || undefined,
             address: p.address || undefined,
@@ -3217,9 +3228,20 @@
           if (cvTextOut) cvTextOut = CvPolish.polishCv(cvTextOut, {}).text;
           if (coverTextOut) {
             const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
-            coverTextOut = CvPolish.polishLetter(coverTextOut, { name, location: [p.city, p.country].filter(Boolean).join(', '),
+            let authorisedFor;
+            if (typeof AutofillCore !== 'undefined' && AutofillCore.authorisedForQuestion) {
+              const np = AutofillCore.normaliseProfile ? AutofillCore.normaliseProfile(p) : p;
+              authorisedFor = (sentence) => AutofillCore.authorisedForQuestion(sentence, np);
+            }
+            const where = String((jobInfo && jobInfo.location) || '');
+            const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
+            coverTextOut = CvPolish.polishLetter(coverTextOut, { usStyle, name, location: [p.city, p.country].filter(Boolean).join(', '),
               email: p.email || '', phone: p.phone || '', linkedin: p.linkedin_url || p.linkedin || '',
-              portfolio: p.portfolio_url || p.website || '', company: (jobInfo && jobInfo.company) || '' });
+              portfolio: p.portfolio_url || p.website || '', company: (jobInfo && jobInfo.company) || '',
+              cvText: cvTextOut || '', jobLocation: where, authorisedFor });
+            if (openingStory && typeof LetterStory !== 'undefined') {
+              coverTextOut = LetterStory.applyOpening(coverTextOut, openingStory, { title: (jobInfo && jobInfo.title) || '', company: (jobInfo && jobInfo.company) || '' });
+            }
           }
         }
       } catch (e) {}

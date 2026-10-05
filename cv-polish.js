@@ -388,7 +388,173 @@
         else lines.splice(at + 1, 0, url);
       }
     }
+    lines = humanLetter(lines, o);
     return fixNames(lines.join('\n'));
+  }
+
+  // ── A LETTER A PERSON WROTE ─────────────────────────────────────────
+  // What a recruiter reads as "written by ChatGPT", and bins: the
+  // "aligns with your mission" opener, the stock closing line, the
+  // vague adverbs, "Also," and "Alongside that," as openers, and broken
+  // sentences nobody read before sending. And what is worse than any of
+  // them: a right to work the candidate does not have, or a tool put at
+  // an employer where the CV says it was not used.
+  const PAST = { building: 'built', improving: 'improved', leading: 'led', designing: 'designed', developing: 'developed',
+    delivering: 'delivered', creating: 'created', managing: 'managed', running: 'ran', writing: 'wrote', implementing: 'implemented',
+    owning: 'owned', rebuilding: 'rebuilt', migrating: 'migrated', scaling: 'scaled', automating: 'automated', maintaining: 'maintained',
+    shipping: 'shipped', supporting: 'supported', analysing: 'analysed', analyzing: 'analyzed', working: 'worked', architecting: 'architected' };
+  const LETTER_RTW = /\b(?:right to work|authori[sz]ed to work|work authori[sz]ation|eligible to work|work permit|(?:visa |employer )?sponsorship)\b/i;
+  const NOTICE = /\b(?:can provide|have|with|on) (an? [\w-]+(?:\s[\w-]+)? notice period)\b/i;
+  const STOCK_CLOSE = /^(?:I (?:would )?welcome the (?:opportunity|chance) to discuss|I look forward to (?:the opportunity (?:of|to) )?discuss(?:ing)?|I would (?:love|welcome) the (?:opportunity|chance) to discuss) (?:how|my|the ways?)\b[^.]*\.$/i;
+  const EXCITED = /^I am (?:excited|thrilled|eager|enthusiastic) (?:about|by|at) (?:the )?(?:opportunity|prospect|chance)\b[^.]*\.$/i;
+  const CLOSE_LINE = 'I am available for a call whenever suits you.';
+  // A full stop inside "£3.2m" or "Node.js" does not end a sentence.
+  const sentencesOf = (p) => (String(p).match(/(?:[^.!?]|[.!?](?![\s]|$))+(?:[.!?]+(?=\s|$)|$)/g) || []).map((s) => s.trim()).filter(Boolean);
+  const upperFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+  // The employers in the CV, each with the text of its own section, and
+  // the tools the CV names, so "Go at Meta" can be checked.
+  function cvEmployers(cvText) {
+    const lines = String(cvText || '').split('\n');
+    const out = [];
+    let inExp = false, cur = null;
+    for (const l of lines) {
+      const t = l.trim();
+      if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; continue; }
+      if (/^[A-Z][A-Z &/]{3,}$/.test(t)) { inExp = false; cur = null; continue; }
+      if (!inExp) continue;
+      if (/\b(?:19|20)\d{2}\b/.test(t) && !/^[•●▪◦‣∙·*-]/.test(t)) {
+        const name = t.split('\t')[0].replace(/\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b.*$/i, '').replace(/\s+(?:19|20)\d{2}.*$/, '').trim();
+        if (name && name.split(/\s+/).length <= 5) { cur = { name, text: '' }; out.push(cur); continue; }
+      }
+      if (cur) cur.text += ' ' + t;
+    }
+    return out;
+  }
+  function cvTools(cvText) {
+    const out = new Set();
+    const m = /\n\s*(?:TECHNICAL SKILLS|SKILLS|CORE SKILLS)\s*\n([\s\S]*?)(?:\n\s*[A-Z][A-Z &/]{3,}\s*\n|$)/.exec('\n' + String(cvText || ''));
+    if (!m) return out;
+    for (const line of m[1].split('\n')) {
+      const items = line.replace(/^[^:]{1,30}:\s*/, '').split(/,\s*/);
+      for (const it of items) {
+        const x = it.trim();
+        // A tool's name: short, and written with a capital or a symbol.
+        if (x && x.length <= 20 && x.split(/\s+/).length <= 2 && /[A-Z+#]/.test(x) && !/\((?:fluent|native|advanced|intermediate|basic)\)/i.test(x)) out.add(x);
+      }
+    }
+    return out;
+  }
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function wrongPlaceTools(sentence, employers, tools) {
+    const named = employers.filter((e) => new RegExp('\\b' + esc(e.name) + '\\b').test(sentence));
+    if (named.length !== 1) return sentence;
+    const at = named[0];
+    let s = sentence;
+    for (const tool of tools) {
+      const re = new RegExp('(^|[^\\w+#.])' + esc(tool) + '(?![\\w+#])');
+      if (!re.test(s) || re.test(at.text)) continue;
+      // Only a tool the CV puts somewhere else: it is a real tool of
+      // yours, said at the wrong employer.
+      if (!employers.some((e) => e !== at && re.test(e.text))) continue;
+      const T = esc(tool);
+      const before = s;
+      s = s.replace(new RegExp('\\s+(?:using|with|in|on)\\s+' + T + '(?=[\\s,.;])(?!\\s+(?:and|,))'), '')
+        .replace(new RegExp(',\\s+' + T + '(?=,|\\s+and\\b)'), '')
+        .replace(new RegExp('(\\w)\\s+and\\s+' + T + '(?![\\w+#])'), '$1')
+        .replace(new RegExp('\\b' + T + '(?:,\\s+|\\s+and\\s+)(?=[A-Z])'), '');
+      if (s === before) return sentence;
+    }
+    return s.replace(/\s{2,}/g, ' ');
+  }
+
+  function humanLetter(lines, o) {
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return lines;
+    const company = cleanEmployerName(o.company || '');
+    const out = lines.slice();
+    // "Dear Sir or Madam" and "To whom it may concern" are from another century.
+    if (/^\s*dear (?:sir(?: or |\/)madam|sirs?|madam|recruiter|recruitment team)\s*,?\s*$/i.test(out[dear]) || /to whom it may concern/i.test(out[dear])) {
+      out[dear] = company && company.split(/\s+/).length <= 4 ? 'Dear ' + company + ' hiring team,' : 'Dear Hiring Manager,';
+    }
+    const employers = o.cvText ? cvEmployers(o.cvText) : [];
+    const tools = o.cvText ? cvTools(o.cvText) : new Set();
+    const roleLines = String(o.cvText || '').split('\n').filter((l) => /\t/.test(l) && !/^\s*[•●▪◦‣∙·*-]/.test(l)).join(' ');
+    let haveClose = false;
+    for (let i = dear + 1; i < out.length; i++) {
+      const t = out[i].trim();
+      if (!t) continue;
+      if (/^(?:sincerely|kind regards|best regards|warm regards|regards|yours (?:sincerely|faithfully|truly)|best wishes)[,.]?$/i.test(t)) {
+        // Kind regards in the UK and Ireland, Sincerely in the US.
+        if (!o.usStyle && /^sincerely,?$/i.test(t)) out[i] = out[i].replace(/sincerely/i, 'Kind regards');
+        break;
+      }
+      const kept = [];
+      for (let s of sentencesOf(t)) {
+        // A right to work this candidate does not have, in this
+        // country or the job's: the sentence goes, the notice period stays.
+        if (LETTER_RTW.test(s) && typeof o.authorisedFor === 'function') {
+          let answer = '';
+          try { answer = o.authorisedFor(s) || ''; } catch (e) {}
+          if (!answer && o.jobLocation) { try { answer = o.authorisedFor(s + ' ' + o.jobLocation) || ''; } catch (e) {} }
+          if (answer === 'No') {
+            const n = NOTICE.exec(s);
+            if (n) kept.push('I can give ' + n[1] + '.');
+            continue;
+          }
+        }
+        // Broken sentences: "Js, having authored..." and "...where I
+        // implemented to refine user experiences".
+        if (/^[A-Za-z]{1,3},\s+having\b/.test(s) || /^having\b[^,]*\.$/i.test(s)) continue;
+        s = s.replace(/,?\s+(?:where|which|and) I (?:implemented|developed|built|created|designed|delivered|led|worked) to (?:refine|improve|enhance|support|drive|ensure|optimi[sz]e|boost)\b[^.]*\./i, '.');
+        // "...position at Nametag, where my experience with X aligns with
+        // your mission to Y." keeps "...position at Nametag."
+        s = s.replace(/,\s*(?:where|as|since|because)\s+(?:my|I)\b[^.]*?\balign(?:s|ed)?\s+(?:perfectly |closely |well |strongly )?with\b[^.]*\./i, '.');
+        if (/\balign(?:s|ed)?\s+(?:perfectly |closely |well |strongly )?with (?:your|the company['’]s|its|our) (?:mission|values|vision|goals|purpose|culture)\b/i.test(s)) continue;
+        if (EXCITED.test(s)) continue;
+        if (STOCK_CLOSE.test(s)) {
+          if (haveClose || /whenever suits you/i.test(out.slice(i).join(' '))) continue;
+          s = CLOSE_LINE;
+        }
+        if (/whenever suits you/i.test(s)) { if (haveClose) continue; haveClose = true; }
+        // Openers that say "here is another thing".
+        s = s.replace(/^(?:Also|Additionally|Furthermore|Moreover|In addition|Alongside (?:that|this)|On top of (?:that|this)),\s+(\w)/, (m0, c) => c.toUpperCase());
+        // "My work at Meta involved building..." is "At Meta, I built...".
+        s = s.replace(/^my (?:work|experience|role|time) at ([A-Z][\w&.'-]*(?:\s[A-Z][\w&.'-]*){0,2}) (?:has )?(?:involved|included) (\w+ing)\b/i,
+          (m0, at, v) => (PAST[v.toLowerCase()] ? 'At ' + at + ', I ' + PAST[v.toLowerCase()] : m0));
+        // The words that say nothing: the figure says it, or nothing does.
+        s = s.replace(/\s+(?:significantly|substantially|dramatically|greatly|effectively|efficiently|seamlessly|successfully)(?=[\s,.;])/gi, '')
+          .replace(/\b(?:impactful|cutting[- ]edge|state[- ]of[- ]the[- ]art|world[- ]class|best[- ]in[- ]class|seamless|robust)\s+/gi, '')
+          .replace(/\bactionable insights\b/gi, 'insights')
+          .replace(/\bleverag(e|es|ed|ing)\b/gi, (m0, e) => ({ e: 'use', es: 'uses', ed: 'used', ing: 'using' })[e.toLowerCase()])
+          .replace(/\butili[sz](e|es|ed|ing)\b/gi, (m0, e) => ({ e: 'use', es: 'uses', ed: 'used', ing: 'using' })[e.toLowerCase()]);
+        if (employers.length) {
+          // Tools named after "using" or "with" count too: Go is in an
+          // Accenture bullet, not in the skills list.
+          const here = new Set(tools);
+          for (const m of s.matchAll(/\b(?:using|with)\s+((?:[A-Z][\w.+#-]*)(?:(?:,\s+|\s+and\s+)[A-Z][\w.+#-]*)*)/g)) {
+            for (const x of m[1].split(/,\s+|\s+and\s+/)) {
+              // Never a place, title or employer from the CV's role lines.
+              if (x && !employers.some((e) => e.name === x) && !new RegExp('\\b' + esc(x) + '\\b').test(roleLines)) here.add(x);
+            }
+          }
+          s = wrongPlaceTools(s, employers, here);
+        }
+        s = upperFirst(s.replace(/\s{2,}/g, ' ').replace(/\s+([,.])/g, '$1').trim());
+        if (s && s !== '.') kept.push(s);
+      }
+      out[i] = kept.join(' ');
+    }
+    // A paragraph left with nothing in it goes, with the blank line after it.
+    const res = [];
+    for (let i = 0; i < out.length; i++) {
+      if (i > dear && !out[i].trim() && lines[i].trim()) {
+        if (out[i + 1] !== undefined && !out[i + 1].trim()) i++;
+        continue;
+      }
+      res.push(out[i]);
+    }
+    return res;
   }
 
   const api = { polishCv, polishLetter, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, fixNames, widthPt, BULLET_WIDTH_PT,

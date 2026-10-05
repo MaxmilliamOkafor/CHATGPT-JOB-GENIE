@@ -869,6 +869,28 @@ class ATSTailor {
     document.getElementById('openDebugSettings')?.addEventListener('click', () => {
       chrome.tabs.create({ url: chrome.runtime.getURL('debug-settings.html') });
     });
+    // My stories: the cover letter opens with the one that fits the job.
+    const storiesBox = document.getElementById('myStories');
+    if (storiesBox) {
+      const help = document.getElementById('myStoriesHelp');
+      const baseHelp = help ? help.textContent : '';
+      const count = () => {
+        if (!help || typeof LetterStory === 'undefined') return;
+        const n = LetterStory.parseStories(storiesBox.value).length;
+        help.textContent = (storiesBox.value.trim() ? n + (n === 1 ? ' story' : ' stories') + ' ready to use. ' : '') + baseHelp;
+      };
+      chrome.storage.local.get(['jg_my_stories'], (r) => {
+        storiesBox.value = (r && r.jg_my_stories) || '';
+        this._myStories = storiesBox.value;
+        count();
+      });
+      let t = null;
+      storiesBox.addEventListener('input', () => {
+        this._myStories = storiesBox.value;
+        clearTimeout(t);
+        t = setTimeout(() => { chrome.storage.local.set({ jg_my_stories: storiesBox.value }); count(); }, 400);
+      });
+    }
     // Auto Tailor Toggle
     document.getElementById('autoTailorToggle')?.addEventListener('change', (e) => {
       const enabled = !!e.target?.checked;
@@ -1322,6 +1344,17 @@ class ATSTailor {
     } catch (e) {}
   }
 
+  // The "My stories" box, read even when the settings panel never ran
+  // (the bulk runner and follow-up pages load this script too).
+  async myStories() {
+    if (typeof this._myStories === 'string') return this._myStories;
+    try {
+      const r = await new Promise((res) => chrome.storage.local.get(['jg_my_stories'], res));
+      this._myStories = (r && r.jg_my_stories) || '';
+    } catch (e) { this._myStories = ''; }
+    return this._myStories;
+  }
+
   prepareDocumentText() {
     if (!this.generatedDocuments || typeof DocxGenerator === 'undefined') return;
     // THE LAST PASS FOR THE READER RUNS LAST (cv-polish.js). It ran where
@@ -1343,9 +1376,19 @@ class ATSTailor {
           const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
           const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
           const loc = [p.city, p.country].filter(Boolean).join(', ') || p.location || '';
+          // The right to work is checked per country, as the forms are.
+          let authorisedFor;
+          if (typeof AutofillCore !== 'undefined' && AutofillCore.authorisedForQuestion) {
+            const np = AutofillCore.normaliseProfile ? AutofillCore.normaliseProfile(p) : p;
+            authorisedFor = (sentence) => AutofillCore.authorisedForQuestion(sentence, np);
+          }
           g.coverLetter = CvPolish.polishLetter(g.coverLetter, { usStyle, name, location: loc, email: p.email || '', phone: p.phone || '',
             linkedin: p.linkedin_url || p.linkedin || '', portfolio: p.portfolio_url || p.website || p.portfolio || '',
-            company: (this.currentJob && this.currentJob.company) || '' });
+            company: (this.currentJob && this.currentJob.company) || '', cvText: g.cv || '', jobLocation: where, authorisedFor });
+          if (this._openingStory && typeof LetterStory !== 'undefined') {
+            g.coverLetter = LetterStory.applyOpening(g.coverLetter, this._openingStory, {
+              title: (this.currentJob && this.currentJob.title) || '', company: (this.currentJob && this.currentJob.company) || '' });
+          }
         }
       } catch (e) { console.warn('[ATS Tailor] polish failed (documents unchanged):', e && e.message); }
     }
@@ -8646,6 +8689,17 @@ class ATSTailor {
         await new Promise(resolve => setTimeout(resolve, 3000));
       }
 
+      // The story the cover letter opens with: yours, the one that fits
+      // this job, or none.
+      this._openingStory = null;
+      try {
+        if (typeof LetterStory !== 'undefined') {
+          const raw = [await this.myStories(), typeof p.career_stories === 'string' ? p.career_stories : ''].filter(Boolean).join('\n\n');
+          this._openingStory = LetterStory.pickStory(LetterStory.parseStories(raw), {
+            title: this.currentJob.title || '', description: String(this.currentJob.description || ''), keywords: keywords.all || [],
+          });
+        }
+      } catch (e) { this._openingStory = null; }
       const keywordEvidencePlan = this.buildKeywordEvidencePlan(keywords, p);
       let reqLimit = 200;
       const sendTailor = () => {
@@ -8715,6 +8769,9 @@ class ATSTailor {
               : (Array.isArray(p.work_authorized_country_names) ? p.work_authorized_country_names : undefined),
             noticePeriod: p.notice_period || undefined,
             languages: Array.isArray(p.languages) ? p.languages : undefined,
+            // The candidate's own story for the letter's opening, used word
+            // for word. Absent when none fits this job.
+            openingStory: this._openingStory ? this._openingStory.text : undefined,
           },
         }),
       }).finally(() => clearTimeout(tailorTimeoutId));
