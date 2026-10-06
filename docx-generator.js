@@ -284,7 +284,7 @@
   }
   function lineWidthPt(segs, sz, o) { return textWidthPt(segs.map((x) => shownSegment(x, o)).join((o && o.sep) || '  |  '), sz); }
 
-  const RTW = /\b(citizen|sponsorship|right to work|work permit|visa)\b/i;
+  const RTW = /\b(citizen|sponsorship|right to work|work permit|visa|work authori[sz]ed|work rights)\b/i;
   function fitHeaderLines(contactLines, sz) {
     const max = HEADER_WIDTH_PT * 0.97;
     const segsOf = (l) => String(l).split(/\s*[|·]\s*/).map((x) => x.trim()).filter(Boolean);

@@ -235,8 +235,20 @@ console.log('\nAND THE WRITING PROMPT ASKS FOR THE OPENING IN THE FIRST PLACE');
       !hasRule(without, pats), 'the test would pass a prompt that lost the rule');
   }
 
-  for (const f of ['website/supabase/functions/tailor-application/index.ts',
-    'functions/tailor-application/index.ts']) {
+  // THE WEBSITE NO LONGER ASKS FOR A WHOLE LETTER. It asks for checked
+  // parts and puts the letter together in code (letterSlots.ts), so the
+  // shape is enforced there, not in prompt wording. The opening is your
+  // own story, or one line naming the role with a result checked against
+  // your profile, by the owner's choice.
+  {
+    const dirW = path.join(DIR, 'website', 'supabase', 'functions', 'tailor-application');
+    const slots = fs.readFileSync(path.join(dirW, 'letterSlots.ts'), 'utf8');
+    const guards = fs.readFileSync(path.join(dirW, 'guards.ts'), 'utf8');
+    t('  website  puts the four paragraphs together in code', /export function letterBody\b/.test(slots) && /export function assembleLetter\b/.test(slots), 'letterSlots.ts no longer assembles the letter');
+    t('  website  ...and forbids opening on a connective', /OPENING_CONNECTIVE\s*=\s*\/\^\(also\|additionally\|furthermore\|moreover/.test(guards), 'guards.ts lost the connective rule');
+    t('  website  ...and sets a body floor of 150 words', /LETTER_WORD_FLOOR\s*=\s*150\b/.test(slots), 'the 150-word floor is gone');
+  }
+  for (const f of ['functions/tailor-application/index.ts']) {
     const src = fs.readFileSync(path.join(DIR, f), 'utf8');
     const where = f.split('/')[0];
     for (const [name, pats] of Object.entries(RULES)) {

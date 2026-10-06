@@ -1370,18 +1370,18 @@ class ATSTailor {
         const exp = [].concat(p.work_experience || p.experience || p.professionalExperience || []);
         const profileText = [p.skills, p.technical_skills, p.summary, p.base_cv, JSON.stringify(exp), JSON.stringify(p.relevant_projects || p.projects || [])]
           .map((x) => (typeof x === 'string' ? x : x ? JSON.stringify(x) : '')).join(' ');
-        if (g.cv) g.cv = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], profileText: profileText.length > 200 ? profileText : '' }).text;
+        const where = String((this.currentJob && this.currentJob.location) || '');
+        const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
+        // The right to work is checked per country, as the forms are.
+        let authorisedFor;
+        if (typeof AutofillCore !== 'undefined' && AutofillCore.authorisedForQuestion) {
+          const np = AutofillCore.normaliseProfile ? AutofillCore.normaliseProfile(p) : p;
+          authorisedFor = (sentence) => AutofillCore.authorisedForQuestion(sentence, np);
+        }
+        if (g.cv) g.cv = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], profileText: profileText.length > 200 ? profileText : '', usJob: usStyle, authorisedFor }).text;
         if (g.coverLetter) {
-          const where = String((this.currentJob && this.currentJob.location) || '');
-          const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
           const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
           const loc = [p.city, p.country].filter(Boolean).join(', ') || p.location || '';
-          // The right to work is checked per country, as the forms are.
-          let authorisedFor;
-          if (typeof AutofillCore !== 'undefined' && AutofillCore.authorisedForQuestion) {
-            const np = AutofillCore.normaliseProfile ? AutofillCore.normaliseProfile(p) : p;
-            authorisedFor = (sentence) => AutofillCore.authorisedForQuestion(sentence, np);
-          }
           g.coverLetter = CvPolish.polishLetter(g.coverLetter, { usStyle, name, location: loc, email: p.email || '', phone: p.phone || '',
             linkedin: p.linkedin_url || p.linkedin || '', portfolio: p.portfolio_url || p.website || p.portfolio || '',
             company: (this.currentJob && this.currentJob.company) || '', cvText: g.cv || '', jobLocation: where, authorisedFor });

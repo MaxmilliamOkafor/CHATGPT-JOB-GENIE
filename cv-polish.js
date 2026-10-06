@@ -213,18 +213,24 @@
     [/^\s*(?:irish|british) citizen,? (?:with )?full right to work in the uk and ireland\b.*$/i, 'UK & Ireland work authorised'],
     [/^\s*(?:eu|european union|eea) citizen\b.*$/i, 'EU work authorised'],
   ];
-  function tidyContactLine(line) {
+  // A US job, and the profile says you can work there: "US work
+  // authorised", as short as "EU work authorised".
+  const US_RTW = 'US work authorised';
+  const RTW_SEG = /^\s*(?:(?:irish|british|eu|european union|eea|[a-z]+) citizen\b.*(?:sponsorship|right to work|authori[sz]ed).*|(?:uk & ireland|eu|us) work authorised|uk & irish work rights|no sponsorship needed|authori[sz]ed to work in the (?:us|usa|united states)\b.*)$/i;
+  function tidyContactLine(line, o) {
     if (!CONTACTISH(line) || !/[|·]/.test(line)) return line;
+    const opts = o || {};
     const segs = line.split(/\s*[|·]\s*/).map((x) => x.trim()).filter(Boolean).map((x) => {
       const lab = /^(?:e-?mail|phone|mobile|tel|linkedin|github|portfolio|website)\s*:\s*(.+)$/i.exec(x);
       if (lab) x = lab[1].trim();
+      if (opts.usJob && opts.usAuthorised && RTW_SEG.test(x)) return US_RTW;
       const r = SHORT_RTW.find(([re]) => re.test(x));
       return r ? r[1] : x;
     });
     return segs.join('  |  ');
   }
 
-  function oneHeadline(lines) {
+  function oneHeadline(lines, o) {
     const first = lines.findIndex((l) => l.trim());
     if (first < 0) return lines;
     const out = lines.slice(0, first + 1);
@@ -233,7 +239,7 @@
       const t = lines[i].trim();
       if (!t) { out.push(lines[i]); continue; }
       if (/^[A-Z][A-Z &/-]{3,}$/.test(t)) break;       // first section heading
-      if (CONTACTISH(t)) { out.push(tidyContactLine(lines[i])); continue; }
+      if (CONTACTISH(t)) { out.push(tidyContactLine(lines[i], o)); continue; }
       headlines++;
       if (headlines === 1) out.push(lines[i].replace(PLACE_END, '').replace(PLACE_END, '').trimEnd());
       // any further headline line is dropped
@@ -316,7 +322,12 @@
     const changes = [];
     let lines = String(text || '').split('\n');
     const before = lines.join('\n');
-    lines = employmentTypeOnTitle(oneHeadline(lines));
+    // A US job where the profile says you can work in the US.
+    let usAuthorised = false;
+    if (o.usJob && typeof o.authorisedFor === 'function') {
+      try { usAuthorised = o.authorisedFor('Are you authorised to work in the United States?') === 'Yes'; } catch (e) {}
+    }
+    lines = employmentTypeOnTitle(oneHeadline(lines, { usJob: !!o.usJob, usAuthorised }));
     if (lines.join('\n') !== before) changes.push('headline');
     lines = lines.map((l) => {
       const m = BULLET.exec(l);
@@ -528,6 +539,12 @@
           if (answer === 'No') {
             const n = NOTICE.exec(s);
             if (n) kept.push('I can give ' + n[1] + '.');
+            continue;
+          }
+          // True for the US: said in one short line.
+          if (answer === 'Yes' && (/\bunited states\b/i.test(s) || /\bU\.?S\.?A?\b/.test(s))) {
+            const n = NOTICE.exec(s);
+            kept.push('I am authorised to work in the US.' + (n ? ' I can give ' + n[1] + '.' : ''));
             continue;
           }
         }

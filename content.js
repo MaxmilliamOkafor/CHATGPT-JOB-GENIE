@@ -3225,16 +3225,16 @@
       // The last pass for the reader, as in the popup (cv-polish.js).
       try {
         if (typeof CvPolish !== 'undefined') {
-          if (cvTextOut) cvTextOut = CvPolish.polishCv(cvTextOut, {}).text;
+          let authorisedFor;
+          if (typeof AutofillCore !== 'undefined' && AutofillCore.authorisedForQuestion) {
+            const np = AutofillCore.normaliseProfile ? AutofillCore.normaliseProfile(p) : p;
+            authorisedFor = (sentence) => AutofillCore.authorisedForQuestion(sentence, np);
+          }
+          const where = String((jobInfo && jobInfo.location) || '');
+          const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
+          if (cvTextOut) cvTextOut = CvPolish.polishCv(cvTextOut, { usJob: usStyle, authorisedFor }).text;
           if (coverTextOut) {
             const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
-            let authorisedFor;
-            if (typeof AutofillCore !== 'undefined' && AutofillCore.authorisedForQuestion) {
-              const np = AutofillCore.normaliseProfile ? AutofillCore.normaliseProfile(p) : p;
-              authorisedFor = (sentence) => AutofillCore.authorisedForQuestion(sentence, np);
-            }
-            const where = String((jobInfo && jobInfo.location) || '');
-            const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
             coverTextOut = CvPolish.polishLetter(coverTextOut, { usStyle, name, location: [p.city, p.country].filter(Boolean).join(', '),
               email: p.email || '', phone: p.phone || '', linkedin: p.linkedin_url || p.linkedin || '',
               portfolio: p.portfolio_url || p.website || '', company: (jobInfo && jobInfo.company) || '',
