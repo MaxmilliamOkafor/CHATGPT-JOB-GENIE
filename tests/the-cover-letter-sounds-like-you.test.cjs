@@ -147,6 +147,15 @@ console.log('\nTHE LETTERS FROM CHECKED PARTS');
   t('the same employer twice in a row reads "I also"', /At SolimHealth, I designed the AI system for a dementia detection product\. I also developed the clinician dashboard/.test(b), b);
 }
 
+{
+  const story = L.pickStory(S, nametag);
+  const site = 'Dear Hiring Team,\n\n' + story.text + ' That is what drew me to the Full Stack Engineer role at Nametag.\n\n'
+    + 'I reworked the grouping and scoring of anti money laundering alerts in Python at Citigroup. I rewrote the internal campaign diagnostics tool in TypeScript at Meta.\n\nSincerely,\nMax';
+  const o = L.applyOpening(P.polishLetter(site, { usStyle: true, company: 'Nametag', cvText: cv }), story, { title: 'Full Stack Engineer', company: 'Nametag' });
+  t('a result that retells the story goes', (o.match(/anti money laundering/g) || []).length === 1, o);
+  t('"...in TypeScript at Meta." reads "At Meta, I rewrote..."', /\nAt Meta, I rewrote the internal campaign diagnostics tool in TypeScript\./.test(o), o);
+}
+
 console.log('\nWIRED IN');
 const html = fs.readFileSync(path.join(DIR, 'popup.html'), 'utf8');
 const pop = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');

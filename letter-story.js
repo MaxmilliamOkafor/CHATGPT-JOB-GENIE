@@ -129,7 +129,7 @@
    * The letter, opening with the story and one line naming the role.
    * job: { title, company }
    */
-  function applyOpening(letter, story, job) {
+  function placeOpening(letter, story, job) {
     const text = String(letter || '');
     const s = tidy(story && story.text ? story.text : story);
     if (!text || !s) return text;
@@ -184,6 +184,41 @@
       out[next] = out[next].replace(new RegExp('^\\s*At ' + at[1].replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ',\\s+I\\s+(?!also\\b)'), 'There, I also ');
     }
     return out.join('\n');
+  }
+
+  // A later sentence that retells the story ("I reworked the grouping and
+  // scoring of anti money laundering alerts at Citigroup") goes: it says
+  // the same thing twice.
+  function dropRetelling(letter, story) {
+    const st = tokens(story);
+    if (st.size < 6) return letter;
+    const lines = String(letter).split('\n');
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return letter;
+    let first = -1;
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (i <= dear || !t || SIGN_OFF.test(t) || first === -1) {
+        if (i > dear && t && first === -1 && !SIGN_OFF.test(t)) first = i;
+        out.push(lines[i]);
+        continue;
+      }
+      if (lines.slice(i).every((l) => !l.trim() || SIGN_OFF.test(l.trim())) ) { out.push(lines[i]); continue; }
+      const kept = sentencesOf(t).filter((x) => {
+        const xt = [...tokens(x)];
+        return xt.length < 4 || xt.filter((w) => st.has(w)).length / xt.length < 0.6;
+      });
+      if (kept.length) out.push(kept.join(' '));
+      else if (out.length && !out[out.length - 1].trim() && lines[i + 1] !== undefined && !lines[i + 1].trim()) i++;
+    }
+    return out.join('\n');
+  }
+
+  function applyOpening(letter, story, job) {
+    const placed = placeOpening(letter, story, job);
+    const s = tidy(story && story.text ? story.text : story);
+    return s ? dropRetelling(placed, s) : placed;
   }
 
   const api = { parseStories, pickStory, applyOpening, tidy, SENSITIVE, _alreadyIn: alreadyIn };

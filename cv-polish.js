@@ -507,6 +507,12 @@
         // "During my time at SolimHealth," and "In my role at Accenture,"
         // are "At SolimHealth," and "At Accenture,".
         s = s.replace(/^(?:During my time at|In my (?:previous |recent |current |last )?role at|While (?:working )?at|Whilst at|When I was at|Working at) ([A-Z][\w&.'-]*(?:\s[A-Z][\w&.'-]*){0,2}),\s+/, 'At $1, ');
+        // "I rewrote the diagnostics tool in TypeScript at Meta." reads
+        // "At Meta, I rewrote the diagnostics tool in TypeScript."
+        for (const e of employers) {
+          const m = new RegExp('^I (\\w+) (.+?),? at ' + esc(e.name) + '\\.$').exec(s);
+          if (m) { s = 'At ' + e.name + ', I ' + m[1] + ' ' + m[2] + '.'; break; }
+        }
         // The same employer as the sentence before: "I also".
         const atM = /^At ([A-Z][\w&.'-]*(?:\s[A-Z][\w&.'-]*){0,2}),\s+I\s+(?!also\b)/.exec(s);
         if (atM && lastAt && atM[1] === lastAt) s = s.replace(atM[0], 'I also ');
