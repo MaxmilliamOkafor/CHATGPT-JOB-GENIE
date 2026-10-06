@@ -257,7 +257,7 @@ describe('cover letter slots', () => {
 
   it('copy limit is 12 words in a row, so a close retelling of the line passes', () => {
     expect(COPY_RUN).toBe(12);
-    const t = composeResult('cut p99 latency by 38% for the ads delivery platform, parallelising downstream Go calls', 'Meta');
+    const t = composeResult('cut p99 latency by 38% for the ads delivery platform, parallelising downstream Go calls across twelve services', 'Meta');
     expect(copiesRun(t, ctx.cvText.split('\n'))).toBe(false);
     expect(checkResult(t, bullets[0], ctx)).toEqual([]);
     expect(copiesRun('At Meta, I cut p99 latency by 38% for the ads delivery platform by parallelising downstream calls in Go across twelve services.', ctx.cvText.split('\n'))).toBe(true);
@@ -325,7 +325,7 @@ describe('cover letter slots', () => {
     const calls: string[] = [];
     const replies = [
       JSON.stringify({ results: [
-        { line: 1, clause: 'cut p99 latency by 38% for the ads delivery platform, parallelising downstream Go calls' },
+        { line: 1, clause: 'cut p99 latency by 38% for the ads delivery platform, parallelising downstream Go calls across twelve services' },
         { line: 2, clause: 'transformed everything with Terraform at a bank' },
       ], companyFact: 'Nametag is building identity verification for account recovery.', why: 'This connects to my experience.' }),
       JSON.stringify({ results: [
@@ -389,5 +389,24 @@ describe('why adds nothing new', () => {
     expect(checkWhy2('Eucalyptus builds direct-to-patient brands helping thousands of patients access healthcare treatment, which requires security architecture.', fact, ['At SolimHealth, I defined patient data requirements.'], ctx).join()).toContain('repeats the company fact');
     expect(checkWhy2('Patients need strong governance, budgets and leadership, as patient data does.', fact, ['At SolimHealth, I defined patient data requirements.'], ctx).join()).toContain('adds claims');
     expect(checkWhy2('Patient access to treatment depends on patient data, which I defined requirements for.', fact, ['At SolimHealth, I defined patient data requirements.'], ctx)).toEqual([]);
+  });
+});
+
+import { rankLines as rank2, checkAgainstBullet as cab2, profileBullets as pb2 } from '../supabase/functions/tailor-application/letterSlots';
+describe('ranking and numbers', () => {
+  const lines = pb2([
+    { company: 'Citigroup', bullets: ['Led the analysis behind the IFRS 9 staging criteria review across four years of loan data'] },
+    { company: 'SolimHealth', bullets: ['Owned the product roadmap and ran user research for every release of the clinician app'] },
+    { company: 'Meta', bullets: ['Delivered ranking model improvements in Python and PyTorch for the ads platform'] },
+  ]);
+  it('ranks by the top three requirements and the role title, not shared posting words', () => {
+    const desc = 'loan data analysis review staging criteria years models ranking platform python';
+    const r = rank2(lines, ['Figma', 'user research', 'prototyping'], desc, '', 'Senior Product Designer');
+    expect(r[0].company).toBe('SolimHealth');
+  });
+  it('keeps every number from the source line exactly', () => {
+    const b = pb2([{ company: 'Accenture', bullets: ['Led the security architecture for a regulated client and closed all but three gaps found in their ISO 27001 pre-audit'] }])[0];
+    expect(cab2('At Accenture, I led the security architecture for a regulated client, closing nearly all gaps found in their ISO 27001 pre-audit.', b, []).join()).toContain('drops the number "three"');
+    expect(cab2('At Accenture, I led the security architecture for a regulated client, closing all but three gaps found in their ISO 27001 pre-audit.', b, [])).toEqual([]);
   });
 });
