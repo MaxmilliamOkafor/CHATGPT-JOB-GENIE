@@ -156,6 +156,21 @@ console.log('\nTHE LETTERS FROM CHECKED PARTS');
   t('"...in TypeScript at Meta." reads "At Meta, I rewrote..."', /\nAt Meta, I rewrote the internal campaign diagnostics tool in TypeScript\./.test(o), o);
 }
 
+console.log('\nTHE COMPANY PARAGRAPH SAYS WHY (DRAGOS)');
+{
+  const d = ['Maxmilliam Okafor', 'Dublin, Ireland  |  +353 87 426 1508  |  Email: maxokafordev@gmail.com', '', 'Dear Hiring Team,', '',
+    'I am applying for the Senior Customer Success Manager role at Dragos.', '',
+    'At SolimHealth, I designed and delivered artificial intelligence and natural language processing systems for a dementia detection product.', '',
+    'Dragos is the global leader in xOT cybersecurity, combining technology, threat intelligence and expert services to protect critical infrastructure systems.', '',
+    'I am available for a call whenever suits you.', '', 'Kind regards,', 'Maxmilliam Okafor'].join('\n');
+  const o = P.polishLetter(d, { usStyle: false, company: 'Dragos', jobTitle: 'Senior Customer Success Manager', cvText: cv });
+  t('the boast goes: "the global leader in" says "works in"', /\nDragos works in xOT cybersecurity, combining/.test(o) && !/global leader/.test(o), o);
+  t('...and the paragraph says why, naming the role', /protect critical infrastructure systems\. That is the work I want to be part of as your Senior Customer Success Manager\.\n/.test(o), o);
+  t('"artificial intelligence and natural language processing" reads "AI and NLP"', /delivered AI and NLP systems/.test(o), o);
+  t('no "Email:" label in the letter header', /\|  maxokafordev@gmail\.com$/m.test(o) && !/Email:/.test(o), o);
+  t('...and once only', P.polishLetter(o, { usStyle: false, company: 'Dragos', jobTitle: 'Senior Customer Success Manager', cvText: cv }) === o);
+}
+
 console.log('\nWIRED IN');
 const html = fs.readFileSync(path.join(DIR, 'popup.html'), 'utf8');
 const pop = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');

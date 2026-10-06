@@ -399,6 +399,10 @@
         else lines.splice(at + 1, 0, url);
       }
     }
+    // "Email: max@..." in the letter header: the address says what it is.
+    const dearAt = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    lines = lines.map((l, i) => (dearAt === -1 || i < dearAt) && /[|·]/.test(l)
+      ? l.replace(/(^|[|·]\s*)(?:e-?mail|phone|mobile|tel)\s*:\s*/gi, '$1') : l);
     lines = humanLetter(lines, o);
     return fixNames(lines.join('\n'));
   }
@@ -583,6 +587,7 @@
         s = s.replace(/\s+(?:significantly|substantially|dramatically|greatly|effectively|efficiently|seamlessly|successfully)(?=[\s,.;])/gi, '')
           .replace(/\b(?:impactful|innovative|cutting[- ]edge|state[- ]of[- ]the[- ]art|world[- ]class|best[- ]in[- ]class|seamless|robust)\s+/gi, '')
           .replace(/\bactionable insights\b/gi, 'insights')
+          .replace(/\bartificial intelligence\b(?! \(AI\))/gi, 'AI').replace(/\bnatural language processing\b(?! \(NLP\))/gi, 'NLP').replace(/\bmachine learning \(ML\)/gi, 'machine learning')
           .replace(/\bleverag(e|es|ed|ing)\b/gi, (m0, e) => ({ e: 'use', es: 'uses', ed: 'used', ing: 'using' })[e.toLowerCase()])
           .replace(/\butili[sz](e|es|ed|ing)\b/gi, (m0, e) => ({ e: 'use', es: 'uses', ed: 'used', ing: 'using' })[e.toLowerCase()]);
         if (employers.length) {
@@ -601,6 +606,35 @@
         if (s && s !== '.') kept.push(s);
       }
       out[i] = kept.join(' ');
+    }
+    // THE COMPANY PARAGRAPH SAYS WHY. "Dragos is the global leader in xOT
+    // cybersecurity, combining..." alone reads as a paragraph that stopped,
+    // in the employer's own marketing words. The boast goes ("the global
+    // leader in X" says "works in X") and one line says why it matters.
+    if (company) {
+      const paras = [];
+      for (let i = dear + 1; i < out.length; i++) {
+        const t = out[i].trim();
+        if (!t) continue;
+        if (/^(?:sincerely|kind regards|best regards|warm regards|regards|yours (?:sincerely|faithfully|truly)|best wishes)[,.]?$/i.test(t)) break;
+        paras.push(i);
+      }
+      const role = String(cleanJobTitle(o.jobTitle || '') || '').trim();
+      for (let k = 0; k < paras.length; k++) {
+        const i = paras[k];
+        let p = out[i].trim();
+        if (p.indexOf(company) !== 0) continue;
+        p = p.replace(new RegExp('^(' + esc(company) + ') is (?:the|a|an) (?:(?:global|world|industry|market|recognised|recognized)[- ])?(?:leading )?leader in\\b', 'i'), '$1 works in')
+          .replace(new RegExp('^(' + esc(company) + ') is (?:the|a|an) (?:world|global|industry)[- ]leading\\b', 'i'), '$1 is a');
+        const sents = sentencesOf(p);
+        const next = paras[k + 1] !== undefined ? out[paras[k + 1]] : '';
+        const closing = !next || /whenever suits you|notice period|right to work|authori[sz]ed to work|citizen/i.test(next);
+        if (sents.length === 1 && !/\bI\b|\bmy\b/.test(p) && closing) {
+          const drew = /drew me to the\b/i.test(out.join(' '));
+          p += role && !drew ? ' That is the work I want to be part of as your ' + role + '.' : ' That is the work I want to be part of.';
+        }
+        out[i] = p;
+      }
     }
     // A paragraph left with nothing in it goes, with the blank line after it.
     const res = [];

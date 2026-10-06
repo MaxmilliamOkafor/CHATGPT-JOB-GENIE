@@ -3237,7 +3237,7 @@
             const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
             coverTextOut = CvPolish.polishLetter(coverTextOut, { usStyle, name, location: [p.city, p.country].filter(Boolean).join(', '),
               email: p.email || '', phone: p.phone || '', linkedin: p.linkedin_url || p.linkedin || '',
-              portfolio: p.portfolio_url || p.website || '', company: (jobInfo && jobInfo.company) || '',
+              portfolio: p.portfolio_url || p.website || '', company: (jobInfo && jobInfo.company) || '', jobTitle: (jobInfo && jobInfo.title) || '',
               cvText: cvTextOut || '', jobLocation: where, authorisedFor });
             if (openingStory && typeof LetterStory !== 'undefined') {
               coverTextOut = LetterStory.applyOpening(coverTextOut, openingStory, { title: (jobInfo && jobInfo.title) || '', company: (jobInfo && jobInfo.company) || '' });
