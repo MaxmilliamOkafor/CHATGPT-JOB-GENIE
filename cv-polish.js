@@ -483,6 +483,7 @@
     const tools = o.cvText ? cvTools(o.cvText) : new Set();
     const roleLines = String(o.cvText || '').split('\n').filter((l) => /\t/.test(l) && !/^\s*[•●▪◦‣∙·*-]/.test(l)).join(' ');
     let haveClose = false;
+    let lastAt = '';
     for (let i = dear + 1; i < out.length; i++) {
       const t = out[i].trim();
       if (!t) continue;
@@ -492,7 +493,26 @@
         break;
       }
       const kept = [];
-      for (let s of sentencesOf(t)) {
+      // 'Your posting says: "Nametag is building..."' quotes the advert
+      // back at the reader. The fact is kept, said plainly.
+      const plainT = t.replace(/Your (?:job )?(?:posting|advert|ad|listing) (?:says|states|mentions|notes):\s*["“]([^"”]+)["”]\.?/g,
+        (m0, q) => (/^[A-Z]/.test(q) ? q.replace(/[.\s]*$/, '') + '.' : m0));
+      for (let s of sentencesOf(plainT)) {
+        // "I am eager to apply" is the opener every generated letter uses.
+        s = s.replace(/^I am (?:eager|excited|thrilled|delighted|keen|happy|pleased) to apply\b/i, 'I am applying');
+        // "...role at Eucalyptus, where I owned..." says you work there.
+        if (company) s = s.replace(new RegExp('(\\bat ' + esc(company) + '),\\s+where I\\b[^.]*\\.'), '$1.');
+        // "I am an EU citizen, no visa sponsorship needed." is not a sentence.
+        s = s.replace(/\b(I am an? [A-Z][\w-]*(?: [A-Z][\w-]*)? citizen),\s+no (?:visa )?sponsorship (?:is )?(?:needed|required)\./, '$1 and do not need visa sponsorship.');
+        // "During my time at SolimHealth," and "In my role at Accenture,"
+        // are "At SolimHealth," and "At Accenture,".
+        s = s.replace(/^(?:During my time at|In my (?:previous |recent |current |last )?role at|While (?:working )?at|Whilst at|When I was at|Working at) ([A-Z][\w&.'-]*(?:\s[A-Z][\w&.'-]*){0,2}),\s+/, 'At $1, ');
+        // The same employer as the sentence before: "I also".
+        const atM = /^At ([A-Z][\w&.'-]*(?:\s[A-Z][\w&.'-]*){0,2}),\s+I\s+(?!also\b)/.exec(s);
+        if (atM && lastAt && atM[1] === lastAt) s = s.replace(atM[0], 'I also ');
+        const named = /^(?:At|There,) ?([A-Z][\w&.'-]*(?:\s[A-Z][\w&.'-]*){0,2})?/.exec(s);
+        lastAt = atM ? atM[1] : (/^I also\b|^There,/.test(s) ? lastAt : (employers.find((e) => new RegExp('\\bat ' + esc(e.name) + '\\b').test(s)) || {}).name || '');
+        void named;
         // A right to work this candidate does not have, in this
         // country or the job's: the sentence goes, the notice period stays.
         if (LETTER_RTW.test(s) && typeof o.authorisedFor === 'function') {

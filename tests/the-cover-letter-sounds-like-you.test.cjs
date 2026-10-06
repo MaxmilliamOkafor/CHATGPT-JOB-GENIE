@@ -126,6 +126,27 @@ console.log('\nTHE TWO LETTERS THE DEPLOYED WEBSITE WROTE');
   t('"particularly motivating" and "professional values" go', !/motivating|professional values/.test(o2), o2);
 }
 
+console.log('\nTHE LETTERS FROM CHECKED PARTS');
+{
+  const nt = ['Dear Hiring Team,', '',
+    'At Meta, I developed backend services in Python. During my time at SolimHealth, I developed a clinician dashboard in TypeScript and React. In my role at Accenture, I introduced Go-based deployment tools.', '',
+    'Your posting says: "Nametag is building identity verification for the moments that matter most: account recovery and help desk resets". It connects to my fraud work.', '',
+    'I am an EU citizen, no visa sponsorship needed. I am available for a call whenever suits you.', '', 'Sincerely,', 'Max'].join('\n');
+  const a = P.polishLetter(nt, { usStyle: true, company: 'Nametag', cvText: cv });
+  t('"During my time at X," and "In my role at X," read "At X,"', /At SolimHealth, I developed a clinician dashboard/.test(a) && /At Accenture, I introduced/.test(a), a);
+  t('the advert is not quoted back: the fact is said plainly', /\nNametag is building identity verification for the moments that matter most: account recovery and help desk resets\. It connects/.test(a) && !/Your posting says/.test(a), a);
+  t('"I am an EU citizen, no visa sponsorship needed." is a full sentence', /I am an EU citizen and do not need visa sponsorship\./.test(a), a);
+
+  const eu = ['Dear Hiring Team,', '',
+    'I am eager to apply for the Senior Product Designer role at Eucalyptus, where I owned the end-to-end design of a dementia detection product at SolimHealth.', '',
+    'At SolimHealth, I designed the AI system for a dementia detection product. While at SolimHealth, I developed the clinician dashboard using React and TypeScript.', '',
+    'I have a notice period of 1 month.', '', 'Kind regards,', 'Max'].join('\n');
+  const b = P.polishLetter(eu, { usStyle: false, company: 'Eucalyptus', cvText: cv });
+  t('"I am eager to apply" becomes "I am applying"', /\nI am applying for the Senior Product Designer role at Eucalyptus\./.test(b), b);
+  t('"at Eucalyptus, where I owned..." (a job never held there) is cut', !/where I owned/.test(b), b);
+  t('the same employer twice in a row reads "I also"', /At SolimHealth, I designed the AI system for a dementia detection product\. I also developed the clinician dashboard/.test(b), b);
+}
+
 console.log('\nWIRED IN');
 const html = fs.readFileSync(path.join(DIR, 'popup.html'), 'utf8');
 const pop = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
