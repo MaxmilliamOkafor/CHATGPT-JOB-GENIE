@@ -15,7 +15,7 @@
  */
 (function (global) {
   'use strict';
-  const ENGINE_FILES = ['application-confirmed.js', 'autofill-core.js', 'application-validator.js', 'written-answers.js', 'apply-engine.js'];
+  const ENGINE_FILES = ['application-confirmed.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'apply-engine.js'];
   const MAX_STEPS = 16;
   const K_ACCOUNT = 'jg_ats_account';     // { email, password }
   const K_KNOWN = 'jg_ats_accounts';      // employer key -> when the account was made

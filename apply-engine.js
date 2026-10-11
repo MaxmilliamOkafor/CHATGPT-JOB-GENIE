@@ -550,6 +550,7 @@
       if (!visible(el) || norm(el.value) || el.readOnly || el.disabled) continue;
       const label = labelOf(el);
       if (!label) continue;
+      if (core.isTrapField && core.isTrapField(el, label)) continue;   // a bot trap: never filled
       const a = savedAnswerFor(label, saved);
       if (a && core.setValue(el, a)) { fromSaved++; continue; }
       if (el.tagName === 'TEXTAREA' || WRITTEN.test(label)) {
@@ -651,7 +652,11 @@
         return { state: 'submitting', filled: f.filled, check: k, label: controlText(submit).slice(0, 40) };
       }
     }
-    return { state: needs || k.written.some((w) => w.required) ? 'needs-you' : 'ready', filled: f.filled, check: k };
+    const state = needs || k.written.some((w) => w.required) ? 'needs-you' : 'ready';
+    // Needs you: the fields are outlined on the page and listed, so the
+    // tab opens on exactly what to answer.
+    if (state === 'needs-you' && global.JGFieldGuide) { try { global.JGFieldGuide.show(); } catch (e) {} }
+    return { state, filled: f.filled, check: k };
   }
 
   global.JGApplyEngine = { __v: 1, probe, step, classify, isSubmitLabel, similarity, savedAnswerFor };

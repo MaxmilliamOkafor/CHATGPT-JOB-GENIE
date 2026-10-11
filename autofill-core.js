@@ -49,12 +49,77 @@
     return String(v).replace(/["\\]/g, '\\$&');
   }
 
+  // ===================================================================
+  // FIELDS INSIDE PAGE COMPONENTS (open shadow roots)
+  // Some career sites (SAP SuccessFactors among them) build the form out
+  // of web components, so querySelectorAll on the page never sees the
+  // inputs and they stayed empty. Every open shadow root is searched too.
+  // ===================================================================
+  function deepQueryAll(scope, selector, limit) {
+    const out = [];
+    const max = limit || 3000;
+    const seen = new Set();
+    const walk = (root) => {
+      if (!root || seen.has(root) || out.length >= max) return;
+      seen.add(root);
+      try { for (const el of root.querySelectorAll(selector)) { out.push(el); if (out.length >= max) return; } } catch (e) {}
+      try {
+        const all = root.querySelectorAll('*');
+        for (let i = 0; i < all.length && out.length < max; i++) if (all[i].shadowRoot) walk(all[i].shadowRoot);
+      } catch (e) {}
+    };
+    walk(scope || document);
+    return out;
+  }
+  // The document or shadow root an element lives in, for id lookups.
+  function _rootOf(el) {
+    try { const r = el.getRootNode && el.getRootNode(); if (r && r.querySelector) return r; } catch (e) {}
+    return (el && el.ownerDocument) || document;
+  }
+
+  // ===================================================================
+  // HONEYPOT FIELDS
+  // A form may hide a field that only a bot would fill ("leave this
+  // blank", name="honeypot", moved off the page). Filling it marks the
+  // application as a bot and it is dropped without anyone seeing it.
+  // These are never filled and never counted as missing.
+  // ===================================================================
+  const TRAP_WORDS = /\bhoney[\s_-]*pot\b|\bhoneypot\b|\bbot[\s_-]*(?:field|trap|check)\b|\bspam[\s_-]*(?:trap|check)\b|\brobots?\s+only\b|\bleave\s+(?:this\s+)?(?:field\s+)?(?:blank|empty)\b|\bdo\s+not\s+(?:enter|fill|complete|change)\b[^.!?]{0,80}\b(?:human|blank|empty|field)\b|\bif\s+you\s+are\s+(?:a\s+)?human\b|\bhumans?\s+(?:should|must)\s+(?:not|leave)\b/i;
+  function isTrapField(el, label) {
+    try {
+      if (!el || !el.getAttribute) return false;
+      const corpus = [label, el.getAttribute('name'), el.id, el.getAttribute('aria-label'), el.getAttribute('placeholder'),
+        el.getAttribute('data-testid'), el.getAttribute('data-qa'), el.className && String(el.className)].filter(Boolean).join(' ');
+      if (TRAP_WORDS.test(corpus)) return true;
+      // Moved off the page or clipped to nothing: a field nobody can see.
+      // Only for typed fields; real checkboxes and radios are often hidden
+      // behind a styled label, and a dropdown's search box is part of it.
+      const type = String(el.type || '').toLowerCase();
+      if (el.tagName === 'INPUT' && !/^(text|email|url|tel|search|number|)$/.test(type)) return false;
+      if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return false;
+      if (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') || el.closest('[role="combobox"],[role="listbox"]')) return false;
+      const win = el.ownerDocument.defaultView;
+      const r = el.getBoundingClientRect();
+      const sx = win.scrollX || 0, sy = win.scrollY || 0;
+      const docW = Math.max(el.ownerDocument.documentElement.scrollWidth || 0, win.innerWidth || 0);
+      const offPage = (r.right + sx) <= 0 || (r.bottom + sy) <= 0 || (r.left + sx) >= docW + 50;
+      const st = win.getComputedStyle(el);
+      const clipped = /rect\(\s*0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?\s*\)/.test(st.clip || '')
+        || (r.width <= 1 && r.height <= 1);
+      if (!offPage && !clipped) return false;
+      // A screen-reader-only label for a real field is clipped too; a
+      // trap has no visible label and is not marked required.
+      const required = el.required || el.getAttribute('aria-required') === 'true';
+      return !required;
+    } catch (e) { return false; }
+  }
+
   function labelFor(el) {
     try {
       if (!el) return '';
       // 1. <label for="id">
       if (el.id) {
-        const l = el.ownerDocument.querySelector('label[for="' + escapeSelector(el.id) + '"]');
+        const l = _rootOf(el).querySelector('label[for="' + escapeSelector(el.id) + '"]');
         if (l && _clean(l.textContent)) return _clean(l.textContent).slice(0, 160);
       }
       // 2. wrapping <label>
@@ -66,7 +131,7 @@
       const lb = el.getAttribute('aria-labelledby');
       if (lb) {
         const parts = lb.split(/\s+/)
-          .map((id) => el.ownerDocument.getElementById(id))
+          .map((id) => (_rootOf(el).getElementById ? _rootOf(el).getElementById(id) : null) || el.ownerDocument.getElementById(id))
           .filter(Boolean)
           .map((n) => _clean(n.textContent))
           .filter(Boolean);
@@ -2042,7 +2107,7 @@
     let alreadySet = 0;
     let answerable = 0;
 
-    const controls = scope.querySelectorAll('input, select, textarea, [role="combobox"], [aria-haspopup="listbox"]');
+    const controls = deepQueryAll(scope, 'input, select, textarea, [role="combobox"], [aria-haspopup="listbox"]');
 
     // DOES THIS FORM ASK FOR THE COUNTRY CODE SEPARATELY?
     //
@@ -2106,6 +2171,7 @@
         // the option text ("Yes"/"No") and yields no answer.
         const label = _withListedPlaces(el, (type === 'radio') ? questionFor(el) : labelFor(el));
         if (!label) continue;
+        if (isTrapField(el, label)) continue;     // a bot trap: never filled
 
         // A control that only offers Yes and No has to be answered as a
         // QUESTION, not as a field. Asked as a field, "are you able to
@@ -2116,7 +2182,7 @@
           boolOpts = Array.prototype.map.call(el.options, (op) => op.textContent);
         } else if (type === 'radio' && el.name) {
           boolOpts = Array.prototype.map.call(
-            doc.querySelectorAll('input[type="radio"][name="' + escapeSelector(el.name) + '"]'),
+            _rootOf(el).querySelectorAll('input[type="radio"][name="' + escapeSelector(el.name) + '"]'),
             (r) => labelFor(r) || r.value
           );
         } else if (type === 'checkbox') {
@@ -2156,7 +2222,7 @@
         } else if (type === 'radio') {
           if (el.name && !seenRadio.has(el.name)) {
             seenRadio.add(el.name);
-            if (fillRadioGroup(doc, el.name, value, label, profile)) { filled++; if (!value) answerable++; }
+            if (fillRadioGroup(_rootOf(el), el.name, value, label, profile)) { filled++; if (!value) answerable++; }
           }
         } else if (type === 'checkbox') {
           if (!value) continue;
@@ -2208,7 +2274,7 @@
     // answered with checkboxes (Workday's disability page). Your saved
     // answer when there is one, else the decline option the form offers;
     // nothing else is ever ticked here.
-    for (const grp of scope.querySelectorAll('fieldset, [role="group"]')) {
+    for (const grp of deepQueryAll(scope, 'fieldset, [role="group"]')) {
       try {
         const boxes = Array.prototype.filter.call(grp.querySelectorAll('input[type="checkbox"]'), (c) => isVisible(c));
         if (boxes.length < 2 || boxes.some((c) => c.checked)) continue;
@@ -2235,7 +2301,7 @@
     // as "Needs you". Each pair is answered exactly like a Yes/No radio
     // group: from the field's own question, and only with a real answer.
     const pressed = new Set();
-    for (const box of scope.querySelectorAll('[class*="yesno" i]')) {
+    for (const box of deepQueryAll(scope, '[class*="yesno" i]')) {
       if (o.shouldContinue && !o.shouldContinue()) break;
       try {
         const buttons = Array.prototype.filter.call(box.querySelectorAll('button'), (b) => /^(yes|no)$/i.test(_clean(b.textContent)));
@@ -2330,7 +2396,7 @@
   global.AutofillCore = {
     __jg: true,
     labelFor, questionFor, answerFor, yesNoFor, isYesNoOptions, fillContainer, loadProfile, isToggleOn, DEFAULT_ON,
-    authorisedCountries, countryInQuestion, authorisedForQuestion, _citizenshipCodes,
+    authorisedCountries, countryInQuestion, authorisedForQuestion, _citizenshipCodes, deepQueryAll, isTrapField,
     normaliseProfile, _fieldOfStudy, _degreeLevel,
     setValue, valueFitsField, fillSelect, fillRadioGroup, fillCustomDropdown, chooseOption, HOW_HEARD,
     isVisible, optionMatches, optionStartsWith, soleMatch, escapeSelector, DEFAULTS, _isDecline,

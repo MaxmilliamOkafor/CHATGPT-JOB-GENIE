@@ -21,6 +21,8 @@
       if (!enabled) return { success: false, reason: 'autofill-disabled', filledCount: 0 };
       const result = await core.fillContainer(document, profile, {shouldContinue: () => enabled});
       const validation = window.ApplicationValidator?.checkRequiredFields();
+      // What your profile could not answer is outlined and listed.
+      if (enabled && validation && validation.missing && validation.missing.length) { try { window.JGFieldGuide?.show(); } catch (e) {} }
       const report = { success: enabled, filledCount: result.filled, alreadySet: result.alreadySet, validation };
       window.JobGenieAutofill.lastResult = report;
       return report;

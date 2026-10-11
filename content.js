@@ -436,6 +436,35 @@
         }
       }
 
+      // JOB TEXT INSIDE PAGE COMPONENTS. Some career sites render the advert
+      // inside web components (open shadow roots), where the selectors above
+      // never look. When what was found is short, the components' text is
+      // read, and used when it reads as a job advert and is longer.
+      try {
+        if (String(info.description || '').trim().length < 400) {
+          const JD_WORDS = /responsibilit|requirement|qualification|about the role|what you.?ll|you will|experience|skills/i;
+          let best = '';
+          const seen = new Set();
+          const walk = (root, depth) => {
+            if (!root || seen.has(root) || depth > 6) return;
+            seen.add(root);
+            let all = [];
+            try { all = root.querySelectorAll('*'); } catch (e) { return; }
+            for (let i = 0; i < all.length && i < 20000; i++) {
+              const sr = all[i].shadowRoot;
+              if (!sr) continue;
+              let t = '';
+              try { t = Array.from(sr.children).map((c) => c.innerText || c.textContent || '').join('\n'); } catch (e) {}
+              t = t.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+              if (t.length > best.length && t.length > 400 && JD_WORDS.test(t)) best = t;
+              walk(sr, depth + 1);
+            }
+          };
+          walk(document, 0);
+          if (best.length > String(info.description || '').length) info = Object.assign({}, info, { description: best.slice(0, 20000), _via: 'components' });
+        }
+      } catch (e) {}
+
       if (typeof JDContext === 'undefined') return info;
       // Nothing to do when this page has the description itself.
       if ((info.description || '').trim().length > 400) return info;
