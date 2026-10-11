@@ -3178,7 +3178,7 @@ class ATSTailor {
       if (auto) this._followupComposeOpened = jobKey;
       // Logged only after the compose window opens, so the history stays
       // an honest record of notes the user actually acted on.
-      await FollowupEmail.markSent(jobKey, { company: ctx.company, email: ctx.email, via: 'compose' });
+      await FollowupEmail.markSent(jobKey, { company: ctx.company, to: ctx.email, email: ctx.email, name: ctx.contactName || '', title: ctx.title || '', via: 'compose' });
       if (!policy.skip) {
         setMsg(files.length
           ? 'Opened in Gmail with ' + files.length + ' attachment(s). Review and press Send.'
@@ -3509,7 +3509,7 @@ class ATSTailor {
       const files = this.followupAttachments();
       await FollowupEmail.send({ to: ctx.email, subject, body, fromName: ctx.myName, attachments: files });
       await FollowupEmail.markSent(jobKey, {
-        to: ctx.email, title: ctx.title, jobId: ctx.jobId, company: ctx.company,
+        to: ctx.email, name: ctx.contactName || '', title: ctx.title, jobId: ctx.jobId, company: ctx.company,
       });
       setMsg('Follow-up sent to ' + ctx.email + ' ✓', 'var(--success)');
       this.showToast('Follow-up email sent', 'success');

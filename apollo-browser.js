@@ -6,6 +6,11 @@
   'use strict';
   const STORE = 'jg_apollo_browser_jobs';
   const TTL = 24 * 60 * 60 * 1000;
+  // People found at each employer, kept 90 days: a second job at the same
+  // company reuses the recruiter already found, with no search and no credit.
+  const PEOPLE = 'jg_apollo_company_contacts';
+  const PEOPLE_TTL = 90 * 24 * 60 * 60 * 1000;
+  const BIG_COUNTRY = /^(?:united states|united kingdom|germany|canada|india|australia)$/;
   const LIMIT_MS = 120000;
   const clean = v => String(v || '').replace(/\s+/g, ' ').trim();
   const companyKey = v => clean(v).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '')
@@ -38,6 +43,12 @@
     const groups = [specialized, ['recruiter', 'talent acquisition', 'talent partner'], E.functionTitles(ctx.title)].filter(g => g.length);
     const country = E.countryOf ? E.countryOf(ctx.location) : '';
     const place = country.replace(/\b\w/g, c => c.toUpperCase());
+    // BIG COUNTRIES, CITY FIRST. A United States search at a large employer
+    // returns the head office first; the recruiter for a New York role is
+    // found by asking for New York. Then the country, then everywhere.
+    const raw = E.cityOf ? E.cityOf(ctx.location) : '';
+    const city = BIG_COUNTRY.test(country) && raw.length >= 3 && !/remote|anywhere|multiple|various|location|flexible/.test(raw)
+      && !(E.countryOf && E.countryOf(raw) === raw) && !/^(?:usa?|uk|u\.s\.a?\.?)$/.test(raw) ? raw.replace(/\b\w/g, c => c.toUpperCase()) : '';
     const names = companyNames(ctx.company);
     const url = (titles, where) => {
       const params = new URLSearchParams({ page: '1', qKeywords: names[1] || names[0] });
@@ -45,7 +56,7 @@
       if (where) params.append('personLocations[]', where);
       return 'https://app.apollo.io/#/people?' + params;
     };
-    return [...new Set([...(place ? groups.map(g => url(g, place)) : []), ...groups.map(g => url(g, ''))])];
+    return [...new Set([...(city ? groups.slice(0, 2).map(g => url(g, city)) : []), ...(place ? groups.map(g => url(g, place)) : []), ...groups.map(g => url(g, ''))])];
   }
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   async function bounded(promise, ms = 6000) {
@@ -316,6 +327,50 @@
         'Ownership of this vacancy is not confirmed'] };
   }
 
+  // THE SAME RECRUITER, REMEMBERED. Only people whose work email was read
+  // at the employer are kept, per employer, with the date they were found.
+  const memoryKey = ctx => companyKey(companyNames(ctx.company)[0]) || companyKey(ctx.company);
+  async function rememberPeople(ctx, people) {
+    const keep = (people || []).filter(p => p && p.email && p.name && p.title);
+    if (!keep.length) return;
+    const stored = (await chrome.storage.local.get(PEOPLE))[PEOPLE] || {};
+    const now = Date.now();
+    const key = memoryKey(ctx);
+    const prior = (stored[key] || []).filter(p => now - p.at < PEOPLE_TTL && !keep.some(k => k.id === p.id || k.email === p.email));
+    const fresh = keep.map(p => ({ id: p.id, name: p.name, title: p.title, company: p.company, location: p.location || '',
+      email: p.email, verified: !!p.verified, verificationStatus: p.verificationStatus || 'unknown', sourceUrl: p.sourceUrl || '', at: now }));
+    const next = {};
+    for (const [k, v] of Object.entries(stored)) { const live = (v || []).filter(p => now - p.at < PEOPLE_TTL); if (live.length) next[k] = live; }
+    next[key] = [...fresh, ...prior].slice(0, 12);
+    // At most 300 employers, the most recent kept.
+    const keys = Object.keys(next).sort((a, b) => Math.max(...next[b].map(p => p.at)) - Math.max(...next[a].map(p => p.at)));
+    await chrome.storage.local.set({ [PEOPLE]: Object.fromEntries(keys.slice(0, 300).map(k => [k, next[k]])) });
+  }
+  // A remembered person is used only when they fit THIS job as well: the
+  // same filter and score as a fresh search, the work email still at the
+  // employer's domain, and a role that recruits or manages this field.
+  async function recallPeople(ctx) {
+    const E = root.ContactEnrichment;
+    const now = Date.now();
+    const list = (((await chrome.storage.local.get(PEOPLE))[PEOPLE] || {})[memoryKey(ctx)] || []).filter(p => now - p.at < PEOPLE_TTL);
+    if (!list.length) return [];
+    const out = [];
+    for (const p of rank(list, ctx)) {
+      const r = E.relevance ? E.relevance(p, ctx) : { role: 'recruiter', country: 'unknown' };
+      if (r.role === 'other' || r.country === 'other') continue;
+      // A place neither side can name ("Tokyo, Japan") is not a match: the
+      // person's own country must appear in the job's location, unless the
+      // job is remote or gives no place.
+      const jobLoc = clean(ctx.location).toLowerCase();
+      const theirs = clean(String(p.location || '').split(',').pop()).toLowerCase();
+      if (r.country !== 'same' && jobLoc && !/remote|anywhere/.test(jobLoc) && !(theirs && jobLoc.includes(theirs))) continue;
+      const hit = resultFor(p, { ...ctx });
+      if (hit) out.push({ ...hit, remembered: true, foundAt: new Date(p.at).toISOString(),
+        matchReasons: [...hit.matchReasons, 'Found at ' + p.company + ' on ' + new Date(p.at).toLocaleDateString('en-GB') + ' (no new search or credit)'] });
+    }
+    return out;
+  }
+
   let active = null;
   let queue = Promise.resolve();
   const inFlight = new Map();
@@ -352,6 +407,17 @@
     // not spend again on the same person within the same application.
     const revealed = previous && Date.now() - previous.at < TTL ? previous.revealed || [] : [];
     if (previous?.state === 'running' && Date.now() - previous.at < LIMIT_MS) return fail('apollo-busy');
+    // Someone already found at this employer, who fits this job: no tab,
+    // no search, no credit.
+    try {
+      const known = await recallPeople(ctx);
+      if (known.length) {
+        const memo = { ok: true, results: known.slice(0, 5), source: 'apollo-browser', remembered: true,
+          trace: ['Used ' + known[0].name + ', found at ' + ctx.company + ' on ' + new Date(known[0].foundAt).toLocaleDateString('en-GB') + '. No search, no credit.'] };
+        await save(key, { state: 'complete', revealed, company: ctx.company, title: ctx.title, location: ctx.location, result: memo });
+        return memo;
+      }
+    } catch (_) { /* memory unreadable: search as usual */ }
     let tab, result = fail('apollo-timeout');
     const started = Date.now();
     const deadline = started + LIMIT_MS;
@@ -505,9 +571,10 @@
     } finally {
       if (tab?.id) { try { await bounded(chrome.tabs.remove(tab.id)); } catch (_) {} }
       await status(result.ok ? 'complete' : 'attention');
+      try { if (result.ok && result.results?.length) await rememberPeople(ctx, result.results); } catch (_) {}
     }
     return result;
   }
-  root.ApolloBrowser = { lookup, pageStep, rank, resultFor, jobKey, searchUrls, companyNames };
+  root.ApolloBrowser = { lookup, pageStep, rank, resultFor, jobKey, searchUrls, companyNames, rememberPeople, recallPeople, PEOPLE };
   if (typeof module !== 'undefined') module.exports = root.ApolloBrowser;
 })(globalThis);

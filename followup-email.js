@@ -1307,6 +1307,10 @@
     // override the gap and impose a month-long wait instead of 5 days.
     perCompanyMaxInWindow: 6,
     perCompanyWindowDays: 30,
+    // One note per PERSON per 30 days, whatever the role. Apply to three
+    // jobs at one employer and the same recruiter is the best contact for
+    // all three: three notes in one inbox read as spam.
+    perPersonWindowDays: 30,
   };
 
   const DAY_MS = 86400000;
@@ -1349,7 +1353,8 @@
     const addr = String(email || '').toLowerCase();
     const comp = _normCompany(company);
 
-    const toSameAddress = entries.filter((e) => String(e.to || '').toLowerCase() === addr && addr);
+    // Notes opened in Gmail were logged under "email", sent ones under "to".
+    const toSameAddress = entries.filter((e) => addr && String(e.to || e.email || '').toLowerCase() === addr);
     // The same employer under another spelling still counts: "Theadvocates",
     // "The Advocates" and "The Advocates - Driggs, Bills & Day" are one firm,
     // and so is anyone else at the same work domain. Their inboxes keep
@@ -1377,6 +1382,20 @@
         reasons: ['Already followed up on this exact posting (' +
           new Date(log[jobKey].at).toLocaleDateString('en-GB') + ') - skipping.'],
         warnings, history, nextEligibleAt: 0,
+      };
+    }
+
+    // 1b. The same person, for any role, within 30 days: never.
+    const personWindow = SEND_POLICY.perPersonWindowDays * DAY_MS;
+    const toPersonRecently = toSameAddress.filter((e) => now - new Date(e.at).getTime() < personWindow)
+      .sort((a, b) => new Date(b.at) - new Date(a.at));
+    if (toPersonRecently.length) {
+      const last = toPersonRecently[0];
+      return {
+        allowed: false, skip: true, samePerson: true,
+        reasons: ['Already contacted ' + (last.name || addr) + ' for the ' + (last.title || 'other') + ' role on '
+          + new Date(last.at).toLocaleDateString('en-GB') + ' - one note per person every ' + SEND_POLICY.perPersonWindowDays + ' days'],
+        warnings, history, nextEligibleAt: new Date(last.at).getTime() + personWindow,
       };
     }
 

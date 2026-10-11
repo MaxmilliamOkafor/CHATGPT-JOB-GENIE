@@ -115,6 +115,9 @@ test('no-key result reaches automatic recipient selection with its first name', 
   const published = await E.findContacts({ ...ctx, pageEmails: ['hiring@acme.test'] });
   assert.equal(published.source, 'job-page'); assert.equal(sent, 1);
   chrome.scripting.executeScript = async () => [{ result: { reason: 'apollo-login-required' } }];
+  // The recruiter found above would be reused for another Acme job; forget
+  // them so this checks what a sign-in page does to a real search.
+  await chrome.storage.local.set({ [B.PEOPLE]: {} });
   const blocked = await B.lookup({ ...ctx, jobId: 'different-job' });
   assert.equal(blocked.reason, 'apollo-login-required');
 });

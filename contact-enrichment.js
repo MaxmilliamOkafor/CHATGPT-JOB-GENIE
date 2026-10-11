@@ -2080,7 +2080,7 @@
     listProviders, loadConfig, saveConfig, saveKey, clearKey, getCred, resolveProfile,
     createKey, testKey, refreshCred, creditBalance,
     buildQueries, functionTitles, scoreCandidate, isRealEmail, isPersonalEmail,
-    disciplineOf, recruiterCovers, recruiterScope, coverageFit, jobLevel, recruiterLevel, seniorityOf, specialtyFit, isHiringManagerFor, relevance, countryOf: _countryOf,
+    disciplineOf, recruiterCovers, recruiterScope, coverageFit, jobLevel, recruiterLevel, seniorityOf, specialtyFit, isHiringManagerFor, relevance, countryOf: _countryOf, cityOf: _cityOf,
     DEFAULT_ENABLED, DEFAULT_PROVIDER,
     findContacts, bestEmail, clearCache,
     PROVIDERS, TITLE_TIERS,
