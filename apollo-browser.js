@@ -34,6 +34,16 @@
   });
   const jobKey = c => JSON.stringify([c.url, c.jobId, c.company, c.title, c.location, c.domain].map(v => clean(v).toLowerCase()));
   const fail = reason => ({ ok: false, results: [], reason, source: 'apollo-browser' });
+  // The employer's bare domain, never a job board's or a careers host's.
+  const BOARD = /(?:^|\.)(?:greenhouse\.io|lever\.co|ashbyhq\.com|workable\.com|smartrecruiters\.com|myworkdayjobs\.com|myworkdaysite\.com|icims\.com|jobvite\.com|bamboohr\.com|teamtailor\.com|recruitee\.com|personio\.(?:de|com)|rippling\.com|breezy\.hr|linkedin\.com|indeed\.com|glassdoor\.[a-z.]+|wellfound\.com|workatastartup\.com|ycombinator\.com|taleo\.net|successfactors\.(?:com|eu)|oraclecloud\.com|jazzhr\.com|applytojob\.com|dover\.com|gem\.com|pinpointhq\.com)$/i;
+  const employerDomain = d => {
+    let h = clean(d).toLowerCase();
+    if (!h) return '';
+    try { h = new URL(h.includes('://') ? h : 'https://' + h).hostname; } catch (_) { return ''; }
+    h = h.replace(/^www\./, '').replace(/^(?:careers?|jobs?|apply|recruiting|talent|join|work)\./, '');
+    return /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(h) && !BOARD.test(h) ? h : '';
+  };
+  const DOMAIN_OFF = 'jg_apollo_domain_search_off';
   // The job's country first, the whole company after. Page one of a
   // worldwide search at a large employer is often all head office; the
   // recruiter for a Dublin role is found by asking for Ireland.
@@ -56,7 +66,20 @@
       if (where) params.append('personLocations[]', where);
       return 'https://app.apollo.io/#/people?' + params;
     };
-    return [...new Set([...(city ? groups.slice(0, 2).map(g => url(g, city)) : []), ...(place ? groups.map(g => url(g, place)) : []), ...groups.map(g => url(g, ''))])];
+    // THE EMPLOYER'S OWN WEBSITE FIRST. "Acme" also finds Acme Robotics and
+    // Acme Legal; acme.com finds Acme. Rows are still checked against the
+    // employer's name, so a search Apollo does not filter wastes a search,
+    // never a credit.
+    const site = employerDomain(ctx.domain);
+    const byDomain = (titles, where) => {
+      const params = new URLSearchParams({ page: '1' });
+      params.append('qOrganizationDomainsList[]', site);
+      titles.slice(0, 8).forEach(title => params.append('personTitles[]', title));
+      if (where) params.append('personLocations[]', where);
+      return 'https://app.apollo.io/#/people?' + params;
+    };
+    const domainFirst = site && !ctx.noDomainSearch ? [byDomain(groups[0], city || place), byDomain(groups[1] || groups[0], '')] : [];
+    return [...new Set([...domainFirst, ...(city ? groups.slice(0, 2).map(g => url(g, city)) : []), ...(place ? groups.map(g => url(g, place)) : []), ...groups.map(g => url(g, ''))])];
   }
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   async function bounded(promise, ms = 6000) {
@@ -91,8 +114,8 @@
       // a sort added), so the search is compared by what it asks for, not
       // by spelling.
       const norm = (vals) => JSON.stringify(vals.map(v => String(v).toLowerCase().replace(/\s+/g, ' ').trim()).sort());
-      const same = ['qkeywords', 'persontitles[]'].every(k => norm(actual.getAll(k)) === norm(desired.getAll(k)));
-      if (!same) return action === 'snapshot' ? { rows: [], ready: false } : { reason: 'apollo-navigation-changed' };
+      const same = ['qkeywords', 'persontitles[]', 'qorganizationdomainslist[]'].every(k => norm(actual.getAll(k)) === norm(desired.getAll(k)));
+      if (!same) return action === 'snapshot' ? { rows: [], ready: false, mismatch: true } : { reason: 'apollo-navigation-changed' };
     }
 
     // WHICH ADDRESS IN A CELL IS THE WORK ONE.
@@ -355,7 +378,10 @@
     const list = (((await chrome.storage.local.get(PEOPLE))[PEOPLE] || {})[memoryKey(ctx)] || []).filter(p => now - p.at < PEOPLE_TTL);
     if (!list.length) return [];
     const out = [];
+    const avoid = new Set((ctx.avoid || []).map(e => String(e).toLowerCase()));
     for (const p of rank(list, ctx)) {
+      // Written to before and no reply: someone else this time.
+      if (avoid.has(String(p.email || '').toLowerCase())) continue;
       const r = E.relevance ? E.relevance(p, ctx) : { role: 'recruiter', country: 'unknown' };
       if (r.role === 'other' || r.country === 'other') continue;
       // A place neither side can name ("Tokyo, Japan") is not a match: the
@@ -428,7 +454,11 @@
     const status = async state => save(key, { state, revealed, company: ctx.company, title: ctx.title, location: ctx.location, result });
     await status('running');
     try {
-      const queries = searchUrls(ctx);
+      // A domain search Apollo dropped is not tried again for a week.
+      const off = (await chrome.storage.local.get(DOMAIN_OFF))[DOMAIN_OFF];
+      const noDomainSearch = !!(off && Date.now() - off < 7 * 24 * 60 * 60 * 1000);
+      let domainDropped = false;
+      const queries = searchUrls({ ...ctx, noDomainSearch });
       let domain = clean(ctx.domain).toLowerCase();
       try { domain = domain ? new URL(domain.includes('://') ? domain : 'https://' + domain).hostname.replace(/^www\./, '') : ''; } catch (_) { domain = ''; }
       tab = await chrome.tabs.create({ url: 'https://app.apollo.io/#/people', active: false });
@@ -467,18 +497,30 @@
         next.score = E.scoreCandidate(next, {}, ctx);
         if (!prev || (!prev.email && next.email) || (!prev.location && next.location)) found.set(p.id, next);
       };
-      const usable = p => !!resultFor(p, { ...ctx });
+      const avoidList = new Set((ctx.avoid || []).map(e => String(e).toLowerCase()));
+      const usable = p => !!resultFor(p, { ...ctx }) && !avoidList.has(String(p.email || '').toLowerCase());
       for (const query of queries) {
         if (Date.now() >= searchUntil) break;
-        if (skipScoped && /personLocations/.test(query)) continue;
+        const isDomain = /qOrganizationDomainsList/.test(query);
+        if (isDomain && domainDropped) continue;
+        if (skipScoped && !isDomain && /personLocations/.test(query)) continue;
         await chrome.tabs.update(tab.id, { url: query, active: false });
         let snapshot;
+        const began = Date.now();
         const until = Math.min(searchUntil, Date.now() + 15000);
         do {
           snapshot = await step('snapshot', { query, domain });
           if (snapshot.ready) break;
+          // Apollo rewrote the address without the domain: it does not take
+          // that search. Back to the name search at once, and for a week.
+          if (isDomain && snapshot.mismatch && Date.now() - began > 4000) {
+            domainDropped = true;
+            try { await chrome.storage.local.set({ [DOMAIN_OFF]: Date.now() }); } catch (_) {}
+            break;
+          }
           await delay(800);
         } while (Date.now() < until);
+        if (isDomain && domainDropped) { trace.push('Apollo does not search by website here; searched by name.'); continue; }
         // One search that shows nothing readable (a country with nobody in
         // it, worded in a way not recognised) must not end the lookup: the
         // next search may well work. Only if none does is the page unreadable.
@@ -486,7 +528,7 @@
           trace.push('One search showed no readable results; trying the next.');
           // The other searches in the same country will read the same way:
           // go straight to the worldwide ones.
-          if (/personLocations/.test(query)) skipScoped = true;
+          if (/personLocations/.test(query) && !isDomain) skipScoped = true;
           continue;
         }
         readable++;
@@ -499,7 +541,20 @@
         if (fit.some(p => usable(p) && E.relevance(p, ctx).country === 'same') || fit.filter(usable).length >= 2 || fit.length >= 3) break;
       }
       if (!readable) throw new Error('apollo-ui-changed');
-      const ranked = [...found.values()].sort((a, b) => b.score - a.score);
+      // People already written to without a reply are not chosen again, and
+      // no credit is spent revealing them: their Apollo id is known from
+      // when they were found.
+      const avoid = new Set((ctx.avoid || []).map(e => String(e).toLowerCase()));
+      const avoidIds = new Set();
+      if (avoid.size) {
+        try {
+          const all = (await chrome.storage.local.get(PEOPLE))[PEOPLE] || {};
+          for (const list of Object.values(all)) for (const p of list || []) if (avoid.has(String(p.email || '').toLowerCase())) avoidIds.add(p.id);
+        } catch (_) {}
+      }
+      const avoided = p => avoidIds.has(p.id) || avoid.has(String(p.email || '').toLowerCase());
+      if (avoid.size) trace.push('Not choosing ' + [...avoid].join(', ') + ': written to before with no reply.');
+      const ranked = [...found.values()].filter(p => !avoided(p)).sort((a, b) => b.score - a.score);
       const waitFor = async (candidate, ms, revealing) => {
         const until = Math.min(deadline, Date.now() + ms);
         do {
@@ -534,6 +589,7 @@
         // Revealed now or on an earlier run: wait for the address to show.
         if (!shown) shown = await waitFor(candidate, 20000, true);
         const hit = shown && resultFor({ ...candidate, ...shown, loose: candidate.loose, score: candidate.score, location: shown.location || candidate.location }, ctx);
+        if (hit && avoided(hit)) { trace.push(candidate.name + ' was written to before; not chosen.'); continue; }
         if (hit) {
           results.push(hit);
           result = { ok: true, results: results.slice(), source: 'apollo-browser', trace };
@@ -575,6 +631,6 @@
     }
     return result;
   }
-  root.ApolloBrowser = { lookup, pageStep, rank, resultFor, jobKey, searchUrls, companyNames, rememberPeople, recallPeople, PEOPLE };
+  root.ApolloBrowser = { lookup, pageStep, rank, resultFor, jobKey, searchUrls, companyNames, rememberPeople, recallPeople, employerDomain, PEOPLE, DOMAIN_OFF };
   if (typeof module !== 'undefined') module.exports = root.ApolloBrowser;
 })(globalThis);

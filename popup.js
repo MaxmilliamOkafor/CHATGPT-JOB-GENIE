@@ -3397,8 +3397,28 @@ class ATSTailor {
         }
       } catch (e) {}
     }
+    // WHO AT THIS EMPLOYER YOU HAVE ALREADY WRITTEN TO. Someone who replied
+    // means you are already in touch: no new note to a colleague of theirs.
+    // Someone who did not reply is not tried again: Apollo finds someone else.
+    this._apolloAvoid = [];
+    if (typeof FollowupEmail !== 'undefined' && FollowupEmail.checkSendPolicy) {
+      try {
+        const past = await FollowupEmail.checkSendPolicy({ company: ctx.company || this.currentJob?.company || '', email: '', jobKey: '' });
+        for (const h of (past && past.history) || []) {
+          const to = String(h.to || '').toLowerCase();
+          if (!to || this._apolloAvoid.includes(to)) continue;
+          let rep = null;
+          try { if (typeof MailboxCodes !== 'undefined' && MailboxCodes.repliedSince) rep = await MailboxCodes.repliedSince({ email: to, since: h.at }); } catch (e) {}
+          if (rep && rep.ok && rep.replied) {
+            return { state: 'skipped', message: 'Follow-up skipped for ' + (ctx.company || 'this employer') + ': ' + to + ' replied to you on '
+              + new Date(rep.at || Date.now()).toLocaleDateString('en-GB') + ', so you are already in touch. Mention this role in that conversation instead. Apollo was not used.' };
+          }
+          this._apolloAvoid.push(to);
+        }
+      } catch (e) {}
+    }
     this._apolloNow = true;
-    try { await this.followupEnrich(); } finally { this._apolloNow = false; }
+    try { await this.followupEnrich(); } finally { this._apolloNow = false; this._apolloAvoid = []; }
     return null;
   }
 
@@ -4194,6 +4214,8 @@ class ATSTailor {
         location: this.currentJob?.location || '',
         domain: this.followupCompanyDomain(),
         linkedinProfiles: await this.followupProfileHandles(),
+        // People at this employer already written to without a reply.
+        avoid: (this._apolloAvoid || []).slice(0, 20),
       };
       say('');
       say('Searching for:');

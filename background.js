@@ -439,6 +439,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     for (const key of ['company', 'title', 'location', 'domain', 'url', 'jobId']) {
       ctx[key] = String(message.context?.[key] || '').slice(0, 2000);
     }
+    // Addresses already written to at this employer, never chosen again.
+    ctx.avoid = (Array.isArray(message.context?.avoid) ? message.context.avoid : [])
+      .map((e) => String(e || '').toLowerCase().trim()).filter((e) => /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(e)).slice(0, 20);
     ApolloBrowser.lookup(ctx).then(sendResponse, () => sendResponse({ ok: false, results: [], reason: 'apollo-browser-unavailable' }));
     return true;
   }

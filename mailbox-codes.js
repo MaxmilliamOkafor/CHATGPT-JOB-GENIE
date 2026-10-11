@@ -26,6 +26,10 @@
  * mail from after you started that application, only mail naming that
  * employer, never your own sent mail.
  *
+ * And for the follow-up: did someone you wrote to reply? One address, mail
+ * FROM that address only, since the day you wrote to them, never your own
+ * sent mail. An out-of-office or bounce is not a reply.
+ *
  * window.MailboxCodes
  */
 (function (global) {
@@ -243,7 +247,29 @@
     return { ok: false, reason: 'not-yet' };
   }
 
-  const api = { connect, disconnect, isOn, find, extract, findConfirmation, confirmationIn, SCOPE };
+  // ---- did they reply? (for the follow-up) ------------------------------
+  const NOT_A_REPLY = /automatic reply|auto-?reply|out of (?:the )?office|away from (?:the )?office|on leave|undeliverable|delivery (?:status|failure|has failed)|mail delivery|returned mail|no longer (?:with|at)/i;
+  async function repliedSince({ email, since } = {}) {
+    if (!(await isOn())) return { ok: false, reason: 'not-connected' };
+    const t = await token(false).catch(() => '');
+    if (!t) return { ok: false, reason: 'not-connected' };
+    const addr = String(email || '').trim().toLowerCase();
+    if (!/^[^\s@"(){}]+@[^\s@"(){}]+\.[a-z]{2,}$/i.test(addr)) return { ok: false, reason: 'no-address' };
+    const after = Math.floor((new Date(since).getTime() || 0) / 1000);
+    const q = 'from:' + addr + ' -in:sent' + (after > 0 ? ' after:' + after : '');
+    const h = { Authorization: 'Bearer ' + t };
+    const list = await fetch(API + '/messages?maxResults=3&q=' + encodeURIComponent(q), { headers: h }).then((r) => r.json()).catch(() => null);
+    if (!list || list.error) return { ok: false, reason: 'unreadable' };
+    for (const m of (list.messages || [])) {
+      const msg = await fetch(API + '/messages/' + m.id + '?format=metadata&metadataHeaders=Subject&metadataHeaders=From', { headers: h }).then((r) => r.json()).catch(() => null);
+      if (!msg) continue;
+      if (NOT_A_REPLY.test(_header(msg, 'subject') + ' ' + (msg.snippet || ''))) continue;
+      return { ok: true, replied: true, at: Number(msg.internalDate) || 0 };
+    }
+    return { ok: true, replied: false };
+  }
+
+  const api = { connect, disconnect, isOn, find, extract, findConfirmation, confirmationIn, repliedSince, SCOPE };
   global.MailboxCodes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

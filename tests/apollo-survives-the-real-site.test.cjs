@@ -16,9 +16,9 @@ const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const ab = read('apollo-browser.js'), pop = read('popup.js');
 
 t('the search is compared by what it asks for, ignoring case and added settings',
-  /const norm = \(vals\) => JSON\.stringify\(vals\.map\(v => String\(v\)\.toLowerCase\(\)/.test(ab) && /\['qkeywords', 'persontitles\[\]'\]\.every\(k => norm\(actual\.getAll\(k\)\) === norm\(desired\.getAll\(k\)\)\)/.test(ab), 'exact spelling');
+  /const norm = \(vals\) => JSON\.stringify\(vals\.map\(v => String\(v\)\.toLowerCase\(\)/.test(ab) && /\['qkeywords', 'persontitles\[\]', 'qorganizationdomainslist\[\]'\]\.every\(k => norm\(actual\.getAll\(k\)\) === norm\(desired\.getAll\(k\)\)\)/.test(ab), 'exact spelling');
 t('a search with nothing readable moves on to the next', /if \(!snapshot\.ready\) \{[\s\S]{0,300}continue;\s*\}/.test(ab) && !/if \(!snapshot\.ready\) throw new Error\('apollo-ui-changed'\);/.test(ab), 'stops');
-t('...and once one country search reads nothing, the rest go worldwide', /if \(skipScoped && \/personLocations\/\.test\(query\)\) continue;/.test(ab), 'waits on each');
+t('...and once one country search reads nothing, the rest go worldwide', /if \(skipScoped && !isDomain && \/personLocations\/\.test\(query\)\) continue;/.test(ab), 'waits on each');
 t('...the page is called unreadable only if no search read at all', /if \(!readable\) throw new Error\('apollo-ui-changed'\);/.test(ab), 'first failure');
 t('"0 people" and "no records match" read as empty, not as a broken page', /\\b0 \(\?:people\|results\|contacts\|records\)\\b\|no records match/.test(ab), 'missing');
 

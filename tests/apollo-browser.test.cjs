@@ -52,7 +52,10 @@ test('nested gridcells are not counted as duplicate columns', () => {
 test('search URLs use employer keywords and role-title filters', () => {
   for (const url of B.searchUrls(ctx)) {
     const query = new URLSearchParams(new URL(url).hash.split('?')[1]);
-    assert.equal(query.get('qKeywords'), 'Acme'); assert(query.getAll('personTitles[]').length);
+    // The employer's website when it is known, its name otherwise.
+    if (query.getAll('qOrganizationDomainsList[]').length) assert.deepEqual(query.getAll('qOrganizationDomainsList[]'), ['acme.test']);
+    else assert.equal(query.get('qKeywords'), 'Acme');
+    assert(query.getAll('personTitles[]').length);
   }
 });
 test('verification and ambiguous emails are never invented', () => {

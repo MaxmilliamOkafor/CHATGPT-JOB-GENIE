@@ -96,3 +96,96 @@ test('...and elsewhere, or when remote, nothing changes', () => {
   assert.deepEqual([...new Set(places('Remote - United States'))], ['United States', 'world']);
   assert.deepEqual([...new Set(places('United States'))], ['United States', 'world']);
 });
+
+// ---- someone written to with no reply is not tried again --------------
+test('a remembered person written to before is not reused: someone else is found', async () => {
+  store = {};
+  await E.saveConfig({ enabled: true, provider: 'apollo-browser' });
+  await B.rememberPeople(ctxA, [jane]);
+  assert.equal((await B.recallPeople({ ...ctxB, avoid: ['jane@stripe.com'] })).length, 0);
+  let tabs = 0, revealed = [], url = '';
+  const sam = { id: '#/people/sam', name: 'Sam Kelly', title: 'Technical Recruiter', company: 'Stripe', location: 'Dublin, Ireland', canReveal: true };
+  const rows = [{ ...jane, email: '', canReveal: true }, sam];
+  chrome.tabs = { create: async (p) => { tabs++; url = p.url; return { id: 7 }; }, get: async () => ({ url, status: 'complete' }), update: async (_, p) => { url = p.url; }, remove: async () => {} };
+  chrome.scripting = { executeScript: async ({ args }) => {
+    if (args[0] === 'reveal') { revealed.push(args[1].id); return [{ result: { clicked: true } }]; }
+    if (args[0] === 'hover') return [{ result: {} }];
+    return [{ result: { ready: true, rows: rows.map((p) => ({ ...p, email: revealed.includes(p.id) ? p.id.split('/').pop() + '@stripe.com' : '', verified: true })) } }];
+  } };
+  const r = await B.lookup({ ...ctxB, avoid: ['jane@stripe.com'] });
+  assert.equal(tabs, 1, 'a fresh search');
+  assert.deepEqual(revealed, ['#/people/sam'], 'no credit on Jane, one on Sam');
+  assert.equal(r.results[0].email, 'sam@stripe.com');
+  assert.ok(r.trace.some((x) => /Not choosing jane@stripe\.com: written to before with no reply/.test(x)));
+});
+
+const src = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+test('the follow-up passes who was written to, and stops when one of them replied', () => {
+  const pop = src('popup.js');
+  assert.match(pop, /MailboxCodes\.repliedSince\(\{ email: to, since: h\.at \}\)/);
+  assert.match(pop, /replied to you on '[\s\S]{0,120}so you are already in touch\. Mention this role in that conversation instead\. Apollo was not used\./);
+  assert.match(pop, /avoid: \(this\._apolloAvoid \|\| \[\]\)\.slice\(0, 20\)/);
+  assert.match(src('background.js'), /ctx\.avoid = \(Array\.isArray\(message\.context\?\.avoid\)/);
+});
+
+test('a reply is a real reply: an out-of-office is not', async () => {
+  const sess = {};
+  global.chrome = { storage: { local: { get: async (k) => ({ jg_mail_ro_enabled: true }), set: async () => {} },
+    session: { get: async () => ({ jg_mail_ro_token: { token: 't', exp: Date.now() + 3600000 } }), set: async () => {}, remove: async () => {} } } };
+  delete require.cache[require.resolve('../mailbox-codes.js')];
+  const M = require('../mailbox-codes.js');
+  const msgs = { a: { internalDate: String(Date.now()), snippet: 'I am out of the office until Monday', payload: { headers: [{ name: 'Subject', value: 'Automatic reply: Application' }] } },
+    b: { internalDate: String(Date.now()), snippet: 'Thanks Max, happy to chat', payload: { headers: [{ name: 'Subject', value: 'Re: Backend Engineer' }] } } };
+  let asked = '';
+  global.fetch = async (u) => ({ json: async () => {
+    if (/\/messages\?/.test(u)) { asked = decodeURIComponent(u); return { messages: list.map((id) => ({ id })) }; }
+    return msgs[u.match(/messages\/(\w+)/)[1]];
+  } });
+  let list = ['a'];
+  let r = await M.repliedSince({ email: 'jane@stripe.com', since: ago(3) });
+  assert.equal(r.replied, false, 'an out-of-office is not a reply');
+  assert.match(asked, /q=from:jane@stripe\.com -in:sent after:\d+/);
+  list = ['a', 'b'];
+  r = await M.repliedSince({ email: 'jane@stripe.com', since: ago(3) });
+  assert.equal(r.replied, true);
+  global.chrome.storage.local.get = async () => ({ jg_mail_ro_enabled: false });
+  assert.equal((await M.repliedSince({ email: 'jane@stripe.com', since: ago(3) })).reason, 'not-connected');
+});
+
+// ---- the employer's website first ------------------------------------
+test('with the employer website known, Apollo searches by it first', () => {
+  const u = B.searchUrls({ company: 'Stripe', title: 'Senior Software Engineer', location: 'Dublin, Ireland', domain: 'https://careers.stripe.com/jobs' });
+  assert.match(u[0], /qOrganizationDomainsList%5B%5D=stripe\.com/);
+  assert.match(u[1], /qOrganizationDomainsList%5B%5D=stripe\.com/);
+  assert.doesNotMatch(u[2], /qOrganizationDomainsList/);
+  assert.equal(B.employerDomain('job-boards.greenhouse.io'), '', 'a job board is never the employer');
+  assert.equal(B.searchUrls({ company: 'Stripe', title: 'Engineer', location: 'Dublin, Ireland', domain: 'jobs.lever.co' }).some((x) => /Domains/.test(x)), false);
+});
+test('...and if Apollo drops that search, it falls back to the name at once and for a week', async () => {
+  store = {};
+  global.chrome = { storage: { local: {
+    get: (keys, cb) => { const ks = typeof keys === 'string' ? [keys] : keys; const r = Object.fromEntries(ks.map(k => [k, store[k]])); cb?.(r); return Promise.resolve(r); },
+    set: (obj, cb) => { Object.assign(store, obj); cb?.(); return Promise.resolve(); },
+  } } };
+  await E.saveConfig({ enabled: true, provider: 'apollo-browser' });
+  let url = '', domainVisits = 0;
+  const sam = { id: '#/people/sam', name: 'Sam Kelly', title: 'Technical Recruiter', company: 'Stripe', location: 'Dublin, Ireland', email: 'sam@stripe.com', verified: true };
+  chrome.tabs = { create: async (p) => ({ id: 3 }), get: async () => ({ url: url || 'https://app.apollo.io/#/people', status: 'complete' }), update: async (_, p) => { url = p.url; }, remove: async () => {} };
+  chrome.scripting = { executeScript: async ({ args }) => {
+    if (/Domains/.test(url)) { domainVisits++; return [{ result: { rows: [], ready: false, mismatch: true } }]; }
+    if (args[0] === 'hover') return [{ result: {} }];
+    return [{ result: { ready: true, rows: [sam] } }];
+  } };
+  const r = await B.lookup({ ...ctxB, url: 'https://stripe.com/jobs/9' });
+  assert.equal(r.results[0].email, 'sam@stripe.com');
+  assert.ok(r.trace.some((x) => /does not search by website here; searched by name/.test(x)), JSON.stringify(r.trace));
+  assert.ok(store[B.DOMAIN_OFF] > 0, 'remembered for a week');
+  const visits = domainVisits;
+  store[B.PEOPLE] = {};   // a real search this time, not the remembered recruiter
+  let searched = 0;
+  const realStep = chrome.scripting.executeScript;
+  chrome.scripting.executeScript = async (a) => { searched++; return realStep(a); };
+  await B.lookup({ ...ctxB, url: 'https://stripe.com/jobs/10', title: 'Staff Software Engineer' });
+  assert.ok(searched > 0, 'it searched');
+  assert.equal(domainVisits, visits, 'not tried again');
+});
