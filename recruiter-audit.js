@@ -155,26 +155,95 @@
   // because the right replacement requires real domain knowledge).
   // ===================================================================
 
+  // Longest first, so "assisted with" is reported rather than "assisted".
   const WEAK_BULLET_OPENERS = [
-    'responsible for', 'helped', 'helped with', 'helped to', 'assisted',
-    'assisted with', 'worked on', 'worked with', 'participated in',
-    'involved in', 'contributed to', 'in charge of', 'tasked with',
-    'duties included', 'role involved', 'responsibilities included',
+    'responsibilities included', 'responsible for', 'duties included', 'role involved',
+    'participated in', 'contributed to', 'helped with', 'helped to', 'assisted with',
+    'assisted in', 'involved in', 'in charge of', 'tasked with', 'worked on',
+    'worked with', 'supported', 'supporting', 'assisted', 'helped',
   ];
+  const _openerOf = (line) => {
+    const lower = String(line || '').trim().replace(/^([\-*•●▪]|\d+\.)\s+/, '').toLowerCase();
+    return WEAK_BULLET_OPENERS.find((o) => lower.startsWith(o + ' ') || lower === o) || '';
+  };
 
-  function weakVerbAudit(text) {
+  // ===================================================================
+  // WEAK VERBS THE TAILORING ADDED. "Supported the migration of 47
+  // services" where your own CV says "Led the migration ... 47 services":
+  // the tailoring weakened a claim you made, and a recruiter discounts
+  // the bullet. Your bullets are read from the original CV and the
+  // profile's experience. A bullet that clearly retells one of yours
+  // (half its words or more) gets your verb back, but only when the
+  // sentence still reads ("Supported the migration" -> "Led the
+  // migration"); otherwise it is flagged. A verb is never made stronger
+  // than the one you wrote.
+  // ===================================================================
+  const _OPENER_STOP = new Set('the a an and or of to in for with on at by from as into over our its their this that these those was were is are be been'.split(' '));
+  const _openerWords = (t) => new Set((String(t || '').toLowerCase().match(/[a-z0-9£$€%+#.]+/g) || [])
+    .map((w) => w.replace(/[.]+$/, '')).filter((w) => w.length > 2 && !_OPENER_STOP.has(w)));
+  function _originalBullets(originalCV, experience) {
+    const out = [];
+    for (const raw of String(originalCV || '').split('\n')) {
+      const m = /^\s*(?:[\-*•●▪]|\d+\.)\s+(.{12,})$/.exec(raw);
+      if (m) out.push(m[1].trim());
+    }
+    const walk = (v, depth) => {
+      if (depth > 4 || v == null) return;
+      if (typeof v === 'string') { for (const part of v.split(/\n+/)) { const t = part.replace(/^\s*(?:[\-*•●▪]|\d+\.)\s+/, '').trim(); if (t.length >= 12) out.push(t); } return; }
+      if (Array.isArray(v)) { v.forEach((x) => walk(x, depth + 1)); return; }
+      if (typeof v === 'object') for (const k of ['bullets', 'achievements', 'responsibilities', 'description', 'highlights', 'points']) if (k in v) walk(v[k], depth + 1);
+    };
+    walk(experience, 0);
+    return [...new Set(out)];
+  }
+  function _closestOriginal(line, originals) {
+    const mine = _openerWords(line);
+    if (mine.size < 4) return null;
+    let best = null, score = 0;
+    for (const o of originals) {
+      const theirs = _openerWords(o);
+      let same = 0;
+      for (const w of mine) if (theirs.has(w)) same++;
+      const r = same / Math.min(mine.size, theirs.size || 1);
+      if (r > score) { score = r; best = o; }
+    }
+    return score >= 0.5 ? best : null;
+  }
+  const _STARTS_NOUN_PHRASE = /^(?:the|a|an|our|its|their|all|every|each|two|three|four|five|six|seven|eight|nine|ten|\d|[£$€]|[A-Z])/;
+  function restoreStrongOpeners(text, originals) {
+    if (!text || !originals || !originals.length) return { text: text || '', restored: [] };
+    const restored = [];
+    const out = String(text).split('\n').map((raw) => {
+      const m = /^(\s*(?:[\-*•●▪]|\d+\.)\s+)(.+)$/.exec(raw);
+      if (!m) return raw;
+      const opener = _openerOf(m[2]);
+      if (!opener) return raw;
+      const orig = _closestOriginal(m[2], originals);
+      if (!orig || _openerOf(orig)) return raw;            // yours was weak too, or no match
+      const verb = (orig.match(/^[A-Z][a-z]+(?:-[a-z]+)?/) || [''])[0];
+      if (!verb || !/(?:ed|led|built|ran|wrote|drove|cut|set|won|grew|made|took|shipped|oversaw|taught|sold|began|rebuilt|spent)$/i.test(verb)) return raw;
+      const rest = m[2].slice(opener.length).trim();
+      if (!_STARTS_NOUN_PHRASE.test(rest)) return raw;      // "Helped reduce..." stays for you to check
+      restored.push({ from: m[2].slice(0, 70), to: verb + ' ' + rest.slice(0, 60), original: orig.slice(0, 70) });
+      return m[1] + verb + ' ' + rest;
+    });
+    return { text: out.join('\n'), restored };
+  }
+
+  function weakVerbAudit(text, originals) {
     if (!text) return { weak: [] };
     const weak = [];
     const lines = text.split('\n');
     for (const raw of lines) {
-      const line = raw.trim().replace(/^([\-*•]|\d+\.)\s+/, '');
+      const line = raw.trim().replace(/^([\-*•●▪]|\d+\.)\s+/, '');
       if (!line) continue;
-      const lower = line.toLowerCase();
-      for (const opener of WEAK_BULLET_OPENERS) {
-        if (lower.startsWith(opener)) {
-          weak.push({ opener, sample: line.slice(0, 110) });
-          break;
-        }
+      const opener = _openerOf(line);
+      if (opener) {
+        // Added by the tailoring when your own version of the bullet did
+        // not open weakly (or has no counterpart at all).
+        const orig = originals && originals.length ? _closestOriginal(line, originals) : null;
+        const added = !!(originals && originals.length) && !(orig && _openerOf(orig));
+        weak.push({ opener, sample: line.slice(0, 110), added, original: orig ? orig.slice(0, 110) : '' });
       }
       if (weak.length >= 8) break;
     }
@@ -8397,12 +8466,22 @@
       }
     }
 
-    // v2: weak-verb opener flag (warning only -- replacement requires domain knowledge)
+    // v2: weak-verb opener flag. Your own verb comes back where the
+    // tailoring weakened it and the sentence still reads; the rest are
+    // flagged, those the tailoring added apart from those in your CV.
     if (f.weakVerbs) {
-      const w = weakVerbAudit(outCV);
-      if (w.weak.length > 0) {
-        report.warnings.push({ kind: 'weak-bullet-openers', count: w.weak.length, samples: w.weak.slice(0, 3) });
+      const originals = _originalBullets(originalCV, experience);
+      const r = restoreStrongOpeners(outCV, originals);
+      if (r.restored.length) {
+        outCV = r.text;
+        report.fixes.push('weak verbs: ' + r.restored.length + ' bullet(s) given back your own verb ('
+          + r.restored.map((x) => '"' + x.to.split(' ')[0] + '"').join(', ') + ')');
       }
+      const w = weakVerbAudit(outCV, originals);
+      const added = w.weak.filter((x) => x.added);
+      const yours = w.weak.filter((x) => !x.added);
+      if (added.length) report.warnings.push({ kind: 'weak-verbs-added', count: added.length, samples: added.slice(0, 3) });
+      if (yours.length) report.warnings.push({ kind: 'weak-bullet-openers', count: yours.length, samples: yours.slice(0, 3), inProfile: originals.length > 0 });
     }
 
     // The four gaps found by reading what Enhancv, Resume Worded,
@@ -9033,7 +9112,7 @@
     normaliseSkillLabels,
     sanitiseSkillsSection, regroupSkills, stripPaddingTails, leadWithLeadership, repairCoverLetter,
     weaveToolsIntoBullets,
-    ensureTitleInSummary,
+    ensureTitleInSummary, restoreStrongOpeners, weakVerbAudit, _originalBullets,
     moveEmploymentType,
     echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,

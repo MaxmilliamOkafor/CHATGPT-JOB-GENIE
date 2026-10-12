@@ -5204,6 +5204,8 @@ class ATSTailor {
 
   renderAuditWarnings(report) {
     try {
+      // CV text is shown below, so it is escaped.
+      const esc = (v) => String(v == null ? '' : v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
       const host = document.getElementById('aiMatchAnalysis') || document.getElementById('documentsCard');
       if (!host) return;
       let panel = document.getElementById('auditWarningsPanel');
@@ -5236,8 +5238,14 @@ class ATSTailor {
             ? `🚨 ${w.note || 'Tailored CV lost all metrics.'} (${w.count}/${w.totalBullets} bullets unquantified)`
             : `${w.count} of ${w.totalBullets} bullets have no number/metric`,
         'over-long-bullets': (w) => `${w.count} bullet(s) longer than 2 lines`,
+        'weak-verbs-added': (w) => {
+          const s0 = (w.samples && w.samples[0]) || {};
+          return `⚠️ The tailoring opened ${w.count} bullet(s) with a weak verb: "${esc((s0.sample || '').slice(0, 60))}..."`
+            + (s0.original ? ` Your CV says: "${esc(s0.original.slice(0, 60))}..."` : '') + ' Check before sending.';
+        },
         'weak-bullet-openers': (w) =>
-          `${w.count} bullet(s) open with weak verbs (e.g. "${(w.samples && w.samples[0] && w.samples[0].opener) || 'responsible for'}")`,
+          `${w.count} bullet(s) open with weak verbs (e.g. "${esc((w.samples && w.samples[0] && w.samples[0].opener) || 'responsible for')}")`
+          + (w.inProfile ? ' - these are in your own CV too; rewriting them there fixes every CV' : ''),
         'non-action-verb-openers': (w) => `${w.count} bullet(s) don't open with an action verb`,
         'mixed-date-formats': (w) => w.note,
         'missing-standard-headers': (w) => w.note,
