@@ -44,23 +44,28 @@
     return /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(h) && !BOARD.test(h) ? h : '';
   };
   const DOMAIN_OFF = 'jg_apollo_domain_search_off';
-  // HIRING MANAGER FIRST (the owner's choice): the person who runs the team
-  // is the first contact, the recruiter the second. ctx.prefer = 'recruiter'
-  // asks for the recruiter, for the second contact. Within a role, the score.
-  const roleRank = (p, ctx) => {
+  // WHO GETS THE NOTE, in order: someone in the job's country (or where
+  // the place cannot be told) before anyone elsewhere; within that, the
+  // hiring manager before the recruiter (the owner's choice); then the
+  // score. A manager abroad is often not this job's manager; a recruiter
+  // in the job's country usually handles it.
+  const prefRank = (p, ctx) => {
     const E = root.ContactEnrichment;
-    const role = E && E.relevance ? E.relevance(p, ctx).role : 'other';
-    const want = ctx && ctx.prefer === 'recruiter' ? 'recruiter' : 'hiring-manager';
-    return role === want ? 0 : role === 'other' ? 2 : 1;
+    const r = E && E.relevance ? E.relevance(p, ctx) : { role: 'other', country: 'unknown' };
+    if (r.role !== 'hiring-manager' && r.role !== 'recruiter') return 9;   // cannot act on this job: last
+    return (r.country === 'other' ? 2 : 0) + (r.role === 'hiring-manager' ? 0 : 1);
   };
-  const byPreference = ctx => (a, b) => (roleRank(a, ctx) - roleRank(b, ctx)) || (b.score - a.score);
+  const byPreference = ctx => (a, b) => (prefRank(a, ctx) - prefRank(b, ctx)) || (b.score - a.score);
   // The job's country first, the whole company after. Page one of a
   // worldwide search at a large employer is often all head office; the
   // recruiter for a Dublin role is found by asking for Ireland.
   function searchUrls(ctx) {
     const E = root.ContactEnrichment;
     const specialized = E.buildQueries(ctx)[0]?.titles || ['recruiter'];
-    const groups = [specialized, ['recruiter', 'talent acquisition', 'talent partner'], E.functionTitles(ctx.title)].filter(g => g.length);
+    // The hiring manager's titles are searched first: the search stops as
+    // soon as someone suitable in the job's country shows, so a group asked
+    // for last is often never asked at all.
+    const groups = [E.functionTitles(ctx.title), specialized, ['recruiter', 'talent acquisition', 'talent partner']].filter(g => g.length);
     const country = E.countryOf ? E.countryOf(ctx.location) : '';
     const place = country.replace(/\b\w/g, c => c.toUpperCase());
     // BIG COUNTRIES, CITY FIRST. A United States search at a large employer
@@ -88,7 +93,8 @@
       if (where) params.append('personLocations[]', where);
       return 'https://app.apollo.io/#/people?' + params;
     };
-    const domainFirst = site && !ctx.noDomainSearch ? [byDomain(groups[0], city || place), byDomain(groups[1] || groups[0], '')] : [];
+    // Each group in the job's place, the last (any recruiter) worldwide.
+    const domainFirst = site && !ctx.noDomainSearch ? groups.map((g, i) => byDomain(g, i < groups.length - 1 ? city || place : '')) : [];
     return [...new Set([...domainFirst, ...(city ? groups.slice(0, 2).map(g => url(g, city)) : []), ...(place ? groups.map(g => url(g, place)) : []), ...groups.map(g => url(g, ''))])];
   }
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -580,7 +586,7 @@
         const visibleEmail = resultFor(candidate, ctx);
         if (visibleEmail) { results.push(visibleEmail); continue; }
         // Credits go only on someone better than the best already found:
-        // the preferred role first, then the score.
+        // the job's country, then the hiring manager, then the score.
         if (results.length && byPreference(ctx)(candidate, [...results].sort(byPreference(ctx))[0]) >= 0) continue;
         const already = revealed.includes(candidate.id);
         // ONE CREDIT PER JOB, on the best-matched person: the candidates are
@@ -641,6 +647,6 @@
     }
     return result;
   }
-  root.ApolloBrowser = { lookup, pageStep, rank, resultFor, jobKey, searchUrls, companyNames, rememberPeople, recallPeople, employerDomain, PEOPLE, DOMAIN_OFF };
+  root.ApolloBrowser = { lookup, pageStep, rank, byPreference, resultFor, jobKey, searchUrls, companyNames, rememberPeople, recallPeople, employerDomain, PEOPLE, DOMAIN_OFF };
   if (typeof module !== 'undefined') module.exports = root.ApolloBrowser;
 })(globalThis);

@@ -155,9 +155,13 @@ test('a reply is a real reply: an out-of-office is not', async () => {
 // ---- the employer's website first ------------------------------------
 test('with the employer website known, Apollo searches by it first', () => {
   const u = B.searchUrls({ company: 'Stripe', title: 'Senior Software Engineer', location: 'Dublin, Ireland', domain: 'https://careers.stripe.com/jobs' });
-  assert.match(u[0], /qOrganizationDomainsList%5B%5D=stripe\.com/);
-  assert.match(u[1], /qOrganizationDomainsList%5B%5D=stripe\.com/);
-  assert.doesNotMatch(u[2], /qOrganizationDomainsList/);
+  const byDomain = u.filter((x) => /qOrganizationDomainsList%5B%5D=stripe\.com/.test(x)).length;
+  assert.ok(byDomain >= 2, 'searched by the website');
+  assert.ok(u.slice(0, byDomain).every((x) => /qOrganizationDomainsList/.test(x)), 'the website searches come first');
+  assert.doesNotMatch(u[byDomain], /qOrganizationDomainsList/);
+  // The hiring manager's titles are asked for first, not after the recruiters.
+  assert.doesNotMatch(decodeURIComponent(u[0]), /recruit|talent/i);
+  assert.match(decodeURIComponent(u[1]), /recruit/i);
   assert.equal(B.employerDomain('job-boards.greenhouse.io'), '', 'a job board is never the employer');
   assert.equal(B.searchUrls({ company: 'Stripe', title: 'Engineer', location: 'Dublin, Ireland', domain: 'jobs.lever.co' }).some((x) => /Domains/.test(x)), false);
 });
