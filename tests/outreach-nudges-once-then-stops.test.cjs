@@ -112,6 +112,19 @@ const first = (key) => mem[O.KEY][key];
   await O.tick(d);
   t('at most 3 emails: nothing after closing', calls.send.length === 0);
 
+  // ---- Chrome closed for weeks: one step on return, not a burst -------
+  {
+    const j = Object.assign({}, job, { url: 'https://acme.com/jobs/away' });
+    await O.record({ job: j, ctx, template, contact: { email: 'w@acme.com' }, sent: { id: 'w', threadId: 'tw' }, subject: 'S' });
+    NOW += 40 * DAY;
+    ({ d, calls } = deps());
+    await O.tick(d);
+    const r = first(O.keyOf(j));
+    t('back after weeks away: only the nudge goes', calls.send.filter((x) => /^w@/.test(x.to) || x.threadId === 'tw').length === 1 && r.contacts.length === 1);
+    t('and the second contact is counted from that day', r.next.action === 'second' && r.next.at === O.addWorkingDays(NOW, 7));
+    await O.cancel(O.keyOf(j));
+  }
+
   // ---- a reply stops everything ----------------------------------------
   const job2 = Object.assign({}, job, { url: 'https://acme.com/jobs/2' });
   await O.record({ job: job2, ctx, template, contact: { email: 'a@acme.com' }, sent: { id: 'x', threadId: 'tx' }, subject: 'S' });
@@ -202,6 +215,8 @@ const first = (key) => mem[O.KEY][key];
   const h = bg.slice(bg.indexOf("startsWith('JG_OUTREACH_')"), bg.indexOf("startsWith('JG_OUTREACH_')") + 600);
   t('the worker takes outreach messages from the popup only', /sender\.id !== chrome\.runtime\.id/.test(h) && /getURL\('popup\.html'\)/.test(h));
   t('the worker loads outreach and runs it hourly', /importScripts\([^)]*'outreach\.js'/.test(bg) && /periodInMinutes: 60/.test(bg));
+  t('it catches up when Chrome starts and whenever Job Genie is used', /onStartup\.addListener\(outreachCatchUp\)/.test(bg)
+    && /sender\.id === chrome\.runtime\.id\) outreachCatchUp\(\)/.test(bg) && /JG_OUTREACH_WAKE/.test(fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8')));
 
   // ---- the panel in the popup -----------------------------------------
   let JSDOM; try { ({ JSDOM } = require('jsdom')); } catch (e) {}

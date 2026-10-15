@@ -20,9 +20,12 @@
  * (Gmail read access connected): a nudge to someone who already answered
  * is worse than none. Without it they wait, and the panel says why.
  *
- * Runs in the background worker (chrome.alarms, hourly). Every change to
- * the store goes through one queue, so a new note and a scheduled step
- * never overwrite each other.
+ * Runs in the background worker whenever Job Genie is in use: Chrome
+ * starting, the popup opening, a job page being applied to, and hourly
+ * while Chrome is open. A step that fell due while Chrome was closed goes
+ * at the next of these, and the step after it is counted from then.
+ * Every change to the store goes through one queue, so a new note and a
+ * scheduled step never overwrite each other.
  *
  * globalThis.Outreach
  */

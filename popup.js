@@ -2612,6 +2612,8 @@ class ATSTailor {
   }
 
   outreachBind() {
+    // Opening Job Genie is when anything that fell due goes out.
+    this.outreachMessage('JG_OUTREACH_WAKE');
     const panel = document.getElementById('outreachPanel');
     if (!panel) return;
     panel.addEventListener('toggle', () => { if (panel.open) this.outreachRender().catch(() => {}); });
@@ -2681,7 +2683,7 @@ class ATSTailor {
       title.textContent = [rec.job && rec.job.title, rec.job && rec.job.company].filter(Boolean).join(' at ') || rec.key;
       const st = document.createElement('span'); st.className = 'outreach-status outreach-' + rec.status;
       st.textContent = rec.status === 'active'
-        ? (rec.waitingForMail ? 'Waiting for Gmail read access' : rec.next ? NEXT[rec.next.action] + ' ' + day(rec.next.at) : 'Active')
+        ? (rec.waitingForMail ? 'Waiting for Gmail read access' : rec.next ? NEXT[rec.next.action] + ' ' + (rec.next.at <= Date.now() ? 'due now' : day(rec.next.at)) : 'Active')
         : STATUS[rec.status] || rec.status;
       sum.append(title, st);
       row.appendChild(sum);
