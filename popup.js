@@ -2612,21 +2612,12 @@ class ATSTailor {
   }
 
   outreachBind() {
-    // Opening Job Genie is when anything that fell due goes out.
-    this.outreachMessage('JG_OUTREACH_WAKE');
     const panel = document.getElementById('outreachPanel');
     if (!panel) return;
     panel.addEventListener('toggle', () => { if (panel.open) this.outreachRender().catch(() => {}); });
     document.getElementById('outreachPauseBtn')?.addEventListener('click', async () => {
       const on = document.getElementById('outreachPauseBtn').dataset.paused !== '1';
       await this.outreachMessage('JG_OUTREACH_PAUSE', { on });
-      this.outreachRender().catch(() => {});
-    });
-    document.getElementById('outreachCheckBtn')?.addEventListener('click', async () => {
-      const btn = document.getElementById('outreachCheckBtn');
-      btn.disabled = true;
-      await this.outreachMessage('JG_OUTREACH_CHECK');
-      btn.disabled = false;
       this.outreachRender().catch(() => {});
     });
     // Read-only access, so replies are seen before anything more is sent.
@@ -2636,7 +2627,6 @@ class ATSTailor {
       btn.disabled = true;
       try {
         await MailboxCodes.connect();
-        await this.outreachMessage('JG_OUTREACH_CHECK');
       } catch (err) { if (note) note.textContent = String((err && err.message) || err); btn.disabled = false; return; }
       btn.disabled = false;
       this.outreachRender().catch(() => {});
@@ -2683,7 +2673,7 @@ class ATSTailor {
       title.textContent = [rec.job && rec.job.title, rec.job && rec.job.company].filter(Boolean).join(' at ') || rec.key;
       const st = document.createElement('span'); st.className = 'outreach-status outreach-' + rec.status;
       st.textContent = rec.status === 'active'
-        ? (rec.waitingForMail ? 'Waiting for Gmail read access' : rec.next ? NEXT[rec.next.action] + ' ' + (rec.next.at <= Date.now() ? 'due now' : day(rec.next.at)) : 'Active')
+        ? (rec.waitingForMail ? 'Waiting for Gmail read access' : rec.next ? NEXT[rec.next.action] + ' ' + (rec.next.at <= Date.now() ? 'due, goes with your next application' : day(rec.next.at)) : 'Active')
         : STATUS[rec.status] || rec.status;
       sum.append(title, st);
       row.appendChild(sum);
@@ -8601,6 +8591,8 @@ class ATSTailor {
       }
     }
 
+    // Outreach sends only while you apply: anything due goes now.
+    this.outreachMessage('JG_OUTREACH_APPLYING');
     this._tailoringInProgress = true;
 
     // Find the recruiter NOW, as its own step.

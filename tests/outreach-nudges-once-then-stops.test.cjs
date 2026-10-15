@@ -214,9 +214,12 @@ const first = (key) => mem[O.KEY][key];
   const bg = fs.readFileSync(path.join(DIR, 'background.js'), 'utf8');
   const h = bg.slice(bg.indexOf("startsWith('JG_OUTREACH_')"), bg.indexOf("startsWith('JG_OUTREACH_')") + 600);
   t('the worker takes outreach messages from the popup only', /sender\.id !== chrome\.runtime\.id/.test(h) && /getURL\('popup\.html'\)/.test(h));
-  t('the worker loads outreach and runs it hourly', /importScripts\([^)]*'outreach\.js'/.test(bg) && /periodInMinutes: 60/.test(bg));
-  t('it catches up when Chrome starts and whenever Job Genie is used', /onStartup\.addListener\(outreachCatchUp\)/.test(bg)
-    && /sender\.id === chrome\.runtime\.id\) outreachCatchUp\(\)/.test(bg) && /JG_OUTREACH_WAKE/.test(fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8')));
+  const pj = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
+  t('the worker loads outreach', /importScripts\([^)]*'outreach\.js'/.test(bg));
+  t('no timer and no start-up send: only while applying', !/alarms\.create\('jg_outreach'/.test(bg) && !/onStartup\.addListener\(outreachCatchUp\)/.test(bg)
+    && !/sender\.id === chrome\.runtime\.id\) outreachCatchUp/.test(bg) && !/JG_OUTREACH_CHECK|JG_OUTREACH_WAKE/.test(bg + pj));
+  const tailor = pj.slice(pj.indexOf('  async tailorDocuments('), pj.indexOf("this.outreachMessage('JG_OUTREACH_APPLYING')", pj.indexOf('  async tailorDocuments(')) + 60);
+  t('a tailoring run is what sends what is due', /JG_OUTREACH_APPLYING'\) \{ outreachCatchUp\(\)/.test(bg) && /JG_OUTREACH_APPLYING'\);\s*this\._tailoringInProgress = true;/.test(pj) && tailor.length > 100);
 
   // ---- the panel in the popup -----------------------------------------
   let JSDOM; try { ({ JSDOM } = require('jsdom')); } catch (e) {}

@@ -8,12 +8,10 @@ try {
   console.warn('[Job Genie] Apollo browser lookup unavailable:', e && e.message);
 }
 
-// Outreach: the nudge and the second contact. Job Genie is not running
-// around the clock, so nothing waits on a timer alone: steps that fell
-// due while Chrome was closed go the next time you use it (Chrome starts,
-// the popup opens, a job page is applied to), plus an hourly check while
-// Chrome is open. Each catch-up sends a job's next step only; the step
-// after it is counted from then, so a week away never sends two at once.
+// Outreach: the nudge and the second contact. Sent only while you are
+// applying to a job (a tailoring run starts): no timer, nothing on its
+// own. A step that fell due goes with your next application, one step
+// per job, and the step after it is counted from then.
 let outreachLastRun = 0;
 function outreachCatchUp() {
   if (typeof Outreach === 'undefined' || Date.now() - outreachLastRun < 10 * 60000) return;
@@ -22,11 +20,8 @@ function outreachCatchUp() {
 }
 try {
   importScripts('plain-wording.js', 'followup-email.js', 'mailbox-codes.js', 'outreach.js');
-  if (chrome.alarms) {
-    chrome.alarms.get('jg_outreach').then((a) => { if (!a) chrome.alarms.create('jg_outreach', { delayInMinutes: 1, periodInMinutes: 60 }); }).catch(() => {});
-    chrome.alarms.onAlarm.addListener((al) => { if (al && al.name === 'jg_outreach') outreachCatchUp(); });
-  }
-  chrome.runtime.onStartup.addListener(outreachCatchUp);
+  // The hourly check from 3.9.0 is gone.
+  if (chrome.alarms) chrome.alarms.clear('jg_outreach').catch(() => {});
 } catch (e) {
   console.warn('[Job Genie] outreach unavailable:', e && e.message);
 }
@@ -446,9 +441,6 @@ async function processNextBulkJob() {
 
 // Keep service worker alive and handle messages
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  // You are using Job Genie (the popup, or a job page being applied to):
-  // anything Outreach has due goes now.
-  if (sender && sender.id === chrome.runtime.id) outreachCatchUp();
   if (message?.action === 'JG_APOLLO_BROWSER_LOOKUP') {
     // Only our popup may start a lookup, never a website/content script.
     // popup.html itself or a Bulk Apply runner (popup.html?bulkTab=...).
@@ -504,13 +496,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         template: m.template ? { subject: str(m.template.subject, 500), body: str(m.template.body, 8000) } : null,
       }));
     }
-    // The popup opened: the catch-up above has already run.
-    if (message.action === 'JG_OUTREACH_WAKE') { sendResponse({ ok: true }); return false; }
+    // You started applying to a job: anything due goes now.
+    if (message.action === 'JG_OUTREACH_APPLYING') { outreachCatchUp(); sendResponse({ ok: true }); return false; }
     if (message.action === 'JG_OUTREACH_LIST') return done(Outreach.list());
     if (message.action === 'JG_OUTREACH_CANCEL') return done(Outreach.cancel(str(message.key, 2500)));
     if (message.action === 'JG_OUTREACH_NOW') return done(Outreach.sendNow(str(message.key, 2500)));
     if (message.action === 'JG_OUTREACH_PAUSE') return done(Outreach.setPaused(message.on === true));
-    if (message.action === 'JG_OUTREACH_CHECK') return done(Outreach.tick());
     sendResponse({ ok: false, reason: 'unknown' });
     return false;
   }
