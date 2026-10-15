@@ -8,23 +8,16 @@ try {
   console.warn('[Job Genie] Apollo browser lookup unavailable:', e && e.message);
 }
 
-// Outreach: the nudge and the second contact. Sent only while you are
-// applying to a job (a tailoring run starts): no timer, nothing on its
-// own. A step that fell due goes with your next application, one step
-// per job, and the step after it is counted from then.
-let outreachLastRun = 0;
-function outreachCatchUp() {
-  if (typeof Outreach === 'undefined' || Date.now() - outreachLastRun < 10 * 60000) return;
-  outreachLastRun = Date.now();
-  Outreach.tick().catch(() => {});
-}
+// 3.9.0 briefly scheduled follow-up nudges. Removed: one email per
+// application, to the right person. Clear what it left behind (its
+// timer and the documents it kept).
 try {
-  importScripts('plain-wording.js', 'followup-email.js', 'mailbox-codes.js', 'outreach.js');
-  // The hourly check from 3.9.0 is gone.
   if (chrome.alarms) chrome.alarms.clear('jg_outreach').catch(() => {});
-} catch (e) {
-  console.warn('[Job Genie] outreach unavailable:', e && e.message);
-}
+  chrome.storage.local.get(null).then((all) => {
+    const old = Object.keys(all || {}).filter((k) => k === 'jg_outreach' || k === 'jg_outreach_paused' || k.startsWith('jg_outreach_files_'));
+    if (old.length) chrome.storage.local.remove(old);
+  }).catch(() => {});
+} catch (e) {}
 
 // Cross-origin fetch is only available here, so the published-recruiting-
 // address finder runs in the worker rather than the popup.
@@ -457,53 +450,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     for (const key of ['company', 'title', 'location', 'domain', 'url', 'jobId']) {
       ctx[key] = String(message.context?.[key] || '').slice(0, 2000);
     }
-    if (message.context?.prefer === 'recruiter') ctx.prefer = 'recruiter';
     // Addresses already written to at this employer, never chosen again.
     ctx.avoid = (Array.isArray(message.context?.avoid) ? message.context.avoid : [])
       .map((e) => String(e || '').toLowerCase().trim()).filter((e) => /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(e)).slice(0, 20);
     ApolloBrowser.lookup(ctx).then(sendResponse, () => sendResponse({ ok: false, results: [], reason: 'apollo-browser-unavailable' }));
     return true;
-  }
-  // ============ OUTREACH: RECORD A SENT NOTE, AND THE PANEL ============
-  if (typeof message?.action === 'string' && message.action.startsWith('JG_OUTREACH_')) {
-    const page = String(sender.url || '').split(/[?#]/)[0];
-    if (sender.id !== chrome.runtime.id || page !== chrome.runtime.getURL('popup.html') || typeof Outreach === 'undefined') {
-      sendResponse({ ok: false, reason: 'unauthorized' });
-      return false;
-    }
-    const str = (v, n) => String(v == null ? '' : v).slice(0, n || 500);
-    const done = (p) => { p.then((r) => sendResponse({ ok: true, result: r }), (e) => sendResponse({ ok: false, reason: str(e && e.message || e) })); return true; };
-    if (message.action === 'JG_OUTREACH_RECORD') {
-      const m = message.input || {};
-      const email = str(m.contact?.email, 254).toLowerCase().trim();
-      if (!/^[^\s@]{1,64}@[^\s@]{1,190}$/.test(email)) { sendResponse({ ok: false, reason: 'bad-address' }); return false; }
-      const job = {};
-      for (const k of ['url', 'title', 'company', 'location', 'domain', 'jobId']) job[k] = str(m.job?.[k], 2000);
-      // The tokens context: plain strings and lists of strings only.
-      const ctx = {};
-      for (const [k, v] of Object.entries(m.ctx || {}).slice(0, 60)) {
-        if (typeof v === 'string' || typeof v === 'number') ctx[str(k, 60)] = str(v, 4000);
-        else if (Array.isArray(v)) ctx[str(k, 60)] = v.slice(0, 40).map((x) => str(x, 300));
-      }
-      const files = (Array.isArray(m.files) ? m.files : []).slice(0, 3)
-        .filter((f) => f && typeof f.base64 === 'string' && f.base64.length < 15000000)
-        .map((f) => ({ filename: str(f.filename, 200).replace(/[\r\n"]/g, ''), base64: f.base64 }));
-      return done(Outreach.record({
-        job, ctx, files,
-        contact: { email, name: str(m.contact?.name, 200), role: str(m.contact?.role, 40), title: str(m.contact?.title, 300) },
-        sent: { id: str(m.sent?.id, 200), threadId: str(m.sent?.threadId, 200) },
-        subject: str(m.subject, 500),
-        template: m.template ? { subject: str(m.template.subject, 500), body: str(m.template.body, 8000) } : null,
-      }));
-    }
-    // You started applying to a job: anything due goes now.
-    if (message.action === 'JG_OUTREACH_APPLYING') { outreachCatchUp(); sendResponse({ ok: true }); return false; }
-    if (message.action === 'JG_OUTREACH_LIST') return done(Outreach.list());
-    if (message.action === 'JG_OUTREACH_CANCEL') return done(Outreach.cancel(str(message.key, 2500)));
-    if (message.action === 'JG_OUTREACH_NOW') return done(Outreach.sendNow(str(message.key, 2500)));
-    if (message.action === 'JG_OUTREACH_PAUSE') return done(Outreach.setPaused(message.on === true));
-    sendResponse({ ok: false, reason: 'unknown' });
-    return false;
   }
   // ============ APPLY FOR ME: POSTING STILL OPEN? ============
   if (message && message.action === 'JG_POSTING_CHECK' && typeof PostingCheck !== 'undefined') {

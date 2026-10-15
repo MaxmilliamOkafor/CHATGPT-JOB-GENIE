@@ -3175,14 +3175,6 @@ body::-webkit-scrollbar-thumb {
 .fu-note { font-size: 10px; line-height: 1.45; color: var(--text-muted); margin: 6px 0 0; }
 .fu-result { font-size: 10.5px; line-height: 1.45; white-space: pre-wrap; margin-top: 9px; }
 .fu-result:empty { display: none; }
-.outreach-counts { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 11px; margin: 6px 0; }
-#outreachNote:empty { display: none; }
-.outreach-row { border-top: 1px solid var(--border, #e5e7eb); padding: 6px 0; font-size: 11px; }
-.outreach-row summary { display: flex; justify-content: space-between; gap: 8px; cursor: pointer; }
-.outreach-job { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.outreach-status { flex-shrink: 0; color: var(--text-secondary, #6b7280); }
-.outreach-replied { color: var(--success, #15803d); font-weight: 600; }
-.outreach-log { margin: 6px 0; padding-left: 16px; line-height: 1.45; }
 .fu-diagnostics {
   display: none;
   white-space: pre-wrap;

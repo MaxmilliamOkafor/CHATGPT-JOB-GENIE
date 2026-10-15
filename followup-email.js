@@ -1238,16 +1238,12 @@
    * Produces text/plain when there is nothing to attach, and
    * multipart/mixed when there is.
    */
-  function buildRaw({ to, subject, body, fromName, attachments, inReplyTo }) {
+  function buildRaw({ to, subject, body, fromName, attachments }) {
     const files = (attachments || []).filter((a) => a && a.base64 && a.filename);
     const head = [];
     if (fromName) head.push('From: ' + _encodeHeader(fromName));
     head.push('To: ' + to);
     head.push('Subject: ' + _encodeHeader(subject));
-    // A reply in the same conversation: the recipient's mail client keeps
-    // it under the first note.
-    const ref = String(inReplyTo || '').replace(/[\r\n]/g, '').trim();
-    if (/^<[^<>\s]+>$/.test(ref)) { head.push('In-Reply-To: ' + ref); head.push('References: ' + ref); }
     head.push('MIME-Version: 1.0');
 
     if (!files.length) {
@@ -1335,23 +1331,20 @@
     });
   }
 
-  async function send({ to, subject, body, fromName, attachments, threadId, inReplyTo, interactive }) {
+  async function send({ to, subject, body, fromName, attachments }) {
     if (!_validEmail(to)) throw new Error('A valid recipient address is required');
     if (!String(subject || '').trim()) throw new Error('Subject is required');
     if (!String(body || '').trim()) throw new Error('Body is required');
 
-    // Sent later from the background there is no window to sign in with:
-    // a silent token or nothing.
-    const token = await getAuthToken(interactive !== false);
-    if (!token) throw new Error('Gmail is not connected (sign in from the popup).');
-    const raw = buildRaw({ to: to.trim(), subject, body, fromName, attachments, inReplyTo });
+    const token = await getAuthToken(true);
+    const raw = buildRaw({ to: to.trim(), subject, body, fromName, attachments });
     const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
       method: 'POST',
       headers: {
         Authorization: 'Bearer ' + token,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify(threadId ? { raw, threadId: String(threadId) } : { raw }),
+      body: JSON.stringify({ raw }),
     });
     if (!res.ok) {
       const txt = await res.text().catch(() => '');
@@ -1374,7 +1367,7 @@
     }
     const json = await res.json().catch(() => ({}));
     console.log(TAG, 'sent', json && json.id);
-    return { ok: true, id: json && json.id, threadId: json && json.threadId };
+    return { ok: true, id: json && json.id };
   }
 
   // Send the rendered template to the user's own address, so they can see
