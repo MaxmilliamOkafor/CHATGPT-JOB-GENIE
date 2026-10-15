@@ -1119,6 +1119,7 @@ class ATSTailor {
     document.getElementById('followupComposeBtn')?.addEventListener('click', () => this.followupCompose());
     document.getElementById('followupTestBtn')?.addEventListener('click', () => this.followupSend({ test: true }));
     document.getElementById('followupSendBtn')?.addEventListener('click', () => this.followupSend({ test: false }));
+    this.outreachBind();
 
     // NEW: Automatic Autofill Toggle (Workday panel)
     document.getElementById('workdayAutofillToggle')?.addEventListener('change', (e) => {
@@ -2586,6 +2587,127 @@ class ATSTailor {
     } catch (e) { return false; }
   }
 
+  // ---- Outreach: what happens after each note ------------------------
+  outreachMessage(action, extra) {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage(Object.assign({ action }, extra || {}), (r) => {
+          resolve(chrome.runtime.lastError || !r ? { ok: false } : r);
+        });
+      } catch (e) { resolve({ ok: false }); }
+    });
+  }
+
+  async outreachRecord({ ctx, subject, files, sent }) {
+    const job = this.currentJob || {};
+    const r = await this.outreachMessage('JG_OUTREACH_RECORD', { input: {
+      job: { url: job.url || ctx.jobUrl || '', title: ctx.title || job.title || '', company: ctx.company || '', location: job.location || '',
+        domain: this.followupCompanyDomain ? this.followupCompanyDomain() : '', jobId: ctx.jobId || job.jobId || '' },
+      ctx, files, subject, sent: sent || {},
+      contact: { email: ctx.email, name: ctx.contactName || '', role: ctx.contactRole || '', title: ctx.contactTitle || '' },
+      template: { subject: document.getElementById('followupSubject')?.value || '', body: document.getElementById('followupBody')?.value || '' },
+    } });
+    this.outreachRender().catch(() => {});
+    return !!(r && r.ok && r.result);
+  }
+
+  outreachBind() {
+    const panel = document.getElementById('outreachPanel');
+    if (!panel) return;
+    panel.addEventListener('toggle', () => { if (panel.open) this.outreachRender().catch(() => {}); });
+    document.getElementById('outreachPauseBtn')?.addEventListener('click', async () => {
+      const on = document.getElementById('outreachPauseBtn').dataset.paused !== '1';
+      await this.outreachMessage('JG_OUTREACH_PAUSE', { on });
+      this.outreachRender().catch(() => {});
+    });
+    document.getElementById('outreachCheckBtn')?.addEventListener('click', async () => {
+      const btn = document.getElementById('outreachCheckBtn');
+      btn.disabled = true;
+      await this.outreachMessage('JG_OUTREACH_CHECK');
+      btn.disabled = false;
+      this.outreachRender().catch(() => {});
+    });
+    // Read-only access, so replies are seen before anything more is sent.
+    document.getElementById('outreachMailBtn')?.addEventListener('click', async () => {
+      const btn = document.getElementById('outreachMailBtn');
+      const note = document.getElementById('outreachNote');
+      btn.disabled = true;
+      try {
+        await MailboxCodes.connect();
+        await this.outreachMessage('JG_OUTREACH_CHECK');
+      } catch (err) { if (note) note.textContent = String((err && err.message) || err); btn.disabled = false; return; }
+      btn.disabled = false;
+      this.outreachRender().catch(() => {});
+    });
+    document.getElementById('outreachList')?.addEventListener('click', async (e) => {
+      const b = e.target && e.target.closest && e.target.closest('button[data-act]');
+      if (!b) return;
+      b.disabled = true;
+      await this.outreachMessage(b.dataset.act === 'cancel' ? 'JG_OUTREACH_CANCEL' : 'JG_OUTREACH_NOW', { key: b.dataset.key });
+      this.outreachRender().catch(() => {});
+    });
+  }
+
+  async outreachRender() {
+    const list = document.getElementById('outreachList');
+    if (!list) return;
+    const r = await this.outreachMessage('JG_OUTREACH_LIST');
+    const o = (r && r.ok && r.result) || { records: [] };
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v || 0); };
+    set('outreachSentToday', o.sentToday); set('outreachScheduled', o.scheduled); set('outreachReplied', o.replied);
+    set('outreachBounced', o.bounced); set('outreachWaiting', o.waiting);
+    const pause = document.getElementById('outreachPauseBtn');
+    if (pause) { pause.dataset.paused = o.paused ? '1' : '0'; pause.textContent = o.paused ? 'Resume all' : 'Pause all'; }
+    const mailOn = typeof MailboxCodes !== 'undefined' && (await MailboxCodes.isOn().catch(() => false));
+    document.getElementById('outreachMailBtn')?.classList.toggle('hidden', !!mailOn);
+    const note = document.getElementById('outreachNote');
+    if (note) note.textContent = o.paused ? 'Paused: nothing is sent until you resume.'
+      : !mailOn ? 'Gmail read access is not connected, so nudges and second contacts wait. Connect it below: it can only read, never send or delete.'
+      : o.waiting ? 'Some steps are waiting until replies can be checked.' : '';
+    const day = (t) => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    const NEXT = { nudge: 'Nudge', second: 'Second contact', close: 'Closes' };
+    const STATUS = { replied: 'Replied', 'no-reply': 'No reply', cancelled: 'Cancelled' };
+    list.textContent = '';
+    if (!o.records.length) {
+      const p = document.createElement('p'); p.className = 'fu-note';
+      p.textContent = 'Nothing yet. Each follow-up you send appears here with its next step.';
+      list.appendChild(p);
+      return;
+    }
+    for (const rec of o.records) {
+      const row = document.createElement('details'); row.className = 'outreach-row';
+      const sum = document.createElement('summary');
+      const title = document.createElement('span'); title.className = 'outreach-job';
+      title.textContent = [rec.job && rec.job.title, rec.job && rec.job.company].filter(Boolean).join(' at ') || rec.key;
+      const st = document.createElement('span'); st.className = 'outreach-status outreach-' + rec.status;
+      st.textContent = rec.status === 'active'
+        ? (rec.waitingForMail ? 'Waiting for Gmail read access' : rec.next ? NEXT[rec.next.action] + ' ' + day(rec.next.at) : 'Active')
+        : STATUS[rec.status] || rec.status;
+      sum.append(title, st);
+      row.appendChild(sum);
+      const ul = document.createElement('ul'); ul.className = 'outreach-log';
+      for (const l of (rec.log || []).slice().reverse()) {
+        const li = document.createElement('li');
+        li.textContent = day(l.at) + ': ' + l.what;
+        ul.appendChild(li);
+      }
+      row.appendChild(ul);
+      if (rec.status === 'active') {
+        const acts = document.createElement('div'); acts.className = 'fu-actions';
+        if (rec.next && rec.next.action !== 'close') {
+          const now = document.createElement('button'); now.className = 'fu-btn'; now.dataset.act = 'now'; now.dataset.key = rec.key;
+          now.textContent = 'Send next step now';
+          acts.appendChild(now);
+        }
+        const c = document.createElement('button'); c.className = 'fu-btn fu-btn-danger'; c.dataset.act = 'cancel'; c.dataset.key = rec.key;
+        c.textContent = 'Cancel';
+        acts.appendChild(c);
+        row.appendChild(acts);
+      }
+      list.appendChild(row);
+    }
+  }
+
   followupAttachments() {
     if (document.getElementById('followupAttachToggle')?.checked === false) return [];
     // A job applied to with the CV uploaded on the website: that CV goes
@@ -3539,11 +3661,14 @@ class ATSTailor {
 
       setMsg('Sending…');
       const files = this.followupAttachments();
-      await FollowupEmail.send({ to: ctx.email, subject, body, fromName: ctx.myName, attachments: files });
+      const sent = await FollowupEmail.send({ to: ctx.email, subject, body, fromName: ctx.myName, attachments: files });
       await FollowupEmail.markSent(jobKey, {
         to: ctx.email, name: ctx.contactName || '', title: ctx.title, jobId: ctx.jobId, company: ctx.company,
       });
-      setMsg('Follow-up sent to ' + ctx.email + ' ✓', 'var(--success)');
+      // Outreach takes it from here: one nudge, then the second contact,
+      // only while nobody replies.
+      const planned = await this.outreachRecord({ ctx, subject, files, sent }).catch(() => false);
+      setMsg('Follow-up sent to ' + ctx.email + ' ✓' + (planned ? ' Outreach will nudge in 7 working days if there is no reply.' : ''), 'var(--success)');
       this.showToast('Follow-up email sent', 'success');
       return { state: 'sent' };
     } catch (e) {

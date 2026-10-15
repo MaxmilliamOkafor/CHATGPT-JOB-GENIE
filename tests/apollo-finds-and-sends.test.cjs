@@ -170,7 +170,8 @@ test('searching stops with time left to read and reveal the email', () => {
   assert.match(src, /const searchUntil = deadline - 45000;/);
   assert.match(src, /if \(Date\.now\(\) >= searchUntil\) break;/);
   // Credits are spent only on someone better than the best already found.
-  assert.match(src, /if \(candidate\.score <= best\) continue;/);
+  // Credits go only on someone better: the preferred role (hiring manager first), then the score.
+  assert.match(src, /if \(results\.length && byPreference\(ctx\)\(candidate, \[\.\.\.results\]\.sort\(byPreference\(ctx\)\)\[0\]\) >= 0\) continue;/);
 });
 
 test('"Remote - US", "Hybrid (USA)" and "Remote - Ireland" name their country', () => {

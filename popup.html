@@ -548,6 +548,30 @@
           </div>
         </details>
 
+        <details id="outreachPanel" class="fu-panel">
+          <summary>📬 Outreach - nudges, second contacts and replies</summary>
+          <div class="fu-body">
+            <p class="fu-note">After each follow-up: if nobody replies in 7 working days, one short nudge in the
+              same thread. Still nothing after 7 more, one note to a second person (usually the recruiter).
+              At most 3 emails per job. Any reply stops it; a bounce moves to the next person; an
+              out-of-office moves the date back. Nothing is sent unless replies can be checked first.</p>
+            <div class="outreach-counts">
+              <span><strong id="outreachSentToday">0</strong> sent today</span>
+              <span><strong id="outreachScheduled">0</strong> scheduled</span>
+              <span><strong id="outreachReplied">0</strong> replied</span>
+              <span><strong id="outreachBounced">0</strong> bounced</span>
+              <span><strong id="outreachWaiting">0</strong> waiting</span>
+            </div>
+            <p class="fu-note" id="outreachNote"></p>
+            <div class="fu-actions">
+              <button id="outreachPauseBtn" class="fu-btn">Pause all</button>
+              <button id="outreachCheckBtn" class="fu-btn">Check replies now</button>
+              <button id="outreachMailBtn" class="fu-btn fu-btn-primary hidden">Connect Gmail read access</button>
+            </div>
+            <div id="outreachList"></div>
+          </div>
+        </details>
+
         <!-- User Location (always shown in CV header as "Dublin, IE | phone | email | extracted location") -->
         <div class="location-setting">
           <label class="setting-label">

@@ -105,7 +105,7 @@ t('an existing token from an earlier setup is adopted, not discarded',
   /Never linked through this path[\s\S]{0,400}_setLinked\(true/.test(fu), 'would ask an already-connected user to reconnect');
 
 // The link must only drop on a REAL revocation, never on ordinary expiry.
-const sendFn=(/async function send\(\{ to, subject, body, fromName, attachments \}\)[\s\S]*?\n  \}/m.exec(fu)||[''])[0];
+const sendFn=(/async function send\(\{ to, subject, body, fromName, attachments[^}]*\}\)[\s\S]*?\n  \}/m.exec(fu)||[''])[0];
 t('a 401 tries a silent reissue before giving up',
   /getAuthToken\(false\)[\s\S]{0,80}recovered/.test(sendFn), 'an hourly expiry would unlink');
 t('the link drops only when the reissue also fails',

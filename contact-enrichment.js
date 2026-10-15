@@ -1997,6 +1997,14 @@
     return { results: out, reason, calls, notes };
   }
 
+  // A work address at this employer, from someone who covers this role,
+  // that the source vouches for. The one test every chosen contact passes.
+  function fitsJob(p, ctx) {
+    return !!p && !isPersonalEmail(p.email) && _companyAgrees(p.company, ctx?.company) === true
+      && (/recruit|talent|hiring|people|human resources/i.test(p.title || '') ? coverageFit(p.title, ctx?.title) !== 'other' : isHiringManagerFor(p.title, ctx?.title))
+      && (p.verified === true || p.source === 'job-poster' || p.source === 'apollo-browser');
+  }
+
   /**
    * The single best contact, or ''. Called by the follow-up composer ONLY
    * after the posting, its structured data and the careers page all came
@@ -2010,7 +2018,7 @@
         // shows this instead of guessing at generic advice.
         profileWhy: r.profileWhy || '', trace: r.trace || [] };
     }
-    const top = r.results.find(p => !isPersonalEmail(p.email) && _companyAgrees(p.company, ctx?.company) === true && (/recruit|talent|hiring|people|human resources/i.test(p.title || '') ? coverageFit(p.title, ctx?.title) !== 'other' : isHiringManagerFor(p.title, ctx?.title)) && (p.verified === true || p.source === 'job-poster' || p.source === 'apollo-browser'));
+    const top = r.results.find(p => fitsJob(p, ctx));
     if (!top) return {email:'',name:'',reason:'needs-recipient-review',alternatives:r.results,requiresReview:true};
     return {
       email: top.email,
@@ -2082,7 +2090,7 @@
     buildQueries, functionTitles, scoreCandidate, isRealEmail, isPersonalEmail,
     disciplineOf, recruiterCovers, recruiterScope, coverageFit, jobLevel, recruiterLevel, seniorityOf, specialtyFit, isHiringManagerFor, relevance, countryOf: _countryOf, cityOf: _cityOf,
     DEFAULT_ENABLED, DEFAULT_PROVIDER,
-    findContacts, bestEmail, clearCache,
+    findContacts, bestEmail, fitsJob, clearCache,
     PROVIDERS, TITLE_TIERS,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.ContactEnrichment;

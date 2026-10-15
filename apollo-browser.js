@@ -44,6 +44,16 @@
     return /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(h) && !BOARD.test(h) ? h : '';
   };
   const DOMAIN_OFF = 'jg_apollo_domain_search_off';
+  // HIRING MANAGER FIRST (the owner's choice): the person who runs the team
+  // is the first contact, the recruiter the second. ctx.prefer = 'recruiter'
+  // asks for the recruiter, for the second contact. Within a role, the score.
+  const roleRank = (p, ctx) => {
+    const E = root.ContactEnrichment;
+    const role = E && E.relevance ? E.relevance(p, ctx).role : 'other';
+    const want = ctx && ctx.prefer === 'recruiter' ? 'recruiter' : 'hiring-manager';
+    return role === want ? 0 : role === 'other' ? 2 : 1;
+  };
+  const byPreference = ctx => (a, b) => (roleRank(a, ctx) - roleRank(b, ctx)) || (b.score - a.score);
   // The job's country first, the whole company after. Page one of a
   // worldwide search at a large employer is often all head office; the
   // recruiter for a Dublin role is found by asking for Ireland.
@@ -379,7 +389,7 @@
     if (!list.length) return [];
     const out = [];
     const avoid = new Set((ctx.avoid || []).map(e => String(e).toLowerCase()));
-    for (const p of rank(list, ctx)) {
+    for (const p of rank(list, ctx).sort(byPreference(ctx))) {
       // Written to before and no reply: someone else this time.
       if (avoid.has(String(p.email || '').toLowerCase())) continue;
       const r = E.relevance ? E.relevance(p, ctx) : { role: 'recruiter', country: 'unknown' };
@@ -554,7 +564,7 @@
       }
       const avoided = p => avoidIds.has(p.id) || avoid.has(String(p.email || '').toLowerCase());
       if (avoid.size) trace.push('Not choosing ' + [...avoid].join(', ') + ': written to before with no reply.');
-      const ranked = [...found.values()].filter(p => !avoided(p)).sort((a, b) => b.score - a.score);
+      const ranked = [...found.values()].filter(p => !avoided(p)).sort(byPreference(ctx));
       const waitFor = async (candidate, ms, revealing) => {
         const until = Math.min(deadline, Date.now() + ms);
         do {
@@ -569,9 +579,9 @@
         if (Date.now() >= deadline) break;
         const visibleEmail = resultFor(candidate, ctx);
         if (visibleEmail) { results.push(visibleEmail); continue; }
-        // Credits go only on someone better than the best already found.
-        const best = results.length ? Math.max(...results.map(r => r.score)) : -Infinity;
-        if (candidate.score <= best) continue;
+        // Credits go only on someone better than the best already found:
+        // the preferred role first, then the score.
+        if (results.length && byPreference(ctx)(candidate, [...results].sort(byPreference(ctx))[0]) >= 0) continue;
         const already = revealed.includes(candidate.id);
         // ONE CREDIT PER JOB, on the best-matched person: the candidates are
         // in score order, so the first one without a free email is the one.
@@ -598,7 +608,7 @@
       }
       // The best address found, but not marked verified in what is on
       // screen: hover its status icon and read the tooltip, once.
-      results.sort((a, b) => b.score - a.score);
+      results.sort(byPreference(ctx));
       const top = results[0];
       if (top && top.verificationStatus !== 'verified' && Date.now() < deadline + 15000) {
         try {
@@ -619,7 +629,7 @@
           }
         } catch (_) { /* the status stays unknown; the address is still offered for review */ }
       }
-      result = { ok: true, results: results.sort((a, b) => b.score - a.score).slice(0, 5),
+      result = { ok: true, results: results.sort(byPreference(ctx)).slice(0, 5),
         source: 'apollo-browser', reason: results.length ? '' : (ctx._otherFirm ? 'apollo-other-firm' : ranked.length ? 'apollo-email-unavailable' : 'no-match'), trace };
     } catch (e) {
       const reason = /^apollo-/.test(e.message || '') ? e.message : 'apollo-browser-unavailable';

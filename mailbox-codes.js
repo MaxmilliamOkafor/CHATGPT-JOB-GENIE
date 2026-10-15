@@ -260,16 +260,43 @@
     const h = { Authorization: 'Bearer ' + t };
     const list = await fetch(API + '/messages?maxResults=3&q=' + encodeURIComponent(q), { headers: h }).then((r) => r.json()).catch(() => null);
     if (!list || list.error) return { ok: false, reason: 'unreadable' };
+    let away = false;
     for (const m of (list.messages || [])) {
       const msg = await fetch(API + '/messages/' + m.id + '?format=metadata&metadataHeaders=Subject&metadataHeaders=From', { headers: h }).then((r) => r.json()).catch(() => null);
       if (!msg) continue;
-      if (NOT_A_REPLY.test(_header(msg, 'subject') + ' ' + (msg.snippet || ''))) continue;
+      const words = _header(msg, 'subject') + ' ' + (msg.snippet || '');
+      if (NOT_A_REPLY.test(words)) { if (/automatic reply|auto-?reply|out of (?:the )?office|away from (?:the )?office|on leave/i.test(words)) away = true; continue; }
       return { ok: true, replied: true, at: Number(msg.internalDate) || 0 };
     }
-    return { ok: true, replied: false };
+    // An out-of-office says they are away, not that they read it.
+    return { ok: true, replied: false, away };
   }
 
-  const api = { connect, disconnect, isOn, find, extract, findConfirmation, confirmationIn, repliedSince, SCOPE };
+  // Did a note to this address bounce? The mail server's own notice, since
+  // the day of the note, naming the address.
+  async function bouncedSince({ email, since } = {}) {
+    if (!(await isOn())) return { ok: false, reason: 'not-connected' };
+    const t = await token(false).catch(() => '');
+    if (!t) return { ok: false, reason: 'not-connected' };
+    const addr = String(email || '').trim().toLowerCase();
+    if (!/^[^\s@"(){}]+@[^\s@"(){}]+\.[a-z]{2,}$/i.test(addr)) return { ok: false, reason: 'no-address' };
+    const after = Math.floor((new Date(since).getTime() || 0) / 1000);
+    const q = '{from:mailer-daemon from:postmaster} "' + addr + '"' + (after > 0 ? ' after:' + after : '');
+    const list = await fetch(API + '/messages?maxResults=1&q=' + encodeURIComponent(q), { headers: { Authorization: 'Bearer ' + t } }).then((r) => r.json()).catch(() => null);
+    if (!list || list.error) return { ok: false, reason: 'unreadable' };
+    return { ok: true, bounced: !!(list.messages && list.messages.length) };
+  }
+
+  // The Message-ID of a note you sent, so a nudge replies in its thread.
+  async function messageIdOf(gmailId) {
+    if (!gmailId || !(await isOn())) return '';
+    const t = await token(false).catch(() => '');
+    if (!t) return '';
+    const msg = await fetch(API + '/messages/' + encodeURIComponent(gmailId) + '?format=metadata&metadataHeaders=Message-ID', { headers: { Authorization: 'Bearer ' + t } }).then((r) => r.json()).catch(() => null);
+    return msg ? (_header(msg, 'message-id') || '') : '';
+  }
+
+  const api = { connect, disconnect, isOn, find, extract, findConfirmation, confirmationIn, repliedSince, bouncedSince, messageIdOf, SCOPE };
   global.MailboxCodes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

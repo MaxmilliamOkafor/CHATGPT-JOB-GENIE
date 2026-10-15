@@ -8,6 +8,18 @@ try {
   console.warn('[Job Genie] Apollo browser lookup unavailable:', e && e.message);
 }
 
+// Outreach: the nudge and the second contact, sent on schedule while
+// the popup is closed.
+try {
+  importScripts('plain-wording.js', 'followup-email.js', 'mailbox-codes.js', 'outreach.js');
+  if (chrome.alarms) {
+    chrome.alarms.get('jg_outreach').then((a) => { if (!a) chrome.alarms.create('jg_outreach', { delayInMinutes: 1, periodInMinutes: 60 }); }).catch(() => {});
+    chrome.alarms.onAlarm.addListener((al) => { if (al && al.name === 'jg_outreach') Outreach.tick().catch(() => {}); });
+  }
+} catch (e) {
+  console.warn('[Job Genie] outreach unavailable:', e && e.message);
+}
+
 // Cross-origin fetch is only available here, so the published-recruiting-
 // address finder runs in the worker rather than the popup.
 try {
@@ -439,11 +451,52 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     for (const key of ['company', 'title', 'location', 'domain', 'url', 'jobId']) {
       ctx[key] = String(message.context?.[key] || '').slice(0, 2000);
     }
+    if (message.context?.prefer === 'recruiter') ctx.prefer = 'recruiter';
     // Addresses already written to at this employer, never chosen again.
     ctx.avoid = (Array.isArray(message.context?.avoid) ? message.context.avoid : [])
       .map((e) => String(e || '').toLowerCase().trim()).filter((e) => /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(e)).slice(0, 20);
     ApolloBrowser.lookup(ctx).then(sendResponse, () => sendResponse({ ok: false, results: [], reason: 'apollo-browser-unavailable' }));
     return true;
+  }
+  // ============ OUTREACH: RECORD A SENT NOTE, AND THE PANEL ============
+  if (typeof message?.action === 'string' && message.action.startsWith('JG_OUTREACH_')) {
+    const page = String(sender.url || '').split(/[?#]/)[0];
+    if (sender.id !== chrome.runtime.id || page !== chrome.runtime.getURL('popup.html') || typeof Outreach === 'undefined') {
+      sendResponse({ ok: false, reason: 'unauthorized' });
+      return false;
+    }
+    const str = (v, n) => String(v == null ? '' : v).slice(0, n || 500);
+    const done = (p) => { p.then((r) => sendResponse({ ok: true, result: r }), (e) => sendResponse({ ok: false, reason: str(e && e.message || e) })); return true; };
+    if (message.action === 'JG_OUTREACH_RECORD') {
+      const m = message.input || {};
+      const email = str(m.contact?.email, 254).toLowerCase().trim();
+      if (!/^[^\s@]{1,64}@[^\s@]{1,190}$/.test(email)) { sendResponse({ ok: false, reason: 'bad-address' }); return false; }
+      const job = {};
+      for (const k of ['url', 'title', 'company', 'location', 'domain', 'jobId']) job[k] = str(m.job?.[k], 2000);
+      // The tokens context: plain strings and lists of strings only.
+      const ctx = {};
+      for (const [k, v] of Object.entries(m.ctx || {}).slice(0, 60)) {
+        if (typeof v === 'string' || typeof v === 'number') ctx[str(k, 60)] = str(v, 4000);
+        else if (Array.isArray(v)) ctx[str(k, 60)] = v.slice(0, 40).map((x) => str(x, 300));
+      }
+      const files = (Array.isArray(m.files) ? m.files : []).slice(0, 3)
+        .filter((f) => f && typeof f.base64 === 'string' && f.base64.length < 15000000)
+        .map((f) => ({ filename: str(f.filename, 200).replace(/[\r\n"]/g, ''), base64: f.base64 }));
+      return done(Outreach.record({
+        job, ctx, files,
+        contact: { email, name: str(m.contact?.name, 200), role: str(m.contact?.role, 40), title: str(m.contact?.title, 300) },
+        sent: { id: str(m.sent?.id, 200), threadId: str(m.sent?.threadId, 200) },
+        subject: str(m.subject, 500),
+        template: m.template ? { subject: str(m.template.subject, 500), body: str(m.template.body, 8000) } : null,
+      }));
+    }
+    if (message.action === 'JG_OUTREACH_LIST') return done(Outreach.list());
+    if (message.action === 'JG_OUTREACH_CANCEL') return done(Outreach.cancel(str(message.key, 2500)));
+    if (message.action === 'JG_OUTREACH_NOW') return done(Outreach.sendNow(str(message.key, 2500)));
+    if (message.action === 'JG_OUTREACH_PAUSE') return done(Outreach.setPaused(message.on === true));
+    if (message.action === 'JG_OUTREACH_CHECK') return done(Outreach.tick());
+    sendResponse({ ok: false, reason: 'unknown' });
+    return false;
   }
   // ============ APPLY FOR ME: POSTING STILL OPEN? ============
   if (message && message.action === 'JG_POSTING_CHECK' && typeof PostingCheck !== 'undefined') {
