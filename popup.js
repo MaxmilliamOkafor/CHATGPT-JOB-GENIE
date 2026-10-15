@@ -2471,6 +2471,18 @@ class ATSTailor {
         : 'a candidate whose background maps onto the core requirements you listed',
       jobUrl: this.currentJob?.url || job.url || '',
       attachmentNames: this.followupAttachments().map((a) => a.filename),
+      // Who reads it (recruiter or hiring manager), and the one result from
+      // this job's tailored CV most worth their time.
+      contactRole: detected.contactRole || '',
+      contactTitle: detected.contactTitle || '',
+      ...(() => {
+        try {
+          const k = this.generatedDocuments?.keywords || {};
+          const list = Array.isArray(k) ? k : [].concat(k.highPriority || [], k.all || []);
+          const pr = FollowupEmail.bestProof ? FollowupEmail.bestProof(this.generatedDocuments?.cv || '', list) : { line: '' };
+          return { proofLine: pr.line, proofKeywords: pr.keywords || [] };
+        } catch (e) { return { proofLine: '', proofKeywords: [] }; }
+      })(),
     };
   }
 

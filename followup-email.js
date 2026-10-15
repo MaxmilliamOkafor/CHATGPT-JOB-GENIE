@@ -31,6 +31,7 @@
   const KEY_TEMPLATES = 'followup_templates';      // template library
   const KEY_ACTIVE = 'followup_active_template';   // selected template id
   const KEY_DEFAULT_SET = 'followup_default_standard_v3';
+  const KEY_SMART_SET = 'followup_default_smart_v1';
   const KEY_ENABLED = 'followup_enabled';
   const KEY_SENT_LOG = 'followup_sent_log';
   const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
@@ -122,6 +123,86 @@
     },
   ];
 
+  // THE NOTE WRITTEN FOR WHO READS IT. A recruiter needs to find the
+  // application and clear it through screening; the hiring manager needs
+  // one reason to look. So the opening and the ask follow the contact's
+  // role, the middle is the one result from this job's tailored CV most
+  // worth reading (with its number), and nothing in it is filler.
+  // Under 130 words, no "I hope you are well", no attachment beyond what
+  // the application already holds.
+  BUILT_IN_TEMPLATES.push({
+    id: 'smart',
+    name: 'Smart: written for recruiter or hiring manager (recommended)',
+    builtIn: true,
+    subject: 'Application for {{job_title}}{{job_id_suffix}}, {{my_name}}',
+    body: [
+      'Dear {{greeting_name}},',
+      '',
+      '{{opening_line}}',
+      '',
+      '{{reference_section}}',
+      '',
+      '{{proof_line}} {{fit_line}}',
+      '',
+      '{{attachment_note}} {{closing_ask}}',
+      '',
+      'Kind regards,',
+      '',
+      'Maxmilliam',
+      '+353 874 261 508',
+      'Maxokafordev@gmail.com',
+      'https://www.linkedin.com/in/maxokafor/',
+    ].join('\n'),
+  });
+
+  // The one result most worth reading, from this job's tailored CV: a
+  // bullet with a figure that names the most of the job's keywords; the
+  // most recent role wins a tie. Retold as "At Citigroup, I rebuilt...".
+  const _escRe = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function bestProof(cvText, keywords) {
+    const kws = [...new Set([].concat(keywords || []).map((k) => String(k || '').toLowerCase().trim()).filter((k) => k.length > 1))].slice(0, 80);
+    const has = (low, k) => new RegExp('(^|[^a-z0-9+#])' + _escRe(k) + '($|[^a-z0-9+#])').test(low);
+    const cands = [];
+    let inExp = false, employer = '', idx = 0;
+    for (const raw of String(cvText || '').split('\n')) {
+      const t = raw.trim();
+      if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; continue; }
+      if (/^[A-Z][A-Z &/]{3,}$/.test(t)) { inExp = false; continue; }
+      if (!inExp || !t) continue;
+      const b = /^(?:[•●▪◦‣∙·*]|-)\s+(.+)$/.exec(t);
+      if (!b) {
+        if (/\b(?:19|20)\d{2}\b/.test(t)) {
+          const name = t.split('\t')[0].replace(/\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b.*$/i, '').replace(/\s+(?:19|20)\d{2}.*$/, '').trim();
+          if (name && name.split(/\s+/).length <= 5) employer = name;
+        }
+        continue;
+      }
+      const text = b[1].trim().replace(/[.\s]+$/, '');
+      const low = text.toLowerCase();
+      const hits = kws.filter((k) => has(low, k));
+      // What the job asks for counts most, then a figure ("47 services",
+      // "£2.6bn", "billions of requests").
+      const figure = /\d|\b(?:hundreds|thousands|millions|billions|million|billion|thousand)\b/i.test(text);
+      cands.push({ text, employer, hits, score: hits.length * 3 + (figure ? 2 : 0) - (idx++) * 0.05 });
+    }
+    cands.sort((a, b) => b.score - a.score);
+    const best = cands[0];
+    if (!best || best.score < 3) return { line: '', keywords: [] };
+    let s = best.text;
+    // Shortened at a clause, never losing its figure.
+    if (s.length > 180) {
+      const cut = s.slice(0, 180);
+      const at = Math.max(cut.lastIndexOf(', '), cut.lastIndexOf('; '));
+      const short = at > 80 ? cut.slice(0, at) : '';
+      const fig = /\d|\b(?:hundreds|thousands|millions|billions|million|billion|thousand)\b/i;
+      if (short && (!fig.test(s) || fig.test(short))) s = short;
+    }
+    const lead = /^[A-Z]{2,}/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1);
+    // The keywords as the CV writes them ("Python", not "python").
+    const shown = best.hits.map((k) => { const m = new RegExp('(?:^|[^A-Za-z0-9+#])(' + _escRe(k) + ')(?![A-Za-z0-9+#])', 'i').exec(best.text); return m ? m[1] : k; });
+    return { line: (best.employer ? 'At ' + best.employer + ', I ' : 'I ') + lead + '.', keywords: shown };
+  }
+
   function _cloneBuiltIns() {
     return BUILT_IN_TEMPLATES.map((t) => Object.assign({}, t));
   }
@@ -195,6 +276,17 @@
           if (!(r && r[KEY_DEFAULT_SET]) && templates.some((t) => t.id === 'standard')) {
             activeId = 'standard';
             try { chrome.storage.local.set({ [KEY_ACTIVE]: 'standard', [KEY_DEFAULT_SET]: true }); } catch (e) {}
+          }
+          // The owner asked for the better note: Smart becomes the default
+          // once, from the untouched Standard. A template picked afterwards,
+          // or one the owner wrote, is never overridden.
+          if (!(r && r[KEY_SMART_SET])) {
+            if (!templates.some((t) => t.id === 'smart')) {
+              const smart = BUILT_IN_TEMPLATES.find((b) => b.id === 'smart');
+              if (smart) templates = templates.concat([Object.assign({}, smart)]);
+            }
+            if (activeId === 'standard') activeId = 'smart';
+            try { chrome.storage.local.set({ [KEY_SMART_SET]: true, [KEY_ACTIVE]: activeId, [KEY_TEMPLATES]: templates }); } catch (e) {}
           }
           const active = templates.find((t) => t.id === activeId) || templates[0];
           resolve({ templates, activeId: active.id, active });
@@ -433,6 +525,22 @@
       my_phone: _prettyPhone(c.myPhone, c.country),
       my_linkedin: _prettyLinkedIn(c.myLinkedin),
       headline: c.headline || 'a candidate whose background maps closely to this role',
+      // Written for who reads it: the hiring manager is asked for a short
+      // call, a recruiter is helped to find and screen the application.
+      opening_line: c.contactRole === 'hiring-manager'
+        ? 'I applied for the ' + (_cleanTitle(c.title) || 'advertised') + ' role on your team' + (c.company ? ' at ' + c.company : '') + ' today' + (jobId ? ', reference ' + jobId : '') + '.'
+        : 'I applied for the ' + (_cleanTitle(c.title) || 'advertised') + ' role' + (c.company ? ' at ' + c.company : '') + ' today, through your careers page under ' + (c.myEmail || 'my email') + '.',
+      // What a recruiter types into the ATS to find the application; a
+      // hiring manager does not need it.
+      reference_section: c.contactRole !== 'hiring-manager' && String(c.referenceBlock || '').trim()
+        ? 'Details to locate my application:\n' + String(c.referenceBlock).trim() : '',
+      proof_line: c.proofLine || '',
+      fit_line: c.proofLine && c.contactRole === 'hiring-manager' && (c.proofKeywords || []).length
+        ? 'That is the ' + (c.proofKeywords.length > 1 ? c.proofKeywords[0] + ' and ' + c.proofKeywords[1] : c.proofKeywords[0]) + ' work the role asks for.'
+        : '',
+      closing_ask: c.contactRole === 'hiring-manager'
+        ? 'If it would be useful, I am happy to talk for 15 minutes whenever suits you.'
+        : 'If anything would help your screening, I am happy to answer it straight away.',
       today: new Date().toLocaleDateString('en-GB', { year: 'numeric', month: 'long', day: 'numeric' }),
     };
   }
@@ -1470,7 +1578,7 @@
     loadTemplate, saveTemplate, resetTemplate,
     listTemplates, setActiveTemplate, createTemplate, deleteTemplate,
     BUILT_IN_TEMPLATES,
-    buildTokens, render, renderBlock, findUnfilledTokens, compose, _cleanTitle,
+    buildTokens, render, renderBlock, findUnfilledTokens, compose, _cleanTitle, bestProof,
     isConnected, isLinked, hasLiveToken, connect, disconnect, diagnose, authMode,
     loadOAuthConfig, saveOAuthConfig, redirectUri, redirectUriVariants, probeRedirect,
     loadAccountHint, saveAccountHint, buildAuthUrl,

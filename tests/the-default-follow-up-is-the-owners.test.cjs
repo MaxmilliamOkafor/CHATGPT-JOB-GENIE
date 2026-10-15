@@ -44,13 +44,16 @@ t('  and never claims an attachment that is not there',
   !/attached my CV/.test(F.renderBlock(std.body, Object.assign({}, tokens, { attachment_note: '' }))), '');
 (async () => {
   const r = await F.listTemplates();
-  t('  Standard is the default', r.activeId === 'standard', r.activeId);
+  // The owner asked for the better note: Smart is the default now, and
+  // Standard (their own wording) stays one click away.
+  t('  Smart is the default', r.activeId === 'smart', r.activeId);
+  t('  ...and Standard is still there', r.templates.some((x) => x.id === 'standard'), '');
   store = { followup_active_template: 'concise', followup_default_standard_v3: true };
   const r2 = await F.listTemplates();
   t('  ...once: a template chosen afterwards is kept', r2.activeId === 'concise', r2.activeId);
   store = { followup_templates: [{ id: 'standard', builtIn: true, name: 'old', subject: 's', body: 'old body' }] };
   const r3 = await F.listTemplates();
-  t('  an unedited saved preset takes the new wording', r3.active.body === std.body, r3.active.body);
+  t('  an unedited saved preset takes the new wording', r3.templates.find((x) => x.id === 'standard').body === std.body, r3.active.body);
   console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
   process.exit(FAIL ? 1 : 0);
 })();
