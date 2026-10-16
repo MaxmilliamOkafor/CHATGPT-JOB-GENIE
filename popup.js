@@ -5370,6 +5370,8 @@ class ATSTailor {
         'buzzword-words-flagged': (w) => `Buzzwords to rewrite manually: ${(w.words || []).join(', ')}`,
         'cover-letter-too-long': (w) => `Cover letter is ${w.wordCount} words (target ≤ ${w.target})`,
         'cover-letter-self-heavy': (w) => `Cover letter talks about you ${w.iCount}x vs them ${w.youCount}x - add company focus`,
+        'ai-patterns': (w) => 'Reads as AI-written, rewrite in your own words: '
+          + (w.samples || []).slice(0, 6).map((x) => esc(x.label) + ' in the ' + esc(x.where) + ' ("' + esc(x.sample.slice(0, 70)) + '")').join('; ') + '.',
       };
       const items = warnings
         .map((w) => {

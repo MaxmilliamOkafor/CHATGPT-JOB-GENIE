@@ -948,28 +948,33 @@
     if (!cvText || !jdText) return { text: cvText || '', swaps: 0 };
     let out = cvText;
     let swaps = 0;
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
     for (const group of SYNONYM_GROUPS) {
       const canonical = _findCanonicalForJd(jdText, group);
       if (!canonical) continue;
       // If the JD uses one specific variant, swap every other variant in
       // the CV to that exact string -- only when the CV actually contains
       // a variant (i.e. the candidate has the experience).
-      for (const variant of group) {
-        if (variant === canonical) continue;
-        // Word-boundary swap, case-insensitive.  We preserve the variant's
-        // surrounding whitespace so layout is unaffected.
-        // NOT INSIDE ANOTHER NAME. "js " was matched with \\b on both
-        // sides, so the ".js" of "TensorFlow.js avatar" was replaced and
-        // its trailing space eaten: "TensorFlow.Javascriptavatar" on a
-        // real CV. A variant is only swapped where it stands alone: not
-        // after a letter, digit or dot (TensorFlow.js, Node.js), and not
-        // before one; the space around it is left where it was.
-        const bare = variant.trim();
-        const re = new RegExp('(?<![\\w.])' + bare.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+')
-          + '(?![\\w])(?!\\.\\w)', 'gi');
-        const before = out;
-        out = out.replace(re, canonical.trim());
-        if (out !== before) swaps++;
+      //
+      // ONE PASS, LONGEST FIRST. Swapping variant by variant re-read the
+      // text already swapped: "GCP" became "Google Cloud Platform", then
+      // the "Google Cloud" inside it was swapped again, and the CV read
+      // "Google Cloud Platform Platform". One expression over every form,
+      // the posting's own included, reads each place once.
+      //
+      // NOT INSIDE ANOTHER NAME. "js " was matched with \b on both
+      // sides, so the ".js" of "TensorFlow.js avatar" was replaced and
+      // its trailing space eaten: "TensorFlow.Javascriptavatar" on a
+      // real CV. A form is only swapped where it stands alone: not after
+      // a letter, digit or dot (TensorFlow.js, Node.js), and not before
+      // one; the space around it is left where it was.
+      const forms = [...new Set(group.map((v) => v.trim()).concat(canonical.trim()))].sort((a, b) => b.length - a.length);
+      const re = new RegExp('(?<![\\w.])(?:' + forms.map(esc).join('|') + ')(?![\\w])(?!\\.\\w)', 'gi');
+      out = out.replace(re, (m) => { if (m !== canonical.trim()) swaps++; return canonical.trim(); });
+      // "Node" on its own, written as the runtime is (capital N), when the
+      // posting says Node.js. Never a Kubernetes node or a graph node.
+      if (/^node\.js$/i.test(canonical.trim())) {
+        out = out.replace(/(?<![\w.])Node(?![\w.])(?!\s+(?:pools?|clusters?|groups?|graphs?|types?|count|labels?|affinity))/g, () => { swaps++; return canonical.trim(); });
       }
     }
     return { text: out, swaps };
@@ -1767,6 +1772,88 @@
    * per cent is the line: below it two texts about the same job share
    * ordinary vocabulary, above it they are the same sentence rewritten.
    */
+  // ===================================================================
+  // WRITING THAT READS AS GENERATED, WHERE NO SAFE FIX EXISTS
+  // -------------------------------------------------------------------
+  // plain-wording.js swaps what can be swapped without changing what was
+  // said. These are the shapes a model writes in that only a person can
+  // rewrite ("not just a job, a chance to grow", a closing one-liner,
+  // three sentences of the same length). They are named, with the line,
+  // so they can be fixed before sending. From Wikipedia's "Signs of AI
+  // writing" and the claude-resume-kit fingerprint list; none of the
+  // wording is theirs.
+  // ===================================================================
+  const _AIP_SHAPES = [
+    ['"not just X, but Y"', /\bnot (?:just|only|merely|simply) [^.!?\n]{1,80}?[,;]?\s*(?:but|it'?s|it is|they are|this is)\b|\b(?:it'?s|this is|that is) not (?:about )?[^.!?\n]{1,60}[,;]\s*(?:it'?s|but)\b/i],
+    ['a line that sounds deep instead of saying something', /\b(?:at its core|what really matters|the real question is|the heart of the matter|the deeper issue)\b/i],
+    ['answering an objection nobody raised', /\b(?:I'?m not saying|I am not saying|don'?t get me wrong|this is not to say|some might say|you might think)\b/i],
+    ['a row of short fragments', /(?:^|[.!?]\s+)(?:No|Just|Zero|Pure|Only|Real) [^.!?\n]{1,25}\.\s+(?:No|Just|Zero|Pure|Only|Real) [^.!?\n]{1,25}\./],
+    ['flattering the company', /\b(?:renowned|world[- ]class|industry[- ]leading|commitment to excellence|rich (?:culture|heritage|history)|nestled|in the heart of|esteemed|prestigious|vibrant|unparalleled|second to none|stunning|breathtaking)\b/i],
+    ['"associated with" instead of saying what you did', /\b(?:associated with|in association with|in connection with)\b/i],
+    ['unnamed experts', /\b(?:experts (?:agree|say|believe|argue)|studies (?:show|suggest)|research shows|industry reports (?:show|suggest))\b/i],
+    ['a stock phrase', /\b(?:demonstrated ability to|strong foundation in|this experience has taught me|at the intersection of|in an era of|at the forefront of|a testament to|deeply committed to|uniquely qualified)\b/i],
+  ];
+  const _AIP_WORDS = ['comprehensive', 'extensive', 'diverse', 'innovative', 'groundbreaking', 'tapestry', 'realm', 'paradigm',
+    'crucial', 'intricate', 'enduring', 'transformative', 'invaluable'];
+  const _aipSentences = (text) => String(text || '').split(/(?<=[.!?])\s+(?=[A-Z])/).map((x) => x.trim()).filter(Boolean);
+  const _aipWords = (x) => x.split(/\s+/).filter(Boolean).length;
+
+  function aiPatternAudit(cvText, coverText, jobKeywords) {
+    const found = [];
+    const add = (label, where, sample) => {
+      if (found.length < 12 && !found.some((f) => f.label === label && f.where === where)) found.push({ label, where, sample: String(sample || '').trim().slice(0, 90) });
+    };
+    const keep = _flatKeywords(jobKeywords).map((k) => String((k && (k.keyword || k.term)) || k || '').toLowerCase());
+    const body = coverLetterBody(coverText);
+    const cvLines = String(cvText || '').split('\n');
+    const bullets = cvLines.filter((l) => /^\s*(?:[-*•▪◦]|\d+\.)\s+/.test(l));
+    for (const [where, text] of [['letter', body.join('\n')], ['CV', cvLines.join('\n')]]) {
+      for (const [label, re] of _AIP_SHAPES) {
+        if (!re.test(text)) continue;
+        // The sentence it is in (a row of fragments spans two).
+        const hit = _aipSentences(text.replace(/\n+/g, ' ')).find((x) => re.test(x)) || (text.match(re) || [''])[0];
+        add(label, where, hit.replace(/^\s*(?:[-*•▪◦]|\d+\.)\s+/, ''));
+      }
+      const low = text.toLowerCase();
+      for (const w of _AIP_WORDS) {
+        if (keep.some((k) => k.includes(w))) continue;
+        const wre = new RegExp('\\b' + w + '\\b', 'i');
+        if (!wre.test(low)) continue;
+        add('a word models overuse ("' + w + '")', where, (_aipSentences(text.replace(/\n+/g, ' ')).find((x) => wre.test(x)) || '').replace(/^\s*(?:[-*•▪◦]|\d+\.)\s+/, ''));
+      }
+    }
+    // A CV bullet that ends on an "-ing" phrase with nothing in it a
+    // reader could check: the strongest single sign of a generated CV.
+    for (const b of bullets) {
+      const m = b.match(/,\s*((?:enabling|driving|supporting|helping|allowing|advancing|empowering|ensuring|improving|enhancing|contributing to|resulting in|leading to|making)\b[^,.;\d]{3,70})\.?\s*$/i);
+      if (m && !/\d/.test(m[1])) { add('a bullet ending on an "-ing" phrase with no result in it', 'CV', b.replace(/^\s*\S+\s+/, '')); break; }
+    }
+    // The letter, as a whole.
+    if (body.length) {
+      const sents = _aipSentences(body.join(' '));
+      const triads = sents.filter((x) => /\b[\w-]+(?: [\w-]+){0,2}, [\w-]+(?: [\w-]+){0,2},? and [\w-]+/.test(x));
+      if (triads.length > 2) add('more than two "X, Y and Z" lists', 'letter', triads[2]);
+      for (let i = 0; i + 2 < sents.length; i++) {
+        const n = [sents[i], sents[i + 1], sents[i + 2]].map(_aipWords);
+        if (Math.min(...n) >= 10 && Math.max(...n) - Math.min(...n) <= 2) { add('three sentences in a row of the same length', 'letter', sents[i]); break; }
+      }
+      // "I" opens plenty of human paragraphs; "My experience... My work..."
+      // is the tell, so "I" counts only with the word after it.
+      const firsts = body.map((l) => { const w = l.trim().toLowerCase().match(/^([a-z']+)(?:\s+([a-z']+))?/) || []; return w[1] === 'i' ? 'i ' + (w[2] || '') : (w[1] || ''); });
+      for (let i = 0; i + 1 < firsts.length; i++) {
+        if (firsts[i] && firsts[i] === firsts[i + 1] && body.length >= 3) { add('paragraphs that start the same way ("' + body[i].trim().split(/\s+/).slice(0, firsts[i].split(' ').length).join(' ') + '...")', 'letter', body[i + 1]); break; }
+      }
+      // A short closing line that only points back at what was said
+      // ("That is what I bring.", "This is why it matters.").
+      for (const l of body) {
+        const last = _aipSentences(l).pop() || '';
+        if (_aipWords(last) <= 8 && !/\d/.test(last) && /^(?:that|this|it|which|and that|so that)(?:'s|\s)/i.test(last)
+          && /\b(?:is|was|matters|shows|says|counts|means|bring|offer|do)\b/i.test(last)) { add('a short closing line that only restates', 'letter', last); break; }
+      }
+    }
+    return found;
+  }
+
   function coverLetterRestatesCv(cvText, coverText, threshold) {
     const limit = typeof threshold === 'number' ? threshold : 0.4;
     const bullets = String(cvText || '').split('\n')
@@ -9091,6 +9178,12 @@
       }
     } catch (e) {}
 
+    // Writing that reads as generated and has no safe automatic fix.
+    try {
+      const shapes = aiPatternAudit(outCV, outCL, jobKeywords);
+      if (shapes.length) report.warnings.push({ kind: 'ai-patterns', count: shapes.length, samples: shapes });
+    } catch (e) {}
+
     report.timingMs = Date.now() - t0;
     return { cvText: outCV, coverLetterText: outCL, report };
   }
@@ -9114,7 +9207,7 @@
     weaveToolsIntoBullets,
     ensureTitleInSummary, restoreStrongOpeners, weakVerbAudit, _originalBullets,
     moveEmploymentType,
-    echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
+    echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,
     // v2
     stripFillers,

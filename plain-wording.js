@@ -58,6 +58,54 @@
     [/([.!?]\s+)(?:Furthermore|Moreover|Additionally),\s*/g, '$1Also, '],
     [/^(\s*)In conclusion,\s*/gim, '$1'],
     [/\bnavigat(ed|ing|e) the complexities of\b/gi, (m, e) => ({ ed: 'worked through', ing: 'working through', e: 'work through' })[e.toLowerCase()]],
+    // More of the words a model reaches for and a person rarely writes
+    // (Wikipedia's "Signs of AI writing"). Only the forms that cannot be a
+    // technical term: a test harness and a customer journey stay.
+    [/(?<!\b(?:test|wiring|cable|safety) )\bharness(ed|ing)\b/gi, (m, e) => ({ ed: 'used', ing: 'using' })[e.toLowerCase()]],
+    [/\bgarner(ed|ing|s)?\b/gi, (m, e) => ({ ed: 'gained', ing: 'gaining', s: 'gains' })[String(e || '').toLowerCase()] || 'gain'],
+    [/\bbolster(ed|ing|s)?\b/gi, (m, e) => ({ ed: 'strengthened', ing: 'strengthening', s: 'strengthens' })[String(e || '').toLowerCase()] || 'strengthen'],
+    [/\b(?:stands|is|serves) as a testament to\b|\bis a testament to\b/gi, 'shows'],
+    [/\b(?:stood|was|served) as a testament to\b|\bwas a testament to\b/gi, 'showed'],
+    [/\bunderscor(es|ed|ing|e)\b(?= (?:my|the|our|your|his|her|their|this|that|how|a|an)\b)/gi, (m, e) => ({ es: 'shows', ed: 'showed', ing: 'showing', e: 'show' })[e.toLowerCase()]],
+    [/\bmultifaceted\b/gi, 'varied'],
+    [/\bholistic\b/gi, 'complete'],
+    [/\bnuanced understanding\b/gi, 'detailed understanding'],
+    [/\bin the realm of\b/gi, 'in'],
+    [/\bembark(ed|ing|s)? on\b/gi, (m, e) => ({ ed: 'started', ing: 'starting', s: 'starts' })[String(e || '').toLowerCase()] || 'start'],
+    [/\b(is|was|are|were|became|become|remains|remained) (?:the|a) cornerstone of\b/gi, '$1 central to'],
+    [/\ba (?:rich )?tapestry of\b/gi, 'a mix of'],
+    [/\bsubsequently\b/gi, 'later'],
+    [/,?\s+thereby(?=\s)/gi, ','],
+    [/\bwell[- ]versed in\b/gi, 'experienced in'],
+    [/\bI am uniquely positioned to\b/gi, 'I can'],
+    [/\buniquely positioned to\b/gi, 'well placed to'],
+    [/^(\s*)(?:It is|It's) worth noting that\s+/gim, '$1'],
+    [/([.!?]\s+)(?:It is|It's) worth noting that\s+/g, '$1'],
+    [/^(\s*)Notably,\s*/gim, '$1'],
+    [/([.!?]\s+)Notably,\s*/g, '$1'],
+    // A line written to sound like insight before the point: the point
+    // stands without it.
+    [/^(\s*)(?:Here's the thing|Here is the thing|The thing is|At its core|To be clear|Let's be honest|Simply put|Make no mistake|Without further ado|In reality|Fundamentally|Honestly)[,:]\s*/gim, '$1'],
+    [/([.!?]\s+)(?:Here's the thing|Here is the thing|The thing is|At its core|To be clear|Let's be honest|Simply put|Make no mistake|Without further ado|In reality|Fundamentally|Honestly)[,:]\s*/g, '$1'],
+    // A tail that praises the writer instead of saying what the work did:
+    // "..., highlighting my ability to deliver value." The result before
+    // it stays; a tail with a number in it is a result too, and stays.
+    [/,\s*(?:highlighting|showcasing|showing|demonstrating|underscoring|reflecting|emphasi[sz]ing|proving|illustrating) (?:my|our|his|her|their) (?:ability|capacity|skills?|expertise|commitment|strengths?|proficiency|dedication|passion|talent|aptitude|capabilit(?:y|ies)|readiness|knack)\b[^.!?\n\d]*(?=[.!?]|$)/gim, ''],
+    [/,\s*(?:and\s+)?ensuring (?:(?:close|strong|full|clear|tight) )?alignment with (?:the |our |their )?(?:wider |overall |broader )?(?:business|company|organi[sz]ational|strategic|team|stakeholder|client)? ?(?:goals|objectives|priorities|strategy|needs|vision)\b[^.!?\n\d]*(?=[.!?]|$)/gim, ''],
+  ];
+
+  // In a letter or an email only. A CV bullet is written without a
+  // subject, so "Serves as the main contact" there is a role, not a tell.
+  const PROSE = [
+    [/\bserves as (?=(?:a|an|the|our|my)\b)/gi, 'is '],
+    [/\bserved as (?=(?:a|an|the|our|my)\b)(?!the (?:point|main|primary|first) (?:of )?contact)/gi, 'was '],
+    [/\bboasts\b/gi, 'has'],
+    // What a chat reply leaves behind, never part of a letter.
+    [/(?:^|(?<=[.!?]\s))I hope this (?:helps|email finds you well|message finds you well|note finds you well|letter finds you well)[.!]?\s*/gim, ''],
+    [/(?:^|(?<=[.!?]\s))(?:Certainly|Of course|Great question|Absolutely)!\s*/gim, ''],
+    [/(?:^|(?<=[.!?]\s))Let me know if you(?:'d| would) like (?:me to [^.!?\n]*|any (?:changes|edits|adjustments)[^.!?\n]*|(?:a |another )?(?:different|shorter|longer|revised) (?:version|draft)[^.!?\n]*)[.!?]\s*/gim, ''],
+    [/^\s*Here is (?:my|the|a|your) (?:tailored |revised |updated |final )?(?:cover letter|CV|resume|email|letter)[^.\n]*[:.]\s*$\n?/gim, ''],
+    [/(?:^|(?<=[.!?]\s))As an AI(?: language model)?[^.!?\n]*[.!?]\s*/gim, ''],
   ];
 
   // Dashes used as pauses read as generated. A dash between two numbers is
@@ -90,18 +138,22 @@
     const kept = (Array.isArray(keep) ? keep : []).map((k) => String(k || '').toLowerCase().trim()).filter((k) => k.length >= 3);
     const stash = [];
     let out = text.replace(PROTECT, (m) => { stash.push(m); return '\u0000' + (stash.length - 1) + '\u0000'; });
-    for (const [re, to] of WORDS) {
+    for (const [re, to] of (kind === 'cv' ? WORDS : WORDS.concat(PROSE))) {
       out = out.replace(re, function (match) {
         // A job keyword inside the match: leave it exactly as written.
         const low = match.toLowerCase();
         if (kept.some((k) => low.indexOf(k) !== -1 || k.indexOf(low.trim()) !== -1)) return match;
-        const rep = typeof to === 'function' ? to.apply(null, arguments) : match.replace(new RegExp(re.source, re.flags.replace('g', '')), to);
+        // "$1" from this match's own groups. Matching the found text again
+        // on its own lost what a rule looks at around it ("serves as"
+        // before "a", a full stop before "I hope this helps").
+        const args = arguments;
+        const rep = typeof to === 'function' ? to.apply(null, args) : to.replace(/\$(\d)/g, (x, n) => (typeof args[Number(n)] === 'string' ? args[Number(n)] : ''));
         return capitalLike(match, rep);
       });
     }
     out = dashes(out);
     // A swap that removed a word can leave "  " or " ," behind.
-    out = out.replace(/[ \t]{2,}/g, ' ').replace(/ ([,.;:])/g, '$1');
+    out = out.replace(/[ \t]{2,}/g, ' ').replace(/ ([,.;:])/g, '$1').replace(/,([.!?])/g, '$1').replace(/,,/g, ',');
     // A line or sentence that started with a capital still does, after an
     // opener like "Results-driven" or "In today's fast-paced world" went.
     const before = text.split('\n'), after = out.split('\n');
@@ -115,7 +167,7 @@
     return out.replace(/\u0000(\d+)\u0000/g, (m, i) => stash[Number(i)]);
   }
 
-  const api = { clean, WORDS };
+  const api = { clean, WORDS, PROSE };
   root.PlainWording = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
