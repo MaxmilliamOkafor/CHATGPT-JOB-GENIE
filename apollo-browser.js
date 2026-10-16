@@ -638,7 +638,10 @@
       result = { ok: true, results: results.sort(byPreference(ctx)).slice(0, 5),
         source: 'apollo-browser', reason: results.length ? '' : (ctx._otherFirm ? 'apollo-other-firm' : ranked.length ? 'apollo-email-unavailable' : 'no-match'), trace };
     } catch (e) {
-      const reason = /^apollo-/.test(e.message || '') ? e.message : 'apollo-browser-unavailable';
+      // Apollo's own page did not load (no connection, the site down): not
+      // a sign-in problem, and the message says so.
+      const reason = /^apollo-/.test(e.message || '') ? e.message
+        : /showing error page|ERR_|net::/i.test(e.message || '') ? 'apollo-offline' : 'apollo-browser-unavailable';
       result = results.length ? { ok: true, results, source: 'apollo-browser', reason, trace: [...trace, reason] } : { ...fail(reason), trace };
     } finally {
       if (tab?.id) { try { await bounded(chrome.tabs.remove(tab.id)); } catch (_) {} }

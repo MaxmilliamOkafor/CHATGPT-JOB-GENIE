@@ -3460,8 +3460,10 @@ class ATSTailor {
       if (needsReview || !gmailReady) {
         const opened = await this.followupCompose({ auto: true });
         if (opened === 'skipped') {
-          await outcome('skipped', 'Follow-up skipped for ' + (ctx.company || 'this employer')
-            + ': the spam guard is holding off on another note to them for now.', 'warning');
+          // The rule that said no, in its own words ("Already contacted
+          // Sarah Kelly ... one note per person, ever"), not a generic line.
+          const why = (this._followupLastPolicy && this._followupLastPolicy.reasons && this._followupLastPolicy.reasons[0]) || 'the spam guard is holding off on another note to them for now';
+          await outcome('skipped', 'Follow-up skipped for ' + (ctx.company || 'this employer') + ': ' + String(why).replace(/\.$/, '') + '.', 'warning');
           return;
         }
         await outcome('compose-opened', (needsReview ? 'Possible hiring contact ' + ctx.email
@@ -3538,10 +3540,16 @@ class ATSTailor {
       if (this.generatedDocuments) this.generatedDocuments.jdContact = clean;
       if (toEl) { toEl.value = ''; delete toEl.dataset.autofilled; delete toEl.dataset.fallback; }
       let ctx = await this.followupContext();
+      this._apolloReason = '';
       const held = await this.followupApolloNow(ctx, { noWarm: true });
       if (held) { await report('Hiring manager not emailed: ' + held.message); return; }
       const hm = this.jdContact || {};
       const email = String(hm.email || '').toLowerCase();
+      // Apollo could not look (signed out, no credits, unreachable): say
+      // that, not that it found nobody.
+      if (!email && this._apolloReason && !/^(?:no-match|needs-recipient-review)$/.test(this._apolloReason)) {
+        await report('Hiring manager not looked up: ' + this.apolloLookupMessage(this._apolloReason)); return;
+      }
       if (!email || email === String(firstEmail).toLowerCase()) { await report('Apollo found no hiring manager besides ' + firstEmail + '.'); return; }
       if (hm.contactRole !== 'hiring-manager') { await report('Apollo found no hiring manager for this role, so one note was enough.'); return; }
       ctx = await this.followupContext();
@@ -5133,6 +5141,7 @@ class ATSTailor {
       'apollo-navigation-changed': 'The Apollo lookup page changed unexpectedly. Lookup stopped.',
       'apollo-cancelled': 'Apollo lookup was stopped because contact lookup was switched off or the provider changed.',
       'apollo-browser-unavailable': 'Job Genie could not access Apollo in this browser. Reload the extension and check your Apollo sign-in.',
+      'apollo-offline': 'Apollo\'s website did not load (check your internet connection), so no contact was looked up. It is tried again on the next job.',
       'no-company-or-title': 'The listing needs an employer and job title before Apollo can find a relevant contact.',
       'no-match': 'No suitable recruiter or hiring manager was found for this employer and role.',
       'needs-recipient-review': 'Apollo found people at this employer, but none is a recruiter or hiring manager for this role, so no note was sent.',
