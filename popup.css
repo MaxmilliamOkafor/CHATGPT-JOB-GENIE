@@ -3175,6 +3175,8 @@ body::-webkit-scrollbar-thumb {
 .fu-note { font-size: 10px; line-height: 1.45; color: var(--text-muted); margin: 6px 0 0; }
 .fu-result { font-size: 10.5px; line-height: 1.45; white-space: pre-wrap; margin-top: 9px; }
 .fu-result:empty { display: none; }
+.fu-status-line { margin: 8px 0 2px; font-size: 11px; line-height: 1.45; color: var(--text-secondary, #94a3b8); }
+.fu-status-line .fu-btn { margin-top: 6px; display: block; }
 .fu-diagnostics {
   display: none;
   white-space: pre-wrap;

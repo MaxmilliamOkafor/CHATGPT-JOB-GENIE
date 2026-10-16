@@ -194,6 +194,27 @@
     } catch (e) { return false; }
   }
 
+  // "I submitted it: send the email now", pressed in the popup after this
+  // job was handed over: as good as the site's own confirmation.
+  async function sendNowAsked(h) {
+    try {
+      const f = (await chrome.storage.local.get(['jg_followup_send_now'])).jg_followup_send_now;
+      return !!(f && f.at > (h.at || 0));
+    } catch (e) { return false; }
+  }
+
+  // A follow-up that gave up, kept for a day, so "send the email now" in
+  // the popup can still send it.
+  async function keepMissed(h) {
+    try {
+      const missed = (await chrome.storage.local.get(['jg_followup_missed'])).jg_followup_missed || {};
+      missed[handoffId] = Object.assign({}, h, { missedAt: Date.now() });
+      for (const k of Object.keys(missed)) if (Date.now() - (missed[k].missedAt || 0) > 24 * 3600000) delete missed[k];
+      const keep = Object.keys(missed).sort((a, b) => missed[b].missedAt - missed[a].missedAt).slice(0, 5);
+      await chrome.storage.local.set({ jg_followup_missed: Object.fromEntries(keep.map((k) => [k, missed[k]])) });
+    } catch (e) {}
+  }
+
   async function waitForConfirmation(tid, maxMs, h) {
     let seen = false, startUrl = '';
     // The job's tab, and any tab opened from it: a careers page often
@@ -222,6 +243,7 @@
       let lastMail = Date.now();
       while (Date.now() < until) {
         if (seen) return 'confirmed';
+        if (await sendNowAsked(h)) return 'confirmed';
         if (Date.now() - lastMail >= MAIL_EVERY_MS) { lastMail = Date.now(); if (await mailConfirms(h)) return 'confirmed'; }
         let tab;
         try { tab = await chrome.tabs.get(tid); } catch (e) {
@@ -294,7 +316,7 @@
       // the site to say the application went in.
       if (h.waitForSubmit) {
         await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'waiting', job: (h.job && h.job.title) || '',
-          message: 'Waiting for the site to confirm your application; the follow-up is sent then.' } });
+          message: 'Waiting for the site to confirm your application; the email is sent then. Already submitted? Press the button below.' } });
         let got = await waitForConfirmation(tabId, WAIT_MS, h);
         // The same job tailored again: the newer handover carries on.
         if (got === 'replaced') return;
@@ -304,8 +326,8 @@
             message: 'The page did not show a confirmation. Checking your Gmail for the employer\'s confirmation email for 10 minutes.' } });
           const until = Date.now() + MAIL_AFTER_MS;
           while (Date.now() < until) {
-            if (await mailConfirms(h)) { got = 'confirmed'; break; }
-            await sleep(MAIL_EVERY_MS);
+            if (await mailConfirms(h) || await sendNowAsked(h)) { got = 'confirmed'; break; }
+            for (let i = 0; i < 12 && !(await sendNowAsked(h)); i++) await sleep(MAIL_EVERY_MS / 12);
           }
         }
         if (got !== 'confirmed') {
@@ -314,8 +336,9 @@
             : got === 'closed' ? 'the tab was closed before the site confirmed the application'
               : 'no confirmation from the site within 30 minutes')
             + (mail ? ', and no confirmation email arrived' : '');
+          await keepMissed(h);
           await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'not-submitted', job: (h.job && h.job.title) || '',
-            message: 'Not sent for ' + ((h.job && h.job.title) || 'this job') + ': ' + why + '.' } });
+            message: 'Not sent for ' + ((h.job && h.job.title) || 'this job') + ': ' + why + '. If you did submit it, press the button below.' } });
           return;
         }
       }

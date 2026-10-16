@@ -1,0 +1,20 @@
+// The follow-up runs in a background tab and waits for the site to
+// confirm the application, so it looked like it did nothing. Its last
+// result is under the main button, and "I submitted it: send the email
+// now" sends one that is waiting, or one that gave up.
+let PASS = 0, FAIL = 0;
+const t = (name, ok, info) => { if (ok) PASS++; else { FAIL++; console.log('FAIL', name, info === undefined ? '' : JSON.stringify(info)); } };
+const fs = require('fs');
+const path = require('path');
+const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+const html = read('popup.html'), pop = read('popup.js'), run = read('followup-runner.js');
+t('the status line sits under the main button', html.indexOf('id="followupStatusLine"') > html.indexOf('id="tailorBtn"') && html.indexOf('id="followupStatusLine"') < html.indexOf('id="progressContainer"'));
+t('it shows the last result and follows every change', /followup_last_outcome/.test(pop.slice(pop.indexOf('  followupStatusBind() {'), pop.indexOf('  followupStatusBind() {') + 3000)) && /chrome\.storage\.onChanged\.addListener\(\(changes, area\) => \{ if \(area === 'local' && changes\.followup_last_outcome\)/.test(pop));
+t('the button shows while waiting or after it gave up', /o\.state === 'waiting' \|\| o\.state === 'not-submitted'/.test(pop));
+t('while waiting, the press counts as the confirmation', /jg_followup_send_now: \{ at: Date\.now\(\) \}/.test(pop) && /if \(await sendNowAsked\(h\)\) return 'confirmed';/.test(run));
+t('...during the Gmail wait as well', /await mailConfirms\(h\) \|\| await sendNowAsked\(h\)/.test(run));
+t('a follow-up that gave up is kept a day, to send without waiting', /jg_followup_missed/.test(run) && /waitForSubmit: false/.test(pop) && /\?followupTab=' \+ \(all\[id\]\.tab \|\| 0\) \+ '&handoff=' \+ id/.test(pop));
+t('a press from before the handover never counts', /f\.at > \(h\.at \|\| 0\)/.test(run));
+t('the messages say what to do', /Already submitted\? Press the button below\./.test(run) && /If you did submit it, press the button below\./.test(run));
+console.log(`\n${PASS} passed, ${FAIL} failed`);
+process.exit(FAIL ? 1 : 0);

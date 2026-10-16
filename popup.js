@@ -1119,6 +1119,7 @@ class ATSTailor {
     document.getElementById('followupComposeBtn')?.addEventListener('click', () => this.followupCompose());
     document.getElementById('followupTestBtn')?.addEventListener('click', () => this.followupSend({ test: true }));
     document.getElementById('followupSendBtn')?.addEventListener('click', () => this.followupSend({ test: false }));
+    this.followupStatusBind();
 
     // NEW: Automatic Autofill Toggle (Workday panel)
     document.getElementById('workdayAutofillToggle')?.addEventListener('change', (e) => {
@@ -2584,6 +2585,57 @@ class ATSTailor {
         return path.test(u.pathname + u.search);
       });
     } catch (e) { return false; }
+  }
+
+  // THE FOLLOW-UP, ALWAYS IN VIEW. It runs in a background tab and waits
+  // for the job site to confirm the application, so from the popup it
+  // looked like nothing happened: the result was only in "Run full check".
+  // The last result is shown under the main button, and while it waits
+  // for a confirmation the site never showed (or after it gave up), one
+  // press sends it: you know you submitted.
+  followupStatusBind() {
+    const render = async () => {
+      const line = document.getElementById('followupStatusLine');
+      const text = document.getElementById('followupStatusText');
+      const btn = document.getElementById('followupSendNowBtn');
+      if (!line || !text || !btn) return;
+      let o = null;
+      try { o = (await chrome.storage.local.get(['followup_last_outcome'])).followup_last_outcome; } catch (e) {}
+      if (!o || !o.message || Date.now() - (o.at || 0) > 24 * 3600000) { line.classList.add('hidden'); return; }
+      text.textContent = '✉️ Follow-up' + (o.job ? ' (' + o.job + ')' : '') + ', ' + new Date(o.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ': ' + o.message;
+      line.classList.remove('hidden');
+      btn.classList.toggle('hidden', !(o.state === 'waiting' || o.state === 'not-submitted'));
+    };
+    this._renderFollowupStatus = render;
+    render().catch(() => {});
+    try {
+      chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.followup_last_outcome) render().catch(() => {}); });
+    } catch (e) {}
+    document.getElementById('followupSendNowBtn')?.addEventListener('click', async () => {
+      const btn = document.getElementById('followupSendNowBtn');
+      btn.disabled = true;
+      try {
+        const o = (await chrome.storage.local.get(['followup_last_outcome'])).followup_last_outcome || {};
+        if (o.state === 'waiting') {
+          // The waiting runner takes this as the confirmation.
+          await chrome.storage.local.set({ jg_followup_send_now: { at: Date.now() } });
+        } else {
+          // It gave up: the same follow-up again, without waiting.
+          const got = await chrome.storage.local.get(['jg_followup_missed', 'jg_followup_handoff']);
+          const missed = got.jg_followup_missed || {};
+          const id = Object.keys(missed).sort((a, b) => (missed[b].missedAt || 0) - (missed[a].missedAt || 0))[0];
+          if (!id) { this.showToast('Nothing waiting to send. Use Send follow-up in Settings.', 'warning'); btn.disabled = false; return; }
+          const all = got.jg_followup_handoff || {};
+          all[id] = Object.assign({}, missed[id], { at: Date.now(), waitForSubmit: false });
+          delete missed[id];
+          await chrome.storage.local.set({ jg_followup_handoff: all, jg_followup_missed: missed,
+            followup_last_outcome: { at: Date.now(), state: 'sending', job: (all[id].job && all[id].job.title) || '', message: 'Sending now: finding the contact and writing the note...' } });
+          await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') + '?followupTab=' + (all[id].tab || 0) + '&handoff=' + id, active: false });
+        }
+        this.showToast('Sending the follow-up now', 'success');
+      } catch (e) { this.showToast('Could not send: ' + ((e && e.message) || e), 'error'); }
+      btn.disabled = false;
+    });
   }
 
   followupAttachments() {

@@ -58,7 +58,7 @@ const job = { company: 'Alarm.com', title: 'Senior Risk Analyst' };
   // The runner uses it
   const run = fs.readFileSync(path.join(DIR, 'followup-runner.js'), 'utf8');
   t('while waiting, the email is checked once a minute', /if \(Date\.now\(\) - lastMail >= MAIL_EVERY_MS\) \{ lastMail = Date\.now\(\); if \(await mailConfirms\(h\)\) return 'confirmed'; \}/.test(run));
-  t('and for ten minutes after the tab closed or moved on', /if \(got !== 'confirmed' && window\.MailboxCodes[\s\S]{0,500}while \(Date\.now\(\) < until\) \{\s*if \(await mailConfirms\(h\)\) \{ got = 'confirmed'; break; \}/.test(run));
+  t('and for ten minutes after the tab closed or moved on', /if \(got !== 'confirmed' && window\.MailboxCodes[\s\S]{0,500}while \(Date\.now\(\) < until\) \{\s*if \(await mailConfirms\(h\)(?: \|\| await sendNowAsked\(h\))?\) \{ got = 'confirmed'; break; \}/.test(run));
   t('an email not naming the job counts only when no other job there is waiting', /if \(r\.mentionsTitle\) return true;[\s\S]{0,400}all\[k\]\.job\.company/.test(run));
   t('Gmail loads before the runner', (() => { const html = fs.readFileSync(path.join(DIR, 'popup.html'), 'utf8'); return html.indexOf('mailbox-codes.js') < html.indexOf('followup-runner.js'); })());
   console.log(`\n${PASS} passed, ${FAIL} failed`);
