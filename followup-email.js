@@ -1453,6 +1453,12 @@
    * Should we send to this recipient/company right now?
    * @returns {{allowed, blocked, reasons:[], warnings:[], history:[]}}
    */
+  function _isHiringInbox(email) {
+    const S = global.SharedInboxes;
+    if (S && S.isHiring) return S.isHiring(email);
+    return /^(?:careers?|jobs?|recruit\w*|talent\w*|hr|people|hiring|apply|applications?)(?:[._-]|@)/i.test(String(email || ''));
+  }
+
   async function checkSendPolicy({ company, email, jobKey } = {}) {
     const log = await _readLog();
     const entries = Object.keys(log).map((k) => Object.assign({ key: k }, log[k]))
@@ -1481,7 +1487,9 @@
     const history = toSameCompany
       .sort((a, b) => new Date(b.at) - new Date(a.at))
       .slice(0, 8)
-      .map((e) => ({ at: e.at, to: e.to, title: e.title || '', jobId: e.jobId || '' }));
+      .map((e) => ({ at: e.at, to: e.to || e.email, title: e.title || '', jobId: e.jobId || '' }));
+    // Everyone there ever written to, so a lookup never picks one again.
+    const people = [...new Set(toSameCompany.map((e) => String(e.to || e.email || '').toLowerCase()).filter(Boolean))];
 
     // 1. Never twice for the same posting -- that is pure duplication.
     if (jobKey && log[jobKey]) {
@@ -1489,21 +1497,26 @@
         allowed: false, skip: true, sameposting: true,
         reasons: ['Already followed up on this exact posting (' +
           new Date(log[jobKey].at).toLocaleDateString('en-GB') + ') - skipping.'],
-        warnings, history, nextEligibleAt: 0,
+        warnings, history, people, nextEligibleAt: 0,
       };
     }
 
-    // 1b. The same person, for any role, within 30 days: never.
+    // 1b. ONE NOTE PER PERSON, EVER. A second note to someone who did not
+    // answer the first, for any role, reads as spam and gets an address
+    // blocked. Only the employer's own hiring inbox (careers@, jobs@,
+    // recruiting@), its official channel for each new role, may hear again,
+    // and not within 30 days.
+    const hiringInbox = _isHiringInbox(addr);
     const personWindow = SEND_POLICY.perPersonWindowDays * DAY_MS;
-    const toPersonRecently = toSameAddress.filter((e) => now - new Date(e.at).getTime() < personWindow)
+    const toPersonBefore = toSameAddress.filter((e) => !hiringInbox || now - new Date(e.at).getTime() < personWindow)
       .sort((a, b) => new Date(b.at) - new Date(a.at));
-    if (toPersonRecently.length) {
-      const last = toPersonRecently[0];
+    if (toPersonBefore.length) {
+      const last = toPersonBefore[0];
       return {
         allowed: false, skip: true, samePerson: true,
         reasons: ['Already contacted ' + (last.name || addr) + ' for the ' + (last.title || 'other') + ' role on '
-          + new Date(last.at).toLocaleDateString('en-GB') + ' - one note per person every ' + SEND_POLICY.perPersonWindowDays + ' days'],
-        warnings, history, nextEligibleAt: new Date(last.at).getTime() + personWindow,
+          + new Date(last.at).toLocaleDateString('en-GB') + (hiringInbox ? ' - one note to a hiring inbox every ' + SEND_POLICY.perPersonWindowDays + ' days' : ' - one note per person, ever')],
+        warnings, history, people, nextEligibleAt: hiringInbox ? new Date(last.at).getTime() + personWindow : 0,
       };
     }
 
@@ -1542,7 +1555,7 @@
     return {
       allowed: reasons.length === 0,
       skip: reasons.length > 0,
-      reasons, warnings, history, nextEligibleAt,
+      reasons, warnings, history, people, nextEligibleAt,
       sentToCompany: companyCount,
       burstRemaining: Math.max(0, SEND_POLICY.perCompanyBurst - companyCount),
     };

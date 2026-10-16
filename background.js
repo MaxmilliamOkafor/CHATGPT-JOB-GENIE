@@ -453,7 +453,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     // Addresses already written to at this employer, never chosen again.
     ctx.avoid = (Array.isArray(message.context?.avoid) ? message.context.avoid : [])
-      .map((e) => String(e || '').toLowerCase().trim()).filter((e) => /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(e)).slice(0, 20);
+      .map((e) => String(e || '').toLowerCase().trim()).filter((e) => /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(e)).slice(0, 60);
     ApolloBrowser.lookup(ctx).then(sendResponse, () => sendResponse({ ok: false, results: [], reason: 'apollo-browser-unavailable' }));
     return true;
   }

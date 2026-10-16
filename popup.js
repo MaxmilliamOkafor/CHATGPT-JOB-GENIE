@@ -3581,6 +3581,9 @@ class ATSTailor {
           }
           this._apolloAvoid.push(to);
         }
+        // Everyone there ever written to: one note per person, ever, so
+        // no credit goes on finding someone who cannot be written to.
+        for (const to of (past && past.people) || []) if (to && !this._apolloAvoid.includes(to)) this._apolloAvoid.push(to);
       } catch (e) {}
     }
     // Never someone who turned you down or asked you to stop.

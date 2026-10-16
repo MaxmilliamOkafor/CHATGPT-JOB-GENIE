@@ -1,5 +1,5 @@
 // Apollo, three ways better:
-//  1. one note per PERSON every 30 days, whatever the role,
+//  1. one note per PERSON, ever, whatever the role (a hiring inbox: one per 30 days),
 //  2. a recruiter found at an employer is remembered 90 days and reused
 //     for the next job there, with no search and no credit,
 //  3. in big countries the job's city is searched first.
@@ -22,23 +22,32 @@ const F = global.FollowupEmail;
 const DAY = 86400000;
 const ago = (d) => new Date(Date.now() - d * DAY).toISOString();
 
-test('the same person is never emailed twice in 30 days, for any role', async () => {
+test('the same person is never emailed twice, for any role, ever', async () => {
   store = { followup_sent_log: { 'stripe-1|jane@stripe.com': { at: ago(3), to: 'jane@stripe.com', name: 'Jane Doe', title: 'Backend Engineer', company: 'Stripe' } } };
   const p = await F.checkSendPolicy({ company: 'Stripe', email: 'jane@stripe.com', jobKey: 'stripe-2|jane@stripe.com' });
   assert.equal(p.skip, true);
-  assert.match(p.reasons[0], /^Already contacted Jane Doe for the Backend Engineer role on \d\d\/\d\d\/\d{4}/);
-  assert.ok(Math.abs(p.nextEligibleAt - (Date.now() + 27 * DAY)) < DAY, 'eligible again 30 days after the last note');
+  assert.match(p.reasons[0], /^Already contacted Jane Doe for the Backend Engineer role on \d\d\/\d\d\/\d{4} - one note per person, ever/);
+  store.followup_sent_log['stripe-1|jane@stripe.com'].at = ago(400);
+  assert.equal((await F.checkSendPolicy({ company: 'Stripe', email: 'jane@stripe.com', jobKey: 'stripe-3|jane@stripe.com' })).skip, true, 'a year later is still twice');
 });
 test('...a note opened in Gmail counts too', async () => {
   store = { followup_sent_log: { 'stripe-1|jane@stripe.com': { at: ago(1), email: 'jane@stripe.com', company: 'Stripe', via: 'compose' } } };
   const p = await F.checkSendPolicy({ company: 'Stripe', email: 'Jane@Stripe.com', jobKey: 'stripe-2|jane@stripe.com' });
   assert.equal(p.skip, true);
 });
-test('...after 30 days, or to someone else there, the company rules apply as before', async () => {
-  store = { followup_sent_log: { 'stripe-1|jane@stripe.com': { at: ago(31), to: 'jane@stripe.com', name: 'Jane Doe', title: 'Backend Engineer', company: 'Stripe' } } };
-  assert.equal((await F.checkSendPolicy({ company: 'Stripe', email: 'jane@stripe.com', jobKey: 'stripe-2|jane@stripe.com' })).skip, false);
-  store.followup_sent_log['stripe-1|jane@stripe.com'].at = ago(2);
-  assert.equal((await F.checkSendPolicy({ company: 'Stripe', email: 'sam@stripe.com', jobKey: 'stripe-3|sam@stripe.com' })).skip, false);
+test('...a hiring inbox (careers@) may hear about a new role after 30 days', async () => {
+  store = { followup_sent_log: { 'stripe-1|careers@stripe.com': { at: ago(3), to: 'careers@stripe.com', title: 'Backend Engineer', company: 'Stripe' } } };
+  const p = await F.checkSendPolicy({ company: 'Stripe', email: 'careers@stripe.com', jobKey: 'stripe-2|careers@stripe.com' });
+  assert.equal(p.skip, true);
+  assert.ok(Math.abs(p.nextEligibleAt - (Date.now() + 27 * DAY)) < DAY, 'eligible again 30 days after the last note');
+  store.followup_sent_log['stripe-1|careers@stripe.com'].at = ago(31);
+  assert.equal((await F.checkSendPolicy({ company: 'Stripe', email: 'careers@stripe.com', jobKey: 'stripe-2|careers@stripe.com' })).skip, false);
+});
+test('...someone else there: the company rules apply as before, and everyone written to is listed', async () => {
+  store = { followup_sent_log: { 'stripe-1|jane@stripe.com': { at: ago(2), to: 'jane@stripe.com', name: 'Jane Doe', title: 'Backend Engineer', company: 'Stripe' } } };
+  const p = await F.checkSendPolicy({ company: 'Stripe', email: 'sam@stripe.com', jobKey: 'stripe-3|sam@stripe.com' });
+  assert.equal(p.skip, false);
+  assert.deepEqual(p.people, ['jane@stripe.com']);
 });
 
 const jane = { id: '#/people/jane', name: 'Jane Doe', title: 'Technical Recruiter', company: 'Stripe', location: 'Dublin, Ireland',
