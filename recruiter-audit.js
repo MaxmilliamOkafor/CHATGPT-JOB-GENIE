@@ -612,9 +612,17 @@
         added.push(at + body);
       }
       if (added.length) {
-        // Before the closing paragraph, as a proof paragraph of its own.
-        const close = (() => { for (let i = paras.length - 1; i >= 0; i--) if (paras[i].trim()) return i; return paras.length; })();
-        paras.splice(close, 0, added.join(' '));
+        // With the other proof, in the second paragraph, where a reader
+        // looks for it: not after the company paragraph near the end,
+        // which is where "I also acted as technical lead on five pre-sales
+        // bids" landed on a sales application. A letter too short to have
+        // one gets it before the closing paragraph.
+        const live = paras.map((p, i) => (p.trim() ? i : -1)).filter((i) => i !== -1);
+        if (live.length >= 3) paras[live[1]] = paras[live[1]].replace(/\s*$/, '') + ' ' + added.join(' ');
+        else {
+          const close = live.length ? live[live.length - 1] : paras.length;
+          paras.splice(close, 0, added.join(' '));
+        }
         fixes.push({ kind: 'body-made-whole', added: added.length });
       }
     }

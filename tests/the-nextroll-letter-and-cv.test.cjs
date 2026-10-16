@@ -41,6 +41,15 @@ const a = new Cls().alignToPostingWording('TECHNICAL SKILLS\nProfessional: Pipel
 t('a variant inside a longer skill is never paired', !/Pipeline \(Data Pipelines\) Management/.test(a.text), a.text);
 t('...a whole entry still is', /Data & ML: Pipeline \(Data Pipelines\), Airflow/.test(a.text), a.text);
 
+// The proof added to reach the length goes in the second paragraph
+{
+  const R = require('../recruiter-audit.js');
+  const cvR = 'PROFESSIONAL EXPERIENCE\nAccenture\tApril 2021 - July 2022\nSolutions Architect\tLondon\n•  Acted as technical lead on five pre-sales bids, presenting proposed solutions to client CTOs, contributing to engagements worth £3.2m.';
+  const cl = 'Max\n\nDear Hiring Team,\n\nAt Meta, I rewrote the diagnostics tool. That is what drew me to the role.\n\nAt Accenture, I chaired the architecture review board for three client accounts.\n\nNextRoll sells the AdRoll platform. That is the work I want to be part of as your Account Executive.\n\nI am available for a call whenever suits you.\n\nKind regards,\nMax';
+  const body = R.repairCoverLetter(cvR, cl, { jdTitle: 'Account Executive', jobKeywords: ['pre-sales'] }).text.split('\n\n');
+  t('the added proof joins the second paragraph, not after the company one', /three client accounts\. I also acted as technical lead on five pre-sales bids/.test(body[3]) && !/pre-sales/.test(body[4]), body);
+}
+
 // Tailoring that stopped
 const td = pop.slice(pop.indexOf('  async tailorDocuments(options = {}) {'), pop.indexOf('  async tailorDocuments(options = {}) {') + 120000);
 t('a failed run does not mark the job done', /if \(completedUrl && tailorOk\) this\._lastTailoredJobUrl = completedUrl;/.test(td) && /tailorOk = true;\s*\} catch \(error\) \{/.test(td));
