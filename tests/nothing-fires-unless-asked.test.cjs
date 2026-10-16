@@ -36,7 +36,7 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
   const auto = /^  async autoSendFollowup\(\) \{[\s\S]*?\n  \}/m.exec(pop)[0];
   t('the follow-up asks Apollo only once it is going out', /const held = await this\.followupApolloNow\(ctx\);/.test(auto)
     && auto.indexOf("cfg.followup_enabled === false") < auto.indexOf('followupApolloNow') && auto.indexOf('isNotAJobTitle') < auto.indexOf('followupApolloNow'));
-  const now = pop.slice(pop.indexOf('  async followupApolloNow(ctx) {'), pop.indexOf('  async followupApolloNow(ctx) {') + 5000);
+  const now = pop.slice(pop.indexOf('  async followupApolloNow(ctx'), pop.indexOf('  async followupApolloNow(ctx') + 5000);
   t('not for a note without documents', /if \(!this\.followupAttachments\(\)\.length\)/.test(now));
   t('not for an employer the spam guard is holding', /checkSendPolicy\(/.test(now) && /policy\.skip/.test(now) && now.indexOf('policy.skip') < now.indexOf('this._apolloNow = true'));
 

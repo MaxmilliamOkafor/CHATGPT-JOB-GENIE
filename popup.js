@@ -3163,6 +3163,11 @@ class ATSTailor {
         setMsg('Not opened: ' + ctx.email + ' is a shared inbox for ' + sharedWhy + ', not a person or a hiring inbox.', 'var(--warning)');
         return auto ? 'skipped' : undefined;
       }
+      const neverC = typeof WarmContacts !== 'undefined' ? await WarmContacts.blocked(ctx.email).catch(() => '') : '';
+      if (neverC) {
+        setMsg('Not opened: ' + ctx.email + ' ' + neverC + ', so they are never written to again.', 'var(--warning)');
+        return auto ? 'skipped' : undefined;
+      }
 
       // Same company-level anti-spam guard as the silent path. Opening a
       // window is not sending, so an over-limit case warns instead of
@@ -3336,6 +3341,20 @@ class ATSTailor {
           + ', not a person or a hiring inbox.', 'warning');
         return;
       }
+      // Never again: someone who rejected you or asked you to stop, and an
+      // application the employer already turned down.
+      if (typeof WarmContacts !== 'undefined') {
+        const scan = await this.followupWarmScan(ctx);
+        if (scan.rejectedThisJob) {
+          await outcome('rejected', 'No note sent: ' + (ctx.company || 'the employer') + ' already turned down this application.', 'warning');
+          return;
+        }
+        const never = await WarmContacts.blocked(ctx.email).catch(() => '');
+        if (never) {
+          await outcome('do-not-contact', 'No note sent: ' + ctx.email + ' ' + never + ', so they are never written to again.', 'warning');
+          return;
+        }
+      }
 
       // SENT IN THE BACKGROUND when the employer published the address for
       // hiring: a recruiting mailbox or a contact the posting names for the
@@ -3356,9 +3375,11 @@ class ATSTailor {
       // country first; only when nobody there was found is the best one
       // elsewhere used, and still sent, as you asked for it done without
       // you. A warned, unverified or personal address opens in Gmail.
-      const verifiedContact = sameAddress && recipient.emailSource === 'enriched'
+      const verifiedContact = sameAddress && ((recipient.emailSource === 'enriched'
         && recipient.verified === true && !recipient.personal
-        && (recipient.contactRole === 'recruiter' || recipient.contactRole === 'hiring-manager');
+        && (recipient.contactRole === 'recruiter' || recipient.contactRole === 'hiring-manager'))
+        // Someone at the employer who wrote to you: the address is real.
+        || recipient.emailSource === 'warm-contact');
       const needsReview = !typedByYou && !publishedForHiring && !verifiedContact;
       // The posting's own address: the hiring manager is looked up as well.
       if (publishedForHiring && !typedByYou) this._followupPostingSent = ctx.email;
@@ -3465,7 +3486,7 @@ class ATSTailor {
       if (this.generatedDocuments) this.generatedDocuments.jdContact = clean;
       if (toEl) { toEl.value = ''; delete toEl.dataset.autofilled; delete toEl.dataset.fallback; }
       let ctx = await this.followupContext();
-      const held = await this.followupApolloNow(ctx);
+      const held = await this.followupApolloNow(ctx, { noWarm: true });
       if (held) { await report('Hiring manager not emailed: ' + held.message); return; }
       const hm = this.jdContact || {};
       const email = String(hm.email || '').toLowerCase();
@@ -3503,13 +3524,29 @@ class ATSTailor {
     }
   }
 
+  // Your mail from this employer, read once per job (Gmail read access,
+  // when connected): who rejected you or asked you to stop (never written
+  // to again), whether this very application was turned down, and anyone
+  // there who wrote to you about something else (used once, ever).
+  async followupWarmScan(ctx) {
+    if (typeof WarmContacts === 'undefined') return { warm: null, rejectedThisJob: false };
+    const key = (this.currentJob?.url || '') + '|' + (ctx.company || '');
+    if (this._warmScan && this._warmScan.key === key) return this._warmScan.result;
+    let result = { warm: null, rejectedThisJob: false };
+    try {
+      result = await WarmContacts.scan({ domain: this.followupCompanyDomain ? this.followupCompanyDomain() : '', company: ctx.company || '', title: ctx.title || this.currentJob?.title || '' });
+    } catch (e) {}
+    this._warmScan = { key, result };
+    return result;
+  }
+
   /**
    * The one place Apollo is opened for a follow-up. Only when the note is
    * really going: documents attached, and the spam guard not holding this
    * employer (a held note would waste the credit). Returns why it held
    * off, or null once the lookup has run.
    */
-  async followupApolloNow(ctx) {
+  async followupApolloNow(ctx, opts) {
     if (typeof ContactEnrichment === 'undefined') return null;
     let cfg = {};
     try { cfg = await ContactEnrichment.loadConfig(); } catch (e) { return null; }
@@ -3545,6 +3582,36 @@ class ATSTailor {
           this._apolloAvoid.push(to);
         }
       } catch (e) {}
+    }
+    // Never someone who turned you down or asked you to stop.
+    try {
+      const dnc = typeof WarmContacts !== 'undefined' ? await WarmContacts.list() : {};
+      const dom = this.followupCompanyDomain ? this.followupCompanyDomain() : '';
+      for (const e of Object.keys(dnc)) if (!dom || e.endsWith('@' + dom)) if (!this._apolloAvoid.includes(e)) this._apolloAvoid.push(e);
+    } catch (e) {}
+    const scan = await this.followupWarmScan(ctx);
+    if (scan.rejectedThisJob) {
+      this._apolloAvoid = [];
+      return { state: 'skipped', message: 'Follow-up skipped: ' + (ctx.company || 'the employer') + ' already turned down this application, so no note was sent. Apollo was not used.' };
+    }
+    // Someone there who already wrote to you, once ever: no cold search.
+    if (scan.warm && !(opts && opts.noWarm)) {
+      const detected = this.jdContact || this.generatedDocuments?.jdContact || (this.jdContact = {});
+      if (!detected.email) {
+        Object.assign(detected, { email: scan.warm.email, contactEmail: scan.warm.email, contactName: scan.warm.name || '',
+          contactFirstName: '', emailSource: 'warm-contact', hasPublishedEmail: false, requiresReview: false, verified: true,
+          personal: false, contactRole: '', contactTitle: '' });
+        const toEl = document.getElementById('followupTo');
+        if (toEl && !this.followupToTaken()) { toEl.value = scan.warm.email; toEl.dataset.autofilled = '1'; delete toEl.dataset.fallback; }
+        const info = document.getElementById('followupDetected');
+        if (info) {
+          info.textContent = 'Already in touch: ' + (scan.warm.name ? scan.warm.name + ' (' + scan.warm.email + ')' : scan.warm.email)
+            + ' wrote to you on ' + new Date(scan.warm.at).toLocaleDateString('en-GB') + ' ("' + String(scan.warm.subject || '').slice(0, 60) + '"). Used once, ever; no Apollo search.';
+          info.style.color = 'var(--success)';
+        }
+        this._apolloAvoid = [];
+        return null;
+      }
     }
     this._apolloNow = true;
     try { await this.followupEnrich(); } finally { this._apolloNow = false; this._apolloAvoid = []; }
@@ -3639,6 +3706,12 @@ class ATSTailor {
       const sharedWhy = typeof SharedInboxes !== 'undefined' ? SharedInboxes.why(ctx.email) : '';
       if (sharedWhy) {
         const msg = 'Not sent: ' + ctx.email + ' is a shared inbox for ' + sharedWhy + ', not a person or a hiring inbox.';
+        setMsg(msg, 'var(--warning)');
+        return { state: 'skipped', message: msg };
+      }
+      const neverS = !test && typeof WarmContacts !== 'undefined' ? await WarmContacts.blocked(ctx.email).catch(() => '') : '';
+      if (neverS) {
+        const msg = 'Not sent: ' + ctx.email + ' ' + neverS + ', so they are never written to again.';
         setMsg(msg, 'var(--warning)');
         return { state: 'skipped', message: msg };
       }

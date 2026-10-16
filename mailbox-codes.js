@@ -269,7 +269,29 @@
     return { ok: true, replied: false };
   }
 
-  const api = { connect, disconnect, isOn, find, extract, findConfirmation, confirmationIn, repliedSince, SCOPE };
+  // ---- mail about your applications, for who to write to ---------------
+  // Read-only, never your own sent mail: sender, subject and the preview
+  // line of up to 25 messages matching one search, so a rejection or an
+  // interview invitation can be told apart. Nothing is kept but what the
+  // caller keeps.
+  async function searchMail(query, max) {
+    if (!(await isOn())) return { ok: false, reason: 'not-connected', messages: [] };
+    const t = await token(false).catch(() => '');
+    if (!t) return { ok: false, reason: 'not-connected', messages: [] };
+    const h = { Authorization: 'Bearer ' + t };
+    const q = String(query || '') + ' -in:sent -from:me';
+    const list = await fetch(API + '/messages?maxResults=' + Math.min(25, Number(max) || 10) + '&q=' + encodeURIComponent(q), { headers: h }).then((r) => r.json()).catch(() => null);
+    if (!list || list.error) return { ok: false, reason: 'unreadable', messages: [] };
+    const messages = [];
+    for (const m of (list.messages || [])) {
+      const msg = await fetch(API + '/messages/' + m.id + '?format=metadata&metadataHeaders=Subject&metadataHeaders=From', { headers: h }).then((r) => r.json()).catch(() => null);
+      if (!msg) continue;
+      messages.push({ from: _header(msg, 'from'), subject: _header(msg, 'subject'), snippet: msg.snippet || '', at: Number(msg.internalDate) || 0 });
+    }
+    return { ok: true, messages };
+  }
+
+  const api = { connect, disconnect, isOn, find, extract, findConfirmation, confirmationIn, repliedSince, searchMail, SCOPE };
   global.MailboxCodes = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
