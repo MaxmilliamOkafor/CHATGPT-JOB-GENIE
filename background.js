@@ -1428,9 +1428,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ ok: true, email: '', status: hit.status || 'no-format-evidence', cached: true, domain });
         return;
       }
-      const r = await EmailFormatFinder.find({ domain, people, budgetMs: 12000 });
+      const r = await EmailFormatFinder.find({ domain, people, budgetMs: 20000 });
       if (r.status !== 'no-person') {
-        store[domain] = { at: Date.now(), format: r.email ? r.format : '', evidence: r.evidence || [], status: r.status };
+        // One person's Gravatar is not the company's format: only a format
+        // two published addresses agreed on is kept for the next person.
+        store[domain] = { at: Date.now(), format: r.email && r.status === 'format-matched' ? r.format : '', evidence: r.evidence || [], status: r.status };
         try { await chrome.storage.local.set({ [KEY]: store }); } catch (e) {}
       }
       sendResponse({ ok: true, domain, ...r });

@@ -4902,8 +4902,11 @@ class ATSTailor {
       const toEl = document.getElementById('followupTo');
       if (toEl && !this.followupToTaken()) { toEl.value = resp.email; toEl.dataset.autofilled = '1'; toEl.dataset.formatMatched = '1'; delete toEl.dataset.fallback; }
       if (info) {
-        info.textContent = 'Built from the company\'s own format (' + resp.format + ', as in '
-          + (resp.evidence || []).slice(0, 2).join(', ') + '): ' + resp.email
+        info.textContent = (resp.status === 'gravatar-matched'
+          ? 'Found by a public Gravatar profile on this address: ' + resp.email
+          : 'Built from the company\'s own format (' + resp.format + ', as in '
+            + (resp.evidence || []).slice(0, 2).join(', ') + '): ' + resp.email
+            + (resp.gravatar ? ' (it has a public Gravatar profile, so it exists)' : ''))
           + ' - ' + resp.name + (resp.title ? ', ' + resp.title : '')
           + '. Not verified. Review before sending.';
         info.style.color = 'var(--warning)';

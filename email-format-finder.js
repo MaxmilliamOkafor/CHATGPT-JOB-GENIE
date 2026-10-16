@@ -226,6 +226,74 @@
     return null;
   }
 
+  // ---- more places the employer's addresses are printed -----------------
+  // Its sitemap leads to team, leadership, press and contact pages the
+  // fixed list misses. Its public GitHub organisation holds commits signed
+  // with work addresses, each beside the person's name. The Wayback
+  // Machine keeps old copies of team and contact pages that have since
+  // been taken down. All free and public; each only while the format is
+  // still unconfirmed.
+  async function sitemapPages(domain, fetchFn) {
+    const xml = await _get(fetchFn, 'https://' + domain + '/sitemap.xml', 4000);
+    const urls = (xml.match(/<loc>\s*([^<\s]+)\s*<\/loc>/gi) || []).map((x) => x.replace(/<\/?loc>/gi, '').trim());
+    return urls.filter((u) => /\/(?:team|our-team|people|leadership|management|about|contact|press|newsroom|media|staff|board|imprint|impressum)(?:[/?#]|$)/i.test(u)).slice(0, 4);
+  }
+  async function githubSightings(domain, fetchFn) {
+    const org = domain.split('.')[0];
+    const out = [];
+    try {
+      const o = await fetchFn('https://api.github.com/orgs/' + encodeURIComponent(org), { credentials: 'omit', headers: { Accept: 'application/vnd.github+json' } });
+      if (!o || !o.ok) return out;
+      const info = await o.json();
+      // The organisation must be this employer's: its site or email names the domain.
+      if (!String((info.blog || '') + ' ' + (info.email || '')).toLowerCase().includes(domain)) return out;
+      const rr = await fetchFn('https://api.github.com/orgs/' + encodeURIComponent(org) + '/repos?sort=pushed&per_page=3', { credentials: 'omit', headers: { Accept: 'application/vnd.github+json' } });
+      const repos = rr && rr.ok ? await rr.json() : [];
+      for (const r of (Array.isArray(repos) ? repos : []).slice(0, 3)) {
+        const cr = await fetchFn('https://api.github.com/repos/' + encodeURIComponent(org) + '/' + encodeURIComponent(r.name) + '/commits?per_page=100', { credentials: 'omit', headers: { Accept: 'application/vnd.github+json' } });
+        const commits = cr && cr.ok ? await cr.json() : [];
+        for (const c of Array.isArray(commits) ? commits : []) {
+          const a = c && c.commit && c.commit.author;
+          const email = String((a && a.email) || '').toLowerCase();
+          if (email.endsWith('@' + domain) && a.name) out.push({ email, name: a.name });
+        }
+      }
+    } catch (e) {}
+    return out;
+  }
+  async function waybackPages(domain, fetchFn) {
+    const out = [];
+    for (const path of ['team', 'about', 'contact', 'leadership', 'people']) {
+      try {
+        const r = await fetchFn('https://web.archive.org/cdx/search/cdx?url=' + encodeURIComponent(domain + '/' + path) + '&output=json&limit=-1&filter=statuscode:200', { credentials: 'omit' });
+        if (!r || !r.ok) continue;
+        const rows = await r.json();
+        const last = Array.isArray(rows) && rows.length > 1 ? rows[rows.length - 1] : null;
+        if (last && last[1] && last[2]) out.push('https://web.archive.org/web/' + last[1] + 'id_/' + last[2]);
+      } catch (e) {}
+      if (out.length >= 2) break;
+    }
+    return out;
+  }
+
+  // ---- does this address belong to someone? ------------------------------
+  // Gravatar answers for any address that has a profile, by its SHA-256
+  // hash: an address someone registered exists. No answer is not proof it
+  // does not; only "yes" is used.
+  async function gravatarHas(email, fetchFn) {
+    try {
+      const subtle = (global.crypto && global.crypto.subtle) || (typeof crypto !== 'undefined' && crypto.subtle);
+      if (!subtle) return null;
+      const buf = await subtle.digest('SHA-256', new TextEncoder().encode(String(email || '').trim().toLowerCase()));
+      const hex = Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+      const r = await fetchFn('https://gravatar.com/avatar/' + hex + '?d=404&s=1', { credentials: 'omit' });
+      if (!r) return null;
+      if (r.status === 200) return true;
+      if (r.status === 404) return false;
+      return null;
+    } catch (e) { return null; }
+  }
+
   /**
    * @param {{domain, people:[{name,title?,tier?}], fetchFn?, budgetMs?}} o
    * @returns {{email, name, title, tier, format, evidence, votes, mx, status, requiresReview}}
@@ -254,26 +322,56 @@
       if (Date.now() > deadline || learned().confident) break;
       sightings.push(...sightingsIn(await _get(fetchFn, 'https://' + domain + p, 4000), domain));
     }
+    if (!learned().confident && Date.now() < deadline) {
+      for (const u of await sitemapPages(domain, fetchFn)) {
+        if (Date.now() > deadline || learned().confident) break;
+        sightings.push(...sightingsIn(await _get(fetchFn, u, 4000), domain));
+      }
+    }
+    if (!learned().confident && Date.now() < deadline) sightings.push(...await githubSightings(domain, fetchFn));
+    if (!learned().confident && Date.now() < deadline) {
+      for (const u of await waybackPages(domain, fetchFn)) {
+        if (Date.now() > deadline || learned().confident) break;
+        sightings.push(...sightingsIn(await _get(fetchFn, u, 6000), domain));
+      }
+    }
 
+    const who = people[0];
     const fmt = learned();
     if (!fmt.confident) {
+      // Not two agreeing addresses. Gravatar can still say which of the
+      // likely formats belongs to this person: exactly one with a profile.
+      const tries = [...new Set([fmt.format, 'first.last', 'flast', 'first', 'firstlast'].filter(Boolean))].slice(0, 4);
+      const hits = [];
+      for (const f of tries) {
+        const e = buildAddress(f, who.name, domain);
+        if (e && (await gravatarHas(e, fetchFn)) === true) hits.push({ f, e });
+      }
+      if (hits.length === 1 && (await hasMx(domain, fetchFn)) !== false) {
+        try { console.log(TAG, domain, 'gravatar ->', hits[0].e); } catch (e) {}
+        return {
+          email: hits[0].e, name: who.name, title: who.title || '', tier: who.tier || '',
+          format: hits[0].f, evidence: fmt.evidence, votes: fmt.votes, gravatar: true,
+          status: 'gravatar-matched', verification: 'gravatar-matched', requiresReview: true,
+        };
+      }
       return Object.assign(empty(fmt.format ? 'format-not-confirmed' : 'no-format-evidence'),
         { format: fmt.format, votes: fmt.votes, evidence: fmt.evidence });
     }
     const mx = await hasMx(domain, fetchFn);
     if (mx === false) return Object.assign(empty('domain-takes-no-mail'), { format: fmt.format });
 
-    const who = people[0];
     const email = buildAddress(fmt.format, who.name, domain);
-    try { console.log(TAG, domain, fmt.format, '->', email, 'from', fmt.evidence.join(', ')); } catch (e) {}
+    const gravatar = await gravatarHas(email, fetchFn);
+    try { console.log(TAG, domain, fmt.format, '->', email, 'from', fmt.evidence.join(', '), gravatar ? '(gravatar)' : ''); } catch (e) {}
     return {
       email, name: who.name, title: who.title || '', tier: who.tier || '',
-      format: fmt.format, evidence: fmt.evidence, votes: fmt.votes, mx,
+      format: fmt.format, evidence: fmt.evidence, votes: fmt.votes, mx, gravatar,
       status: 'format-matched', verification: 'format-matched', requiresReview: true,
     };
   }
 
-  const api = { splitName, formatsFor, namesNear, learnFormat, buildAddress, sightingsIn, hasMx, find, FORMATS };
+  const api = { splitName, formatsFor, namesNear, learnFormat, buildAddress, sightingsIn, hasMx, gravatarHas, sitemapPages, githubSightings, waybackPages, find, FORMATS };
   global.EmailFormatFinder = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
