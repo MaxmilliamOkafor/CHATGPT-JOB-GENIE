@@ -1773,6 +1773,65 @@
    * ordinary vocabulary, above it they are the same sentence rewritten.
    */
   // ===================================================================
+  // YOUR JOB TITLES, AS YOU HELD THEM
+  // -------------------------------------------------------------------
+  // A model "improving" a CV upgrades titles: "AI Product Manager"
+  // becomes "Senior Product Manager", which a reference check or a
+  // LinkedIn glance disproves in seconds. Each role's title goes back to
+  // the profile's own, wherever its employer is found; an employment label
+  // the pipeline added ("(Contract)") and the place or dates beside it
+  // stay. Casing and Sr./Senior differences are not changes.
+  // ===================================================================
+  const _TITLE_ABBR = { sr: 'senior', snr: 'senior', jr: 'junior', jnr: 'junior', mgr: 'manager', eng: 'engineer', engr: 'engineer',
+    dev: 'developer', assoc: 'associate', asst: 'assistant', dir: 'director', vp: 'vice president', svp: 'senior vice president', '&': 'and' };
+  const _titleKey = (t) => String(t || '').toLowerCase()
+    .replace(/\((?:contract|contractor|part[\s-]?time|freelance|temporary|temp|fixed[\s-]?term|interim|internship|seasonal|secondment)[^)]*\)/g, ' ')
+    .replace(/&/g, ' and ').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean)
+    .map((w) => _TITLE_ABBR[w] || w).join(' ');
+  function lockRoleTitles(cvText, experience) {
+    const roles = (Array.isArray(experience) ? experience : []).map((r) => ({
+      company: _eduNorm(r && (r.company || r.employer || r.organisation || r.organization || r.name) || ''),
+      title: String(r && (r.title || r.role || r.position || r.job_title || r.jobTitle) || '').replace(/\s+/g, ' ').trim(),
+      years: (JSON.stringify([r && (r.dates || r.date || r.start_date || r.startDate || r.start), r && (r.end_date || r.endDate || r.end)]).match(/(?:19|20)\d{2}/g) || []),
+    })).filter((r) => r.company.length >= 2 && r.title);
+    const text = String(cvText || '');
+    if (!roles.length || !text) return { text, restored: [] };
+    const lines = text.split('\n');
+    const restored = [];
+    let inExp = false;
+    for (let i = 0; i + 1 < lines.length; i++) {
+      if (_EXP_HEAD.test(lines[i])) { inExp = true; continue; }
+      if (_ANY_HEAD.test(lines[i])) { inExp = false; continue; }
+      if (!inExp || /^\s*[-•*▪◦]/.test(lines[i])) continue;
+      const coKey = _eduNorm(lines[i].split('\t')[0]);
+      if (coKey.length < 2) continue;
+      const here = roles.filter((r) => r.company === coKey || (coKey.length >= 3 && r.company.indexOf(coKey) !== -1) || coKey.indexOf(r.company) !== -1);
+      if (!here.length) continue;
+      const titleLine = lines[i + 1];
+      if (!titleLine || !titleLine.trim() || /^\s*[-•*▪◦]/.test(titleLine) || _ANY_HEAD.test(titleLine)) continue;
+      const tab = titleLine.indexOf('\t');
+      const shown = (tab === -1 ? titleLine : titleLine.slice(0, tab)).trim();
+      if (!shown || ROLE_DATE_RE.test(shown)) continue;
+      if (here.some((r) => _titleKey(r.title) === _titleKey(shown))) continue;
+      // Which of your roles there: by the years on these two lines when
+      // you held more than one.
+      let role = here.length === 1 ? here[0] : null;
+      if (!role) {
+        const ys = (lines[i] + ' ' + titleLine).match(/(?:19|20)\d{2}/g) || [];
+        const byYear = here.filter((r) => ys.length && r.years.length && r.years[0] === ys[0]);
+        if (byYear.length === 1) role = byYear[0];
+      }
+      if (!role) continue;
+      const label = (shown.match(/\((?:contract|contractor|part[\s-]?time|freelance|temporary|temp|fixed[\s-]?term|interim|internship|seasonal|secondment)[^)]*\)/i) || [''])[0];
+      const fixed = role.title + (label && !/\(/.test(role.title) ? ' ' + label : '');
+      lines[i + 1] = titleLine.replace(shown, fixed);
+      restored.push({ from: shown, to: fixed });
+      i++;
+    }
+    return { text: lines.join('\n'), restored };
+  }
+
+  // ===================================================================
   // EVERY NUMBER IS ONE YOU GAVE
   // -------------------------------------------------------------------
   // "Cut costs by 40%" or "a team of 12" that your own CV never said is
@@ -9302,6 +9361,15 @@
       }
     } catch (e) {}
 
+    // Your job titles, as you held them.
+    try {
+      const lock = lockRoleTitles(outCV, experience);
+      if (lock.restored.length) {
+        outCV = lock.text;
+        report.fixes.push('job titles: ' + lock.restored.map((r) => '"' + r.from + '" back to your "' + r.to + '"').join('; '));
+      }
+    } catch (e) {}
+
     // Every figure is one you gave.
     try {
       const nums = inventedNumberAudit(outCV, outCL, { originalCV, sources: numberSources || [], jdText: [jdText, jdTitle].join('\n'), experience });
@@ -9342,7 +9410,7 @@
     weaveToolsIntoBullets,
     ensureTitleInSummary, restoreStrongOpeners, weakVerbAudit, _originalBullets,
     moveEmploymentType,
-    echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, inventedNumberAudit, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
+    echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, inventedNumberAudit, lockRoleTitles, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,
     // v2
     stripFillers,
