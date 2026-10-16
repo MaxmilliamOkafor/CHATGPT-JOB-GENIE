@@ -3162,6 +3162,7 @@ class ATSTailor {
       // blocking -- the user can still see the draft and decide.
       const jobKey = (this.currentJob?.url || ctx.title || '') + '|' + ctx.email;
       const policy = await FollowupEmail.checkSendPolicy({ company: ctx.company, email: ctx.email, jobKey });
+      this._followupLastPolicy = policy;
       if (policy.skip) {
         const when = policy.nextEligibleAt
           ? ' Eligible again on ' + new Date(policy.nextEligibleAt).toLocaleDateString('en-GB') + '.'
@@ -3218,12 +3219,33 @@ class ATSTailor {
   // A feature that cannot fire is worse than one that fires a few minutes
   // before the user presses Submit.
   async autoSendFollowup() {
+    // The note to the address the posting gave, then (when Apollo is on)
+    // a second note to the hiring manager, if Apollo finds one who is not
+    // that same person. Two people, one note each. The note itself is the
+    // inner call below.
+    if (!this._followupInner) {
+      this._followupPostingSent = '';
+      this._followupLast = null;
+      this._followupLastPolicy = null;
+      this._followupInner = true;
+      try { await this.autoSendFollowup(); } finally { this._followupInner = false; }
+      const first = this._followupLast;
+      // Also when the posting's address was skipped only because that inbox
+      // heard from you lately (a shared jobs@ for another role): this job's
+      // hiring manager is someone else.
+      const personOnly = first && first.state === 'skipped' && this._followupLastPolicy && this._followupLastPolicy.samePerson;
+      if (this._followupPostingSent && first && (first.state === 'sent' || first.state === 'compose-opened' || personOnly)) {
+        await this.followupHiringManagerToo(this._followupPostingSent, first);
+      }
+      return;
+    }
     // Every exit from this method is recorded and shown. Fifteen
     // applications produced fifteen console lines nobody reads and no
     // visible difference between "switched off", "nobody to write to" and
     // "sent" -- so a silently disabled toggle looked exactly like a working
     // one that found no addresses.
     const outcome = async (state, message, level) => {
+      this._followupLast = { state, message };
       console.log('[ATS Tailor] follow-up:', state, '-', message);
       try {
         await chrome.storage.local.set({
@@ -3325,6 +3347,8 @@ class ATSTailor {
         && recipient.verified === true && !recipient.personal
         && (recipient.contactRole === 'recruiter' || recipient.contactRole === 'hiring-manager');
       const needsReview = !typedByYou && !publishedForHiring && !verifiedContact;
+      // The posting's own address: the hiring manager is looked up as well.
+      if (publishedForHiring && !typedByYou) this._followupPostingSent = ctx.email;
 
       // The documents are the point of the note. If neither was produced,
       // hold off rather than send an empty-handed email.
@@ -3382,6 +3406,86 @@ class ATSTailor {
         await outcome('failed', 'Follow-up could not be sent: ' + (e && e.message ? e.message : e), 'error');
       } catch (reportError) {
         console.warn('[ATS Tailor] could not report follow-up failure:', reportError && reportError.message);
+      }
+    }
+  }
+
+  /**
+   * After the note to the posting's address: the hiring manager, found
+   * through Apollo, gets their own note. Only a hiring manager (a
+   * recruiter would be a second note to the same desk), never the person
+   * already written to, under the same spam guard and the same rule for
+   * sending unseen (a verified work address and Gmail connected) or
+   * opening in Gmail for you to check.
+   */
+  async followupHiringManagerToo(firstEmail, first) {
+    const report = async (extra, level, state) => {
+      const message = first.message + ' ' + extra;
+      const st = first.state === 'sent' ? 'sent' : state || first.state;
+      this._followupLast = { state: st, message };
+      try { await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: st, message, job: this.currentJob?.title || '' } }); } catch (e) {}
+      const el = document.getElementById('followupResult');
+      if (el) { el.textContent = message; el.style.color = level === 'error' ? 'var(--error)' : level === 'success' ? 'var(--success)' : 'var(--warning)'; }
+      console.log('[ATS Tailor] follow-up (hiring manager):', extra);
+    };
+    const savedJd = this.jdContact;
+    const savedGen = this.generatedDocuments ? this.generatedDocuments.jdContact : undefined;
+    const toEl = document.getElementById('followupTo');
+    const savedTo = toEl ? { value: toEl.value, autofilled: toEl.dataset.autofilled, fallback: toEl.dataset.fallback } : null;
+    try {
+      let cfg = {};
+      try { cfg = typeof ContactEnrichment !== 'undefined' ? await ContactEnrichment.loadConfig() : {}; } catch (e) {}
+      if (cfg.enabled !== true || cfg.provider !== 'apollo-browser') return;
+      // One hiring manager per job: a job already written to someone other
+      // than the posting's address (an earlier run) gets no new person.
+      const jobUrl = this.currentJob?.url || '';
+      try {
+        const log = (await chrome.storage.local.get(['followup_sent_log'])).followup_sent_log || {};
+        const others = Object.keys(log).filter((k) => jobUrl && k.startsWith(jobUrl + '|') && k.slice(jobUrl.length + 1).toLowerCase() !== String(firstEmail).toLowerCase());
+        if (others.length) { await report('The hiring manager for this job was written to before (' + others[0].slice(jobUrl.length + 1) + ').'); return; }
+      } catch (e) {}
+      // A clean contact for Apollo to fill: the job's details stay, the
+      // posting's address and name do not.
+      const clean = Object.assign({}, savedJd || {}, { email: '', contactName: '', contactFirstName: '', contactEmail: '', emailSource: '',
+        hasPublishedEmail: false, contactRole: '', contactTitle: '', contactRelevance: '', verified: false, personal: false, fallback: null, declined: [] });
+      this.jdContact = clean;
+      if (this.generatedDocuments) this.generatedDocuments.jdContact = clean;
+      if (toEl) { toEl.value = ''; delete toEl.dataset.autofilled; delete toEl.dataset.fallback; }
+      let ctx = await this.followupContext();
+      const held = await this.followupApolloNow(ctx);
+      if (held) { await report('Hiring manager not emailed: ' + held.message); return; }
+      const hm = this.jdContact || {};
+      const email = String(hm.email || '').toLowerCase();
+      if (!email || email === String(firstEmail).toLowerCase()) { await report('Apollo found no hiring manager besides ' + firstEmail + '.'); return; }
+      if (hm.contactRole !== 'hiring-manager') { await report('Apollo found no hiring manager for this role, so one note was enough.'); return; }
+      ctx = await this.followupContext();
+      const who = (hm.contactName ? hm.contactName + ' (' + email + ')' : email);
+      let gmailReady = false;
+      try { gmailReady = !!(await FollowupEmail.isConnected()); } catch (e) {}
+      if (gmailReady && hm.verified === true && !hm.personal) {
+        const sent = await this.followupSend({ test: false });
+        if (sent && sent.state === 'sent') { await report('Also sent to the hiring manager, ' + who + '.', 'success', 'sent'); return; }
+        if (sent && sent.state === 'skipped') { await report('Hiring manager not emailed: ' + sent.message); return; }
+      }
+      // Checked by you first: wait for the first Gmail window to take its
+      // documents, so the two windows never share them.
+      for (let i = 0; i < 60; i++) {
+        const pending = (await chrome.storage.local.get(['followup_pending_attachments'])).followup_pending_attachments;
+        if (!pending || Date.now() - (pending.at || 0) > 5 * 60 * 1000) break;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      const opened = await this.followupCompose({ auto: true });
+      if (opened === 'skipped') { await report('Hiring manager not emailed: the spam guard is holding off on another note to this employer.'); return; }
+      await report('A note to the hiring manager, ' + who + ', is open in Gmail. Review it and press Send.', 'success', 'compose-opened');
+    } catch (e) {
+      await report('Hiring manager not emailed: ' + ((e && e.message) || e) + '.', 'error');
+    } finally {
+      this.jdContact = savedJd;
+      if (this.generatedDocuments) this.generatedDocuments.jdContact = savedGen;
+      if (toEl && savedTo) {
+        toEl.value = savedTo.value;
+        if (savedTo.autofilled) toEl.dataset.autofilled = savedTo.autofilled; else delete toEl.dataset.autofilled;
+        if (savedTo.fallback) toEl.dataset.fallback = savedTo.fallback; else delete toEl.dataset.fallback;
       }
     }
   }
@@ -3525,6 +3629,7 @@ class ATSTailor {
       const policy = await FollowupEmail.checkSendPolicy({
         company: ctx.company, email: ctx.email, jobKey,
       });
+      this._followupLastPolicy = policy;
       // Over the limit: skip quietly. No dialog, nothing sent -- just say
       // why and when this company is eligible again.
       if (policy.skip) {
