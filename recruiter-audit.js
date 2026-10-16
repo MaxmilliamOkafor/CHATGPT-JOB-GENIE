@@ -1773,6 +1773,127 @@
    * ordinary vocabulary, above it they are the same sentence rewritten.
    */
   // ===================================================================
+  // EVERY NUMBER IS ONE YOU GAVE
+  // -------------------------------------------------------------------
+  // "Cut costs by 40%" or "a team of 12" that your own CV never said is
+  // the claim an interviewer asks about first. Each figure in the CV's
+  // bullets and summary, and in the letter's body, must appear somewhere
+  // you wrote: your CV and profile, your stories, or the job ad itself
+  // (its reference number, "ISO 27001"). A CV bullet with a figure from
+  // nowhere goes back to your own bullet it came from; a letter sentence
+  // with one comes out when the paragraph keeps another sentence. One
+  // with no safe fix is named for you. Years, dates, phone numbers and
+  // version numbers ("Python 3") are not claims and are not checked.
+  // ===================================================================
+  const _NUM_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+    fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50, hundred: 100, thousand: 1000, million: 1e6, billion: 1e9 };
+  const _MONTH_RE = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+  function _figures(text) {
+    const t = String(text || '')
+      .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|https?:\/\/\S+|www\.\S+/gi, ' ')
+      .replace(new RegExp('\\b\\d{1,2}(?:st|nd|rd|th)?\\s+' + _MONTH_RE + '\\.?,?\\s+\\d{4}\\b|\\b' + _MONTH_RE + '\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}\\b|\\b' + _MONTH_RE + '\\.?\\s+\\d{4}\\b', 'gi'), ' ')
+      .replace(/\+?\d[\d ()-]{8,}\d/g, ' ')                // phone numbers
+      .replace(/\b(?:19|20)\d{2}\b/g, ' ');                  // years
+    const out = [];
+    const re = /(?<![\w.])([£$€])?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s?(%|k|m|mn|bn|b|x|\+|million|billion|thousand)?(?![\w])/gi;
+    let m;
+    while ((m = re.exec(t))) {
+      const before = t.slice(Math.max(0, m.index - 30), m.index);
+      const prev = (before.match(/([A-Za-z][\w+#.-]*)\s*$/) || [])[1] || '';
+      // Capitalised only because it opens the sentence ("Led 12 analysts").
+      const clause = before.split(/[.!?:;]\s+|\n/).pop().replace(/^\s*(?:[-*•▪◦]|\d+\.)\s+/, '');
+      const atStart = clause.trim().split(/\s+/).filter(Boolean).length <= 1;
+      // A version or a standard ("Python 3", "SOC 2", "Java 17").
+      if (!m[1] && !m[4] && /^[A-Z]/.test(prev) && !atStart && m[2].length <= 5 && !/^(?:Led|Managed|Mentored|Hired|Grew|Cut|Over|Across|Top|Saved|Built|Ran)$/.test(prev)) continue;
+      let v = Number(m[2].replace(/,/g, '') + (m[3] ? '.' + m[3] : ''));
+      const unit = String(m[4] || '').toLowerCase();
+      if (unit === 'k' || unit === 'thousand') v *= 1e3;
+      else if (unit === 'm' || unit === 'mn' || unit === 'million') v *= 1e6;
+      else if (unit === 'b' || unit === 'bn' || unit === 'billion') v *= 1e9;
+      if (!Number.isFinite(v)) continue;
+      // A plain count is only the same claim with the same thing counted:
+      // "12 analysts" is not "12 hours".
+      const bare = !m[1] && !m[4];
+      out.push({ text: m[0].trim(), value: v, raw: Number(m[2].replace(/,/g, '') + (m[3] ? '.' + m[3] : '')), bare, noun: bare ? _nounAfter(t.slice(re.lastIndex)) : '' });
+    }
+    return out;
+  }
+  const _NOUN_SKIP = new Set(['more', 'new', 'additional', 'extra', 'of', 'senior', 'junior', 'key', 'major', 'different', 'separate', 'other', 'full', 'time', 'full-time', 'part-time', 'small', 'large', 'distinct', 'internal', 'external', 'global', 'local', 'cross', 'functional', 'cross-functional']);
+  function _nounAfter(rest) {
+    const words = (String(rest || '').match(/^[\s-]+((?:[A-Za-z][\w-]*\s*){1,4})/) || ['', ''])[1].toLowerCase().split(/\s+/).filter(Boolean);
+    const w = words.find((x) => !_NOUN_SKIP.has(x)) || '';
+    return w.replace(/(?:es|s)$/, '');
+  }
+  function _allowedValues(sources) {
+    const vals = new Set();
+    const pairs = new Set();
+    const text = sources.filter(Boolean).map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n').replace(/\\n/g, '\n');
+    for (const f of _figures(text)) { vals.add(f.value); vals.add(f.raw); if (f.noun) pairs.add(f.raw + '|' + f.noun); }
+    // A count written in words ("a team of four analysts") is the same
+    // claim as "4 analysts".
+    const wre = new RegExp('\\b(' + Object.keys(_NUM_WORDS).join('|') + ')\\b', 'gi');
+    let m;
+    while ((m = wre.exec(text))) {
+      const n = _NUM_WORDS[m[1].toLowerCase()];
+      vals.add(n);
+      const noun = _nounAfter(text.slice(wre.lastIndex));
+      if (noun) pairs.add(n + '|' + noun);
+    }
+    return { vals, pairs, text };
+  }
+  function inventedNumberAudit(cvText, coverText, { originalCV = '', sources = [], jdText = '', experience = null } = {}) {
+    const allowed = _allowedValues([originalCV, jdText, experience].concat(sources));
+    const known = (f) => {
+      if (!(allowed.vals.has(f.value) || allowed.vals.has(f.raw))) return false;
+      // "12 analysts" needs 12 of something called analysts somewhere you wrote.
+      if (f.bare && f.noun && f.raw > 1 && f.raw < 1000 && !allowed.pairs.has(f.raw + '|' + f.noun)) return false;
+      return true;
+    };
+    if (!String(originalCV || '').trim() && !sources.some(Boolean)) return { cvText, coverText, reverted: [], removed: [], flagged: [] };
+    const originals = _originalBullets(originalCV, experience);
+    const reverted = [], removed = [], flagged = [];
+    // CV: bullets and the summary.
+    let inSummary = false;
+    const lines = String(cvText || '').split('\n').map((raw) => {
+      const head = raw.trim();
+      if (_KNOWN_HEAD_RE.test(head.toUpperCase())) { inSummary = /SUMMARY|PROFILE/.test(head.toUpperCase()); return raw; }
+      const bullet = /^(\s*(?:[-*•●▪◦]|\d+\.)\s+)(.+)$/.exec(raw);
+      if (!bullet && !inSummary) return raw;
+      const body = bullet ? bullet[2] : raw;
+      const bad = _figures(body).filter((f) => !known(f));
+      if (!bad.length) return raw;
+      if (bullet) {
+        const orig = _closestOriginal(body, originals);
+        if (orig && _figures(orig).every(known)) { reverted.push({ from: body.slice(0, 80), to: orig.slice(0, 80), figures: bad.map((f) => f.text) }); return bullet[1] + orig; }
+      }
+      // A summary sentence carrying the figure goes, when others remain.
+      if (!bullet) {
+        const sents = raw.split(/(?<=[.!?])\s+/);
+        const keep = sents.filter((x) => !_figures(x).some((f) => !known(f)));
+        if (keep.length && keep.length < sents.length) { removed.push({ where: 'CV summary', sentence: sents.find((x) => !keep.includes(x)).slice(0, 90), figures: bad.map((f) => f.text) }); return keep.join(' '); }
+      }
+      flagged.push({ where: 'CV', line: body.slice(0, 90), figures: bad.map((f) => f.text) });
+      return raw;
+    });
+    // Letter: the body only, sentence by sentence.
+    const body = new Set(coverLetterBody(coverText).map((l) => l.trim()));
+    const letter = String(coverText || '').split('\n').map((raw) => {
+      if (!body.has(raw.trim())) return raw;
+      const sents = raw.trim().split(/(?<=[.!?])\s+(?=[A-Z])/);
+      const isBad = (x) => _figures(x).some((f) => !known(f));
+      if (!sents.some(isBad)) return raw;
+      const keep = sents.filter((x) => !isBad(x));
+      if (keep.length) {
+        for (const x of sents.filter(isBad)) removed.push({ where: 'cover letter', sentence: x.slice(0, 90), figures: _figures(x).filter((f) => !known(f)).map((f) => f.text) });
+        return raw.replace(raw.trim(), keep.join(' '));
+      }
+      flagged.push({ where: 'cover letter', line: raw.trim().slice(0, 90), figures: _figures(raw).filter((f) => !known(f)).map((f) => f.text) });
+      return raw;
+    });
+    return { cvText: lines.join('\n'), coverText: letter.join('\n'), reverted, removed, flagged };
+  }
+
+  // ===================================================================
   // WRITING THAT READS AS GENERATED, WHERE NO SAFE FIX EXISTS
   // -------------------------------------------------------------------
   // plain-wording.js swaps what can be swapped without changing what was
@@ -7737,6 +7858,9 @@
     jdCompany = '',
     candidateName = '',
     originalCV = '',
+    // Anything else the candidate wrote that a figure may come from:
+    // their stories, their profile as a whole.
+    numberSources = null,
     jobKeywords = null,
     relevantProjects = null,
     education = null,
@@ -9178,6 +9302,17 @@
       }
     } catch (e) {}
 
+    // Every figure is one you gave.
+    try {
+      const nums = inventedNumberAudit(outCV, outCL, { originalCV, sources: numberSources || [], jdText: [jdText, jdTitle].join('\n'), experience });
+      outCV = nums.cvText; outCL = nums.coverText;
+      if (nums.reverted.length) report.fixes.push('numbers: ' + nums.reverted.length + ' bullet(s) with a figure your CV never gave went back to your own wording ('
+        + nums.reverted.map((r) => r.figures.join(', ')).join('; ') + ')');
+      if (nums.removed.length) report.fixes.push('numbers: ' + nums.removed.length + ' sentence(s) with a figure from nowhere came out ('
+        + nums.removed.map((r) => r.where + ': ' + r.figures.join(', ')).join('; ') + ')');
+      if (nums.flagged.length) report.warnings.push({ kind: 'invented-numbers', count: nums.flagged.length, samples: nums.flagged });
+    } catch (e) {}
+
     // Writing that reads as generated and has no safe automatic fix.
     try {
       const shapes = aiPatternAudit(outCV, outCL, jobKeywords);
@@ -9207,7 +9342,7 @@
     weaveToolsIntoBullets,
     ensureTitleInSummary, restoreStrongOpeners, weakVerbAudit, _originalBullets,
     moveEmploymentType,
-    echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
+    echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, inventedNumberAudit, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,
     // v2
     stripFillers,
