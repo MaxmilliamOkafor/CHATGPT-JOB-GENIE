@@ -3156,6 +3156,13 @@ class ATSTailor {
         setMsg(this.followupNoRecipientMessage(), 'var(--error)');
         return;
       }
+      // Never a shared inbox (billing@, support@, all-staff@...), however
+      // the address was found. careers@, jobs@ and recruiting@ are fine.
+      const sharedWhy = typeof SharedInboxes !== 'undefined' ? SharedInboxes.why(ctx.email) : '';
+      if (sharedWhy) {
+        setMsg('Not opened: ' + ctx.email + ' is a shared inbox for ' + sharedWhy + ', not a person or a hiring inbox.', 'var(--warning)');
+        return auto ? 'skipped' : undefined;
+      }
 
       // Same company-level anti-spam guard as the silent path. Opening a
       // window is not sending, so an over-limit case warns instead of
@@ -3321,6 +3328,12 @@ class ATSTailor {
         const enrichState = await this.followupEnrichmentState();
         await outcome('no-recipient',
           'No address found for this role, so no note was sent. ' + enrichState, 'warning');
+        return;
+      }
+      const sharedWhy = typeof SharedInboxes !== 'undefined' ? SharedInboxes.why(ctx.email) : '';
+      if (sharedWhy) {
+        await outcome('shared-inbox', 'No note sent: ' + ctx.email + ' is a shared inbox for ' + sharedWhy
+          + ', not a person or a hiring inbox.', 'warning');
         return;
       }
 
@@ -3621,6 +3634,14 @@ class ATSTailor {
       }
 
       if (!ctx.email) { setMsg(this.followupNoRecipientMessage(), 'var(--error)'); return { state: 'no-recipient', message: this.followupNoRecipientMessage() }; }
+      // Never a shared inbox (billing@, support@, all-staff@...), however
+      // the address was found. careers@, jobs@ and recruiting@ are fine.
+      const sharedWhy = typeof SharedInboxes !== 'undefined' ? SharedInboxes.why(ctx.email) : '';
+      if (sharedWhy) {
+        const msg = 'Not sent: ' + ctx.email + ' is a shared inbox for ' + sharedWhy + ', not a person or a hiring inbox.';
+        setMsg(msg, 'var(--warning)');
+        return { state: 'skipped', message: msg };
+      }
       const jobKey = (this.currentJob?.url || ctx.title || '') + '|' + ctx.email;
 
       // Anti-spam policy: email is permanent in the recipient's mailbox and
@@ -8530,6 +8551,17 @@ class ATSTailor {
     // It stays colourless and blank until the run ends. Everything is
     // still computed and logged on the way through.
     this._coverageFinal = false;
+
+    // A posting that says it is closed ("no longer accepting applications",
+    // "n'est plus disponible") is not tailored, so nothing is spent on it.
+    // Bulk Apply checks this itself before it gets here.
+    if (!options.force && !window.JG_BULK_RUNNER && typeof PostingCheck !== 'undefined' && PostingCheck.closedWording) {
+      const said = PostingCheck.closedWording([this.currentJob.description, this.currentJob.jdText].filter(Boolean).join('\n'));
+      if (said && !confirm('This posting says "' + said.slice(0, 120) + '", so it looks closed.\n\nTailor anyway? (Cancel = stop; nothing is spent)')) {
+        this.showToast('Not tailored: the posting says it is closed', 'warning');
+        return;
+      }
+    }
 
     // ATOMIC guard: prevent concurrent tailoring runs.  Multiple call
     // sites (Extract & Apply button, post-login auto-trigger, content.js

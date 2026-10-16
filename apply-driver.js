@@ -57,7 +57,7 @@
   }
 
   /** Is the posting still open? Greenhouse also returns its question list. */
-  function postingCheck(url) { return send({ action: 'JG_POSTING_CHECK', url }); }
+  function postingCheck(url, text) { return send({ action: 'JG_POSTING_CHECK', url, text: text || '' }); }
 
   async function inject(tabId) {
     try {
@@ -107,8 +107,8 @@
     // A posting the board no longer lists is closed. Checked once, first.
     let schema = null;
     if (o.checkPosting !== false) {
-      const live = await postingCheck(tab.url);
-      if (live && live.live === false) return { state: 'closed', reason: 'This posting is closed on ' + (live.board || 'the job board') + '.', steps };
+      const live = await postingCheck(tab.url, (o.docs && o.docs.description) || '');
+      if (live && live.live === false) return { state: 'closed', reason: 'This posting is closed on ' + (live.board || 'the job board') + (live.said ? ' ("' + String(live.said).slice(0, 80) + '")' : '') + '.', steps };
       if (live && live.schema && Object.keys(live.schema).length) schema = live.schema;
     }
 

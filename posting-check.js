@@ -62,9 +62,59 @@
     return out;
   }
 
-  async function check(url, fetchImpl) {
+  // ── A POSTING THAT SAYS IT IS CLOSED, ON ANY SITE ──────────────────
+  //
+  // Any careers site says so in words: "no longer accepting
+  // applications", "this position has been filled", "n'est plus
+  // disponible", "Stelle ist bereits besetzt". Only wording that names a
+  // job, a posting or applications counts, so "this browser is no longer
+  // supported" on the same page never closes a job.
+  const JOB = '(?:job|position|role|vacancy|posting|opening|listing|requisition|opportunity|advert)';
+  const CLOSED = [
+    /\bno longer (?:accepting|taking|receiving) (?:applications|applicants|candidates|submissions)\b/i,
+    new RegExp('\\b(?:this|the) ' + JOB + ' (?:is|has been|was) (?:now )?(?:closed|filled|expired|removed|taken down|archived|no longer (?:open|active|available|accepting applications))\\b', 'i'),
+    new RegExp('\\b' + JOB + ' (?:you(?:\'re| are) looking for|you requested) (?:is no longer|has (?:been )?(?:expired|closed|removed|filled)|no longer exists|does not exist)', 'i'),
+    new RegExp('\\b' + JOB + 's? (?:has|have) (?:been )?(?:filled|closed|expired)\\b', 'i'),
+    new RegExp('\\b' + JOB + '[^.!?\\n]{0,40}\\bno longer (?:available|open|active|exists?)\\b', 'i'),
+    /\bapplications? (?:for this (?:role|position|job|vacancy) )?(?:are|is|have|has) (?:now )?(?:closed|been closed)\b/i,
+    /\b(?:this|the) (?:job|position|vacancy|posting) (?:has )?expired\b/i,
+    // French, German, Spanish, Italian, Dutch, Portuguese.
+    /\b(?:cette offre|ce poste|l'offre|l’offre|cette annonce)[^.!?\n]{0,40}\b(?:n'est plus (?:disponible|en ligne|active)|n’est plus (?:disponible|en ligne|active)|a (?:été )?(?:expiré|pourvue?|clôturée?))/i,
+    /\b(?:le poste|ce poste) a été pourvu\b|\boffre (?:expirée|clôturée|pourvue)\b|\bcandidatures? (?:sont |est )?(?:closes?|clôturées?)\b/i,
+    /\b(?:diese )?(?:Stelle|Stellenanzeige|Position|Ausschreibung|Anzeige)[^.!?\n]{0,40}\b(?:ist )?(?:bereits besetzt|nicht mehr (?:verfügbar|aktiv|online|vakant|ausgeschrieben)|abgelaufen)\b/i,
+    /\bBewerbungsfrist (?:ist )?abgelaufen\b|\bkeine Bewerbungen mehr\b/i,
+    /\b(?:esta oferta|la oferta|el puesto|esta vacante|la vacante)[^.!?\n]{0,40}\b(?:ya no está (?:disponible|activa)|ha (?:caducado|expirado|sido cubiert[oa]|cerrado)|está cerrada)\b/i,
+    /\bya no (?:acepta|se aceptan) (?:solicitudes|candidaturas|postulaciones)\b/i,
+    /\b(?:questa offerta|la posizione|questo annuncio)[^.!?\n]{0,40}\b(?:non è più (?:disponibile|attiv[ao])|è (?:stata )?(?:chiusa|scaduta|coperta))\b/i,
+    /\b(?:deze )?vacature[^.!?\n]{0,40}\b(?:is (?:niet meer beschikbaar|gesloten|vervuld|verlopen))\b/i,
+    /\b(?:esta )?vaga[^.!?\n]{0,40}\b(?:não está mais disponível|foi (?:encerrada|preenchida)|está encerrada|expirou)\b/i,
+  ];
+  /** The wording that says this posting is closed, or ''. */
+  function closedWording(pageText) {
+    const t = String(pageText || '').replace(/\s+/g, ' ');
+    for (const re of CLOSED) { const m = t.match(re); if (m) return m[0].trim(); }
+    return '';
+  }
+
+  async function check(url, fetchImpl, opts) {
     const p = parse(url);
-    if (!p) return { live: null };
+    const o = opts || {};
+    if (!p) {
+      // Any other site: the page's own words. The text already read from
+      // the tab when there is one, the page itself otherwise.
+      const said = closedWording(o.text);
+      if (said) return { live: false, board: 'the job site', said };
+      if (o.text || !/^https?:/i.test(String(url || ''))) return { live: null };
+      try {
+        const r = await (fetchImpl || ((u) => fetch(u, { credentials: 'omit', redirect: 'follow' })))(url);
+        // Gone is gone; anything else that is not a page says nothing.
+        if (r.status === 404 || r.status === 410) return { live: false, board: 'the job site', said: 'the posting page no longer exists (' + r.status + ')' };
+        if (!r.ok) return { live: null };
+        const page = htmlToText(await r.text());
+        const w = closedWording(page);
+        return w ? { live: false, board: 'the job site', said: w } : { live: null };
+      } catch (e) { return { live: null }; }
+    }
     const get = fetchImpl || ((u) => fetch(u, { headers: { Accept: 'application/json' }, credentials: 'omit' }));
     try {
       if (p.board === 'greenhouse') {
@@ -221,7 +271,7 @@
     } catch (e) { return { name: '' }; }
   }
 
-  const api = { parse, check, schemaFromGreenhouse, text, locate, htmlToText, company, workday };
+  const api = { parse, check, closedWording, schemaFromGreenhouse, text, locate, htmlToText, company, workday };
   root.PostingCheck = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

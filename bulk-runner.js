@@ -210,9 +210,9 @@
     // A posting the board no longer lists is closed: skipped before any
     // tailoring, so it costs nothing.
     if (window.ApplyDriver) {
-      const live = await withTimeout(window.ApplyDriver.postingCheck(app.currentJob.url || ''), 15000, {});
+      const live = await withTimeout(window.ApplyDriver.postingCheck(app.currentJob.url || '', app.currentJob.description || ''), 15000, {});
       if (live && live.live === false) {
-        await report({ ok: true, apply: { state: 'closed', reason: 'This posting is closed on ' + (live.board || 'the job board') + '. Nothing was tailored.' },
+        await report({ ok: true, apply: { state: 'closed', reason: 'This posting is closed on ' + (live.board || 'the job board') + (live.said ? ' ("' + String(live.said).slice(0, 80) + '")' : '') + '. Nothing was tailored.' },
           title: app.currentJob.title, company: app.currentJob.company });
         return;
       }

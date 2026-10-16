@@ -458,7 +458,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   // ============ APPLY FOR ME: POSTING STILL OPEN? ============
   if (message && message.action === 'JG_POSTING_CHECK' && typeof PostingCheck !== 'undefined') {
-    PostingCheck.check(message.url).then((r) => sendResponse(r), () => sendResponse({ live: null }));
+    PostingCheck.check(message.url, null, { text: typeof message.text === 'string' ? message.text.slice(0, 60000) : '' })
+      .then((r) => sendResponse(r), () => sendResponse({ live: null }));
     return true;
   }
 
