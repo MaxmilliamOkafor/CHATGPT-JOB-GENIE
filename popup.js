@@ -5467,6 +5467,7 @@ class ATSTailor {
         'buzzword-words-flagged': (w) => `Buzzwords to rewrite manually: ${(w.words || []).join(', ')}`,
         'cover-letter-too-long': (w) => `Cover letter is ${w.wordCount} words (target ≤ ${w.target})`,
         'cover-letter-self-heavy': (w) => `Cover letter talks about you ${w.iCount}x vs them ${w.youCount}x - add company focus`,
+        'ad-asks': (w) => 'The job ad asks for ' + (w.samples || []).map(esc).join('; ') + '.',
         'invented-numbers': (w) => '🚨 A figure your CV never gave, check it before sending: '
           + (w.samples || []).slice(0, 4).map((x) => esc(x.figures.join(', ')) + ' in the ' + esc(x.where) + ' ("' + esc(x.line.slice(0, 70)) + '")').join('; ') + '.',
         'ai-patterns': (w) => 'Reads as AI-written, rewrite in your own words: '

@@ -233,18 +233,29 @@
       const key = Q.canonical(j.url);
       return key && !applied[key] && !inQueue.has(key) && !A.wasExported(taken, j.url) && A.isNew(offered, j.url, Date.now());
     });
-    const scored = fresh.map((j) => {
+    // Postings that are probably not a real opening (reposted for weeks,
+    // open for months, a talent pool) go after the real ones.
+    const G = root.GhostJobs;
+    let sightings = {};
+    if (G) {
+      try {
+        sightings = G.record((await chrome.storage.local.get([G.KEY]))[G.KEY] || {}, fetched.all, Date.now());
+        await chrome.storage.local.set({ [G.KEY]: sightings });
+      } catch (e) {}
+    }
+    const ranked = fresh.map((j) => {
       const r = M.score(j.text || j.title, corpus);
-      return { j, fit: r ? r.score : null };
+      return { j, fit: r ? r.score : null, ghost: G ? G.why(j, sightings, Date.now()) : '' };
     }).filter((x) => x.fit !== null && x.fit >= c.minFit)
       .sort((a, b) => b.fit - a.fit || String(b.j.postedAt || '').localeCompare(String(a.j.postedAt || '')));
+    const scored = ranked.filter((x) => !x.ghost).concat(ranked.filter((x) => x.ghost));
 
     if (stopAsked) return finish({ ok: false, stopped: true, reason: STOPPED });
     // 4. the best of them to Bulk Apply
     const pick = scored.slice(0, o.limit || c.perRun);
     let added = 0;
     if (pick.length) {
-      const r = await B.handle({ action: 'JG_BULK_ADD', items: pick.map((x) => ({ url: x.j.url, title: x.j.title, company: x.j.company, source: 'Autopilot (fit ' + x.fit + '%)' })) });
+      const r = await B.handle({ action: 'JG_BULK_ADD', items: pick.map((x) => ({ url: x.j.url, title: x.j.title, company: x.j.company, source: 'Autopilot (fit ' + x.fit + '%' + (x.ghost ? ', probably not a live opening: ' + x.ghost : '') + ')' })) });
       added = r.added || 0;
       await B.handle({ action: 'JG_BULK_START' });
       await chrome.storage.local.set({ [K.taken]: A.markExported(taken, pick.map((x) => x.j.url)) });
@@ -254,7 +265,7 @@
     return finish({
       ok: true, companies: companies.length, seeded, discovered: found, dropped, fetched: fetched.all.length,
       matched: matched.length, eligible: scored.length, queued: added,
-      top: pick.slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, url: x.j.url })),
+      top: pick.slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, url: x.j.url, ghost: x.ghost || '' })),
       // The next best, not sent this run: shown so you can see what else fits.
       more: scored.slice(pick.length, pick.length + 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, url: x.j.url })),
       reason: added

@@ -1773,6 +1773,51 @@
    * ordinary vocabulary, above it they are the same sentence rewritten.
    */
   // ===================================================================
+  // THE LETTER ANSWERS WHAT THE AD ASKS
+  // -------------------------------------------------------------------
+  // An ad that says "please quote reference HR-2291" gets a letter that
+  // quotes it. A job in another country, where the CV header already says
+  // "Relocating to London", gets one plain line saying so in the letter,
+  // so the first question a recruiter has about a foreign address is
+  // answered. A question the profile cannot answer (notice period, salary
+  // expectations) is named for you rather than guessed.
+  // ===================================================================
+  const _REF_ASK = /\b(?:quote|quoting|include|including|mention|cite|state|reference)\b[^.\n]{0,40}?\b(?:reference|ref\.?|job (?:id|code|number|ref)|vacancy (?:number|code|ref)|requisition(?: id| number)?)\s*(?:number|no\.?|code|id)?\s*[:#]?\s*([A-Z0-9][A-Z0-9_/-]{2,19})\b/i;
+  function letterAnswersTheAd(cvText, coverText, { jdText = '' } = {}) {
+    let out = String(coverText || '');
+    const added = [], asks = [];
+    if (!out.trim()) return { text: out, added, asks };
+    const body = coverLetterBody(out);
+    const bodyText = body.join(' ');
+    // The reference the ad asked to be quoted.
+    const ref = (String(jdText || '').match(_REF_ASK) || [])[1];
+    if (ref && /\d/.test(ref) && out.indexOf(ref) === -1) {
+      const lines = out.split('\n');
+      const re = lines.findIndex((l) => /^\s*Re:\s*\S/i.test(l));
+      if (re !== -1) { lines[re] = lines[re].replace(/\s*$/, '') + ', reference ' + ref; out = lines.join('\n'); added.push('reference ' + ref); }
+      else asks.push('the ad asks you to quote reference ' + ref);
+    }
+    // Moving for the job, as the CV header already says.
+    const reloc = (String(cvText || '').split('\n').slice(0, 6).join(' ').match(/Relocating to ([^|\n]+?)(?:\s*\||$)/) || [])[1];
+    if (reloc && body.length && !/\brelocat|\bmov(?:e|ing) to\b/i.test(bodyText)) {
+      const city = reloc.split(',')[0].trim();
+      const last = body[body.length - 1];
+      const sents = last.trim().split(/(?<=[.!?])\s+/);
+      const at = sents.findIndex((x) => /\b(?:available|happy to talk|call|speak|discuss)\b/i.test(x));
+      const line = 'I am happy to relocate to ' + city + '.';
+      if (at === -1) sents.push(line); else sents.splice(at, 0, line);
+      out = out.replace(last, last.replace(last.trim(), sents.join(' ')));
+      added.push('relocation to ' + city);
+    }
+    // What the ad asks that the profile cannot answer.
+    const jd = String(jdText || '');
+    if (/\b(?:notice period|earliest (?:possible )?start(?:ing)? date|when (?:could|can) you start|availability to start)\b/i.test(jd)
+      && !/\b(?:notice|available (?:to start|from|immediately)|start(?:ing)? date|can start)\b/i.test(bodyText)) asks.push('your notice period or start date (add it to your profile and the letter states it)');
+    if (/\b(?:salary expectations?|expected salary|desired salary|compensation expectations?)\b/i.test(jd)) asks.push('your salary expectations (answer on the application form; the letter leaves them out)');
+    return { text: out, added, asks };
+  }
+
+  // ===================================================================
   // YOUR JOB TITLES, AS YOU HELD THEM
   // -------------------------------------------------------------------
   // A model "improving" a CV upgrades titles: "AI Product Manager"
@@ -9361,6 +9406,14 @@
       }
     } catch (e) {}
 
+    // The letter answers what the ad asks.
+    try {
+      const ans = letterAnswersTheAd(outCV, outCL, { jdText });
+      outCL = ans.text;
+      if (ans.added.length) report.fixes.push('cover letter: ' + ans.added.join(', ') + ' added, as the ad asks');
+      if (ans.asks.length) report.warnings.push({ kind: 'ad-asks', samples: ans.asks });
+    } catch (e) {}
+
     // Your job titles, as you held them.
     try {
       const lock = lockRoleTitles(outCV, experience);
@@ -9410,7 +9463,7 @@
     weaveToolsIntoBullets,
     ensureTitleInSummary, restoreStrongOpeners, weakVerbAudit, _originalBullets,
     moveEmploymentType,
-    echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, inventedNumberAudit, lockRoleTitles, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
+    echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, inventedNumberAudit, lockRoleTitles, letterAnswersTheAd, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,
     // v2
     stripFillers,
