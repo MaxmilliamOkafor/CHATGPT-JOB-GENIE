@@ -110,7 +110,7 @@
 
   // ---- skills in labelled lines ------------------------------------------
   const GROUPS = [
-    ['Programming', /^(python|java|javascript|typescript|c\+\+|c#|go|golang|rust|ruby|php|scala|kotlin|swift|r|sql|t-sql|pl\/sql|bash|shell|powershell|html|css|matlab|vba)$/i],
+    ['Programming', /^(python|java|javascript|typescript|c\+\+|c#|go|golang|rust|ruby|php|scala|kotlin|swift|r|sql|t-sql|pl\/sql|bash|shell|powershell|html|css|matlab|vba|\.net|asp\.net|vb\.net)$/i],
     ['Frameworks', /\b(react|node(?:\.js)?|next\.js|angular|vue|django|flask|fastapi|spring|graphql|rest(?:ful)?(?: apis?)?|\.net|express|front[- ]?end|back[- ]?end|full[- ]?stack)\b/i],
     ['Cloud & DevOps', /\b(aws|azure|gcp|google cloud|kubernetes|docker|terraform|ansible|helm|jenkins|github actions|gitlab ci|ci\/cd|argo ?cd|linux|serverless|cloudformation|devops|sre|prometheus|grafana|datadog|microservices)\b/i],
     ['Data & ML', /\b(spark|airflow|kafka|etl|elt|data pipelines?|dbt|snowflake|databricks|bigquery|redshift|hadoop|pandas|numpy|pytorch|tensorflow|scikit|keras|machine learning|deep learning|ml|ai|llms?|rag|nlp|computer vision|power bi|tableau|looker|excel|statistics|analytics|data modelling|data modeling|mlflow)\b/i],
@@ -169,6 +169,51 @@
     return out;
   }
 
+  // SKILLS ALREADY IN LABELLED LINES, TIDIED. A requirement added late
+  // lands on the last line ("Professional: .NET, Ad Tech, CA, ...").
+  // A language, framework, cloud or data tool there moves to its own
+  // line when the CV has one, and a two-letter code that names no skill
+  // ("CA" from "San Francisco, CA") comes off. Nothing else changes.
+  const SHORT_SKILLS = new Set(['ai', 'ml', 'bi', 'qa', 'ux', 'ui', 'go', 'r', 'c', 'pr', 'hr', 'it', 'ar', 'vr', 'ci', 'cd', '3d', '5g', 'c#', 'f#', 'os', 'db', 'ba', 'pm', 'gis', 'erp', 'crm']);
+  function tidyLabelledSkills(lines) {
+    const out = lines.slice();
+    const at = out.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return out;
+    const rows = [];
+    for (let k = at + 1; k < out.length && !isHeading(out[k].trim()); k++) {
+      const m = /^(\s*)([A-Z][\w &/+-]{1,30}):\s*(.*)$/.exec(out[k]);
+      if (m) rows.push({ k, indent: m[1], label: m[2].trim(), items: m[3].split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean) });
+    }
+    if (!rows.length) return out;
+    const byLabel = new Map(rows.map((r) => [r.label, r]));
+    let changed = false;
+    for (const r of rows) {
+      if (r.label === 'Languages') continue;
+      const keep = [];
+      for (const x of r.items) {
+        const bare = x.replace(/\s*\([^)]*\)\s*$/, '').trim();
+        if (/^[A-Za-z0-9#]{1,2}$/.test(bare) && !SHORT_SKILLS.has(bare.toLowerCase())) { changed = true; continue; }
+        if (r.label === 'Professional' || /competenc|additional|other/i.test(r.label)) {
+          const g = GROUPS.find(([, re]) => re.test(bare));
+          const target = g && (byLabel.get(g[0]) || (g[0] === 'Frameworks' ? byLabel.get('Programming') : null));
+          if (target && target !== r) {
+            if (!target.items.some((y) => y.toLowerCase() === x.toLowerCase())) target.items.push(x);
+            changed = true;
+            continue;
+          }
+        }
+        keep.push(x);
+      }
+      r.items = keep;
+    }
+    if (!changed) return out;
+    for (const r of rows.slice().reverse()) {
+      if (r.items.length) out[r.k] = r.indent + r.label + ': ' + r.items.join(', ');
+      else out.splice(r.k, 1);
+    }
+    return out;
+  }
+
   // Tool names as their makers write them.
   const NAMES = [
     [/\bGitHub Action\b(?!s)/g, 'GitHub Actions'],
@@ -188,7 +233,10 @@
   function cleanEmployerName(v) {
     return String(v || '').replace(/^\s*(?:careers?|jobs?|work|working|life|join us)\s+(?:at|@|with)\s+/i, '')
       .replace(/^\s*join\s+(?=[A-Z])/, '')
-      .replace(/\s*(?:[-|–:]\s*)?(?:careers?|jobs?|job board|careers page|hiring)\s*$/i, '').trim();
+      .replace(/\s*(?:[-|–:]\s*)?(?:careers?|jobs?|job board|careers page|hiring)\s*$/i, '')
+      // "NextRoll Inc." is "NextRoll" in a sentence: the legal suffix gave
+      // the letter "at NextRoll Inc.." and "NextRoll Inc. Sells the ...".
+      .replace(/,?\s+(?:Inc\.?|Incorporated|LLC|L\.L\.C\.|Ltd\.?|Limited|plc|PLC|GmbH|S\.A\.?|B\.V\.?|Corp\.?|Corporation|Pty\.? Ltd\.?)\s*$/i, '').trim();
   }
   const PLACE_END = /(?:\s*[,|–-]\s*(?:[Rr]emote|[Hh]ybrid|[Oo]n[- ]?[Ss]ite|[Ii]n[- ][Oo]ffice))+\s*$|\s*,\s*[A-Z][\w .'-]{1,40}(?:,\s*(?:UK|U\.K\.|US|USA|[A-Z]{2}|United Kingdom|United States|Ireland|England|Scotland|Wales|Germany|France|Netherlands|Spain|Italy|Portugal|Belgium|Switzerland|Sweden|Denmark|Norway|Finland|Poland|Austria|Canada|Australia|India|Singapore))\s*$/;
   function cleanJobTitle(v, location) {
@@ -336,7 +384,7 @@
       if (t !== m[2]) changes.push('bullet');
       return m[1] + t;
     });
-    const labelled = labelSkills(lines);
+    const labelled = tidyLabelledSkills(labelSkills(lines));
     if (labelled.join('\n') !== lines.join('\n')) changes.push('skills');
     let out = labelled.join('\n');
     const named = fixArticles(fixNames(out));
@@ -403,8 +451,41 @@
     const dearAt = lines.findIndex((l) => /^\s*dear\b/i.test(l));
     lines = lines.map((l, i) => (dearAt === -1 || i < dearAt) && /[|·]/.test(l)
       ? l.replace(/(^|[|·]\s*)(?:e-?mail|phone|mobile|tel)\s*:\s*/gi, '$1') : l);
-    lines = humanLetter(lines, o);
+    lines = dropRepeatedSentences(humanLetter(lines, o));
+    // A legal suffix left in the prose: "Inc.." and "Inc. Sells".
+    lines = lines.map((l) => l.replace(/\b(Inc|Ltd|Corp|LLC|plc|GmbH)\.\.(?=\s|$)/g, '$1.')
+      .replace(/\b(Inc|Ltd|Corp)\. (Is|Has|Was|[A-Z][a-z]{2,}(?:s|ed))\b(?= [a-z])/g, (m, a, b) => a + '. ' + b.toLowerCase()));
     return fixNames(lines.join('\n'));
+  }
+
+  // A SENTENCE THAT ONLY REPEATS ITS NEIGHBOURS. "The tool had been slow
+  // enough that sales engineers raised tickets rather than use it. At
+  // Meta, I rewrote the tool... It had been slow enough that sales
+  // engineers raised tickets rather than use it and the rewrite cleared
+  // most of that queue." The first says nothing the next two do not, so
+  // it goes. Within one paragraph of the letter's body, and only a
+  // sentence whose every meaningful word is in the sentences around it.
+  const _STOP = new Set('that this with from have been were they their them there then than when what which while would could should about into over also only very more most such some your our its his her had has was are the and for but not use used'.split(' '));
+  const _words = (x) => (String(x).toLowerCase().match(/[a-z][a-z'-]{3,}/g) || []).filter((w) => !_STOP.has(w));
+  function dropRepeatedSentences(lines) {
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return lines;
+    const out = lines.slice();
+    for (let i = dear + 1; i < out.length; i++) {
+      const t = out[i].trim();
+      if (!t || /^(?:sincerely|kind regards|best regards|regards|yours)/i.test(t)) { if (t) break; continue; }
+      let sents = t.split(/(?<=[a-z0-9)][.!?])\s+(?=[A-Z])/);
+      if (sents.length < 3) continue;
+      for (let n = 0; n < sents.length; n++) {
+        const mine = _words(sents[n]);
+        if (mine.length < 6) continue;
+        const others = new Set(_words(sents.filter((x, k) => k !== n).join(' ')));
+        if (mine.filter((w) => others.has(w)).length / mine.length >= 0.9) { sents.splice(n, 1); break; }
+      }
+      const joined = sents.join(' ');
+      if (joined !== t) out[i] = out[i].replace(t, joined);
+    }
+    return out;
   }
 
   // ── A LETTER A PERSON WROTE ─────────────────────────────────────────

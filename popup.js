@@ -8107,18 +8107,24 @@ class ATSTailor {
       const forms = TX.variantsOf(want)
         .filter((f) => String(f).toLowerCase() !== want.toLowerCase())
         .sort((a, b) => String(b).length - String(a).length);
+      // A WHOLE SKILL ENTRY ONLY. "Pipeline" inside the sales skill
+      // "Pipeline Management" is not the data pipelines the posting meant,
+      // and pairing inside it wrote "Pipeline (Data Pipelines) Management".
+      // The form must be an entry of its own between the commas.
       let carriedBy = '', at = -1;
+      const entriesOf = (line) => line.replace(/^[^:]{1,40}:\s*/, '').split(/\s*,\s*/).map((x) => x.trim());
       for (let i = head + 1; i < end && at === -1; i++) {
+        const entries = entriesOf(lines[i]).map((x) => x.toLowerCase());
         for (const form of forms) {
-          if (literal(lines[i], form)) { carriedBy = form; at = i; break; }
+          if (entries.indexOf(String(form).toLowerCase()) !== -1) { carriedBy = form; at = i; break; }
         }
       }
       if (at === -1) continue;                    // satisfied somewhere else on the page
 
       // Pair it in place, once.
-      const re = new RegExp('(' + esc(carriedBy).replace(/\s+/g, '\\s+') + ')', 'i');
+      const re = new RegExp('(^|[:,]\\s*)(' + esc(carriedBy).replace(/\s+/g, '\\s+') + ')(?=\\s*(?:,|$))', 'i');
       const before = lines[at];
-      lines[at] = before.replace(re, (hit) => hit + ' (' + want + ')');
+      lines[at] = before.replace(re, (m, lead, hit) => lead + hit + ' (' + want + ')');
       if (lines[at] !== before) paired.push(carriedBy + ' (' + want + ')');
     }
 
@@ -8647,15 +8653,23 @@ class ATSTailor {
     // sites (Extract & Apply button, post-login auto-trigger, content.js
     // popup ping, manual Tailor button) can fire near-simultaneously and
     // would otherwise each kick off a full pipeline for the same job.
-    if (this._tailoringInProgress) {
+    // A run that never finished (a request that never answered) must not
+    // block every later one until the popup is reopened: after 5 minutes
+    // the guard lets a new run through.
+    if (this._tailoringInProgress && Date.now() - (this._tailoringStartedAt || 0) < 5 * 60000) {
       console.log('[ATS Tailor Popup] tailorDocuments already running, ignoring duplicate call');
+      if (!options.silent) this.showToast('Already tailoring this job. It finishes on its own; the documents appear below.', 'warning');
       return;
     }
     // De-duplicate per job URL too -- guards against accidental re-entry
     // even after a tailoring run completes within the same popup session.
+    // Only a run that FINISHED counts: a failed one (a timeout, a dropped
+    // connection) used to mark the job done, so every later click on it
+    // did nothing and the button just went back to "Tailor & Review CV".
     const jobUrl = this.currentJob?.url || this.currentJob?.jobUrl || window.location?.href || '';
-    if (!options.force && jobUrl && this._lastTailoredJobUrl === jobUrl) {
+    if (!options.force && jobUrl && this._lastTailoredJobUrl === jobUrl && this.generatedDocuments && this.generatedDocuments.cv) {
       console.log('[ATS Tailor Popup] Job already tailored this session, skipping (pass {force:true} to override)');
+      if (!options.silent) this.showToast('Already tailored for this job: your CV and cover letter are below.', 'success');
       return;
     }
     // ROLE-FIT GATE: warn before tailoring when the job is outside the
@@ -8695,6 +8709,8 @@ class ATSTailor {
       }
     }
 
+    this._tailoringStartedAt = Date.now();
+    let tailorOk = false;
     this._tailoringInProgress = true;
 
     // Find the recruiter NOW, as its own step.
@@ -8726,7 +8742,9 @@ class ATSTailor {
       });
 
     const startTime = Date.now();
-    const btn = document.getElementById('tailorBtn');
+    // A page without the button (a runner tab) must not throw here, before
+    // the try below, where nothing would ever release the guard.
+    const btn = document.getElementById('tailorBtn') || document.createElement('button');
     const progressContainer = document.getElementById('progressContainer');
     const progressFill = document.getElementById('progressFill');
     const progressText = document.getElementById('progressText');
@@ -9924,6 +9942,7 @@ class ATSTailor {
         title: this.currentJob?.title
       });
 
+      tailorOk = true;
     } catch (error) {
       // ██ THIS CATCH USED TO END THE STORY ██
       //
@@ -9983,7 +10002,7 @@ class ATSTailor {
       // forces a re-tailor.
       this._tailoringInProgress = false;
       const completedUrl = this.currentJob?.url || this.currentJob?.jobUrl || window.location?.href || '';
-      if (completedUrl) this._lastTailoredJobUrl = completedUrl;
+      if (completedUrl && tailorOk) this._lastTailoredJobUrl = completedUrl;
 
       // INSTANT RESET TO BLUE READY STATE
       const btnIconLeft = btn.querySelector('.btn-icon-left');
