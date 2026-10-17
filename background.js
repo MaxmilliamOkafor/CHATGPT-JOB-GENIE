@@ -19,6 +19,17 @@ try {
   }).catch(() => {});
 } catch (e) {}
 
+// A note that bounced: looked for once, a few minutes after it was sent
+// (the popup sets the one-off alarm). Read-only, with Gmail read access on.
+try {
+  importScripts('followup-email.js', 'mailbox-codes.js', 'shared-inboxes.js', 'warm-contacts.js', 'bounces.js');
+  chrome.alarms.onAlarm.addListener((al) => {
+    if (al && al.name === 'jg_bounce_check' && globalThis.Bounces) globalThis.Bounces.check().catch(() => {});
+  });
+} catch (e) {
+  console.warn('[Job Genie] bounce check unavailable:', e && e.message);
+}
+
 // Cross-origin fetch is only available here, so the published-recruiting-
 // address finder runs in the worker rather than the popup.
 try {

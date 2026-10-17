@@ -1298,10 +1298,13 @@
   // Same mailbox, same Sent folder, same deliverability as the API path.
   // The only difference is one click, and no credentials anywhere.
   //
-  // authuser=0 targets the first signed-in account; Gmail rewrites it if
-  // the user is in a different profile, which is the correct behaviour.
+  // THE ACCOUNT YOU APPLIED WITH. Greenhouse, Lever and Ashby file an
+  // email on a candidate by the address it came from. With no account
+  // named, Gmail opens the first one signed in to Chrome, and a note from
+  // another mailbox is never filed on your application. authuser names
+  // the account (Gmail asks you to sign in to it if it is not).
   // ===================================================================
-  function buildComposeUrl({ to, subject, body }) {
+  function buildComposeUrl({ to, subject, body, account }) {
     const q = new URLSearchParams({
       view: 'cm',
       fs: '1',
@@ -1309,15 +1312,34 @@
       su: String(subject || ''),
       body: String(body || ''),
     });
+    if (_validEmail(account)) q.set('authuser', String(account).trim());
     return 'https://mail.google.com/mail/?' + q.toString();
+  }
+
+  // The Gmail account a draft opens in: the address on your application
+  // when it is a Gmail address, else the mailbox you linked for sending,
+  // else none (Gmail's own choice).
+  function senderAccount() {
+    return new Promise((resolve) => {
+      try {
+        chrome.storage.local.get([KEY_ACCOUNT, 'ats_profile'], (r) => {
+          const p = (r && r.ats_profile) || {};
+          const applied = String(p.email || p.email_address || p.emailAddress || '').trim().toLowerCase();
+          const linked = String((r && r[KEY_ACCOUNT]) || '').trim().toLowerCase();
+          resolve({ applied, account: /@(?:gmail|googlemail)\.com$/.test(applied) ? applied : (_validEmail(linked) ? linked : '') });
+        });
+      } catch (e) {
+        resolve({ applied: '', account: '' });
+      }
+    });
   }
 
   // Opens the prefilled compose tab. Resolves once the tab exists; it
   // deliberately does NOT claim the mail was sent, because the user still
   // has to press Send and may edit or abandon it.
-  function openCompose({ to, subject, body }) {
+  function openCompose({ to, subject, body, account }) {
     if (!_validEmail(to)) throw new Error('A valid recipient address is required');
-    const url = buildComposeUrl({ to, subject, body });
+    const url = buildComposeUrl({ to, subject, body, account });
     return new Promise((resolve) => {
       try {
         chrome.tabs.create({ url }, (tab) => {
@@ -1461,8 +1483,10 @@
 
   async function checkSendPolicy({ company, email, jobKey } = {}) {
     const log = await _readLog();
+    // A note that bounced never arrived: it counts for nothing here (the
+    // address itself is on the never-again list).
     const entries = Object.keys(log).map((k) => Object.assign({ key: k }, log[k]))
-      .filter((e) => e && e.at);
+      .filter((e) => e && e.at && !e.bounced);
     const now = Date.now();
     const addr = String(email || '').toLowerCase();
     const comp = _normCompany(company);
@@ -1595,7 +1619,7 @@
     isConnected, isLinked, hasLiveToken, connect, disconnect, diagnose, authMode,
     loadOAuthConfig, saveOAuthConfig, redirectUri, redirectUriVariants, probeRedirect,
     loadAccountHint, saveAccountHint, buildAuthUrl,
-    buildComposeUrl, openCompose,
+    buildComposeUrl, openCompose, senderAccount,
     send, sendTest, buildRaw,
     alreadySent, markSent, checkSendPolicy, SEND_POLICY,
   };

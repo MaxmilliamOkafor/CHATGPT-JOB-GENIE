@@ -2608,6 +2608,7 @@ class ATSTailor {
     };
     this._renderFollowupStatus = render;
     render().catch(() => {});
+    if (typeof Bounces !== 'undefined') Bounces.check().catch(() => {});
     try {
       chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local' && changes.followup_last_outcome) render().catch(() => {}); });
     } catch (e) {}
@@ -3251,7 +3252,9 @@ class ATSTailor {
         }, r));
       }
 
-      await FollowupEmail.openCompose({ to: ctx.email, subject, body });
+      const from = await FollowupEmail.senderAccount();
+      await FollowupEmail.openCompose({ to: ctx.email, subject, body, account: from.account });
+      try { chrome.alarms.create('jg_bounce_check', { delayInMinutes: 10 }); } catch (e) {}
       if (auto) this._followupComposeOpened = jobKey;
       // Logged only after the compose window opens, so the history stays
       // an honest record of notes the user actually acted on.
@@ -3288,6 +3291,9 @@ class ATSTailor {
     // that same person. Two people, one note each. The note itself is the
     // inner call below.
     if (!this._followupInner) {
+      // Earlier notes that bounced: their addresses are off the list
+      // before this one is chosen.
+      if (typeof Bounces !== 'undefined') await Promise.race([Bounces.check().catch(() => {}), new Promise((r) => setTimeout(r, 8000))]);
       this._followupPostingSent = '';
       this._followupLast = null;
       this._followupLastPolicy = null;
@@ -3805,6 +3811,8 @@ class ATSTailor {
       await FollowupEmail.markSent(jobKey, {
         to: ctx.email, name: ctx.contactName || '', title: ctx.title, jobId: ctx.jobId, company: ctx.company,
       });
+      // A bounce comes back within minutes: look once, a few minutes on.
+      try { chrome.alarms.create('jg_bounce_check', { delayInMinutes: 6 }); } catch (e) {}
       setMsg('Follow-up sent to ' + ctx.email + ' ✓', 'var(--success)');
       this.showToast('Follow-up email sent', 'success');
       return { state: 'sent' };
