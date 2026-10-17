@@ -1781,6 +1781,39 @@
    * ordinary vocabulary, above it they are the same sentence rewritten.
    */
   // ===================================================================
+  // THE REQUIRED QUALIFICATIONS, AS WORKDAY GRADES THEM
+  // -------------------------------------------------------------------
+  // HiredScore gives a B only when every basic (required) qualification
+  // is met, and its Fit & Gap view points the recruiter to where in the
+  // work history each one is shown. So: how many of the posting's
+  // required items the work history shows, and which sit only in the
+  // skills list or nowhere on the page.
+  // ===================================================================
+  function requiredQualifications(cvText, jobKeywords) {
+    const req = (jobKeywords && !Array.isArray(jobKeywords) && Array.isArray(jobKeywords.highPriority) ? jobKeywords.highPriority : [])
+      .map((k) => String((k && (k.keyword || k.term)) || k || '').trim()).filter((k) => k.length > 1);
+    if (!req.length) return null;
+    const TXr = (typeof window !== 'undefined' && window.KeywordTaxonomy) || (typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy : null);
+    const has = (t, k) => (TXr && TXr.appearsIn ? TXr.appearsIn(t, k) : String(t).toLowerCase().indexOf(String(k).toLowerCase()) !== -1);
+    const cv = String(cvText || '');
+    let inExp = false;
+    const work = [];
+    for (const l of cv.split('\n')) {
+      if (_EXP_HEAD.test(l.trim())) { inExp = true; continue; }
+      if (_ANY_HEAD.test(l.trim())) { inExp = false; continue; }
+      if (inExp) work.push(l);
+    }
+    const workText = work.join('\n');
+    const uniq = [...new Set(req)];
+    return {
+      total: uniq.length,
+      shown: uniq.filter((k) => has(workText, k)).length,
+      listedOnly: uniq.filter((k) => !has(workText, k) && has(cv, k)),
+      absent: uniq.filter((k) => !has(cv, k)),
+    };
+  }
+
+  // ===================================================================
   // THE LETTER ANSWERS WHAT THE AD ASKS
   // -------------------------------------------------------------------
   // An ad that says "please quote reference HR-2291" gets a letter that
@@ -4219,7 +4252,13 @@
     const expText = () => bulletAt.map((i) => lines[i]).join('\n');
     const added = new Map();       // line index -> count
     const woven = [];
-    for (const kw of _flatKeywords(jobKeywords)) {
+    // REQUIRED FIRST. Workday's HiredScore grades on the posting's basic
+    // (required) qualifications and shows the recruiter where in the work
+    // history each one is evidenced; a bullet takes at most two additions,
+    // so the required ones get those places before the preferred ones.
+    const required = (jobKeywords && !Array.isArray(jobKeywords) && Array.isArray(jobKeywords.highPriority)) ? jobKeywords.highPriority : [];
+    const order = [...new Set(required.concat(_flatKeywords(jobKeywords)).map((k) => String((k && (k.keyword || k.term)) || k || '').trim()).filter(Boolean))];
+    for (const kw of order) {
       const term = String(kw || '').trim();
       if (!term || !_TOOL_ITEM.test(term) || term.length > 30) continue;
       // A word in capitals longer than an acronym ("MANAGE", from a
@@ -9431,6 +9470,15 @@
       }
     } catch (e) {}
 
+    // The posting's required qualifications, as Workday grades them.
+    try {
+      const rq = requiredQualifications(outCV, jobKeywords);
+      if (rq) {
+        report.required = rq;
+        if (rq.listedOnly.length || rq.absent.length) report.warnings.push(Object.assign({ kind: 'required-qualifications' }, rq));
+      }
+    } catch (e) {}
+
     // Every figure is one you gave.
     try {
       const nums = inventedNumberAudit(outCV, outCL, { originalCV, sources: numberSources || [], jdText: [jdText, jdTitle].join('\n'), experience });
@@ -9471,7 +9519,7 @@
     weaveToolsIntoBullets,
     ensureTitleInSummary, restoreStrongOpeners, weakVerbAudit, _originalBullets,
     moveEmploymentType,
-    echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, inventedNumberAudit, lockRoleTitles, letterAnswersTheAd, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
+    echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, inventedNumberAudit, lockRoleTitles, letterAnswersTheAd, requiredQualifications, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,
     // v2
     stripFillers,

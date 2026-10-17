@@ -5531,6 +5531,9 @@ class ATSTailor {
         'buzzword-words-flagged': (w) => `Buzzwords to rewrite manually: ${(w.words || []).join(', ')}`,
         'cover-letter-too-long': (w) => `Cover letter is ${w.wordCount} words (target ≤ ${w.target})`,
         'cover-letter-self-heavy': (w) => `Cover letter talks about you ${w.iCount}x vs them ${w.youCount}x - add company focus`,
+        'required-qualifications': (w) => 'Required by the ad: ' + w.shown + ' of ' + w.total + ' shown in your work history (Workday grades on these).'
+          + (w.listedOnly && w.listedOnly.length ? ' Only in your skills list: ' + w.listedOnly.slice(0, 8).map(esc).join(', ') + '.' : '')
+          + (w.absent && w.absent.length ? ' Not on your CV: ' + w.absent.slice(0, 8).map(esc).join(', ') + '.' : ''),
         'ad-asks': (w) => 'The job ad asks for ' + (w.samples || []).map(esc).join('; ') + '.',
         'invented-numbers': (w) => '🚨 A figure your CV never gave, check it before sending: '
           + (w.samples || []).slice(0, 4).map((x) => esc(x.figures.join(', ')) + ' in the ' + esc(x.where) + ' ("' + esc(x.line.slice(0, 70)) + '")').join('; ') + '.',
@@ -9843,6 +9846,13 @@ class ATSTailor {
             this.generatedDocuments.matchedKeywords = settled.matchedKeywords;
             this.generatedDocuments.missingKeywords = settled.missingKeywords;
           }
+          // The required-qualifications note, counted on the CV as it now
+          // stands: the top-up above can add what the audit saw missing.
+          try {
+            const rq = RecruiterAudit.requiredQualifications && RecruiterAudit.requiredQualifications(this.generatedDocuments.cv, this.generatedDocuments.keywords);
+            audited.report.warnings = audited.report.warnings.filter((w) => w.kind !== 'required-qualifications');
+            if (rq && (rq.listedOnly.length || rq.absent.length)) audited.report.warnings.push(Object.assign({ kind: 'required-qualifications' }, rq));
+          } catch (e) {}
           console.log('[ATS Tailor] Recruiter audit:', audited.report.fixes.length, 'fixes,',
             audited.report.warnings.length, 'warnings,', audited.report.timingMs + 'ms');
           this.renderAuditWarnings(audited.report);
