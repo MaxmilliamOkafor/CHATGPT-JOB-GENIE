@@ -26,7 +26,7 @@ test('the same person is never emailed twice, for any role, ever', async () => {
   store = { followup_sent_log: { 'stripe-1|jane@stripe.com': { at: ago(3), to: 'jane@stripe.com', name: 'Jane Doe', title: 'Backend Engineer', company: 'Stripe' } } };
   const p = await F.checkSendPolicy({ company: 'Stripe', email: 'jane@stripe.com', jobKey: 'stripe-2|jane@stripe.com' });
   assert.equal(p.skip, true);
-  assert.match(p.reasons[0], /^Already contacted Jane Doe for the Backend Engineer role on \d\d\/\d\d\/\d{4} - one note per person, ever/);
+  assert.match(p.reasons[0], /^Already contacted Jane Doe for the Backend Engineer role on \d\d\/\d\d\/\d{4}. One note per person, ever/);
   store.followup_sent_log['stripe-1|jane@stripe.com'].at = ago(400);
   assert.equal((await F.checkSendPolicy({ company: 'Stripe', email: 'jane@stripe.com', jobKey: 'stripe-3|jane@stripe.com' })).skip, true, 'a year later is still twice');
 });

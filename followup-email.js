@@ -1515,7 +1515,7 @@
       return {
         allowed: false, skip: true, samePerson: true,
         reasons: ['Already contacted ' + (last.name || addr) + ' for the ' + (last.title || 'other') + ' role on '
-          + new Date(last.at).toLocaleDateString('en-GB') + (hiringInbox ? ' - one note to a hiring inbox every ' + SEND_POLICY.perPersonWindowDays + ' days' : ' - one note per person, ever')],
+          + new Date(last.at).toLocaleDateString('en-GB') + (hiringInbox ? '. One note to a hiring inbox every ' + SEND_POLICY.perPersonWindowDays + ' days' : '. One note per person, ever')],
         warnings, history, people, nextEligibleAt: hiringInbox ? new Date(last.at).getTime() + personWindow : 0,
       };
     }
