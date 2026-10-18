@@ -70,8 +70,15 @@
   const FONT = 'Calibri';
 
   // ---- XML helpers -----------------------------------------------------
+  // INVISIBLE CHARACTERS OUT. Zero-width spaces and joiners, soft
+  // hyphens, direction marks and byte-order marks arrive in AI output and
+  // in text pasted from PDFs and web pages. A reader never sees them, but
+  // an ATS keyword search does: "Py\u200Bthon" is not "Python". Odd
+  // spaces (no-break, narrow, thin) become plain spaces.
   function xmlEscape(s) {
     return String(s == null ? '' : s)
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u00AD]/g, '')
+      .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
       .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')

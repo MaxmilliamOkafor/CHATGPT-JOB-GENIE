@@ -1238,7 +1238,18 @@
    * Produces text/plain when there is nothing to attach, and
    * multipart/mixed when there is.
    */
+  // Invisible characters out of the note (zero-width spaces, soft
+  // hyphens, direction marks), odd spaces made plain: the same clean-up
+  // as the CV and letter files.
+  function plainText(s) {
+    return String(s == null ? '' : s)
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u00AD]/g, '')
+      .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
+  }
+
   function buildRaw({ to, subject, body, fromName, attachments }) {
+    subject = plainText(subject);
+    body = plainText(body);
     const files = (attachments || []).filter((a) => a && a.base64 && a.filename);
     const head = [];
     if (fromName) head.push('From: ' + _encodeHeader(fromName));
@@ -1309,8 +1320,8 @@
       view: 'cm',
       fs: '1',
       to: String(to || '').trim(),
-      su: String(subject || ''),
-      body: String(body || ''),
+      su: plainText(subject),
+      body: plainText(body),
     });
     if (_validEmail(account)) q.set('authuser', String(account).trim());
     return 'https://mail.google.com/mail/?' + q.toString();
@@ -1620,7 +1631,7 @@
     loadOAuthConfig, saveOAuthConfig, redirectUri, redirectUriVariants, probeRedirect,
     loadAccountHint, saveAccountHint, buildAuthUrl,
     buildComposeUrl, openCompose, senderAccount,
-    send, sendTest, buildRaw,
+    send, sendTest, buildRaw, plainText,
     alreadySent, markSent, checkSendPolicy, SEND_POLICY,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.FollowupEmail;
