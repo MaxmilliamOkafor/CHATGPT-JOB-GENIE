@@ -1798,9 +1798,12 @@
     const cv = String(cvText || '');
     let inExp = false;
     const work = [];
+    // The work history ends at the next SECTION, not at any line in
+    // capitals: "KPMG" or "ACME CORPORATION" on its own line is an employer.
+    const NEXT = /^\s*(?:(?:TECHNICAL|CORE|KEY|PROFESSIONAL)\s+)?(?:SKILLS?|COMPETENCIES|PROFICIENCIES|PROJECTS|CERTIFICATIONS?|LICEN[CS]ES|EDUCATION|LANGUAGES|AWARDS|ACHIEVEMENTS|PUBLICATIONS|VOLUNTEER(?:ING)?|INTERESTS|REFERENCES|TRAINING|COURSES|SUMMARY|PROFILE)(?:\s+(?:&|AND)\s+[A-Z ]+)?\s*:?\s*$/i;
     for (const l of cv.split('\n')) {
       if (_EXP_HEAD.test(l.trim())) { inExp = true; continue; }
-      if (_ANY_HEAD.test(l.trim())) { inExp = false; continue; }
+      if (NEXT.test(l.trim())) { inExp = false; continue; }
       if (inExp) work.push(l);
     }
     const workText = work.join('\n');

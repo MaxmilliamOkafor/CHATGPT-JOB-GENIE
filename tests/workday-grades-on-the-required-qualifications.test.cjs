@@ -16,6 +16,11 @@ const rq = R.requiredQualifications(cv, kw);
 t('counts the required items shown in the work history', rq.total === 4 && rq.shown === 2, rq);
 t('names the ones only in the skills list', rq.listedOnly.join() === 'Tableau');
 t('names the ones not on the CV at all', rq.absent.join() === 'Salesforce');
+for (const co of ['KPMG', 'ACME CORPORATION', 'IBM']) {
+  const c2 = 'Max\n\nPROFESSIONAL EXPERIENCE\n' + co + '\nData Engineer\nJan 2022 - Present\n•  Built Python pipelines on Kubernetes.\n\nSkills\nProgramming: Python, SQL, Kubernetes';
+  const r2 = R.requiredQualifications(c2, { all: [], highPriority: ['Python', 'Kubernetes', 'SQL'] });
+  t('an employer in capitals (' + co + ') is not taken for the end of the work history', r2.shown === 2 && r2.listedOnly.join() === 'SQL', r2);
+}
 t('no required list, no note', R.requiredQualifications(cv, ['Python']) === null);
 const audited = R.runRecruiterAudit({ cvText: cv, coverLetterText: '', jdText: 'Python, SQL, Tableau and Salesforce required.', jdTitle: 'Risk Analyst', jobKeywords: kw });
 t('the audit reports it in the quality notes', audited.report.warnings.some((w) => w.kind === 'required-qualifications'));
