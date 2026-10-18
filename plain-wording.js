@@ -57,6 +57,7 @@
     [/^(\s*)(?:Furthermore|Moreover|Additionally),\s*/gim, '$1Also, '],
     [/([.!?]\s+)(?:Furthermore|Moreover|Additionally),\s*/g, '$1Also, '],
     [/^(\s*)In conclusion,\s*/gim, '$1'],
+    [/([.!?]\s+)In conclusion,\s*/g, '$1'],
     [/\bnavigat(ed|ing|e) the complexities of\b/gi, (m, e) => ({ ed: 'worked through', ing: 'working through', e: 'work through' })[e.toLowerCase()]],
     // More of the words a model reaches for and a person rarely writes
     // (Wikipedia's "Signs of AI writing"). Only the forms that cannot be a
@@ -106,7 +107,27 @@
     [/(?:^|(?<=[.!?]\s))Let me know if you(?:'d| would) like (?:me to [^.!?\n]*|any (?:changes|edits|adjustments)[^.!?\n]*|(?:a |another )?(?:different|shorter|longer|revised) (?:version|draft)[^.!?\n]*)[.!?]\s*/gim, ''],
     [/^\s*Here is (?:my|the|a|your) (?:tailored |revised |updated |final )?(?:cover letter|CV|resume|email|letter)[^.\n]*[:.]\s*$\n?/gim, ''],
     [/(?:^|(?<=[.!?]\s))As an AI(?: language model)?[^.!?\n]*[.!?]\s*/gim, ''],
+    // The joining words a model opens sentences with. A person mostly
+    // just says the next thing.
+    [/^(\s*)In addition,\s*/gim, '$1Also, '],
+    [/([.!?]\s+)In addition,\s*/g, '$1Also, '],
+    [/^(\s*)(?:Consequently|Thus|Hence|Therefore|In summary|To summari[sz]e|To sum up|Overall|Ultimately|In essence|Essentially),\s*/gim, '$1'],
+    [/([.!?]\s+)(?:Consequently|Thus|Hence|Therefore|In summary|To summari[sz]e|To sum up|Overall|Ultimately|In essence|Essentially),\s*/g, '$1'],
+    [/\b(?:Nonetheless|Nevertheless),\s*/g, 'Still, '],
+    [/\bFirstly,/g, 'First,'],
+    [/\bSecondly,/g, 'Second,'],
   ];
+
+  // One "Also," per letter. Three "Furthermore"s made into three "Also"s
+  // are a pattern of their own: the first stays, the rest go (the
+  // sentence stands without it).
+  function oneAlso(text) {
+    let seen = false;
+    return text.replace(/(^|[.!?]\s+|\n[ \t]*)Also,\s+/g, (m, pre) => {
+      if (!seen) { seen = true; return m; }
+      return pre;
+    });
+  }
 
   // Dashes used as pauses read as generated. A dash between two numbers is
   // a range and stays a range.
@@ -151,6 +172,7 @@
         return capitalLike(match, rep);
       });
     }
+    if (kind !== 'cv') out = oneAlso(out);
     out = dashes(out);
     // A swap that removed a word can leave "  " or " ," behind.
     out = out.replace(/[ \t]{2,}/g, ' ').replace(/ ([,.;:])/g, '$1').replace(/,([.!?])/g, '$1').replace(/,,/g, ',');
@@ -163,7 +185,8 @@
         return a && a === a.toUpperCase() && b && b[0] === b[0].toLowerCase() ? line.replace(/[a-z]/, (c) => c.toUpperCase()) : line;
       }).join('\n');
     }
-    out = out.replace(/([a-z0-9)][.!?]\s+)([a-z])/g, (m, p, c, at) => (/\b(?:e\.g|i\.e|etc|approx|vs|inc|ltd|no)\.\s+$/i.test(out.slice(Math.max(0, at - 8), at + p.length)) ? m : p + c.toUpperCase()));
+    // After "AWS." as well as "today.", but not after an initial ("J. smith").
+    out = out.replace(/([A-Za-z0-9)%][.!?]\s+)([a-z])/g, (m, p, c, at) => (/(?:\b(?:e\.g|i\.e|etc|approx|vs|inc|ltd|no)|(?:^|[\s(.])[A-Z])\.\s+$/i.test(out.slice(Math.max(0, at - 8), at + p.length)) ? m : p + c.toUpperCase()));
     return out.replace(/\u0000(\d+)\u0000/g, (m, i) => stash[Number(i)]);
   }
 
