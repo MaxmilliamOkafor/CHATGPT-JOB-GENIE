@@ -120,7 +120,7 @@ t('OpenAI is the default AI model', /this\.aiProvider = 'openai'; \/\/ 'openai' 
   && read('popup.html').indexOf('btnOpenAI') < read('popup.html').indexOf('btnKimi'), 'Kimi still default');
 
 const bg = read('background.js');
-t('the worker loads Autopilot and its fit scorer', /importScripts\('keyword-taxonomy\.js', 'jd-requirements\.js', 'job-match\.js', 'starter-companies\.js', 'my-search-list\.js', 'autopilot\.js'\)/.test(bg) && /JG_AUTOPILOT_RUN/.test(bg), 'not loaded');
+t('the worker loads Autopilot and its fit scorer', /importScripts\('keyword-taxonomy\.js', 'jd-requirements\.js', 'job-match\.js', 'starter-companies\.js', 'named-employers\.js', 'my-search-list\.js', 'autopilot\.js'\)/.test(bg) && /JG_AUTOPILOT_RUN/.test(bg), 'not loaded');
 const ui = read('apply-for-me-ui.js');
 t('Apply for me off a job posting finds jobs instead of stopping', /!app\.currentJob\) \{ await findAndApply\(status\); return; \}/.test(ui) && !/Open a job posting in this tab first/.test(ui), 'dead end');
 t('Bulk Apply has Find jobs for me', /id="findJobs"/.test(read('bulk-apply.html')) && /JG_AUTOPILOT_RUN/.test(read('bulk-apply.js')), 'no button');

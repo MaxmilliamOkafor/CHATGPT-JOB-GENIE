@@ -135,6 +135,51 @@
   }
 
   /** Where the run is, for the Bulk Apply page to show. */
+  // THE EMPLOYERS YOU NAMED (named-employers.js). A few each run: each is
+  // searched once on DuckDuckGo and Bing, and a board whose name matches
+  // the employer joins your list. One you removed is not added back.
+  const NAMED_PER_RUN = 8;
+  async function lookUpNamed(n) {
+    const N = root.NamedEmployers;
+    if (!N) return 0;
+    const got = await chrome.storage.local.get([N.KEY, K.companies, 'jg_employers_seen']);
+    let state = got[N.KEY] || {};
+    const todo = N.due(state, n, Date.now());
+    if (!todo.length) return 0;
+    await progress('Finding the job boards of the employers you named...');
+    const keyOf = (c) => c.board + ':' + String(c.token).toLowerCase();
+    const have = new Set((got[K.companies] || []).map(keyOf));
+    const seen = new Set(got.jg_employers_seen || []);
+    const add = [];
+    for (const e of todo) {
+      if (stopAsked) break;
+      const q = N.queryFor(e);
+      const links = [];
+      for (const url of ['https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q), 'https://www.bing.com/search?q=' + encodeURIComponent(q)]) {
+        try {
+          const r = await fetch(url, { credentials: 'omit' });
+          if (r.ok) links.push.apply(links, boardLinks(await r.text()));
+        } catch (err) { /* one engine down is fine */ }
+        await sleep(ENGINE_GAP_MS);
+      }
+      const found = A.harvestTokens(links).filter((h) => N.matches(e, h.token));
+      state = N.record(state, e, found, Date.now());
+      for (const h of found) {
+        const k = keyOf(h);
+        if (have.has(k) || seen.has(k)) continue;
+        have.add(k);
+        add.push(h.eu ? { board: h.board, token: h.token, eu: true } : { board: h.board, token: h.token });
+      }
+    }
+    const write = { [N.KEY]: state };
+    if (add.length) {
+      const cur = (await chrome.storage.local.get([K.companies]))[K.companies] || [];
+      write[K.companies] = cur.concat(add.filter((c) => !cur.some((x) => keyOf(x) === keyOf(c))));
+    }
+    await chrome.storage.local.set(write);
+    return add.length;
+  }
+
   function progress(message, extra) {
     return chrome.storage.local.set({ [K.progress]: Object.assign({ running: true, message, at: Date.now() }, extra || {}) });
   }
@@ -207,6 +252,11 @@
       found = await discover(form, c.searches);
       if (found) companies = (await chrome.storage.local.get([K.companies]))[K.companies] || companies;
     }
+    let named = 0;
+    if (c.discover && o.discover !== false && !stopAsked) {
+      named = await lookUpNamed(NAMED_PER_RUN).catch(() => 0);
+      if (named) companies = (await chrome.storage.local.get([K.companies]))[K.companies] || companies;
+    }
 
     // 2. their open jobs, 3. the ones for you
     await progress('Checking ' + companies.length + ' employers for open jobs...', { done: 0, total: companies.length });
@@ -263,7 +313,7 @@
     // What this run showed you (applied to or listed) is not offered again.
     await chrome.storage.local.set({ [K.offered]: A.markSeen(offered, scored.slice(0, pick.length + 10).map((x) => x.j), Date.now()) });
     return finish({
-      ok: true, companies: companies.length, seeded, discovered: found, dropped, fetched: fetched.all.length,
+      ok: true, companies: companies.length, seeded, discovered: found, named, dropped, fetched: fetched.all.length,
       matched: matched.length, eligible: scored.length, queued: added,
       top: pick.slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, url: x.j.url, ghost: x.ghost || '' })),
       // The next best, not sent this run: shown so you can see what else fits.

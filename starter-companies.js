@@ -248,6 +248,8 @@
     { name: "Flipdish (Dublin)", board: "greenhouse", token: "flipdish", region: "IE/EU" },
     { name: "Wise (London, Tallinn)", board: "greenhouse", token: "wise", region: "IE/EU" },
     { name: "Deliveroo (London, Dublin)", board: "greenhouse", token: "deliveroo", region: "IE/EU" },
+    // From the employer list you gave, which links its board directly.
+    { name: "ImmobilienScout24 (Berlin)", board: "greenhouse", token: "scout24", region: "IE/EU" },
   ];
   root.StarterCompanies = LIST;
   if (typeof module !== 'undefined' && module.exports) module.exports = LIST;
