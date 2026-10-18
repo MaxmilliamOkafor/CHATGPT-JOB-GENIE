@@ -105,7 +105,8 @@
       // only myworkdayjobs.com left half of Workday unsupported while
       // the platform read as done.
       host: ['workday.com', 'myworkdayjobs.com', 'myworkdaysite.com'],
-      title: ['h1[data-automation-id="jobPostingHeader"]', '[data-automation-id="jobPostingHeader"]', 'h1'],
+      // No plain h1: on a branded Workday site it is the banner ("Corpay Careers").
+      title: ['h1[data-automation-id="jobPostingHeader"]', '[data-automation-id="jobPostingHeader"]'],
       company: ['[data-automation-id="jobPostingCompany"]', '[data-automation-id="company"]'],
       location: ['[data-automation-id="locations"]', '[data-automation-id="jobPostingLocation"]'],
       description: ['[data-automation-id="jobPostingDescription"]', '[data-automation-id="job-posting-details"]'],

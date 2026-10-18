@@ -12715,8 +12715,31 @@ function extractJobInfoFromPageInjected() {
     }
     // --- Workday / myworkdayjobs ---
     else if (!result.title && (host.includes('workday') || host.includes('myworkdayjobs'))) {
-      result.title = getText('[data-automation-id="jobPostingHeader"] h2', 'h2[data-automation-id="jobTitle"]', '[data-automation-id="jobPostingTitle"]', 'h1', 'h2');
-      result.company = result.company || getText('[data-automation-id="company"]') || document.querySelector('meta[property="og:site_name"]')?.content || '';
+      // The title is the jobPostingHeader element itself (an h2). A plain
+      // h1 or h2 is the career site's banner ("Corpay Careers"), never the
+      // job: with no header yet, the posting's own data below gives it.
+      result.title = getText('[data-automation-id="jobPostingHeader"]', '[data-automation-id="jobPostingHeader"] h2', 'h2[data-automation-id="jobTitle"]', '[data-automation-id="jobPostingTitle"]');
+      // THE BRAND, NOT THE LEGAL ENTITY. The posting's data names the
+      // company that employs you on paper ("Fleetcor Europe LTD" for
+      // Corpay). The career site's own name ("Corpay Careers") is the
+      // brand when it spells the Workday account in the address
+      // (corpay.wd103.myworkdayjobs.com).
+      const wdBrand = (() => {
+        const fold = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+        const tenant = fold(host.split('.')[0]);
+        if (tenant.length < 3) return '';
+        const site = document.querySelector('meta[property="og:site_name"]')?.content || '';
+        const heads = Array.from(document.querySelectorAll('header h1, h1, header [data-automation-id*="title" i]')).map((el) => el.innerText || el.textContent || '');
+        const titleBits = String(document.title || '').split(/\s+[-|\u2013\u2014]\s+|\s*\|\s*/);
+        for (const raw of [site].concat(heads, titleBits)) {
+          const v = String(raw || '').replace(/\s+/g, ' ').trim().replace(/\s*(?:careers?|jobs|karriere|carri[eè]res?|empleo|vacatures)\s*$/i, '').trim();
+          const f = fold(v);
+          if (v && v.length < 60 && f.length >= 3 && (f === tenant || (f.length >= 4 && tenant.indexOf(f) === 0) || f.indexOf(tenant) === 0)) return v;
+        }
+        return '';
+      })();
+      result.company = result.company || getText('[data-automation-id="company"]') || wdBrand || '';
+      if (wdBrand && result.company === wdBrand) result.companySource = 'workday-site';
       result.location = result.location || getText('[data-automation-id="locations"]', '[data-automation-id="location"]', '[class*="location"]');
       const descEl = document.querySelector('[data-automation-id="jobPostingDescription"]');
       if (descEl) {

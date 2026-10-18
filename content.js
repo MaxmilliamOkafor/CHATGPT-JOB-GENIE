@@ -1387,7 +1387,10 @@
     }
     
     // Extract title
+    // On Workday the title is the jobPostingHeader element itself; "header
+    // h1" there is the career site's banner ("Corpay Careers").
     const titleSelectors = [
+      '[data-automation-id="jobPostingHeader"]',
       '[data-automation-id="jobPostingHeader"] h2',
       '[data-automation-id="job-title"]',
       'h1[class*="title"]',
