@@ -35,11 +35,14 @@
     const limit = o.timeoutMs || TIMEOUT_MS;
     // A request that does not answer in time is given up on, and counted
     // as failed, so the rest of the fetch finishes.
-    function timed(url) {
+    function timed(url, post) {
       const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
       let timer;
       const giveUp = new Promise((_, reject) => { timer = setTimeout(() => { try { ctl && ctl.abort(); } catch (e) {} reject(new Error('timeout')); }, limit); });
-      const req = Promise.resolve(doFetch(url, { headers: { Accept: 'application/json' }, credentials: 'omit', signal: ctl ? ctl.signal : undefined }))
+      const init = post
+        ? { method: 'POST', headers: { Accept: 'application/json', 'Content-Type': 'application/json' }, body: JSON.stringify(post), credentials: 'omit', signal: ctl ? ctl.signal : undefined }
+        : { headers: { Accept: 'application/json' }, credentials: 'omit', signal: ctl ? ctl.signal : undefined };
+      const req = Promise.resolve(doFetch(url, init))
         .then(async (res) => ({ res, body: res.ok ? await res.json() : null }));
       return Promise.race([req, giveUp]).finally(() => clearTimeout(timer));
     }
@@ -53,6 +56,19 @@
         const c = queue.shift();
         if (!c) return;
         try {
+          if (c.board === 'workday') {
+            const w = await fetchWorkday(c, o, timed);
+            if (w.status) {
+              failed.push((c.name || c.token) + ' (' + w.status + ')');
+              if (w.status === 404 || w.status === 422) missing.push(c);
+            } else {
+              all.push.apply(all, w.jobs);
+              unreadable += w.skipped;
+            }
+            done++;
+            if (typeof o.onProgress === 'function') { try { o.onProgress(done, total); } catch (e) {} }
+            continue;
+          }
           const { res, body } = await timed(api.apiUrlFor(c.board, c.token, c.eu));
           if (!res.ok) {
             failed.push(c.token + ' (' + res.status + ')');
@@ -71,8 +87,137 @@
       }
     }
     const pool = o.pool || POOL;
-    await Promise.all(Object.values(queues).flatMap((q) => Array.from({ length: Math.min(pool, q.length) }, () => worker(q))));
+    // A Workday site is asked a few times (once per search word), so
+    // fewer at once.
+    await Promise.all(Object.entries(queues).flatMap(([board, q]) => Array.from({ length: Math.min(board === 'workday' ? WD_POOL : pool, q.length) }, () => worker(q))));
     return { all, failed, unreadable, missing };
+  }
+
+  // ── WORKDAY ─────────────────────────────────────────────────────────
+  // A Workday site holds everything a large employer has open worldwide,
+  // twenty at a time. So it is asked the way a person would search it:
+  // first once with no words (which also says which countries it has
+  // jobs in), then once for each of the few words your titles share most
+  // ("risk", "compliance"), narrowed to your countries. An employer with
+  // nothing in your countries is not asked again. Descriptions come
+  // later, only for the postings that match (fillWorkday).
+  const WD_POOL = 3;
+  const WD_TERMS = 5;
+  const WD_STOP = new Set(('analyst analysts manager managers specialist officer lead senior junior consultant consultants engineer coordinator owner director head associate assistant executive '
+    + 'principal staff intern trainee graduate partner advisor adviser expert team and the for with of in on to at de des du la le et und der die das el los las del '
+    + 'management services service business berater beauftragter spezialist chef analyste gestion sr jr ii iii').split(' '));
+  /** The few words your titles share most, to search a Workday site by. */
+  function workdayTerms(titles, n) {
+    const count = new Map();
+    let order = 0;
+    for (const t of Array.isArray(titles) ? titles : []) {
+      const seen = new Set();
+      for (const w of String(t || '').toLowerCase().split(/[^a-z0-9\u00c0-\u024f]+/)) {
+        if (w.length < 3 || WD_STOP.has(w) || /^\d+$/.test(w) || seen.has(w)) continue;
+        seen.add(w);
+        const c = count.get(w) || { n: 0, at: order++ };
+        c.n++;
+        count.set(w, c);
+      }
+    }
+    return [...count.entries()].sort((a, b) => b[1].n - a[1].n || a[1].at - b[1].at).slice(0, n || WD_TERMS).map((e) => e[0]);
+  }
+  /** What to ask Workday for, from the page's form. */
+  function workdayOpts(form) {
+    try {
+      const gen = D().generate(Object.assign({}, D().DEFAULTS, form || {}));
+      return { searchTerms: workdayTerms(gen.titles || []), places: gen.locations || [] };
+    } catch (e) { return {}; }
+  }
+  // The site's country list, narrowed to yours: { param, ids, names }, or
+  // { none: true } when it has a country list without any of yours.
+  function countryFacet(facets, want) {
+    const api = A();
+    const leaves = [];
+    (function walk(list, param) {
+      for (const f of Array.isArray(list) ? list : []) {
+        if (!f || typeof f !== 'object') continue;
+        const p = f.facetParameter || param;
+        if (Array.isArray(f.values)) walk(f.values, p);
+        else if (f.id && f.descriptor) leaves.push({ param: p, id: String(f.id), name: String(f.descriptor) });
+      }
+    })(facets, '');
+    for (const kind of [/country/i, /location/i]) {
+      const mine = leaves.filter((l) => kind.test(l.param));
+      if (!mine.length) continue;
+      const hit = mine.filter((l) => want.has(api.countryOfPlace(l.name)));
+      if (hit.length) {
+        const param = hit[0].param;
+        const ids = hit.filter((l) => l.param === param);
+        return { param, ids: ids.map((l) => l.id), names: ids.map((l) => l.name) };
+      }
+      if (kind.source === 'country') return { none: true };
+    }
+    return null;
+  }
+  async function fetchWorkday(c, o, timed) {
+    const api = A();
+    const url = api.apiUrlFor('workday', c.token);
+    if (!url) return { status: 'unreadable' };
+    const want = api.placeCountries(o.places || []);
+    const jobs = new Map();
+    let skipped = 0;
+    const read = (data, places) => {
+      const r = api.parseJobs('workday', data, c.token, { company: c.name || '', places, now: o.now });
+      skipped += r.skipped;
+      for (const j of r.jobs) if (!jobs.has(j.url)) jobs.set(j.url, j);
+    };
+    const ask = (searchText, appliedFacets) => timed(url, { appliedFacets: appliedFacets || {}, limit: 20, offset: 0, searchText: searchText || '' });
+    const first = await ask('');
+    if (!first.res.ok) return { status: first.res.status };
+    let facets = {}, names = [];
+    if (want.size) {
+      const f = countryFacet(first.body && first.body.facets, want);
+      if (f && f.none) return { jobs: [], skipped: 0 };
+      if (f) { facets = { [f.param]: f.ids }; names = f.names; }
+    }
+    if (!names.length) read(first.body, []);
+    const terms = Array.isArray(o.searchTerms) ? o.searchTerms.slice(0, WD_TERMS) : [];
+    if (names.length) terms.unshift('');
+    for (const t of terms) {
+      if (typeof o.shouldStop === 'function' && o.shouldStop()) break;
+      try {
+        const r = await ask(t, facets);
+        if (r.res.ok) read(r.body, names);
+      } catch (e) { /* one search not answering is fine */ }
+    }
+    return { jobs: [...jobs.values()], skipped };
+  }
+
+  /**
+   * The descriptions of the Workday postings that matched, read one by
+   * one (the list has none): what the fit score, the eligibility checks
+   * and your required words read. At most opts.max (40) per run.
+   */
+  async function fillWorkday(jobs, opts) {
+    const o = opts || {};
+    const api = A();
+    const doFetch = o.fetch || ((u, init) => fetch(u, init));
+    const list = Array.isArray(jobs) ? jobs.slice() : [];
+    const todo = list.map((j, i) => [j, i]).filter(([j]) => j && j.board === 'Workday' && !j.described && j.wdPath).slice(0, o.max || 40);
+    let next = 0;
+    async function worker() {
+      for (;;) {
+        if (typeof o.shouldStop === 'function' && o.shouldStop()) return;
+        const item = todo[next++];
+        if (!item) return;
+        const [j, i] = item;
+        const url = api.workdayDetailUrl(j.wdToken, j.wdPath);
+        if (!url) continue;
+        try {
+          const res = await Promise.race([doFetch(url, { headers: { Accept: 'application/json' }, credentials: 'omit' }),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), o.timeoutMs || TIMEOUT_MS))]);
+          if (res && res.ok) list[i] = api.workdayDetail(j, await res.json());
+        } catch (e) { /* the list's title and place stay */ }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(WD_POOL, todo.length) }, worker));
+    return list;
   }
 
   /** How the two "Remote" boxes read to a list of real postings. */
@@ -193,7 +338,7 @@
     return r.dropped;
   }
 
-  const api = { fetchCompanies, remoteMode, filterForForm, nextAt, merge, employersFrom, addKnownEmployers, dropMissing, forgetMissing, POOL };
+  const api = { fetchCompanies, fillWorkday, workdayTerms, workdayOpts, countryFacet, remoteMode, filterForForm, nextAt, merge, employersFrom, addKnownEmployers, dropMissing, forgetMissing, POOL };
   root.DailyJobFetch = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

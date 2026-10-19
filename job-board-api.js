@@ -58,13 +58,80 @@
       api: (t) => 'https://api.ashbyhq.com/posting-api/job-board/' + encodeURIComponent(t),
       skip: [],
     },
+    // WORKDAY. Most large employers (Salesforce, NVIDIA, Mastercard, Dell)
+    // post here, one careers site per employer:
+    //   nvidia.wd5.myworkdayjobs.com/en-US/NVIDIAExternalCareerSite/job/...
+    //   wd3.myworkdaysite.com/en-US/recruiting/acme/Careers/job/...
+    // The site answers its own careers page at /wday/cxs/<tenant>/<site>:
+    // POST .../jobs lists postings (20 at a time, searchable), GET
+    // .../job/<path> is one posting with its description. The token is
+    // "<host>/<tenant>/<site>", everything needed to ask it.
+    workday: {
+      label: 'Workday',
+      token: [],
+      api: (t) => { const w = workdayParts(t); return w ? 'https://' + w.host + '/wday/cxs/' + encodeURIComponent(w.tenant) + '/' + encodeURIComponent(w.site) + '/jobs' : ''; },
+      skip: [],
+      post: true,
+    },
   };
+
+  const WD_SKIP = /^(?:wday|job|jobs|login|apply|details|userhome|en|search)$/i;
+  /** { host, tenant, site } from a Workday token or any Workday URL. */
+  function workdayParts(v) {
+    const raw = String(v || '').trim();
+    if (!raw) return null;
+    let host, parts;
+    if (/^https?:\/\//i.test(raw)) {
+      let u;
+      try { u = new URL(raw); } catch (_) { return null; }
+      host = u.hostname.toLowerCase();
+      parts = u.pathname.split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch (_) { return x; } });
+      if (/^[a-z]{2}(?:-[A-Za-z]{2,4})?$/.test(parts[0] || '')) parts.shift();
+      if (parts[0] === 'wday' && parts[1] === 'cxs') parts = parts.slice(2);
+      else if (/\.myworkdayjobs\.com$/.test(host)) parts = [host.split('.')[0]].concat(parts);
+      else if (parts[0] === 'recruiting') parts = parts.slice(1);
+    } else {
+      parts = raw.split('/');
+      host = String(parts.shift() || '').toLowerCase();
+    }
+    if (!/^(?:[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com|wd\d+\.myworkdaysite\.com)$/.test(host)) return null;
+    const tenant = String(parts[0] || '').toLowerCase();
+    const site = String(parts[1] || '');
+    if (!/^[a-z0-9_-]+$/i.test(tenant) || !/^[A-Za-z0-9_.-]+$/.test(site) || WD_SKIP.test(site)) return null;
+    return { host, tenant, site, token: host + '/' + tenant + '/' + site };
+  }
+  /** The posting's own page, from the path the list gives ("/job/Dublin/Title_R1"). */
+  function workdayPostingUrl(token, externalPath) {
+    const w = workdayParts(token);
+    const path = String(externalPath || '');
+    if (!w || !/^\/job\//.test(path)) return '';
+    return 'https://' + w.host + (/myworkdaysite/.test(w.host) ? '/recruiting/' + w.tenant : '') + '/' + w.site + path;
+  }
+  /** The posting's description, as the site serves it. */
+  function workdayDetailUrl(token, externalPath) {
+    const w = workdayParts(token);
+    const path = String(externalPath || '');
+    if (!w || !/^\/job\//.test(path)) return '';
+    return 'https://' + w.host + '/wday/cxs/' + encodeURIComponent(w.tenant) + '/' + encodeURIComponent(w.site) + path;
+  }
+  /** "Posted Today", "Posted 3 Days Ago", "Posted 30+ Days Ago", as a date. */
+  function workdayPosted(text, now) {
+    const t = String(text || '').toLowerCase();
+    const n = Number(now) || Date.now();
+    const day = 86400000;
+    if (/today|heute|aujourd|hoy|oggi|vandaag|hoje|dzisiaj/.test(t)) return new Date(n).toISOString();
+    if (/yesterday|gestern|hier\b|ayer|ieri|gisteren|ontem|wczoraj/.test(t)) return new Date(n - day).toISOString();
+    const m = t.match(/(\d+)\s*\+?\s*(?:days?|tagen?|jours?|d[ií]as|giorni|dagen|dias|dni)/);
+    if (m) return new Date(n - (Number(m[1]) + (/\+/.test(t) ? 1 : 0)) * day).toISOString();
+    return '';
+  }
 
   function boardOf(url) {
     const u = String(url || '');
     if (/(?:job-)?boards\.(?:eu\.)?greenhouse\.io/i.test(u)) return 'greenhouse';
     if (/jobs\.(?:eu\.)?lever\.co/i.test(u)) return 'lever';
     if (/jobs\.ashbyhq\.com/i.test(u)) return 'ashby';
+    if (/\.myworkdayjobs\.com|\.myworkdaysite\.com/i.test(u)) return 'workday';
     return '';
   }
 
@@ -76,6 +143,7 @@
     const u = String(url || '');
     const board = boardOf(u);
     if (!board) return null;
+    if (board === 'workday') { const w = workdayParts(u); return w ? { board, token: w.token } : null; }
     for (const re of BOARDS[board].token) {
       const m = u.match(re);
       if (!m || !m[1]) continue;
@@ -97,6 +165,7 @@
     greenhouse: /^\/[A-Za-z0-9_-]+\/jobs\/\d+/i,
     lever: /^\/[A-Za-z0-9_-]+\/[A-Za-z0-9-]{6,}/i,
     ashby: /^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9-]{6,}/i,
+    workday: /\/job\/[^/]+/i,
   };
 
   function isPostingUrl(url) {
@@ -257,7 +326,8 @@
    * skipped and counted rather than emitted half-formed: a CSV row that
    * links nowhere is worse than one fewer row.
    */
-  function parseJobs(board, payload, token) {
+  function parseJobs(board, payload, token, opts) {
+    if (board === 'workday') return parseWorkday(payload, token, opts);
     const label = (BOARDS[board] || {}).label || board;
     const company = String(token || '').trim();
     let rows = [];
@@ -317,6 +387,54 @@
       });
     }
     return { jobs, skipped };
+  }
+
+  // A Workday list: titles, places and how long ago, no descriptions
+  // (fillWorkday in daily-job-fetch.js reads those for the jobs that
+  // match). opts.places: the countries the list was narrowed to, for a
+  // job that says only "3 Locations".
+  function parseWorkday(payload, token, opts) {
+    const o = opts || {};
+    const w = workdayParts(token);
+    const rows = payload && Array.isArray(payload.jobPostings) ? payload.jobPostings : [];
+    const jobs = [];
+    let skipped = 0;
+    const company = String(o.company || '').trim() || (w ? w.tenant : String(token || ''));
+    for (const r of rows) {
+      const title = _text(r && r.title);
+      const url = workdayPostingUrl(token, r && r.externalPath);
+      if (!title || !url) { skipped++; continue; }
+      const where = _text(r.locationsText);
+      const many = /^\d+\s+\S+$/.test(where) && !/[,]/.test(where);   // "3 Locations", "3 Standorte"
+      const places = many ? (o.places || []).slice() : (where ? [where] : []);
+      const remote = /\bremote\b|home[- ]based/i.test(_text(r.remoteType) + ' ' + where);
+      jobs.push({
+        board: 'Workday', company, title, location: many ? '' : where, department: '', locations: places, remote,
+        postedAt: workdayPosted(r.postedOn, o.now), id: _text((Array.isArray(r.bulletFields) && r.bulletFields[0]) || ''),
+        url, wdPath: String(r.externalPath), wdToken: w ? w.token : String(token || ''),
+        // No description yet: an unknown, not the title (fillWorkday).
+        text: '',
+      });
+    }
+    return { jobs, skipped, total: Number(payload && payload.total) || 0 };
+  }
+
+  /** One Workday posting's reply, folded into the job from the list. */
+  function workdayDetail(job, payload) {
+    const p = (payload && payload.jobPostingInfo) || null;
+    if (!p) return job;
+    const out = Object.assign({}, job);
+    const locs = [_text(p.location)].concat(Array.isArray(p.additionalLocations) ? p.additionalLocations.map(_text) : []).filter(Boolean);
+    const country = _text(p.country && (p.country.descriptor || p.country));
+    if (locs.length) { out.location = locs[0]; out.locations = locs.concat(country ? [country] : []); }
+    if (_text(p.remoteType) && /remote/i.test(_text(p.remoteType))) out.remote = true;
+    const started = _iso(p.startDate);
+    if (started) out.postedAt = started;
+    const name = _text(payload.hiringOrganization && payload.hiringOrganization.name);
+    if (name && name.length < 120) out.company = out.company && !/^[a-z0-9-]+$/.test(out.company) ? out.company : name;
+    out.text = _strip([out.title, out.locations.join(' '), _text(p.timeType), p.jobDescription || ''].join(' ')).slice(0, 20000);
+    out.described = true;
+    return out;
   }
 
   function _csvCell(v) {
@@ -594,6 +712,23 @@
   function _parts(loc) {
     return String(loc || '').toLowerCase().split(/[,;|/()]|\s[-–]\s|\bor\b/).map((x) => x.replace(/^\s*(?:remote|hybrid)\s*[-–:]?\s*/, (m) => (x.trim() === m.trim() ? m : '')).trim()).filter(Boolean);
   }
+  /** The countries a list of places is in (cities and countries), as codes. */
+  function placeCountries(places) {
+    const out = new Set();
+    for (const raw of Array.isArray(places) ? places : []) {
+      const p = String(raw || '').toLowerCase().replace(/^(?:remote|hybrid)\s+/, '').trim();
+      const cc = _CITY_COUNTRY[p] || _countryOfPart(p, false);
+      if (cc) out.add(cc);
+    }
+    return out;
+  }
+  /** The country one place names ("Dublin, Ireland", "Germany", "London"), or ''. */
+  function countryOfPlace(text) {
+    const parts = _parts(text);
+    for (let i = parts.length - 1; i >= 0; i--) { const c = _countryOfPart(parts[i], false) || _CITY_COUNTRY[parts[i]]; if (c) return c; }
+    return '';
+  }
+
   function _compilePlaces(places) {
     const list = (Array.isArray(places) ? places : []).map((p) => String(p).toLowerCase().trim()).filter(Boolean);
     if (!list.length) return null;
@@ -771,6 +906,7 @@
     BOARDS, CSV_COLUMNS, WINDOW_HOURS,
     markExported, wasExported, freshOnly, pruneOlderThan, pruneExported, markSeen, isNew, NEW_FOR_MS,
     boardOf, tokenFromUrl, harvestTokens, apiUrlFor, parseJobs, toCsv, toScraperCsv, dedupe, since,
+    workdayParts, workdayPostingUrl, workdayDetailUrl, workdayPosted, workdayDetail, placeCountries, countryOfPlace,
     isPostingUrl, canonicalPostingUrl, unwrapRedirect, harvestPostings, postingsInText,
     hoursFor, recentOnly, matchesAny, matchJobs,
   };

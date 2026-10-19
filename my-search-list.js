@@ -33,7 +33,7 @@
   async function widenWindowOnce() {
     const got = await chrome.storage.local.get([K.settings]);
     const cur = got[K.settings];
-    if (!cur || (cur.windowWidenedV1 && cur.levelSetV1 && cur.engineSetV1)) return cur || null;
+    if (!cur || (cur.windowWidenedV1 && cur.levelSetV1 && cur.engineSetV1 && cur.workdaySetV1)) return cur || null;
     const next = Object.assign({}, cur);
     if (!cur.windowWidenedV1) {
       next.windowWidenedV1 = true;
@@ -53,6 +53,14 @@
     if (!cur.engineSetV1) {
       next.engineSetV1 = true;
       next.engine = 'duckduckgo';
+    }
+    // Workday searched too, once: most of the large employers you listed
+    // post there. Untick it on the page and it stays off.
+    if (!cur.workdaySetV1) {
+      next.workdaySetV1 = true;
+      const pl = Array.isArray(next.platforms) && next.platforms.length ? next.platforms.slice() : ['greenhouse', 'lever', 'ashby', 'rippling'];
+      if (pl.indexOf('workday') === -1) pl.push('workday');
+      next.platforms = pl;
     }
     await chrome.storage.local.set({ [K.settings]: next });
     return next;

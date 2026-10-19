@@ -369,7 +369,8 @@
     companies.forEach((c, i) => {
       const chip = document.createElement('span');
       chip.className = 'chip removable';
-      chip.append(c.token);
+      // A Workday site's address is long: its employer's name reads better.
+      chip.append(c.name || (c.board === 'workday' && A.workdayParts && A.workdayParts(c.token) ? A.workdayParts(c.token).tenant : c.token));
       const tag = document.createElement('span');
       tag.className = 'board-tag';
       tag.textContent = (A.BOARDS[c.board] || {}).label || c.board;
@@ -619,9 +620,10 @@
     let done = 0;
 
     // Several at a time, through the same code the morning fetch uses.
-    const got = await F.fetchCompanies(companies, {
+    // Workday sites are searched by your title words, in your countries.
+    const got = await F.fetchCompanies(companies, Object.assign(F.workdayOpts ? F.workdayOpts(form) : {}, {
       onProgress: (done, total) => setJobStatus('Asking the boards… (' + done + ' of ' + total + ')'),
-    });
+    }));
     all.push.apply(all, got.all);
     failed.push.apply(failed, got.failed);
     unreadable += got.unreadable;
@@ -630,13 +632,20 @@
     // The same filters the searches use. A board reply is structured, so
     // these are applied to the real title and the real description
     // rather than to whatever Google indexed.
-    jobs = A.dedupe(A.matchJobs(A.recentOnly(all, form.time), {
+    const filters = {
       titles: current.titles || [],
       locations: current.locations || [],
       remote: F.remoteMode(form),
       exclude: D.parseKeywords(form.excludeTerms).concat(D.seniorityTerms(form.excludeSeniority)),
       require: D.parseKeywords(form.requireTerms),
-    }));
+    };
+    jobs = A.dedupe(A.matchJobs(A.recentOnly(all, form.time), filters));
+    // Workday lists carry no descriptions: read for the matches, then the
+    // same filters again on the full postings.
+    if (F.fillWorkday && jobs.some((j) => j.board === 'Workday')) {
+      setJobStatus('Reading the Workday postings that match…');
+      jobs = A.dedupe(A.matchJobs(A.recentOnly(await F.fillWorkday(jobs, { max: 60 }), form.time), filters));
+    }
     seen = A.markSeen((await load(SEEN_KEY)) || {}, jobs, Date.now());
     await save(SEEN_KEY, seen);
     await save(JOBS_KEY, jobs);

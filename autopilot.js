@@ -83,7 +83,7 @@
 
   // Board links in a search results page, including links a search engine
   // wraps in its own redirect (DuckDuckGo's uddg=).
-  const BOARD_LINK = /https?:\/\/(?:(?:job-)?boards\.(?:eu\.)?greenhouse\.io\/[A-Za-z0-9_-]+(?:\/jobs\/\d+)?|jobs\.(?:eu\.)?lever\.co\/[A-Za-z0-9_-]+|jobs\.ashbyhq\.com\/[A-Za-z0-9_.-]+)/g;
+  const BOARD_LINK = /https?:\/\/(?:(?:job-)?boards\.(?:eu\.)?greenhouse\.io\/[A-Za-z0-9_-]+(?:\/jobs\/\d+)?|jobs\.(?:eu\.)?lever\.co\/[A-Za-z0-9_-]+|jobs\.ashbyhq\.com\/[A-Za-z0-9_.-]+|[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com\/(?:[a-z]{2}-[A-Za-z]{2}\/)?[A-Za-z0-9_.-]+|wd\d+\.myworkdaysite\.com\/(?:[a-z]{2}-[A-Za-z]{2}\/)?recruiting\/[a-z0-9_-]+\/[A-Za-z0-9_.-]+)/g;
   function boardLinks(html) {
     const t = String(html || '').replace(/%3A/gi, ':').replace(/%2F/gi, '/');
     return t.match(BOARD_LINK) || [];
@@ -138,7 +138,23 @@
   // THE EMPLOYERS YOU NAMED (named-employers.js). A few each run: each is
   // searched once on DuckDuckGo and Bing, and a board whose name matches
   // the employer joins your list. One you removed is not added back.
-  const NAMED_PER_RUN = 8;
+  const NAMED_PER_RUN = 12;
+  const fold = (x) => String(x || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '');
+  // A Greenhouse board with the employer's own name is asked first: it
+  // says whose board it is, so a match is certain and no search is spent.
+  async function greenhouseBoard(e) {
+    const names = [e.name.split(' / ')[0]].concat(e.also || []).map(fold).filter((n, i, a) => n.length >= 4 && a.indexOf(n) === i);
+    for (const t of names) {
+      try {
+        const r = await fetch('https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(t), { credentials: 'omit' });
+        if (!r.ok) continue;
+        const d = await r.json();
+        const n = fold(d && d.name), want = fold(e.name.split(' / ')[0]);
+        if (n && want && (n === want || n.startsWith(want) || want.startsWith(n))) return { board: 'greenhouse', token: t };
+      } catch (err) { /* not there */ }
+    }
+    return null;
+  }
   async function lookUpNamed(n) {
     const N = root.NamedEmployers;
     if (!N) return 0;
@@ -153,6 +169,13 @@
     const add = [];
     for (const e of todo) {
       if (stopAsked) break;
+      const gh = await greenhouseBoard(e);
+      if (gh) {
+        state = N.record(state, e, [gh], Date.now());
+        const k = keyOf(gh);
+        if (!have.has(k) && !seen.has(k)) { have.add(k); add.push({ board: gh.board, token: gh.token, name: e.name }); }
+        continue;
+      }
       const q = N.queryFor(e);
       const links = [];
       for (const url of ['https://html.duckduckgo.com/html/?q=' + encodeURIComponent(q), 'https://www.bing.com/search?q=' + encodeURIComponent(q)]) {
@@ -168,7 +191,9 @@
         const k = keyOf(h);
         if (have.has(k) || seen.has(k)) continue;
         have.add(k);
-        add.push(h.eu ? { board: h.board, token: h.token, eu: true } : { board: h.board, token: h.token });
+        // The employer's name goes with it: a Workday site's address does
+        // not read as one.
+        add.push(Object.assign({ board: h.board, token: h.token, name: e.name }, h.eu ? { eu: true } : {}));
       }
     }
     const write = { [N.KEY]: state };
@@ -216,6 +241,7 @@
     // Your list, the same one the Daily Job Search page opens on.
     let saved = got[K.settings];
     if (root.MySearchList) { try { saved = (await root.MySearchList.applyOnce()) || saved; } catch (e) {} }
+    if (root.MySearchList && root.MySearchList.widenWindowOnce) { try { saved = (await root.MySearchList.widenWindowOnce()) || saved; } catch (e) {} }
     const form = searchForm(saved, profile);
     if (!form) return finish({ ok: false, reason: 'Add your work experience (job titles) to your Job Genie profile so it knows which jobs to look for.' });
     const c = DEFAULTS;
@@ -261,15 +287,24 @@
     // 2. their open jobs, 3. the ones for you
     await progress('Checking ' + companies.length + ' employers for open jobs...', { done: 0, total: companies.length });
     if (stopAsked) return finish({ ok: false, stopped: true, reason: STOPPED });
-    const fetched = await F.fetchCompanies(companies, {
+    // Workday sites are searched by your title words, in your countries.
+    const fetched = await F.fetchCompanies(companies, Object.assign(F.workdayOpts ? F.workdayOpts(form) : {}, {
       shouldStop: () => stopAsked,
       onProgress: (done, total) => { if (done % 10 === 0 || done === total) progress('Checking employers for open jobs... ' + done + ' of ' + total, { done, total }); },
-    });
+    }));
     // Boards that answered "not found" twice leave the list.
     let dropped = 0;
     try { dropped = await F.forgetMissing(fetched.missing || []); } catch (e) {}
     await progress('Matching ' + fetched.all.length + ' open jobs against your titles and profile...');
-    const matched = F.filterForForm(fetched.all, form, new Date());
+    let matched = F.filterForForm(fetched.all, form, new Date());
+    // A Workday list has no descriptions: read for the ones that matched,
+    // so the fit score and the eligibility checks have the posting to read.
+    if (F.fillWorkday && matched.some((j) => j.board === 'Workday')) {
+      await progress('Reading the Workday postings that match...');
+      matched = await F.fillWorkday(matched, { max: 40, shouldStop: () => stopAsked });
+      // Their descriptions and exact places, through the same filters.
+      matched = F.filterForForm(matched, form, new Date());
+    }
     const applied = Q.appliedIndex(got.ats_job_history || [], []);
     for (const k of Object.keys(got.jg_submitted || {})) applied[k] = 1;
     const queue = Q.normalise((await chrome.storage.local.get([Q.STORAGE_KEY]))[Q.STORAGE_KEY]);

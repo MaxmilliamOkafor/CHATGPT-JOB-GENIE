@@ -44,12 +44,12 @@ test('all boards collapse into one site: clause', () => {
     scopes: ['any'], mode: 'exact', pages: 1, showOmitted: false });
   assert.equal(r.searches.length, 1, 'four boards should be one search, not four');
   assert.equal(r.searches[0].query,
-    '"Risk Analyst" (site:greenhouse.io OR site:lever.co OR site:ashbyhq.com OR site:rippling.com OR site:rippling-ats.com) -jobgether');
-  assert.equal(r.searches[0].platformLabel, 'Greenhouse + Lever + Ashby + Rippling');
+    '"Risk Analyst" (site:greenhouse.io OR site:lever.co OR site:ashbyhq.com OR site:rippling.com OR site:rippling-ats.com OR site:myworkdayjobs.com) -jobgether');
+  assert.equal(r.searches[0].platformLabel, 'Greenhouse + Lever + Ashby + Rippling + Workday');
   // And turning it off restores one search per board.
   const split = D.generate({ keywords: 'Risk Analyst', platforms: Object.keys(D.PLATFORMS),
     scopes: ['any'], mode: 'exact', pages: 1, showOmitted: false, combineBoards: false });
-  assert.equal(split.searches.length, 4);
+  assert.equal(split.searches.length, Object.keys(D.PLATFORMS).length);
 });
 
 test('keywords are split, trimmed, unquoted and deduplicated', () => {
@@ -95,7 +95,7 @@ test('the full pasted list collapses to far fewer boolean searches than exact', 
   assert.deepEqual(exact.locations, []);
   // 1 scope, not 2: remote and no-filter collapse to the no-filter run,
   // which already returns both. Asserted on its own above.
-  assert.equal(exact.searches.length, 157 * 4 * 1 * 1);
+  assert.equal(exact.searches.length, 157 * Object.keys(D.PLATFORMS).length * 1 * 1);
   assert.ok(bool.searches.length < exact.searches.length / 5);
   assert.equal(new Set(bool.searches.map((s) => s.url)).size, bool.searches.length);
 });

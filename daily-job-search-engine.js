@@ -27,6 +27,8 @@
     lever: { label: 'Lever', sites: ['lever.co'], extra: ['-jobgether'] },
     ashby: { label: 'Ashby', sites: ['ashbyhq.com'], extra: [] },
     rippling: { label: 'Rippling', sites: ['rippling.com', 'rippling-ats.com'], extra: [] },
+    // Most large employers (Salesforce, NVIDIA, Mastercard, Dell) post here.
+    workday: { label: 'Workday', sites: ['myworkdayjobs.com'], extra: [] },
   };
 
   const TIME_FILTERS = {
@@ -344,7 +346,7 @@
 
   const DEFAULTS = {
     keywords: '',
-    platforms: ['greenhouse', 'lever', 'ashby', 'rippling'],
+    platforms: ['greenhouse', 'lever', 'ashby', 'rippling', 'workday'],
     scopes: ['remote', 'any'],        // remote = adds "remote"; any = no remote filter (Brian's "Exclude remote")
     strictOnsite: false,              // when true, non-remote searches use -remote (on-site/hybrid only)
     time: 'week',                     // a day hid most open jobs; still selectable

@@ -56,8 +56,11 @@
       return;
     }
     const now = new Date();
-    const r = await F.fetchCompanies(companies, {});
-    const matched = F.filterForForm(r.all, got[K.settings] || {}, now);
+    const form = got[K.settings] || {};
+    const r = await F.fetchCompanies(companies, F.workdayOpts ? F.workdayOpts(form) : {});
+    let matched = F.filterForForm(r.all, form, now);
+    // Workday lists carry no descriptions: read for the matches, filtered again.
+    if (F.fillWorkday && matched.some((j) => j.board === 'Workday')) matched = F.filterForForm(await F.fillWorkday(matched, { max: 40 }), form, now);
     const previous = A.pruneOlderThan(got[K.jobs] || [], KEEP_DAYS, now, 'postedAt');
     const m = F.merge(previous, matched, got[K.taken] || {});
     // New means not seen on an earlier day, the same as on the page.

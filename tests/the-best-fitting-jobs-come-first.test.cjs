@@ -74,8 +74,8 @@ t('remote and on-site read the same as on the page', F.remoteMode({ scopes: ['re
   && F.remoteMode({ scopes: ['any'], strictOnsite: true }) === 'onsite' && F.remoteMode({ scopes: ['remote', 'any'] }) === 'both', 'remote mode');
 
 // ---- only the four boards
-t('the boards are Greenhouse, Lever, Ashby and Rippling only',
-  JSON.stringify(Object.keys(D.PLATFORMS)) === JSON.stringify(['greenhouse', 'lever', 'ashby', 'rippling']), Object.keys(D.PLATFORMS).join(','));
+t('the boards are Greenhouse, Lever, Ashby, Rippling and Workday only',
+  JSON.stringify(Object.keys(D.PLATFORMS)) === JSON.stringify(['greenhouse', 'lever', 'ashby', 'rippling', 'workday']), Object.keys(D.PLATFORMS).join(','));
 
 // ---- the page uses all of it
 const html = fs.readFileSync(path.join(DIR, 'daily-job-search.html'), 'utf8');
