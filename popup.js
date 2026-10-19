@@ -1401,6 +1401,9 @@ class ATSTailor {
             g.coverLetter = LetterStory.applyOpening(g.coverLetter, this._openingStory, {
               title: (this.currentJob && this.currentJob.title) || '', company: (this.currentJob && this.currentJob.company) || '' });
           }
+          // Never a letter of seventy words: proof and what you would bring, from the CV.
+          if (CvPolish.letterFloor) g.coverLetter = CvPolish.letterFloor(g.coverLetter, { cvText: g.cv || '', jobTitle: (this.currentJob && this.currentJob.title) || '',
+            company: (this.currentJob && this.currentJob.company) || '', jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '' });
         }
       } catch (e) { console.warn('[ATS Tailor] polish failed (documents unchanged):', e && e.message); }
     }
@@ -8746,6 +8749,17 @@ class ATSTailor {
         }
         const notes = (g.flags || []).map((f) => 'it asks for ' + f.need + ' ' + f.language.charAt(0).toUpperCase() + f.language.slice(1) + ' and your profile says ' + f.have)
           .concat(g.deadline && g.deadline.soon ? ['it closes on ' + new Date(g.deadline.at).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })] : []);
+        // WELL BELOW YOUR LEVEL. Desktop support, help desk and first-line
+        // roles go to people with support experience; a senior engineer's CV
+        // there reads as overqualified, and no wording changes that honestly.
+        try {
+          const exp = [].concat(prof.professional_experience || prof.professionalExperience || prof.work_experience || []);
+          const starts = exp.map((e) => String((e && (e.start_date || e.startDate || e.dates || e.start)) || '').match(/(19|20)\d\d/)).filter(Boolean).map((m) => Number(m[0]));
+          const years = starts.length ? new Date().getFullYear() - Math.min.apply(null, starts) : 0;
+          if (years >= 5 && /\b(?:desktop support|help ?desk|service desk (?:analyst|agent|technician)|it support (?:analyst|technician|specialist)|support technician|(?:1st|2nd|first|second)[- ]line support)\b/i.test(this.currentJob.title || '')) {
+            notes.push('this is an entry-level support role and your ' + years + ' years of experience read as overqualified for it, so the CV is tailored to your real work, not to support experience you do not have');
+          }
+        } catch (e) {}
         if (!g.skip && notes.length) this.showToast('Note: ' + notes.join('; ') + '.', 'warning');
       } catch (e) {}
     }

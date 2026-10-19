@@ -232,6 +232,20 @@
         changed = true;
       }
     }
+    // A LINE OF ONE ("Risk & Compliance: HIPAA", "Professional: Training")
+    // reads as a gap: its item joins the Professional line, or the line
+    // before when that is the one alone.
+    const live = rows.filter((r) => r.items.length);
+    const alone = live.filter((r) => r.items.length === 1 && r.label !== 'Languages' && r.label !== 'Programming' && !r.before);
+    const proRow = live.find((r) => r.label === 'Professional');
+    if (live.length >= 3 && alone.length && proRow && (proRow.items.length > 1 || alone.length >= 2)) {
+      for (const r of alone) {
+        if (r === proRow) continue;
+        if (!proRow.items.some((y) => y.toLowerCase() === r.items[0].toLowerCase())) proRow.items.push(r.items[0]);
+        r.items = [];
+        changed = true;
+      }
+    }
     if (!changed) return out;
     for (const r of rows.slice().reverse()) {
       const line = r.items.length ? [r.indent + r.label + ': ' + r.items.join(', ')] : [];
@@ -435,7 +449,9 @@
     lines = lines.map((l) => {
       const m = BULLET.exec(l);
       if (!m) return l.replace(OLD_CLOSE, (m0, title) => ' Bringing this experience to the ' + (cleanJobTitle(title) || title) + ' role.');
-      const t = tightenBullet(cutPadding(dropUnnamedTools(m[2], o.profileText || '', o.keep)), o.keep);
+      // ", ...through effective communication" bolts a keyword onto real work.
+      const plain = m[2].replace(/,?\s+through effective (?:communication|collaboration|stakeholder management)(?: of [^,.]*)?(?=[,.]|$)/i, '');
+      const t = tightenBullet(cutPadding(dropUnnamedTools(plain, o.profileText || '', o.keep)), o.keep);
       if (t !== m[2]) changes.push('bullet');
       return m[1] + t;
     });
@@ -767,7 +783,9 @@
         const closing = !next || /whenever suits you|notice period|right to work|authori[sz]ed to work|citizen/i.test(next);
         if (sents.length === 1 && !/\bI\b|\bmy\b/.test(p) && closing) {
           const drew = /drew me to the\b/i.test(out.join(' '));
-          p += role && !drew ? ' That is the work I want to be part of as your ' + role + '.' : ' That is the work I want to be part of.';
+          // "as your Customer Success Manager", but "in the Desktop Support role".
+          const person = /\b(?:manager|engineer|analyst|specialist|consultant|developer|designer|lead|director|architect|officer|administrator|technician|coordinator|associate|advisor|adviser|scientist|executive|representative|agent|owner|partner|accountant|controller|editor|writer|nurse|teacher)s?$/i.test(role);
+          p += role && !drew ? (person ? ' That is the work I want to be part of as your ' + role + '.' : ' That is the work I want to be part of in the ' + role + ' role.') : ' That is the work I want to be part of.';
         }
         out[i] = p;
       }
@@ -784,7 +802,88 @@
     return res;
   }
 
-  const api = { polishCv, polishLetter, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  // ── A LETTER WITH SOMETHING IN IT ─────────────────────────────────────
+  // After the clean-up passes take out what says nothing, a letter can be
+  // left at seventy words: an opening and a closing line. It gets what a
+  // recruiter reads a letter for, taken only from the CV, never invented:
+  // a proof paragraph (the two CV bullets that best answer the posting,
+  // at the employer where the work happened) and one line on what you
+  // would bring (the posting's own skills that the CV shows).
+  const SIGNOFF = /^(?:sincerely|kind regards|best regards|warm regards|regards|yours (?:sincerely|faithfully|truly)|best wishes)[,.]?$/i;
+  const LSTOP = new Set('with from that this have will your their they work role team able into also more most such well what when where which while about across within using including other experience strong skills ability years plus must should would could'.split(' '));
+  const lwords = (x) => (String(x || '').toLowerCase().match(/[a-z][a-z+#.-]{2,}/g) || []).filter((w) => !LSTOP.has(w) && w.length >= 4)
+    .map((w) => (w.length > 5 ? w.replace(/(?:ing|ed|es|s)$/, '') : w));
+  function cvBullets(cvText) {
+    const out = [];
+    let inExp = false, at = '';
+    for (const raw of String(cvText || '').split('\n')) {
+      const t = raw.trim();
+      if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; continue; }
+      if (/^[A-Z][A-Z &/]{3,}$/.test(t)) { inExp = false; continue; }
+      if (!inExp || !t) continue;
+      const b = BULLET.exec(raw);
+      if (b) { if (at) out.push({ at, text: b[2].trim() }); continue; }
+      if (/\b(?:19|20)\d{2}\b|\bpresent\b/i.test(t)) {
+        const name = t.split('\t')[0].replace(/\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b.*$/i, '').replace(/\s+(?:19|20)\d{2}.*$/, '').trim();
+        if (name && name.split(/\s+/).length <= 5) at = name;
+      }
+    }
+    return out;
+  }
+  function letterFloor(text, opts) {
+    const o = opts || {};
+    const lines = String(text || '').split('\n');
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1 || !o.cvText) return text;
+    let end = lines.findIndex((l, i) => i > dear && SIGNOFF.test(l.trim()));
+    if (end === -1) end = lines.length;
+    const body = lines.slice(dear + 1, end).join(' ');
+    const min = o.minWords || 140;
+    if (lwords(body).length >= min / 3 && String(body).split(/\s+/).length >= min) return text;
+    const want = new Set(lwords([o.jobTitle, o.jobDescription].join(' ')));
+    const have = new Set(lwords(body));
+    const scored = cvBullets(o.cvText).map((b) => {
+      const ws = lwords(b.text);
+      const hit = ws.filter((w) => want.has(w)).length;
+      const said = ws.length ? ws.filter((w) => have.has(w)).length / ws.length : 0;
+      return { b, score: hit * 2 + (/\d/.test(b.text) ? 2 : 0), said };
+    }).filter((x) => x.said < 0.5).sort((a, b) => b.score - a.score);
+    const pick = scored.slice(0, 2).map((x) => x.b);
+    if (!pick.length) return text;
+    const asSentence = (b) => {
+      let t = b.text.replace(/,?\s+through effective (?:communication|collaboration)[^,.]*/i, '').replace(/[\s.;,]+$/, '');
+      return t.charAt(0).toLowerCase() + t.slice(1) + '.';
+    };
+    let proof = 'At ' + pick[0].at + ', I ' + asSentence(pick[0]);
+    if (pick[1]) proof += pick[1].at === pick[0].at ? ' I also ' + asSentence(pick[1]) : ' At ' + pick[1].at + ', I ' + asSentence(pick[1]);
+    // What you would bring: the posting's own skills that the CV shows.
+    const skills = [];
+    const m = /\n\s*(?:TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS)\s*\n([\s\S]*?)(?:\n\s*[A-Z][A-Z &/]{3,}\s*\n|$)/.exec('\n' + o.cvText);
+    const jd = String(o.jobDescription || '').toLowerCase();
+    if (m && jd) {
+      for (const line of m[1].split('\n')) {
+        for (const it of line.replace(/^[^:]{1,30}:\s*/, '').split(/,\s*/)) {
+          const x = it.replace(/\s*\([^)]*\)\s*$/, '').trim();
+          if (x && x.length > 1 && new RegExp('(^|[^a-z])' + esc(x.toLowerCase()) + '(?![a-z])').test(jd) && skills.indexOf(x) === -1) skills.push(x);
+        }
+      }
+    }
+    const list = skills.slice(0, 3);
+    const bring = list.length
+      ? 'For the ' + (cleanJobTitle(o.jobTitle || '') || 'role') + (o.company ? ' role at ' + cleanEmployerName(o.company) : ' role') + ', I would bring hands-on ' + (list.length === 1 ? list[0] : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]) + ' from that work.'
+      : '';
+    const add = [proof].concat(bring ? [bring] : []);
+    // Before the closing line, or before the sign-off.
+    let at = lines.findIndex((l, i) => i > dear && i < end && /whenever suits you|thank you for (?:your )?(?:time|consideration)/i.test(l));
+    if (at === -1) at = end;
+    const ins = [];
+    for (const p of add) ins.push(p, '');
+    if (lines[at - 1] && lines[at - 1].trim()) ins.unshift('');
+    lines.splice(at, 0, ...ins);
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n');
+  }
+
+  const api = { polishCv, polishLetter, letterFloor, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

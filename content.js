@@ -3016,6 +3016,8 @@
             if (openingStory && typeof LetterStory !== 'undefined') {
               coverTextOut = LetterStory.applyOpening(coverTextOut, openingStory, { title: (jobInfo && jobInfo.title) || '', company: (jobInfo && jobInfo.company) || '' });
             }
+            if (CvPolish.letterFloor) coverTextOut = CvPolish.letterFloor(coverTextOut, { cvText: cvTextOut || '', jobTitle: (jobInfo && jobInfo.title) || '',
+              company: (jobInfo && jobInfo.company) || '', jobDescription: (jobInfo && jobInfo.description) || '' });
           }
         }
       } catch (e) {}
