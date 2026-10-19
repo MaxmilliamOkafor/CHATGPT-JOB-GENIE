@@ -71,7 +71,10 @@
         items.push({ el, label: clean(label) || 'Field the site says is wrong' });
       }
     } catch (e) {}
-    return items;
+    // A verification code's boxes are not form fields to fill: the code
+    // comes by email (Job Genie reads it when Gmail codes are connected).
+    const CODE = /verification code|security code|one.?time|\bcode digit|digit \d+ of|character \d+ of|\botp\b/i;
+    return items.filter((x) => !CODE.test(x.label));
   }
 
   function panel() {

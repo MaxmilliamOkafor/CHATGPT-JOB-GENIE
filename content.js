@@ -1400,9 +1400,13 @@
       'header h2',
     ];
     let title = '';
+    // A pop-up's heading is not the job: Oracle's session warning ("Are You
+    // Still With Us?") became "Tailoring for: Are You Still With Us?".
+    const NOT_JOB = /^(?:are you still (?:with us|there)|session (?:timeout|expir\w*)|you(?:'ve| have) been (?:signed|logged) out|confirm your identity|sign ?in|log ?in|create (?:an |your )?account|verify your (?:email|identity)|cookie\b.*|privacy\b.*)\??$/i;
     for (const sel of titleSelectors) {
-      const el = document.querySelector(sel);
-      if (el?.textContent?.trim()) {
+      const el = Array.from(document.querySelectorAll(sel)).find((x) => x.textContent && x.textContent.trim()
+        && !x.closest('[role="dialog"], [role="alertdialog"], [aria-modal="true"], dialog') && !NOT_JOB.test(x.textContent.trim()));
+      if (el) {
         title = el.textContent.trim();
         break;
       }

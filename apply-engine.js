@@ -179,14 +179,17 @@
     const urlSays = /\/(auth|login|signin|sign-in|register|account|candidate-?login)\b/i.test(location.pathname);
     return urlSays || AUTH_COPY.test(bodyText(3000));
   }
-  const VERIFY_COPY = /verify your (email|account|address)|verification (email|code|link)|check your (inbox|email)|we('ve| have)? sent (you )?(an? )?(email|code|link)|confirm your email|enter the code we sent|one.?time (code|passcode)/i;
+  const VERIFY_COPY = /verify your (email|account|address|identity)|verification (email|code|link)|check your (inbox|email)|we('ve| have)? sent (you )?(an? )?(email|code|link)|confirm your (email|identity)|enter the code we sent|one.?time (code|passcode)|code (was|has been) sent/i;
+  // "Enter verification code digit 1 of six" (Oracle Cloud): one box per digit.
+  const DIGIT_BOX = /\bdigit \d+ of\b|\bcharacter \d+ of\b|code digit|\bdigit \d+\b/i;
   // A CODE SPLIT ACROSS BOXES. Greenhouse's newer form asks for "the
   // 8-character code" in eight one-letter boxes under "Security code", and
   // none of them is labelled "code" on its own. Four or more empty
   // one-character boxes side by side are that code.
   function codeBoxes() {
-    const one = deepAll('input[type=text],input[type=tel],input[type=number],input:not([type])', 120)
-      .filter((el) => visible(el) && !el.disabled && !el.readOnly && (el.maxLength === 1 || el.getAttribute('maxlength') === '1'));
+    const one = deepAll('input[type=text],input[type=tel],input[type=number],input[type=password],input:not([type])', 120)
+      .filter((el) => visible(el) && !el.disabled && !el.readOnly && (el.maxLength === 1 || el.getAttribute('maxlength') === '1'
+        || DIGIT_BOX.test((el.getAttribute('aria-label') || '') + ' ' + labelOf(el))));
     if (one.length < 4) return [];
     // The largest set sharing a close ancestor, in page order.
     let best = [];
@@ -455,7 +458,9 @@
       // it, and only when this run already pressed Submit on the checked,
       // complete form (the code is what that Submit asked for). Otherwise
       // it is a sign-in step: Continue, Verify or Next.
-      let go = (o.afterSubmit && hasApplicationForm() && findSubmit()) || authSubmit('signin') || findNext();
+      const verifyBtn = deepAll('button,[role="button"],input[type="submit"]', 80).filter(enabled)
+        .find((el) => /^(verify|verify code|verify email|confirm|confirm code|submit code|continue|next|weiter|bestätigen|vérifier|confirmer|verificar|confirmar|verifica|conferma|bevestigen)$/i.test(controlText(el)));
+      let go = (o.afterSubmit && hasApplicationForm() && findSubmit()) || verifyBtn || authSubmit('signin') || findNext();
       // A sign-in fallback must not be the application's Submit.
       if (go && !o.afterSubmit && isSubmitLabel(controlText(go))) go = null;
       if (go) setTimeout(() => realClick(go), 300);

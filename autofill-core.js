@@ -875,11 +875,22 @@
     // /region/ first sent it to the state rule, which returned the user's
     // state -- empty for most profiles -- so a required field was left
     // blank and the flow stalled on it.
+    // ADDRESS LINE 2 IS ONLY EVER YOUR SECOND LINE (flat, unit), never the
+    // street again; ADDRESS LINE 1 is the street, never the country.
+    if (/address\s*(?:line)?\s*2|\bline 2\b|apartment|apt\b|suite|\bunit\b|\bflat\b|address 2/.test(l) && !/e ?mail/.test(l)) return P.address_line2 || P.address2 || P.addressLine2 || '';
+    if (/address\s*(?:line)?\s*1|street address|\bstreet\b|address 1/.test(l) && !/e ?mail/.test(l)) {
+      const a = String(P.address_line1 || P.address1 || P.address || '').trim();
+      return a && a.toLowerCase() !== String(_country(P)).toLowerCase() && !ISO2_NAMES[a.toUpperCase()] ? a : '';
+    }
     if (/\b(state|province|region|county)\b/.test(l)
         && !/country|nationality|citizenship/.test(l)
         && !/please state|stated\b|state[sd] (the|your|why|how|what|any)/.test(l)) {
       return P.state || '';
     }
+    // ORACLE CLOUD: postcode SW1W 0RH, as you asked (its postcode list did
+    // not find the Eircode). A postcode saved for Oracle in your profile
+    // (oracle_postal_code) takes its place.
+    if (/zip|postal|eircode|post.?code/.test(l) && typeof location !== 'undefined' && /(^|\.)oraclecloud\.com$/i.test(location.hostname || '')) return P.oracle_postal_code || 'SW1W 0RH';
     if (/zip|postal|eircode|post.?code/.test(l)) return P.postal_code || P.zip || '';
     if (/nationality|citizenship/.test(l)) return P.nationality || P.citizenship || '';
     if (/country/.test(l) && !/code|phone|dial/.test(l)) return _country(P);
