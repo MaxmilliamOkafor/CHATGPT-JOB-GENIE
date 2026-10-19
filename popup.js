@@ -10669,6 +10669,12 @@ class ATSTailor {
         seen.add(key);
         return true;
       });
+      // The PDF's list, tidied as the Word file's is (cv-polish.js): a
+      // term already inside a longer one ("CRM" beside "Salesforce CRM")
+      // and a bare filler word go; every requirement's words stay.
+      if (typeof CvPolish !== 'undefined' && CvPolish.mergeSkillItems && structuredCv.skills.every((s) => typeof s === 'string')) {
+        try { structuredCv.skills = CvPolish.mergeSkillItems(structuredCv.skills, []); } catch (e) {}
+      }
     }
 
     // Deduplicate certifications

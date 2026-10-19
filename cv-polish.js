@@ -784,7 +784,7 @@
     return res;
   }
 
-  const api = { polishCv, polishLetter, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { polishCv, polishLetter, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

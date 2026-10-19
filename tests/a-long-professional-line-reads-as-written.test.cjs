@@ -25,5 +25,7 @@ const short = P.polishCv(head + 'Professional: Stakeholder Management, Communica
 t('a short line is left as it is', short.includes('Professional: Stakeholder Management, Communication, Jira') && !/Domain/.test(short));
 const dup = P.polishCv(head + 'Professional: SQL, Reporting, Problem Solving\nPROJECTS\nX', {}).text;
 t('an item already on another skills line goes from this one', /Professional: Reporting, Problem Solving/.test(dup), dup);
+t('the PDF\'s skills list is tidied the same way', JSON.stringify(P.mergeSkillItems(['Salesforce', 'Salesforce CRM', 'CRM', 'Mindset', 'Python'], [])) === '["Salesforce CRM","Python"]'
+  && /CvPolish\.mergeSkillItems\(structuredCv\.skills, \[\]\)/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'popup.js'), 'utf8')));
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);
