@@ -218,6 +218,25 @@
       }
     }
 
+    // A job you cannot apply for (citizens only, a clearance, no
+    // sponsorship where you have no right to work, a language you do not
+    // list, a closing date that has passed) is held before any tailoring,
+    // with the posting's words. Run anyway goes ahead.
+    try {
+      const PG = window.PostingGates;
+      const q = (await chrome.storage.local.get(['jg_bulk_v2'])).jg_bulk_v2;
+      const qj = q && Array.isArray(q.jobs) ? q.jobs.find((j) => j.id === jobId) : null;
+      if (PG && !(qj && qj.override)) {
+        const prof = app._cachedProfile || (await chrome.storage.local.get(['ats_profile'])).ats_profile || {};
+        const g = PG.check({ text: app.currentJob.description || app.currentJob.jdText || '', location: app.currentJob.location || '' }, prof, Date.now());
+        if (g.skip) {
+          await report({ ok: true, apply: { state: 'held', reason: 'Held: this job ' + g.why + (g.said ? '. The posting says "' + g.said + '"' : '') + '. Nothing was tailored. Press Run anyway to apply.' },
+            title: app.currentJob.title, company: app.currentJob.company });
+          return;
+        }
+      }
+    } catch (e) {}
+
     // What the attach step did, which tailorDocuments does not return.
     let attach = null;
     const origAttach = app.attachBothDocuments.bind(app);
@@ -271,6 +290,8 @@
           cv: profileCvText(profile), cover: profile.cover_letter || '',
           title: app.currentJob.title || '', company: app.currentJob.company || '', description: app.currentJob.description || '',
           location: app.currentJob.location || '',
+          // The file itself, for sites whose engine uploads it (Workday).
+          files: uploaded.base64 ? [{ kind: 'cv', name: uploaded.name || 'CV.pdf', base64: uploaded.base64, mime: uploaded.mime || '' }] : [],
         },
         checkPosting: false,
         onStatus: step,
@@ -347,6 +368,16 @@
           cv: g.cv || g.cvText || '', cover: g.coverLetter || g.coverLetterText || '',
           title: app.currentJob.title || '', company: app.currentJob.company || '', description: app.currentJob.description || '',
           location: app.currentJob.location || '',
+          // The tailored files themselves, for sites whose engine uploads
+          // them (Workday): the same DOCX files the attach step uses.
+          files: (() => {
+            try { app.buildDocxArtifact && app.buildDocxArtifact(); } catch (e) {}
+            const d = app.generatedDocuments || g;
+            return [
+              d.cvDocx ? { kind: 'cv', name: d.cvDocxFileName || 'CV.docx', base64: d.cvDocx } : null,
+              d.coverDocx ? { kind: 'cover', name: d.coverDocxFileName || 'Cover_Letter.docx', base64: d.coverDocx } : null,
+            ].filter(Boolean);
+          })(),
         },
         checkPosting: false,
         onStatus: step,

@@ -198,7 +198,8 @@
     card.append(mailBtn, mailNote);
     panel.appendChild(card);
 
-    const saved = (await chrome.storage.local.get(['jg_ats_account', 'ats_profile'])).jg_ats_account || {};
+    // Sealed (vault.js): opened here only to show it in the box.
+    const saved = window.JGVault ? await window.JGVault.loadAccount().catch(() => ({})) : {};
     const prof = (await chrome.storage.local.get(['ats_profile'])).ats_profile || {};
     email.value = saved.email || '';
     email.placeholder = prof.email || 'Email for job-site accounts';
@@ -213,8 +214,9 @@
       const e = (email.value || prof.email || '').trim();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(e)) { note.textContent = 'Enter a valid email.'; return; }
       if ((pw.value || '').length < 10) { note.textContent = 'Use at least 10 characters. Job sites often ask for upper and lower case, a number and a symbol.'; return; }
-      await chrome.storage.local.set({ jg_ats_account: { email: e, password: pw.value } });
-      note.textContent = 'Saved. Apply for me uses this on job-site sign-in pages.';
+      if (!window.JGVault) { note.textContent = 'Could not save: reopen Job Genie and try again.'; return; }
+      await window.JGVault.saveAccount(e, pw.value);
+      note.textContent = 'Saved, encrypted. Apply for me uses this on job-site sign-in pages.';
     });
 
     const refreshMail = async () => {

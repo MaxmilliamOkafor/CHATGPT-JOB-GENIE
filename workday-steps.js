@@ -1,0 +1,729 @@
+/**
+ * Job Genie - Workday, the pages
+ *
+ * The Workday application wizard, one page per call (see
+ * workday-engine.js for the field fillers):
+ *
+ *   Apply           the choice Workday offers: Apply Manually is taken,
+ *                   so nothing from a previous application or a CV
+ *                   parse is reused
+ *   CV page         on sites that start with "Autofill with Resume":
+ *                   your tailored CV is uploaded, then Continue
+ *   My Information  how you heard, previous employee, country FIRST (it
+ *                   redraws the address and phone), name, address, phone
+ *   My Experience   entries Workday invented are deleted, then your jobs,
+ *                   education, languages, skills and websites from your
+ *                   profile; each job's description is that role's
+ *                   bullets from the CV tailored for this job; the
+ *                   tailored CV and cover letter replace any old files
+ *   Questions       saved answers first, then your profile; written
+ *                   questions from this job's CV and cover letter
+ *   Disclosures     your saved choices only, else "decline to answer";
+ *                   the terms box ticked
+ *   Self Identify   your name, today's date, your saved choice or decline
+ *   Review          Submit only when Job Genie's rule allows it
+ *
+ * After Save and Continue, a field Workday marks as an error is filled
+ * again once; if the page still does not move, it is left for you with
+ * the fields named.
+ *
+ * window.JGWorkday
+ */
+(function (global) {
+  'use strict';
+  if (global.JGWorkday && global.JGWorkday.__v >= 1) return;
+  const D = () => global.JGWorkdayDom;
+
+  const isWorkday = () => /(^|\.)(myworkdayjobs|myworkdaysite|workday)\.com$/i.test(location.hostname);
+
+  function activeStepName() {
+    const d = D();
+    const a = d.byAid('progressActive');
+    if (a) return d.text(a);
+    const h = d.byAid('pageHeader') || d.qa('h2').find(d.isVisible);
+    return h ? d.text(h) : '';
+  }
+  function nextButton() {
+    const d = D();
+    const byId = d.byAid('next');
+    if (byId) return byId;
+    const footer = d.q('footer') || document;
+    return d.qa('button, [role="button"]', footer).find((b) => d.isVisible(b) && (d.NEXT_RX.test(d.text(b)) || d.SUBMIT_RX.test(d.text(b)))) || null;
+  }
+  const isSubmitButton = (b) => !!b && D().SUBMIT_RX.test(D().text(b));
+
+  /** The wizard: a progress bar or a footer Next, with fields, and no password box. */
+  function isWizard() {
+    if (!isWorkday()) return false;
+    const d = D();
+    if (d.qa('input[type="password"]').some(d.isVisible)) return false;
+    if (d.anyAid('progressBar') || d.anyAid('progressActive')) return true;
+    return !!d.byAid('next') && d.qa('[data-automation-id^="formField-"]').some(d.isVisible);
+  }
+
+  function pageKind() {
+    const d = D();
+    const name = activeStepName();
+    for (const [re, kind] of d.STEP) if (re.test(name)) return kind;
+    // Renamed steps: what is on the page.
+    if (d.anyAid('firstName') || d.anyAid('address1') || d.anyAid('phoneNumber')) return 'myInformation';
+    if (d.anyAid('workSection') || d.anyAid('eduSection')) return 'myExperience';
+    if (d.anyAid('gender') || d.anyAid('ethnicity') || d.anyAid('veteran')) return 'voluntaryDisclosures';
+    if (d.anyAid('disability') || d.anyAid('selfIdDate')) return 'selfIdentify';
+    const b = nextButton();
+    if (b && isSubmitButton(b) && !d.qa('input:not([type="hidden"]), textarea, button[aria-haspopup="listbox"]').some((e) => d.isVisible(e) && !e.closest('footer'))) return 'review';
+    return 'questions';
+  }
+
+  // ── YOUR PROFILE, IN THE SHAPE WORKDAY ASKS FOR ────────────────────────
+  const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, sept: 9, oct: 10, nov: 11, dec: 12,
+    januar: 1, februar: 2, märz: 3, maerz: 3, mai: 5, juni: 6, juli: 7, okt: 10, dez: 12, janvier: 1, février: 2, mars: 3, avril: 4, juin: 6, juillet: 7, août: 8, septembre: 9, octobre: 10, novembre: 11, décembre: 12 };
+  /** "January 2023", "Jan 2023", "2023-01", "01/2023", "2023" -> "2023-01" or "2023". */
+  function ym(s) {
+    const t = String(s || '').trim().toLowerCase();
+    if (!t) return '';
+    let m = t.match(/^(\d{4})-(\d{1,2})/);
+    if (m) return m[1] + '-' + m[2].padStart(2, '0');
+    m = t.match(/^(\d{1,2})[/.](\d{4})$/);
+    if (m) return m[2] + '-' + m[1].padStart(2, '0');
+    m = t.match(/([a-zäéûè]+)\.?\s+(\d{4})/i);
+    if (m) {
+      const k = Object.keys(MONTHS).find((x) => m[1].indexOf(x) === 0);
+      if (k) return m[2] + '-' + String(MONTHS[k]).padStart(2, '0');
+    }
+    m = t.match(/\b(19|20)\d{2}\b/);
+    return m ? m[0] : '';
+  }
+  const ONGOING = /present|current|now|ongoing|heute|aujourd|actualidad|presente|attuale|heden|obecnie/i;
+  function rangeOf(job) {
+    const start = job.start_date || job.startDate || job.start || job.from || '';
+    const end = job.end_date || job.endDate || job.end || job.to || '';
+    if (start) return { start: ym(start), end: ONGOING.test(String(end)) ? '' : ym(end), current: !end || ONGOING.test(String(end)) || job.is_current === true || job.current === true };
+    const r = String(job.dateRange || job.dates || job.date_range || job.period || job.duration || '');
+    const parts = r.split(/\s+(?:-|\u2013|\u2014|to|bis|à|a|al|tot)\s+|\s*[-\u2013\u2014]\s*/i).filter(Boolean);
+    const cur = ONGOING.test(r) || job.is_current === true || job.current === true;
+    return { start: ym(parts[0] || ''), end: cur ? '' : ym(parts[1] || ''), current: cur };
+  }
+  const listOf = (v) => (Array.isArray(v) ? v : String(v || '').split(/\n+/)).map((x) => String((x && (x.text || x.bullet || x)) || '').replace(/^[\s•\-*▪◦]+/, '').trim()).filter(Boolean);
+  const first = (o, keys) => { for (const k of keys) if (o && o[k] != null && String(o[k]).trim()) return String(o[k]).trim(); return ''; };
+
+  /** Each role's bullets as written in the CV tailored for this job. */
+  function tailoredBullets(cvText, company, title) {
+    const lines = String(cvText || '').split('\n');
+    const f = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const co = f(company), ti = f(title);
+    if (!co) return [];
+    const at = lines.findIndex((l) => co && f(l).indexOf(co) !== -1 && !/^\s*[•\-*▪◦]/.test(l));
+    if (at < 0) return [];
+    const out = [];
+    for (let i = at + 1; i < lines.length && i < at + 40; i++) {
+      const l = lines[i];
+      if (/^\s*[•\-*▪◦]\s+/.test(l)) { out.push(l.replace(/^\s*[•\-*▪◦]\s+/, '').trim()); continue; }
+      if (!l.trim()) continue;
+      if (out.length) break;                         // the next role or section
+      if (ti && f(l).indexOf(ti) !== -1) continue;    // the title line under the company
+      if (/^[A-Z][A-Z &/-]{3,}$/.test(l.trim())) break;
+    }
+    return out;
+  }
+  /** The skills list of the tailored CV, in its order. */
+  function tailoredSkills(cvText) {
+    const lines = String(cvText || '').split('\n');
+    const at = lines.findIndex((l) => /^\s*(?:(?:technical|core|key)\s+)?skills\b/i.test(l.trim()) && l.trim().length < 30);
+    if (at < 0) return [];
+    const out = [];
+    for (let i = at + 1; i < lines.length; i++) {
+      const l = lines[i].trim();
+      if (!l) continue;
+      if (/^[A-Z][A-Z &/-]{3,}$/.test(l)) break;
+      const m = l.match(/^([^:]{2,40}):\s*(.+)$/);
+      if (m && /^(languages?|spoken languages|citizenship|work authori[sz]ation)$/i.test(m[1].trim())) continue;
+      for (const s of (m ? m[2] : l).split(/\s*[,;|]\s*/)) if (s && s.length <= 40) out.push(s.trim());
+    }
+    return Array.from(new Set(out));
+  }
+
+  const PHONE_CODES = { ireland: '353', 'united kingdom': '44', 'united states': '1', canada: '1', germany: '49', france: '33', netherlands: '31', spain: '34',
+    italy: '39', portugal: '351', belgium: '32', switzerland: '41', austria: '43', sweden: '46', denmark: '45', norway: '47', finland: '358', poland: '48',
+    luxembourg: '352', 'czech republic': '420', czechia: '420', estonia: '372', lithuania: '370', latvia: '371', nigeria: '234', india: '91' };
+
+  async function profileFor(o) {
+    const C = D().C();
+    const raw = Object.assign({}, await C.loadProfile(), { _company: (o.docs && o.docs.company) || '', _jobLocation: (o.docs && o.docs.location) || '' });
+    const P = C.normaliseProfile ? C.normaliseProfile(raw) : raw;
+    const ask = (label) => { try { return String(C.answerFor(label, P, {}) || '').trim(); } catch (e) { return ''; } };
+    const country = ask('Country') || first(P, ['country', 'country_name']);
+    const phoneRaw = first(P, ['phone', 'phone_number', 'mobile']);
+    const cc = PHONE_CODES[String(country).toLowerCase()] || ((phoneRaw.match(/^\+(\d{1,3})/) || [])[1] || '');
+    const national = C._nationalPhone ? C._nationalPhone(phoneRaw, cc) : phoneRaw.replace(/^\+\d+\s*/, '');
+    const exp = P.professional_experience || P.professionalExperience || P.work_experience || P.experience || [];
+    const work = (Array.isArray(exp) ? exp : []).map((j) => {
+      const title = first(j, ['title', 'role', 'position', 'job_title', 'jobTitle']);
+      const company = first(j, ['company', 'employer', 'organisation', 'organization', 'companyName']);
+      const tb = tailoredBullets(o.docs && o.docs.cv, company, title);
+      return Object.assign({ title, company, location: first(j, ['location', 'city']),
+        bullets: tb.length ? tb : listOf(j.bullets || j.achievements || j.responsibilities || j.description || j.highlights) }, rangeOf(j));
+    }).filter((w) => w.title && w.company);
+    const edu = (Array.isArray(P.education) ? P.education : []).map((e) => {
+      const r = rangeOf(e);
+      const grad = ym(first(e, ['graduation_year', 'graduationYear', 'graduation_date', 'year']));
+      return { school: first(e, ['school', 'institution', 'university', 'college', 'name']), degree: first(e, ['degree', 'qualification', 'level']),
+        field: first(e, ['field_of_study', 'fieldOfStudy', 'major', 'subject', 'discipline']) || (C._fieldOfStudy ? C._fieldOfStudy(first(e, ['degree', 'qualification'])) || '' : ''),
+        gpa: first(e, ['gpa', 'grade', 'result', 'classification']), start: (r.start || '').slice(0, 4), end: (r.end || grad || '').slice(0, 4) };
+    }).filter((e) => e.school || e.degree);
+    const rawLangs = P.languages != null && P.languages !== '' ? P.languages : (P.spoken_languages || '');
+    const languages = (Array.isArray(rawLangs) ? rawLangs : String(rawLangs || '').split(/[,;\n]+/)).map((it) => {
+      if (it && typeof it === 'object') return { language: first(it, ['language', 'name', 'lang']), level: first(it, ['proficiency', 'level', 'fluency']) };
+      const m = String(it || '').trim().match(/^([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ ]*?)\s*(?:[(:\-\u2013]\s*([^)]*)\)?)?$/);
+      return m ? { language: m[1].trim(), level: (m[2] || '').trim() } : null;
+    }).filter((l) => l && l.language);
+    const profileSkills = Array.isArray(P.skills) ? P.skills.map((s) => String((s && (s.name || s.skill)) || s)) : String(P.skills || '').split(/\s*[,;\n]\s*/);
+    const skills = Array.from(new Set(tailoredSkills(o.docs && o.docs.cv).concat(profileSkills).map((s) => s.trim()).filter((s) => s && s.length <= 40))).slice(0, 25);
+    return {
+      P, ask,
+      first: ask('First Name') || first(P, ['first_name', 'firstName']),
+      last: ask('Last Name') || first(P, ['last_name', 'lastName']),
+      email: first(P, ['email']),
+      phone: national, phoneCountry: country,
+      address1: ask('Address Line 1') || first(P, ['address', 'address_line1', 'street']),
+      city: ask('City') || first(P, ['city']),
+      region: first(P, ['state', 'region', 'county', 'province']),
+      postal: ask('Postal Code') || first(P, ['postal_code', 'zip']),
+      country, work, edu, languages, skills,
+      linkedin: first(P, ['linkedin', 'linkedin_url']),
+      sites: [first(P, ['portfolio', 'website']), first(P, ['github'])].filter(Boolean),
+    };
+  }
+
+  // ── ONE PAGE ───────────────────────────────────────────────────────────
+  function newCtx(o, me) {
+    return { o, me, filled: 0, flags: [], handled: new WeakSet(), attached: { cv: false, cover: false } };
+  }
+  const flag = (ctx, label, reason, required) => { if (required !== false) ctx.flags.push({ label: String(label).slice(0, 120), reason }); };
+  const pace = () => D().sleep(90);
+
+  async function fill(ctx, key, value, root) {
+    const d = D();
+    const el = d.field(key, root);
+    if (!el) return false;
+    const c = d.containerOf(el);
+    ctx.handled.add(c);
+    if (!value) return false;
+    await pace();
+    const target = d.kindOf(c) === 'none' ? el : c;
+    const ok = await d.writeValue(target, value).catch(() => false);
+    if (ok) ctx.filled++;
+    else flag(ctx, d.labelOf(c) || key, 'could not set "' + String(value).slice(0, 40) + '"', d.isRequired(c));
+    return ok;
+  }
+
+  async function myInformation(ctx) {
+    const d = D(), me = ctx.me;
+    const src = d.field('source');
+    if (src) {
+      const c = d.containerOf(src);
+      ctx.handled.add(c);
+      if (!d.readValue(c)) {
+        const said = me.ask('How did you hear about us?');
+        let ok = false;
+        for (const w of [said, 'Job Board', 'LinkedIn', 'Company Website', 'Website', 'Other'].filter(Boolean)) {
+          await pace();
+          ok = d.kindOf(c) === 'dropdown' ? await d.selectDropdown(c, w, 0.7) : await d.multiselectPick(c, w, { min: 0.7 });
+          if (ok) break;
+        }
+        if (ok) ctx.filled++; else flag(ctx, d.labelOf(c) || 'How did you hear about us', 'no option that fits', d.isRequired(c));
+      }
+    }
+    const prev = d.field('previousWorker');
+    if (prev) {
+      const c = d.containerOf(prev);
+      ctx.handled.add(c);
+      if (!d.readValue(c)) {
+        const a = me.ask(d.labelOf(c) || 'Have you previously worked for this company?') || 'No';
+        if (await d.selectRadio(c, a)) ctx.filled++; else flag(ctx, d.labelOf(c), 'could not choose ' + a, d.isRequired(c));
+      }
+    }
+    // Country first: it redraws the address and phone fields.
+    if (await fill(ctx, 'country', me.country)) await d.waitStable(500, 8000);
+    await fill(ctx, 'firstName', me.first);
+    await fill(ctx, 'lastName', me.last);
+    await fill(ctx, 'address1', me.address1);
+    await fill(ctx, 'city', me.city);
+    if (me.region) await fill(ctx, 'region', me.region);
+    else { const r = d.field('region'); if (r) ctx.handled.add(d.containerOf(r)); }
+    await fill(ctx, 'postal', me.postal);
+    await fill(ctx, 'phoneType', 'Mobile');
+    const code = d.field('phoneCode');
+    if (code) {
+      const c = d.containerOf(code);
+      ctx.handled.add(c);
+      const cc = { ireland: '+353', 'united kingdom': '+44', germany: '+49', france: '+33', netherlands: '+31' }[String(me.phoneCountry).toLowerCase()] || '';
+      if (me.phoneCountry && !d.readValue(c)) {
+        await pace();
+        const ok = d.kindOf(c) === 'dropdown' ? await d.selectDropdown(c, me.phoneCountry) : (await d.multiselectPick(c, me.phoneCountry)) || (cc ? await d.multiselectPick(c, cc) : false);
+        if (ok) ctx.filled++; else flag(ctx, 'Country Phone Code', 'no option like "' + me.phoneCountry + '"', d.isRequired(c));
+      }
+    }
+    await fill(ctx, 'phoneNumber', me.phone);
+    const email = d.field('email');
+    if (email && !d.readValue(d.containerOf(email))) await fill(ctx, 'email', me.email);
+  }
+
+  // Repeated entries (jobs, schools): the smallest boxes each holding one anchor field.
+  function blocks(sectionEl, anchor) {
+    const d = D();
+    const all = d.qa(d.sel(anchor), sectionEl).filter(d.isVisible);
+    const anchors = all.filter((a) => !all.some((o) => o !== a && o.contains(a)));
+    const count = (el) => anchors.filter((a) => el.contains(a)).length;
+    const out = [];
+    for (const a of anchors) {
+      let b = a;
+      while (b.parentElement && b.parentElement !== sectionEl && count(b.parentElement) === 1) b = b.parentElement;
+      if (out.indexOf(b) === -1) out.push(b);
+    }
+    return out;
+  }
+  function section(key, heading) {
+    const d = D();
+    const byId = d.byAid(key);
+    if (byId) return byId;
+    const h = d.qa('h2, h3, h4, legend, [role="heading"]').find((e) => d.isVisible(e) && heading.test(d.text(e)));
+    return h ? h.closest('section, fieldset, [role="group"], div[data-automation-id]') || h.parentElement : null;
+  }
+  async function deleteBlock(b) {
+    const d = D();
+    const del = d.qa(d.sel('deleteBlock'), b).find(d.isVisible) || d.buttonByText(d.DELETE_RX, b);
+    if (!del) return false;
+    await d.humanClick(del);
+    await d.sleep(300);
+    await d.waitStable(300, 5000);
+    return true;
+  }
+  /**
+   * Entries the CV parser or an earlier application left, that match none
+   * of yours, go; then entries are added until there is one per item.
+   */
+  async function ensureBlocks(ctx, sectionEl, anchor, items, sameAs) {
+    const d = D();
+    let bs = blocks(sectionEl, anchor);
+    for (let guard = 0; guard < 12; guard++) {
+      const junk = bs.find((b) => !items.some((it) => sameAs(b, it)));
+      if (!junk || bs.length <= 0) break;
+      if (bs.length <= items.length && bs.every((b) => !d.readValue(d.containerOf(d.field(anchor, b) || b)))) break;
+      if (!(await deleteBlock(junk))) break;
+      bs = blocks(sectionEl, anchor);
+    }
+    while (bs.length > items.length) { if (!(await deleteBlock(bs[bs.length - 1]))) break; bs = blocks(sectionEl, anchor); }
+    for (let guard = 0; bs.length < items.length && guard < items.length + 2; guard++) {
+      const add = d.qa(d.sel('addButton'), sectionEl).filter(d.isVisible).pop() || d.buttonByText(d.ADD_RX, sectionEl);
+      if (!add) { flag(ctx, d.text(sectionEl.querySelector('h2,h3,h4,legend')) || anchor, 'no Add button'); break; }
+      const before = bs.length;
+      await d.humanClick(add);
+      await d.waitFor(() => blocks(sectionEl, anchor).length > before, 6000);
+      await d.waitStable(300, 5000);
+      bs = blocks(sectionEl, anchor);
+    }
+    return bs;
+  }
+  function dateBox(block, which) {
+    const d = D();
+    const byId = which === 'start' ? d.field('startDateF', block) : d.field('endDateF', block);
+    if (byId) return d.containerOf(byId);
+    const re = which === 'start' ? /^(from|start|first year|von|beginn|du|début|desde|inicio|início|dal|inizio|van|begin|od)/iu : /^(to|end|last year|graduation|bis|ende|au|fin|hasta|até|al|fine|tot|eind|do)/iu;
+    return d.qa('[data-automation-id^="formField-"]', block).find((c) => d.isVisible(c) && re.test(d.labelOf(c)) && d.kindOf(c) === 'date') || null;
+  }
+  const valueIn = (key, b) => { const d = D(); const el = d.field(key, b); return el ? d.readValue(d.containerOf(el)) : ''; };
+
+  async function myExperience(ctx) {
+    const d = D(), me = ctx.me;
+    const work = section('workSection', /work experience|employment history|berufserfahrung|expérience professionnelle|experiencia (laboral|profesional)|experiência profissional|esperienza (lavorativa|professionale)|werkervaring|doświadczenie zawodowe/iu);
+    if (work && me.work.length) {
+      const same = (b, w) => d.similarity(valueIn('companyF', b), w.company) >= 0.6 || d.similarity(valueIn('jobTitleF', b), w.title) >= 0.8;
+      const bs = await ensureBlocks(ctx, work, 'jobTitleF', me.work, same);
+      for (let i = 0; i < Math.min(bs.length, me.work.length); i++) {
+        const b = bs[i], w = me.work[i];
+        await fill(ctx, 'jobTitleF', w.title, b);
+        await fill(ctx, 'companyF', w.company, b);
+        await fill(ctx, 'locationF', w.location, b);
+        const cur = d.field('currentlyF', b);
+        if (cur) { ctx.handled.add(d.containerOf(cur)); await d.setCheckbox(d.containerOf(cur), !!w.current); await d.waitStable(250, 3000); }
+        const s = dateBox(b, 'start');
+        if (s) { ctx.handled.add(s); if (w.start && !(await d.setDate(s, w.start))) flag(ctx, w.company + ' start date', 'the date did not stick'); }
+        if (!w.current) {
+          const e = dateBox(b, 'end');
+          if (e) { ctx.handled.add(e); if (w.end && !(await d.setDate(e, w.end))) flag(ctx, w.company + ' end date', 'the date did not stick'); }
+        }
+        if (w.bullets.length) await fill(ctx, 'descriptionF', w.bullets.map((x) => '• ' + x).join('\n'), b);
+        else { const de = d.field('descriptionF', b); if (de) ctx.handled.add(d.containerOf(de)); }
+      }
+    }
+
+    const edu = section('eduSection', /^(education|ausbildung|bildung|formation|educación|formación|educação|formação|istruzione|formazione|opleiding|wykształcenie)/iu);
+    if (edu && me.edu.length) {
+      const anchor = d.q(d.sel('schoolF'), edu) ? 'schoolF' : 'degreeF';
+      const same = (b, e) => d.similarity(valueIn('schoolF', b), e.school) >= 0.6;
+      const bs = await ensureBlocks(ctx, edu, anchor, me.edu, same);
+      for (let i = 0; i < Math.min(bs.length, me.edu.length); i++) {
+        const b = bs[i], e = me.edu[i];
+        const sc = d.field('schoolF', b);
+        if (sc && e.school) {
+          const c = d.containerOf(sc);
+          ctx.handled.add(c);
+          await pace();
+          let ok = await d.writeValue(c, e.school).catch(() => false);
+          if (!ok && d.kindOf(c) === 'multiselect') {
+            for (const other of ['Other', 'Andere', 'Sonstige', 'Autre', 'Otro', 'Outro', 'Altro', 'Overig', 'Inne']) if ((ok = await d.multiselectPick(c, other, { min: 0.8 }))) break;
+          }
+          if (ok) ctx.filled++; else flag(ctx, 'School: ' + e.school, 'not in this employer\'s school list', d.isRequired(c));
+        }
+        // "BSc Computer Science" is not on the list; "Bachelor's Degree"
+        // ("Bachelor" on a German tenant) is.
+        const deg = d.field('degreeF', b);
+        if (deg && e.degree) {
+          const c = d.containerOf(deg);
+          ctx.handled.add(c);
+          const level = D().C()._degreeLevel ? D().C()._degreeLevel(e.degree) : '';
+          let ok = false;
+          for (const v of [e.degree, level, level.replace(/'s degree$/i, '')].filter((x, i, a) => x && a.indexOf(x) === i)) {
+            await pace();
+            if ((ok = await d.writeValue(c, v).catch(() => false))) break;
+          }
+          if (ok) ctx.filled++; else flag(ctx, 'Degree: ' + e.degree, 'not in this employer\'s list', d.isRequired(c));
+        }
+        const fos = d.field('fieldF', b);
+        if (fos) {
+          const c = d.containerOf(fos);
+          ctx.handled.add(c);
+          if (e.field) { await pace(); if (await d.writeValue(c, e.field).catch(() => false)) ctx.filled++; else flag(ctx, 'Field of study: ' + e.field, 'not in this employer\'s list', d.isRequired(c)); }
+        }
+        if (e.gpa) await fill(ctx, 'gpaF', e.gpa, b);
+        const s = dateBox(b, 'start'); if (s) { ctx.handled.add(s); if (e.start) await d.setDate(s, e.start); }
+        const en = dateBox(b, 'end'); if (en) { ctx.handled.add(en); if (e.end) await d.setDate(en, e.end); }
+      }
+    }
+
+    const langs = section('langSection', /^(languages?|sprachen?|langues?|idiomas?|lingue|talen|języki)/iu);
+    if (langs && me.languages.length && d.q(d.sel('langF'), langs)) {
+      const same = (b, l) => d.similarity(valueIn('langF', b), l.language) >= 0.8;
+      const bs = await ensureBlocks(ctx, langs, 'langF', me.languages, same);
+      for (let i = 0; i < Math.min(bs.length, me.languages.length); i++) {
+        const l = me.languages[i];
+        await fill(ctx, 'langF', l.language, bs[i]);
+        const native = /native|mother|muttersprach|langue maternelle|nativ/i.test(l.level);
+        const nb = d.field('nativeF', bs[i]);
+        if (nb) { ctx.handled.add(d.containerOf(nb)); await d.setCheckbox(d.containerOf(nb), native); }
+        for (const c of d.qa('[data-automation-id^="formField-"]', bs[i])) {
+          if (ctx.handled.has(c) || d.kindOf(c) !== 'dropdown' || !/proficien|reading|writing|speaking|comprehension|overall|kenntnis|niveau|nivel|nível|livello|lesen|schreiben|sprechen|poziom/iu.test(d.labelOf(c))) continue;
+          ctx.handled.add(c);
+          const want = native ? 'Native' : (l.level || 'Fluent');
+          (await d.selectDropdown(c, want, 0.5)) || (await d.selectDropdown(c, 'Fluent', 0.5)) || (await d.selectDropdown(c, 'Advanced', 0.5));
+        }
+      }
+    }
+
+    const sk = d.field('skills');
+    if (sk) {
+      const c = d.containerOf(sk);
+      ctx.handled.add(c);
+      let added = 0;
+      for (const s of me.skills) {
+        if (d.selectedItems(c).some((x) => d.similarity(x, s) >= 0.85)) continue;
+        await pace();
+        if (await d.multiselectPick(c, s, { min: 0.75 })) added++;
+      }
+      ctx.filled += added;
+    }
+
+    await uploadDocuments(ctx);
+
+    const web = section('webSection', /^(websites?|webseiten?|sites? web|sitios web|siti web|strony)/iu);
+    if (web && me.sites.length) {
+      const bs = await ensureBlocks(ctx, web, 'urlF', me.sites, (b, u) => d.similarity(valueIn('urlF', b), u) >= 0.9);
+      for (let i = 0; i < Math.min(bs.length, me.sites.length); i++) await fill(ctx, 'urlF', me.sites[i], bs[i]);
+    }
+    await fill(ctx, 'linkedin', me.linkedin);
+  }
+
+  /** The tailored CV and cover letter, replacing anything left from before. */
+  async function uploadDocuments(ctx) {
+    const d = D();
+    const files = (ctx.o.docs && Array.isArray(ctx.o.docs.files) ? ctx.o.docs.files : []).filter((f) => f && f.base64 && f.name);
+    const inputs = d.qa(d.sel('fileInput') + ', input[type="file"]');
+    if (!inputs.length) return;
+    const cv = files.find((f) => f.kind === 'cv') || null;
+    const cl = files.find((f) => f.kind === 'cover') || null;
+    const labelFor = (i) => d.labelOf(d.containerOf(i)) || d.text((i.closest('section, fieldset') || i.parentElement || document.body).querySelector('h2,h3,h4,legend'));
+    const clInput = inputs.find((i) => /cover|anschreiben|motivation|lettre/i.test(labelFor(i)));
+    const cvInput = inputs.find((i) => i !== clInput && /resume|cv|lebenslauf|attach|curriculum/i.test(labelFor(i) + ' resume')) || inputs[0];
+    for (const i of inputs) ctx.handled.add(d.containerOf(i));
+    if (cv && cvInput) {
+      const root = cvInput.closest('section, fieldset, [data-automation-id^="formField-"]') || document;
+      const stem = (f) => f.name.replace(/\.[a-z]+$/i, '').slice(0, 12).toLowerCase();
+      if (!d.uploadedNames(root).some((n) => n.toLowerCase().includes(stem(cv)))) {
+        for (const del of d.qa(d.sel('fileDelete'), root).filter(d.isVisible)) { await d.humanClick(del); await d.sleep(300); }
+        if (await d.uploadFile(cvInput, cv)) { ctx.attached.cv = true; ctx.filled++; }
+        else flag(ctx, 'Resume/CV', 'the upload did not confirm');
+        await d.waitStable(400, 10000);
+      } else ctx.attached.cv = true;
+      if (cl) {
+        const target = clInput || (cvInput.multiple ? cvInput : null);
+        if (target && !d.uploadedNames().some((n) => n.toLowerCase().includes(stem(cl)))) {
+          if (await d.uploadFile(target, cl)) { ctx.attached.cover = true; ctx.filled++; }
+          await d.waitStable(400, 10000);
+        } else if (target) ctx.attached.cover = true;
+      }
+    } else if (cvInput && !d.uploadedNames().length) {
+      flag(ctx, 'Resume/CV', 'no tailored CV to upload: tailor first');
+    }
+  }
+
+  // A question in another language, asked of Job Genie's answers in
+  // English (they only read English): the common screening questions,
+  // with the country or skill they name kept.
+  const ASK = [
+    [/authori[sz]ed|eligible to work|right to work|berechtigt|arbeitsberechtigung|arbeiten zu dürfen|autorisé|droit de travailler|autorizad[oa]|derecho a trabajar|autorizzat[oa]|diritto di lavorare|bevoegd|recht om te werken|uprawnion|prawo do pracy/iu, (c) => 'Are you legally authorized to work in ' + (c || 'this country') + '?'],
+    [/sponsor|visum|visa|arbeitserlaubnis|aufenthaltstitel|parrainage|permis de travail|patrocinio|permiso de trabajo|patrocínio|sponsorizzazione|permesso di lavoro|werkvergunning|pozwolenie na pracę/iu, () => 'Will you now or in the future require sponsorship for employment visa status?'],
+    [/salary|compensation|gehalt|vergütung|salaire|rémunération|salario|sueldo|salário|stipendio|retribuzione|salaris|wynagrodzeni/iu, () => 'What are your salary expectations?'],
+    [/notice period|kündigungsfrist|préavis|preaviso|aviso prévio|preavviso|opzegtermijn|okres wypowiedzenia/iu, () => 'What is your notice period?'],
+    [/start date|available to start|when can you start|eintrittstermin|verfügbar ab|date de début|fecha de (inicio|incorporación)|data de início|data di inizio|startdatum|data rozpoczęcia/iu, () => 'When can you start?'],
+    [/relocat|umzug|umziehen|déménag|reubica|traslad|realoca|mudar|trasferi|verhuiz|relokac|przeprowadz/iu, () => 'Are you willing to relocate?'],
+    [/previously (been )?(worked|employed)|former (employee|worker)|bereits (bei|für) .* gearbeitet|déjà travaillé|trabajado anteriormente|trabalhou anteriormente|lavorato in precedenza|eerder gewerkt|wcześniej pracował/iu, () => 'Have you previously worked for this company?'],
+    [/wie viele jahre|jahre (an |berufs)?erfahrung|combien d'années|années d'expérience|cuántos años|años de experiencia|quantos anos|anos de experiência|quanti anni|anni di esperienza|hoeveel jaar|jaar (werk)?ervaring|ile lat|lat doświadczenia/iu,
+      (c, label) => { const m = String(label).match(/(?:mit|avec|con|com|met|z)\s+([\p{L}0-9+#./ -]{1,30}?)(?:\s+(?:haben|avez|tiene|tem|ha|heeft|masz)|\?|$)/iu); return 'How many years of experience do you have with ' + (m ? m[1].trim() : 'this') + '?'; }],
+  ];
+  const ENGLISH_ONLY = /^[\x00-\x7F]*$/;
+  function asEnglish(label) {
+    const d = D();
+    if (ENGLISH_ONLY.test(label) && /\b(the|you|your|are|do|have|will|what|how)\b/i.test(label)) return label;
+    for (const [re, make] of ASK) {
+      if (!re.test(label)) continue;
+      // The country it names, in English ("Vereinigten Königreich" -> "united kingdom").
+      const n = d.norm(label);
+      const country = ['united kingdom', 'united states', 'ireland', 'germany', 'france', 'netherlands', 'spain', 'italy', 'switzerland', 'austria', 'belgium', 'poland', 'canada', 'sweden', 'denmark', 'norway', 'portugal', 'luxembourg']
+        .find((c) => n.indexOf(c) !== -1);
+      return make(country ? country.replace(/\b\w/g, (x) => x.toUpperCase()) : '', label);
+    }
+    return label;
+  }
+  // Options as English words for the answer logic ("Ja" -> "Yes"); the
+  // option written on the page is what gets picked.
+  const englishOption = (t) => { const v = D().norm(t); return v === 'yes' ? 'Yes' : v === 'no' ? 'No' : t; };
+
+  const CONSENT = /agree|accept|consent|acknowledge|privacy|terms|einverstanden|zustimm|akzeptier|bedingungen|j'accepte|acepto|aceito|accetto|ga akkoord|akceptuj/i;
+  const MARKETING = /marketing|newsletter|subscribe|job alerts?|offers|promotions/i;
+
+  /** Any other question: your saved answers, then your profile, then the job's own documents. */
+  async function questions(ctx) {
+    const d = D(), C = d.C(), P = ctx.me.P;
+    const saved = P.application_answers || {};
+    const api = ctx.o.api || {};
+    const all = d.qa('[data-automation-id^="formField-"]').filter(d.isVisible);
+    for (const c of all) {
+      if (ctx.handled.has(c) || all.some((o) => o !== c && o.contains(c) && ctx.handled.has(o))) continue;
+      ctx.handled.add(c);
+      const kind = d.kindOf(c);
+      if (kind === 'none' || kind === 'file' || d.readValue(c)) continue;
+      const label = d.labelOf(c);
+      if (!label) continue;
+      const required = d.isRequired(c);
+      const fromSaved = api.savedAnswerFor ? api.savedAnswerFor(label, saved) : '';
+      let answer = fromSaved || '';
+      if (!answer && d.SENSITIVE_RX.test(label) && !(kind === 'checkbox' && CONSENT.test(label))) {
+        // Your own saved answer to the criminal-record question counts.
+        if (/convict|criminal|felony|offen[cs]e|vorstraf|straftat|verurteilt|casier|condamn|antecedentes|precedenti|strafblad|karaln/iu.test(label) && P.criminal_record) answer = String(P.criminal_record);
+        else { flag(ctx, label, 'a question only you can answer', required); continue; }
+      }
+      const en = asEnglish(label);
+      if (!answer && kind === 'checkbox') answer = CONSENT.test(label) && !MARKETING.test(label) ? 'yes' : '';
+      if (!answer && (kind === 'dropdown' || kind === 'radio' || kind === 'checkboxGroup')) {
+        const options = await d.optionsOf(c);
+        const english = options.map(englishOption);
+        let want = '';
+        try { want = C.isYesNoOptions && C.isYesNoOptions(english) ? C.yesNoFor(en, P) : C.answerFor(en, P, {}); } catch (e) {}
+        let pick = '';
+        try { pick = (C.chooseOption && C.chooseOption(en, english, P, want || '')) || ''; } catch (e) {}
+        const at = pick ? english.indexOf(pick) : -1;
+        answer = at !== -1 ? options[at] : (pick || want || '');
+      }
+      if (!answer && (kind === 'text' || kind === 'textarea' || kind === 'multiselect')) {
+        try { answer = String(C.answerFor(en, P, {}) || ''); } catch (e) {}
+        if (!answer && (kind === 'textarea' || /why|tell us|describe|motivation|cover letter|warum|pourquoi|por qué/i.test(label))) {
+          const W = global.WrittenAnswers;
+          const inp = c.querySelector('textarea, input');
+          const max = inp && Number(inp.maxLength) > 0 ? Number(inp.maxLength) : 1500;
+          if (W && ctx.o.docs) answer = W.compose(label, ctx.o.docs, { max, required }) || '';
+          if (answer) ctx.composed = (ctx.composed || 0) + 1;
+        }
+      }
+      if (!answer) { if (required) flag(ctx, label, 'needs your answer'); continue; }
+      await pace();
+      if (await d.writeValue(c, answer).catch(() => false)) ctx.filled++;
+      else flag(ctx, label, 'could not set "' + String(answer).slice(0, 40) + '"', required);
+    }
+  }
+
+  function eeoWanted(ctx, label) {
+    const a = ctx.me.ask(label);
+    const C = D().C();
+    if (!a || (C._isDecline && C._isDecline(a)) || D().DECLINE_RX.test(a)) return 'decline';
+    return a;
+  }
+  async function eeo(ctx, key, label) {
+    const d = D();
+    const el = d.field(key);
+    if (!el) return;
+    const c = d.containerOf(el);
+    ctx.handled.add(c);
+    if (d.readValue(c)) return;
+    const wanted = eeoWanted(ctx, d.labelOf(c) || label);
+    await pace();
+    let ok = false;
+    if (d.kindOf(c) === 'multiselect') {
+      for (const w of wanted === 'decline' ? ['decline', 'not wish', 'prefer not', 'do not want', 'keine angabe'] : [wanted]) if ((ok = await d.multiselectPick(c, w, { min: 0.5 }))) break;
+    } else ok = await d.writeValue(c, wanted).catch(() => false);
+    if (ok) ctx.filled++;
+    else flag(ctx, label, 'could not choose ' + (wanted === 'decline' ? '"decline to answer"' : '"' + wanted + '"'), d.isRequired(c));
+  }
+  async function voluntaryDisclosures(ctx) {
+    const d = D();
+    await eeo(ctx, 'gender', 'Gender');
+    await eeo(ctx, 'hispanic', 'Hispanic or Latino');
+    await eeo(ctx, 'ethnicity', 'Ethnicity');
+    await eeo(ctx, 'veteran', 'Veteran status');
+    const terms = d.field('agreement');
+    if (terms) {
+      const c = d.containerOf(terms);
+      ctx.handled.add(c);
+      if (await d.setCheckbox(c, true)) ctx.filled++; else flag(ctx, 'Terms and conditions', 'could not tick it');
+    }
+  }
+  async function selfIdentify(ctx) {
+    const d = D();
+    await fill(ctx, 'selfIdName', (ctx.me.first + ' ' + ctx.me.last).trim());
+    const dt = d.field('selfIdDate');
+    if (dt) {
+      const c = d.containerOf(dt);
+      ctx.handled.add(c);
+      const n = new Date();
+      if (!d.readValue(c)) await d.setDate(c, n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0') + '-' + String(n.getDate()).padStart(2, '0'));
+    }
+    const dis = d.field('disability');
+    if (dis) {
+      const c = d.containerOf(dis);
+      ctx.handled.add(c);
+      if (!d.readValue(c)) {
+        const pref = eeoWanted(ctx, 'disability status');
+        const wanted = /^yes/i.test(pref) ? 'Yes, I have a disability' : /^no/i.test(pref) ? 'No, I do not have a disability' : 'decline';
+        const ok = (await d.checkInGroup(c, wanted)) || (await d.selectRadio(c, wanted)) || (await d.selectDropdown(c, wanted));
+        if (ok) ctx.filled++; else flag(ctx, 'Disability status', 'could not choose your saved answer');
+      }
+    }
+  }
+
+  function errorsShown() {
+    const d = D();
+    const banner = d.qa(d.sel('errorBanner')).filter(d.isVisible).map(d.text);
+    const msgs = d.qa(d.sel('errorMessage')).filter(d.isVisible).map(d.text);
+    return Array.from(new Set(banner.concat(msgs).map((t) => t.replace(/^errors?:?\s*/i, '').slice(0, 140)).filter(Boolean))).slice(0, 8);
+  }
+
+  /** Press Save and Continue; wait for the next step, or for Workday's errors. */
+  async function clickNext() {
+    const d = D();
+    const btn = nextButton();
+    if (!btn) return { moved: false, errors: ['no Save and Continue button'] };
+    const before = activeStepName();
+    await d.humanClick(btn);
+    const res = await d.waitFor(() => {
+      if (activeStepName() !== before) return 'moved';
+      if (errorsShown().length) return 'errors';
+      return null;
+    }, 15000, 200);
+    await d.waitStable(500, 10000);
+    if (res === 'moved') return { moved: true };
+    return { moved: false, errors: errorsShown() };
+  }
+
+  const check = (ctx, finalPage, errors) => ({
+    missing: ctx.flags.map((f) => f.label + ' (' + f.reason + ')').slice(0, 12),
+    errors: (errors || []).slice(0, 6), written: [], captcha: false, finalPage: !!finalPage, composed: new Array(ctx.composed || 0).fill('written answer'),
+  });
+
+  async function runPage(ctx, kind) {
+    if (kind === 'myInformation') await myInformation(ctx);
+    else if (kind === 'myExperience') await myExperience(ctx);
+    else if (kind === 'voluntaryDisclosures') await voluntaryDisclosures(ctx);
+    else if (kind === 'selfIdentify') await selfIdentify(ctx);
+    await questions(ctx);
+  }
+
+  /** Review: the summary still shows your name and jobs. */
+  function reviewGaps(me) {
+    const body = D().text(document.body).toLowerCase();
+    return [me.first, me.last].concat(me.work.map((w) => w.company)).filter(Boolean).filter((v) => body.indexOf(String(v).toLowerCase()) === -1);
+  }
+
+  async function step(o) {
+    const d = D();
+    await d.waitStable(600, 20000);
+    const me = await profileFor(o || {});
+    const ctx = newCtx(o || {}, me);
+    const kind = pageKind();
+    if (kind === 'review') {
+      const gaps = reviewGaps(me);
+      const btn = nextButton();
+      if (gaps.length) return { state: 'needs-you', filled: 0, page: kind, check: Object.assign(check(ctx, true), { missing: gaps.map((g) => 'not on the summary: ' + g) }) };
+      if (o.submit === true && btn && isSubmitButton(btn)) {
+        setTimeout(() => d.humanClick(btn), 60);
+        return { state: 'submitting', filled: 0, page: kind, check: check(ctx, true), label: d.text(btn).slice(0, 40) };
+      }
+      return { state: 'ready', filled: 0, page: kind, check: check(ctx, true) };
+    }
+    await runPage(ctx, kind);
+    if (ctx.flags.length) return { state: 'needs-you', filled: ctx.filled, page: kind, attached: ctx.attached, check: check(ctx, false) };
+    let r = await clickNext();
+    if (!r.moved && r.errors && r.errors.length) {
+      // Once more, for the fields Workday says are wrong.
+      ctx.handled = new WeakSet();
+      await runPage(ctx, kind);
+      if (!ctx.flags.length) r = await clickNext();
+    }
+    if (r.moved) return { state: 'next', filled: ctx.filled, page: kind, attached: ctx.attached, label: 'Save and Continue', check: check(ctx, false) };
+    return { state: 'needs-you', filled: ctx.filled, page: kind, attached: ctx.attached, check: check(ctx, false, r.errors && r.errors.length ? r.errors : ['the page did not move on after Save and Continue']) };
+  }
+
+  /** The CV page of "Autofill with Resume": no wizard steps yet, one upload, Continue. */
+  function onResumePage() {
+    if (!isWorkday()) return false;
+    const d = D();
+    return d.anyAid('resumePage') || (!d.anyAid('progressBar') && d.anyAid('fileInput') && !!d.byAid('next')
+      && !d.qa('input[type="password"]').some(d.isVisible) && !d.anyAid('firstName'));
+  }
+  /** Pages whose documents this engine uploads itself. */
+  const ownsUploads = () => isWizard() || onResumePage();
+
+  /**
+   * Before the wizard: Workday's own choices. Returns a step result, or
+   * null when this page is not one of them.
+   */
+  async function preStep(o) {
+    if (!isWorkday()) return null;
+    const d = D();
+    const manual = d.byAid('applyManually') || (d.qa('[role="dialog"]').some(d.isVisible) ? d.buttonByText(d.MANUAL_RX) : null);
+    if (manual) { await d.humanClick(manual); return { state: 'opening', label: 'Apply Manually' }; }
+    // "Sign in with email" before the email box appears.
+    const withEmail = d.byAid('signInWithEmail');
+    if (withEmail && !d.qa('input[type="password"]').some(d.isVisible)) { await d.humanClick(withEmail); return { state: 'opening', label: 'Sign in with email' }; }
+    if (onResumePage()) {
+      const ctx = newCtx(o || {}, { P: {}, ask: () => '' });
+      await uploadDocuments(ctx);
+      if (ctx.flags.length) return { state: 'needs-you', filled: ctx.filled, check: check(ctx, false) };
+      await d.waitStable(1200, 30000);
+      const btn = d.byAid('next');
+      if (btn && !isSubmitButton(btn)) { await d.humanClick(btn); return { state: 'next', filled: ctx.filled, attached: ctx.attached, label: 'Continue' }; }
+    }
+    return null;
+  }
+
+  global.JGWorkday = { __v: 1, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, profileFor, tailoredBullets, tailoredSkills, ym, rangeOf };
+})(typeof window !== 'undefined' ? window : globalThis);

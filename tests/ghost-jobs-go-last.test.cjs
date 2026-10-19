@@ -24,7 +24,7 @@ big = G.record(big, [job('https://a/1')], T0);
 big = G.record(big, [], T0 + 200 * DAY);
 t('forgotten after half a year unseen', Object.keys(big).length === 0);
 const ap = fs.readFileSync(path.join(__dirname, '..', 'autopilot.js'), 'utf8');
-t('Autopilot ranks them after the real openings', /ranked\.filter\(\(x\) => !x\.ghost\)\.concat\(ranked\.filter\(\(x\) => x\.ghost\)\)/.test(ap));
+t('Autopilot ranks them after the real openings', /const order = \(x\) => \(x\.ghost \? 2 : 0\) \+ \(x\.soon \? 0 : 1\);/.test(ap) && /\.sort\(\(a, b\) => order\(a\[0\]\) - order\(b\[0\]\) \|\| a\[1\] - b\[1\]\)/.test(ap));
 t('...and says why on the queue', /probably not a live opening/.test(ap));
 t('loaded in the worker before Autopilot', (() => { const bg = fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8'); return bg.indexOf("importScripts('ghost-jobs.js')") !== -1 && bg.indexOf("importScripts('ghost-jobs.js')") < bg.indexOf("'autopilot.js'"); })());
 console.log(`\n${PASS} passed, ${FAIL} failed`);

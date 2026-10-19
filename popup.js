@@ -1720,8 +1720,13 @@ class ATSTailor {
 
   async loadWorkdaySettings() {
     const result = await new Promise(resolve => {
-      chrome.storage.local.get(['workday_email', 'workday_password', 'workday_verify_password', 'workday_auto_enabled'], resolve);
+      chrome.storage.local.get(['workday_email', 'workday_auto_enabled'], resolve);
     });
+    // One job-site login, kept sealed (vault.js), for Workday as for every site.
+    const acct = typeof JGVault !== 'undefined' ? await JGVault.loadAccount().catch(() => ({})) : {};
+    result.workday_email = acct.email || result.workday_email;
+    result.workday_password = acct.password || '';
+    result.workday_verify_password = acct.password || '';
     
     const emailInput = document.getElementById('workdayEmail');
     const passwordInput = document.getElementById('workdayPassword');
@@ -1749,20 +1754,17 @@ class ATSTailor {
     const emailDisplay = document.getElementById('workdayEmailDisplay');
     if (emailDisplay) emailDisplay.textContent = email;
     
-    chrome.runtime.sendMessage({
-      action: 'UPDATE_WORKDAY_CREDENTIALS',
-      email: email,
-      password: password,
-      verifyPassword: verifyPassword || password
-    });
-    
-    chrome.storage.local.set({
-      workday_email: email,
-      workday_password: password,
-      workday_verify_password: verifyPassword || password
-    });
-    
-    this.showToast('Workday credentials saved!', 'success');
+    if (verifyPassword && verifyPassword !== password) {
+      this.showToast('The two passwords do not match', 'error');
+      return;
+    }
+    // Saved as the one job-site login, encrypted (vault.js).
+    if (typeof JGVault === 'undefined') { this.showToast('Could not save: reopen Job Genie and try again', 'error'); return; }
+    JGVault.saveAccount(email, password).then(() => {
+      chrome.storage.local.set({ workday_email: email });
+      chrome.storage.local.remove(['workday_password', 'workday_verify_password']);
+      this.showToast('Login saved, encrypted', 'success');
+    }).catch(() => this.showToast('Could not save the login', 'error'));
   }
   
   // ============ AUTOFILL SETTINGS ============
@@ -8719,6 +8721,22 @@ class ATSTailor {
         this.showToast('Not tailored: the posting says it is closed', 'warning');
         return;
       }
+    }
+    // Who may apply, languages and the closing date (posting-gates.js):
+    // a job you cannot apply for is not tailored unless you say so, and a
+    // higher language bar or a close deadline is pointed out.
+    if (!options.force && !window.JG_BULK_RUNNER && typeof PostingGates !== 'undefined') {
+      try {
+        const prof = this._cachedProfile || (await new Promise((r) => chrome.storage.local.get(['ats_profile'], (x) => r((x && x.ats_profile) || {}))));
+        const g = PostingGates.check({ text: [this.currentJob.description, this.currentJob.jdText].filter(Boolean).join('\n'), location: this.currentJob.location || '' }, prof, Date.now());
+        if (g.skip && !confirm('This job ' + g.why + '.\n\nThe posting says: "' + g.said + '"\n\nTailor anyway? (Cancel = stop; nothing is spent)')) {
+          this.showToast('Not tailored: this job ' + g.why, 'warning');
+          return;
+        }
+        const notes = (g.flags || []).map((f) => 'it asks for ' + f.need + ' ' + f.language.charAt(0).toUpperCase() + f.language.slice(1) + ' and your profile says ' + f.have)
+          .concat(g.deadline && g.deadline.soon ? ['it closes on ' + new Date(g.deadline.at).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })] : []);
+        if (!g.skip && notes.length) this.showToast('Note: ' + notes.join('; ') + '.', 'warning');
+      } catch (e) {}
     }
 
     // ATOMIC guard: prevent concurrent tailoring runs.  Multiple call

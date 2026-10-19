@@ -356,6 +356,12 @@
       && /^(submitted|ready|needs-you)$/.test(x.status || '') && companyKey(x.company) === company
       && now - (Number(x.finishedAt) || 0) < HOLD_DAYS * 86400000);
     const name = String(job.company || '').trim();
+    // One role posted for several cities is one job to their recruiters:
+    // a second application to it reads as spam.
+    const PG = root.PostingGates;
+    const role = PG && PG.roleKey ? PG.roleKey(title) : '';
+    const same = role && earlier.find((x) => PG.roleKey(x.title) === role);
+    if (same) return 'Held: you already applied for this same role at ' + name + ' ("' + same.title + '"), posted for another place. Press Run anyway to apply.';
     if (earlier.length >= PER_COMPANY) return 'Held: you have already applied to ' + earlier.length + ' jobs at ' + name + ' in the last 30 days, and their recruiters see them all together. Press Run anyway to apply.';
     const fieldOf = typeof o.fieldOf === 'function' ? o.fieldOf : () => '';
     const mine = fieldOf(title);

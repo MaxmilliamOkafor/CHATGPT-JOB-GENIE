@@ -194,7 +194,8 @@
   function showMatches(p) {
     const box = $('matchesBox');
     const list = $('matchesList');
-    const rows = (p.top || []).map((m) => Object.assign({ sending: true }, m)).concat(p.more || []);
+    const rows = (p.top || []).map((m) => Object.assign({ sending: true }, m)).concat(p.more || [])
+      .concat((p.left || []).map((m) => Object.assign({ out: true }, m)));
     list.textContent = '';
     box.hidden = !rows.length;
     for (const m of rows) {
@@ -205,6 +206,14 @@
       left.appendChild(a);
       left.appendChild(el('span', 'where', [m.company, m.location].filter(Boolean).join(' · ')));
       const right = el('div');
+      // Left out: why, in the posting's own words.
+      if (m.out) {
+        left.appendChild(el('span', 'leftout', 'Left out: this job ' + m.why + (m.said ? '. The posting says "' + m.said + '"' : '') + '.'));
+        li.className = 'out';
+        li.append(left, right);
+        list.appendChild(li);
+        continue;
+      }
       right.appendChild(el('span', 'score ' + (m.fit >= 60 ? 'high' : m.fit >= 45 ? 'mid' : 'low'), m.fit + '% fit'));
       if (m.sending) { right.appendChild(document.createElement('br')); right.appendChild(el('span', 'sending', 'Applying')); }
       li.append(left, right);

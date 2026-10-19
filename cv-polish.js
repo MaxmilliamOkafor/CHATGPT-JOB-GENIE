@@ -206,12 +206,67 @@
       }
       r.items = keep;
     }
+    // A LONG PROFESSIONAL LINE, AS A PERSON WOULD WRITE IT. Every
+    // requirement and soft skill stays; what goes is what says nothing
+    // twice: "CRM" beside "Salesforce CRM" (the word is still on the
+    // page for the screen to find), "Providing Application Support"
+    // beside "Application Support", a bare "Mindset". A line still over
+    // a dozen is split in two, the domain and tools first, then the
+    // professional skills, so it does not read as one keyword dump.
+    const others = rows.filter((r) => r.label !== 'Languages');
+    for (const r of others) {
+      if (!PRO_LABEL.test(r.label)) continue;
+      const merged = mergeSkillItems(r.items, others.filter((x) => x !== r));
+      if (merged.join('|') !== r.items.join('|')) { r.items = merged; changed = true; }
+    }
+    const pro = rows.find((r) => r.label === 'Professional');
+    if (pro && pro.items.length > SPLIT_AT) {
+      const soft = pro.items.filter((x) => SOFT.test(x));
+      const hard = pro.items.filter((x) => !SOFT.test(x));
+      if (soft.length >= 3 && hard.length >= 3) {
+        const label = TOOLISH.test(hard.join(', ')) ? 'Domain & Tools' : 'Domain';
+        const have = rows.find((r) => r.label === label);
+        if (have) have.items = have.items.concat(hard.filter((x) => !have.items.some((y) => y.toLowerCase() === x.toLowerCase())));
+        else pro.before = { label, items: hard };
+        pro.items = soft;
+        changed = true;
+      }
+    }
     if (!changed) return out;
     for (const r of rows.slice().reverse()) {
-      if (r.items.length) out[r.k] = r.indent + r.label + ': ' + r.items.join(', ');
-      else out.splice(r.k, 1);
+      const line = r.items.length ? [r.indent + r.label + ': ' + r.items.join(', ')] : [];
+      if (r.before) line.unshift(r.indent + r.before.label + ': ' + r.before.items.join(', '));
+      out.splice(r.k, 1, ...line);
     }
     return out;
+  }
+
+  const PRO_LABEL = /^(?:professional|soft skills?|core competenc\w*|competenc\w*|additional(?: skills)?|other(?: skills)?|key skills)$/i;
+  const SPLIT_AT = 12;
+  const SOFT = /\b(?:problem[- ]solving|attention to detail|detail[- ]oriented|time management|prioriti[sz]\w*|multi[- ]?tasking|organi[sz]ation(?:al)?(?: skills)?|communication|collaborat\w*|teamwork|team ?player|leadership|ownership|accountab\w*|adaptab\w*|flexib\w*|commercial awareness|business acumen|interpersonal|mindset|initiative|critical thinking|analytical thinking|decision[- ]making|empathy|negotiat\w*|presentation|public speaking|innovat\w*|creativ\w*|customer[- ](?:focus\w*|centric\w*|obsess\w*)|relationship building|mentor\w*|coaching|resilien\w*|emotional intelligence|work ethic|self[- ]motivat\w*|proactiv\w*|learning agility|stakeholder management|conflict resolution|influenc\w*|judg(?:e)?ment|reliab\w*|integrity|curiosity|patience)\b/i;
+  const TOOLISH = /\b(?:salesforce|crm|jira|confluence|servicenow|zendesk|freshdesk|intercom|hubspot|sap|oracle|workday|netsuite|excel|tableau|power bi|looker|sql|service desk|slack|notion|figma|asana|trello|monday|gainsight|totango|marketo|quickbooks|xero)\b/i;
+  const FILLER = /^(?:mindset|skills?|awareness|ability|abilities|attitude|approach|experience|knowledge|expertise|proficiency|competenc(?:e|y|ies)|capabilit(?:y|ies))$/i;
+  const LEAD_VERB = /^(?:providing|delivering|ensuring|offering|demonstrating|maintaining|having|being|strong|excellent|good|proven|solid|effective)\s+(?=\S)/i;
+  const foldSkill = (x) => String(x || '').toLowerCase().replace(/&/g, ' and ').replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9+#]+/g, ' ').trim();
+
+  /** One line's items with the ones that say nothing new taken out. */
+  function mergeSkillItems(items, otherRows) {
+    const cleaned = [];
+    for (const raw of items) {
+      let x = String(raw).trim();
+      if (LEAD_VERB.test(x)) { x = x.replace(LEAD_VERB, ''); x = x.charAt(0).toUpperCase() + x.slice(1); }
+      if (!x || FILLER.test(foldSkill(x))) continue;
+      const f = foldSkill(x);
+      if (cleaned.some((y) => { const g = foldSkill(y); return g === f || g === f + 's' || g + 's' === f; })) continue;
+      cleaned.push(x);
+    }
+    const elsewhere = [].concat(...(otherRows || []).map((r) => r.items)).map(foldSkill);
+    const inside = (a, b) => a !== b && (' ' + b + ' ').indexOf(' ' + a + ' ') !== -1;
+    return cleaned.filter((x) => {
+      const f = foldSkill(x);
+      if (!f) return false;
+      return !cleaned.some((y) => inside(f, foldSkill(y))) && !elsewhere.some((g) => inside(f, g) || g === f);
+    });
   }
 
   // Tool names as their makers write them.

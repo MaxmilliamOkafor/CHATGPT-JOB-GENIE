@@ -8,6 +8,18 @@ try {
   console.warn('[Job Genie] Apollo browser lookup unavailable:', e && e.message);
 }
 
+// The job-site password, sealed (vault.js). One saved in plain text by an
+// earlier version is sealed now, and the plain copy removed.
+try {
+  importScripts('vault.js');
+  chrome.storage.local.get(['jg_ats_account', 'workday_password']).then((r) => {
+    const a = r.jg_ats_account || {};
+    if ((a.password && !a.sealed) || r.workday_password) self.JGVault.loadAccount().catch(() => {});
+  }).catch(() => {});
+} catch (e) {
+  console.warn('[ATS Tailor] vault load failed:', e && e.message);
+}
+
 // 3.9.0 briefly scheduled follow-up nudges. Removed: one email per
 // application, to the right person. Clear what it left behind (its
 // timer and the documents it kept).
@@ -63,6 +75,9 @@ try {
 // Autopilot: find jobs that fit, then send them to Bulk Apply.
 try {
   importScripts('ghost-jobs.js');
+  // Who may apply, languages and closing dates. Its own try: Autopilot
+  // runs without it, only without those checks.
+  try { importScripts('autofill-core.js', 'posting-gates.js'); } catch (e) { console.warn('[ATS Tailor] posting gates load failed:', e && e.message); }
   importScripts('keyword-taxonomy.js', 'jd-requirements.js', 'job-match.js', 'starter-companies.js', 'named-employers.js', 'my-search-list.js', 'autopilot.js');
 } catch (e) {
   console.warn('[ATS Tailor] autopilot load failed:', e && e.message);
@@ -669,11 +684,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // Handle Workday credentials update
   if (message.action === 'UPDATE_WORKDAY_CREDENTIALS') {
-    chrome.storage.local.set({
-      workday_email: message.email,
-      workday_password: message.password,
-      workday_verify_password: message.verifyPassword || message.password
-    });
+    // The password is never kept in plain text: it is saved sealed by the
+    // page (vault.js). Only the email is kept here.
+    if (message.email) chrome.storage.local.set({ workday_email: message.email });
     sendResponse({ status: 'updated' });
     return true;
   }

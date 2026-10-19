@@ -84,12 +84,28 @@
 
   function realClick(el) {
     try { el.scrollIntoView({ block: 'center' }); } catch (e) {}
+    // Workday lays a transparent click_filter over many of its buttons
+    // (Sign In, Create Account): that layer is what takes the click.
+    // Only the layer lying over THIS button: a page with a Sign In button
+    // and a Create Account link has one over Sign In alone, and the link
+    // pressed through it signed in instead.
+    let target = el;
     try {
-      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
-        el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: global }));
+      const r = el.getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const sib = el.parentElement && Array.from(el.parentElement.children).find((c) => c !== el && c.getAttribute('data-automation-id') === 'click_filter');
+      if (top && top !== el && top.getAttribute && top.getAttribute('data-automation-id') === 'click_filter') target = top;
+      else if (sib) {
+        const s = sib.getBoundingClientRect();
+        if (s.left <= r.left + 1 && s.right >= r.right - 1 && s.top <= r.top + 1 && s.bottom >= r.bottom - 1) target = sib;
       }
     } catch (e) {}
-    try { el.click(); } catch (e) {}
+    try {
+      for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+        target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: global }));
+      }
+    } catch (e) {}
+    try { target.click(); } catch (e) {}
   }
 
   // ── THE FINAL SUBMIT: found, never pressed ────────────────────────────
@@ -152,7 +168,8 @@
   function emailField() {
     const c = deepAll('input[type=email],input[autocomplete="username"],input[autocomplete="email"],input[name*="email" i],input[id*="email" i],input[name*="user" i],input[id*="user" i],input[type=text],input:not([type])', 80)
       .filter((el) => visible(el) && !el.disabled && !el.readOnly && el.type !== 'password');
-    return c.find((el) => /e-?mail|user.?name|user.?id|login/i.test(labelOf(el) + ' ' + (el.name || '') + ' ' + (el.id || '') + ' ' + (el.autocomplete || '') + ' ' + (el.type || ''))) || null;
+    // Workday marks its email box only with data-automation-id="email".
+    return c.find((el) => /e-?mail|user.?name|user.?id|login/i.test(labelOf(el) + ' ' + (el.name || '') + ' ' + (el.id || '') + ' ' + (el.autocomplete || '') + ' ' + (el.type || '') + ' ' + (el.getAttribute('data-automation-id') || ''))) || null;
   }
   const AUTH_COPY = /(sign|log)\s?in\b|create (an )?(account|profile)|register|welcome back|enter your email|continue with (your )?email|existing (candidate|user)|returning (candidate|applicant)|already have an account|anmelden|konto erstellen|se connecter|cr[ée]er un compte|iniciar sesi[óo]n|crear (una )?cuenta|inloggen|account aanmaken/i;
   function looksLikeAuth() {
@@ -236,9 +253,12 @@
         && /apply|application|interested/i.test(controlText(a) + ' ' + h);
     });
     if (ats) return ats;
+    // Workday names its Apply button, in every language.
+    const wd = deepAll('[data-automation-id="adventureButton"],[data-automation-id="applyButton"],[data-automation-id="jobPostingApplyButton"]', 5).find(enabled);
+    if (wd) return wd;
     return deepAll('button,a,[role="button"]', 300).filter(enabled).find((el) => {
       const t = controlText(el);
-      return t.length <= 40 && /^(apply( now| for this (job|position|role)| to this job| here| online)?|start (your )?application|begin application|i'?m interested)\b/i.test(t)
+      return t.length <= 40 && /^(apply( now| for this (job|position|role)| to this job| here| online)?|start (your )?application|begin application|i'?m interested|(jetzt )?bewerben|postuler|candidater|solicitar|aplicar|candidatarse|candidati|solliciteren|aplikuj)\b/i.test(t)
         && !/submit|applied|withdraw|save|easy apply|linkedin|indeed/i.test(t);
     }) || null;
   }
@@ -297,7 +317,10 @@
     if (challenge()) return { kind: 'blocked', code: 'bot-challenge', reason: 'The site is asking to check you are human before it shows the form. Open the tab and complete the check.' };
     if (looksLikeVerify()) return { kind: 'verify' };
     if (looksLikeAuth()) return { kind: 'auth' };
-    if (hasApplicationForm()) return { kind: 'form' };
+    // A Workday wizard page is the form, though its fields are buttons
+    // and lists rather than inputs.
+    const W = global.JGWorkday;
+    if (hasApplicationForm() || (W && W.isWizard && W.isWizard())) return { kind: 'form' };
     if (CLOSED.test(bodyText(6000)) || /not found|no longer|expired/i.test(document.title || '')) {
       return { kind: 'blocked', code: 'expired', reason: 'This posting is closed and no longer takes applications.' };
     }
@@ -316,7 +339,9 @@
   /** A fingerprint of the current step, so the driver can tell a new page from the same one. */
   function signature() {
     const f = fields();
-    return location.pathname + '|' + f.length + '|' + f.slice(0, 12).map((el) => el.name || el.id || '').join(',');
+    const W = global.JGWorkday;
+    const wd = W && W.isWizard() ? W.activeStepName() + '|' : '';
+    return location.pathname + '|' + wd + f.length + '|' + f.slice(0, 12).map((el) => el.name || el.id || '').join(',');
   }
 
   function uploadState() {
@@ -350,6 +375,8 @@
   }
 
   function tickConsents() {
+    // Workday's terms box on Create Account often has no label of its own.
+    for (const c of deepAll('input[data-automation-id="createAccountCheckbox"]', 2).filter(visible)) if (!c.checked) realClick(c);
     for (const c of deepAll('input[type=checkbox]', 40).filter(visible)) {
       const l = labelOf(c);
       if (!c.checked && /agree|accept|consent|acknowledge|privacy|terms/i.test(l) && !/marketing|newsletter|subscribe|job alerts?|offers|promotions/i.test(l)) realClick(c);
@@ -361,6 +388,9 @@
       return { state: 'needs-you', code: 'personal-login', reason: 'This page wants your personal ' + location.hostname.split('.').slice(-2, -1)[0] + ' login. Sign in on the tab yourself.' };
     }
     const acct = o.account || {};
+    if (acct.unreadable && !acct.password) {
+      return { state: 'needs-you', code: 'login', reason: 'Your saved job-site password could not be read. Enter it again under Settings, Job site accounts, or sign in on the tab.' };
+    }
     if (!acct.email || !acct.password) {
       return { state: 'needs-you', code: 'login', reason: 'This site needs an account. Add a job-site login under Settings, Job site accounts, or sign in on the tab.' };
     }
@@ -473,14 +503,33 @@
       if (type === 'radio') a = el.checked ? norm(labelOf(el) || el.value) : '';
       const question = type === 'radio' && C() ? norm(C().questionFor(el)) : q;
       if (!question || !a || question.length < 8 || a.length > 3000 || NEVER_SAVE.test(question)) return;
-      try {
-        chrome.storage.local.get(['ua_profile'], (r) => {
-          const prof = (r && r.ua_profile) || {};
-          const answers = Object.assign({}, prof.application_answers || {}, { [question]: a });
-          chrome.storage.local.set({ ua_profile: Object.assign({}, prof, { application_answers: answers }) });
-        });
-      } catch (err) {}
+      remember(question, a);
     }, true);
+    // Workday's dropdowns and pickers are lists, not selects: the option
+    // you click is the answer to its field's question.
+    document.addEventListener('click', (e) => {
+      if (!e.isTrusted) return;
+      const D = global.JGWorkdayDom;
+      const opt = e.target && e.target.closest && e.target.closest('[role="option"],[data-automation-id="promptOption"],[data-automation-id="menuItem"]');
+      if (!D || !opt) return;
+      const a = norm(opt.textContent);
+      let field = null;
+      const open = document.querySelector('[aria-expanded="true"][aria-haspopup="listbox"]');
+      if (open) field = D.containerOf(open);
+      if (!field) field = opt.closest('[data-automation-id^="formField-"]');
+      const question = field ? norm(D.labelOf(field)) : '';
+      if (!question || !a || question.length < 8 || a.length > 300 || NEVER_SAVE.test(question)) return;
+      remember(question, a);
+    }, true);
+  }
+  function remember(question, a) {
+    try {
+      chrome.storage.local.get(['ua_profile'], (r) => {
+        const prof = (r && r.ua_profile) || {};
+        const answers = Object.assign({}, prof.application_answers || {}, { [question]: a });
+        chrome.storage.local.set({ ua_profile: Object.assign({}, prof, { application_answers: answers }) });
+      });
+    } catch (err) {}
   }
 
   // Questions a person has to write. Left for you unless a saved answer fits.
@@ -602,7 +651,10 @@
   /** Look only. */
   function probe() {
     const c = classify();
-    return Object.assign(c, { signature: signature(), upload: c.kind === 'form' ? uploadState() : null, url: location.href });
+    // Workday's wizard uploads its own documents (workday-steps.js).
+    const W = global.JGWorkday;
+    const wizard = !!(W && W.ownsUploads());
+    return Object.assign(c, { signature: signature(), upload: c.kind === 'form' && !wizard ? uploadState() : null, url: location.href, workday: wizard });
   }
 
   /** Look, then do one thing. */
@@ -614,6 +666,20 @@
     const c = classify();
     if (c.kind === 'done') return { state: 'confirmed' };
     if (c.kind === 'blocked') return { state: 'blocked', code: c.code, reason: c.reason };
+    // WORKDAY: its own choices first (Apply Manually, the CV page), then
+    // each wizard page by the Workday engine. Sign-in and email codes stay
+    // with the steps below.
+    const W = global.JGWorkday;
+    if (W && W.isWorkday() && c.kind !== 'auth' && c.kind !== 'verify') {
+      learnAnswers();
+      const pre = await W.preStep(o);
+      if (pre) return pre;
+      if (W.isWizard()) {
+        const r = await W.step(Object.assign({}, o, { api: { savedAnswerFor } }));
+        if (r && r.state === 'needs-you' && global.JGFieldGuide) { try { global.JGFieldGuide.show(); } catch (e) {} }
+        return r;
+      }
+    }
     if (c.kind === 'board') {
       const l = companySiteLink();
       const to = l && l.tagName === 'A' && /^https?:/i.test(l.href) ? l.href : '';
@@ -628,7 +694,10 @@
       const t = applyTrigger();
       if (!t) return { state: 'blocked', code: 'no-form', reason: 'No Apply button was found.' };
       const href = t.tagName === 'A' && t.getAttribute('href');
-      if (href && /^https?:\/\//i.test(t.href)) { const to = t.href; setTimeout(() => location.assign(to), 30); }
+      // A link to "#" (Workday's Apply) opens a dialog by script: it is
+      // clicked, not followed, or nothing happens.
+      const away = href && !/^\s*(?:#|javascript:)/i.test(href) && /^https?:\/\//i.test(t.href) && t.href.split('#')[0] !== location.href.split('#')[0];
+      if (away) { const to = t.href; setTimeout(() => location.assign(to), 30); }
       else { try { if (t.target) t.target = '_self'; } catch (e) {} setTimeout(() => realClick(t), 30); }
       return { state: 'opening', label: controlText(t).slice(0, 40) };
     }

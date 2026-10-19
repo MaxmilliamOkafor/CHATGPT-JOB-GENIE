@@ -203,7 +203,7 @@
     const finish = async (r) => {
       await chrome.storage.local.set({
         [K.last]: Object.assign({ at: Date.now() }, r),
-        [K.progress]: { running: false, message: r.reason || '', ok: !!r.ok, queued: r.queued || 0, top: r.top || [], more: r.more || [],
+        [K.progress]: { running: false, message: r.reason || '', ok: !!r.ok, queued: r.queued || 0, top: r.top || [], more: r.more || [], left: r.left || [],
           checked: r.companies || 0, openJobs: r.fetched || 0, at: Date.now() },
       });
       return r;
@@ -298,30 +298,64 @@
       return { j, fit: r ? r.score : null, ghost: G ? G.why(j, sightings, Date.now()) : '' };
     }).filter((x) => x.fit !== null && x.fit >= c.minFit)
       .sort((a, b) => b.fit - a.fit || String(b.j.postedAt || '').localeCompare(String(a.j.postedAt || '')));
-    const scored = ranked.filter((x) => !x.ghost).concat(ranked.filter((x) => x.ghost));
+    // A job you cannot apply for (citizens only, a clearance, no
+    // sponsorship where you have no right to work, a language you do not
+    // list, a closing date that has passed) is left out, with the
+    // posting's own words (posting-gates.js). One closing within a week
+    // goes before the rest; probable ghost jobs still go last.
+    const PG = root.PostingGates;
+    const left = [];
+    const gated = [];
+    for (const x of ranked) {
+      const g = PG ? PG.check(x.j, profile, Date.now()) : null;
+      if (g && g.skip) {
+        left.push({ j: x.j, why: g.why, said: g.said });
+        continue;
+      }
+      x.soon = !!(g && g.deadline && g.deadline.soon);
+      x.note = [x.soon ? 'closes ' + new Date(g.deadline.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '']
+        .concat(((g && g.flags) || []).map((f) => 'asks for ' + f.need + ' ' + f.language.charAt(0).toUpperCase() + f.language.slice(1) + ', yours is ' + f.have))
+        .filter(Boolean).join('; ');
+      gated.push(x);
+    }
+    const order = (x) => (x.ghost ? 2 : 0) + (x.soon ? 0 : 1);
+    // One role posted for several cities is one application, not six.
+    const roles = new Set();
+    const scored = gated.map((x, i) => [x, i]).sort((a, b) => order(a[0]) - order(b[0]) || a[1] - b[1]).map((p) => p[0])
+      .filter((x) => {
+        if (!PG) return true;
+        const k = Q.companyKey(x.j.company) + '|' + PG.roleKey(x.j.title);
+        if (roles.has(k)) return false;
+        roles.add(k);
+        return true;
+      });
 
     if (stopAsked) return finish({ ok: false, stopped: true, reason: STOPPED });
     // 4. the best of them to Bulk Apply
     const pick = scored.slice(0, o.limit || c.perRun);
     let added = 0;
     if (pick.length) {
-      const r = await B.handle({ action: 'JG_BULK_ADD', items: pick.map((x) => ({ url: x.j.url, title: x.j.title, company: x.j.company, source: 'Autopilot (fit ' + x.fit + '%' + (x.ghost ? ', probably not a live opening: ' + x.ghost : '') + ')' })) });
+      const r = await B.handle({ action: 'JG_BULK_ADD', items: pick.map((x) => ({ url: x.j.url, title: x.j.title, company: x.j.company, source: 'Autopilot (fit ' + x.fit + '%' + (x.note ? ', ' + x.note : '') + (x.ghost ? ', probably not a live opening: ' + x.ghost : '') + ')' })) });
       added = r.added || 0;
       await B.handle({ action: 'JG_BULK_START' });
       await chrome.storage.local.set({ [K.taken]: A.markExported(taken, pick.map((x) => x.j.url)) });
     }
     // What this run showed you (applied to or listed) is not offered again.
-    await chrome.storage.local.set({ [K.offered]: A.markSeen(offered, scored.slice(0, pick.length + 10).map((x) => x.j), Date.now()) });
+    // A job left out is not checked and shown again either.
+    await chrome.storage.local.set({ [K.offered]: A.markSeen(offered, scored.slice(0, pick.length + 10).map((x) => x.j).concat(left.map((x) => x.j)), Date.now()) });
+    const leftOut = left.length ? ' Left out ' + left.length + ' you cannot apply for (' + left.slice(0, 2).map((x) => x.j.company + ': ' + x.why).join('; ') + (left.length > 2 ? '; ...' : '') + ').' : '';
     return finish({
       ok: true, companies: companies.length, seeded, discovered: found, named, dropped, fetched: fetched.all.length,
       matched: matched.length, eligible: scored.length, queued: added,
       top: pick.slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, url: x.j.url, ghost: x.ghost || '' })),
       // The next best, not sent this run: shown so you can see what else fits.
       more: scored.slice(pick.length, pick.length + 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, url: x.j.url })),
-      reason: added
+      // Ones that fit but you cannot apply for, with the posting's words.
+      left: left.slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', url: x.j.url, why: x.why, said: x.said })),
+      reason: (added
         ? 'Found ' + scored.length + ' job' + (scored.length === 1 ? '' : 's') + ' that fit you. Applying to the best ' + added + '.'
         : (matched.length ? 'No new jobs fit you well enough today (' + matched.length + ' matched your titles, all already offered, applied to or below ' + c.minFit + '% fit).'
-          : 'No open jobs matched your titles and locations at the ' + companies.length + ' companies checked.'),
+          : 'No open jobs matched your titles and locations at the ' + companies.length + ' companies checked.')) + leftOut,
     });
   }
 

@@ -32,7 +32,10 @@ t('programming first', /^Programming: Python, Java, TypeScript, C\+\+, SQL, Fron
 t('spoken languages on their own line', s.some((l) => l === 'Languages: English (fluent), French (fluent), Spanish (advanced), German (advanced)'));
 t('the right to work leaves the skills (it is in the header)', !/citizen/i.test(s.join(' ')));
 const words = ['Python', 'Java', 'TypeScript', 'C++', 'SQL', 'Front End', 'AWS', 'Azure', 'Google Cloud Platform', 'Kubernetes', 'Docker', 'Terraform', 'Apache Spark', 'Airflow', 'Kafka', 'ETL', 'Data Pipelines', 'PyTorch', 'TensorFlow', 'Design Leadership', 'Roadmap', 'Cross Functional', 'Leadership'];
-t('every skill word is kept for the ATS', words.every((w) => s.join(', ').split(', ').map((x) => x.replace(/^[^:]+: /, '')).includes(w)), s.join(' / '));
+// "Leadership" beside "Design Leadership" says it twice; the word is
+// still on the line for the ATS to find.
+t('every skill word is kept for the ATS', words.every((w) => new RegExp('(?:^|[\\s,:])' + w.replace(/[+]/g, '\\+') + '(?=$|[\\s,])').test(s.join(', '))), s.join(' / '));
+t('...and none twice', !s.join(', ').split(', ').map((x) => x.replace(/^[^:]+: /, '')).includes('Leadership'));
 t('no label over a single item', !s.some((l) => /^[^:]+: [^,]+$/.test(l) && !/^Languages/.test(l)));
 t('a tool name is spelt as its makers write it', /GitHub Actions$/.test(r.text));
 const already = 'Max\nTECHNICAL SKILLS\nProgramming: Python, SQL\nCloud: AWS\nPROJECTS';

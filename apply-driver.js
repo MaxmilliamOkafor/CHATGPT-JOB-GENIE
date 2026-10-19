@@ -15,7 +15,7 @@
  */
 (function (global) {
   'use strict';
-  const ENGINE_FILES = ['application-confirmed.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'apply-engine.js'];
+  const ENGINE_FILES = ['application-confirmed.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'workday-engine.js', 'workday-steps.js', 'apply-engine.js'];
   const MAX_STEPS = 16;
   const K_ACCOUNT = 'jg_ats_account';     // { email, password }
   const K_KNOWN = 'jg_ats_accounts';      // employer key -> when the account was made
@@ -37,11 +37,13 @@
       .replace(/\.wd\d+\./, '.').replace(/\.myworkdaysite\.com$/, '.myworkdayjobs.com');
   }
 
+  // The password is sealed (vault.js) and opened only here, for the run.
   async function loadAccount() {
     const r = await chrome.storage.local.get([K_ACCOUNT, K_KNOWN, 'ats_profile']);
-    const a = r[K_ACCOUNT] || {};
+    const v = global.JGVault ? await global.JGVault.loadAccount().catch(() => null) : null;
+    const a = v || r[K_ACCOUNT] || {};
     const email = String(a.email || (r.ats_profile && r.ats_profile.email) || '').trim();
-    return { account: { email, password: String(a.password || '') }, known: r[K_KNOWN] || {} };
+    return { account: { email, password: String(a.password || ''), unreadable: !!(v && v.unreadable) }, known: r[K_KNOWN] || {} };
   }
   async function markKnown(host) {
     const r = await chrome.storage.local.get([K_KNOWN]);
@@ -176,6 +178,8 @@
         docs: o.docs || null,
       });
       steps.push({ kind: p.kind, state: r.state, did: r.did || r.label || '' });
+      // The Workday engine uploads the documents itself.
+      if (r.attached && (r.attached.cv || r.attached.cover)) attached = { success: !!r.attached.cv, cv: { success: !!r.attached.cv }, cover: { success: !!r.attached.cover } };
       if (r.check && r.check.composed) wrote += r.check.composed.length;
 
       if (r.state === 'moved') { await settle(tabId); continue; }
