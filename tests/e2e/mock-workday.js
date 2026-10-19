@@ -124,7 +124,13 @@ function Multi({ aid, label, required, options, value, set, single }) {
         onChange: (e) => setQ(e.target.value),
         onKeyDown: (e) => e.key === "Enter" && (e.preventDefault(), search()),
       }),
-      shown && h("div", null, shown.map((o) => h("div", { key: o, "data-automation-id": "promptOption", onClick: () => pick(o) }, o)))
+      // As on live sites: a leaf is a row with a checkbox before its text,
+      // and only the checkbox selects it; a category opens on its text.
+      shown && h("div", null, shown.map((o) => tree && tree[o]
+        ? h("div", { key: o, role: "option" }, h("div", { "data-automation-id": "promptOption", onClick: () => pick(o) }, o))
+        : h("div", { key: o, role: "option" },
+            h("div", null, h("input", { type: "checkbox", checked: (value ?? []).includes(o), onChange: () => pick(o) })),
+            h("div", { "data-automation-id": "promptOption" }, o))))
     )
   );
 }
@@ -141,7 +147,7 @@ function Radios({ aid, label, required, options, value, set }) {
         h(
           "span",
           { key: o },
-          h("input", { type: "radio", id: `${name}-${i}`, name, checked: value === o, onChange: () => set(o) }),
+          h("input", { type: "radio", id: `${name}-${i}`, name, checked: value === o, onChange: () => set(o), style: { position: "absolute", opacity: 0, width: 1, height: 1 } }),
           h("label", { htmlFor: `${name}-${i}` }, o)
         )
       )
@@ -312,7 +318,7 @@ function Wizard({ data, setData, step, setStep, files, setFiles, onSubmit }) {
   const setEdu = (i, k) => (v) => setData((prev) => ({ ...prev, edu: prev.edu.map((w, j) => (j === i ? { ...w, [k]: v } : w)) }));
 
   const required = {
-    0: [["sourceDropdown", "How Did You Hear About Us?", () => d.source?.length], ["previousWorker", "Previous worker", () => d.prev], ["countryDropdown", "Country", () => d.country], ["legalNameSection_firstName", "First Name", () => d.first], ["legalNameSection_lastName", "Last Name", () => d.last], ["addressSection_city", "City", () => d.city], ["phone-device-type", "Phone Device Type", () => d.phoneType], ["countryPhoneCode", "Country Phone Code", () => d.phoneCode?.length], ["phone-number", "Phone Number", () => d.phone]],
+    0: [["sourceDropdown", "How Did You Hear About Us?", () => d.source?.length], ["previousWorker", "Previous worker", () => d.prev], ["countryDropdown", "Country", () => d.country], ["legalNameSection_firstName", "First Name", () => d.first], ["legalNameSection_lastName", "Last Name", () => d.last], ["addressSection_city", "City", () => d.city], ["phone-device-type", "Phone Device Type", () => d.phoneType], ["countryPhoneCode", "Country Phone Code", () => d.phoneCode?.length], ["phone-number", "Phone Number", () => /^\d{6,15}$/.test(d.phone || "")]],
     1: [["workExperienceSection", "Work Experience", () => work.every((w) => w.jobTitle && w.company && w.start?.m && w.start?.y && (w.current || w.end?.y))]],
     2: [["q-auth", "Authorized", () => d.qAuth], ["q-sponsor", "Sponsorship", () => d.qSponsor], ["q-salary", "Salary", () => d.qSalary], ["q-crim", "Conviction", () => d.qCrim], ["q-years", "Years", () => d.qYears]],
     3: [["gender", "Gender", () => d.gender], ["ethnicityDropdown", "Ethnicity", () => d.eth], ["veteranStatus", "Veteran", () => d.vet], ["agreementCheckbox", "Terms", () => d.agree]],
@@ -342,9 +348,10 @@ function Wizard({ data, setData, step, setStep, files, setFiles, onSubmit }) {
           h(Text, { aid: "addressSection_city", label: t("City"), required: true, value: d.city, set: set("city") }),
           h(Dropdown, { aid: "addressSection_countryRegion", label: t("County"), options: ["England", "Scotland", "Wales"].map(t), value: d.region, set: set("region") }),
           h(Text, { aid: "addressSection_postalCode", label: t("Postal Code"), value: d.postal, set: set("postal") }),
-          h(Dropdown, { aid: "phone-device-type", label: t("Phone Device Type"), required: true, options: ["Landline", "Mobile"].map(t), value: d.phoneType, set: set("phoneType") }),
+          h(Dropdown, { aid: "phone-device-type", label: t("Phone Device Type"), required: true, options: (LANG === "de" ? ["Landline", "Mobile"] : ["Home", "Landline", "Mobile"]).map(t), value: d.phoneType, set: set("phoneType") }),
           h(Multi, { aid: "countryPhoneCode", label: t("Country Phone Code"), required: true, options: ["United Kingdom (+44)", "United States of America (+1)"].map(t), value: d.phoneCode, set: set("phoneCode"), single: true }),
-          h(Text, { aid: "phone-number", label: t("Phone Number"), required: true, value: d.phone, set: set("phone") })
+          h(Text, { aid: "phone-number", label: t("Phone Number"), required: true, value: d.phone, set: set("phone") }),
+          h(Text, { aid: "phone-extension", label: t("Phone Extension"), value: d.phoneExt, set: set("phoneExt") })
         ),
     ],
     () => [
@@ -386,7 +393,7 @@ function Wizard({ data, setData, step, setStep, files, setFiles, onSubmit }) {
         ),
         h("button", { type: "button", "data-automation-id": "add-button", onClick: () => setData((p) => ({ ...p, edu: [...p.edu, { k: nextId() }] })) }, t(edu.length ? "Add Another" : "Add"))
       ),
-      h(Multi, { key: "skills", aid: "skills", label: t("Type to Add Skills"), options: ["Python", "TypeScript", "Amazon Web Services (AWS)", "PostgreSQL", "REST APIs", "Kubernetes", "Java"].map(t), value: d.skills, set: set("skills") }),
+      h(Multi, { key: "skills", aid: "skills", label: t("Type to Add Skills"), options: ["Python (Programming Language)", "Python IDLE", "TypeScript", "Amazon Web Services (AWS)", "PostgreSQL", "REST APIs", "Kubernetes", "Java"].map(t), value: d.skills, set: set("skills") }),
       h(Upload, { key: "res", aid: "resumeAttachments", label: t("Resume/CV"), files, set: setFiles }),
       h(Text, { key: "li", aid: "linkedInAccount", inputAid: "linkedinQuestion", label: t("LinkedIn Profile"), value: d.linkedin, set: set("linkedin") }),
     ],

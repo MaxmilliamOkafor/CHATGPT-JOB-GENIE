@@ -858,6 +858,9 @@
       const m = String(P.phone || '').match(/^\s*\+(\d{1,3})/);
       return m ? '+' + m[1] : '';
     }
+    // An extension is for a desk phone: the mobile number written there
+    // made a Workday page refuse to save.
+    if (/\bextension\b|\bext\.?$|durchwahl/.test(l)) return '';
     if (/phone|mobile|cell|telephone/.test(l)) {
       // National when the form carries the country code separately, or
       // it arrives twice and the field is rejected. See fillContainer.

@@ -29,7 +29,7 @@ const PROFILE = {
   address: '1 Test Street', city: 'London', state: 'England', postal_code: 'SW1A 1AA', country: 'United Kingdom',
   citizenship: 'British', work_authorized_countries: ['GB'], requires_sponsorship: false,
   linkedin_url: 'https://linkedin.com/in/janedoe', expected_salary: '£85,000',
-  skills: 'Python, TypeScript, AWS, PostgreSQL, REST APIs',
+  skills: [{ name: 'Python' }, { label: 'TypeScript' }, 'AWS', { value: 'PostgreSQL' }, 'REST APIs'],
   professional_experience: [
     { title: 'Senior Software Engineer', company: 'Globex', location: 'London', start_date: '2021-03', end_date: 'Present',
       bullets: ['Built Python services on AWS handling 2M requests a day', 'Led the REST API redesign'] },
@@ -109,7 +109,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? 'PASS 
   const accounts = await job.evaluate(() => localStorage.getItem('accounts') || '');
   check('an account was created on the tenant', /jane\.doe@example\.com/.test(accounts), accounts);
   check('the CV was uploaded once, on the resume page', m.files.filter((f) => f === 'Jane-Doe-CV.pdf').length === 1, m.files.join(', '));
-  check('My Information', d.first === 'Jane' && d.last === 'Doe' && d.country === 'United Kingdom' && d.city === 'London' && d.phoneType === 'Mobile' && d.phone && /7700/.test(d.phone) && d.region === 'England',
+  check('My Information', d.first === 'Jane' && d.last === 'Doe' && d.country === 'United Kingdom' && d.city === 'London' && d.phoneType === 'Home' && d.phone === '07700900123' && !d.phoneExt && d.region === 'England',
     JSON.stringify({ first: d.first, country: d.country, city: d.city, phone: d.phone, phoneType: d.phoneType, region: d.region, postal: d.postal }));
   check('nested source and phone-code pickers', d.source && d.source.length === 1 && d.phoneCode && /\+44/.test(d.phoneCode[0]), JSON.stringify({ source: d.source, code: d.phoneCode }));
   check('previous worker: No', d.prev === 'No', d.prev);
@@ -118,7 +118,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? 'PASS 
   check('role 2 from 09/2017 to 02/2021', d.work[1].start.y === '2017' && String(d.work[1].end.m).replace(/^0/, '') === '2' && d.work[1].end.y === '2021', JSON.stringify(d.work[1]));
   check('role descriptions are the tailored CV\'s bullets', /Built Python services/.test(d.work[0].description || '') && /TypeScript clients/.test(d.work[0].description || ''), d.work[0].description);
   check('education', d.edu.length === 1 && d.edu[0].school === 'University of Manchester' && d.edu[0].degree === "Bachelor's Degree" && (d.edu[0].field || [])[0] === 'Computer Science' && d.edu[0].end && d.edu[0].end.y === '2017', JSON.stringify(d.edu));
-  check('skills', ['Python', 'TypeScript', 'PostgreSQL'].every((s) => (d.skills || []).includes(s)), (d.skills || []).join(', '));
+  check('skills, each picked from the search results', ['Python (Programming Language)', 'TypeScript', 'PostgreSQL'].every((s) => (d.skills || []).includes(s)) && !(d.skills || []).some((s) => /object/.test(s)), (d.skills || []).join(', '));
   check('LinkedIn', d.linkedin === PROFILE.linkedin_url, d.linkedin);
   check('screening answers it can give', d.qAuth === 'Yes' && d.qSponsor === 'No' && /85,?000/.test(d.qSalary || '') && /years/.test(d.qYears || ''), JSON.stringify({ a: d.qAuth, s: d.qSponsor, sal: d.qSalary, y: d.qYears }));
   check('the criminal-record answer is left to you', !d.qCrim, d.qCrim);

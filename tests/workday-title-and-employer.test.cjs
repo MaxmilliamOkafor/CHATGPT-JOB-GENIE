@@ -47,7 +47,22 @@ console.log('A BANNER THAT IS NOT THE EMPLOYER\'S NAME');
 {
   const html = page(ld('Acme Holdings Ltd'), HEADER).replace('<h1>Corpay Careers</h1>', '<h1>Join our team</h1>');
   const r = run(html, 'https://acme.wd3.myworkdayjobs.com/en-US/External/job/Analyst_R1');
-  t('the posting\'s own employer is kept', r.company === 'Acme Holdings Ltd', JSON.stringify(r.company));
+  t('the brand inside the posting\'s own employer is kept', r.company === 'Acme', JSON.stringify(r.company));
+}
+console.log('AMADEUS: A NUMBER AND A LEGAL ENTITY');
+{
+  const html = page(ld('1091 Amadeus North America, Inc.'), '<h2 data-automation-id="jobPostingHeader">Technical Business Analyst</h2><div data-automation-id="locations"><dl><dt>locations</dt><dd>Irving, Texas</dd></dl></div>')
+    .replace('<h1>Corpay Careers</h1>', '<h1>Bring the world closer.</h1>');
+  const r = run(html, 'https://amadeus.wd502.myworkdayjobs.com/en-US/jobs/job/Irving%2C-Texas/Technical-Business-Analyst_R37719');
+  t('the employer is Amadeus', r.company === 'Amadeus', JSON.stringify(r.company));
+  t('the place is "Irving, Texas", without the screen-reader label', r.location === 'Irving, Texas', JSON.stringify(r.location));
+}
+console.log('A NUMBER CODE IN FRONT OF AN EMPLOYER THAT IS NOT THE ADDRESS');
+{
+  const html = page(ld('2044 Globex Services Ltd'), '<h2 data-automation-id="jobPostingHeader">Analyst</h2><div data-automation-id="locations">locationsDublin</div>').replace('<h1>Corpay Careers</h1>', '<h1>Careers</h1>');
+  const r = run(html, 'https://initech.wd3.myworkdayjobs.com/en-US/External/job/Analyst_R1');
+  t('the code goes', r.company === 'Globex Services Ltd', JSON.stringify(r.company));
+  t('a label run into the place goes', r.location === 'Dublin', JSON.stringify(r.location));
 }
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

@@ -147,6 +147,18 @@
     italy: '39', portugal: '351', belgium: '32', switzerland: '41', austria: '43', sweden: '46', denmark: '45', norway: '47', finland: '358', poland: '48',
     luxembourg: '352', 'czech republic': '420', czechia: '420', estonia: '372', lithuania: '370', latvia: '371', nigeria: '234', india: '91' };
 
+  // WORKDAY TAKES THE NUMBER AS DIALLED AT HOME, DIGITS ONLY: "0874261508",
+  // not "+353 087 426 1508" ("Enter a valid format"). The country code is
+  // its own field; the trunk 0 stays (or is put back) where the country
+  // dials one.
+  const TRUNK0 = new Set(['353', '44', '49', '33', '31', '32', '41', '43', '46', '47', '45', '358', '64', '61', '27', '234', '91', '81', '82', '90', '380', '40', '36', '420', '421']);
+  function workdayPhone(national, cc) {
+    let d = String(national || '').replace(/\D/g, '');
+    if (!d) return '';
+    if (TRUNK0.has(String(cc || '')) && d.charAt(0) !== '0') d = '0' + d;
+    return d;
+  }
+
   async function profileFor(o) {
     const C = D().C();
     const raw = Object.assign({}, await C.loadProfile(), { _company: (o.docs && o.docs.company) || '', _jobLocation: (o.docs && o.docs.location) || '' });
@@ -155,7 +167,7 @@
     const country = ask('Country') || first(P, ['country', 'country_name']);
     const phoneRaw = first(P, ['phone', 'phone_number', 'mobile']);
     const cc = PHONE_CODES[String(country).toLowerCase()] || ((phoneRaw.match(/^\+(\d{1,3})/) || [])[1] || '');
-    const national = C._nationalPhone ? C._nationalPhone(phoneRaw, cc) : phoneRaw.replace(/^\+\d+\s*/, '');
+    const national = workdayPhone(C._nationalPhone ? C._nationalPhone(phoneRaw, cc) : phoneRaw.replace(/^\+\d+\s*/, ''), cc);
     const exp = P.professional_experience || P.professionalExperience || P.work_experience || P.experience || [];
     const work = (Array.isArray(exp) ? exp : []).map((j) => {
       const title = first(j, ['title', 'role', 'position', 'job_title', 'jobTitle']);
@@ -177,14 +189,17 @@
       const m = String(it || '').trim().match(/^([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ ]*?)\s*(?:[(:\-\u2013]\s*([^)]*)\)?)?$/);
       return m ? { language: m[1].trim(), level: (m[2] || '').trim() } : null;
     }).filter((l) => l && l.language);
-    const profileSkills = Array.isArray(P.skills) ? P.skills.map((s) => String((s && (s.name || s.skill)) || s)) : String(P.skills || '').split(/\s*[,;\n]\s*/);
-    const skills = Array.from(new Set(tailoredSkills(o.docs && o.docs.cv).concat(profileSkills).map((s) => s.trim()).filter((s) => s && s.length <= 40))).slice(0, 25);
+    // A skill saved as an object ({ name }, { label }, { value }...) is its
+    // name, never "[object Object]".
+    const skillName = (s) => (s && typeof s === 'object') ? String(s.name || s.skill || s.label || s.value || s.title || s.keyword || s.text || '') : String(s || '');
+    const profileSkills = Array.isArray(P.skills) ? P.skills.map(skillName) : String(P.skills || '').split(/\s*[,;\n]\s*/);
+    const skills = Array.from(new Set(tailoredSkills(o.docs && o.docs.cv).concat(profileSkills).map((s) => String(s).trim()).filter((s) => s && s.length <= 40 && !/\[object /i.test(s)))).slice(0, 25);
     return {
       P, ask,
       first: ask('First Name') || first(P, ['first_name', 'firstName']),
       last: ask('Last Name') || first(P, ['last_name', 'lastName']),
       email: first(P, ['email']),
-      phone: national, phoneCountry: country,
+      phone: national, phoneCountry: country, phoneType: first(P, ['phone_device_type', 'phone_type', 'phoneType']),
       address1: ask('Address Line 1') || first(P, ['address', 'address_line1', 'street']),
       city: ask('City') || first(P, ['city']),
       region: first(P, ['state', 'region', 'county', 'province']),
@@ -200,7 +215,7 @@
     return { o, me, filled: 0, flags: [], handled: new WeakSet(), attached: { cv: false, cover: false } };
   }
   const flag = (ctx, label, reason, required) => { if (required !== false) ctx.flags.push({ label: String(label).slice(0, 120), reason }); };
-  const pace = () => D().sleep(90);
+  const pace = () => D().sleep(40);
 
   async function fill(ctx, key, value, root) {
     const d = D();
@@ -226,11 +241,14 @@
       if (!d.readValue(c)) {
         const said = me.ask('How did you hear about us?');
         let ok = false;
-        for (const w of [said, 'Job Board', 'LinkedIn', 'Company Website', 'Website', 'Other'].filter(Boolean)) {
+        for (const w of [said, 'LinkedIn', 'Job Board', 'Company Website', 'Website', 'Other'].filter(Boolean)) {
           await pace();
           ok = d.kindOf(c) === 'dropdown' ? await d.selectDropdown(c, w, 0.7) : await d.multiselectPick(c, w, { min: 0.7 });
           if (ok) break;
         }
+        // Nothing close in this employer's list: its first choice, as a
+        // person in a hurry would pick, rather than a page that cannot be saved.
+        if (!ok && d.kindOf(c) !== 'dropdown') ok = await d.multiselectPick(c, '', { min: 1.1, fallbackFirst: true });
         if (ok) ctx.filled++; else flag(ctx, d.labelOf(c) || 'How did you hear about us', 'no option that fits', d.isRequired(c));
       }
     }
@@ -252,7 +270,19 @@
     if (me.region) await fill(ctx, 'region', me.region);
     else { const r = d.field('region'); if (r) ctx.handled.add(d.containerOf(r)); }
     await fill(ctx, 'postal', me.postal);
-    await fill(ctx, 'phoneType', 'Mobile');
+    // Device type: "Home" as you asked, else Mobile or Cell.
+    {
+      const pt = d.field('phoneType');
+      if (pt) {
+        const c = d.containerOf(pt);
+        ctx.handled.add(c);
+        if (!d.readValue(c)) {
+          let ok = false;
+          for (const w of [me.phoneType, 'Home', 'Mobile', 'Cell', 'Personal'].filter(Boolean)) { await pace(); if ((ok = await d.writeValue(c, w).catch(() => false))) break; }
+          if (ok) ctx.filled++; else flag(ctx, d.labelOf(c) || 'Phone Device Type', 'no option to choose', d.isRequired(c));
+        }
+      }
+    }
     const code = d.field('phoneCode');
     if (code) {
       const c = d.containerOf(code);
@@ -265,6 +295,9 @@
       }
     }
     await fill(ctx, 'phoneNumber', me.phone);
+    // An extension is for a desk phone: left empty.
+    const ext = d.field('phoneExt');
+    if (ext) ctx.handled.add(d.containerOf(ext));
     const email = d.field('email');
     if (email && !d.readValue(d.containerOf(email))) await fill(ctx, 'email', me.email);
   }
@@ -272,7 +305,7 @@
   // Repeated entries (jobs, schools): the smallest boxes each holding one anchor field.
   function blocks(sectionEl, anchor) {
     const d = D();
-    const all = d.qa(d.sel(anchor), sectionEl).filter(d.isVisible);
+    const all = d.qa(d.anyOf(anchor), sectionEl).filter(d.isVisible);
     const anchors = all.filter((a) => !all.some((o) => o !== a && o.contains(a)));
     const count = (el) => anchors.filter((a) => el.contains(a)).length;
     const out = [];
@@ -360,7 +393,7 @@
 
     const edu = section('eduSection', /^(education|ausbildung|bildung|formation|educación|formación|educação|formação|istruzione|formazione|opleiding|wykształcenie)/iu);
     if (edu && me.edu.length) {
-      const anchor = d.q(d.sel('schoolF'), edu) ? 'schoolF' : 'degreeF';
+      const anchor = d.q(d.anyOf('schoolF'), edu) ? 'schoolF' : 'degreeF';
       const same = (b, e) => d.similarity(valueIn('schoolF', b), e.school) >= 0.6;
       const bs = await ensureBlocks(ctx, edu, anchor, me.edu, same);
       for (let i = 0; i < Math.min(bs.length, me.edu.length); i++) {
@@ -403,7 +436,7 @@
     }
 
     const langs = section('langSection', /^(languages?|sprachen?|langues?|idiomas?|lingue|talen|języki)/iu);
-    if (langs && me.languages.length && d.q(d.sel('langF'), langs)) {
+    if (langs && me.languages.length && d.q(d.anyOf('langF'), langs)) {
       const same = (b, l) => d.similarity(valueIn('langF', b), l.language) >= 0.8;
       const bs = await ensureBlocks(ctx, langs, 'langF', me.languages, same);
       for (let i = 0; i < Math.min(bs.length, me.languages.length); i++) {
@@ -712,7 +745,7 @@
     const manual = d.byAid('applyManually') || (d.qa('[role="dialog"]').some(d.isVisible) ? d.buttonByText(d.MANUAL_RX) : null);
     if (manual) { await d.humanClick(manual); return { state: 'opening', label: 'Apply Manually' }; }
     // "Sign in with email" before the email box appears.
-    const withEmail = d.byAid('signInWithEmail');
+    const withEmail = d.byAid('signInWithEmail') || d.buttonByText(/^(sign in|log ?in|continue|apply) with (e-?mail|email address)$|^mit e-?mail anmelden$|^se connecter avec (l'|un )?e-?mail|^iniciar sesión con (el )?correo/iu);
     if (withEmail && !d.qa('input[type="password"]').some(d.isVisible)) { await d.humanClick(withEmail); return { state: 'opening', label: 'Sign in with email' }; }
     if (onResumePage()) {
       const ctx = newCtx(o || {}, { P: {}, ask: () => '' });

@@ -370,6 +370,18 @@
     return '';
   }
 
+  // THE SAME POSTING, WHICHEVER PAGE OF IT. A Workday job's own page and
+  // its application pages (".../job/.../Title_JR123/apply/applyManually")
+  // are one posting, as are a job's page and its link with tracking on.
+  function samePosting(a, b) {
+    const key = (u) => canonical(String(u || '').replace(/\/(?:apply|autofillWithResume|applyManually|useMyLastApplication)(?:\/.*)?(?=$|[?#])/i, ''));
+    if (!a || !b) return false;
+    if (key(a) && key(a) === key(b)) return true;
+    const req = (u) => { const m = String(u || '').match(/_((?:J?R|REQ)[-_]?\d{3,})(?=$|[/?#])/i); return m ? m[1].toUpperCase() : ''; };
+    const host = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
+    return !!req(a) && req(a) === req(b) && host(a) === host(b);
+  }
+
   function remove(state, id) {
     const s = normalise(state);
     if (s.run.currentId === id) return s;   // the running job is stopped with Skip, not deleted
@@ -412,7 +424,7 @@
 
   const api = {
     STORAGE_KEY, JOB_TIMEOUT_MS, GAP_MS, STATUS, FINISHED,
-    canonical, parseInput, jobsFromText, csvRows, isJobLink, empty, normalise, appliedIndex, addJobs, find, next, holdFor, companyKey,
+    canonical, samePosting, parseInput, jobsFromText, csvRows, isJobLink, empty, normalise, appliedIndex, addJobs, find, next, holdFor, companyKey,
     classify, start, finish, requeue, remove, clearFinished, isStale, counts, toCsv,
   };
   root.BulkQueue = api;

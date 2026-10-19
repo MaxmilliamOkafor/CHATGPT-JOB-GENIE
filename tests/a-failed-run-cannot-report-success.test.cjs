@@ -103,7 +103,8 @@ console.log('\nAND NO CALLER LEAVES AN UNHANDLED REJECTION');
   const sites = src.match(/this\.tailorDocuments\([^)]*\)/g) || [];
   t('  every call site found', sites.length >= 3, JSON.stringify(sites));
   t('  the tailor button swallows it explicitly',
-    /this\.tailorDocuments\(\{ force: true \}\)\.catch\(\(\) => \{\}\);/.test(src),
+    /this\.tailorDocuments\(\{ force: true \}\)\.catch\(\(\) => \{\}\);/.test(src)
+      || /addEventListener\('click', async \(\) => \{\s*try \{\s*await this\.tailorDocuments\(\{ force: true \}\);[\s\S]{0,600}?\} catch \(e\) \{\}/.test(src),
     'clicking Tailor can now raise an unhandled rejection');
   t('  the post-login trigger too',
     /this\.tailorDocuments\(\)\.catch\(\(\) => \{\}\);/.test(src),

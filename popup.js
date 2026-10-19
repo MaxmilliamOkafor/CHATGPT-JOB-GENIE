@@ -820,8 +820,19 @@ class ATSTailor {
     // This one is fire-and-forget: the error UI is already raised inside
     // the catch there, so all that is needed here is to stop the
     // rejection escaping as an unhandled one.
-    document.getElementById('tailorBtn')?.addEventListener('click', () => {
-      this.tailorDocuments({ force: true }).catch(() => {});
+    // TAILOR, THEN APPLY. Pressed on a job page, the tailored CV and cover
+    // letter go straight on to Apply for me: Apply, the job-site account,
+    // every page filled and these very files attached. Only for this
+    // button (never for a tailoring that started by itself), and switched
+    // off under Settings, Job site accounts.
+    document.getElementById('tailorBtn')?.addEventListener('click', async () => {
+      try {
+        await this.tailorDocuments({ force: true });
+        const g = this.generatedDocuments || {};
+        if (window.JG_BULK_RUNNER || !g.cv || String(g.cv).length < 80 || !window.JGApplyForMe) return;
+        const on = (await chrome.storage.local.get(['jg_apply_after_tailor'])).jg_apply_after_tailor !== false;
+        if (on) window.JGApplyForMe.start({ afterTailor: true });
+      } catch (e) {}
     });
     document.getElementById('refreshJob')?.addEventListener('click', () => this.detectCurrentJob());
     document.getElementById('editJobTitle')?.addEventListener('click', () => this.toggleJobTitleEdit());
@@ -12762,9 +12773,31 @@ function extractJobInfoFromPageInjected() {
         }
         return '';
       })();
-      result.company = result.company || getText('[data-automation-id="company"]') || wdBrand || '';
-      if (wdBrand && result.company === wdBrand) result.companySource = 'workday-site';
-      result.location = result.location || getText('[data-automation-id="locations"]', '[data-automation-id="location"]', '[class*="location"]');
+      // The legal entity the posting's data gave ("1091 Amadeus North
+      // America, Inc.") names the brand too, when one of its words is the
+      // Workday account (amadeus.wd502...): "Amadeus". The brand wins over
+      // the entity; a number code in front of an entity never stays.
+      const fromEntity = (() => {
+        const fold = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+        const tenant = fold(host.split('.')[0]);
+        const words = String(result.company || '').replace(/^\s*\d{2,}\s+/, '').split(/\s+/).filter(Boolean);
+        for (let n = 3; n >= 1; n--) {
+          for (let i = 0; i + n <= words.length; i++) {
+            const bit = words.slice(i, i + n).join(' ').replace(/[.,]+$/, '');
+            if (tenant.length >= 3 && fold(bit) === tenant) return bit;
+          }
+        }
+        return '';
+      })();
+      const wdName = wdBrand || fromEntity;
+      result.company = wdName || result.company || getText('[data-automation-id="company"]') || '';
+      result.company = String(result.company || '').replace(/^\s*\d{2,}\s+(?=[A-Za-z])/, '').trim();
+      if (wdName && result.company === wdName) result.companySource = 'workday-site';
+      // "locations" is a label read out to screen readers, before the place.
+      const locEl = document.querySelector('[data-automation-id="locations"]');
+      const locDd = locEl && locEl.querySelector('dd');
+      result.location = result.location || (locDd && (locDd.innerText || locDd.textContent || '').trim())
+        || String(getText('[data-automation-id="locations"]', '[data-automation-id="location"]', '[class*="location"]') || '').replace(/^\s*(?:locations?|standorte?|lieux?|ubicaci[oó]n(?:es)?|localit[aà]|locaties?|lokalizacje?)\s*:?\s*/i, '');
       const descEl = document.querySelector('[data-automation-id="jobPostingDescription"]');
       if (descEl) {
         result.description = descEl.innerText || descEl.textContent || '';
@@ -13057,6 +13090,28 @@ function extractJobInfoFromPageInjected() {
       };
       walk(document, 0);
       if (best.length > String(result.description || '').length) result.description = best.slice(0, 20000);
+    }
+  } catch (e) {}
+
+  // WORKDAY: THE BRAND INSIDE THE LEGAL ENTITY. Read last, after the
+  // posting's data: "1091 Amadeus North America, Inc." on
+  // amadeus.wd502.myworkdayjobs.com is "Amadeus", and a number code in
+  // front of an employer's name never stays.
+  try {
+    if (/\.myworkday(?:jobs|site)\.com$/i.test(location.hostname) && result.company && result.companySource !== 'workday-site') {
+      const fold = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+      const tenant = fold(location.hostname.split('.')[0]);
+      const entity = String(result.company).replace(/^\s*\d{2,}\s+(?=[A-Za-z])/, '').trim();
+      const words = entity.split(/\s+/).filter(Boolean);
+      let brand = '';
+      for (let n = 3; n >= 1 && !brand; n--) {
+        for (let i = 0; i + n <= words.length; i++) {
+          const bit = words.slice(i, i + n).join(' ').replace(/[.,]+$/, '');
+          if (tenant.length >= 3 && fold(bit) === tenant) { brand = bit; break; }
+        }
+      }
+      result.company = brand || entity;
+      if (brand) result.companySource = 'workday-site';
     }
   } catch (e) {}
 

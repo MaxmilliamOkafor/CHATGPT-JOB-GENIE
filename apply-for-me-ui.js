@@ -125,9 +125,11 @@
     chrome.tabs.create({ url: chrome.runtime.getURL('bulk-apply.html'), active: true });
   }
 
-  async function start() {
+  async function start(opts) {
+    const o = opts && !(opts instanceof Event) ? opts : {};
     const app = window.atsTailor;
     const status = $('jgApplyStatus');
+    if (!status) return;
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!app || !app.session) { status.textContent = 'Log in to Job Genie first.'; return; }
     if (!tab || !/^https?:/i.test(tab.url || '') || !app.currentJob) { await findAndApply(status); return; }
@@ -136,8 +138,8 @@
     let reuse = false;
     try {
       const last = (await chrome.storage.local.get(['jg_last_tailored_for'])).jg_last_tailored_for;
-      const k = (u) => (window.BulkQueue ? window.BulkQueue.canonical(u) : String(u || '').split('#')[0]);
-      reuse = !!(last && last.url && (k(last.url) === k(job.url || tab.url) || k(last.url) === k(tab.url)) && Date.now() - (last.at || 0) < 12 * 3600 * 1000);
+      const same = (a, b) => (window.BulkQueue && window.BulkQueue.samePosting ? window.BulkQueue.samePosting(a, b) : String(a || '').split('#')[0] === String(b || '').split('#')[0]);
+      reuse = !!(last && last.url && (same(last.url, job.url || tab.url) || same(last.url, tab.url)) && Date.now() - (last.at || 0) < 12 * 3600 * 1000);
     } catch (e) {}
     status.style.color = '';
     status.textContent = 'Starting...';
@@ -145,10 +147,13 @@
     if (!r.jobId) { status.textContent = 'Could not start: ' + (r.error || 'Job Genie did not answer.'); return; }
     watching = r.jobId;
     status.textContent = (r.busy ? 'Queued behind the Bulk Apply job in progress. ' : '')
+      + (o.afterTailor ? 'Tailored. Now applying: opening the application, the job-site account, then every page. ' : '')
       + (reuse ? 'Using the CV and cover letter you already tailored. ' : 'Tailoring first, then applying. ')
       + 'You can close this popup; it keeps going.';
     $('jgApplyForMe').disabled = true;
   }
+
+  window.JGApplyForMe = { start };
 
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && (changes.jg_bulk_v2 || changes.jg_autopilot_progress)) refreshControls();
@@ -188,6 +193,15 @@
     const note = el('p', 'setting-help');
     note.setAttribute('aria-live', 'polite');
     card.append(email, pw, row, note);
+
+    // Tailor & Review, then Apply for me, in one go.
+    const chainRow = el('label', 'setting-help');
+    const chain = el('input');
+    chain.type = 'checkbox'; chain.id = 'jgApplyAfterTailor';
+    chainRow.append(chain, ' After Tailor & Review on a job page, apply for me straight away (the tailored files are attached).');
+    card.appendChild(chainRow);
+    try { chain.checked = (await chrome.storage.local.get(['jg_apply_after_tailor'])).jg_apply_after_tailor !== false; } catch (e) { chain.checked = true; }
+    chain.addEventListener('change', () => chrome.storage.local.set({ jg_apply_after_tailor: chain.checked }));
 
     // Gmail verification codes, read-only.
     card.appendChild(el('h3', 'jg-card-title', 'Verification codes from Gmail'));

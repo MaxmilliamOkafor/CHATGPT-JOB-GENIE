@@ -249,7 +249,8 @@
     // Apply for me on a job you already tailored: the same documents are
     // used again rather than tailored (and paid for) twice.
     const same = (a, b) => {
-      const k = (u) => (window.BulkQueue ? window.BulkQueue.canonical(u) : String(u || '').split('#')[0]);
+      if (window.BulkQueue && window.BulkQueue.samePosting) return window.BulkQueue.samePosting(a, b);
+      const k = (u) => String(u || '').split('#')[0];
       return !!a && !!b && k(a) === k(b);
     };
     let reused = false;
@@ -257,7 +258,9 @@
       try {
         const last = (await chrome.storage.local.get(['jg_last_tailored_for'])).jg_last_tailored_for;
         const g0 = app.generatedDocuments || {};
-        if (last && same(last.url, app.currentJob.url) && Date.now() - (last.at || 0) < 12 * 3600 * 1000 && g0.cv) reused = true;
+        const qv = (await chrome.storage.local.get(['jg_bulk_v2'])).jg_bulk_v2;
+        const queued = qv && Array.isArray(qv.jobs) ? qv.jobs.find((j) => j.id === jobId) : null;
+        if (last && (same(last.url, app.currentJob.url) || same(last.url, queued && queued.url)) && Date.now() - (last.at || 0) < 12 * 3600 * 1000 && g0.cv) reused = true;
       } catch (e) {}
     }
 
@@ -370,9 +373,11 @@
           location: app.currentJob.location || '',
           // The tailored files themselves, for sites whose engine uploads
           // them (Workday): the same DOCX files the attach step uses.
-          files: (() => {
-            try { app.buildDocxArtifact && app.buildDocxArtifact(); } catch (e) {}
-            const d = app.generatedDocuments || g;
+          // Reused: the very files you reviewed, as they were stored.
+          files: await (async () => {
+            const kept = reused ? await chrome.storage.local.get(['cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName']).catch(() => ({})) : {};
+            if (!kept.cvDocx) { try { app.buildDocxArtifact && app.buildDocxArtifact(); } catch (e) {} }
+            const d = kept.cvDocx ? kept : (app.generatedDocuments || g);
             return [
               d.cvDocx ? { kind: 'cv', name: d.cvDocxFileName || 'CV.docx', base64: d.cvDocx } : null,
               d.coverDocx ? { kind: 'cover', name: d.coverDocxFileName || 'Cover_Letter.docx', base64: d.coverDocx } : null,

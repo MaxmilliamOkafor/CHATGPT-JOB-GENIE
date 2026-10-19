@@ -115,6 +115,28 @@
   };
   const sel = (key) => AID[key].map((id) => '[data-automation-id="' + id + '"]').join(',');
 
+  // THE NEWER WORKDAY DESIGN (2024 on, e.g. NVIDIA) names many fields by
+  // id and name instead: "#name--legalName--firstName",
+  // "#phoneNumber--phoneNumber", input[name="companyName"]. Element names
+  // as SpeedyApply reads them on live sites.
+  const IDS = {
+    source: ['#source--source'], country: ['#country--country'],
+    firstName: ['#name--legalName--firstName'], lastName: ['#name--legalName--lastName'],
+    address1: ['#address--addressLine1'], address2: ['#address--addressLine2'], city: ['#address--city'],
+    region: ['#address--countryRegion'], postal: ['#address--postalCode'],
+    phoneType: ['#phoneNumber--phoneType'], phoneCode: ['#phoneNumber--countryPhoneCode'], phoneNumber: ['#phoneNumber--phoneNumber'],
+    phoneExt: ['#phoneNumber--extension', '[data-automation-id="phone-extension"]'],
+    email: ['input[name="emailAddress"]'],
+    jobTitleF: ['input[name="jobTitle"]'], companyF: ['input[name="companyName"]'], locationF: ['input[name="location"]'],
+    currentlyF: ['input[name="currentlyWorkHere"]'], descriptionF: ['textarea[name="roleDescription"]'],
+    schoolF: ['input[name="schoolName"]'], degreeF: ['button[name="degree"]'], gpaF: ['input[name="gradeAverage"]'],
+    linkedin: ['input[name="linkedInAccount"]'], urlF: ['input[name="url"]'],
+    gender: ['button[name="gender"]'], ethnicity: ['button[name="ethnicity"]'], hispanic: ['button[name="hispanicOrLatino"]'],
+    veteran: ['button[name="veteranStatus"]'], agreement: ['input[name="acceptTermsAndAgreements"]'],
+  };
+  /** Every way a field is named: its Workday name, then its id or name. */
+  const anyOf = (key) => [AID[key] ? sel(key) : '', (IDS[key] || []).join(',')].filter(Boolean).join(',');
+
   // ── WORDING IN SEVERAL LANGUAGES (from your i18n.ts) ───────────────────
   const rx = (parts) => new RegExp(parts.join('|'), 'iu');
   const LABEL = {
@@ -129,6 +151,7 @@
     phoneNumber: rx(['phone number', 'mobile number', 'telephone', 'telefonnummer', 'numéro de téléphone', 'número de teléfono', 'número de telefone', 'numero di telefono', 'telefoonnummer', 'numer telefonu']),
     phoneType: rx(['phone device type', 'phone type', 'gerätetyp', "type d'appareil", 'tipo de (dispositivo|teléfono|telefone)', 'tipo di (dispositivo|telefono)', 'apparaattype', 'typ urządzenia']),
     phoneCode: rx(['country phone code', 'country code', 'ländervorwahl', 'landesvorwahl', 'indicatif', 'código (de país|do país)', 'prefisso', 'landcode', 'kod kraju']),
+    phoneExt: rx(['extension', '^ext\\.?$', 'durchwahl', 'poste', 'extensión', 'ramal', 'interno', 'toestel', 'numer wewnętrzny']),
     source: rx(['how did you hear', 'referral source', '^source$', 'wie haben sie .* erfahren', 'comment avez-vous (connu|entendu)', 'cómo (te enteraste|se enteró)', 'como (soube|ficou sabendo)', 'come (hai|ha) saputo', 'hoe (heb je|bent u) .* (gehoord|gevonden)', 'jak dowiedział']),
     previousWorker: rx(['previously (been )?(worked|employed)', 'former (employee|worker)', 'current or former', 'ever worked for', 'bereits (bei|für) .* gearbeitet', 'déjà travaillé', 'trabajado anteriormente', 'trabalhou anteriormente', 'lavorato in precedenza', 'eerder gewerkt', 'wcześniej pracował']),
     email: rx(['e-?mail', 'correo', 'courriel']),
@@ -269,6 +292,10 @@
   /** A field by its Workday name, then by its label, inside `root`. */
   function field(key, root) {
     if (AID[key]) { const hit = byAid(key, root); if (hit) return hit; }
+    for (const s of IDS[key] || []) {
+      const el = qa(s, root).find((e) => isVisible(e) || isVisible(e.parentElement));
+      if (el) return el;
+    }
     const re = LABEL[key];
     if (!re) return null;
     for (const c of qa('[data-automation-id^="formField-"]', root)) {
@@ -350,7 +377,7 @@
   function kindOf(el) {
     if (el.matches('input[type="file"]') || q('input[type="file"]', el)) return 'file';
     if (el.matches(sel('dateMonth') + ',' + sel('dateYear')) || q(sel('dateYear'), el) || q(sel('dateMonth'), el)) return 'date';
-    if (q(sel('searchBox'), el) || q('[data-uxi-widget-type="multiselect"]', el) || q(sel('selectedItem'), el)) return 'multiselect';
+    if (q(sel('searchBox'), el) || q('[data-uxi-widget-type="multiselect"], input[data-uxi-widget-type="selectinput"]', el) || q(sel('selectedItem'), el)) return 'multiselect';
     if (el.matches('button[aria-haspopup="listbox"]') || q('button[aria-haspopup="listbox"]', el)) return 'dropdown';
     if (el.matches('input[type="radio"], [role="radio"]') || q('input[type="radio"], [role="radio"]', el)) return 'radio';
     const boxes = el.matches('input[type="checkbox"]') ? [el] : qa('input[type="checkbox"], [role="checkbox"]', el);
@@ -378,15 +405,21 @@
     try { el.blur(); } catch (e) {}
   }
 
+  // WHAT YOU CHANGE STAYS CHANGED. A value Job Genie wrote is marked; if
+  // the box later holds something else, you edited it while the page was
+  // being filled, and it is not written over.
+  const editedByYou = (el, now) => !!(el && el.dataset && el.dataset.jgWrote != null && el.dataset.jgWrote !== now);
   async function setText(target, value) {
     const el = inputIn(target);
     if (!el || el.disabled || el.readOnly) return false;
     const max = Number(el.getAttribute('maxlength')) || 0;
     const v = max > 0 ? String(value).slice(0, max) : String(value);
     if (el.value === v) return true;
+    if (editedByYou(el, el.value)) return true;
     setNative(el, v);
     blur(el);
     await sleep(40);
+    if (el.value === v) { try { el.dataset.jgWrote = v; } catch (e) {} }
     return el.value === v;
   }
 
@@ -424,6 +457,7 @@
     if (!btn) return false;
     const cur = dropdownValue(t);
     if (cur && (wanted === 'decline' ? DECLINE_RX.test(cur) : similarity(wanted, cur) >= 0.92)) return true;
+    if (cur && editedByYou(btn, cur)) return true;
     if (!openListbox(btn)) await humanClick(btn);
     const list = await waitFor(() => openListbox(btn), 4000);
     if (!list) return false;
@@ -433,31 +467,75 @@
     await humanClick(match);
     await sleep(120);
     await waitStable(250, 4000);
-    return !!dropdownValue(t);
+    if (!dropdownValue(t)) { try { match.click(); } catch (e) {} await sleep(150); }
+    const got = dropdownValue(t);
+    if (got) { try { btn.dataset.jgWrote = got; } catch (e) {} }
+    return !!got;
   }
 
   const selectedItems = (t) => qa(sel('selectedItem'), t).map(text).filter(Boolean);
   const visibleOptions = () => qa(sel('promptOption')).filter(isVisible);
 
-  /** A search list (source, phone code, school, skills...), walking nested lists one level at a time. */
+  // The list that belongs to this search box: Workday ties them together
+  // by data-uxi-multiselect-id (a popup anchored to it, or the active list
+  // of its widget); otherwise whatever list is open.
+  function promptChoices(input) {
+    const id = input && input.getAttribute && input.getAttribute('data-uxi-multiselect-id');
+    const roots = id ? qa('[data-uxi-popup-anchor="' + id + '"], [data-associated-widget="' + id + '"] [data-automation-id="activeListContainer"]').filter(isVisible) : [];
+    const found = roots.length ? [].concat(...roots.map((r) => qa(sel('promptOption'), r))) : visibleOptions();
+    return found.filter((o, i) => found.indexOf(o) === i && (isVisible(o) || isVisible(o.closest('[role="option"]'))));
+  }
+  // On live sites each choice is a row with a checkbox or radio before its
+  // text, and that box is what selects it.
+  function choiceBox(opt) {
+    const row = opt.closest('[role="option"]') || opt.parentElement;
+    return row ? q('input[type="checkbox"], input[type="radio"]', row) : null;
+  }
+  function pressEnter(el) {
+    for (const type of ['keydown', 'keypress', 'keyup']) {
+      try { el.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true })); } catch (e) {}
+    }
+  }
+  async function choose(opt) {
+    const box = choiceBox(opt);
+    const on = () => !!(box && (box.checked || box.getAttribute('aria-checked') === 'true'));
+    await humanClick(box || opt);
+    await sleep(150);
+    if (box && !on()) { try { box.click(); } catch (e) {} await sleep(120); }
+    if (box && !on()) { await humanClick(opt); await sleep(150); }
+    return on();
+  }
+
+  /**
+   * A search list (source, phone code, school, skills...): the word typed
+   * and Enter pressed, then the matching result ticked, walking nested
+   * lists (a category, then the item) one level at a time. opts.min: how
+   * close a result must be; opts.fallbackFirst: take the first result when
+   * none is close.
+   */
   async function multiselectPick(t, wanted, o) {
     const min = (o && o.min) != null ? o.min : 0.6;
     if (selectedItems(t).some((s) => similarity(wanted, s) >= 0.85)) return true;
-    const input = q(sel('searchBox'), t) || q('input', t);
+    const input = q(sel('searchBox'), t) || q('input[data-uxi-widget-type="selectinput"]', t) || q('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])', t);
     if (!input) return false;
+    const before = selectedItems(t).length;
     await humanClick(input);
     setNative(input, wanted);
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+    pressEnter(input);
     await sleep(250);
     for (let depth = 0; depth < 3; depth++) {
-      const options = (await waitFor(() => { const v = visibleOptions(); return v.length ? v : null; }, 4000)) || [];
+      const options = (await waitFor(() => { const v = promptChoices(input); return v.length ? v : null; }, 4000)) || [];
       if (!options.length) break;
       let match = bestMatch(options, wanted, min);
       if (!match && o && o.fallbackFirst) match = options[0];
       if (!match) break;
-      await humanClick(match);
-      await sleep(250);
-      if (selectedItems(t).length) { blur(input); return true; }
+      const ticked = await choose(match);
+      await sleep(200);
+      if (ticked || selectedItems(t).length > before) {
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        blur(input);
+        return true;
+      }
     }
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     blur(input);
@@ -485,6 +563,11 @@
     if (best.checked) return true;
     await humanClick(best);
     await sleep(80);
+    // A hidden radio under a styled circle: pressed directly, then by its label.
+    if (!best.checked && best.getAttribute('aria-checked') !== 'true') { try { best.click(); } catch (e) {} await sleep(80); }
+    if (!best.checked && best.getAttribute('aria-checked') !== 'true' && best.id) {
+      try { const l = document.querySelector('label[for="' + CSS.escape(best.id) + '"]'); if (l) { l.click(); await sleep(80); } } catch (e) {}
+    }
     return radioValue(t) === optionLabel(best);
   }
   async function setCheckbox(t, on) {
@@ -512,6 +595,7 @@
     await humanClick(seg);
     for (const ch of String(value)) {
       seg.dispatchEvent(new KeyboardEvent('keydown', { key: ch, code: 'Digit' + ch, keyCode: 48 + Number(ch), bubbles: true, cancelable: true }));
+      seg.dispatchEvent(new KeyboardEvent('keypress', { key: ch, code: 'Digit' + ch, keyCode: 48 + Number(ch), charCode: 48 + Number(ch), bubbles: true, cancelable: true }));
       try { seg.dispatchEvent(new InputEvent('beforeinput', { data: ch, inputType: 'insertText', bubbles: true, cancelable: true })); } catch (e) {}
       seg.dispatchEvent(new KeyboardEvent('keyup', { key: ch, code: 'Digit' + ch, bubbles: true }));
       await sleep(30);
@@ -554,7 +638,11 @@
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
     const stem = file.name.replace(/\.[a-z]+$/i, '').slice(0, 12).toLowerCase();
-    return !!(await waitFor(() => uploadedNames().some((n) => n.toLowerCase().includes(stem)), 20000, 250));
+    // The file's name shown anywhere in its section counts as uploaded
+    // (the newer design does not use the old "upload successful" names).
+    const area = input.closest('[data-fkit-id], section, fieldset, [data-automation-id^="formField-"]') || document.body;
+    return !!(await waitFor(() => uploadedNames().some((n) => n.toLowerCase().includes(stem))
+      || (area !== document.body && text(area).toLowerCase().includes(stem)), 20000, 250));
   }
 
   function readValue(c) {
@@ -594,10 +682,10 @@
 
   // Exposed for the page steps (workday-steps.js) and the tests.
   global.JGWorkdayDom = {
-    AID, sel, LABEL, STEP, SUBMIT_RX, NEXT_RX, ADD_RX, DELETE_RX, MANUAL_RX, DECLINE_RX, SENSITIVE_RX,
+    AID, IDS, anyOf, sel, LABEL, STEP, SUBMIT_RX, NEXT_RX, ADD_RX, DELETE_RX, MANUAL_RX, DECLINE_RX, SENSITIVE_RX,
     sleep, qa, q, text, isVisible, byAid, anyAid, waitFor, waitStable, containerOf, labelOf, isRequired, field,
     humanClick, clickFilterOf, buttonByText, norm, similarity, bestMatch,
-    kindOf, setText, selectDropdown, dropdownValue, dropdownOptions, multiselectPick, selectedItems,
+    kindOf, setText, selectDropdown, dropdownValue, dropdownOptions, multiselectPick, selectedItems, promptChoices, choiceBox, editedByYou,
     selectRadio, radioValue, setCheckbox, checkInGroup, setDate, dateValue, uploadedNames, uploadFile,
     readValue, optionsOf, writeValue, C,
   };
