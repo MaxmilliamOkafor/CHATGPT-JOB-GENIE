@@ -713,6 +713,9 @@
       return { state: 'ready', filled: 0, page: kind, check: check(ctx, true) };
     }
     await runPage(ctx, kind);
+    // Page autofill (the AI ATS Page Autofill switch): this page filled,
+    // and left for you to check and press Save and Continue yourself.
+    if (o && o.fillOnly) return { state: ctx.flags.length ? 'needs-you' : 'filled', filled: ctx.filled, page: kind, attached: ctx.attached, check: check(ctx, false) };
     if (ctx.flags.length) return { state: 'needs-you', filled: ctx.filled, page: kind, attached: ctx.attached, check: check(ctx, false) };
     let r = await clickNext();
     if (!r.moved && r.errors && r.errors.length) {

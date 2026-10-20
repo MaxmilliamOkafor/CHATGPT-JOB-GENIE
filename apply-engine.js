@@ -665,6 +665,8 @@
   /** Look, then do one thing. */
   async function step(opts) {
     const o = opts || {};
+    // Apply for me is driving this tab: page autofill stands aside.
+    global.__JG_DRIVER_AT = Date.now();
     attachedNow = o.attached || null;
     const cookie = cookieButton();
     if (cookie) { realClick(cookie); await new Promise((r) => setTimeout(r, 400)); }

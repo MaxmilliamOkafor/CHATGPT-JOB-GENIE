@@ -1019,7 +1019,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 const AUTOFILL_SCRIPT_ID = 'jg-autofill-engine-v1_5_4';
 const AUTOFILL_STYLE_ID = 'jg-autofill-engine-v1_5_4-css';
-const AUTOFILL_VENDOR_FILES = ['ats-platforms.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'autofill-runner.js'];
+const AUTOFILL_VENDOR_FILES = ['ats-platforms.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'workday-engine.js', 'workday-steps.js', 'autofill-runner.js'];
 const AUTOFILL_VENDOR_CSS = [];
 
 // Hosts where the 7.5 MB vendor bundle would crash heavy SPAs.  Mirror of
@@ -1108,6 +1108,7 @@ async function registerAutofillContentScripts() {
     'https://*.greenhouse.io/*',
     'https://*.workday.com/*',
     'https://*.myworkdayjobs.com/*',
+    'https://*.myworkdaysite.com/*',
     'https://*.smartrecruiters.com/*',
     'https://*.bullhornstaffing.com/*',
     'https://*.bullhorn.com/*',
