@@ -5984,6 +5984,35 @@
     'MM-YYYY': /\b(0[1-9]|1[0-2])-\d{4}\b/g,
   };
 
+  // ONE DATE FORMAT, WRITTEN OUT. Greenhouse reads start and end dates out
+  // of the employment history, and a CV that says "01/2023" on one role
+  // and "March 2019" on the next is the kind of mix those parsers misread.
+  // Where formats are mixed, every date on a role or education line (not
+  // inside a bullet, where "2010-12" may be a range of years) becomes
+  // "January 2023". The dates themselves never change, only how they are
+  // written.
+  const _MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function unifyDateFormats(text) {
+    const src = String(text || '');
+    if (!src || dateFormatAudit(src).consistent && !/\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s+\d{4}\b/.test(src)) return { text: src, changed: 0 };
+    let changed = 0;
+    const full = (m) => { const n = parseInt(m, 10); return n >= 1 && n <= 12 ? _MONTHS[n - 1] : null; };
+    const out = src.split('\n').map((line) => {
+      if (/^\s*[-•*]/.test(line) || line.trim().length > 120 || !/\b(?:19|20)\d{2}\b/.test(line)) return line;
+      return line
+        .replace(/\b(0?[1-9]|1[0-2])\/((?:19|20)\d{2})\b/g, (all, m, y) => { const f = full(m); if (!f) return all; changed++; return f + ' ' + y; })
+        .replace(/\b((?:19|20)\d{2})-(0[1-9]|1[0-2])\b(?!-\d)/g, (all, y, m) => { changed++; return full(m) + ' ' + y; })
+        .replace(/\b(0[1-9]|1[0-2])-((?:19|20)\d{2})\b/g, (all, m, y) => { changed++; return full(m) + ' ' + y; })
+        .replace(/\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.?(?=\s+(?:19|20)\d{2}\b)/g, (all, a) => {
+          const f = _MONTHS.find((x) => x.toLowerCase().startsWith(a.toLowerCase().slice(0, 3)));
+          if (!f || f === a) return all;
+          changed++;
+          return f;
+        });
+    });
+    return { text: out.join('\n'), changed };
+  }
+
   function dateFormatAudit(text) {
     if (!text) return { consistent: true, formats: [] };
     const found = [];
@@ -9155,6 +9184,13 @@
 
     // v4: mixed date formats confuse ATS experience-duration extraction
     if (f.dateFormats && outCV) {
+      try {
+        const u = unifyDateFormats(outCV);
+        if (u.changed) {
+          outCV = u.text;
+          report.fixes.push('dates: ' + u.changed + ' written as "January 2023" so every role uses one format');
+        }
+      } catch (e) {}
       const d = dateFormatAudit(outCV);
       if (!d.consistent) {
         report.warnings.push({
@@ -9579,6 +9615,7 @@
     mirrorJdVocabulary,
     pairJdAcronyms,
     degreeInAdWords,
+    unifyDateFormats,
     stripJsonEnvelope,
     ensureExperienceHeading,
     repairRoleHeaders,
