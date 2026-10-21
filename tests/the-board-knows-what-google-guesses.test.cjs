@@ -309,7 +309,7 @@ console.log('\nAND THE PAGE ACTUALLY LOADS IT');
     page.indexOf('job-board-api.js') < page.indexOf('daily-job-search.js'),
     'window.JobBoardApi would be undefined when the controller runs');
   t('  ...and the file is packaged',
-    packaged.includes('job-board-api.js'), 'it would be missing from the build');
+    fs.existsSync(path.join(DIR, 'job-board-api.js')) && !packaged.includes('job-board-api.js'), 'missing, or exposed to websites');
   t('  the controller reads it from the global the module sets',
     /window\.JobBoardApi/.test(js), 'the module and the controller disagree on the name');
   t('  every control the panel declares is wired',

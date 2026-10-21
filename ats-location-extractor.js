@@ -283,22 +283,8 @@
         } catch (e) {
           if (CONFIG.DEBUG) console.log('[ATS Location] world-cities-raw.json not found, trying fallback');
         }
-        
-        // Method 2: Try the ALL CITY AND COUNTRY ISO2 CODE.txt file
-        if (!cityData) {
-          try {
-            const response = await fetch(chrome.runtime.getURL('ALL CITY AND COUNTRY ISO2 CODE.txt'));
-            if (response.ok) {
-              const text = await response.text();
-              cityData = JSON.parse(text);
-              if (CONFIG.DEBUG) console.log('[ATS Location] Loaded from ALL CITY AND COUNTRY ISO2 CODE.txt');
-            }
-          } catch (e) {
-            if (CONFIG.DEBUG) console.log('[ATS Location] ALL CITY AND COUNTRY ISO2 CODE.txt not found');
-          }
-        }
-        
-        // Method 3: Use inline fallback data (major cities only)
+
+        // Method 2: Use inline fallback data (major cities only)
         if (!cityData) {
           cityData = getFallbackCityData();
           if (CONFIG.DEBUG) console.log('[ATS Location] Using fallback city data');

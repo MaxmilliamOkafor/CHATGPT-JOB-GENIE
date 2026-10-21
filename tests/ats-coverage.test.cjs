@@ -56,12 +56,13 @@ t('page sources are harvested from the job tab, not the popup',
 t('the harvest reads every frame (embedded ATS postings)',
   /followupHarvestPageSources[\s\S]{0,1600}allFrames:\s*true/.test(popupJs), 'top frame only');
 t('jd-contact-sources is injectable at runtime',
-  war.includes('jd-contact-sources.js'), 'not in web_accessible_resources');
+  fs.existsSync(path.join(__dirname, '..', 'jd-contact-sources.js')) && /files: \['jd-contact-sources\.js'\]/.test(popupJs), 'not injected');
 
 // Enrichment is opt-in, last-resort, and must be loaded to be callable.
 t('contact-enrichment is loaded by the popup',
   /<script src="contact-enrichment\.js">/.test(popupHtml), 'module would be undefined at runtime');
-t('contact-enrichment is packaged', war.includes('contact-enrichment.js'), 'not in web_accessible_resources');
+t('contact-enrichment is packaged', fs.existsSync(path.join(__dirname, '..', 'contact-enrichment.js')), 'missing');
+t('no script is exposed to websites: they could detect Job Genie', !war.some((f) => /\.(js|html)$/.test(f)), war.join(', '));
 t('the enrichment settings card exists', /id="enrichProvider"/.test(popupHtml)&&/id="enrichApiKey"/.test(popupHtml));
 t('every enrichment control has a handler',
   ['enrichEnabledToggle','enrichProvider','enrichSaveBtn','enrichTestBtn','enrichClearBtn','enrichGetKeyBtn',

@@ -13,6 +13,17 @@ const files = ['autofill-core.js', 'autofill-runner.js', 'autofill-controller.js
 for (const group of manifest.web_accessible_resources || []) {
   for (const file of group.resources) if (!file.includes('*')) files.push(file);
 }
+// Scripts injected at run time (chrome.scripting files: [...] and the
+// *_FILES lists). They need no web_accessible_resources entry, which
+// would only let every website see that Job Genie is installed, but
+// they must exist and parse.
+for (const f of fs.readdirSync(root)) {
+  if (!f.endsWith('.js')) continue;
+  const src = fs.readFileSync(path.join(root, f), 'utf8');
+  for (const m of src.matchAll(/(?:\bfiles:\s*|_FILES\s*=\s*)\[([^\]]*)\]/g)) {
+    for (const q of m[1].matchAll(/['"]([\w./-]+\.js)['"]/g)) files.push(q[1]);
+  }
+}
 // EVERY PAGE THE EXTENSION SHIPS, NOT JUST THE POPUP.
 //
 // manifest.json and popup.html are different loaders, and so is every

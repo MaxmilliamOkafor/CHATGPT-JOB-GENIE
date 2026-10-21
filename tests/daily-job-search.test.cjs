@@ -164,8 +164,8 @@ test('the page is packaged and reachable from the popup', () => {
   const root = path.join(__dirname, '..');
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
   const resources = manifest.web_accessible_resources.flatMap((g) => g.resources);
+  assert.ok(!resources.includes("daily-job-search.html"), "an extension page exposed to websites");
   for (const f of ['daily-job-search.html', 'daily-job-search.css', 'daily-job-search-engine.js', 'daily-job-search.js']) {
-    assert.ok(resources.includes(f), f);
     assert.ok(fs.existsSync(path.join(root, f)), f);
   }
   const html = fs.readFileSync(path.join(root, 'daily-job-search.html'), 'utf8');
