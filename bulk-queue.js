@@ -345,17 +345,63 @@
       .replace(/[^a-z0-9]+/g, '');
   }
   const EARLY = /\b(?:intern(?:ship)?s?|graduate|grad|new grad|entry[- ]level|junior|jr\.?|apprentice(?:ship)?|trainee|working student|placement|student)\b/i;
+
+  // THE EMPLOYER, FROM THE LINK. A company name read off the page can be
+  // blank, or "Grafana" on one page and "Grafana Labs" on the next, and a
+  // blank name switched the limit off: 26 applications went to one
+  // employer in a day. The job board names the employer in the link
+  // itself (greenhouse.io/grafanalabs, jobs.lever.co/acme, the Workday
+  // tenant), so that is read first and the name is the fallback.
+  function employerOf(url, company) {
+    let u = null;
+    try { u = new URL(String(url || '')); } catch (e) {}
+    if (u) {
+      const host = u.hostname.toLowerCase(), seg = u.pathname.split('/').filter(Boolean);
+      const forParam = u.searchParams.get('for');
+      if (/(^|\.)greenhouse\.io$/.test(host)) {
+        if (forParam) return 'gh:' + forParam.toLowerCase();
+        if (seg[0] && !/^(embed|users|schedule)$/i.test(seg[0])) return 'gh:' + seg[0].toLowerCase();
+      }
+      if (/(^|\.)lever\.co$/.test(host) && seg[0]) return 'gh:' + seg[0].toLowerCase();
+      if (/(^|\.)ashbyhq\.com$/.test(host) && seg[0]) return 'gh:' + seg[0].toLowerCase();
+      if (/(^|\.)(smartrecruiters\.com|workable\.com|recruitee\.com|teamtailor\.com|pinpointhq\.com|personio\.(?:de|com))$/.test(host)) {
+        const sub = host.split('.')[0];
+        if (seg[0] && /^(jobs|apply|careers|www)$/.test(sub)) return 'gh:' + seg[0].toLowerCase();
+        if (!/^(jobs|apply|careers|www)$/.test(sub)) return 'gh:' + sub;
+      }
+      const wd = host.match(/^([a-z0-9-]+)\.wd\d+\.myworkday(?:jobs|site)\.com$/);
+      if (wd) return 'gh:' + wd[1];
+    }
+    const c = companyKey(company);
+    return c ? 'gh:' + c : '';
+  }
+
   function holdFor(job, jobs, opts) {
     const o = opts || {};
     const now = Number(o.now) || Date.now();
     const title = String(job && job.title || ''), company = companyKey(job && job.company);
     if (o.years >= 3 && EARLY.test(title)) return 'Held: "' + title + '" is well below your level, and applying reads as overqualified. Press Run anyway to apply.';
-    if (!company) return '';
+    const employer = employerOf(job && job.url, job && job.company);
+    if (!employer) return '';
+    const sameEmployer = (x) => {
+      const e = employerOf(x.url, x.company);
+      return (e && e === employer) || (company && companyKey(x.company) === company);
+    };
     const key = canonical(job && job.url);
     const earlier = (Array.isArray(jobs) ? jobs : []).filter((x) => x && x !== job && canonical(x.url) !== key
-      && /^(submitted|ready|needs-you)$/.test(x.status || '') && companyKey(x.company) === company
+      && /^(submitted|ready|needs-you)$/.test(x.status || '') && sameEmployer(x)
       && now - (Number(x.finishedAt) || 0) < HOLD_DAYS * 86400000);
-    const name = String(job.company || '').trim();
+    // What Job Genie submitted stays counted after the queue is cleared:
+    // the recruiters still see it.
+    const counted = new Set(earlier.map((x) => canonical(x.url)));
+    for (const [url, at] of Object.entries(o.submitted || {})) {
+      const k = canonical(url);
+      if (!k || k === key || counted.has(k) || now - (Number(at) || 0) >= HOLD_DAYS * 86400000) continue;
+      if (employerOf(url, '') !== employer) continue;
+      counted.add(k);
+      earlier.push({ url, title: '', company: job.company, status: 'submitted', finishedAt: Number(at) });
+    }
+    const name = String(job.company || '').trim() || employer.slice(3);
     // One role posted for several cities is one job to their recruiters:
     // a second application to it reads as spam.
     const PG = root.PostingGates;
@@ -424,7 +470,7 @@
 
   const api = {
     STORAGE_KEY, JOB_TIMEOUT_MS, GAP_MS, STATUS, FINISHED,
-    canonical, samePosting, parseInput, jobsFromText, csvRows, isJobLink, empty, normalise, appliedIndex, addJobs, find, next, holdFor, companyKey,
+    canonical, samePosting, parseInput, jobsFromText, csvRows, isJobLink, empty, normalise, appliedIndex, addJobs, find, next, holdFor, companyKey, employerOf,
     classify, start, finish, requeue, remove, clearFinished, isStale, counts, toCsv,
   };
   root.BulkQueue = api;

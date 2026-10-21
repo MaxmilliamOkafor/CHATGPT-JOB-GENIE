@@ -380,7 +380,18 @@
 
     if (stopAsked) return finish({ ok: false, stopped: true, reason: STOPPED });
     // 4. the best of them to Bulk Apply
-    const pick = scored.slice(0, o.limit || c.perRun);
+    // The employer limit, applied when choosing rather than after: a run
+    // that picks eight jobs at one company and has seven of them held has
+    // spent its turn. Jobs picked in this run count as sent.
+    const pick = [];
+    const chosen = [];
+    for (const x of scored) {
+      if (pick.length >= (o.limit || c.perRun)) break;
+      const why = Q.holdFor ? Q.holdFor({ url: x.j.url, title: x.j.title, company: x.j.company }, queue.jobs.concat(chosen), { submitted: got.jg_submitted || {} }) : '';
+      if (why) continue;
+      pick.push(x);
+      chosen.push({ url: x.j.url, title: x.j.title, company: x.j.company, status: 'submitted', finishedAt: Date.now() });
+    }
     let added = 0;
     if (pick.length) {
       const r = await B.handle({ action: 'JG_BULK_ADD', items: pick.map((x) => ({ url: x.j.url, title: x.j.title, company: x.j.company, source: 'Autopilot (fit ' + x.fit + '%' + (x.grade ? ', grade ' + x.grade : '') + (x.note ? ', ' + x.note : '') + (x.ghost ? ', probably not a live opening: ' + x.ghost : '') + ')' })) });
@@ -390,7 +401,7 @@
     }
     // What this run showed you (applied to or listed) is not offered again.
     // A job left out is not checked and shown again either.
-    await chrome.storage.local.set({ [K.offered]: A.markSeen(offered, scored.slice(0, pick.length + 10).map((x) => x.j).concat(left.map((x) => x.j)), Date.now()) });
+    await chrome.storage.local.set({ [K.offered]: A.markSeen(offered, pick.concat(scored.filter((x) => pick.indexOf(x) === -1).slice(0, 10)).map((x) => x.j).concat(left.map((x) => x.j)), Date.now()) });
     const leftOut = left.length ? ' Left out ' + left.length + ' you cannot apply for (' + left.slice(0, 2).map((x) => x.j.company + ': ' + x.why).join('; ') + (left.length > 2 ? '; ...' : '') + ').' : '';
     // The must-haves those C and D jobs asked for most. One you really have
     // but never put in your profile is the cheapest grade you will ever gain.
@@ -407,7 +418,7 @@
       weak: weak.slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, url: x.j.url, fit: x.fit, grade: x.grade, missing: (x.must && x.must.missing) || [] })),
       missingMost,
       // The next best, not sent this run: shown so you can see what else fits.
-      more: scored.slice(pick.length, pick.length + 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, url: x.j.url })),
+      more: scored.filter((x) => pick.indexOf(x) === -1).slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, url: x.j.url })),
       // Ones that fit but you cannot apply for, with the posting's words.
       left: left.slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', url: x.j.url, why: x.why, said: x.said })),
       reason: (added

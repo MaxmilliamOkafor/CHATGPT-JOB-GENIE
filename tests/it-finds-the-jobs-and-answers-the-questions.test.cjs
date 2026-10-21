@@ -91,7 +91,7 @@ t('Autopilot never re-applies: submitted, applied, queued and exported jobs are 
   /!applied\[key\] && !inQueue\.has\(key\) && !A\.wasExported\(taken, j\.url\)/.test(ap) && /jg_submitted/.test(ap), 'no dedupe');
 t('Autopilot keeps only jobs fitting your profile, best first', /x\.fit >= c\.minFit/.test(ap) && /sort\(\(a, b\) => [^\n]*b\.fit - a\.fit/.test(ap), 'no fit filter');
 t('...and only where you would grade A or B: a job missing a must-have is not sent', /x\.grade !== 'C' && x\.grade !== 'D'/.test(ap) && /weak\.push\(x\)/.test(ap) && /missingMost/.test(ap), 'no grade gate');
-t('Autopilot applies to at most 10 a run, with nothing to set', /perRun: 10/.test(ap) && /scored\.slice\(0, o\.limit \|\| c\.perRun\)/.test(ap), 'no cap');
+t('Autopilot applies to at most 10 a run, with nothing to set', /perRun: 10/.test(ap) && /pick\.length >= \(o\.limit \|\| c\.perRun\)/.test(ap), 'no cap');
 t('there is no scheduler: it runs when you press it', !/chrome\.alarms/.test(ap) && !/jgAutopilot|Every day at/.test(read('apply-for-me-ui.js')), 'scheduler still there');
 t('Autopilot loads your profile itself instead of asking you to open the popup',
   /async function loadProfile\(given, session\)/.test(ap) && /rest\/v1\/profiles\?user_id=eq\./.test(ap) && !/Open the Job Genie popup once/.test(ap), 'profile not loaded');
