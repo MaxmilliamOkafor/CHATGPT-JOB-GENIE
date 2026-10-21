@@ -328,11 +328,24 @@
         await chrome.storage.local.set({ [G.KEY]: sightings });
       } catch (e) {}
     }
+    // ONLY WHERE YOU CAN GRADE A OR B. An AI screener (Workday HiredScore,
+    // Pinpoint, Civisoft) puts anyone missing a basic qualification below
+    // everyone who meets them all, and the recruiter reads from the top.
+    // An application graded C or D is one nobody opens, so it is not sent;
+    // what it lacked is listed, so a skill you have but never added to
+    // your profile can be added. A posting with no requirements list
+    // still goes by fit.
+    const weak = [];
     const ranked = fresh.map((j) => {
       const r = M.score(j.text || j.title, corpus);
-      return { j, fit: r ? r.score : null, ghost: G ? G.why(j, sightings, Date.now()) : '' };
+      return { j, fit: r ? r.score : null, grade: r ? r.grade : null, must: r ? r.must : null, ghost: G ? G.why(j, sightings, Date.now()) : '' };
     }).filter((x) => x.fit !== null && x.fit >= c.minFit)
-      .sort((a, b) => b.fit - a.fit || String(b.j.postedAt || '').localeCompare(String(a.j.postedAt || '')));
+      .filter((x) => {
+        if (x.grade !== 'C' && x.grade !== 'D') return true;
+        weak.push(x);
+        return false;
+      })
+      .sort((a, b) => (a.grade === 'A' ? 0 : 1) - (b.grade === 'A' ? 0 : 1) || b.fit - a.fit || String(b.j.postedAt || '').localeCompare(String(a.j.postedAt || '')));
     // A job you cannot apply for (citizens only, a clearance, no
     // sponsorship where you have no right to work, a language you do not
     // list, a closing date that has passed) is left out, with the
@@ -370,7 +383,7 @@
     const pick = scored.slice(0, o.limit || c.perRun);
     let added = 0;
     if (pick.length) {
-      const r = await B.handle({ action: 'JG_BULK_ADD', items: pick.map((x) => ({ url: x.j.url, title: x.j.title, company: x.j.company, source: 'Autopilot (fit ' + x.fit + '%' + (x.note ? ', ' + x.note : '') + (x.ghost ? ', probably not a live opening: ' + x.ghost : '') + ')' })) });
+      const r = await B.handle({ action: 'JG_BULK_ADD', items: pick.map((x) => ({ url: x.j.url, title: x.j.title, company: x.j.company, source: 'Autopilot (fit ' + x.fit + '%' + (x.grade ? ', grade ' + x.grade : '') + (x.note ? ', ' + x.note : '') + (x.ghost ? ', probably not a live opening: ' + x.ghost : '') + ')' })) });
       added = r.added || 0;
       await B.handle({ action: 'JG_BULK_START' });
       await chrome.storage.local.set({ [K.taken]: A.markExported(taken, pick.map((x) => x.j.url)) });
@@ -379,10 +392,20 @@
     // A job left out is not checked and shown again either.
     await chrome.storage.local.set({ [K.offered]: A.markSeen(offered, scored.slice(0, pick.length + 10).map((x) => x.j).concat(left.map((x) => x.j)), Date.now()) });
     const leftOut = left.length ? ' Left out ' + left.length + ' you cannot apply for (' + left.slice(0, 2).map((x) => x.j.company + ': ' + x.why).join('; ') + (left.length > 2 ? '; ...' : '') + ').' : '';
+    // The must-haves those C and D jobs asked for most. One you really have
+    // but never put in your profile is the cheapest grade you will ever gain.
+    const asked = {};
+    for (const x of weak) for (const m of (x.must && x.must.missing) || []) asked[m] = (asked[m] || 0) + 1;
+    const missingMost = Object.keys(asked).sort((a, b) => asked[b] - asked[a]).slice(0, 8).map((m) => ({ requirement: m, jobs: asked[m] }));
+    const weakNote = weak.length ? ' Not sent: ' + weak.length + ' that would grade C or D (a must-have missing from your profile'
+      + (missingMost.length ? ', most often ' + missingMost.slice(0, 3).map((m) => m.requirement).join(', ') + '; add any you have to your profile' : '') + ').' : '';
     return finish({
       ok: true, companies: companies.length, seeded, discovered: found, named, dropped, fetched: fetched.all.length,
       matched: matched.length, eligible: scored.length, queued: added,
-      top: pick.slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, url: x.j.url, ghost: x.ghost || '' })),
+      top: pick.slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, grade: x.grade || '', url: x.j.url, ghost: x.ghost || '' })),
+      // Fit your titles but would grade C or D: what each one lacked.
+      weak: weak.slice(0, 10).map((x) => ({ title: x.j.title, company: x.j.company, url: x.j.url, fit: x.fit, grade: x.grade, missing: (x.must && x.must.missing) || [] })),
+      missingMost,
       // The next best, not sent this run: shown so you can see what else fits.
       more: scored.slice(pick.length, pick.length + 10).map((x) => ({ title: x.j.title, company: x.j.company, location: x.j.location || '', fit: x.fit, url: x.j.url })),
       // Ones that fit but you cannot apply for, with the posting's words.
@@ -390,7 +413,7 @@
       reason: (added
         ? 'Found ' + scored.length + ' job' + (scored.length === 1 ? '' : 's') + ' that fit you. Applying to the best ' + added + '.'
         : (matched.length ? 'No new jobs fit you well enough today (' + matched.length + ' matched your titles, all already offered, applied to or below ' + c.minFit + '% fit).'
-          : 'No open jobs matched your titles and locations at the ' + companies.length + ' companies checked.')) + leftOut,
+          : 'No open jobs matched your titles and locations at the ' + companies.length + ' companies checked.')) + leftOut + weakNote,
     });
   }
 

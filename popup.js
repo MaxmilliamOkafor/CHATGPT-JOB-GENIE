@@ -5558,6 +5558,15 @@ class ATSTailor {
         'required-qualifications': (w) => 'Required by the ad: ' + w.shown + ' of ' + w.total + ' shown in your work history (Workday grades on these).'
           + (w.listedOnly && w.listedOnly.length ? ' Only in your skills list: ' + w.listedOnly.slice(0, 8).map(esc).join(', ') + '.' : '')
           + (w.absent && w.absent.length ? ' Not on your CV: ' + w.absent.slice(0, 8).map(esc).join(', ') + '.' : ''),
+        'screener-grade': (w) => {
+          const rows = w.rows || [];
+          const short = rows.filter((r) => r.status !== 'met').slice(0, 8);
+          const icon = { A: '🟢', B: '🟢', C: '🟠', D: '🔴' }[w.grade] || '';
+          return '<b>' + icon + ' AI screener grade: ' + esc(w.grade) + '</b> | Must-haves ' + w.must.met + '/' + w.must.total
+            + (w.preferred.total ? ' | Preferred ' + w.preferred.met + '/' + w.preferred.total : '')
+            + (short.length ? '<br>' + short.map((r) => (r.kind === 'must' ? 'Must-have ' : 'Preferred ') + '<b>' + esc(r.requirement) + '</b>: '
+              + (r.status === 'partial' ? 'skills list only' : 'not on your CV')).join('<br>') : '');
+        },
         'ad-asks': (w) => 'The job ad asks for ' + (w.samples || []).map(esc).join('; ') + '.',
         'invented-numbers': (w) => '🚨 A figure your CV never gave, check it before sending: '
           + (w.samples || []).slice(0, 4).map((x) => esc(x.figures.join(', ')) + ' in the ' + esc(x.where) + ' ("' + esc(x.line.slice(0, 70)) + '")').join('; ') + '.',
@@ -9129,6 +9138,20 @@ class ATSTailor {
           // fewer, the run is sent again with the number it names rather
           // than stopping; keywordCoverageTarget still carries them all.
           requirements: ATSTailor.topRequirements(keywords, reqLimit),
+          // The criteria an AI screener grades on (HiredScore, Pinpoint,
+          // Ashby, Civisoft): each must-have, alternatives joined by "or",
+          // with the ad's own sentence, then the preferred ones. The server
+          // proves each one the profile supports in a work bullet.
+          screenerCriteria: (() => {
+            try {
+              const JM = window.JobMatch, JR = window.JDRequirements;
+              if (!JM || !JR) return undefined;
+              const reqs = (JR.extract(String(this.currentJob.description || '')).requirements || []).filter((r) => r && r.coverage !== false);
+              const must = JM.mustHaves(reqs).map((g) => ({ requirement: g.any.join(' or '), kind: 'must', adSays: g.evidence }));
+              const pref = reqs.filter((r) => r.status === 'preferred').map((r) => ({ requirement: r.label, kind: 'preferred', adSays: r.evidence || '' }));
+              return must.concat(pref).slice(0, 12);
+            } catch (e) { return undefined; }
+          })(),
           keywordCoverageTarget: { minimum: 90, ideal: 100, keywords: keywords.all || [], highPriority: keywords.highPriority || [] },
           aiProvider: this.aiProvider, // Pass selected AI provider
           userProfile: {
@@ -9903,6 +9926,15 @@ class ATSTailor {
             const rq = RecruiterAudit.requiredQualifications && RecruiterAudit.requiredQualifications(this.generatedDocuments.cv, this.generatedDocuments.keywords);
             audited.report.warnings = audited.report.warnings.filter((w) => w.kind !== 'required-qualifications');
             if (rq && (rq.listedOnly.length || rq.absent.length)) audited.report.warnings.push(Object.assign({ kind: 'required-qualifications' }, rq));
+          } catch (e) {}
+          // The grade an AI screener gives this CV, with the line it would quote.
+          try {
+            const JM = window.JobMatch;
+            const jd = (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '';
+            const sc = JM && JM.screenCv ? JM.screenCv(jd, this.generatedDocuments.cv) : null;
+            audited.report.warnings = audited.report.warnings.filter((w) => w.kind !== 'screener-grade');
+            this.generatedDocuments.screener = sc;
+            if (sc && sc.grade) audited.report.warnings.unshift(Object.assign({ kind: 'screener-grade' }, sc));
           } catch (e) {}
           console.log('[ATS Tailor] Recruiter audit:', audited.report.fixes.length, 'fixes,',
             audited.report.warnings.length, 'warnings,', audited.report.timingMs + 'ms');

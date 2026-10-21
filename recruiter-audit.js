@@ -1020,6 +1020,63 @@
     return i === short.length;
   }
 
+  // ===================================================================
+  // THE DEGREE, IN THE WORDS THE AD USES FOR IT
+  // -------------------------------------------------------------------
+  // "Bachelor's degree required" is a filter on Optimatch, a box on
+  // HiredScore ("Relevant academic degree") and the word a recruiter
+  // types into a Boolean search. An LLM knows a BSc is a bachelor's; a
+  // keyword filter and a search for "bachelor" do not. Where the posting
+  // asks for that level of degree, an education line that opens with the
+  // abbreviation gains the full name before it: "BSc Computer Science"
+  // becomes "Bachelor of Science (BSc) in Computer Science". Only the
+  // education section, only a degree the CV already states.
+  // ===================================================================
+  const _DEGREES = [
+    { re: /^(B\.?\s?Sc\.?|BS)(?=\s|,|$)/, full: 'Bachelor of Science', level: 'bachelor' },
+    { re: /^(B\.?\s?A\.?)(?=\s|,|$)/, full: 'Bachelor of Arts', level: 'bachelor' },
+    { re: /^(B\.?\s?Eng\.?)(?=\s|,|$)/, full: 'Bachelor of Engineering', level: 'bachelor' },
+    { re: /^(BBA)(?=\s|,|$)/, full: 'Bachelor of Business Administration', level: 'bachelor' },
+    { re: /^(B\.?\s?Com\.?)(?=\s|,|$)/, full: 'Bachelor of Commerce', level: 'bachelor' },
+    { re: /^(LLB)(?=\s|,|$)/, full: 'Bachelor of Laws', level: 'bachelor' },
+    { re: /^(M\.?\s?Sc\.?|MS)(?=\s|,|$)/, full: 'Master of Science', level: 'master' },
+    { re: /^(M\.?\s?A\.?)(?=\s|,|$)/, full: 'Master of Arts', level: 'master' },
+    { re: /^(M\.?\s?Eng\.?)(?=\s|,|$)/, full: 'Master of Engineering', level: 'master' },
+    { re: /^(MBA)(?=\s|,|$)/, full: 'Master of Business Administration', level: 'master' },
+    { re: /^(Ph\.?\s?D\.?|DPhil)(?=\s|,|$)/, full: 'Doctor of Philosophy', level: 'doctorate' },
+  ];
+  const _LEVEL_ASKED = {
+    bachelor: /\bbachelor'?s?\b|\bundergraduate degree\b|\b(?:university|college|third[- ]level) degree\b/i,
+    master: /\bmaster'?s?\b|\bpostgraduate degree\b/i,
+    doctorate: /\bph\.?\s?d\b|\bdoctorate\b|\bdoctoral\b/i,
+  };
+  function degreeInAdWords(cvText, jdText) {
+    const text = String(cvText || '');
+    const jd = String(jdText || '');
+    if (!text || !jd) return { text, expanded: [] };
+    const lines = text.split('\n');
+    const expanded = [];
+    let inEdu = false;
+    for (let i = 0; i < lines.length; i++) {
+      const bare = lines[i].trim();
+      if (/^\s*EDUCATION(?:\s+(?:&|AND)\s+[A-Z ]+)?\s*:?\s*$/i.test(bare)) { inEdu = true; continue; }
+      if (inEdu && _ANY_HEAD.test(bare) && !/^\s*EDUCATION/i.test(bare)) { inEdu = false; continue; }
+      if (!inEdu || !bare) continue;
+      const lead = bare.replace(/^[-•*]\s*/, '');
+      for (const d of _DEGREES) {
+        const m = lead.match(d.re);
+        if (!m || !_LEVEL_ASKED[d.level].test(jd)) continue;
+        if (lead.toLowerCase().indexOf(d.full.toLowerCase()) !== -1) break;
+        const rest = lead.slice(m[0].length).replace(/^\s*(?:in\s+|,\s*)?/i, '');
+        const rebuilt = d.full + ' (' + m[1] + ')' + (rest ? ' in ' + rest : '');
+        lines[i] = lines[i].replace(lead, rebuilt);
+        expanded.push(m[1]);
+        break;
+      }
+    }
+    return { text: lines.join('\n'), expanded };
+  }
+
   function pairJdAcronyms(cvText, jdText) {
     if (!cvText || !jdText) return { text: cvText || '', paired: [] };
     const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -8750,6 +8807,15 @@
         }
       } catch (e) {}
     }
+    if (f.acronymPairing && jdText && outCV) {
+      try {
+        const d = degreeInAdWords(outCV, jdText);
+        if (d.expanded.length) {
+          outCV = d.text;
+          report.fixes.push('Wrote ' + d.expanded.join(', ') + ' out in full, as the posting asks for that degree level, so a degree filter and a search for it both find it');
+        }
+      } catch (e) {}
+    }
 
     if (f.titleEcho && jdTitle) {
       const cv = echoJobTitle(outCV, jdTitle, { kind: 'cv' });
@@ -9512,6 +9578,7 @@
     quantificationAudit,
     mirrorJdVocabulary,
     pairJdAcronyms,
+    degreeInAdWords,
     stripJsonEnvelope,
     ensureExperienceHeading,
     repairRoleHeaders,
