@@ -59,5 +59,16 @@ console.log('\nA DIFFERENT LINE IS NOT MISTAKEN FOR ONE');
   t('  a mid-word match is not a restatement', b[2] === 'Customer Advocacy Leadership Programme', JSON.stringify(b));
 }
 
+console.log('\nAN OLD HEADLINE WITH NO TITLE WORD IS STILL THE HEADLINE');
+{
+  // "Desktop Support" has no Engineer or Manager in it, and the new
+  // title went in above it: two headlines under the name.
+  const cvText = 'Maxmilliam Okafor\nDesktop Support\nDublin, Ireland | +353 087 426 1508 | Email: maxokafordev@gmail.com\nPROFESSIONAL EXPERIENCE\nMeta January 2023 - Present\nSoftware Engineer\n- Built the thing.';
+  const out = ensureHeadline(cvText, 'IT Support Specialist', 'Acme').text.split('\n');
+  t('  the old line is replaced, not stacked under a new one', out[1] === 'IT Support Specialist' && /^Dublin/.test(out[2]), JSON.stringify(out.slice(0, 3)));
+  const noHead = ensureHeadline('Maxmilliam Okafor\nDublin | maxokafordev@gmail.com\nPROFESSIONAL EXPERIENCE\nMeta January 2023 - Present\nSoftware Engineer\n- Built it.', 'IT Support Specialist', 'Acme').text.split('\n');
+  t('  a contact line directly under the name is never taken for a headline', noHead[1] === 'IT Support Specialist' && /^Dublin/.test(noHead[2]), JSON.stringify(noHead.slice(0, 3)));
+}
+
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
 process.exit(FAIL ? 1 : 0);

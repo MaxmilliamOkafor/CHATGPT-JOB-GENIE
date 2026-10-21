@@ -2637,6 +2637,19 @@
       _dropEcho();
       return { text: lines.join('\n'), added: false, replaced: true, headline, was: next };
     }
+    // THE SLOT IS THE SLOT, TITLE WORD OR NOT. "Desktop Support" carries
+    // no word like Engineer or Manager, so the branch below did not see
+    // it as a headline and a second one went in above it: the CV read
+    // "IT Support Specialist / Desktop Support" under the name. A short
+    // line sitting between the name and the contact line is the line
+    // under the name, whatever words it uses.
+    const _afterNext = (lines[nameAt + 2] || '').trim();
+    const _contactBelow = /@|\||\+?\d[\d\s()-]{7,}|linkedin\.com|https?:\/\//i.test(_afterNext);
+    if (next && _contactBelow && !_TITLE_WORD.test(next) && next.indexOf('|') === -1 && next.indexOf('@') === -1
+      && !/\d/.test(next) && !_ANY_HEAD.test(next) && next.split(/\s+/).length <= 8) {
+      lines[nameAt + 1] = headline;
+      return { text: lines.join('\n'), added: false, replaced: true, headline, was: next };
+    }
     if (next && _TITLE_WORD.test(next) && next.indexOf('|') === -1
       && next.indexOf('@') === -1 && next.split(/\s+/).length <= 8) {
       // A HEADLINE THIS CODE DID NOT WRITE IS NOT AUTOMATICALLY TRUE.
