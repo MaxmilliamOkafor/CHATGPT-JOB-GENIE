@@ -245,10 +245,29 @@
   }
   const CLOSED = /no longer accepting|position has been filled|posting (is|has been) closed|job (is )?no longer available|this (job|position|posting|role) (is |has )?(closed|expired|been filled|no longer)|applications? (are|is) (now )?closed/i;
 
+  // WORKDAY'S START CHOICES: only "Apply Manually". "Autofill with Resume"
+  // lets Workday's parser rewrite your history, and "Use My Last
+  // Application" re-sends an old one; both are links into /apply/, which
+  // the matcher below would otherwise accept as the application.
+  const WD_NOT_MANUAL = /autofill ?with ?resume|use ?my ?last ?application|autofillWithResume|useMyLastApplication|^autofill application$/i;
+  function workdayManual() {
+    const byAid = deepAll('[data-automation-id="applyManually"]', 3).find(enabled);
+    if (byAid) return byAid;
+    const byHref = deepAll('a[href*="applyManually" i]', 3).find(enabled);
+    if (byHref) return byHref;
+    return deepAll('button,a,[role="button"]', 200).filter(enabled)
+      .find((el) => /^(apply manually|manuell bewerben|postuler manuellement|(postular|solicitar) manualmente|candidatar(-se)? manualmente|candidati manualmente|handmatig solliciteren|aplikuj ręcznie)$/i.test(controlText(el))) || null;
+  }
   function applyTrigger() {
+    // A Workday start dialog is open: Apply Manually, and nothing else.
+    if (/myworkday(jobs|site)\.com$/i.test(location.hostname)) {
+      const manual = workdayManual();
+      if (manual) return manual;
+    }
     // A link straight to the application on a known ATS, or the site's own
     // apply path: followed in this tab.
-    const links = deepAll('a[href]', 400).filter((a) => visible(a));
+    const links = deepAll('a[href]', 400).filter((a) => visible(a))
+      .filter((a) => !WD_NOT_MANUAL.test(controlText(a) + ' ' + (a.getAttribute('href') || '') + ' ' + (a.getAttribute('data-automation-id') || '')));
     const ats = links.find((a) => {
       const h = a.getAttribute('href') || '';
       return /greenhouse\.io|lever\.co|ashbyhq\.com|rippling|smartrecruiters|workable|recruitee|teamtailor|bamboohr|jobvite|myworkdayjobs|icims|\/apply\b|\/application\b/i.test(h)
@@ -262,7 +281,8 @@
     return deepAll('button,a,[role="button"]', 300).filter(enabled).find((el) => {
       const t = controlText(el);
       return t.length <= 40 && /^(apply( now| for this (job|position|role)| to this job| here| online)?|start (your )?application|begin application|i'?m interested|(jetzt )?bewerben|postuler|candidater|solicitar|aplicar|candidatarse|candidati|solliciteren|aplikuj)\b/i.test(t)
-        && !/submit|applied|withdraw|save|easy apply|linkedin|indeed/i.test(t);
+        && !/submit|applied|withdraw|save|easy apply|linkedin|indeed/i.test(t)
+        && !WD_NOT_MANUAL.test(t + ' ' + (el.getAttribute('href') || '') + ' ' + (el.getAttribute('data-automation-id') || ''));
     }) || null;
   }
 

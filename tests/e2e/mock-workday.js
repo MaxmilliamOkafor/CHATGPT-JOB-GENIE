@@ -219,6 +219,7 @@ function Upload({ aid, label, files, set }) {
 
 /* ---------------- pages ---------------- */
 
+const PLAIN_DIALOG = location.hostname.startsWith("initech.");
 function JobPage({ onApply }) {
   const [modal, setModal] = useState(false);
   return h(
@@ -239,12 +240,24 @@ function JobPage({ onApply }) {
         "REST APIs, CI/CD. Nice to have: Kubernetes, Terraform. Python and AWS experience is essential."
     ),
     h("a", { "data-automation-id": "adventureButton", role: "button", href: "#", onClick: (e) => (e.preventDefault(), setModal(true)) }, t("Apply")),
-    modal &&
+    modal && !PLAIN_DIALOG &&
       h(
         "div",
         { role: "dialog" },
         h("a", { "data-automation-id": "autofillWithResume", href: "#", onClick: (e) => (e.preventDefault(), onApply("autofill")) }, t("Autofill with Resume")),
         h("a", { "data-automation-id": "applyManually", href: "#", onClick: (e) => (e.preventDefault(), onApply("manual")) }, t("Apply Manually"))
+      ),
+    // A tenant like CDW's: plain links into /apply/, no automation ids, not
+    // marked as a dialog, "Use My Last Application" and "Autofill with
+    // Resume" before "Apply Manually".
+    modal && PLAIN_DIALOG &&
+      h(
+        "div",
+        { className: "start-your-application" },
+        h("h3", null, "Start Your Application"),
+        h("a", { href: JOB_PATH + "/apply/useMyLastApplication", onClick: (e) => (e.preventDefault(), onApply("last")) }, "Use My Last Application"),
+        h("a", { href: JOB_PATH + "/apply/autofillWithResume", onClick: (e) => (e.preventDefault(), onApply("autofill")) }, "Autofill with Resume"),
+        h("a", { href: JOB_PATH + "/apply/applyManually", onClick: (e) => (e.preventDefault(), onApply("manual")) }, "Apply Manually")
       )
   );
 }
@@ -505,7 +518,7 @@ function App() {
   useEffect(() => {
     if (route !== "job") history.replaceState(null, "", `${JOB_PATH}/apply/autofillWithResume`);
   }, [route]);
-  if (route === "job") return h(JobPage, { onApply: () => setRoute("auth") });
+  if (route === "job") return h(JobPage, { onApply: (how) => (localStorage.setItem("startChoice", how), setRoute("auth")) });
   if (route === "auth") return h(AuthPage, { onDone: () => setRoute("resume") });
   if (route === "resume") return h(ResumePage, { files, setFiles, onContinue: () => setRoute("wizard") });
   if (route === "submitted") return h("main", null, h("h2", null, t("Application Submitted")), h("p", null, t("Thank you for applying.")));

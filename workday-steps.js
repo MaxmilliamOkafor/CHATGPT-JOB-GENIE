@@ -745,7 +745,9 @@
   async function preStep(o) {
     if (!isWorkday()) return null;
     const d = D();
-    const manual = d.byAid('applyManually') || (d.qa('[role="dialog"]').some(d.isVisible) ? d.buttonByText(d.MANUAL_RX) : null);
+    // Apply Manually, never "Autofill with Resume" or "Use My Last
+    // Application": by its id, its link, or its words, dialog or not.
+    const manual = d.byAid('applyManually') || d.qa('a[href*="applyManually" i]').find(d.isVisible) || d.buttonByText(d.MANUAL_RX);
     if (manual) { await d.humanClick(manual); return { state: 'opening', label: 'Apply Manually' }; }
     // "Sign in with email" before the email box appears.
     const withEmail = d.byAid('signInWithEmail') || d.buttonByText(/^(sign in|log ?in|continue|apply) with (e-?mail|email address)$|^mit e-?mail anmelden$|^se connecter avec (l'|un )?e-?mail|^iniciar sesión con (el )?correo/iu);

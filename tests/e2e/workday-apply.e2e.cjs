@@ -193,6 +193,8 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? 'PASS 
   const oldAccounts = await OLD.evaluate(() => localStorage.getItem('accounts') || '');
   check('existing account with another password: Forgot password is used', r.steps.some((s) => s.did === 'forgot-password') && r.steps.some((s) => s.did === 'reset-password'), JSON.stringify(r.steps.map((s) => s.did)));
   check('...the tenant password is now your saved one', /Str0ng!Pass#1/.test(oldAccounts), oldAccounts);
+  const choice = await OLD.evaluate(() => localStorage.getItem('startChoice') || '');
+  check('a start dialog with plain links: Apply Manually, never Use My Last Application or Autofill with Resume', choice === 'manual', choice);
   check('...and the application goes through to Submit', r.state === 'submitted' && (await mockOf(OLD)).route === 'submitted'
     && r.steps.filter((s) => s.did === 'sign-in').length >= 2, r.state + ' / ' + r.reason);
 
