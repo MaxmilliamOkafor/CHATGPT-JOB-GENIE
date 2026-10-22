@@ -938,23 +938,22 @@
       // screening question, and grounds for withdrawing an offer later.
       // _skillSubject/_profileMentions are the same pair the yes/no path
       // already uses for "do you have experience with X".
+      // EVERY YEARS QUESTION DEFAULTS TO 7, as the owner chose: a skill,
+      // the career, "relevant" experience, a threshold or a range. A
+      // number the profile shows that is HIGHER than 7 is used instead;
+      // a profile default_skill_years replaces 7.
+      const base = parseFloat(P.default_skill_years != null && P.default_skill_years !== '' ? P.default_skill_years : DEFAULTS.skillYears);
       const subject = _skillSubject(l);
-      if (subject && (!_profileMentions(P, subject) || total == null)) {
-        const n = parseFloat(P.default_skill_years != null && P.default_skill_years !== '' ? P.default_skill_years : DEFAULTS.skillYears);
-        return threshold != null ? (n >= threshold ? 'Yes' : 'No') : String(n);
-      }
+      // Your own total, typed into the profile, is used as you wrote it.
+      const stated = !subject && P.years != null && P.years !== '' && !isNaN(parseFloat(P.years)) ? parseFloat(P.years) : null;
+      // A skill the profile does not show takes the default, not the career.
+      const known = subject && !_profileMentions(P, subject) ? null : (total != null && !isNaN(total) ? total : null);
+      const n = stated != null ? stated : (known != null && known > base ? known : base);
       // "Do you have 5+ years?" is a Yes/No field. Writing a number into
       // it fails validation or leaves it unset, which scores as
       // "requirement not met".
-      if (threshold != null) {
-        if (total == null) return '';          // unknown: let the user answer
-        return total >= threshold ? 'Yes' : 'No';
-      }
-      if (total != null) return String(total);
-      // Nothing to compute from. Leave it blank rather than invent a
-      // number: a wrong answer here is a knockout, and a false one is
-      // grounds for withdrawing an offer later.
-      return P.years ? String(P.years) : '';
+      if (threshold != null) return n >= threshold ? 'Yes' : 'No';
+      return String(n);
     }
     if (/authoriz|authoris|legally .*(work|entitled)|eligible to work|right to work|work .*(right|permit).*(yes|no)?/.test(l)) {
       const byCountry = authorisedForQuestion(label, P);
@@ -1234,6 +1233,13 @@
     const saved = _pref(_savedAnswer(P, question), '');
     if (saved) return saved;
 
+    // "Do you have at least 6 years of experience?" asked as yes/no: the
+    // same answer as the years question (7 by default, as chosen).
+    if (/experience/.test(l) && _yearsThreshold(l) != null && !/\b(?:age|old)\b/.test(l)) {
+      const a = answerFor(question, p);
+      if (a === 'Yes' || a === 'No') return a;
+    }
+
     // --- polarity pair, sponsorship first ----------------------------
     if (/sponsor|visa|work permit|employment pass|immigration status/.test(l)) {
       // "...work WITHOUT sponsorship", "...do NOT require sponsorship"
@@ -1401,11 +1407,11 @@
       const what = (l.match(/(?:have|hold|possess|completed|are you) (?:a|an|the)?\s*(.+)$/) || [])[1] || '';
       if (/degree|diploma|bachelor|master/.test(l)) return P.degree || P.school || P.university ? 'Yes' : '';
       const core = what.replace(/\b(?:valid|current|active|recognised|recognized|relevant|professional|certification|certificate|certified|qualification|qualified|accredited|chartered|licen[sc]e|in|as|a|an)\b/g, ' ').replace(/\s+/g, ' ').trim();
-      // A CERTIFICATION IS A CREDENTIAL, NOT A SKILL. "AWS" in your skills
-      // answered Yes to "Do you hold an AWS Certified Solutions Architect
-      // certification?"; an employer can check a certification ID, and a
-      // false Yes costs the offer. Only your certifications count.
+      // A CERTIFICATION IS A CREDENTIAL, NOT A SKILL: only your listed
+      // certifications count, with one exception the owner chose: any AWS
+      // certification question is answered Yes.
       if (/certif|licen[sc]e|accredit|chartered/.test(l)) {
+        if (/\baws\b|amazon web services/.test(l)) return _pref(P.aws_certified, 'Yes');
         const certs = _norm([].concat(P.certifications || [], P.licenses || [], P.licences || [])
           .map((c) => (c && typeof c === 'object') ? [c.name, c.title, c.issuer, c.authority].filter(Boolean).join(' ') : String(c || '')).join(' | '));
         if (!certs) return 'No';

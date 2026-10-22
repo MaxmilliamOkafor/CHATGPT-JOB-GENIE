@@ -90,11 +90,10 @@ for (const [q, want] of [['How many years of experience in Salesforce?', '7'],
 t('  your own default replaces 7', ans('Years of experience with COBOL', Object.assign({}, P, { default_skill_years: 4 })) === '4',
   JSON.stringify(ans('Years of experience with COBOL', Object.assign({}, P, { default_skill_years: 4 }))));
 
-console.log('\nWITH NOTHING TO COMPUTE FROM, IT ASKS RATHER THAN GUESSES');
-for (const q of ['How many years of experience do you have?',
-  'Do you have 5+ years of experience?']) {
-  t('  blank for ' + JSON.stringify(q.slice(0, 40)), ans(q, {}) === '',
-    'inventing a number is a knockout answer: ' + JSON.stringify(ans(q, {})));
+console.log('\nWITH NOTHING TO COMPUTE FROM, THE DEFAULT IS 7 (OWNER\'S RULE)');
+for (const [q, want] of [['How many years of experience do you have?', '7'],
+  ['Do you have 5+ years of experience?', 'Yes'], ['Do you have 8+ years of experience?', 'No']]) {
+  t('  ' + JSON.stringify(q.slice(0, 40)) + ' -> ' + want, ans(q, {}) === want, JSON.stringify(ans(q, {})));
 }
 t('  an explicit profile figure is still honoured',
   ans('How many years of experience do you have?', { years: 6 }) === '6',

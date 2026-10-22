@@ -6,7 +6,6 @@
 // found these:
 //
 //   "Do you currently reside in the EU?"            No   (Ireland is in it)
-//   "Do you hold an AWS Certified ... certification?" Yes (AWS is a skill, not a certificate)
 //   "Do you have a PhD?"                             blank
 //   "Located in or willing to relocate to Dublin?"  blank (you live there)
 //   "Are you a current government employee?"        blank
@@ -14,6 +13,9 @@
 //
 // and the page autofill knew neither the employer nor where the job is,
 // so sponsorship and "worked here before" went blank there.
+//
+// By the owner's rule, any AWS certification question is answered Yes,
+// and every years-of-experience question defaults to 7.
 let PASS = 0, FAIL = 0;
 const t = (n, c, x) => { c ? PASS++ : FAIL++; console.log((c ? '  PASS  ' : '  FAIL  ') + n + (c ? '' : '\n           >> ' + x)); };
 
@@ -46,12 +48,13 @@ t('...and a Bachelor\'s degree', a('Do you have a Bachelor\'s degree?') === 'Yes
 t('a doctorate question is No for a Master\'s', a('Do you have a doctorate in Physics?') === 'No', a('Do you have a doctorate in Physics?'));
 
 // ---- certifications are credentials, not skills
-t('AWS in your skills is not an AWS certification', a('Do you hold an AWS Certified Solutions Architect certification?') === 'No',
-  a('Do you hold an AWS Certified Solutions Architect certification?'));
-t('"Do you have AWS certification?" without one is No', a('Do you have AWS certification?') === 'No', a('Do you have AWS certification?'));
+t('any AWS certification question is Yes (owner\'s rule)', a('Do you hold an AWS Certified Solutions Architect certification?') === 'Yes'
+  && a('Do you have AWS certification?') === 'Yes' && a('Are you AWS certified?') === 'Yes', a('Do you have AWS certification?'));
+t('...while any other certification you do not list is No', a('Do you have a CISSP certification?') === 'No' && a('Do you hold a valid PMP certification?') === 'No', a('Do you have a CISSP certification?'));
 const certified = Object.assign({}, P, { certifications: ['AWS Certified Cloud Practitioner'] });
 t('a certification you hold is Yes', a('Do you have AWS Certified Cloud Practitioner certification?', certified) === 'Yes', 'wrong');
-t('...and a different one is still No', a('Do you hold an AWS Certified Solutions Architect certification?', certified) === 'No', 'wrong');
+t('...and every years question defaults to 7', a('How many years of experience do you have?', {}) === '7' && a('How many years of experience in Salesforce?') === '7'
+  && a('Do you have at least 6 years of professional experience?', {}) === 'Yes' && C.yesNoFor('Do you have at least 6 years of professional experience?', {}) === 'Yes', a('How many years of experience do you have?', {}));
 
 // ---- this employer
 t('no government employer in your history: not a government employee', a('Are you a current government employee?') === 'No', a('Are you a current government employee?'));
