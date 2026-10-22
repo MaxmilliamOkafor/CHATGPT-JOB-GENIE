@@ -17,6 +17,8 @@ const HOST = 'acme.wd5.myworkdayjobs.com';
 const JOB_URL = 'https://' + HOST + '/en-US/External/job/London/Senior-Software-Engineer_R-12345';
 const DE_HOST = 'globex.wd3.myworkdayjobs.com';
 const DE_JOB_URL = 'https://' + DE_HOST + '/de-DE/External/job/Berlin/Senior-Software-Engineer_R-777';
+const OLD_HOST = 'initech.wd1.myworkdayjobs.com';
+const OLD_JOB_URL = 'https://' + OLD_HOST + '/en-US/External/job/London/Senior-Software-Engineer_R-555';
 
 // The UMD builds are not in React's "exports": found through its package.json.
 const umd = (pkg, file) => fs.readFileSync(path.join(path.dirname(require.resolve(pkg + '/package.json')), 'umd', file));
@@ -65,6 +67,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? 'PASS 
   };
   await ctx.route('https://' + HOST + '/**', serve);
   await ctx.route('https://' + DE_HOST + '/**', serve);
+  await ctx.route('https://' + OLD_HOST + '/**', serve);
   const sw = ctx.serviceWorkers()[0] || await ctx.waitForEvent('serviceworker', { timeout: 20000 });
   const id = sw.url().split('/')[2];
 
@@ -162,6 +165,36 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? 'PASS 
   check('[de] experience and education', g.work.length === 2 && g.work[0].company === 'Globex' && g.edu.length === 1 && g.edu[0].degree === 'Bachelor', JSON.stringify({ w: g.work.map((w) => w.company), edu: g.edu }));
   check('[de] Ja/Nein screening answers', g.qAuth === 'Ja' && g.qSponsor === 'Nein', JSON.stringify({ a: g.qAuth, s: g.qSponsor }));
   check('[de] stops at the German criminal-record question', r.state === 'needs-you' && /verurteilt|criminal|convict/i.test(r.reason + JSON.stringify(r.flags)), r.reason);
+
+  // 5. An account made earlier on another tenant with a different password
+  // (by you, or another tool): Create Account says it exists, sign-in says
+  // the password is wrong, and "Forgot your password?" with the reset
+  // email from Gmail sets your saved password, then signs in.
+  const OLD = await ctx.newPage();
+  OLD.on('pageerror', (er) => errors.push(er.message));
+  await OLD.goto(OLD_JOB_URL);
+  await OLD.waitForSelector('[data-automation-id="jobPostingDescription"]');
+  await OLD.evaluate((email) => localStorage.setItem('accounts', JSON.stringify({ [email]: 'Other!Pass99' })), PROFILE.email);
+  await ext.evaluate((host) => {
+    // Gmail, stood in for: the reset email holds the tenant's own reset link.
+    window.MailboxCodes = {
+      isOn: async () => true,
+      find: async ({ purpose }) => {
+        if (purpose !== 'reset') return { ok: false, reason: 'not-yet' };
+        const [tab] = await chrome.tabs.query({ url: 'https://' + host + '/*' });
+        const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => localStorage.getItem('resetToken') });
+        const tok = res && res.result;
+        return tok ? { ok: true, link: 'https://' + host + '/en-US/External/passwordreset?start=auth&resetToken=' + tok } : { ok: false, reason: 'not-yet' };
+      },
+    };
+  }, OLD_HOST);
+  r = await apply(OLD_HOST, OLD_JOB_URL);
+  console.log('run 5 (existing account, other password):', r.state, '|', r.reason, '\n  steps:', r.steps.map((s) => s.kind + ':' + s.state + (s.did ? '(' + s.did + ')' : '')).join(' > '));
+  const oldAccounts = await OLD.evaluate(() => localStorage.getItem('accounts') || '');
+  check('existing account with another password: Forgot password is used', r.steps.some((s) => s.did === 'forgot-password') && r.steps.some((s) => s.did === 'reset-password'), JSON.stringify(r.steps.map((s) => s.did)));
+  check('...the tenant password is now your saved one', /Str0ng!Pass#1/.test(oldAccounts), oldAccounts);
+  check('...and the application goes through to Submit', r.state === 'submitted' && (await mockOf(OLD)).route === 'submitted'
+    && r.steps.filter((s) => s.did === 'sign-in').length >= 2, r.state + ' / ' + r.reason);
 
   if (errors.length) console.log('page errors:', errors.slice(0, 5).join(' / '));
   await ctx.close();

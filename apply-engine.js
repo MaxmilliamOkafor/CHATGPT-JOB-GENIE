@@ -171,7 +171,7 @@
     // Workday marks its email box only with data-automation-id="email".
     return c.find((el) => /e-?mail|user.?name|user.?id|login/i.test(labelOf(el) + ' ' + (el.name || '') + ' ' + (el.id || '') + ' ' + (el.autocomplete || '') + ' ' + (el.type || '') + ' ' + (el.getAttribute('data-automation-id') || ''))) || null;
   }
-  const AUTH_COPY = /(sign|log)\s?in\b|create (an )?(account|profile)|register|welcome back|enter your email|continue with (your )?email|existing (candidate|user)|returning (candidate|applicant)|already have an account|anmelden|konto erstellen|se connecter|cr[ée]er un compte|iniciar sesi[óo]n|crear (una )?cuenta|inloggen|account aanmaken/i;
+  const AUTH_COPY = /(sign|log)\s?in\b|create (an )?(account|profile)|register|welcome back|forgot(ten)? (your )?password|reset (your )?password|enter your email|continue with (your )?email|existing (candidate|user)|returning (candidate|applicant)|already have an account|anmelden|konto erstellen|se connecter|cr[ée]er un compte|iniciar sesi[óo]n|crear (una )?cuenta|inloggen|account aanmaken/i;
   function looksLikeAuth() {
     if (hasApplicationForm() && !passwordFields().length) return false;
     if (passwordFields().length) return true;
@@ -398,8 +398,59 @@
       return { state: 'needs-you', code: 'login', reason: 'This site needs an account. Add a job-site login under Settings, Job site accounts, or sign in on the tab.' };
     }
     const text = bodyText(4000);
-    if (/wrong (email|password)|incorrect (email|password)|invalid (email|password|credentials)|might be locked|locked out/i.test(text) && (o.authAttempts || 0) > 0) {
-      return { state: 'needs-you', code: 'login-failed', reason: 'Your saved job-site password did not work here. Reset it on the site, or sign in on the tab.' };
+    // A SESSION THAT RAN OUT: the page is reloaded and the step runs again.
+    if (/session (has )?(expired|timed out)|your session (is|has) (expired|ended)|signed out due to inactivity/i.test(text) && !o.reloaded) {
+      setTimeout(() => location.reload(), 30);
+      return { state: 'auth', did: 'reload-session' };
+    }
+    // TOO MANY TRIES: the site has blocked sign-in for now. Another try
+    // only extends the block.
+    if (/too many (sign[- ]?in |login )?(attempts|tries)|temporarily (locked|blocked|disabled)|try again (later|in \d+)/i.test(text)) {
+      return { state: 'needs-you', code: 'login-blocked', reason: 'This site has paused sign-in after too many tries. Wait, then use "Forgot your password?" on the tab.' };
+    }
+
+    // THE PASSWORD RESET, STEP BY STEP. An account made here before with a
+    // different password (by you, or another tool) rejects the saved one,
+    // and a locked account does too. The site's own "Forgot your
+    // password?" fixes both: the reset email is read from your Gmail and
+    // your saved Job Genie password is set, once per run.
+    if (o.resetStage === 'forgot' && emailField() && !passwordFields().length) {
+      const ef0 = emailField();
+      if (!norm(ef0.value)) nativeSet(ef0, acct.email);
+      await sleep(250);
+      const send = deepAll('button,input[type=submit],[role="button"]', 80).filter(enabled)
+        .find((b) => /^(submit|send|reset( password)?|continue|next|request|email me|send (me )?(a )?(reset )?(link|email))\b/i.test(controlText(b)));
+      if (!send) return { state: 'needs-you', code: 'reset-no-button', reason: 'The password reset form is filled in, but there was no Send button to press. Finish it on the tab.' };
+      setTimeout(() => realClick(send), 30);
+      return { state: 'reset-requested', host: location.hostname };
+    }
+    if (o.resetStage === 'link' && passwordFields().length) {
+      for (const f of passwordFields()) nativeSet(f, acct.password);
+      await sleep(300);
+      const set = deepAll('button,input[type=submit],[role="button"]', 80).filter(enabled)
+        .find((b) => /^(reset|change|update|set|save|submit|continue|confirm)\b/i.test(controlText(b)));
+      if (!set) return { state: 'needs-you', code: 'reset-no-button', reason: 'Your saved password is filled in on the reset page, but there was no button to press. Finish it on the tab.' };
+      setTimeout(() => realClick(set), 30);
+      return { state: 'auth', did: 'reset-password', accountHost: location.hostname };
+    }
+
+    if (/wrong (email|password)|incorrect (email|password)|invalid (email|password|credentials)|might be locked|locked out|account (is |has been )?locked/i.test(text) && (o.authAttempts || 0) > 0) {
+      if (o.canReset && (!o.resetStage || o.resetStage === 'forgot')) {
+        const forgot = inFormLink(/^(forgot (your )?password|forgotten (your )?password|reset (your )?password|trouble (signing|logging) in|can'?t (sign|log) in)/i)
+          || deepAll('[data-automation-id="forgotPasswordLink"]', 2).find(enabled);
+        if (forgot) { setTimeout(() => realClick(forgot), 30); return { state: 'auth', did: 'forgot-password' }; }
+      }
+      return { state: 'needs-you', code: 'login-failed', reason: o.resetStage === 'done'
+        ? 'Your saved job-site password still did not work after the reset. Sign in on the tab.'
+        : o.canReset
+          ? 'Your saved job-site password did not work here, and there was no "Forgot your password?" link to use. Sign in on the tab.'
+          : 'An account already exists here with a different password. Connect Gmail under Settings, Job site accounts, so Job Genie can reset it to your saved password, or use "Forgot your password?" on the tab.' };
+    }
+    // THE SITE'S PASSWORD RULES: a saved password it will not accept for a
+    // new account is said plainly, with the site's own rule.
+    if ((o.authAttempts || 0) > 0 && passwordFields().length > 1) {
+      const rule = (text.match(/[^.\n]*(?:password (?:must|should|needs to)|must (?:contain|include|be at least)|at least \d+ characters|password (?:requirements|policy|is too (?:weak|short))|does not meet)[^.\n]*/i) || [])[0];
+      if (rule) return { state: 'needs-you', code: 'password-rules', reason: 'This site does not accept your saved job-site password for a new account ("' + rule.trim().slice(0, 140) + '"). Change it under Settings, Job site accounts, to one with upper and lower case, a number and a symbol, 12 or more characters.' };
     }
     if ((o.authAttempts || 0) >= 4) {
       return { state: 'needs-you', code: 'login-stuck', reason: 'The account step did not move on after 4 tries. It is filled in on the tab for you.' };

@@ -151,8 +151,18 @@
   }
 
   /** The code or link in one email, if it belongs to one of the hosts. */
-  function extract(text, hosts, length) {
+  function extract(text, hosts, length, purpose) {
     const t = String(text || '');
+    // A password-reset email: its reset link first, on the same site.
+    if (purpose === 'reset') {
+      const rootsR = (hosts || []).map(_root).filter(Boolean);
+      for (const l of t.match(/https?:\/\/[^\s"'<>)]+/g) || []) {
+        let u;
+        try { u = new URL(l.replace(/&amp;/g, '&')); } catch (e) { continue; }
+        const okR = rootsR.some((r) => u.hostname.toLowerCase() === r || u.hostname.toLowerCase().endsWith('.' + r));
+        if (okR && /reset|password|passwd|token|recover/i.test(u.pathname + u.search)) return { link: u.toString() };
+      }
+    }
     const plain = t.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ');
     const sized = codeOfLength(plain, Number(length) || 0);
     if (sized) return { code: sized };
@@ -174,7 +184,7 @@
   }
 
   /** Look for the verification email that just arrived. */
-  async function find({ hosts, company, since, length }) {
+  async function find({ hosts, company, since, length, purpose }) {
     if (!(await isOn())) return { ok: false, reason: 'not-connected' };
     const t = await token(false).catch(() => '');
     if (!t) return { ok: false, reason: 'not-connected' };
@@ -183,14 +193,16 @@
     const names = (hosts || []).map(_root).filter(Boolean).map((r) => r.split('.')[0]).filter((x) => x && x.length > 3);
     const terms = [...new Set((hosts || []).map(_root).filter(Boolean).concat(names, company ? ['"' + String(company).replace(/"/g, '') + '"'] : []))];
     if (!terms.length) return { ok: false, reason: 'nothing-to-search' };
-    const q = 'newer_than:1h -in:sent {' + terms.join(' ') + '} {verify verification code confirm activate passcode security}';
+    const q = 'newer_than:1h -in:sent {' + terms.join(' ') + '} ' + (purpose === 'reset'
+      ? '{reset password forgot recover}'
+      : '{verify verification code confirm activate passcode security}');
     const h = { Authorization: 'Bearer ' + t };
     const list = await fetch(API + '/messages?maxResults=8&q=' + encodeURIComponent(q), { headers: h }).then((r) => r.json()).catch(() => ({}));
     const cutoff = Math.max(Number(since) || 0, Date.now() - MAX_AGE_MIN * 60000) - 60000;
     for (const m of (list.messages || [])) {
       const msg = await fetch(API + '/messages/' + m.id + '?format=full', { headers: h }).then((r) => r.json()).catch(() => null);
       if (!msg || Number(msg.internalDate) < cutoff) continue;
-      const found = extract(_body(msg.payload) + '\n' + (msg.snippet || ''), hosts, length);
+      const found = extract(_body(msg.payload) + '\n' + (msg.snippet || ''), hosts, length, purpose);
       if (found) return Object.assign({ ok: true }, found);
     }
     return { ok: false, reason: 'not-yet' };

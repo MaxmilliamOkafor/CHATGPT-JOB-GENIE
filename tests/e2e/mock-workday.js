@@ -250,7 +250,9 @@ function JobPage({ onApply }) {
 }
 
 function AuthPage({ onDone }) {
-  const [mode, setMode] = useState("signIn");
+  // A reset link from the email opens the new-password form.
+  const resetToken = new URLSearchParams(location.search).get("resetToken");
+  const [mode, setMode] = useState(resetToken && resetToken === localStorage.getItem("resetToken") ? "reset" : "signIn");
   const [f, setF] = useState({});
   const [err, setErr] = useState("");
   const accounts = JSON.parse(localStorage.getItem("accounts") || "{}");
@@ -258,6 +260,22 @@ function AuthPage({ onDone }) {
   const submitSignIn = () => {
     if (accounts[f.email] && accounts[f.email] === f.password) onDone();
     else setErr(t("Invalid email address or password."));
+  };
+  const submitForgot = () => {
+    if (!f.email) return setErr("Enter your email address.");
+    localStorage.setItem("resetToken", "tok-" + Math.random().toString(36).slice(2, 8));
+    localStorage.setItem("resetEmail", f.email);
+    setErr("");
+    setMode("sent");
+  };
+  const submitReset = () => {
+    if (!f.password || f.password !== f.verify) return setErr("Passwords do not match.");
+    const email = localStorage.getItem("resetEmail");
+    localStorage.setItem("accounts", JSON.stringify({ ...accounts, [email]: f.password }));
+    localStorage.removeItem("resetToken");
+    setF({});
+    setErr("");
+    setMode("signIn");
   };
   const submitCreate = () => {
     if (accounts[f.email]) return setErr(t("An account already exists for this email address."));
@@ -276,6 +294,26 @@ function AuthPage({ onDone }) {
       h("div", { "data-automation-id": aid, role: "button", style: { padding: 6, border: "1px solid" } }, text),
       h("div", { "data-automation-id": "click_filter", onClick: fn, style: { position: "absolute", inset: 0 } })
     );
+  if (mode === "sent") return h("main", null, h("h2", null, "Check your email"), h("p", null, "We have sent you an email with a link to reset your password."));
+  if (mode === "forgot")
+    return h(
+      "main",
+      null,
+      h("h2", null, "Forgot your password?"),
+      err && h("div", { "data-automation-id": "errorMessage" }, err),
+      h("input", { "data-automation-id": "email", value: f.email ?? "", onChange: (e) => set("email")(e.target.value) }),
+      h("button", { "data-automation-id": "resetPasswordSubmit", onClick: submitForgot }, "Reset Password")
+    );
+  if (mode === "reset")
+    return h(
+      "main",
+      null,
+      h("h2", null, "Reset your password"),
+      err && h("div", { "data-automation-id": "errorMessage" }, err),
+      h("input", { "data-automation-id": "newPassword", type: "password", value: f.password ?? "", onChange: (e) => set("password")(e.target.value) }),
+      h("input", { "data-automation-id": "verifyNewPassword", type: "password", value: f.verify ?? "", onChange: (e) => set("verify")(e.target.value) }),
+      h("button", { "data-automation-id": "resetPasswordSave", onClick: submitReset }, "Reset Password")
+    );
   return h(
     "main",
     null,
@@ -288,7 +326,8 @@ function AuthPage({ onDone }) {
     mode === "signIn" ? filtered("signInSubmitButton", t("Sign In"), submitSignIn) : filtered("createAccountSubmitButton", t("Create Account"), submitCreate),
     mode === "signIn"
       ? h("button", { "data-automation-id": "createAccountLink", onClick: () => (setErr(""), setMode("create")) }, t("Create Account"))
-      : h("button", { "data-automation-id": "signInLink", onClick: () => (setErr(""), setMode("signIn")) }, t("Sign In"))
+      : h("button", { "data-automation-id": "signInLink", onClick: () => (setErr(""), setMode("signIn")) }, t("Sign In")),
+    mode === "signIn" && h("button", { "data-automation-id": "forgotPasswordLink", onClick: () => (setErr(""), setMode("forgot")) }, "Forgot your password?")
   );
 }
 

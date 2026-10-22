@@ -16,7 +16,10 @@
 (function (global) {
   'use strict';
   const ENGINE_FILES = ['application-confirmed.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'workday-engine.js', 'workday-steps.js', 'apply-engine.js'];
-  const MAX_STEPS = 16;
+  // Enough for a six-page Workday wizard after a full account recovery
+  // (create, exists, sign in, forgot, reset, sign in again); the same-page
+  // check still stops a run that is going nowhere long before this.
+  const MAX_STEPS = 24;
   const K_ACCOUNT = 'jg_ats_account';     // { email, password }
   const K_KNOWN = 'jg_ats_accounts';      // employer key -> when the account was made
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -123,6 +126,12 @@
     let submitted = false;
     let wrote = 0;
     let authAttempts = 0;
+    // The password reset, when the saved password fails on an account that
+    // already exists: '' -> forgot -> sent -> link -> done, once per run.
+    let resetStage = '';
+    let reloaded = false;
+    let canReset = false;
+    try { canReset = !!(global.MailboxCodes && await global.MailboxCodes.isOn()); } catch (e) {}
     let attachedSig = '';
     let attached = null;
     let code = '';
@@ -172,6 +181,7 @@
       const r = await stepIn(tabId, best.frameId, {
         submit: wantSubmit && !submitted && !before,
         account, accountKnown: !!known[hostKey], authAttempts, code, afterSubmit: !!submitted,
+        canReset, resetStage, reloaded,
         attachedHere: attachedSig === p.signature,
         attached: attached ? { cv: !!(attached.cv && attached.cv.success), cover: !!(attached.cover && attached.cover.success) } : null,
         ghSchema: schema,
@@ -190,6 +200,36 @@
       if (r.state === 'needs-attach') {
         if (typeof o.attach !== 'function') return { state: 'needs-you', reason: 'This form needs your CV. Tailor first, then press Apply for me.', steps };
         continue;                             // the next pass attaches on this page
+      }
+      if (r.state === 'auth' && r.did === 'reload-session') { reloaded = true; say('The site session ran out. Reloading...'); await settle(tabId); continue; }
+      if (r.state === 'auth' && r.did === 'forgot-password') { resetStage = 'forgot'; say('An account exists here with another password. Resetting it...'); await settle(tabId); continue; }
+      if (r.state === 'auth' && r.did === 'reset-password') {
+        resetStage = 'done';
+        authAttempts = 1;
+        await markKnown(r.accountHost || hostKey);
+        known[hostKey] = Date.now();
+        say('Password reset to your saved one. Signing in...');
+        await settle(tabId);
+        continue;
+      }
+      if (r.state === 'reset-requested') {
+        resetStage = 'sent';
+        say('Waiting for the password reset email...');
+        const deadline = Date.now() + 120000;
+        let found = null;
+        while (Date.now() < deadline) {
+          found = await global.MailboxCodes.find({ hosts: [r.host || hostKey], company: o.company || '', since: Date.now() - 120000, purpose: 'reset' }).catch(() => null);
+          if (found && found.ok && found.link) break;
+          if (found && found.reason === 'not-connected') break;
+          await sleep(5000);
+        }
+        if (!found || !found.ok || !found.link) {
+          return { state: 'needs-you', reason: 'The password reset email did not arrive within 2 minutes. Open it from your inbox and set your saved job-site password, then press Apply for me again.', steps };
+        }
+        resetStage = 'link';
+        await chrome.tabs.update(tabId, { url: found.link });
+        await settle(tabId);
+        continue;
       }
       if (r.state === 'auth') {
         authAttempts++;
