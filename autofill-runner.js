@@ -11,6 +11,37 @@
     const applicationPath = /\/(apply|application|candidate)(?:[/?#-]|$)/i.test(location.pathname);
     return !!(hasResume || (platform && applicationPath)) && !!document.querySelector('input:not([type="hidden"]):not([type="password"]),select,textarea,[role="combobox"]');
   }
+  // The employer and the job's location, read off the page: the posting's
+  // own JobPosting data first, then the board's location element and the
+  // board token in the address (greenhouse.io/<employer>, lever.co/<employer>).
+  function pageJobContext() {
+    const out = { _company: '', _jobLocation: '' };
+    try {
+      for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+        let d; try { d = JSON.parse(s.textContent); } catch (e) { continue; }
+        for (const x of [].concat(d && d['@graph'] ? d['@graph'] : d)) {
+          if (!x || !/JobPosting/i.test(String(x['@type'] || ''))) continue;
+          const org = x.hiringOrganization;
+          if (!out._company && org) out._company = String(typeof org === 'string' ? org : org.name || '').trim();
+          const loc = [].concat(x.jobLocation || [])[0];
+          const a = loc && loc.address;
+          if (!out._jobLocation && a) out._jobLocation = (typeof a === 'string' ? a : [a.addressLocality, a.addressRegion, a.addressCountry && (a.addressCountry.name || a.addressCountry)].filter(Boolean).join(', ')).trim();
+        }
+      }
+      if (!out._jobLocation) {
+        const el = document.querySelector('.job__location, .location, [class*="job-location" i], [class*="jobLocation" i], .posting-categories .location, [data-automation-id="locations"], [itemprop="jobLocation"]');
+        const t = el && el.textContent.replace(/\s+/g, ' ').trim();
+        if (t && t.length > 2 && t.length < 90) out._jobLocation = t;
+      }
+      if (!out._company) {
+        const u = new URL(location.href);
+        const seg = u.pathname.split('/').filter(Boolean)[0] || '';
+        const tok = u.searchParams.get('for') || (/(greenhouse\.io|lever\.co|ashbyhq\.com)$/.test(u.hostname) ? seg : '');
+        if (tok && !/^(embed|jobs|apply)$/i.test(tok)) out._company = tok;
+      }
+    } catch (e) {}
+    return out;
+  }
   function run() {
     if (active) return active;
     active = (async () => {
@@ -34,7 +65,10 @@
         return report;
       }
       if (!eligible()) return { success: false, reason: 'no-application-form', filledCount: 0 };
-      const profile = await core.loadProfile();
+      // The employer and where the job is, as Apply for me passes them, so
+      // "Do you require sponsorship?" is answered for the job's country and
+      // "Have you worked here before?" against your history, not left blank.
+      const profile = Object.assign({}, await core.loadProfile(), pageJobContext());
       if (!enabled) return { success: false, reason: 'autofill-disabled', filledCount: 0 };
       const result = await core.fillContainer(document, profile, {shouldContinue: () => enabled});
       const validation = window.ApplicationValidator?.checkRequiredFields();

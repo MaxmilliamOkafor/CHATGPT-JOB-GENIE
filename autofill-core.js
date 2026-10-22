@@ -1294,7 +1294,22 @@
       const home = _toIso(P.country || '');
       const city = _lower(P.city);
       if (city && city.length > 2 && new RegExp('\\b' + city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(askedPart)) return 'Yes';
+      // "The EU" is a region, not a country: Ireland is in it. This was
+      // compared as if it were one country and answered No, which is a
+      // knockout on every EU-only role.
+      if (named === 'EU' && home) return _EEA.indexOf(home) !== -1 ? 'Yes' : 'No';
+      if (!named && /\b(?:europe|emea)\b/.test(askedPart) && home) return (_EEA.indexOf(home) !== -1 || home === 'GB' || home === 'CH') ? 'Yes' : '';
       if (named && home) return named === home ? 'Yes' : 'No';
+    }
+    // "Are you located in or willing to relocate to Dublin?" naming where
+    // you live: you are already there, so Yes, whatever your relocation
+    // preference says.
+    if (/\b(?:based|live|living|reside|located)\b.{0,30}\bor\b.{0,30}\b(?:relocat|move)/.test(askedPart)) {
+      const city = _lower(P.city);
+      const home = _toIso(P.country || '');
+      if (city && city.length > 2 && new RegExp('\\b' + city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(askedPart)) return 'Yes';
+      const named = countryInQuestion(question);
+      if (named && home && (named === home || (named === 'EU' && _EEA.indexOf(home) !== -1))) return 'Yes';
     }
     // The standard question on doing the job "with or without reasonable
     // accommodation": the job can be done with adjustments, so Yes.
@@ -1330,8 +1345,20 @@
     if (/related to|family member|relatives? .{0,30}(?:work|employ)|blood relative|first degree|know anyone who works/.test(l)) return _pref(P.related_to_employee, 'No');
     if (/(?:hold|have|received|pending) any (?:other )?(?:job )?offers|other (?:job )?offers|offers? (?:in hand|from other)|interviewing (?:elsewhere|with other)/.test(l)) return _pref(P.other_offers, 'No');
     if (/non ?compete|non ?solicit|restrictive covenant|garden leave/.test(l)) return _pref(P.non_compete, 'No');
-    if (/first ?time (?:application|applying|applicant)|first application/.test(l)) return _pref(P.applied_before, '') === 'Yes' ? 'No' : 'Yes';
-    if (/(?:applied|apply) (?:\w+ ){0,4}before|previously applied|applied (?:to|with) us/.test(l)) return _pref(P.applied_before, 'No');
+    // Applied here before: your own answer, else Job Genie's record of what
+    // it submitted to this employer (a second application is a Yes).
+    const appliedHere = P._appliedHere ? 'Yes' : 'No';
+    if (/first ?time (?:application|applying|applicant)|first application/.test(l)) return _pref(P.applied_before, appliedHere) === 'Yes' ? 'No' : 'Yes';
+    if (/(?:applied|apply) (?:\w+ ){0,4}before|previously applied|applied (?:to|with) us|(?:applied|apply)(?:ed)? (?:to|with|for) (?:this|our|us|\w+ ?\w*) .{0,40}(?:last|past|previous|within) .{0,12}(?:\d+|six|twelve) (?:months?|years?)/.test(l)) return _pref(P.applied_before, appliedHere);
+    // A public-sector employee: Yes only when an employer in your history
+    // is one (a department, ministry, council or the civil service).
+    if (/(?:current|former)?\s*(?:government|civil service|public sector) (?:employee|official|worker)|civil servant|public official|politically exposed/.test(l)) {
+      const stated = _pref(P.government_employee, '');
+      if (stated) return stated;
+      const exp = P.professional_experience || P.professionalExperience || [];
+      const gov = (Array.isArray(exp) ? exp : []).some((j) => /\b(?:government|ministry|department of|council|civil service|federal|hse|nhs|gov(?:ernment)?\.?\b)/i.test(String((j && (j.company || j.employer || j.organisation)) || '')));
+      return gov ? '' : 'No';
+    }
     // Job Genie applies without a referral, so No unless you say otherwise.
     if (/referred by|were you referred|employee referral/.test(l)) return _pref(P.was_referred, 'No');
     if (/require .{0,20}(?:accommodation|adjustment)/.test(l)) return _pref(P.needs_accommodation, 'No');
@@ -1356,11 +1383,35 @@
     // (your roles, or 7 years by default, for "years of X" on the same form).
     const subject = _skillSubject(l);
     if (subject) return 'Yes';
+    // A DEGREE OF A STATED LEVEL. "Do you have a PhD?" was not recognised
+    // at all, and any degree answered Yes to "a Master's degree": the level
+    // asked is compared with the highest one you hold.
+    {
+      const ask = /\b(?:ph\.?\s?d|doctorate|doctoral)\b/.test(l) ? 4 : /\bmaster'?s?\b|\bm\.?sc\b|\bmba\b|\bpostgraduate\b/.test(l) ? 3
+        : /\bbachelor'?s?\b|\bb\.?sc\b|\bundergraduate degree\b/.test(l) ? 2 : /\bassociate'?s? degree\b/.test(l) ? 1 : 0;
+      if (ask && /\b(?:do|have|hold|possess|completed|earned|obtained|you)\b/.test(l) && !/when|which|what|where|year|field|subject|name/.test(l)) {
+        const lv = String(P.degree_level || _degreeLevel(P.degree) || '').toLowerCase();
+        const held = /doctor|ph\.?d/.test(lv) ? 4 : /master/.test(lv) ? 3 : /bachelor/.test(lv) ? 2 : /associate/.test(lv) ? 1 : 0;
+        if (held) return held >= ask ? 'Yes' : 'No';
+      }
+    }
     if (/do you (?:have|hold) (?:a|an) .{0,30}(?:degree|diploma|certification|certificate|qualification|licen[sc]e)/.test(l)
-        || /have you completed|do you possess|are you (?:certified|accredited|chartered|qualified)/.test(l)) {
+        || /have you completed|do you possess|are you (?:certified|accredited|chartered|qualified)/.test(l)
+        || /\b(?:do you (?:have|hold)|are you holding)\b.{0,40}\b(?:certification|certificate|certified|licen[sc]e)\b/.test(l)) {
       const what = (l.match(/(?:have|hold|possess|completed|are you) (?:a|an|the)?\s*(.+)$/) || [])[1] || '';
       if (/degree|diploma|bachelor|master/.test(l)) return P.degree || P.school || P.university ? 'Yes' : '';
       const core = what.replace(/\b(?:valid|current|active|recognised|recognized|relevant|professional|certification|certificate|certified|qualification|qualified|accredited|chartered|licen[sc]e|in|as|a|an)\b/g, ' ').replace(/\s+/g, ' ').trim();
+      // A CERTIFICATION IS A CREDENTIAL, NOT A SKILL. "AWS" in your skills
+      // answered Yes to "Do you hold an AWS Certified Solutions Architect
+      // certification?"; an employer can check a certification ID, and a
+      // false Yes costs the offer. Only your certifications count.
+      if (/certif|licen[sc]e|accredit|chartered/.test(l)) {
+        const certs = _norm([].concat(P.certifications || [], P.licenses || [], P.licences || [])
+          .map((c) => (c && typeof c === 'object') ? [c.name, c.title, c.issuer, c.authority].filter(Boolean).join(' ') : String(c || '')).join(' | '));
+        if (!certs) return 'No';
+        const words = _norm(core).split(' ').filter((w) => w.length > 2 && !/^(?:hold|have|any|you|the|and|for|with|from)$/.test(w));
+        return words.length && words.every((w) => certs.indexOf(w) !== -1) ? 'Yes' : 'No';
+      }
       return (core && _profileMentions(P, core)) || (what && _profileMentions(P, what)) ? 'Yes' : 'No';
     }
 
@@ -2346,12 +2397,43 @@
 
   // Shared profile loader: Job Genie profile merged with the autofill
   // engine's editable copy (the latter wins for fields the user set).
+  // The employer named in a job link: greenhouse.io/<employer>, a
+  // Greenhouse form's for=<employer>, lever.co, ashbyhq.com, a Workday
+  // tenant. '' when the link does not say.
+  function _employerToken(url) {
+    try {
+      const u = new URL(String(url || ''));
+      const host = u.hostname.toLowerCase(), seg = u.pathname.split('/').filter(Boolean);
+      if (/(^|\.)greenhouse\.io$/.test(host)) return (u.searchParams.get('for') || (seg[0] && !/^(embed|users|schedule)$/i.test(seg[0]) ? seg[0] : '')).toLowerCase();
+      if (/(^|\.)(lever\.co|ashbyhq\.com)$/.test(host)) return (seg[0] || '').toLowerCase();
+      const wd = host.match(/^([a-z0-9-]+)\.wd\d+\.myworkday(?:jobs|site)\.com$/);
+      return wd ? wd[1] : '';
+    } catch (e) { return ''; }
+  }
+  // How many applications Job Genie submitted to this page's employer in
+  // the last year, so "Have you applied to us before?" is answered from
+  // the record: a second application to the same employer is a Yes.
+  function _submittedHere(submitted) {
+    let here = '';
+    try { here = _employerToken(location.href); } catch (e) {}
+    if (!here) return 0;
+    let n = 0;
+    const now = Date.now(), cur = String((typeof location !== 'undefined' && location.href) || '').split(/[?#]/)[0];
+    for (const [url, at] of Object.entries(submitted || {})) {
+      if (now - (Number(at) || 0) > 365 * 864e5) continue;
+      if (String(url).split(/[?#]/)[0] === cur) continue;
+      if (_employerToken(url) === here) n++;
+    }
+    return n;
+  }
+
   function loadProfile() {
     return new Promise((resolve) => {
       try {
-        chrome.storage.local.get(['ats_profile', 'ua_profile'], (r) => {
+        chrome.storage.local.get(['ats_profile', 'ua_profile', 'jg_submitted'], (r) => {
           const stored = (r && r.ats_profile) || {};
-          const done = (base) => resolve(Object.assign({}, base || {}, (r && r.ua_profile) || {}));
+          const here = _submittedHere(r && r.jg_submitted);
+          const done = (base) => resolve(Object.assign({}, base || {}, (r && r.ua_profile) || {}, here ? { _appliedHere: here } : {}));
           if (stored.first_name || stored.firstName || stored.email) { done(stored); return; }
           // Nothing saved in this browser yet: the background loads it
           // from your account, so a form is never filled from nothing.
