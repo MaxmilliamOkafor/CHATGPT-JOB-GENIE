@@ -1586,8 +1586,9 @@
     // that are already indexed, so LinkedIn is never contacted, sees no
     // traffic, and has nothing to restrict. The Voyager route below does
     // the same job by calling LinkedIn's private API, which works and is
-    // against their User Agreement -- it stays off unless deliberately
-    // enabled, and is only reached if the safe route found nobody.
+    // against their User Agreement. It is on by default, as the owner
+    // chose (linkedin-voyager.js isEnabled), capped per session, and is
+    // only reached if the safe route found nobody.
     const apolloReady = (o.provider || cfg.provider) === 'apollo' && hasCred(await getCred('apollo'), PROVIDERS.apollo);
     const needProfiles = () => !apolloReady && !(ctx.linkedinProfiles || []).length;
     const searchQuery = {
