@@ -25,6 +25,11 @@
     [/\bspearhead(ed|ing|s)?\b/gi, (m, e) => ({ ed: 'led', ing: 'leading', s: 'leads' })[String(e || '').toLowerCase()] || 'lead'],
     [/\bleverag(ed|ing|es|e)\b/gi, (m, e) => ({ ed: 'used', ing: 'using', es: 'uses', e: 'use' })[e.toLowerCase()]],
     [/\butili[sz](ed|ing|es|e|ation)\b/gi, (m, e) => ({ ed: 'used', ing: 'using', es: 'uses', e: 'use', ation: 'use' })[e.toLowerCase()]],
+    // "parallelising downstream calls" is jargon for "running downstream
+    // calls in parallel", which every reader follows. Only with a plain
+    // object (calls, requests, jobs...), so the sentence stays whole.
+    [/\bparalleli[sz](ed|ing|es|e)\s+((?:the |its |their |all |every )?(?:[\w-]+ ){0,3}?(?:calls|requests|jobs|tasks|queries|tests|workloads|steps|builds|reads|writes|lookups|fetches|processes|stages))\b/gi,
+      (m, e, obj) => ({ ed: 'ran', ing: 'running', es: 'runs', e: 'run' })[e.toLowerCase()] + ' ' + obj + ' in parallel'],
     [/\borchestrat(ed|ing|es|e)\b/gi, (m, e) => ({ ed: 'coordinated', ing: 'coordinating', es: 'coordinates', e: 'coordinate' })[e.toLowerCase()]],
     [/\bchampion(ed|ing)\b/gi, (m, e) => ({ ed: 'led', ing: 'leading' })[e.toLowerCase()]],
     [/\bfoster(ed|ing)\b/gi, (m, e) => ({ ed: 'built', ing: 'building' })[e.toLowerCase()]],
