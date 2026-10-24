@@ -5997,6 +5997,63 @@
     'MM-YYYY': /\b(0[1-9]|1[0-2])-\d{4}\b/g,
   };
 
+  // THE SAME WORD, NOT FIVE TIMES. Measured on seven real tailored CVs:
+  // "cutting" four times, "rather than" four, "authored" four, "daily"
+  // five, "Led" opening three bullets. Enhancv's checker flags exactly
+  // this, and a recruiter reading the page notices it before anything
+  // else. From the third use on, a style word gets a plain synonym, in
+  // rotation. Never a word the posting uses (that is a keyword), never a
+  // number, never outside the bullets.
+  const _VARY = {
+    cutting: ['reducing', 'lowering'], cut: ['reduced', 'lowered'], cuts: ['reduces', 'lowers'],
+    reduced: ['cut', 'lowered'], reducing: ['cutting', 'lowering'],
+    'rather than': ['instead of'],
+    authored: ['wrote', 'drafted'], authoring: ['writing', 'drafting'],
+    every: ['each'], daily: ['each day'],
+    led: ['headed', 'directed'], leading: ['heading', 'directing'],
+    built: ['developed', 'created'], building: ['developing', 'creating'],
+    managed: ['oversaw', 'ran'], managing: ['overseeing', 'running'],
+    developed: ['built', 'created'], created: ['built', 'produced'],
+    delivered: ['shipped', 'completed'], delivering: ['shipping', 'completing'],
+    increased: ['raised', 'grew'], increasing: ['raising', 'growing'],
+    implemented: ['introduced', 'rolled out'], ensured: ['made sure'],
+    collaborated: ['worked', 'partnered'], partnered: ['worked', 'collaborated'],
+  };
+  function varyRepetition(cvText, jdText, jobKeywords) {
+    const text = String(cvText || '');
+    if (!text) return { text, varied: [] };
+    const jd = String(jdText || '').toLowerCase() + ' ' + _flatKeywords(jobKeywords).join(' ').toLowerCase();
+    const inJd = (w) => new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/(?:ing|ed|s)$/, '') + '(?:e|ing|ed|s|es)?\\b').test(jd);
+    const lines = text.split('\n');
+    const isBullet = (l) => /^\s*[-•*]\s*\S/.test(l);
+    const varied = [];
+    for (const word of Object.keys(_VARY).sort((a, b) => b.length - a.length)) {
+      if (inJd(word)) continue;
+      const re = new RegExp('\\b' + word.replace(/ /g, '\\s+') + '\\b', 'gi');
+      let seen = 0, n = 0;
+      for (let i = 0; i < lines.length; i++) {
+        if (!isBullet(lines[i])) continue;
+        lines[i] = lines[i].replace(re, (m, at, whole) => {
+          const after = whole.slice(at + m.length);
+          // "daily" before a noun is an adjective ("the daily feed"), and
+          // "every" before a number is a rate ("every two weeks"): neither
+          // has a synonym that fits, so both are left as written.
+          if (word === 'daily' && !/^\s*(?:[,.;)]|$|by\b|across\b|for\b|in\b|at\b|and\b)/.test(after)) return m;
+          if (word === 'every' && /^\s*(?:\d|one|two|three|four|five|six|seven|eight|nine|ten|twelve|other|few|single)\b/i.test(after)) return m;
+          seen++;
+          if (seen <= 2) return m;
+          const alts = _VARY[word].filter((a) => !inJd(a));
+          if (!alts.length) return m;
+          const alt = alts[n++ % alts.length];
+          varied.push(word + ' -> ' + alt);
+          // Keep the case the word had: a bullet opener stays capitalised.
+          return /^[A-Z]/.test(m) ? alt.charAt(0).toUpperCase() + alt.slice(1) : alt;
+        });
+      }
+    }
+    return { text: lines.join('\n'), varied };
+  }
+
   // ONE DATE FORMAT, WRITTEN OUT. Greenhouse reads start and end dates out
   // of the employment history, and a CV that says "01/2023" on one role
   // and "March 2019" on the next is the kind of mix those parsers misread.
@@ -9195,6 +9252,17 @@
       }
     }
 
+    // The same style word used again and again across the bullets.
+    if (outCV) {
+      try {
+        const v = varyRepetition(outCV, jdText, jobKeywords);
+        if (v.varied.length) {
+          outCV = v.text;
+          report.fixes.push('repetition: ' + v.varied.length + ' repeated word(s) varied (' + v.varied.slice(0, 3).join(', ') + ')');
+        }
+      } catch (e) {}
+    }
+
     // v4: mixed date formats confuse ATS experience-duration extraction
     if (f.dateFormats && outCV) {
       try {
@@ -9629,6 +9697,7 @@
     pairJdAcronyms,
     degreeInAdWords,
     unifyDateFormats,
+    varyRepetition,
     stripJsonEnvelope,
     ensureExperienceHeading,
     repairRoleHeaders,

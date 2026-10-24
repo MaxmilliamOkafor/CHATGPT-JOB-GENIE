@@ -94,7 +94,7 @@ t('  a two-bullet role is untouched',
   run(BULLETS.slice(0, 2), BA)[0] === BULLETS[0].trim(),
   'order cannot matter over two bullets, so do not churn the document');
 // Equal relevance must keep the source order rather than shuffle.
-const tied = ['- Built a thing in SQL.', '- Built another thing in SQL.', '- Built a third thing in SQL.'];
+const tied = ['- Built a thing in SQL.', '- Shipped another thing in SQL.', '- Wrote a third thing in SQL.'];
 t('  equally relevant bullets keep their original order',
   JSON.stringify(run(tied, ['SQL'])) === JSON.stringify(tied),
   JSON.stringify(run(tied, ['SQL'])));
