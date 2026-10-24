@@ -363,7 +363,7 @@
   // parsers (Workday, Greenhouse, Sovren, HireAbility) handle most
   // reliably when splitting a contact line into email/phone/location.
   function contactParagraph(text, relsCollector, opts = {}) {
-    const seen = new Set();
+    const seen = opts.seen || new Set();
     const segs = text.split(/\s*[|·]\s*/).map(s => s.trim()).filter(Boolean).map(seg => {
       if (seg.includes('@') || /https?:|www\./i.test(seg) || looksLikePhone(seg)) return seg;
       return seg.split(/\s*,\s*/).filter(part => {
@@ -400,7 +400,7 @@
         // everywhere on its @ shape, so this costs nothing and helps the
         // parsers that key on the label.
         if (isEmail && !opts.noEmailLabel) pieces.push(run('Email: ', { color: C.MUTED, sz: opts.sz || 19 }));
-        pieces.push(`<w:hyperlink r:id="${id}">${run(display, { color: C.LINK, sz: opts.sz || 19, underline: true })}</w:hyperlink>`);
+        pieces.push(`<w:hyperlink r:id="${id}">${run(display, { color: opts.plainLinks ? C.BODY : C.LINK, sz: opts.sz || 19, underline: !opts.plainLinks })}</w:hyperlink>`);
       } else if (looksLikePhone(seg)) {
         // A PLAIN-TEXT "Phone:" LABEL IN FRONT OF THE NUMBER.
         //
@@ -721,8 +721,10 @@
       if (lm) lineH = lineH * (parseInt(lm[1], 10) / 240);
 
       // An empty paragraph still occupies a line, and the rule under a
-      // heading is drawn in the same band, so nothing is free.
-      total += wrapped * lineH + before + after;
+      // heading is drawn in the same band, so nothing is free. A picture
+      // (the signature) is as tall as its extent: 635 EMU to the twip.
+      const pic = /<wp:extent cx="\d+" cy="(\d+)"/.exec(p);
+      total += (pic ? Math.round(parseInt(pic[1], 10) / 635) : wrapped * lineH) + before + after;
     }
     return Math.round(total);
   }
@@ -1662,7 +1664,8 @@
     const pg = (pageTwips && pageTwips.w && pageTwips.h) ? pageTwips : A4_TWIPS;
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ` +
-      `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+      `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ` +
+      `xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">` +
       `<w:body>${bodyXml}` +
       `<w:sectPr>` +
       `<w:pgSz w:w="${pg.w}" w:h="${pg.h}"/>` +
@@ -1684,8 +1687,9 @@
   }
 
   function wordRelsXml(rels) {
-    const links = (rels || []).map((r) =>
-      `<Relationship Id="${r.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${xmlEscape(r.target)}" TargetMode="External"/>`
+    const links = (rels || []).map((r) => (r.image
+      ? `<Relationship Id="${r.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${r.image}"/>`
+      : `<Relationship Id="${r.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${xmlEscape(r.target)}" TargetMode="External"/>`)
     ).join('');
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${links}</Relationships>`;
@@ -1697,6 +1701,8 @@
     `<Default Extension="xml" ContentType="application/xml"/>` +
     `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>` +
     `</Types>`;
+  // Only a signed letter carries a picture, and only it declares one.
+  const CONTENT_TYPES_PNG_XML = CONTENT_TYPES_XML.replace('<Override', '<Default Extension="png" ContentType="image/png"/><Override');
   const ROOT_RELS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
     `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>` +
@@ -1727,13 +1733,13 @@
   function u32(n) { return [n & 0xFF, (n >>> 8) & 0xFF, (n >>> 16) & 0xFF, (n >>> 24) & 0xFF]; }
 
   function buildZip(files) {
-    // files: [{ name, content (string) }]
+    // files: [{ name, content (string, or bytes for an image) }]
     const localChunks = [];
     const centralChunks = [];
     let offset = 0;
     for (const f of files) {
       const nameBytes = strToBytes(f.name);
-      const dataBytes = strToBytes(f.content);
+      const dataBytes = f.content instanceof Uint8Array ? f.content : strToBytes(f.content);
       const crc = crc32(dataBytes);
       const size = dataBytes.length;
 
@@ -1804,6 +1810,13 @@
     return out;
   }
 
+  function base64ToBytes(b64) {
+    const bin = atob(String(b64 || '').replace(/^data:[^,]*,/, ''));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
   function bytesToBase64(bytes) {
     // Window has btoa; we chunk to avoid argument-length issues.
     let s = '';
@@ -1825,7 +1838,63 @@
   //   <body paragraphs>
   //   Sincerely,
   //   <name>
-  function buildCoverLetterBodyXml(text) {
+  // ---- THE LETTER'S LOOK: template, accent and signature ----------------
+  //
+  // Settings > Cover letter saves these in chrome.storage (jg_letter_style)
+  // and every page that builds a letter loads this file, so the style is
+  // read here once and kept current, rather than passed through the dozen
+  // call sites that build a letter. opts.style still wins when given.
+  //
+  //   template   'classic' (navy name, hairline) or 'block' (the plain
+  //              business letter: name, title, one contact item per line)
+  //   accent     hex colour of the name
+  //   signature  { png: base64, w, h, size: 'S'|'M'|'L', align }
+  let letterStyle = null;
+  function setLetterStyle(style) { letterStyle = style && typeof style === 'object' ? style : null; }
+  function getLetterStyle() { return letterStyle; }
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.get(['jg_letter_style'], (r) => { if (r && r.jg_letter_style) setLetterStyle(r.jg_letter_style); });
+      chrome.storage.onChanged && chrome.storage.onChanged.addListener((ch, area) => {
+        if (area === 'local' && ch.jg_letter_style) setLetterStyle(ch.jg_letter_style.newValue);
+      });
+    }
+  } catch (e) {}
+
+  // Sized by height, as ink on a page is: a long name and a short
+  // scribble stand the same height. Never wider than 2.8 inches.
+  const SIG_INCHES = { S: 0.38, M: 0.52, L: 0.68 };
+  const SIG_REL = 'rIdSignature';
+  function signatureExtent(sig) {
+    const w = Number(sig.w) || 600, h = Number(sig.h) || 200;
+    let cy = Math.round((SIG_INCHES[sig.size] || SIG_INCHES.M) * 914400);
+    let cx = Math.round(cy * w / h);
+    const max = Math.round(2.8 * 914400);
+    if (cx > max) { cy = Math.round(cy * max / cx); cx = max; }
+    return { cx, cy };
+  }
+  function signatureParagraph(sig) {
+    const { cx, cy } = signatureExtent(sig);
+    const align = sig.align === 'center' || sig.align === 'right' ? sig.align : 'left';
+    const pic = `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
+      `<wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="1" name="Signature" descr="Signature"/>` +
+      `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` +
+      `<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+      `<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+      `<pic:nvPicPr><pic:cNvPr id="0" name="signature.png"/><pic:cNvPicPr/></pic:nvPicPr>` +
+      `<pic:blipFill><a:blip r:embed="${SIG_REL}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+      `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
+      `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>` +
+      `</wp:inline></w:drawing></w:r>`;
+    return paragraph(pic, { align, spacingAfter: 0 });
+  }
+  const LETTER_SIGNOFF = /^(?:sincerely|kind regards|best regards|warm regards|regards|best wishes|yours\s+(?:sincerely|faithfully|truly))\s*,?$/i;
+  const hexColour = (v, d) => (/^#?[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).replace('#', '').toUpperCase() : d);
+
+  function buildCoverLetterBodyXml(text, style) {
+    const st = style || {};
+    const block = st.template === 'block';
+    const sig = st.signature && st.signature.png ? st.signature : null;
     const lines = text.split('\n');
     const out = [];
     const rels = [];
@@ -1837,43 +1906,79 @@
     if (firstNonEmpty < 0) return { bodyXml: '', rels };
 
     // NAME
+    const accent = hexColour(st.accent, block ? '111827' : C.NAVY);
+    const name = normalizeNameForParsing(lines[firstNonEmpty].trim());
     out.push(paragraph(
-      run(normalizeNameForParsing(lines[firstNonEmpty].trim()), { bold: true, color: C.NAVY, sz: 44, spacing: 4 }),
-      { align: 'left', spacingAfter: 40 }
+      // Capitals drawn by Word (w:caps), so the text a parser reads is
+      // still the name as written.
+      block ? run(name, { bold: true, caps: true, color: accent, sz: 40, spacing: 4 })
+        : run(name, { bold: true, color: accent, sz: 44, spacing: 4 }),
+      { align: 'left', spacingAfter: block ? 20 : 40 }
     ));
 
     // Contact / links lines until we hit either a date line, a "Re:" line,
-    // or "Dear" -- those mark the end of the header block.
+    // or "Dear" -- those mark the end of the header block. The line under
+    // the name that is not contact detail is the job title (the CV's
+    // headline, set by the letter polish).
     let i = firstNonEmpty + 1;
+    let headerLine = 0;
+    const headerSeen = new Set();
     for (; i < lines.length; i++) {
       const t = lines[i].trim();
       if (!t) continue;
       if (/^(re:|dear\b|sincerely|yours\s+(sincerely|truly))/i.test(t)) break;
       // Date line: "June 10, 2026", "10 June 2026", with or without "Date:".
       if (LETTER_DATE.test(t)) break;
+      const isTitle = headerLine++ === 0 && !/[@|·,\d]|https?:|www\./i.test(t);
+      if (isTitle) {
+        out.push(paragraph(run(t, { color: block ? C.BODY : accent, sz: 22 }), { align: 'left', spacingAfter: block ? 80 : 40 }));
+        continue;
+      }
+      if (block) {
+        // One item per line, as a printed business letter has it.
+        for (const seg of t.split(/\s*[|·]\s*/).map((s) => s.trim()).filter(Boolean)) {
+          const para = contactParagraph(seg, rels, { align: 'left', sz: 20, spacingAfter: 0, noEmailLabel: true, plainLinks: true, seen: headerSeen });
+          if (/<w:t[^>]*>[^<]+<\/w:t>/.test(para)) out.push(para);
+        }
+        continue;
+      }
       out.push(contactParagraph(t, rels, { align: 'left', sz: 19, spacingAfter: 40 }));
     }
 
-    // Navy hairline under the header
-    out.push(paragraph('', { bottomBorder: { color: C.NAVY, sz: 8 }, spacingAfter: 200 }));
+    // Navy hairline under the header; the block letter has none.
+    out.push(block ? paragraph('', { spacingAfter: 160 }) : paragraph('', { bottomBorder: { color: accent, sz: 8 }, spacingAfter: 200 }));
 
     // Body
+    let signed = false;
     for (; i < lines.length; i++) {
       const t = lines[i].trim();
       if (!t) { out.push(paragraph('', { spacingAfter: 80 })); continue; }
 
       // Date
       if (LETTER_DATE.test(t)) {
-        out.push(paragraph(run(t.replace(/^date:\s*/i, ''), { color: C.MUTED, sz: 21 }), { spacingAfter: 120 }));
+        out.push(paragraph(run(t.replace(/^date:\s*/i, ''), { color: block ? C.BODY : C.MUTED, sz: 21 }), { spacingAfter: 120 }));
         continue;
       }
       // "Re: Job Title"
       if (/^re:/i.test(t)) {
-        out.push(paragraph(run(t, { bold: true, color: C.NAVY, sz: 22 }), { spacingAfter: 120 }));
+        out.push(paragraph(run(t, { bold: true, color: block ? C.BODY : C.NAVY, sz: 22 }), { spacingAfter: 120 }));
         continue;
       }
-      // Salutation / closing salutation
-      if (/^dear\b/i.test(t) || /^sincerely|^yours\s+(sincerely|truly)/i.test(t)) {
+      // The sign-off, then the signature above the typed name.
+      if (LETTER_SIGNOFF.test(t)) {
+        out.push(paragraph(run(t, { color: C.BODY, sz: 21 }), { spacingAfter: sig ? 40 : 120 }));
+        if (sig && !signed) {
+          signed = true;
+          out.push(signatureParagraph(sig));
+          rels.push({ id: SIG_REL, image: 'media/signature.png' });
+          // The empty line between the sign-off and the name is where
+          // the signature now sits.
+          while (i + 1 < lines.length && !lines[i + 1].trim()) i++;
+        }
+        continue;
+      }
+      // Salutation
+      if (/^dear\b/i.test(t)) {
         out.push(paragraph(run(t, { color: C.BODY, sz: 21 }), { spacingAfter: 120 }));
         continue;
       }
@@ -2012,7 +2117,8 @@
       if (!coverText || typeof coverText !== 'string') {
         return { success: false, error: 'empty cover letter text' };
       }
-      const { bodyXml: baseXml, rels } = buildCoverLetterBodyXml(coverText);
+      const style = opts.style || letterStyle || { template: 'block' };
+      const { bodyXml: baseXml, rels } = buildCoverLetterBodyXml(coverText, style);
 
       // A cover letter that runs to two pages does not get its second
       // page read, and unlike the CV there is nothing here worth losing
@@ -2037,6 +2143,10 @@
         { name: 'word/_rels/document.xml.rels', content: wordRelsXml(rels) },
         { name: 'word/document.xml', content: documentXml(bodyXml, pg) },
       ];
+      if (rels.some((r) => r.image)) {
+        files[0] = { name: '[Content_Types].xml', content: CONTENT_TYPES_PNG_XML };
+        files.push({ name: 'word/media/signature.png', content: base64ToBytes(style.signature.png) });
+      }
       const zipBytes = buildZip(files);
       const base64 = bytesToBase64(zipBytes);
       const baseName = (opts.name || 'Cover_Letter').replace(/\s+/g, '_').replace(/[^A-Za-z0-9_]/g, '');
@@ -2096,7 +2206,7 @@
   // this as its last pass, so what is previewed is what is sent. Running
   // it twice changes nothing -- text already in this shape is returned
   // untouched.
-  global.DocxGenerator = { normalizeText, fromCvText, fromCoverLetterText, buildFileBase,
+  global.DocxGenerator = { normalizeText, fromCvText, fromCoverLetterText, buildFileBase, setLetterStyle, getLetterStyle,
     measureCv, normalizeSections: reorderSections,
     normalizePhone: normalizePhoneToken };
   if (typeof module !== 'undefined' && module.exports) {

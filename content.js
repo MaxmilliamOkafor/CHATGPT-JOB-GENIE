@@ -1863,7 +1863,11 @@
   function buildPdfFileFromText(text, name) {
     try {
       if (!text || typeof TextPdf === 'undefined') return null;
-      const pdf = TextPdf.build(text);
+      // A cover letter is signed, as its DOCX is (Settings > Cover letter).
+      let style = null;
+      try { style = typeof DocxGenerator !== 'undefined' && DocxGenerator.getLetterStyle ? DocxGenerator.getLetterStyle() : null; } catch (e) {}
+      const isLetter = /^\s*dear\b/im.test(text);
+      const pdf = TextPdf.build(text, isLetter && style && style.signature ? { signature: style.signature } : {});
       if (!pdf) return null;
       const bytes = new Uint8Array(pdf.length);
       for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xff;
@@ -3012,7 +3016,7 @@
             coverTextOut = CvPolish.polishLetter(coverTextOut, { usStyle, name, location: [p.city, p.country].filter(Boolean).join(', '),
               email: p.email || '', phone: p.phone || '', linkedin: p.linkedin_url || p.linkedin || '',
               portfolio: p.portfolio_url || p.website || '', company: (jobInfo && jobInfo.company) || '', jobTitle: (jobInfo && jobInfo.title) || '',
-              cvText: cvTextOut || '', jobLocation: where, authorisedFor });
+              cvText: cvTextOut || '', jobLocation: where, authorisedFor, jobDescription: (jobInfo && jobInfo.description) || '' });
             if (openingStory && typeof LetterStory !== 'undefined') {
               coverTextOut = LetterStory.applyOpening(coverTextOut, openingStory, { title: (jobInfo && jobInfo.title) || '', company: (jobInfo && jobInfo.company) || '' });
             }

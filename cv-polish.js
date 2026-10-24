@@ -522,7 +522,8 @@
     const dearAt = lines.findIndex((l) => /^\s*dear\b/i.test(l));
     lines = lines.map((l, i) => (dearAt === -1 || i < dearAt) && /[|·]/.test(l)
       ? l.replace(/(^|[|·]\s*)(?:e-?mail|phone|mobile|tel)\s*:\s*/gi, '$1') : l);
-    lines = dropRepeatedSentences(humanLetter(lines, o));
+    lines = letterHeader(dropRepeatedSentences(humanLetter(lines, o)), o);
+    lines = letterSpecifics(lines, o);
     // A legal suffix left in the prose: "Inc.." and "Inc. Sells".
     lines = lines.map((l) => l.replace(/\b(Inc|Ltd|Corp|LLC|plc|GmbH)\.\.(?=\s|$)/g, '$1.')
       .replace(/\b(Inc|Ltd|Corp)\. (Is|Has|Was|[A-Z][a-z]{2,}(?:s|ed))\b(?= [a-z])/g, (m, a, b) => a + '. ' + b.toLowerCase()));
@@ -791,6 +792,164 @@
       }
     }
     // A paragraph left with nothing in it goes, with the blank line after it.
+    const res = [];
+    for (let i = 0; i < out.length; i++) {
+      if (i > dear && !out[i].trim() && lines[i].trim()) {
+        if (out[i + 1] !== undefined && !out[i + 1].trim()) i++;
+        continue;
+      }
+      res.push(out[i]);
+    }
+    return res;
+  }
+
+  // ── WHAT 23 SENT LETTERS GOT WRONG ────────────────────────────────────
+  // Read side by side, the letters auto-apply sent were one letter with
+  // the nouns swapped: "the role on your team" for a named job at a named
+  // employer, "my engineering background" to a sales and a product role,
+  // the AWS and Kubernetes certifications in a letter for sanitary
+  // products, "I'm" and "I am" in alternate sentences, a closing that
+  // asks for nothing, and once, "Your employer's name and role details
+  // did not come through" sent to Checkout.com. Each is fixed here from
+  // what is known about the job; nothing is invented.
+  const ENG_JOB = /\b(?:engineer(?:ing)?|developer|programmer|sre|devops|architect|software|firmware)\b/i;
+  const PLACEHOLDER = /\b(?:did not|didn['’]t|does not|doesn['’]t) come through\b|\b(?:writing|working) from my own (?:record|experience)\b|\b(?:no|without (?:the|any)) (?:job|role|company|employer)(?:['’]s)? (?:details|description|name|information)\b|\[(?:company|employer|role|job title|position|hiring manager|name|x)\b[^\]]*\]|\{\{[^}]*\}\}|<(?:company|role|job title)>/i;
+  const GENERIC_ROLE = /\bthe (?:open |advertised |current |posted )?(?:(?:senior )?engineering |technical )?(?:role|position|opening|vacancy)(?: (?:on|in|with) your team| at your (?:company|organi[sz]ation))?(?![\w-])/i;
+  const VAGUE_WHY = /\b(?:chose it with care|say so plainly|stood out to me|glad to join|(?:would|I['’]d) be glad to bring|caught my attention|fits where|sits where|land somewhere new|company I (?:can get behind|chose)|problems are new|put my [\w\s-]{0,40} to work|bring my [\w\s,-]{0,60} to (?:it|the work|the role)|points me toward|why this (?:application|company|position|role)|keep doing that work|is why\b|what you(?: are|['’]re) building)/i;
+  const CERT_WORDS = /\b(?:certifications?|certified|certificates?|CKA|credentials?)\b/i;
+  const CERT_JOB = /\b(?:aws|amazon web services|azure|gcp|google cloud|cloud[- ](?:platform|infrastructure|computing|engineer\w*|native|services|architect\w*|migration|security)|kubernetes|k8s|cka|certif\w*|devops|infrastructure|sre|site reliability|terraform|solutions architect)\b/i;
+  const THANKS = /^thank you for (?:your (?:time and )?consideration|considering my application|your time)[.!]$/i;
+  const GLAD = /^I(?: would|['’]d) (?:be glad|welcome the chance|love) to (?:bring|contribute|join)\b[^.]*\.$/i;
+  const PARTICIPLE = /^(?:been|built|rebuilt|led|done|seen|made|had|run|grown|written|taken|spent|already|never|just|\w+ed)\b/i;
+
+  // One register for the whole letter: the full forms a business letter uses.
+  function fullForms(s) {
+    const keepCase = (from, to) => (/^[A-Z]/.test(from) ? to.charAt(0).toUpperCase() + to.slice(1) : to);
+    return s
+      .replace(/\b(can|won|shan)['’]t\b/gi, (m, w) => keepCase(m, { can: 'cannot', won: 'will not', shan: 'shall not' }[w.toLowerCase()]))
+      .replace(/\b(do|does|did|is|are|was|were|have|has|had|could|would|should|must|need)n['’]t\b/gi, (m, w) => w + ' not')
+      .replace(/\bI['’]m\b/g, 'I am')
+      .replace(/\b(you|we|they)['’]re\b/gi, (m, w) => w + ' are')
+      .replace(/\b(I|you|we|they)['’]ve\b/gi, (m, w) => w + ' have')
+      .replace(/\b(I|you|we|they|it|that)['’]ll\b/gi, (m, w) => w + ' will')
+      .replace(/\b(I|you|we|they)['’]d\s+(\S+)/gi, (m, w, next) => w + (PARTICIPLE.test(next) ? ' had ' : ' would ') + next)
+      .replace(/\b(it|that|there|here|what)['’]s\s+(\S+)/gi, (m, w, next) => w + (/^been\b/i.test(next) ? ' has ' : ' is ') + next);
+  }
+  // The job as a person says it: "Cloud Platform Product Manager", not
+  // "... - UK Security Clearance eligibility required"; "Senior Data
+  // Analyst", not "Senior Data Analyst, People Analytics".
+  function shortTitle(t) {
+    const full = cleanJobTitle(t || '').replace(/^\s*\([^)]*\)\s*/, '').trim();
+    const head = full.split(/\s+[-\u2013|:]\s+|\s*\(|,\s+/)[0].trim();
+    return head.split(/\s+/).length >= 2 || head === full ? head : full;
+  }
+  function countryOf(code) {
+    if (/^(?:UK|US|EU|UAE)$/.test(code)) return code;
+    try { const n = new Intl.DisplayNames(['en'], { type: 'region' }).of(code); return n && n !== code ? n : code; } catch (e) { return code; }
+  }
+
+  // The header: the job title under your name (the CV's headline), your
+  // location written one way (Dublin, Ireland, not Dublin, IE on one
+  // letter and nothing on the next), and the email in lower case.
+  function letterHeader(lines, o) {
+    const out = lines.slice();
+    const first = out.findIndex((l) => l.trim());
+    if (first === -1 || /^\s*dear\b/i.test(out[first])) return out;
+    let end = out.findIndex((l, i) => i > first && (/^\s*(?:re:|dear\b)/i.test(l) || /^\s*(?:date:\s*)?(?:\d{1,2}\s+[A-Za-z]+\s+\d{4}|[A-Za-z]+\s+\d{1,2},\s+\d{4})\s*$/.test(l)));
+    if (end === -1) return out;
+    const expand = (seg) => seg.replace(/^(.+?),\s*([A-Z]{2,3})$/, (m, city, cc) => city + ', ' + countryOf(cc));
+    for (let i = first + 1; i < end; i++) {
+      if (!out[i].trim()) continue;
+      out[i] = out[i].split(/(\s*[|·]\s*)/).map((seg) => (/[|·]/.test(seg) || !seg.trim() ? seg : seg.replace(seg.trim(), expand(seg.trim()))))
+        .join('').replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, (e) => e.toLowerCase());
+    }
+    const loc = expand(String(o.location || '').trim());
+    const city = loc.split(',')[0].trim();
+    const header = () => out.slice(first + 1, end).join('\n');
+    if (city && !new RegExp('\\b' + esc(city) + '\\b', 'i').test(header())) {
+      const at = out.findIndex((l, i) => i > first && i < end && /@|\+?\d[\d\s().-]{6,}/.test(l));
+      if (at !== -1 && /[|·]/.test(out[at])) out[at] = loc + '  |  ' + out[at].trim();
+      else if (at !== -1) { out.splice(at, 0, loc); end++; }
+    }
+    // A "Re:" line already names the job; the title is not said twice.
+    const title = shortTitle(o.jobTitle);
+    const hasRe = out.slice(0, out.findIndex((l) => /^\s*dear\b/i.test(l)) + 1).some((l) => /^\s*re:/i.test(l));
+    if (title && !hasRe && title.length <= 70) {
+      const second = out.findIndex((l, i) => i > first && l.trim());
+      const t = second !== -1 && second < end ? out[second].trim() : '';
+      if (t && !/[@|·,\d]|https?:|www\./i.test(t) && !(city && t.toLowerCase().includes(city.toLowerCase()))) out[second] = title;
+      else out.splice(first + 1, 0, title);
+    }
+    return out;
+  }
+
+  function letterSpecifics(lines, o) {
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return lines;
+    // A recruiter's stand-in ("An innovative consumer intelligence
+    // business", "FinTech", "Confidential") is not a name to write.
+    let company = cleanEmployerName(o.company || '');
+    if (/^(?:an?|the|our|my)\s+[a-z]/i.test(company) && /\s[a-z]{3,}/.test(company) || /^(?:fintech|confidential|stealth|startup|client|our client|company|undisclosed|anonymous)$/i.test(company)) company = '';
+    const title = shortTitle(o.jobTitle).replace(/\s+(?:role|position)$/i, '');
+    const jd = String(o.jobDescription || '');
+    const nonEng = !!title && !ENG_JOB.test(title);
+    const certsOff = !!jd && !CERT_JOB.test(jd + ' ' + title);
+    const jdWords = new Set(lwords(jd));
+    const shortCompany = company && company.split(/\s+/).length <= 4 ? company : '';
+    const out = lines.slice();
+    const hasCall = /whenever suits you|welcome a (?:short )?(?:call|conversation|chat)/i.test(out.join(' '));
+    let named = !!(title && new RegExp('\\b' + esc(title) + '\\b', 'i').test(out.slice(dear).join(' ')) && company && out.slice(dear).join(' ').includes(company));
+    let firstPara = true;
+    for (let i = dear + 1; i < out.length; i++) {
+      const t = out[i].trim();
+      if (!t) continue;
+      if (SIGNOFF.test(t)) break;
+      let sents = sentencesOf(fullForms(t)).filter((s) => !PLACEHOLDER.test(s));
+      sents = sents.map((s, k) => {
+        // Name the job and the employer where the letter says "the role".
+        if (!named && /\b(?:applying|apply|application|interested)\b/i.test(s) && GENERIC_ROLE.test(s) && (title || company)) {
+          const ref = title && company ? 'the ' + title + ' role at ' + company : title ? 'the ' + title + ' role' : 'the role at ' + company;
+          s = s.replace(GENERIC_ROLE, ref);
+          named = true;
+        } else if (nonEng) s = s.replace(/\bthe (?:senior )?engineering (role|position)\b/gi, 'the $1');
+        // The reason given for applying, when it says nothing about this job.
+        if (firstPara && k === 1 && VAGUE_WHY.test(s) && !/\d/.test(s) && !(company && s.includes(company))) return '';
+        if (firstPara && k === 0) {
+          const m = /^(I am applying for (?:the|this) [^,]*?\b(?:role|position)(?: at [^,]+?)?)(?:,?\s+and\s+|\s+because\s+|,\s+)(.+)\.$/i.exec(s);
+          if (m) {
+            const why = m[2];
+            const onPoint = lwords(why).filter((w) => jdWords.has(w));
+            if (VAGUE_WHY.test(why) || (jd && !new Set(onPoint).size && !(company && why.includes(company)))) s = m[1] + '.';
+          }
+        }
+        if (nonEng) {
+          s = s.replace(/\bmy (?:software )?engineering (background|experience|career|skills|work)\b/gi, 'my $1')
+            .replace(/\bwhere I do my best engineering\b/gi, 'where I do my best work')
+            .replace(/\bto engineering work\b/gi, 'to the work')
+            .replace(/\bengineering (habits?|discipline)\b/gi, '$1');
+        }
+        // Certifications the job never asks for are not the closing argument.
+        if (certsOff && CERT_WORDS.test(s)) {
+          const parts = s.replace(/\.$/, '').split(/,\s*(?:and|plus)\s+|\s+and\s+(?=I\b)/);
+          const kept = parts.filter((p) => !CERT_WORDS.test(p) && /\bI\b/.test(p));
+          if (parts.length > 1 && kept.length) return upperFirst(kept.join(', and ').trim()) + '.';
+          return '';
+        }
+        return s;
+      }).filter(Boolean);
+      // "For your team, I would bring..." names the employer.
+      if (shortCompany && sents.length && !sents.join(' ').includes(shortCompany)) {
+        sents[0] = sents[0].replace(/^(?:For|On|Within|To) your team,\s+|^In this role,\s+/i, 'At ' + shortCompany + ', ');
+      }
+      // The closing asks for the next step.
+      if (sents.some((s) => THANKS.test(s) || GLAD.test(s)) && sents.every((s) => THANKS.test(s) || GLAD.test(s))) {
+        const ask = 'I would welcome a short call about ' + (title ? 'the ' + title + ' role' : 'the role') + (company ? ' and how I could help ' + company : '') + '.';
+        sents = ['Thank you for considering my application.'].concat(hasCall ? [] : [ask]);
+      }
+      out[i] = sents.join(' ');
+      firstPara = false;
+    }
+    // A paragraph left empty goes, with the blank line after it.
     const res = [];
     for (let i = 0; i < out.length; i++) {
       if (i > dear && !out[i].trim() && lines[i].trim()) {

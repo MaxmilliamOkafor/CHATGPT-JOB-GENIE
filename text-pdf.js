@@ -114,6 +114,7 @@
     const perPage = Math.floor((PAGE_H - MARGIN * 2) / LEADING);
     const lines = [];
     for (const raw of String(text == null ? '' : text).split(/\r?\n/)) {
+      if (raw === SIG_LINE) { lines.push(raw); continue; }
       for (const piece of wrap(raw)) lines.push(piece);
     }
     const pages = [];
@@ -121,24 +122,65 @@
     return pages.length ? pages : [['']];
   }
 
-  function contentStream(lines) {
+  // The lines a signature takes, marked so the page draws the picture there.
+  const SIG_LINE = '\u0001signature';
+  const SIG_HEIGHT = { S: 27, M: 37, L: 49 };      // points, as the DOCX
+  const SIGNOFF = /^\s*(?:sincerely|kind regards|best regards|warm regards|regards|best wishes|yours\s+(?:sincerely|faithfully|truly))\s*,?\s*$/i;
+  function signatureBox(sig) {
+    let h = SIG_HEIGHT[sig.size] || SIG_HEIGHT.M;
+    let w = h * (Number(sig.w) || 600) / (Number(sig.h) || 200);
+    if (w > 202) { h = h * 202 / w; w = 202; }
+    return { w, h, lines: Math.ceil((h + 4) / LEADING) };
+  }
+  // A cover letter's signature goes under its sign-off, in place of the
+  // blank line there.
+  function withSignatureLines(text, sig) {
+    const lines = String(text).split(/\r?\n/);
+    const at = lines.findIndex((l) => SIGNOFF.test(l));
+    if (at === -1) return text;
+    let next = at + 1;
+    while (next < lines.length && !lines[next].trim()) next++;
+    const box = signatureBox(sig);
+    return lines.slice(0, at + 1).concat(new Array(box.lines).fill(SIG_LINE), lines.slice(next)).join('\n');
+  }
+
+  function contentStream(lines, sig) {
     const parts = ['BT', '/F1 ' + SIZE + ' Tf', LEADING.toFixed(2) + ' TL',
       '1 0 0 1 ' + MARGIN.toFixed(2) + ' ' + (PAGE_H - MARGIN).toFixed(2) + ' Tm'];
-    for (const line of lines) {
+    let first = -1, count = 0;
+    lines.forEach((line, k) => {
+      if (line === SIG_LINE) { if (first === -1) first = k; count++; parts.push('T*'); return; }
       parts.push(line ? '(' + escapePdf(line) + ') Tj' : '');
       parts.push('T*');
-    }
+    });
     parts.push('ET');
+    if (sig && first !== -1) {
+      const box = signatureBox(sig);
+      // The baseline of the last reserved line is the picture's floor.
+      const floor = PAGE_H - MARGIN - (first + count - 1) * LEADING - 3;
+      const x = sig.align === 'right' ? PAGE_W - MARGIN - box.w : sig.align === 'center' ? (PAGE_W - box.w) / 2 : MARGIN;
+      parts.push('q ' + box.w.toFixed(2) + ' 0 0 ' + box.h.toFixed(2) + ' ' + x.toFixed(2) + ' ' + floor.toFixed(2) + ' cm /Sig Do Q');
+    }
     return parts.filter((p) => p !== '').join('\n');
+  }
+
+  function base64Binary(b64) {
+    const clean = String(b64 || '').replace(/^data:[^,]*,/, '');
+    try { return typeof atob === 'function' ? atob(clean) : Buffer.from(clean, 'base64').toString('binary'); } catch (e) { return ''; }
   }
 
   /**
    * A complete PDF as a binary string (one char per byte), or '' if the
-   * text is empty. Callers turn it into a File.
+   * text is empty. Callers turn it into a File. opts.signature
+   * ({ jpg: base64 JPEG, w, h, size, align }) signs a cover letter.
    */
-  function build(text) {
-    const source = String(text == null ? '' : text);
+  function build(text, opts) {
+    let source = String(text == null ? '' : text);
     if (!source.trim()) return '';
+    const sig = opts && opts.signature && opts.signature.jpg ? opts.signature : null;
+    const jpeg = sig ? base64Binary(sig.jpg) : '';
+    const signing = !!(jpeg && /^\xff\xd8/.test(jpeg));
+    if (signing) source = withSignatureLines(source, sig);
     const pages = paginate(source);
 
     // Object 1 catalog, 2 pages, 3 font, then per page: page + content.
@@ -148,13 +190,22 @@
     objects.push('<< /Type /Pages /Kids [' + pageIds.map((id) => id + ' 0 R').join(' ')
       + '] /Count ' + pages.length + ' >>');
     objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+    const sigId = 4 + pages.length * 2;
     pages.forEach((lines, i) => {
       const contentId = pageIds[i] + 1;
+      const here = signing && lines.indexOf(SIG_LINE) !== -1;
       objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PAGE_W + ' ' + PAGE_H
-        + '] /Resources << /Font << /F1 3 0 R >> >> /Contents ' + contentId + ' 0 R >>');
-      const stream = contentStream(lines);
+        + '] /Resources << /Font << /F1 3 0 R >>' + (here ? ' /XObject << /Sig ' + sigId + ' 0 R >>' : '')
+        + ' >> /Contents ' + contentId + ' 0 R >>');
+      const stream = contentStream(lines, here ? sig : null);
       objects.push('<< /Length ' + stream.length + ' >>\nstream\n' + stream + '\nendstream');
     });
+    if (signing) {
+      // A JPEG is a PDF image as it stands (DCTDecode): no re-encoding.
+      objects.push('<< /Type /XObject /Subtype /Image /Width ' + Math.round(Number(sig.w) || 600)
+        + ' /Height ' + Math.round(Number(sig.h) || 200) + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '
+        + jpeg.length + ' >>\nstream\n' + jpeg + '\nendstream');
+    }
 
     let pdf = '%PDF-1.4\n';
     const offsets = [];

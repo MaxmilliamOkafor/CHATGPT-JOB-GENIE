@@ -1396,7 +1396,8 @@ class ATSTailor {
           const loc = [p.city, p.country].filter(Boolean).join(', ') || p.location || '';
           g.coverLetter = CvPolish.polishLetter(g.coverLetter, { usStyle, name, location: loc, email: p.email || '', phone: p.phone || '',
             linkedin: p.linkedin_url || p.linkedin || '', portfolio: p.portfolio_url || p.website || p.portfolio || '',
-            company: (this.currentJob && this.currentJob.company) || '', jobTitle: (this.currentJob && this.currentJob.title) || '', cvText: g.cv || '', jobLocation: where, authorisedFor });
+            company: (this.currentJob && this.currentJob.company) || '', jobTitle: (this.currentJob && this.currentJob.title) || '', cvText: g.cv || '', jobLocation: where, authorisedFor,
+            jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '' });
           if (this._openingStory && typeof LetterStory !== 'undefined') {
             g.coverLetter = LetterStory.applyOpening(g.coverLetter, this._openingStory, {
               title: (this.currentJob && this.currentJob.title) || '', company: (this.currentJob && this.currentJob.company) || '' });
