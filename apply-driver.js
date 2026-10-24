@@ -172,6 +172,7 @@
           const rec = (await chrome.storage.local.get([K_SUBMITTED]))[K_SUBMITTED] || {};
           rec[jobKey] = Date.now();
           await chrome.storage.local.set({ [K_SUBMITTED]: rec });
+          if (global.DocumentSync) global.DocumentSync.markApplied(o.jobUrl || tab.url).catch(() => {});
           return { state: 'submitted', reason: 'Submitted. The site confirmed your application.'
             + (wrote ? ' ' + wrote + ' written answer' + (wrote === 1 ? ' was' : 's were') + ' drawn from your CV and cover letter.' : ''), steps };
         }

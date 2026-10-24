@@ -251,6 +251,8 @@
         ? Object.assign({}, st.signature, { size: st.size, align: st.align }) : null;
       try { chrome.storage.local.set({ jg_letter_style: out }); } catch (e) {}
       if (root.DocxGenerator && root.DocxGenerator.setLetterStyle) root.DocxGenerator.setLetterStyle(out);
+      // The website's letter export reads the same style.
+      if (root.DocumentSync) { clearTimeout(persist._t); persist._t = setTimeout(() => root.DocumentSync.saveLetterStyle(out).catch(() => {}), 1500); }
       status.textContent = msg || 'Saved.';
       render();
     }

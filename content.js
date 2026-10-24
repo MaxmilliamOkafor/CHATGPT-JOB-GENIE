@@ -3040,6 +3040,10 @@
       } catch (e) {
         console.warn('[ATS Tailor] auto-flow DOCX build failed:', e && e.message);
       }
+      // The website's Documents page shows the text these files were built from.
+      if (typeof DocumentSync !== 'undefined' && jobInfo) {
+        DocumentSync.save(jobInfo, { cv: cvTextOut, coverLetter: coverTextOut }).catch(() => {});
+      }
 
       await new Promise(resolve => {
         chrome.storage.local.set({

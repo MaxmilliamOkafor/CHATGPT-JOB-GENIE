@@ -1473,6 +1473,12 @@ class ATSTailor {
     } catch (e) {
       console.warn('[ATS Tailor] Cover DOCX build failed:', e?.message);
     }
+    // The website's Documents page shows the text these files were built from.
+    if (typeof DocumentSync !== 'undefined' && this.currentJob) {
+      const j = this.currentJob;
+      DocumentSync.save({ title: j.title, company: j.company, url: j.url, location: j.location, description: j.description || j.jdText, platform: j.platform },
+        { cv: this.generatedDocuments.cv, coverLetter: this.generatedDocuments.coverLetter }).catch(() => {});
+    }
   }
   
   /**

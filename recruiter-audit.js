@@ -9075,7 +9075,7 @@
             note: 'Not one bullet carries a number for scale: team size, budget, '
               + 'headcount, how many systems or stakeholders. That is the '
               + 'difference between "led the migration" and "led the migration of '
-              + '47 services for a GBP 2.6bn portfolio", and on a senior '
+              + '47 services in 11 months", and on a senior '
               + 'application it is usually a profile with the numbers left out '
               + 'rather than a career without them.',
           });
