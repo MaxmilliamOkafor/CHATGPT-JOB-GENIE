@@ -20,7 +20,20 @@ const DG = require(path.join(DIR, 'docx-generator.js'));
 const TP = require(path.join(DIR, 'text-pdf.js'));
 require(path.join(DIR, 'plain-wording.js'));
 const CP = require(path.join(DIR, 'cv-polish.js'));
-const JSZip = require('jszip');
+// The DOCX is a stored (uncompressed) zip, so its parts read straight out
+// of the local file headers, with nothing to install.
+function readZip(buf) {
+  const out = {};
+  let i = 0;
+  while (i + 30 <= buf.length && buf.readUInt32LE(i) === 0x04034b50) {
+    const size = buf.readUInt32LE(i + 18), nameLen = buf.readUInt16LE(i + 26), extra = buf.readUInt16LE(i + 28);
+    const name = buf.slice(i + 30, i + 30 + nameLen).toString('utf8');
+    const start = i + 30 + nameLen + extra;
+    out[name] = buf.slice(start, start + size);
+    i = start + size;
+  }
+  return out;
+}
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const JPG = '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=';
@@ -31,8 +44,8 @@ const LETTER = ['Maxmilliam Okafor', 'Senior Data Analyst', 'Dublin, Ireland  | 
   'At Citi, I cut month end reporting from nine working days to three.', '', 'Kind regards,', '', 'Maxmilliam Okafor'].join('\n');
 
 (async () => {
-  const unzip = async (b64) => { const z = await JSZip.loadAsync(Buffer.from(b64, 'base64')); const files = Object.keys(z.files);
-    return { files, xml: await z.file('word/document.xml').async('string'), rels: await z.file('word/_rels/document.xml.rels').async('string'), types: await z.file('[Content_Types].xml').async('string') }; };
+  const unzip = async (b64) => { const z = readZip(Buffer.from(b64, 'base64')); const files = Object.keys(z);
+    return { files, xml: z['word/document.xml'].toString('utf8'), rels: z['word/_rels/document.xml.rels'].toString('utf8'), types: z['[Content_Types].xml'].toString('utf8') }; };
 
   // ---- the Block template, signed
   const signed = DG.fromCoverLetterText(LETTER, { name: 'x', style: { template: 'block', signature: sig('M') } });
