@@ -50,10 +50,15 @@ const LETTER = ['Maxmilliam Okafor', 'Senior Data Analyst', 'Dublin, Ireland  | 
   // ---- the Block template, signed
   const signed = DG.fromCoverLetterText(LETTER, { name: 'x', style: { template: 'block', signature: sig('M') } });
   const d = await unzip(signed.base64);
-  t('the signature is in the letter, under the sign-off', /Kind regards,[\s\S]*?<w:drawing>[\s\S]*?Maxmilliam Okafor<\/w:t>/.test(d.xml), 'no picture between the sign-off and the name');
+  // Kind regards, / a blank line / your typed name / a small gap / the signature.
+  const paras = d.xml.replace(/<w:p>/g, '\n<w:p>').split('\n').filter((p) => p.startsWith('<w:p>'));
+  const at = paras.findIndex((p) => /Kind regards,/.test(p));
+  const tail = paras.slice(at, at + 4);
+  t('the sign-off, a blank line, your typed name, then the signature under it', tail.length === 4 && !/<w:t/.test(tail[1]) && /Maxmilliam Okafor<\/w:t>/.test(tail[2]) && /<w:drawing>/.test(tail[3]) && !/<w:drawing>/.test(paras.slice(0, at + 3).join('')), tail.map((p) => (/<w:drawing>/.test(p) ? '[signature]' : (p.match(/<w:t[^>]*>([^<]*)/) || ['', ''])[1] || '[blank]')).join(' / '));
+  t('a small gap between the name and the signature', /w:after="180"/.test(tail[2]), tail[2].slice(0, 200));
   t('...as a picture part the letter links to', d.files.includes('word/media/signature.png') && /relationships\/image" Target="media\/signature.png"/.test(d.rels) && /image\/png/.test(d.types), d.files.join());
   t('the signature sits in the line of text (inline), never floating where a viewer could move it', /<wp:inline /.test(d.xml) && !/<wp:anchor|<w:pict|<v:shape/.test(d.xml), 'floating picture');
-  t('a page break never parts the sign-off, the signature and the name', /<w:keepNext\/>[^]*?Kind regards,[^]*?<w:keepNext\/><w:keepLines\/>[^]*?<w:drawing>/.test(d.xml.replace(/<w:p>/g, '\n<w:p>').split('\n').filter((p) => /Kind regards|<w:drawing>/.test(p)).join('')), 'not kept together');
+  t('a page break never parts the sign-off, the name and the signature', tail.slice(0, 3).every((p) => /<w:keepNext\/>/.test(p)) && /<w:keepLines\/>/.test(tail[3]), 'not kept together');
   const unsignedText = DG.fromCoverLetterText(LETTER, { style: { template: 'block' } }).text;
   t('the text a parser reads is the same with or without the signature', signed.text === unsignedText, signed.text.slice(-40) + ' vs ' + unsignedText.slice(-40));
   t('the name is printed in capitals, and still reads as the name', /<w:caps\/>[\s\S]*?Maxmilliam Okafor/.test(d.xml) && signed.text.startsWith('Maxmilliam Okafor'), signed.text.slice(0, 40));

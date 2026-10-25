@@ -132,16 +132,19 @@
     if (w > 202) { h = h * 202 / w; w = 202; }
     return { w, h, lines: Math.ceil((h + 4) / LEADING) };
   }
-  // A cover letter's signature goes under its sign-off, in place of the
-  // blank line there.
+  // A cover letter's signature goes under the typed name, as in the DOCX:
+  // the sign-off, a blank line, the name, then the signature.
   function withSignatureLines(text, sig) {
     const lines = String(text).split(/\r?\n/);
     const at = lines.findIndex((l) => SIGNOFF.test(l));
     if (at === -1) return text;
-    let next = at + 1;
-    while (next < lines.length && !lines[next].trim()) next++;
+    let name = at + 1;
+    while (name < lines.length && !lines[name].trim()) name++;
     const box = signatureBox(sig);
-    return lines.slice(0, at + 1).concat(new Array(box.lines).fill(SIG_LINE), lines.slice(next)).join('\n');
+    const head = name < lines.length
+      ? lines.slice(0, at + 1).concat([''], [lines[name]])
+      : lines.slice(0, at + 1);
+    return head.concat(new Array(box.lines).fill(SIG_LINE), lines.slice(name + 1)).join('\n');
   }
 
   function contentStream(lines, sig) {

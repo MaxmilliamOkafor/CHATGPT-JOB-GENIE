@@ -1886,10 +1886,8 @@
       `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
       `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>` +
       `</wp:inline></w:drawing></w:r>`;
-    // Held to the typed name below it, as the sign-off is held to it, so a
-    // page break never parts "Kind regards," from the signature or the
-    // signature from the name.
-    return paragraph(pic, { align, spacingAfter: 0, keepNext: true, keepLines: true });
+    // The last of the sign-off block: the lines above keep with it.
+    return paragraph(pic, { align, spacingAfter: 0, keepLines: true });
   }
   const LETTER_SIGNOFF = /^(?:sincerely|kind regards|best regards|warm regards|regards|best wishes|yours\s+(?:sincerely|faithfully|truly))\s*,?$/i;
   const hexColour = (v, d) => (/^#?[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).replace('#', '').toUpperCase() : d);
@@ -1967,16 +1965,23 @@
         out.push(paragraph(run(t, { bold: true, color: block ? C.BODY : C.NAVY, sz: 22 }), { spacingAfter: 120 }));
         continue;
       }
-      // The sign-off, then the signature above the typed name.
+      // The sign-off, a line's space, your typed name, a small gap, then
+      // the signature under it. All four held together, so a page break
+      // never parts them.
       if (LETTER_SIGNOFF.test(t)) {
-        out.push(paragraph(run(t, { color: C.BODY, sz: 21 }), { spacingAfter: sig ? 40 : 120, keepNext: true }));
+        out.push(paragraph(run(t, { color: C.BODY, sz: 21 }), { spacingAfter: sig ? 0 : 120, keepNext: !!sig }));
         if (sig && !signed) {
           signed = true;
+          let n = i + 1;
+          while (n < lines.length && !lines[n].trim()) n++;
+          const name = n < lines.length && !LETTER_DATE.test(lines[n].trim()) && lines[n].trim().split(/\s+/).length <= 6 ? lines[n].trim() : '';
+          if (name) {
+            out.push(paragraph('', { spacingAfter: 0, keepNext: true }));
+            out.push(paragraph(run(name, { color: C.BODY, sz: 21 }), { spacingAfter: 180, keepNext: true }));
+            i = n;
+          }
           out.push(signatureParagraph(sig));
           rels.push({ id: SIG_REL, image: 'media/signature.png' });
-          // The empty line between the sign-off and the name is where
-          // the signature now sits.
-          while (i + 1 < lines.length && !lines[i + 1].trim()) i++;
         }
         continue;
       }
