@@ -450,7 +450,7 @@
       const m = BULLET.exec(l);
       if (!m) return l.replace(OLD_CLOSE, (m0, title) => ' Bringing this experience to the ' + (cleanJobTitle(title) || title) + ' role.');
       // ", ...through effective communication" bolts a keyword onto real work.
-      const plain = m[2].replace(/,?\s+through effective (?:communication|collaboration|stakeholder management)(?: of [^,.]*)?(?=[,.]|$)/i, '');
+      const plain = claimPadding(m[2].replace(/,?\s+through effective (?:communication|collaboration|stakeholder management)(?: of [^,.]*)?(?=[,.]|$)/i, ''));
       const t = tightenBullet(cutPadding(dropUnnamedTools(plain, o.profileText || '', o.keep)), o.keep);
       if (t !== m[2]) changes.push('bullet');
       return m[1] + t;
@@ -462,6 +462,32 @@
     if (named !== out) changes.push('names');
     out = named;
     return { text: out, changes, changed: out !== before };
+  }
+
+  // ── A CLAIM BOLTED ONTO REAL WORK ─────────────────────────────────────
+  // "Built a speech analysis pipeline, showing familiarity with
+  // AI-assisted development tools by converting patient conversations...",
+  // "Demonstrated initiative and the ability to work independently by
+  // owning the roadmap", "enhancing business intelligence capabilities and
+  // cutting month-end reporting...". Each states a quality the work does
+  // not show, in the posting's words, and is the line a recruiter doubts.
+  // The work stays, said plainly.
+  const ING_PAST = { owning: 'owned', leading: 'led', building: 'built', delivering: 'delivered', managing: 'managed', running: 'ran', driving: 'drove',
+    creating: 'created', designing: 'designed', developing: 'developed', shipping: 'shipped', writing: 'wrote', defining: 'defined', taking: 'took',
+    coordinating: 'coordinated', launching: 'launched', automating: 'automated', mentoring: 'mentored', training: 'trained', resolving: 'resolved' };
+  function claimPadding(b) {
+    let s = String(b || '');
+    // ", showing familiarity with X by converting..." keeps ", converting...".
+    s = s.replace(/,?\s+(?:showing|demonstrating|showcasing|highlighting|reflecting|evidencing)\s+(?:strong\s+|deep\s+|solid\s+|clear\s+)?(?:familiarity|proficiency|expertise|knowledge|competence|experience|understanding|skills?|(?:the\s+)?ability|aptitude|capability|commitment)\s+(?:with|in|of|to|for)\s+[^,.;]*?(?:\s+by\s+(?=\w+ing\b)|(?=[,.;]|$))/i,
+      (m0) => (/\sby\s+$/.test(m0) ? ', ' : ''));
+    // "Demonstrated initiative and the ability to work independently by
+    // owning the roadmap" is "Owned the roadmap".
+    s = s.replace(/^(?:Demonstrated|Showed|Showcased|Displayed|Exhibited)\s+[^,.;]{3,90}?\s+by\s+(\w+ing)\b/i,
+      (m0, v) => (ING_PAST[v.toLowerCase()] ? ING_PAST[v.toLowerCase()].charAt(0).toUpperCase() + ING_PAST[v.toLowerCase()].slice(1) : m0));
+    // "enhancing business intelligence capabilities and cutting..." keeps "cutting...".
+    s = s.replace(/,?\s*\b(?:enhancing|strengthening|improving|boosting|elevating)\s+(?:[\w-]+\s+){0,3}(?:capabilities|capability|competencies|excellence)(?:\s+and\s+(?=\w+ing\b)|(?=[,.;]|$))/i,
+      (m0) => (/\band\s+$/.test(m0) ? (/^,/.test(m0) ? ', ' : ' ') : ''));
+    return s.replace(/\s{2,}/g, ' ').replace(/\s+([,.;])/g, '$1').replace(/,\s*,/g, ',');
   }
 
   const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -1043,7 +1069,7 @@
   }
 
   const api = { polishCv, polishLetter, letterFloor, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
-    cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding };
+    cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

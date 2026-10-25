@@ -49,7 +49,23 @@ const real = [{ company: 'Acme', title: 'Analyst', bullets: ['Managed a £400k b
 const kept = RA.inventedNumberAudit('PROFESSIONAL EXPERIENCE\nAcme \t2020 - 2022\n•  Managed a £400k budget across three teams.', '', { experience: real, sources: [{ professional_experience: real }] });
 t('an amount your bullets state is kept', /£400k/.test(kept.cvText) && !kept.reverted.length, JSON.stringify(kept.reverted));
 
+// the AI is never shown a money figure your bullets do not state
+const sent = RA.workOnlyMoney({ achievements: [{ title: 'Risk', description: 'Rebuilt reporting for a £2.6bn portfolio. Trained 24 analysts.' }], letter: 'Led five bids totalling £3.2m. I like data.' }, exp);
+t('achievements and the saved letter go to the AI without the old figures', !/£/.test(JSON.stringify(sent)) && /Trained 24 analysts/.test(JSON.stringify(sent)) && /I like data/.test(sent.letter), JSON.stringify(sent));
+t('...but an amount your bullets state is still sent', /£400k/.test(RA.workOnlyMoney('I managed a £400k budget.', real)), 'dropped');
+const popup = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
+t('the popup sends achievements, the saved letter and the strategy through that filter', /coverLetter: noUnbackedMoney\(p\.cover_letter/.test(popup) && /achievements: noUnbackedMoney\(/.test(popup) && /atsStrategy: \[noUnbackedMoney\(p\.ats_strategy/.test(popup), 'missing');
+t('the check uses the profile fetched for this job, not an old stored copy', /this\._freshProfile = p;/.test(popup) && /Object\.assign\(\{\}, stored\.ats_profile \|\| \{\}, this\._freshProfile \|\| \{\}\)/.test(popup), 'missing');
+
+// a quality the work does not show, bolted on in the posting's words
+const CP = require(path.join(DIR, 'cv-polish.js'));
+t('", showing familiarity with X by converting" keeps only the work', CP.claimPadding('Built an AWS Transcribe and NLTK speech analysis pipeline, showing familiarity with AI-assisted development tools by converting patient conversations into clinical language measures.') === 'Built an AWS Transcribe and NLTK speech analysis pipeline, converting patient conversations into clinical language measures.', CP.claimPadding('Built a pipeline, showing familiarity with AI tools by converting calls.'));
+t('"Demonstrated initiative ... by owning the roadmap" is "Owned the roadmap"', /^Owned the roadmap, requirements/.test(CP.claimPadding('Demonstrated initiative and the ability to work independently by owning the roadmap, requirements and acceptance criteria.')), CP.claimPadding('Demonstrated initiative and the ability to work independently by owning the roadmap.'));
+t('"enhancing business intelligence capabilities and cutting" keeps "cutting"', CP.claimPadding('Replaced a 40-tab Excel pack with Power BI and Tableau dashboards, enhancing business intelligence capabilities and cutting month-end reporting from nine working days to three.') === 'Replaced a 40-tab Excel pack with Power BI and Tableau dashboards, cutting month-end reporting from nine working days to three.', 'changed');
+t('a plain bullet is left alone', CP.claimPadding('Led the IFRS 9 staging criteria review against four years of loan performance data.') === 'Led the IFRS 9 staging criteria review against four years of loan performance data.', 'changed');
+
 const content = fs.readFileSync(path.join(DIR, 'content.js'), 'utf8');
+t('the on-page tailoring filters what it sends too', /RecruiterAudit\.workOnlyMoney\(p\.cover_letter/.test(content) && /RecruiterAudit\.workOnlyMoney\(Array\.isArray\(p\.achievements\)/.test(content), 'missing');
 t('the on-page tailoring runs the same check before the files are built', /RecruiterAudit\.inventedNumberAudit\(cvTextOut, coverTextOut/.test(content)
   && content.indexOf('RecruiterAudit.inventedNumberAudit(cvTextOut') < content.indexOf('DocxGenerator.fromCvText(cvTextOut'), 'missing or after the DOCX');
 

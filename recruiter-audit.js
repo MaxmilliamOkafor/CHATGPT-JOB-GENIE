@@ -2052,6 +2052,21 @@
     }
     return { vals, pairs, text };
   }
+  // THE AI NEVER SEES A MONEY FIGURE YOUR BULLETS DO NOT STATE. Your
+  // achievements and saved letter go to the tailoring with the bullets,
+  // and an old "£3.2m" there was copied into a new CV after you had taken
+  // it out of your bullets. Any sentence in those fields carrying an
+  // amount your work history does not state is left out of what is sent.
+  function workOnlyMoney(value, experience) {
+    const work = _allowedValues([experience]);
+    const ok = (f) => !f.money || work.vals.has(f.value) || work.vals.has(f.raw);
+    const scrub = (str) => String(str).split(/(?<=[.!?;])\s+/).filter((x) => _figures(x).every(ok)).join(' ');
+    const walk = (v) => (typeof v === 'string' ? scrub(v)
+      : Array.isArray(v) ? v.map(walk)
+      : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v);
+    return walk(value);
+  }
+
   function inventedNumberAudit(cvText, coverText, { originalCV = '', sources = [], jdText = '', experience = null } = {}) {
     const allowed = _allowedValues([originalCV, jdText, experience].concat(sources));
     // A MONEY FIGURE ONLY FROM YOUR WORK HISTORY. You took "£2.6bn" and
@@ -9722,7 +9737,7 @@
     weaveToolsIntoBullets,
     ensureTitleInSummary, restoreStrongOpeners, weakVerbAudit, _originalBullets,
     moveEmploymentType,
-    echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, inventedNumberAudit, lockRoleTitles, letterAnswersTheAd, requiredQualifications, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
+    echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, inventedNumberAudit, workOnlyMoney, lockRoleTitles, letterAnswersTheAd, requiredQualifications, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,
     // v2
     stripFillers,

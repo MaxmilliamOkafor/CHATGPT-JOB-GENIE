@@ -9048,6 +9048,10 @@ class ATSTailor {
 
       const profileRows = await profileRes.json();
       const p = profileRows?.[0] || {};
+      // The profile as it is now, for every check on this job's documents.
+      this._freshProfile = p;
+      const exp0 = Array.isArray(p.professional_experience) ? p.professional_experience : [];
+      const noUnbackedMoney = (v) => (typeof RecruiterAudit !== 'undefined' && RecruiterAudit.workOnlyMoney ? RecruiterAudit.workOnlyMoney(v, exp0) : v);
       
       // Update AI provider from profile if set
       if (p.preferred_ai_provider && ['kimi', 'openai'].includes(p.preferred_ai_provider)) {
@@ -9169,14 +9173,14 @@ class ATSTailor {
             linkedin: p.linkedin || '',
             github: p.github || '',
             portfolio: p.portfolio || '',
-            coverLetter: p.cover_letter || '',
+            coverLetter: noUnbackedMoney(p.cover_letter || ''),
             professionalExperience: Array.isArray(p.professional_experience) ? p.professional_experience : [],
             relevantProjects: Array.isArray(p.relevant_projects) ? p.relevant_projects : [],
             education: Array.isArray(p.education) ? p.education : [],
             skills: Array.isArray(p.skills) ? p.skills : [],
             certifications: Array.isArray(p.certifications) ? p.certifications : [],
-            achievements: Array.isArray(p.achievements) ? p.achievements : [],
-            atsStrategy: [p.ats_strategy || '', 'Use this keyword-to-profile evidence map to tailor the existing summary and relevant experience bullets, preserving the CV template, employers, dates and personal facts. Evidence is source material, not permission to change its meaning. Prioritise high-priority requirements. Verify each missing keyword before returning the draft. Do not append a keyword dump. Evidence map: ' + JSON.stringify(keywordEvidencePlan), 'Aim for 90-100% coverage of relevant job keywords using only supported profile evidence. Use the employer wording where accurate (for example BI tools alongside Power BI). Prioritise the most relevant achievements. Never invent tools, experience, metrics or eligibility to reach the target. Report unsupported requirements.'].join('\n').slice(0, 49000),
+            achievements: noUnbackedMoney(Array.isArray(p.achievements) ? p.achievements : []),
+            atsStrategy: [noUnbackedMoney(p.ats_strategy || ''), 'Use this keyword-to-profile evidence map to tailor the existing summary and relevant experience bullets, preserving the CV template, employers, dates and personal facts. Evidence is source material, not permission to change its meaning. Prioritise high-priority requirements. Verify each missing keyword before returning the draft. Do not append a keyword dump. Evidence map: ' + JSON.stringify(keywordEvidencePlan), 'Aim for 90-100% coverage of relevant job keywords using only supported profile evidence. Use the employer wording where accurate (for example BI tools alongside Power BI). Prioritise the most relevant achievements. Never invent tools, experience, metrics or eligibility to reach the target. Report unsupported requirements.'].join('\n').slice(0, 49000),
             // Job-adaptive location (sanitised; falls back to profile)
             city: this.getApplicationLocation(),
             country: p.country || undefined,
@@ -9817,7 +9821,8 @@ class ATSTailor {
           const stored = await new Promise((resolve) =>
             chrome.storage.local.get(['ats_profile'], (r) => resolve(r || {}))
           );
-          const profile = stored.ats_profile || {};
+          // The profile fetched for this job wins over the stored copy.
+          const profile = Object.assign({}, stored.ats_profile || {}, this._freshProfile || {});
           if (profile && Object.keys(profile).length) this._cachedProfile = profile;
           const candidateName = [profile.first_name || profile.firstName, profile.last_name || profile.lastName]
             .filter(Boolean).join(' ').trim();
@@ -9836,7 +9841,7 @@ class ATSTailor {
             originalCV: this.getOriginalCVText(),
             // A figure may come from anything you wrote: the profile as a
             // whole and your stories, not just the CV's bullets.
-            numberSources: [this.baseCVContent, this._cachedProfile, this._myStories].filter(Boolean),
+            numberSources: [this._freshProfile || this.baseCVContent, this._cachedProfile, this._myStories].filter(Boolean),
             jobKeywords: this.generatedDocuments.keywords || null,
             // v8: guarantee the SELECTED PROJECTS section from the profile's
             // structured projects (with verbatim live/code links) so it
