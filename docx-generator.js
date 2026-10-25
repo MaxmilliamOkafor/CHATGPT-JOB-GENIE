@@ -1886,7 +1886,10 @@
       `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
       `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>` +
       `</wp:inline></w:drawing></w:r>`;
-    return paragraph(pic, { align, spacingAfter: 0 });
+    // Held to the typed name below it, as the sign-off is held to it, so a
+    // page break never parts "Kind regards," from the signature or the
+    // signature from the name.
+    return paragraph(pic, { align, spacingAfter: 0, keepNext: true, keepLines: true });
   }
   const LETTER_SIGNOFF = /^(?:sincerely|kind regards|best regards|warm regards|regards|best wishes|yours\s+(?:sincerely|faithfully|truly))\s*,?$/i;
   const hexColour = (v, d) => (/^#?[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).replace('#', '').toUpperCase() : d);
@@ -1966,7 +1969,7 @@
       }
       // The sign-off, then the signature above the typed name.
       if (LETTER_SIGNOFF.test(t)) {
-        out.push(paragraph(run(t, { color: C.BODY, sz: 21 }), { spacingAfter: sig ? 40 : 120 }));
+        out.push(paragraph(run(t, { color: C.BODY, sz: 21 }), { spacingAfter: sig ? 40 : 120, keepNext: true }));
         if (sig && !signed) {
           signed = true;
           out.push(signatureParagraph(sig));

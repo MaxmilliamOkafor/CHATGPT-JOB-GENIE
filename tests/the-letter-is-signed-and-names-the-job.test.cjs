@@ -52,6 +52,10 @@ const LETTER = ['Maxmilliam Okafor', 'Senior Data Analyst', 'Dublin, Ireland  | 
   const d = await unzip(signed.base64);
   t('the signature is in the letter, under the sign-off', /Kind regards,[\s\S]*?<w:drawing>[\s\S]*?Maxmilliam Okafor<\/w:t>/.test(d.xml), 'no picture between the sign-off and the name');
   t('...as a picture part the letter links to', d.files.includes('word/media/signature.png') && /relationships\/image" Target="media\/signature.png"/.test(d.rels) && /image\/png/.test(d.types), d.files.join());
+  t('the signature sits in the line of text (inline), never floating where a viewer could move it', /<wp:inline /.test(d.xml) && !/<wp:anchor|<w:pict|<v:shape/.test(d.xml), 'floating picture');
+  t('a page break never parts the sign-off, the signature and the name', /<w:keepNext\/>[^]*?Kind regards,[^]*?<w:keepNext\/><w:keepLines\/>[^]*?<w:drawing>/.test(d.xml.replace(/<w:p>/g, '\n<w:p>').split('\n').filter((p) => /Kind regards|<w:drawing>/.test(p)).join('')), 'not kept together');
+  const unsignedText = DG.fromCoverLetterText(LETTER, { style: { template: 'block' } }).text;
+  t('the text a parser reads is the same with or without the signature', signed.text === unsignedText, signed.text.slice(-40) + ' vs ' + unsignedText.slice(-40));
   t('the name is printed in capitals, and still reads as the name', /<w:caps\/>[\s\S]*?Maxmilliam Okafor/.test(d.xml) && signed.text.startsWith('Maxmilliam Okafor'), signed.text.slice(0, 40));
   t('the job title sits under the name', signed.text.split('\n')[1] === 'Senior Data Analyst', signed.text.split('\n')[1]);
   t('one contact item per line, as a business letter', /\nDublin, Ireland\n\+353 087 426 1508\nmaxokafordev@gmail.com\n/.test(signed.text), signed.text.split('\n').slice(2, 5).join(' / '));
