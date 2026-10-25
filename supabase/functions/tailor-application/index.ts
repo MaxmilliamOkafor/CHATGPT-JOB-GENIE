@@ -33,11 +33,14 @@ import {
 } from "../_shared/skillsPlacement.ts";
 import { enforceSummaryShape, type SummaryContext } from "../_shared/summaryShape.ts";
 import { sanitiseDocument } from "../_shared/truthfulness.ts";
+import { removeMonetaryClaims, removeMonetaryClaimsFromPayload } from "../_shared/monetaryClaims.ts";
 import { enforceEducationSection } from "../_shared/resumeSections.ts";
-import { bodyWords, buildSlotLetter, profileBullets, profileTextOf, rightToWorkSentence } from "./letterSlots.ts";
+import { bodyWords, buildSlotLetter, profileBullets, profileTextOf, rightToWorkSentence, shortTitle } from "./letterSlots.ts";
 import { criteriaTerms, extractCriteria, isStepDown, profileYearsSpan, runScreenerPasses, secondPassNote, screenerSystemPrompt, screenerUserPrompt, ScreenerCriterion } from "./review.ts";
 import { letterSignOff, letterToolList, protectedSentences, withProtected, applySignOff, dropSentences, employerToolSentences, enforceLetterRightToWork, findFragments, applyBulletRewrites, applyLetterDate, bulletLimits, bulletRewritePrompt, dropClaimSentences, enforceBulletCounts, shapeCoverLetter, findCopiedSentences, letterRewordPrompt, acceptLetterRewording, findBadBullets, formatSkillsSection, markContractRoles, stripLetterBanned, stripSummaryFiller, applyRightToWork, checkCoverLetter, coverLetterBlock, coverLetterShapeBlock, cvContentBlock, fixGreeting, humanWordingBlock, restoreRoleHeadings, rightToWorkStatement, wordCount, isNotAJobTitle, originalCvText, originalRoles, protectedKeywords, protectionBlock, restoreProtected, stripDashes, stripInvisible } from "./guards.ts";
 import { chooseHeadline, enforceCoverLetterOriginality, isEmployerNameLine } from "../_shared/coverLetter.ts";
+import { plainCvBullets } from "./guards.ts";
+import { loadSavedProfile } from "./savedProfile.ts";
 
 
 
@@ -2229,63 +2232,14 @@ serve(async (req) => {
       rawData.jobId = rawData.jobUrl;
     }
 
-    // If userProfile not provided, fetch from database
-    if (!rawData.userProfile || Object.keys(rawData.userProfile).length === 0) {
-      console.log(`[User ${userId}] Fetching profile from database...`);
-
-      const { data: profileData, error: profileError } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("user_id", userId)
-        .single();
-
-      if (profileError || !profileData) {
-        console.error("Failed to fetch user profile:", profileError);
-        return new Response(
-          JSON.stringify({
-            error: "Profile not found. Please complete your profile in settings.",
-          }),
-          {
-            status: 400,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          },
-        );
-      }
-
-      // Map database profile to expected userProfile format
-      // Canonical: use professional_experience (DB column), fallback to work_experience for legacy
-      const dbExperience = Array.isArray(profileData.professional_experience) ? profileData.professional_experience :
-                           Array.isArray(profileData.work_experience) ? profileData.work_experience : [];
-      
-      rawData.userProfile = {
-        firstName: profileData.first_name || "",
-        lastName: profileData.last_name || "",
-        email: profileData.email || "",
-        phone: profileData.phone || "",
-        linkedin: profileData.linkedin || "",
-        github: profileData.github || "",
-        portfolio: profileData.portfolio || "",
-        coverLetter: profileData.cover_letter || "",
-        professionalExperience: dbExperience,
-        education: profileData.education || [],
-        skills: profileData.skills || [],
-        certificationsHidden: Boolean(profileData.certifications_hidden),
-        certifications: profileData.certifications_hidden ? [] : profileData.certifications || [],
-        achievements: profileData.achievements || [],
-        atsStrategy: profileData.ats_strategy || "",
-        city: profileData.city || "",
-        country: profileData.country || "",
-        address: profileData.address || "",
-        state: profileData.state || "",
-        zipCode: profileData.zip_code || "",
-        relevantProjects: Array.isArray(profileData.relevant_projects) ? profileData.relevant_projects : [],
-        languages: Array.isArray(profileData.languages) ? profileData.languages : [],
-        citizenship: profileData.citizenship || "",
-        workAuthorizedCountries: Array.isArray(profileData.work_authorized_countries) ? profileData.work_authorized_countries : [],
-        noticePeriod: profileData.notice_period || "",
-      };
-
-      console.log(`[User ${userId}] Profile loaded: ${rawData.userProfile.firstName} ${rawData.userProfile.lastName}`);
+    // Always replace caller snapshots, even non-empty ones, with saved evidence.
+    try {
+      rawData.userProfile = await loadSavedProfile(supabase, userId);
+    } catch (error) {
+      return new Response(
+        JSON.stringify({ error: error instanceof Error ? error.message : "Your saved profile could not be loaded." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
     }
 
     const {
@@ -2430,6 +2384,8 @@ serve(async (req) => {
     console.log(`Cover letter tone: ${coverLetterTone}`);
 
 const systemPrompt = `You are an elite ATS (Applicant Tracking System) optimisation specialist with deep expertise in how Jobscan, Greenhouse, Workday, and Lever score resumes. Your ONLY goal is to rewrite the provided CV to score 95% or higher on a Jobscan match report against the provided job description, while keeping every claim 100% truthful and grounded in the candidate's actual experience.
+
+MONETARY EXCLUSION: Never include monetary amounts, portfolio values or deal values in the CV or cover letter, even if the profile records them. Keep the work and non-monetary outcomes. This overrides instructions to preserve financial figures.
 
 CRITICAL LANGUAGE RULE - BRITISH ENGLISH ONLY:
 ALL output MUST use British English spelling. This is NON-NEGOTIABLE and applies to every word.
@@ -2730,7 +2686,7 @@ The summary is read as a description of the PERSON, so it must be true and check
 
 <a job title the employment history actually contains> working across <two or three requirements from this posting that the EXPERIENCE section evidences>. <strongest outcome with its figure>; <second outcome with its figure>.
 
-Worked example: "Solutions Architect working across regulatory reporting, process improvement and stakeholder management. Rebuilt a credit risk reporting suite for a GBP 2.6bn portfolio; cut month-end close from nine working days to three."
+Worked example: "Solutions Architect working across regulatory reporting, process improvement and stakeholder management. Rebuilt a credit risk reporting suite; cut month-end close from nine working days to three."
 
 NEVER IN THE SUMMARY:
 - A job title the candidate has not held. The headline under the name carries the target role; the summary must lead with the HELD title closest to the posting, never the posting's title itself.
@@ -2744,7 +2700,8 @@ NEVER IN THE SUMMARY:
 
 THE SCOPE CLAUSE: two or three requirements in the POSTING'S OWN WORDING, and only where a PROFESSIONAL EXPERIENCE bullet evidences them. A term appearing only in the skills list is a word on a page, not work done. If fewer than two qualify, write NO scope clause at all and let the outcomes carry the sentence. Never pad it - "working across audit" alone names a scope narrower than the job.
 
-THE OUTCOMES, ranked highest first: (1) a before and after ("from nine working days to three", "from six hours to under one"); (2) a magnitude (GBP 2.6bn, billions of requests daily, 47 services, 40,000 cases); (3) a percentage; (4) a plain count. Use TWO outcomes joined with a SEMICOLON, never as two separate sentences. Use the profile's figures exactly as written: never round, never drop a figure to shorten a sentence, never invent one. A spelled-out number is fine and often better ("nine working days to three" beats "9 to 3").
+THE OUTCOMES, ranked highest first: (1) a before and after ("from nine working days to three", "from six hours to under one"); (2) a magnitude ("billions of requests daily", "47 services", "24 analysts"); (3) a percentage; (4) a plain count. Use TWO outcomes joined with a SEMICOLON, never as two separate sentences. Use the profile's figures exactly as written: never round, never drop a figure to shorten a sentence, never invent one. A spelled-out number is fine and often better ("nine working days to three" beats "9 to 3").
+Use a figure only when it appears word for word in the candidate's profile. Never add a money amount, portfolio size or deal value the profile does not state.
 
 Every figure in the profile's bullets must survive verbatim into the bullets, because the summary is assembled from the strongest quantified bullet on the page.
 
@@ -2756,6 +2713,7 @@ SECTION ORDER AND HEADINGS: Output sections in exactly this order with these exa
 ROLE BLOCK SHAPE: Every role is exactly: company name alone on one line, job title alone on the next line, date range alone on the next line ("January 2023 - Present" format, plain hyphen, full month names), then the bullets. Never join company and city with a comma ("Meta, Dublin" is forbidden - the extension attaches locations from the profile itself). Never join company and title on one line.
 
 BULLET STYLE: Every bullet starts with a strong past-tense verb for ended roles and present tense only for the current role. Forbidden anywhere in bullets: "I", "we", "our", "responsible for", "tasked with", "duties included", "helped", "assisted with", "involved in", and passive voice ("was replaced by"). Keep every number from the profile's bullets (money, percentages, counts, timelines) exactly as written. Where the profile gives scope (team size, budget, users served), include it. Never append a tool or technology to a bullet unless that profile bullet already names it.
+Keep the candidate's own wording for what they did. Never replace a plain phrase with a technical verb or noun. Write 'running downstream calls in parallel', never 'parallelising downstream calls'. The same applies to productionising, operationalising, leveraging, utilising and spearheading: use the plain words the profile uses.
 
 NAME THE PRACTICE THE BULLET ALREADY DESCRIBES: When the posting asks for a practice and one of the candidate's own bullets already describes exactly that practice, name the practice inside that bullet in natural English, changing nothing else. A bullet that provisions cloud environments with Terraform IS infrastructure as code, so it may read "Provisioned AWS environments as code with Terraform, ..." - the tool, the scope, the numbers and the outcome all stay exactly as recorded. The same applies to declarative pipelines, containerised deployment, automated testing, and other practices the bullet plainly performs. This is wording, never a new claim: never name a practice a bullet does not perform, never add a tool, never change a figure, and never rename the employer, the dates or the scope.
 
@@ -3301,7 +3259,8 @@ VIOLATION = INSTANT REJECTION. The summary describes qualifications ONLY.
 === END CRITICAL RULE ===
 
 ABSOLUTE RULES:
-1. PROFESSIONAL SUMMARY - REQUIRED SHAPE, two sentences, 150 to 220 characters total: "<a job title the employment history actually contains> working across <two or three requirements from this posting that the EXPERIENCE section evidences>. <strongest outcome with its figure>; <second outcome with its figure>." Example: "Solutions Architect working across regulatory reporting, process improvement and stakeholder management. Rebuilt a credit risk reporting suite for a GBP 2.6bn portfolio; cut month-end close from nine working days to three."
+1. PROFESSIONAL SUMMARY - REQUIRED SHAPE, two sentences, 150 to 220 characters total: "<a job title the employment history actually contains> working across <two or three requirements from this posting that the EXPERIENCE section evidences>. <strongest outcome with its figure>; <second outcome with its figure>." Example: "Solutions Architect working across regulatory reporting, process improvement and stakeholder management. Rebuilt a credit risk reporting suite; cut month-end close from nine working days to three."
+Use a figure only when it appears word for word in the candidate's profile. Never add a money amount, portfolio size or deal value the profile does not state.
 1a. NEVER IN THE SUMMARY: a title never held (lead with the HELD title closest to the posting, never the posting's own title - the headline under the name carries that), employer names, total years of experience, place names, any adjective describing the candidate (accomplished, seasoned, passionate, dynamic, results-driven, proven track record, strong background, operational excellence), any self-rating (expert, world-class, exceptional), first person, "seeking"/"looking for", or tools/technologies/skill runs. Scope terms must be in the posting's wording AND evidenced by an experience bullet, not the skills list; if fewer than two qualify, omit the scope clause entirely rather than pad it. Two outcomes joined by a SEMICOLON, never two sentences; figures exactly as the profile states them - never rounded, never dropped, never invented; prefer a before-and-after, then a magnitude, then a percentage, then a count.
 
 1b. KEYWORD PLACEMENT: posting keywords live in TECHNICAL SKILLS (hard skills plus evidenced posting-requested soft skills on Professional) and above all in PROFESSIONAL EXPERIENCE bullets, where each of the top 10-15 evidenced posting terms is shown in action. Soft skills (leadership, communication, collaboration, problem-solving, stakeholder management) supported by experience are listed on the Professional line and also demonstrated inside bullets through action and outcome. Weight keyword integration towards the most recent, most relevant role and its first one or two bullets. Loading the skills section while leaving bullets generic is a failure.
@@ -4882,6 +4841,8 @@ ${
       }
     }
 
+    if (result.tailoredResume) result.tailoredResume = removeMonetaryClaims(plainCvBullets(result.tailoredResume));
+
     // COVER LETTER FROM CHECKED SLOTS. The model writes short slots; code checks
     // each against the profile, the CV and the posting, then assembles the letter.
     let slotLetterBuilt = false;
@@ -4928,7 +4889,7 @@ ${
         name: `${userProfile.firstName || ""} ${userProfile.lastName || ""}`.trim(),
         contact: [smartLocation, userProfile.phone, userProfile.email].filter(Boolean).join(" | "),
         greeting: "Dear Hiring Team,",
-        story, role: jobTitle, company,
+        story, role: shortTitle(jobTitle), company,
         rightToWork: rtwSentence,
         notice: userProfile.noticePeriod || "",
         signOff: letterSignOff(location || ""),
@@ -5122,7 +5083,7 @@ ${
           heldTitles: ((userProfile as any).workExperience || (userProfile as any).professionalExperience || []).map((e: any) => String(e?.title || "")).filter(Boolean),
         },
         (doc, text) => doc === "cv"
-          ? stripInvisible(stripDashes(text))
+          ? plainCvBullets(stripInvisible(stripDashes(text)))
           : stripInvisible(withProtected(stripLetterBanned(text, story), story, stripDashes)),
       );
       if (screened.screener) {
@@ -5135,6 +5096,12 @@ ${
         console.log(`[AI SCREENER] ${metMust}/${mustGrades.length} must-haves met, applied ${screened.screener.applied}, rejected ${screened.screener.rejected.length}, gaps ${screened.screener.gaps.length}, passes ${screened.screener.passes}`);
       }
     }
+
+    // Last content gate: review edits, restored profile bullets and protected
+    // stories cannot bypass the monetary exclusion. Export repeats this gate.
+    result.tailoredResume = removeMonetaryClaims(result.tailoredResume || "");
+    result.tailoredCoverLetter = removeMonetaryClaims(result.tailoredCoverLetter || "");
+    if (result.resumeStructured) result.resumeStructured = removeMonetaryClaimsFromPayload(result.resumeStructured);
 
     result.truthfulness = {
       removedYearsClaims,
