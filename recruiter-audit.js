@@ -2019,7 +2019,10 @@
       // A plain count is only the same claim with the same thing counted:
       // "12 analysts" is not "12 hours".
       const bare = !m[1] && !m[4];
-      out.push({ text: m[0].trim(), value: v, raw: Number(m[2].replace(/,/g, '') + (m[3] ? '.' + m[3] : '')), bare, noun: bare ? _nounAfter(t.slice(re.lastIndex)) : '' });
+      // Money and scale ("£2.6bn", "$400k", "3.2m") is the claim a
+      // recruiter doubts first.
+      const money = !!m[1] || /^(?:k|m|mn|bn|b|million|billion|thousand)$/.test(unit);
+      out.push({ text: m[0].trim(), value: v, raw: Number(m[2].replace(/,/g, '') + (m[3] ? '.' + m[3] : '')), bare, money, noun: bare ? _nounAfter(t.slice(re.lastIndex)) : '' });
     }
     return out;
   }
@@ -2032,7 +2035,10 @@
   function _allowedValues(sources) {
     const vals = new Set();
     const pairs = new Set();
-    const text = sources.filter(Boolean).map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n').replace(/\\n/g, '\n');
+    // Each stored string on its own line, so a bullet's first word starts
+    // a line as it does on the CV ("Trained 24 analysts" is a count, not
+    // a version number after the end of the bullet before it).
+    const text = sources.filter(Boolean).map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n').replace(/\\n/g, '\n').replace(/"\s*[,:\[\]{}]\s*"/g, '"\n"');
     for (const f of _figures(text)) { vals.add(f.value); vals.add(f.raw); if (f.noun) pairs.add(f.raw + '|' + f.noun); }
     // A count written in words ("a team of four analysts") is the same
     // claim as "4 analysts".
@@ -2048,7 +2054,15 @@
   }
   function inventedNumberAudit(cvText, coverText, { originalCV = '', sources = [], jdText = '', experience = null } = {}) {
     const allowed = _allowedValues([originalCV, jdText, experience].concat(sources));
+    // A MONEY FIGURE ONLY FROM YOUR WORK HISTORY. You took "£2.6bn" and
+    // "£3.2m" out of your bullets and they came back: the old figures were
+    // still in other fields of the profile (a saved letter, achievements,
+    // the uploaded CV), and anything anywhere in the profile counted. An
+    // amount now has to be in your experience or project bullets.
+    const work = (experience && (!Array.isArray(experience) || experience.length)) || String(originalCV || '').trim()
+      ? _allowedValues([originalCV, experience]) : allowed;
     const known = (f) => {
+      if (f.money && !(work.vals.has(f.value) || work.vals.has(f.raw))) return false;
       if (!(allowed.vals.has(f.value) || allowed.vals.has(f.raw))) return false;
       // "12 analysts" needs 12 of something called analysts somewhere you wrote.
       if (f.bare && f.noun && f.raw > 1 && f.raw < 1000 && !allowed.pairs.has(f.raw + '|' + f.noun)) return false;

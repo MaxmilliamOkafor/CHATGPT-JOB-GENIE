@@ -2985,7 +2985,24 @@
       // content script on ATS hosts. This is the content-script auto-flow
       // equivalent of the popup's buildDocxArtifact.
       let cvTextOut = result.tailoredResume || '';
-      const coverTextOut = result.tailoredCoverLetter || result.coverLetter || '';
+      let coverTextOut = result.tailoredCoverLetter || result.coverLetter || '';
+      // EVERY FIGURE IS ONE YOU GAVE, here as in the popup. This path never
+      // checked, so a figure the model took from an example ("£2.6bn") went
+      // out on the page's own tailoring. A money figure must be in your
+      // experience or project bullets.
+      try {
+        if (typeof RecruiterAudit !== 'undefined' && RecruiterAudit.inventedNumberAudit) {
+          const exp = Array.isArray(p.professional_experience) ? p.professional_experience : [];
+          const projects = Array.isArray(p.relevant_projects) ? p.relevant_projects : [];
+          const nums = RecruiterAudit.inventedNumberAudit(cvTextOut, coverTextOut, {
+            originalCV: JSON.stringify(projects), experience: exp,
+            sources: [p, openingStory && openingStory.text].filter(Boolean),
+            jdText: [(jobInfo && jobInfo.description) || '', (jobInfo && jobInfo.title) || ''].join('\n'),
+          });
+          cvTextOut = nums.cvText; coverTextOut = nums.coverText;
+          if (nums.reverted.length || nums.removed.length) console.log('[ATS Tailor] figures not in your profile taken out:', nums.reverted.concat(nums.removed).map((x) => x.figures.join(', ')).join('; '));
+        }
+      } catch (e) {}
 
       // Dedupe + guarantee the SELECTED PROJECTS section. The server LLM and
       // the server's own injector can both emit a copy (duplicated sections
