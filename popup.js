@@ -9107,7 +9107,7 @@ class ATSTailor {
       // OPENAI THROTTLE: Pre-call delay to reduce API usage
       if (this.aiProvider !== 'kimi') {
         console.log('[ATS Tailor] ⏱️ OpenAI throttle: 3s pre-tailoring delay...');
-        updateProgress(36, 'OpenAI rate limiting (saving API usage)...');
+        updateProgress(36, 'Preparing your profile for tailoring...');
         await new Promise(resolve => setTimeout(resolve, 3000));
       }
 
@@ -9126,7 +9126,12 @@ class ATSTailor {
       let reqLimit = 200;
       const sendTailor = () => {
       const tailorController = new AbortController();
-      const tailorTimeoutId = setTimeout(() => tailorController.abort(), 120_000); // Increased from 75s to 120s for AI tailoring
+      // FOUR MINUTES. The tailoring runs several AI passes (the CV, the
+      // screener and its second pass, the review, the letter), and with
+      // them it regularly ran past two minutes: the old 120 seconds gave
+      // up on a run that was about to finish, and the screen sat on its
+      // last message the whole time.
+      const tailorTimeoutId = setTimeout(() => tailorController.abort(), 240_000);
 
       return fetch(`${SUPABASE_URL}/functions/v1/tailor-application`, {
         method: 'POST',
@@ -9214,8 +9219,20 @@ class ATSTailor {
       };
 
       let response;
+      // The bar keeps moving while the tailoring service works, with the
+      // time so far, so a long run never looks stuck.
+      const tailorStarted = Date.now();
+      const ticker = setInterval(() => {
+        const sec = Math.round((Date.now() - tailorStarted) / 1000);
+        updateProgress(Math.min(39, 36 + Math.floor(sec / 40)), 'Tailoring your CV and cover letter... ' + sec + 's (usually 1 to 3 minutes)');
+      }, 1000);
       try {
         response = await sendTailor();
+        // A timeout or a gateway that dropped the request: tried once more.
+        if ([0, 502, 503, 504, 546].includes(response.status) && Date.now() - tailorStarted < 90000) {
+          console.warn('[ATS Tailor] tailoring service answered ' + response.status + '; trying once more');
+          response = await sendTailor();
+        }
         if (response.status === 400) {
           const said = await response.clone().text().catch(() => '');
           const m = said.match(/requirements exceeds maximum of (\d+) items/);
@@ -9226,9 +9243,14 @@ class ATSTailor {
           }
         }
       } catch (netErr) {
-        // A timeout or dropped connection gets a sentence, not a bare throw.
-        response = { ok: false, status: 0, text: async () => String((netErr && netErr.message) || netErr || '') };
-      }
+        // A timeout or dropped connection: once more, then a sentence, not a bare throw.
+        try {
+          if (Date.now() - tailorStarted >= 90000) throw netErr;
+          response = await sendTailor();
+        } catch (again) {
+          response = { ok: false, status: 0, text: async () => String((again && again.message) || again || '') };
+        }
+      } finally { clearInterval(ticker); }
 
       updateProgress(40, 'Step 2/3: Processing API response...');
 
@@ -9252,8 +9274,10 @@ class ATSTailor {
         } catch (e) { said = ''; }
         const msg = response.status === 502
           ? 'Service temporarily unavailable (502). Please retry in a few seconds.'
-          : response.status === 0
-            ? 'The tailoring service did not answer (' + (errorText || 'no connection') + '). Check your connection and try again.'
+          : response.status === 0 || response.status === 504 || response.status === 546
+            ? (Date.now() - tailorStarted >= 200000
+              ? 'The tailoring service took longer than 4 minutes and stopped. Press Extract & Apply again; if it happens every time, the website\'s tailoring has too many AI passes for its time limit.'
+              : 'The tailoring service did not answer (' + (errorText || 'no connection') + '). Check your connection and try again.')
             : said
               ? said
               : (!isHtml && errorText ? errorText : `Server error (${response.status})`);
