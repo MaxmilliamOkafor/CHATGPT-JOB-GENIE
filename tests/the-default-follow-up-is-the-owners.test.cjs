@@ -44,10 +44,19 @@ t('  and never claims an attachment that is not there',
   !/attached my CV/.test(F.renderBlock(std.body, Object.assign({}, tokens, { attachment_note: '' }))), '');
 (async () => {
   const r = await F.listTemplates();
-  // The owner asked for the better note: Smart is the default now, and
-  // Standard (their own wording) stays one click away.
-  t('  Smart is the default', r.activeId === 'smart', r.activeId);
-  t('  ...and Standard is still there', r.templates.some((x) => x.id === 'standard'), '');
+  // The owner prefers their own wording: Standard is the default, named
+  // "Standard follow-up (recommended)", and Smart stays one click away.
+  t('  Standard is the default', r.activeId === 'standard', r.activeId);
+  t('  ...named "Standard follow-up (recommended)"', r.active.name === 'Standard follow-up (recommended)', r.active.name);
+  t('  ...and Smart is still there, without a second "(recommended)"', r.templates.some((x) => x.id === 'smart' && !/recommended/i.test(x.name)), JSON.stringify(r.templates.map((x) => x.name)));
+  store = { followup_active_template: 'smart', followup_default_standard_v3: true, followup_default_smart_v1: true,
+    followup_templates: [{ id: 'smart', builtIn: true, name: 'Smart: written for recruiter or hiring manager (recommended)', subject: 's', body: 'b' }, { id: 'standard', builtIn: true, name: 'Standard', subject: 's', body: 'b' }] };
+  const rb = await F.listTemplates();
+  t('  someone on the old Smart default goes back to Standard once', rb.activeId === 'standard', rb.activeId);
+  t('  ...and saved built-ins show their current names', rb.templates.find((x) => x.id === 'smart').name === 'Smart (recruiter or hiring manager)', rb.templates.find((x) => x.id === 'smart').name);
+  store.followup_active_template = 'smart';
+  const rc = await F.listTemplates();
+  t('  Smart picked again afterwards is kept', rc.activeId === 'smart', rc.activeId);
   store = { followup_active_template: 'concise', followup_default_standard_v3: true };
   const r2 = await F.listTemplates();
   t('  ...once: a template chosen afterwards is kept', r2.activeId === 'concise', r2.activeId);

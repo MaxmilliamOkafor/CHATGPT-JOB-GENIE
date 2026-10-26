@@ -16,7 +16,10 @@ const run = read('followup-runner.js'), pop = read('popup.js'), runner = read('b
 // The note says "I applied", so it waits for the site to confirm it (the
 // owner's choice), and Apollo is asked only then.
 t('a handed-over follow-up waits for the submission by default', /waitForSubmit: o\.waitForSubmit !== false/.test(pop), 'sends at once');
-t('...the runner waits, and sends only once the site confirms', /if \(h\.waitForSubmit\) \{[\s\S]{0,400}let got = await waitForConfirmation\(tabId, WAIT_MS, h\);[\s\S]{0,900}if \(got !== 'confirmed'\) \{[\s\S]{0,900}return;\s*\}\s*\}\s*await app\.autoSendFollowup\(\);/.test(run), 'sends anyway');
+// The site's confirmation, or (the owner's rule, so no click is needed)
+// your tailored CV attached in that tab and the tab closed, moved on or
+// open 30 minutes. A CV that never reached a form sends nothing.
+t('...the runner waits, and sends on the confirmation or once your CV reached the form', /if \(h\.waitForSubmit\) \{[\s\S]{0,400}let got = await waitForConfirmation\(tabId, WAIT_MS, h\);[\s\S]{0,900}if \(got !== 'confirmed' && await cvReachedForm\(h\)\) \{[\s\S]{0,500}got = 'confirmed';\s*\}\s*if \(got !== 'confirmed'\) \{[\s\S]{0,900}return;\s*\}\s*\}\s*await app\.autoSendFollowup\(\);/.test(run), 'sends anyway, or never without a click');
 t('...the contact is found while it waits', run.indexOf('app.contactDetection = app.followupDetectContact()') < run.indexOf('if (h.waitForSubmit)'), 'found late');
 t('confirmation is read from the address and the headings', /CONFIRM_URL = /.test(run) && /h1,h2,h3,\[role="heading"\],\[role="alert"\],\[role="status"\]/.test(run), 'missing');
 t('...page wording already there at the start never counts', /first = false; bodyAtStart = body; headsAtStart = new Set\(heads\);/.test(run) && /heads\.some\(\(x\) => !headsAtStart\.has\(x\)\) \|\| \(body && !bodyAtStart\)/.test(run), 'any wording');

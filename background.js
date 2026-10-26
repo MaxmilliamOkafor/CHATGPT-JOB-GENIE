@@ -58,6 +58,14 @@ try {
   console.warn('[ATS Tailor] bulk apply load failed:', e && e.message);
 }
 
+// A tailored CV or letter that could not attach yet waits for its upload
+// field on the job's tab.
+try {
+  importScripts('pending-attach.js');
+} catch (e) {
+  console.warn('[ATS Tailor] pending attach load failed:', e && e.message);
+}
+
 // Apply for me: is the posting still open, and Greenhouse's question list.
 try {
   importScripts('posting-check.js');

@@ -215,6 +215,26 @@
     } catch (e) {}
   }
 
+  // YOUR TAILORED CV REACHED THE FORM IN THIS TAB: attached straight
+  // after tailoring, or later when its upload field appeared
+  // (pending-attach.js). Then a tab that closes, moves on to the next job
+  // or stays open 30 minutes is taken as submitted, and the email goes
+  // without asking you. A CV that never reached a form means no
+  // application, and nothing is sent.
+  async function cvReachedForm(h) {
+    if (h.attached) return true;
+    if (!Array.isArray(h.waitingAttach) || h.waitingAttach.indexOf('cv') === -1) return false;
+    try {
+      const k = 'jg_pa_done_' + h.tab + '_cv';
+      const r = await chrome.storage.local.get(['jg_pa_attached', 'jg_pending_attach', k]);
+      if (r[k]) return true;
+      const rec = (r.jg_pa_attached || {})[h.tab];
+      if (rec && rec.cv && rec.cv >= (h.at || 0) - 5 * 60000) return true;
+      const e = (r.jg_pending_attach || {})[h.tab];
+      return !!(e && e.done && e.done.cv);
+    } catch (e) { return false; }
+  }
+
   async function waitForConfirmation(tid, maxMs, h) {
     let seen = false, startUrl = '';
     // The job's tab, and any tab opened from it: a careers page often
@@ -316,7 +336,7 @@
       // the site to say the application went in.
       if (h.waitForSubmit) {
         await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'waiting', job: (h.job && h.job.title) || '',
-          message: 'Waiting for the site to confirm your application; the email is sent then. Already submitted? Press the button below.' } });
+          message: 'Waiting for the site to confirm your application. The email is sent then, or, once your tailored CV is attached, when the tab closes or moves on to the next job.' } });
         let got = await waitForConfirmation(tabId, WAIT_MS, h);
         // The same job tailored again: the newer handover carries on.
         if (got === 'replaced') return;
@@ -330,6 +350,12 @@
             for (let i = 0; i < 12 && !(await sendNowAsked(h)); i++) await sleep(MAIL_EVERY_MS / 12);
           }
         }
+        if (got !== 'confirmed' && await cvReachedForm(h)) {
+          const how = got === 'moved-on' ? 'the tab moved on to the next job' : got === 'closed' ? 'the tab was closed' : 'the form has been open 30 minutes';
+          await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'sending', job: (h.job && h.job.title) || '',
+            message: 'Sending: your tailored CV was attached and ' + how + ', so the application is taken as submitted.' } });
+          got = 'confirmed';
+        }
         if (got !== 'confirmed') {
           const mail = window.MailboxCodes && (await window.MailboxCodes.isOn().catch(() => false));
           const why = (got === 'moved-on' ? 'the tab moved on to another job before the site confirmed this one'
@@ -338,7 +364,7 @@
             + (mail ? ', and no confirmation email arrived' : '');
           await keepMissed(h);
           await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'not-submitted', job: (h.job && h.job.title) || '',
-            message: 'Not sent for ' + ((h.job && h.job.title) || 'this job') + ': ' + why + '. If you did submit it, press the button below.' } });
+            message: 'Not sent for ' + ((h.job && h.job.title) || 'this job') + ': ' + why + ', and your tailored CV never reached an application form in that tab.' } });
           return;
         }
       }

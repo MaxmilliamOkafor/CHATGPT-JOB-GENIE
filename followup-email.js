@@ -32,6 +32,7 @@
   const KEY_ACTIVE = 'followup_active_template';   // selected template id
   const KEY_DEFAULT_SET = 'followup_default_standard_v3';
   const KEY_SMART_SET = 'followup_default_smart_v1';
+  const KEY_STANDARD_BACK = 'followup_default_standard_v4';
   const KEY_ENABLED = 'followup_enabled';
   const KEY_SENT_LOG = 'followup_sent_log';
   const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
@@ -132,7 +133,7 @@
   // the application already holds.
   BUILT_IN_TEMPLATES.push({
     id: 'smart',
-    name: 'Smart: written for recruiter or hiring manager (recommended)',
+    name: 'Smart (recruiter or hiring manager)',
     builtIn: true,
     subject: 'Application for {{job_title}}{{job_id_suffix}}, {{my_name}}',
     body: [
@@ -221,7 +222,7 @@
   function listTemplates() {
     return new Promise((resolve) => {
       try {
-        chrome.storage.local.get([KEY_TEMPLATES, KEY_ACTIVE, KEY_TEMPLATE, KEY_DEFAULT_SET], (r) => {
+        chrome.storage.local.get([KEY_TEMPLATES, KEY_ACTIVE, KEY_TEMPLATE, KEY_DEFAULT_SET, KEY_SMART_SET, KEY_STANDARD_BACK], (r) => {
           let templates = (r && Array.isArray(r[KEY_TEMPLATES])) ? r[KEY_TEMPLATES] : null;
           // Upgrade the signature in stored PRESETS only. Without this the
           // new literal block would never appear for anyone who already
@@ -270,6 +271,13 @@
               templates.push({ id: _newId(), name: 'My template (imported)', subject: legacy.subject, body: legacy.body });
             }
           }
+          // A built-in template shows its current name, not the one saved
+          // with it ("Smart: written for recruiter or hiring manager
+          // (recommended)" is now "Smart (recruiter or hiring manager)").
+          templates = templates.map((t) => {
+            const b = t && t.builtIn && BUILT_IN_TEMPLATES.find((x) => x.id === t.id);
+            return b ? Object.assign({}, t, { name: b.name }) : t;
+          });
           // The owner chose Standard as the default. Applied once, so a
           // template picked after this update is not overridden again.
           let activeId = (r && r[KEY_ACTIVE]) || templates[0].id;
@@ -287,6 +295,12 @@
             }
             if (activeId === 'standard') activeId = 'smart';
             try { chrome.storage.local.set({ [KEY_SMART_SET]: true, [KEY_ACTIVE]: activeId, [KEY_TEMPLATES]: templates }); } catch (e) {}
+          }
+          // The owner prefers Standard after all: back to it once, from the
+          // Smart default. A template picked afterwards is never overridden.
+          if (!(r && r[KEY_STANDARD_BACK])) {
+            if (activeId === 'smart' && templates.some((t) => t.id === 'standard')) activeId = 'standard';
+            try { chrome.storage.local.set({ [KEY_STANDARD_BACK]: true, [KEY_ACTIVE]: activeId }); } catch (e) {}
           }
           const active = templates.find((t) => t.id === activeId) || templates[0];
           resolve({ templates, activeId: active.id, active });

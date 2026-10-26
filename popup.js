@@ -8741,6 +8741,12 @@ class ATSTailor {
     // It stays colourless and blank until the run ends. Everything is
     // still computed and logged on the way through.
     this._coverageFinal = false;
+    // The job's tab, as it is now. Tailoring takes a minute or two, and
+    // "the active tab" at the end can be another one you switched to.
+    try {
+      const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (t && t.id && !/^chrome(?:-extension)?:/.test(t.url || '')) { this._jobTabId = t.id; this._jobTabUrl = t.url || ''; }
+    } catch (e) {}
 
     // A posting that says it is closed ("no longer accepting applications",
     // "n'est plus disponible") is not tailored, so nothing is spent on it.
@@ -11626,8 +11632,14 @@ class ATSTailor {
     // NOBODY ANSWERED: the page scripts only load on the sites they list,
     // so on any other careers site the CV was never attached and the run
     // stopped at "Resume/CV required". The attach module is standalone,
-    // so it is put on the page and used directly.
-    if (!lastAnswer && message.action === 'attachDocument') return this.attachByInjection(tabId, message);
+    // so it is put on the page and used directly. It is also the second
+    // try when the page script answered but found no field: its own field
+    // finder reads the labels differently.
+    if (message.action === 'attachDocument') {
+      const injected = await this.attachByInjection(tabId, message);
+      if (injected && injected.success) return injected;
+      if (!lastAnswer) return injected;
+    }
     return lastAnswer || { success: false, message: 'No upload field found in any frame' };
   }
 
@@ -11689,7 +11701,10 @@ class ATSTailor {
     try {
       const cfg = await chrome.storage.local.get(['followup_enabled']);
       if (cfg.followup_enabled === false) return false;
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      // The job's tab, not whichever tab is in front by now.
+      let tab = null;
+      if (this._jobTabId) { try { tab = await chrome.tabs.get(this._jobTabId); } catch (e) { tab = null; } }
+      if (!tab) [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab || !tab.id || !this.currentJob) return false;
       // Nothing is watched for a job Job Genie did not tailor.
       if (o.fromRunner) this._appliedByRunner = true;
@@ -11718,7 +11733,9 @@ class ATSTailor {
       // on an application that was never sent.
       // The tab is kept with it, so a later job in the same tab (a tool
       // moving on after Submit) is told apart from this one.
+      const att = this._lastAttach && this._lastAttach.tabId === tab.id ? this._lastAttach : null;
       all[id] = { at: Date.now(), tab: tab.id, fromRunner: !!o.fromRunner, job: this.currentJob, docs: g, typedTo, waitForSubmit: o.waitForSubmit !== false,
+        attached: !!(att && att.cv), waitingAttach: att ? att.waiting : [],
         files: Array.isArray(this._followupFiles) ? this._followupFiles : null };
       await chrome.storage.local.set({ [KEY]: all });
       await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') + '?followupTab=' + tab.id + '&handoff=' + id, active: false });
@@ -11826,14 +11843,28 @@ class ATSTailor {
     this._attachingDocuments = (async () => {
       try {
         this.showToast('Replacing application attachments...', 'success');
-        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        // The tab the job was tailored in, when it is still open.
+        let tab = null;
+        if (this._jobTabId) { try { tab = await chrome.tabs.get(this._jobTabId); } catch (e) { tab = null; } }
+        if (!tab) [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
         if (!tab?.id) throw new Error('No active application tab');
         const cv = await this.attachDocument('cv', tab.id);
         const cover = await this.attachDocument('cover', tab.id);
         const success = !!cv?.success && !!cover?.success;
-        const label = (name, result) => `${name}: ${result?.success ? 'attached' : result?.message || 'not attached'}`;
-        this.showToast(success ? 'Both current documents attached. Review the form.' : `${label('CV', cv)}. ${label('Cover letter', cover)}`, success ? 'success' : 'error');
-        return { success, cv, cover };
+        // Whatever did not attach waits for its upload field (pending-attach.js).
+        const g = this.generatedDocuments || {};
+        const waiting = {};
+        if (!cv?.success && g.cvDocx) waiting.cv = { b64: g.cvDocx, name: g.cvDocxFileName || 'CV.docx' };
+        if (!cover?.success && g.coverDocx) waiting.cover = { b64: g.coverDocx, name: g.coverDocxFileName || 'Cover_Letter.docx' };
+        let armed = false;
+        if (Object.keys(waiting).length) {
+          try { armed = !!(await chrome.runtime.sendMessage({ action: 'JG_PENDING_ATTACH', tabId: tab.id, url: this._jobTabUrl || tab.url || '', docs: waiting }) || {}).armed; } catch (e) {}
+        }
+        // For the follow-up: whether your CV reached the form in this tab.
+        this._lastAttach = { tabId: tab.id, cv: !!cv?.success, cover: !!cover?.success, waiting: armed ? Object.keys(waiting) : [], at: Date.now() };
+        const label = (name, result, key) => `${name}: ${result?.success ? 'attached' : (armed && waiting[key] ? 'attaches as soon as the upload field appears' : result?.message || 'not attached')}`;
+        this.showToast(success ? 'Both current documents attached. Review the form.' : `${label('CV', cv, 'cv')}. ${label('Cover letter', cover, 'cover')}`, success || armed ? 'success' : 'error');
+        return { success, cv, cover, waiting: armed ? Object.keys(waiting) : [] };
       } catch (error) {
         this.showToast(error.message || 'Attachment failed', 'error');
         return { success: false, message: error.message };
