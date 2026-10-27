@@ -743,11 +743,14 @@
     if (cookie) { realClick(cookie); await new Promise((r) => setTimeout(r, 400)); }
     const c = classify();
     if (c.kind === 'done') return { state: 'confirmed' };
+    // Workday's "Something went wrong, refresh": reloaded before the page
+    // is judged, since the error box hides the form behind it.
+    const W = global.JGWorkday;
+    if (W && W.recover && c.code !== 'already-applied') { const rec = W.recover(); if (rec) return rec; }
     if (c.kind === 'blocked') return { state: 'blocked', code: c.code, reason: c.reason };
     // WORKDAY: its own choices first (Apply Manually, the CV page), then
     // each wizard page by the Workday engine. Sign-in and email codes stay
     // with the steps below.
-    const W = global.JGWorkday;
     if (W && W.isWorkday() && c.kind !== 'auth' && c.kind !== 'verify') {
       learnAnswers();
       const pre = await W.preStep(o);

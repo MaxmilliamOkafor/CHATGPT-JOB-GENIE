@@ -145,6 +145,13 @@ for (const [host, platform, label] of [
   ['recruiting.paylocity.com','paylocity','Paylocity'],
   ['www.comeet.co','comeet','Comeet'],
   ['jobs.polymer.co','polymer','Polymer'],
+  // From the ATS test of 27 Oct 2026.
+  ['acme.homerun.co','homerun','Homerun'],
+  ['acme.catsone.com','cats','CATS'],
+  ['app.careerpuck.com','careerpuck','CareerPuck'],
+  ['jobs.gem.com','gem','Gem'],
+  ['join.com','join','JOIN'],
+  ['acme.hire.trakstar.com','trakstar','Trakstar Hire'],
 ]) {
   t(label+' is detected', AP.detect(host,'https://'+host+'/x')===platform);
   t(label+' has complete selectors',

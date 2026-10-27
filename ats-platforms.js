@@ -479,6 +479,81 @@
       jobId: /jobs\.polymer\.co\/[^/]+\/(\d+)/i,
       apply: ['a[href*="apply"]', 'button[type="submit"]'],
     },
+    // ── From the ATS test of 27 Oct 2026 ─────────────────────────────
+    // Platforms applied on (or filled up to a human check) that had no
+    // entry, so the job was read by the generic fallbacks only. Each
+    // note is what that test saw on the live form.
+    homerun: {
+      label: 'Homerun',
+      // [company].homerun.co/[role]/en/apply (Trustoo, submitted).
+      host: ['homerun.co'],
+      title: ['h1', '[class*="job-title"]', '[class*="vacancy"] h1'],
+      company: ['[class*="company-name"]', 'header img[alt]', '[class*="company"]'],
+      location: ['[class*="location"]', '[class*="meta"] li'],
+      description: ['[class*="job-description"]', '[class*="vacancy-description"]', '[class*="description"]', 'main article'],
+      apply: ['a[href*="/apply"]', 'button[type="submit"]'],
+      autofill: { mode: 'none', verified: true, note: 'One page: name, email, phone, LinkedIn, resume (Select files), free-text questions. No consent boxes.' },
+    },
+    cats: {
+      label: 'CATS',
+      // [company].catsone.com/careers/[id]/jobs/[id]/apply (KOMMLINk, submitted).
+      host: ['catsone.com'],
+      title: ['h1', '.job-title', '[class*="job-title"]'],
+      company: ['[class*="company"]', 'header img[alt]'],
+      location: ['[class*="location"]', '.job-location'],
+      description: ['.job-description', '[class*="description"]', '#job-details'],
+      jobId: /catsone\.com\/careers\/\d+\/jobs\/(\d+)/i,
+      apply: ['a[href*="/apply"]', 'button[type="submit"]'],
+      autofill: { mode: 'none', verified: true, note: 'Resume (drop or browse), name, email, address, city, state, zip, phone, then an hCaptcha a person ticks.' },
+    },
+    careerpuck: {
+      label: 'CareerPuck',
+      // app.careerpuck.com/job-board/[company]/job/[id]/apply (Thyme Care).
+      host: ['careerpuck.com'],
+      title: ['h1', '[class*="job-title"]', '[class*="JobTitle"]'],
+      company: ['[class*="company"]', 'header img[alt]'],
+      location: ['[class*="location"]', '[class*="Location"]'],
+      description: ['[class*="job-description"]', '[class*="JobDescription"]', '[class*="description"]'],
+      jobId: /careerpuck\.com\/job-board\/[^/]+\/job\/([0-9a-f-]{8,})/i,
+      apply: ['a[href*="/apply"]', 'button[type="submit"]'],
+      autofill: { mode: 'exists-untested', verified: false, note: 'Slow to load (about five seconds). Email first, then Autofill from resume; the upload resisted scripted attachment.' },
+    },
+    gem: {
+      label: 'Gem',
+      // jobs.gem.com/[company]/[id] (Hilabs).
+      host: ['jobs.gem.com'],
+      title: ['h1', '[class*="job-title"]', '[class*="JobTitle"]'],
+      company: ['[class*="company"]', 'header img[alt]'],
+      location: ['[class*="location"]', '[class*="Location"]'],
+      description: ['[class*="job-description"]', '[class*="description"]', 'main'],
+      jobId: /jobs\.gem\.com\/[^/]+\/([\w-]{6,})/i,
+      apply: ['button[type="submit"]', 'a[href*="apply"]'],
+      autofill: { mode: 'none', verified: true, note: 'Name, email, LinkedIn URL, resume (click to upload), work-authorisation radios. The upload resisted scripted attachment: pick the file by hand.' },
+    },
+    join: {
+      label: 'JOIN',
+      // join.com/companies/[company]/[id]/apply (Weflow).
+      host: ['join.com'],
+      title: ['h1', '[data-testid*="JobTitle"]', '[class*="JobTitle"]'],
+      company: ['[data-testid*="CompanyName"]', '[class*="CompanyName"]', 'header img[alt]'],
+      location: ['[data-testid*="Location"]', '[class*="Location"]'],
+      description: ['[data-testid*="JobDescription"]', '[class*="JobDescription"]', '[class*="description"]', 'main'],
+      jobId: /join\.com\/companies\/[^/]+\/(\d+)/i,
+      apply: ['a[href*="/apply"]', 'button[type="submit"]'],
+      autofill: { mode: 'gated', verified: true, gate: 'email-magic-link',
+        note: 'Sign-in by emailed link, then Upload your CV and Confirm your CV (a parsed preview). The site\'s content security policy blocks scripted upload.' },
+    },
+    trakstar: {
+      label: 'Trakstar Hire',
+      // [company].hire.trakstar.com (Celtra).
+      host: ['hire.trakstar.com'],
+      title: ['h1', '.js-job-title', '[class*="job-title"]'],
+      company: ['[class*="company"]', 'header img[alt]'],
+      location: ['[class*="location"]', '.js-job-location'],
+      description: ['.js-job-description', '[class*="job-description"]', '[class*="description"]'],
+      apply: ['a[href*="apply"]', 'button[type="submit"]'],
+      autofill: { mode: 'none', verified: true, note: 'Name, email, phone, resume (Choose file), two privacy Yes/No consents, expected salary, reCAPTCHA.' },
+    },
     linkedin: {
       label: 'LinkedIn',
       host: ['linkedin.com'],

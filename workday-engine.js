@@ -513,34 +513,58 @@
    * close a result must be; opts.fallbackFirst: take the first result when
    * none is close.
    */
+  /** The list is still loading: Workday's spinner, or its "Searching..." row. */
+  const listLoading = () => anyAid('spinner') || qa('[role="option"], ' + sel('promptOption')).some((o) => isVisible(o) && /^(searching|loading|wird gesucht|recherche|buscando|carregando|caricamento|laden|szukanie)\b/i.test(text(o)));
+
+  /**
+   * opts.via: categories to open when the word itself is not offered, for
+   * the folder-style lists ("How did you hear": Social Media, then
+   * LinkedIn). Tried only after the search found nothing close.
+   */
   async function multiselectPick(t, wanted, o) {
     const min = (o && o.min) != null ? o.min : 0.6;
-    if (selectedItems(t).some((s) => similarity(wanted, s) >= 0.85)) return true;
+    const via = (o && o.via) || [];
+    if (wanted && selectedItems(t).some((s) => similarity(wanted, s) >= 0.85)) return true;
     const input = q(sel('searchBox'), t) || q('input[data-uxi-widget-type="selectinput"]', t) || q('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])', t);
     if (!input) return false;
     const before = selectedItems(t).length;
+    const done = async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      // A word left in the search box is read by Workday as an
+      // unfinished choice, and the page will not save.
+      if (input.value) setNative(input, '');
+      blur(input);
+      await sleep(80);
+    };
     await humanClick(input);
     setNative(input, wanted);
     pressEnter(input);
     await sleep(250);
-    for (let depth = 0; depth < 3; depth++) {
-      const options = (await waitFor(() => { const v = promptChoices(input); return v.length ? v : null; }, 4000)) || [];
+    let usedVia = false;
+    for (let depth = 0; depth < 4; depth++) {
+      // Read the list once it has finished loading, not the first rows of it.
+      await waitFor(() => !listLoading(), 6000);
+      let options = (await waitFor(() => { const v = promptChoices(input); return v.length ? v : null; }, 4000)) || [];
+      if (!options.length && via.length && !usedVia && depth === 0) {
+        // The search found nothing: the whole list, to walk its folders.
+        setNative(input, '');
+        await humanClick(input);
+        await waitFor(() => !listLoading(), 6000);
+        options = (await waitFor(() => { const v = promptChoices(input); return v.length ? v : null; }, 3000)) || [];
+      }
       if (!options.length) break;
-      let match = bestMatch(options, wanted, min);
+      let match = wanted ? bestMatch(options, wanted, min) : null;
+      if (!match && !usedVia) {
+        for (const v of via) { if ((match = bestMatch(options, v, 0.8))) { usedVia = true; break; } }
+      }
       if (!match && o && o.fallbackFirst) match = options[0];
       if (!match) break;
       const ticked = await choose(match);
       await sleep(200);
-      if (ticked || selectedItems(t).length > before) {
-        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-        blur(input);
-        return true;
-      }
+      if (ticked || selectedItems(t).length > before) { await done(); return true; }
     }
-    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    blur(input);
-    await sleep(80);
-    return selectedItems(t).some((s) => similarity(wanted, s) >= 0.6);
+    await done();
+    return !!wanted && selectedItems(t).some((s) => similarity(wanted, s) >= 0.6);
   }
 
   const radios = (t) => qa('input[type="radio"], [role="radio"]', t);
@@ -587,28 +611,67 @@
     return setCheckbox(scored[0].b, true);
   }
 
+  async function typeDigits(el, digits) {
+    for (const ch of String(digits)) {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: ch, code: 'Digit' + ch, keyCode: 48 + Number(ch), bubbles: true, cancelable: true }));
+      el.dispatchEvent(new KeyboardEvent('keypress', { key: ch, code: 'Digit' + ch, keyCode: 48 + Number(ch), charCode: 48 + Number(ch), bubbles: true, cancelable: true }));
+      try { el.dispatchEvent(new InputEvent('beforeinput', { data: ch, inputType: 'insertText', bubbles: true, cancelable: true })); } catch (e) {}
+      el.dispatchEvent(new KeyboardEvent('keyup', { key: ch, code: 'Digit' + ch, bubbles: true }));
+      await sleep(30);
+    }
+  }
+  /**
+   * Whatever a date box already holds ("12/" from an earlier try, the
+   * text behind "Invalid Date") is selected and cleared first: digits
+   * typed after it are added to it, and the date stays invalid.
+   */
+  function clearBox(el) {
+    if (!String(el.value || '')) return;
+    try { el.select(); } catch (e) {}
+    setNative(el, '');
+  }
   /** One date box: digits as keystrokes, then the value setter if they did not take. */
   async function setSegment(seg, value) {
     const clean = () => String(seg.value || seg.getAttribute('aria-valuenow') || '').replace(/^0+/, '');
     const want = String(value).replace(/^0+/, '');
     if (clean() === want) return true;
     await humanClick(seg);
-    for (const ch of String(value)) {
-      seg.dispatchEvent(new KeyboardEvent('keydown', { key: ch, code: 'Digit' + ch, keyCode: 48 + Number(ch), bubbles: true, cancelable: true }));
-      seg.dispatchEvent(new KeyboardEvent('keypress', { key: ch, code: 'Digit' + ch, keyCode: 48 + Number(ch), charCode: 48 + Number(ch), bubbles: true, cancelable: true }));
-      try { seg.dispatchEvent(new InputEvent('beforeinput', { data: ch, inputType: 'insertText', bubbles: true, cancelable: true })); } catch (e) {}
-      seg.dispatchEvent(new KeyboardEvent('keyup', { key: ch, code: 'Digit' + ch, bubbles: true }));
-      await sleep(30);
-    }
+    clearBox(seg);
+    await typeDigits(seg, value);
     if (clean() !== want) setNative(seg, String(value));
     await sleep(60);
     return clean() === want;
+  }
+  /**
+   * A date in one box (MM/YYYY): the digits only, as a person types them
+   * ("012023"). Typing the slash is what Workday rejects ("Invalid Date:
+   * 12/"). Only a box that took no keystrokes gets the whole date written
+   * in, slash included, as its value.
+   */
+  async function setSingleDate(t, parts) {
+    const el = inputIn(t);
+    if (!el || el.disabled || el.readOnly) return false;
+    const digits = parts.join('');
+    const has = () => String(el.value || '').replace(/\D/g, '') === digits;
+    if (has()) return true;
+    await humanClick(el);
+    clearBox(el);
+    await typeDigits(el, digits);
+    await sleep(60);
+    if (!has()) { clearBox(el); setNative(el, parts.join('/')); }
+    blur(el);
+    await sleep(40);
+    return has();
   }
   /** `ymd` is "YYYY", "YYYY-MM" or "YYYY-MM-DD". */
   async function setDate(t, ymd) {
     const [y, m, d] = String(ymd).split('-');
     const month = q(sel('dateMonth'), t), day = q(sel('dateDay'), t), year = q(sel('dateYear'), t);
-    if (!month && !year) return setText(t, [m, d, y].filter(Boolean).join('/'));
+    if (!month && !year) {
+      const native = q('input[type="date"], input[type="month"]', t) || (t.matches && t.matches('input[type="date"], input[type="month"]') ? t : null);
+      if (native) return setText(native, native.type === 'month' ? [y, m].filter(Boolean).join('-') : [y, m, d].filter(Boolean).join('-'));
+      return setSingleDate(t, [m, d, y].filter(Boolean));
+    }
     let ok = true;
     if (month && m) ok = (await setSegment(month, m)) && ok;
     if (day && d) ok = (await setSegment(day, d)) && ok;
@@ -621,6 +684,9 @@
     const m = (q(sel('dateMonth'), t) || {}).value || '';
     return [y, m].filter(Boolean).join('-');
   }
+
+  /** Workday's own complaint under one field ("Invalid Date", "Enter a valid format"). */
+  const fieldErrors = (c) => qa(sel('errorMessage'), c).filter(isVisible).map(text).filter(Boolean);
 
   const uploadedNames = (root) => qa(sel('fileUploaded'), root).filter(isVisible).map(text);
   function fileFrom(f) {
@@ -686,7 +752,7 @@
     sleep, qa, q, text, isVisible, byAid, anyAid, waitFor, waitStable, containerOf, labelOf, isRequired, field,
     humanClick, clickFilterOf, buttonByText, norm, similarity, bestMatch,
     kindOf, setText, selectDropdown, dropdownValue, dropdownOptions, multiselectPick, selectedItems, promptChoices, choiceBox, editedByYou,
-    selectRadio, radioValue, setCheckbox, checkInGroup, setDate, dateValue, uploadedNames, uploadFile,
+    selectRadio, radioValue, setCheckbox, checkInGroup, setDate, dateValue, fieldErrors, uploadedNames, uploadFile,
     readValue, optionsOf, writeValue, C,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -50,6 +50,8 @@ const HOSTS = {
   bullhorn:'acme.bullhornstaffing.com', oracle:'acme.oraclecloud.com', dayforce:'acme.dayforcehcm.com',
   freshteam:'acme.freshteam.com', gusto:'jobs.gusto.com', paylocity:'recruiting.paylocity.com',
   comeet:'www.comeet.co', polymer:'jobs.polymer.co', linkedin:'www.linkedin.com',
+  homerun:'acme.homerun.co', cats:'acme.catsone.com', careerpuck:'app.careerpuck.com', gem:'jobs.gem.com',
+  join:'join.com', trakstar:'acme.hire.trakstar.com',
 };
 for (const [id, host] of Object.entries(HOSTS)) {
   const label = (AP.list().find(p => p.id === id) || {}).label || id;

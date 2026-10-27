@@ -147,16 +147,19 @@
     italy: '39', portugal: '351', belgium: '32', switzerland: '41', austria: '43', sweden: '46', denmark: '45', norway: '47', finland: '358', poland: '48',
     luxembourg: '352', 'czech republic': '420', czechia: '420', estonia: '372', lithuania: '370', latvia: '371', nigeria: '234', india: '91' };
 
-  // WORKDAY TAKES THE NUMBER AS DIALLED AT HOME, DIGITS ONLY: "0874261508",
-  // not "+353 087 426 1508" ("Enter a valid format"). The country code is
-  // its own field; the trunk 0 stays (or is put back) where the country
-  // dials one.
+  // WORKDAY TAKES THE NUMBER DIGITS ONLY, with the country code in its own
+  // field: never "+353 087 426 1508" ("Enter a valid format"). Your
+  // Workday guide (27 Oct 2026, Autodesk, Mastercard, Workday, Salesforce)
+  // enters it without the trunk 0, "874261508" with Ireland (+353); the
+  // NVIDIA tenant took "0874261508". The guide's form goes first, and the
+  // form with the 0 is the fallback when a tenant marks the number wrong.
   const TRUNK0 = new Set(['353', '44', '49', '33', '31', '32', '41', '43', '46', '47', '45', '358', '64', '61', '27', '234', '91', '81', '82', '90', '380', '40', '36', '420', '421']);
   function workdayPhone(national, cc) {
-    let d = String(national || '').replace(/\D/g, '');
-    if (!d) return '';
-    if (TRUNK0.has(String(cc || '')) && d.charAt(0) !== '0') d = '0' + d;
-    return d;
+    const d = String(national || '').replace(/\D/g, '');
+    if (!d) return { phone: '', alt: '' };
+    const bare = d.replace(/^0+/, '');
+    if (!TRUNK0.has(String(cc || ''))) return { phone: d, alt: '' };
+    return { phone: bare, alt: '0' + bare };
   }
 
   async function profileFor(o) {
@@ -168,6 +171,7 @@
     const phoneRaw = first(P, ['phone', 'phone_number', 'mobile']);
     const cc = PHONE_CODES[String(country).toLowerCase()] || ((phoneRaw.match(/^\+(\d{1,3})/) || [])[1] || '');
     const national = workdayPhone(C._nationalPhone ? C._nationalPhone(phoneRaw, cc) : phoneRaw.replace(/^\+\d+\s*/, ''), cc);
+    const city = ask('City') || first(P, ['city']);
     const exp = P.professional_experience || P.professionalExperience || P.work_experience || P.experience || [];
     const work = (Array.isArray(exp) ? exp : []).map((j) => {
       const title = first(j, ['title', 'role', 'position', 'job_title', 'jobTitle']);
@@ -199,9 +203,10 @@
       first: ask('First Name') || first(P, ['first_name', 'firstName']),
       last: ask('Last Name') || first(P, ['last_name', 'lastName']),
       email: first(P, ['email']),
-      phone: national, phoneCountry: country, phoneType: first(P, ['phone_device_type', 'phone_type', 'phoneType']),
+      phone: national.phone, phoneAlt: national.alt, phoneCountry: country, phoneCode: PHONE_CODES[String(country).toLowerCase()] || cc,
+      phoneType: first(P, ['phone_device_type', 'phone_type', 'phoneType']),
       address1: ask('Address Line 1') || first(P, ['address', 'address_line1', 'street']),
-      city: ask('City') || first(P, ['city']),
+      city,
       region: first(P, ['state', 'region', 'county', 'province']),
       postal: ask('Postal Code') || first(P, ['postal_code', 'zip']),
       country, work, edu, languages, skills,
@@ -241,9 +246,13 @@
       if (!d.readValue(c)) {
         const said = me.ask('How did you hear about us?');
         let ok = false;
+        // Folder-style lists (Mastercard, Autodesk): LinkedIn sits under
+        // Social Media or Job Board, and searching for it finds nothing.
+        const via = { LinkedIn: ['Social Media', 'Social Network', 'Social Networking', 'Job Board', 'Online Job Board', 'Internet'],
+          'Job Board': ['Online Job Board', 'Job Boards', 'Internet', 'Online'] };
         for (const w of [said, 'LinkedIn', 'Job Board', 'Company Website', 'Website', 'Other'].filter(Boolean)) {
           await pace();
-          ok = d.kindOf(c) === 'dropdown' ? await d.selectDropdown(c, w, 0.7) : await d.multiselectPick(c, w, { min: 0.7 });
+          ok = d.kindOf(c) === 'dropdown' ? await d.selectDropdown(c, w, 0.7) : await d.multiselectPick(c, w, { min: 0.7, via: via[w] || (/linkedin/i.test(w) ? via.LinkedIn : []) });
           if (ok) break;
         }
         // Nothing close in this employer's list: its first choice, as a
@@ -261,16 +270,30 @@
         if (await d.selectRadio(c, a)) ctx.filled++; else flag(ctx, d.labelOf(c), 'could not choose ' + a, d.isRequired(c));
       }
     }
-    // Country first: it redraws the address and phone fields.
+    // Country first: it redraws the address and phone fields. A tenant
+    // that defaults to United States of America is changed, not trusted.
     if (await fill(ctx, 'country', me.country)) await d.waitStable(500, 8000);
     await fill(ctx, 'firstName', me.first);
     await fill(ctx, 'lastName', me.last);
     await fill(ctx, 'address1', me.address1);
     await fill(ctx, 'city', me.city);
-    if (me.region) await fill(ctx, 'region', me.region);
-    else { const r = d.field('region'); if (r) ctx.handled.add(d.containerOf(r)); }
+    {
+      // County / Region: yours, else (Dublin, Ireland) the county the
+      // city names, when the employer requires one.
+      const r = d.field('region');
+      if (me.region) await fill(ctx, 'region', me.region);
+      else if (r) {
+        const c = d.containerOf(r);
+        ctx.handled.add(c);
+        if (me.city && d.isRequired(c) && !d.readValue(c) && d.kindOf(c) !== 'text') {
+          await pace();
+          if (await d.writeValue(c, me.city).catch(() => false)) ctx.filled++;
+          else flag(ctx, d.labelOf(c) || 'County / Region', 'no option like "' + me.city + '"');
+        }
+      }
+    }
     await fill(ctx, 'postal', me.postal);
-    // Device type: "Home" as you asked, else Mobile or Cell.
+    // Device type: yours, else Mobile, as the guide enters it.
     {
       const pt = d.field('phoneType');
       if (pt) {
@@ -278,7 +301,7 @@
         ctx.handled.add(c);
         if (!d.readValue(c)) {
           let ok = false;
-          for (const w of [me.phoneType, 'Home', 'Mobile', 'Cell', 'Personal'].filter(Boolean)) { await pace(); if ((ok = await d.writeValue(c, w).catch(() => false))) break; }
+          for (const w of [me.phoneType, 'Mobile', 'Cell', 'Personal', 'Home'].filter(Boolean)) { await pace(); if ((ok = await d.writeValue(c, w).catch(() => false))) break; }
           if (ok) ctx.filled++; else flag(ctx, d.labelOf(c) || 'Phone Device Type', 'no option to choose', d.isRequired(c));
         }
       }
@@ -287,14 +310,24 @@
     if (code) {
       const c = d.containerOf(code);
       ctx.handled.add(c);
-      const cc = { ireland: '+353', 'united kingdom': '+44', germany: '+49', france: '+33', netherlands: '+31' }[String(me.phoneCountry).toLowerCase()] || '';
+      const cc = me.phoneCode ? '+' + me.phoneCode : '';
       if (me.phoneCountry && !d.readValue(c)) {
         await pace();
-        const ok = d.kindOf(c) === 'dropdown' ? await d.selectDropdown(c, me.phoneCountry) : (await d.multiselectPick(c, me.phoneCountry)) || (cc ? await d.multiselectPick(c, cc) : false);
+        // "Ireland (+353)", by the country's name, else by its code.
+        const ok = d.kindOf(c) === 'dropdown'
+          ? (await d.selectDropdown(c, me.phoneCountry)) || (cc ? await d.selectDropdown(c, me.phoneCountry + ' (' + cc + ')') : false)
+          : (await d.multiselectPick(c, me.phoneCountry)) || (cc ? await d.multiselectPick(c, cc) : false);
         if (ok) ctx.filled++; else flag(ctx, 'Country Phone Code', 'no option like "' + me.phoneCountry + '"', d.isRequired(c));
       }
     }
-    await fill(ctx, 'phoneNumber', me.phone);
+    {
+      // The number Workday refused last time ("Enter a valid format") is
+      // written again in the tenant's other form.
+      const pn = d.field('phoneNumber');
+      const refused = pn && me.phoneAlt && d.fieldErrors(d.containerOf(pn)).length > 0;
+      const now = pn ? d.readValue(d.containerOf(pn)) : '';
+      await fill(ctx, 'phoneNumber', refused ? (now === me.phoneAlt ? me.phone : me.phoneAlt) : me.phone);
+    }
     // An extension is for a desk phone: left empty.
     const ext = d.field('phoneExt');
     if (ext) ctx.handled.add(d.containerOf(ext));
@@ -728,6 +761,24 @@
     return { state: 'needs-you', filled: ctx.filled, page: kind, attached: ctx.attached, check: check(ctx, false, r.errors && r.errors.length ? r.errors : ['the page did not move on after Save and Continue']) };
   }
 
+  // "Something went wrong. Please refresh the page and try again"
+  // (Mastercard, at sign-in): the page is reloaded, twice at most for one
+  // address, then it is left for you.
+  const WENT_WRONG = /something went wrong[.!]?\s*(please )?(refresh|reload|try again)|etwas ist schiefgelaufen|une erreur (s'est produite|est survenue)|algo sali[oó] mal/i;
+  function recover() {
+    if (!isWorkday()) return null;
+    const d = D();
+    const shown = d.qa('[role="alert"], [role="dialog"], ' + d.sel('errorBanner') + ', [data-automation-id="errorMessage"], h1, h2, p, div[data-automation-id]')
+      .filter(d.isVisible).slice(0, 200).some((e) => e.children.length < 6 && WENT_WRONG.test(d.text(e)));
+    if (!shown) return null;
+    const key = 'jg_wd_reload|' + location.pathname;
+    let n = 0;
+    try { n = Number(sessionStorage.getItem(key) || 0); sessionStorage.setItem(key, String(n + 1)); } catch (e) { n = 2; }
+    if (n >= 2) return { state: 'needs-you', code: 'workday-error', reason: 'Workday keeps saying "Something went wrong" on this page. Refresh the tab, press Apply again and carry on.' };
+    setTimeout(() => location.reload(), 60);
+    return { state: 'opening', label: 'Reload (Workday: Something went wrong)' };
+  }
+
   /** The CV page of "Autofill with Resume": no wizard steps yet, one upload, Continue. */
   function onResumePage() {
     if (!isWorkday()) return false;
@@ -763,5 +814,5 @@
     return null;
   }
 
-  global.JGWorkday = { __v: 1, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, profileFor, tailoredBullets, tailoredSkills, ym, rangeOf };
+  global.JGWorkday = { __v: 1, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, tailoredBullets, tailoredSkills, ym, rangeOf, workdayPhone };
 })(typeof window !== 'undefined' ? window : globalThis);

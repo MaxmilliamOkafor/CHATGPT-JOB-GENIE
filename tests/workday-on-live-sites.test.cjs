@@ -16,11 +16,14 @@ const W = globalThis.JGWorkday, C = globalThis.AutofillCore;
 const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 (async () => {
   const me = await W.profileFor({ docs: {} });
-  t('the phone is the number dialled at home, digits only', me.phone === '0874261508', me.phone);
+  // The Workday guide (27 Oct 2026) enters it without the trunk 0; the
+  // NVIDIA form with the 0 is kept as the fallback.
+  t('the phone is digits only, without the trunk 0', me.phone === '874261508', me.phone);
+  t('...with the 0 kept as the fallback form', me.phoneAlt === '0874261508', me.phoneAlt);
   t('skills saved as objects are their names', me.skills.includes('Python') && me.skills.includes('SQL') && me.skills.includes('Risk Management') && !me.skills.some((s) => /object/.test(s)), me.skills);
   t('the extension is left empty', C.answerFor('Phone Extension', C.normaliseProfile(store.ats_profile), {}) === '');
   const steps = src('workday-steps.js'), eng = src('workday-engine.js');
-  t('device type: Home first', /\[me\.phoneType, 'Home', 'Mobile', 'Cell', 'Personal'\]/.test(steps));
+  t('device type: Mobile first, as the guide enters it', /\[me\.phoneType, 'Mobile', 'Cell', 'Personal', 'Home'\]/.test(steps));
   t('"How did you hear": the first choice when none is close', /fallbackFirst: true/.test(steps));
   t('a choice is ticked by its own checkbox', /function choiceBox\(opt\)/.test(eng) && /data-uxi-multiselect-id/.test(eng));
   t('the newer Workday design is read by id and name', /#phoneNumber--phoneNumber/.test(eng) && /input\[name="companyName"\]/.test(eng));

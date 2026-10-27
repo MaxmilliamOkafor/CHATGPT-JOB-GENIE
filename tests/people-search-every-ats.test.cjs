@@ -59,6 +59,8 @@ const HOST = {
   dayforce: 'acme.dayforcehcm.com', freshteam: 'acme.freshteam.com',
   gusto: 'jobs.gusto.com', paylocity: 'recruiting.paylocity.com',
   comeet: 'acme.comeet.co', polymer: 'jobs.polymer.co',
+  homerun: 'acme.homerun.co', cats: 'acme.catsone.com', careerpuck: 'app.careerpuck.com',
+  gem: 'jobs.gem.com', join: 'join.com', trakstar: 'acme.hire.trakstar.com',
   linkedin: 'www.linkedin.com',
 };
 
