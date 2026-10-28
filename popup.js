@@ -1379,7 +1379,8 @@ class ATSTailor {
         const g = this.generatedDocuments;
         // The candidate's own words, so a tool the tailoring added to a
         // bullet's list (one never named in the profile) can be told apart.
-        const exp = [].concat(p.work_experience || p.experience || p.professionalExperience || []);
+        // professional_experience is where the website saves your bullets.
+        const exp = [].concat(p.professional_experience || p.work_experience || p.experience || p.professionalExperience || []);
         const profileText = [p.skills, p.technical_skills, p.summary, p.base_cv, JSON.stringify(exp), JSON.stringify(p.relevant_projects || p.projects || [])]
           .map((x) => (typeof x === 'string' ? x : x ? JSON.stringify(x) : '')).join(' ');
         const where = String((this.currentJob && this.currentJob.location) || '');
@@ -1390,7 +1391,8 @@ class ATSTailor {
           const np = AutofillCore.normaliseProfile ? AutofillCore.normaliseProfile(p) : p;
           authorisedFor = (sentence) => AutofillCore.authorisedForQuestion(sentence, np);
         }
-        if (g.cv) g.cv = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], profileText: profileText.length > 200 ? profileText : '', usJob: usStyle, authorisedFor }).text;
+        if (g.cv) g.cv = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], profileText: profileText.length > 200 ? profileText : '', usJob: usStyle, authorisedFor,
+          company: (this.currentJob && this.currentJob.company) || '' }).text;
         if (g.coverLetter) {
           const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
           const loc = [p.city, p.country].filter(Boolean).join(', ') || p.location || '';

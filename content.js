@@ -3027,7 +3027,7 @@
           }
           const where = String((jobInfo && jobInfo.location) || '');
           const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
-          if (cvTextOut) cvTextOut = CvPolish.polishCv(cvTextOut, { usJob: usStyle, authorisedFor }).text;
+          if (cvTextOut) cvTextOut = CvPolish.polishCv(cvTextOut, { usJob: usStyle, authorisedFor, company: (jobInfo && jobInfo.company) || '' }).text;
           if (coverTextOut) {
             const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
             coverTextOut = CvPolish.polishLetter(coverTextOut, { usStyle, name, location: [p.city, p.country].filter(Boolean).join(', '),

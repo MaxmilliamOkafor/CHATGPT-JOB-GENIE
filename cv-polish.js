@@ -408,8 +408,10 @@
   function dropUnnamedTools(text, corpus, jobWords) {
     const wanted = new Set([].concat(jobWords || []).map((k) => String(k).toLowerCase().trim()));
     const has = (w) => !corpus || wanted.has(w.toLowerCase()) || new RegExp('(^|[^a-z0-9+#.])' + w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9+#])', 'i').test(corpus);
-    const ITEM = '(?:[A-Z][\\w.+#-]*(?:\\s[A-Z][\\w.+#-]*)?|js|ts|[a-z][\\w-]*\\.js)';
-    const LIST = new RegExp('\\b(' + ITEM + '(?:,\\s+' + ITEM + ')+,?\\s+and\\s+' + ITEM + ')(?![\\w.+#-])', 'g');
+    // A full stop belongs to a name only with a letter after it ("Node.js"):
+    // "GraphQL. The old tool..." is a name and the next sentence.
+    const ITEM = '(?:[A-Z](?:[\\w+#-]|\\.(?=\\w))*(?:\\s[A-Z](?:[\\w+#-]|\\.(?=\\w))*)?|js|ts|[a-z][\\w-]*\\.js)';
+    const LIST = new RegExp('\\b(' + ITEM + '(?:,\\s+' + ITEM + ')+,?\\s+and\\s+' + ITEM + ')(?![\\w+#-]|\\.\\w)', 'g');
     return String(text).replace(LIST, (list, _l, at, whole) => {
       // Places, offices and teams are facts, not tools.
       if (/\b(?:across|between|from|to)\s*$/i.test(whole.slice(0, at)) || /^\s*(?:offices?|markets?|countries|regions?|cities|sites?|teams?|hubs?)\b/i.test(whole.slice(at + list.length))) return list;
@@ -455,6 +457,20 @@
       if (t !== m[2]) changes.push('bullet');
       return m[1] + t;
     });
+    // The employer's own name is not one of your skills ("Domain & Tools:
+    // New Relic, ..." on a CV for New Relic), unless your profile names it.
+    const employer = cleanEmployerName(o.company || '');
+    if (employer && !(o.profileText && new RegExp('\\b' + esc(employer) + '\\b', 'i').test(o.profileText))) {
+      const skillsAt = lines.findIndex((l) => /^\s*(?:TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|CORE COMPETENCIES)\s*$/i.test(l));
+      if (skillsAt !== -1) {
+        for (let i = skillsAt + 1; i < lines.length && !/^[A-Z][A-Z &/]{3,}$/.test(lines[i].trim()); i++) {
+          const m = /^(\s*[^:]{1,40}:\s*)(.*)$/.exec(lines[i]);
+          if (!m) continue;
+          const items = m[2].split(/\s*,\s*/).filter((x) => x && x.trim().toLowerCase() !== employer.toLowerCase());
+          if (items.join(', ') !== m[2]) { lines[i] = items.length ? m[1] + items.join(', ') : ''; changes.push('employer not a skill'); }
+        }
+      }
+    }
     const labelled = tidyLabelledSkills(labelSkills(lines));
     if (labelled.join('\n') !== lines.join('\n')) changes.push('skills');
     let out = labelled.join('\n');
@@ -597,6 +613,7 @@
     delivering: 'delivered', creating: 'created', managing: 'managed', running: 'ran', writing: 'wrote', implementing: 'implemented',
     owning: 'owned', rebuilding: 'rebuilt', migrating: 'migrated', scaling: 'scaled', automating: 'automated', maintaining: 'maintained',
     shipping: 'shipped', supporting: 'supported', analysing: 'analysed', analyzing: 'analyzed', working: 'worked', architecting: 'architected' };
+  const AD_SMALL_PRINT = /\b(?:unsolicited (?:headhunter |agency )?(?:resumes?|cvs?|applications?|submissions?)|headhunters?|(?:recruit(?:ment|ing)|staffing|search|third[- ]party) agenc(?:y|ies)|agency (?:fees?|resumes?|submissions?)|signed agreement with|equal (?:employment )?opportunity employer|without regard to (?:race|colou?r|religion|age|sex|gender)|reasonable accommodations?|background (?:checks?|screenings?)|e-?verify|drug[- ]free (?:workplace|employer)|protected (?:veteran|characteristic|class|status)|affirmative action)\b/i;
   const LETTER_RTW = /\b(?:right to work|authori[sz]ed to work|work authori[sz]ation|eligible to work|work permit|(?:visa |employer )?sponsorship)\b/i;
   const NOTICE = /\b(?:can provide|have|with|on) (an? [\w-]+(?:\s[\w-]+)? notice period)\b/i;
   const STOCK_CLOSE = /^(?:I (?:would )?welcome the (?:opportunity|chance) to discuss|I look forward to (?:the opportunity (?:of|to) )?discuss(?:ing)?|I would (?:love|welcome) the (?:opportunity|chance) to discuss) (?:how|my|the ways?)\b[^.]*\.$/i;
@@ -608,12 +625,13 @@
   const sentencesOf = (p) => (String(p).match(/(?:[^.!?]|[.!?](?![\s]|$))+(?:[.!?]+(?=\s|$)|$)/g) || []).map((s) => s.trim()).filter(Boolean);
   const upperFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
+  const DATE_START = /^(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|Present|Current|(?:19|20)\d{2})\b/i;
   // The employers in the CV, each with the text of its own section, and
   // the tools the CV names, so "Go at Meta" can be checked.
   function cvEmployers(cvText) {
     const lines = String(cvText || '').split('\n');
     const out = [];
-    let inExp = false, cur = null;
+    let inExp = false, cur = null, prev = '';
     for (const l of lines) {
       const t = l.trim();
       if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; continue; }
@@ -621,8 +639,12 @@
       if (!inExp) continue;
       if (/\b(?:19|20)\d{2}\b/.test(t) && !/^[•●▪◦‣∙·*-]/.test(t)) {
         const name = t.split('\t')[0].replace(/\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b.*$/i, '').replace(/\s+(?:19|20)\d{2}.*$/, '').trim();
-        if (name && name.split(/\s+/).length <= 5) { cur = { name, text: '' }; out.push(cur); continue; }
+        // "August 2017 - March 2021" on its own line is a date, not an employer.
+        if (name && name.split(/\s+/).length <= 5 && !DATE_START.test(name)) { cur = { name, text: '' }; out.push(cur); continue; }
+        // The dates on a line of their own: the employer is the line above.
+        if (DATE_START.test(t) && prev && prev.split(/\s+/).length <= 5) { cur = { name: prev.split(/\s*[|\t]\s*/)[0].trim(), text: '' }; out.push(cur); prev = ''; continue; }
       }
+      if (t && !/^[•●▪◦‣∙·*-]/.test(t)) prev = t; else if (t) prev = '';
       if (cur) cur.text += ' ' + t;
     }
     return out;
@@ -692,6 +714,17 @@
       const plainT = t.replace(/Your (?:job )?(?:posting|advert|ad|listing) (?:says|states|mentions|notes):\s*["“]([^"”]+)["”]\.?/g,
         (m0, q) => (/^[A-Z]/.test(q) ? q.replace(/[.\s]*$/, '') + '.' : m0));
       for (let s of sentencesOf(plainT)) {
+        // The job ad's legal small print is not a fact about the company:
+        // "New Relic does not accept unsolicited headhunter and agency
+        // resumes...", "an equal opportunity employer", "reasonable
+        // accommodation", "background check".
+        if (AD_SMALL_PRINT.test(s)) continue;
+        // "That is the work I want to be part of" says "that" about the
+        // sentence before it; with none left in its paragraph, it goes.
+        if (/^That is the (?:work|kind of work|team) I want to be part of\b/i.test(s) && !kept.length) continue;
+        // "Hold primary on-call for two critical services" came from a
+        // bullet without its "I".
+        s = s.replace(/^(Hold|Author|Mentor|Own|Lead|Run|Manage|Maintain|Support|Write|Build|Deliver|Chair|Coordinate|Oversee|Drive)\s+(?=[a-z])/, (m0, v) => 'I ' + v.toLowerCase() + ' ');
         // "I am eager to apply" is the opener every generated letter uses.
         s = s.replace(/^I am (?:eager|excited|thrilled|delighted|keen|happy|pleased) to apply\b/i, 'I am applying');
         // "...role at Eucalyptus, where I owned..." says you work there.
@@ -963,6 +996,19 @@
         }
         return s;
       }).filter(Boolean);
+      // "At Meta, I resolved... That is what drew me to the Lead
+      // Accountant role at New Relic." points back at a result that is not
+      // a reason. The letter opens by naming the job instead.
+      if (firstPara) {
+        const at = sents.findIndex((x, k) => k > 0 && /^That is what drew me to (?:the|this) .+ (?:role|position)(?: at .+)?\.$/i.test(x));
+        if (at > 0) {
+          const m = /^That is what drew me to (?:the|this) (.+?) (?:role|position)(?: at (.+?))?\.$/i.exec(sents[at]);
+          const role = title || shortTitle(m[1]);
+          const where = company || (m[2] ? cleanEmployerName(m[2]) : '');
+          sents.splice(at, 1);
+          sents.unshift('I am applying for the ' + role + ' role' + (where ? ' at ' + where : '') + '.');
+        }
+      }
       // "For your team, I would bring..." names the employer.
       if (shortCompany && sents.length && !sents.join(' ').includes(shortCompany)) {
         sents[0] = sents[0].replace(/^(?:For|On|Within|To) your team,\s+|^In this role,\s+/i, 'At ' + shortCompany + ', ');
@@ -995,23 +1041,29 @@
   // at the employer where the work happened) and one line on what you
   // would bring (the posting's own skills that the CV shows).
   const SIGNOFF = /^(?:sincerely|kind regards|best regards|warm regards|regards|yours (?:sincerely|faithfully|truly)|best wishes)[,.]?$/i;
+  const SOFT_SKILL = /^(?:leadership|communication|collaboration|cross-functional collaboration|teamwork|innovation|ownership|prioriti[sz]ation|problem[- ]solving|decision making|adaptability|initiative|creativity|attention to detail|time management|stakeholder management|compliance|strategic planning|project management)$/i;
   const LSTOP = new Set('with from that this have will your their they work role team able into also more most such well what when where which while about across within using including other experience strong skills ability years plus must should would could'.split(' '));
   const lwords = (x) => (String(x || '').toLowerCase().match(/[a-z][a-z+#.-]{2,}/g) || []).filter((w) => !LSTOP.has(w) && w.length >= 4)
     .map((w) => (w.length > 5 ? w.replace(/(?:ing|ed|es|s)$/, '') : w));
   function cvBullets(cvText) {
     const out = [];
-    let inExp = false, at = '';
+    let inExp = false, at = '', prev = '';
     for (const raw of String(cvText || '').split('\n')) {
       const t = raw.trim();
       if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; continue; }
       if (/^[A-Z][A-Z &/]{3,}$/.test(t)) { inExp = false; continue; }
       if (!inExp || !t) continue;
       const b = BULLET.exec(raw);
-      if (b) { if (at) out.push({ at, text: b[2].trim() }); continue; }
+      if (b) { if (at) out.push({ at, text: b[2].trim() }); prev = ''; continue; }
       if (/\b(?:19|20)\d{2}\b|\bpresent\b/i.test(t)) {
         const name = t.split('\t')[0].replace(/\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b.*$/i, '').replace(/\s+(?:19|20)\d{2}.*$/, '').trim();
-        if (name && name.split(/\s+/).length <= 5) at = name;
+        if (name && name.split(/\s+/).length <= 5 && !DATE_START.test(name)) at = name;
+        // The dates on a line of their own: the employer is the line above.
+        else if (DATE_START.test(t) && prev && prev.split(/\s+/).length <= 5) at = prev.split(/\s*[|\t]\s*/)[0].trim();
+        prev = '';
+        continue;
       }
+      prev = t;
     }
     return out;
   }
@@ -1045,17 +1097,21 @@
     const skills = [];
     const m = /\n\s*(?:TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS)\s*\n([\s\S]*?)(?:\n\s*[A-Z][A-Z &/]{3,}\s*\n|$)/.exec('\n' + o.cvText);
     const jd = String(o.jobDescription || '').toLowerCase();
+    const bulletText = cvBullets(o.cvText).map((b) => b.text).join(' ').toLowerCase();
     if (m && jd) {
       for (const line of m[1].split('\n')) {
         for (const it of line.replace(/^[^:]{1,30}:\s*/, '').split(/,\s*/)) {
           const x = it.replace(/\s*\([^)]*\)\s*$/, '').trim();
-          if (x && x.length > 1 && new RegExp('(^|[^a-z])' + esc(x.toLowerCase()) + '(?![a-z])').test(jd) && skills.indexOf(x) === -1) skills.push(x);
+          // Only what your bullets show you doing, never a soft skill or a
+          // keyword the skills list carries for the posting.
+          if (x && x.length > 1 && !SOFT_SKILL.test(x) && new RegExp('(^|[^a-z])' + esc(x.toLowerCase()) + '(?![a-z])').test(jd)
+            && new RegExp('(^|[^a-z0-9])' + esc(x.toLowerCase()) + '(?![a-z0-9])').test(bulletText) && skills.indexOf(x) === -1) skills.push(x);
         }
       }
     }
     const list = skills.slice(0, 3);
     const bring = list.length
-      ? 'For the ' + (cleanJobTitle(o.jobTitle || '') || 'role') + (o.company ? ' role at ' + cleanEmployerName(o.company) : ' role') + ', I would bring hands-on ' + (list.length === 1 ? list[0] : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]) + ' from that work.'
+      ? 'For the ' + (shortTitle(o.jobTitle) || 'role') + (o.company ? ' role at ' + cleanEmployerName(o.company) : ' role') + ', I would bring hands-on ' + (list.length === 1 ? list[0] : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]) + ' from that work.'
       : '';
     const add = [proof].concat(bring ? [bring] : []);
     // Before the closing line, or before the sign-off.
