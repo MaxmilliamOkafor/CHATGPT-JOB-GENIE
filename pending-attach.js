@@ -71,7 +71,7 @@
     const tick = async () => {
       if (W.busy) return;
       if (Date.now() > W.until || !Object.keys(W.docs).length) { stop(); return; }
-      const inputs = Array.from(document.querySelectorAll('input[type="file"]'));
+      const inputs = Array.from(document.querySelectorAll('input[type="file"]')).filter((el) => !(A.isForeignUi && A.isForeignUi(el)));
       if (!inputs.length) return;
       W.busy = true;
       try {

@@ -4,6 +4,8 @@
 // Auto-trigger on ATS detection, 100% keyword match
 
 const SUPABASE_URL = 'https://wntpldomgjutwufphnpg.supabase.co';
+// Opened in Chrome's side panel (manifest side_panel): fill the panel.
+try { if (/[?&]view=panel\b/.test(location.search)) document.documentElement.classList.add('jg-panel'); } catch (e) {}
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndudHBsZG9tZ2p1dHd1ZnBobnBnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjY2MDY0NDAsImV4cCI6MjA4MjE4MjQ0MH0.vOXBQIg6jghsAby2MA1GfE-MNTRZ9Ny1W2kfUHGUzNM';
 
 // ============ GLOBAL ERROR HANDLER: Prevent extension crashes ============
@@ -367,7 +369,35 @@ class ATSTailor {
         console.error('[ATS Tailor] Auto-detect error:', e);
       }
     }
+    this.followTabsInSidePanel();
   }
+
+  // IN THE SIDE PANEL, THE JOB IS THE TAB IN FRONT. The panel stays open
+  // while you move between tabs, so it picks up the job on the tab you
+  // switch to, or a tab that finishes loading a new page. Never in the
+  // middle of a tailoring run: that job is kept until the run ends, and
+  // the tab in front is read then.
+  followTabsInSidePanel() {
+    this.inSidePanel = /[?&]view=panel\b/.test(location.search);
+    if (!this.inSidePanel || this._followingTabs) return;
+    this._followingTabs = true;
+    let timer = null;
+    const follow = () => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        if (this._tailoringInProgress || this._attachingDocuments) { this._followPending = true; return; }
+        this._followPending = false;
+        try { await this.detectCurrentJob(); } catch (e) {}
+      }, 400);
+    };
+    this._followTab = follow;
+    chrome.tabs.onActivated.addListener(follow);
+    chrome.tabs.onUpdated.addListener((id, info, tab) => { if (tab && tab.active && (info.status === 'complete' || info.url)) follow(); });
+    chrome.windows && chrome.windows.onFocusChanged && chrome.windows.onFocusChanged.addListener((w) => { if (w !== chrome.windows.WINDOW_ID_NONE) follow(); });
+  }
+
+  // The panel closes only when you close it.
+  closeWindow() { if (!this.inSidePanel) window.close(); }
   
   // ============ AI PROVIDER SETTINGS (Synced from Profile) ============
   
@@ -2151,7 +2181,7 @@ class ATSTailor {
     }
 
     setTimeout(() => {
-      window.close();
+      this.closeWindow();
     }, 1000);
   }
   
@@ -2275,7 +2305,7 @@ class ATSTailor {
       
       if (response?.success) {
         this.showToast('Apply clicked! Navigating...', 'success');
-        setTimeout(() => window.close(), 500);
+        setTimeout(() => this.closeWindow(), 500);
       } else {
         this.showToast(response?.error || 'Could not find Apply button', 'error');
       }
@@ -10201,6 +10231,8 @@ class ATSTailor {
       this._tailoringInProgress = false;
       const completedUrl = this.currentJob?.url || this.currentJob?.jobUrl || window.location?.href || '';
       if (completedUrl && tailorOk) this._lastTailoredJobUrl = completedUrl;
+      // In the side panel, a tab you switched to during the run is read now.
+      if (this._followPending && this._followTab) setTimeout(() => this._followTab(), 1500);
 
       // INSTANT RESET TO BLUE READY STATE
       const btnIconLeft = btn.querySelector('.btn-icon-left');
@@ -11812,7 +11844,7 @@ class ATSTailor {
         func: async (m) => {
           const A = window.JobGenieAttachments;
           if (!A) return { success: false, message: 'The attach module did not load on this page.' };
-          const inputs = Array.from(document.querySelectorAll('input[type="file"]'));
+          const inputs = Array.from(document.querySelectorAll('input[type="file"]')).filter((el) => !(A.isForeignUi && A.isForeignUi(el)));
           if (!inputs.length) return { success: false, skipped: true, message: 'No upload field on this page.' };
           let b64 = String((m.file && m.file.base64) || m.docx || '');
           if (b64.includes(',')) b64 = b64.split(',')[1];

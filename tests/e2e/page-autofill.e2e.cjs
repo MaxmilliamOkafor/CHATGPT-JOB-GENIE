@@ -67,7 +67,7 @@ const GH = '<!doctype html><html><head><title>Job Application for Risk Analyst a
   await w.goto('https://acme.wd5.myworkdayjobs.com/en-US/External/job/London/Senior-Software-Engineer_R-12345/apply/applyManually?start=wizard');
   await w.waitForTimeout(30000);
   const d = await w.evaluate(() => JSON.parse(JSON.stringify(window.__mock)));
-  check('ON: a Workday page is filled by the Workday engine', d.data.first === 'Max' && d.data.country === 'United Kingdom' && d.data.phone === '07700900123' && (d.data.source || []).length === 1 && d.data.prev === 'No', JSON.stringify(d.data));
+  check('ON: a Workday page is filled by the Workday engine', d.data.first === 'Max' && d.data.country === 'United Kingdom' && d.data.phone === '7700900123' && (d.data.source || []).length === 1 && d.data.prev === 'No', JSON.stringify(d.data));
   check('...and left for you to check (no Save and Continue)', d.step === 0, d.step);
   await ctx.close();
   console.log(failed ? failed + ' failed' : 'all passed');

@@ -2425,6 +2425,7 @@
       const t = (node.textContent || '').trim().toLowerCase();
       if (!t || t.length > 60) continue;
       if (!t.includes('cover letter')) continue;
+      if (!notForeignUi(node)) continue;
 
       const container = node.closest('fieldset') || node.closest('.field') || node.closest('section') || node.parentElement;
       if (!container) continue;
@@ -3337,11 +3338,13 @@
   // Nothing here submits anything or clicks a remove control. It opens
   // upload widgets and unhides inputs, and it stops as soon as a file
   // input is present.
+  // Never another tool's panel: LazyApply, OptimHire, Jobright... run here too.
+  const notForeignUi = (el) => { try { return !(window.JobGenieAttachments && window.JobGenieAttachments.isForeignUi && window.JobGenieAttachments.isForeignUi(el)); } catch (e) { return true; } };
   async function revealUploadFields() {
-    const count = () => document.querySelectorAll('input[type="file"]').length;
+    const count = () => Array.from(document.querySelectorAll('input[type="file"]')).filter(notForeignUi).length;
     const before = count();
     try {
-      document.querySelectorAll('[data-qa-upload], [data-qa="upload"], [data-qa="attach"]').forEach((btn) => {
+      Array.from(document.querySelectorAll('[data-qa-upload], [data-qa="upload"], [data-qa="attach"]')).filter(notForeignUi).forEach((btn) => {
         const parent = btn.closest('.field') || btn.closest('[class*="upload"]') || btn.parentElement;
         const existing = parent && parent.querySelector('input[type="file"]');
         if (!existing || existing.offsetParent === null) {
@@ -3359,7 +3362,7 @@
     }
     // A hidden input still accepts a DataTransfer write, but its own
     // scope reads as empty to the confirmation check, so unhide it.
-    document.querySelectorAll('input[type="file"]').forEach((input) => {
+    Array.from(document.querySelectorAll('input[type="file"]')).filter(notForeignUi).forEach((input) => {
       if (input.offsetParent === null) {
         input.style.cssText = 'display:block !important; visibility:visible !important; opacity:1 !important; position:relative !important;';
       }
@@ -3375,6 +3378,7 @@
       if (!t || t.length > 60) continue;
       if (!/(^|[^a-z])(resume|cv|curriculum vitae)([^a-z]|$)/.test(t)) continue;
       if (t.includes('cover')) continue;
+      if (!notForeignUi(node)) continue;
       const container = node.closest('fieldset') || node.closest('.field') || node.closest('section') || node.parentElement;
       if (!container) continue;
       const existing = container.querySelector('input[type="file"]');

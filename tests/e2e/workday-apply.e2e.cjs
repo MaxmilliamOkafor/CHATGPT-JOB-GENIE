@@ -112,7 +112,8 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? 'PASS 
   const accounts = await job.evaluate(() => localStorage.getItem('accounts') || '');
   check('an account was created on the tenant', /jane\.doe@example\.com/.test(accounts), accounts);
   check('the CV was uploaded once, on the resume page', m.files.filter((f) => f === 'Jane-Doe-CV.pdf').length === 1, m.files.join(', '));
-  check('My Information', d.first === 'Jane' && d.last === 'Doe' && d.country === 'United Kingdom' && d.city === 'London' && d.phoneType === 'Home' && d.phone === '07700900123' && !d.phoneExt && d.region === 'England',
+  // The 27 Oct Workday guide: no trunk 0 with the country code, Mobile first.
+  check('My Information', d.first === 'Jane' && d.last === 'Doe' && d.country === 'United Kingdom' && d.city === 'London' && d.phoneType === 'Mobile' && d.phone === '7700900123' && !d.phoneExt && d.region === 'England',
     JSON.stringify({ first: d.first, country: d.country, city: d.city, phone: d.phone, phoneType: d.phoneType, region: d.region, postal: d.postal }));
   check('nested source and phone-code pickers', d.source && d.source.length === 1 && d.phoneCode && /\+44/.test(d.phoneCode[0]), JSON.stringify({ source: d.source, code: d.phoneCode }));
   check('previous worker: No', d.prev === 'No', d.prev);

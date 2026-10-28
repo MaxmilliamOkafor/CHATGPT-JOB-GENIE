@@ -53,10 +53,12 @@
     const max = limit || 400;
     const walk = (root) => {
       if (out.length >= max) return;
-      try { for (const el of root.querySelectorAll(sel)) { out.push(el); if (out.length >= max) return; } } catch (e) {}
+      // Never another tool's panel (AutofillCore.isForeignUi).
+      const foreign = (x) => { try { return !!(C() && C().isForeignUi && C().isForeignUi(x)); } catch (e) { return false; } };
+      try { for (const el of root.querySelectorAll(sel)) { if (foreign(el)) continue; out.push(el); if (out.length >= max) return; } } catch (e) {}
       try {
         for (const el of root.querySelectorAll('*')) {
-          if (el.shadowRoot) walk(el.shadowRoot);
+          if (el.shadowRoot && !foreign(el.shadowRoot)) walk(el.shadowRoot);
           if (out.length >= max) return;
         }
       } catch (e) {}
@@ -296,7 +298,7 @@
     for (const prefer of [/^(reject|decline|deny|refuse)( all| optional| non-essential| additional)?( cookies)?$|necessary (cookies )?only|only (necessary|essential|required)|essential (cookies )?only|continue without accepting/i,
       /^(accept|allow|agree|ok|okay|got it|i agree|i understand|understood|close)( all)?( cookies)?$|^accept (all|and close)/i]) {
       for (const b of boxes) {
-        const btn = Array.from(b.querySelectorAll('button,[role="button"],a,input[type="button"],input[type="submit"]'))
+        const btn = Array.from(b.querySelectorAll('button,[role="button"],a,input[type="button"],input[type="submit"]')).filter((x) => !(C() && C().isForeignUi && C().isForeignUi(x)))
           .find((x) => visible(x) && prefer.test(controlText(x)) && !/settings|preferences|manage|customi[sz]e|more info|learn more/i.test(controlText(x)));
         if (btn) return btn;
       }

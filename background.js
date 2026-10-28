@@ -58,6 +58,16 @@ try {
   console.warn('[ATS Tailor] bulk apply load failed:', e && e.message);
 }
 
+// JOB GENIE STAYS OPEN. The toolbar popup closes the moment you click the
+// page, so it could not be used to start the next job. Clicking the icon
+// now opens the same screen in Chrome's side panel, which stays open
+// beside your tabs and follows the one in front.
+try {
+  if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
+    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+  }
+} catch (e) {}
+
 // A tailored CV or letter that could not attach yet waits for its upload
 // field on the job's tab.
 try {

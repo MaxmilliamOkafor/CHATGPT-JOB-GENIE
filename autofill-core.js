@@ -55,6 +55,47 @@
   // of web components, so querySelectorAll on the page never sees the
   // inputs and they stayed empty. Every open shadow root is searched too.
   // ===================================================================
+  // OTHER TOOLS' PANELS ARE NOT THE APPLICATION. LazyApply, OptimHire,
+  // Jobright, Simplify and the rest put their own panels into the same
+  // page (often inside a shadow root), with their own buttons and inputs:
+  // LazyApply's speed buttons, Pause, Skip and Quit. Job Genie never reads,
+  // fills, clicks or unhides anything inside one, so the tools can run side
+  // by side. Recognised by the tool's name on the panel, and by how an
+  // extension attaches a panel: a shadow root hosted directly on <html>, or
+  // a custom element directly on <body>. Kept the same in autofill-core.js
+  // and document-attachments.js.
+  const FOREIGN_UI_NAME = /lazy-?apply|optimhire|optim-hire|jobright|simplify|jobcopilot|aiapply|careerflow|tealhq|\bteal-|huntr|jobscan|loopcv|sonara|jobassist|zippia|jobrefer|closely|grammarly|lastpass|1password|bitwarden|dashlane|honey-?extension/i;
+  const _foreignTop = new WeakMap();
+  function isForeignUi(el) {
+    try {
+      let n = el;
+      for (let depth = 0; n && depth < 80; depth++) {
+        if (n.nodeType === 11 && n.host) {
+          const host = n.host, hp = host.parentNode;
+          if (hp && hp.nodeType === 1 && (hp.tagName === 'HTML' || (hp.tagName === 'BODY' && /-/.test(host.tagName)))) return true;
+          n = host;
+          continue;
+        }
+        if (n.nodeType === 1) {
+          const cls = typeof n.className === 'string' ? n.className : (n.getAttribute && n.getAttribute('class')) || '';
+          if (FOREIGN_UI_NAME.test((n.id || '') + ' ' + cls + ' ' + n.tagName)) return true;
+          const p = n.parentNode;
+          // The panel's own top-level box, read once: its name in its text.
+          if (p && p.nodeType === 1 && (p.tagName === 'BODY' || p.tagName === 'HTML') && n.tagName !== 'MAIN' && n.tagName !== 'FORM') {
+            if (!_foreignTop.has(n)) {
+              const st = (n.ownerDocument.defaultView || window).getComputedStyle(n);
+              const floating = st.position === 'fixed' || st.position === 'sticky' || Number(st.zIndex) >= 100000;
+              _foreignTop.set(n, floating && FOREIGN_UI_NAME.test(String(n.textContent || '').slice(0, 3000)));
+            }
+            if (_foreignTop.get(n)) return true;
+          }
+        }
+        n = n.parentNode;
+      }
+    } catch (e) {}
+    return false;
+  }
+
   function deepQueryAll(scope, selector, limit) {
     const out = [];
     const max = limit || 3000;
@@ -62,10 +103,10 @@
     const walk = (root) => {
       if (!root || seen.has(root) || out.length >= max) return;
       seen.add(root);
-      try { for (const el of root.querySelectorAll(selector)) { out.push(el); if (out.length >= max) return; } } catch (e) {}
+      try { for (const el of root.querySelectorAll(selector)) { if (isForeignUi(el)) continue; out.push(el); if (out.length >= max) return; } } catch (e) {}
       try {
         const all = root.querySelectorAll('*');
-        for (let i = 0; i < all.length && out.length < max; i++) if (all[i].shadowRoot) walk(all[i].shadowRoot);
+        for (let i = 0; i < all.length && out.length < max; i++) if (all[i].shadowRoot && !isForeignUi(all[i].shadowRoot)) walk(all[i].shadowRoot);
       } catch (e) {}
     };
     walk(scope || document);
@@ -2498,7 +2539,7 @@
   global.AutofillCore = {
     __jg: true,
     labelFor, questionFor, answerFor, yesNoFor, isYesNoOptions, fillContainer, loadProfile, isToggleOn, DEFAULT_ON,
-    authorisedCountries, countryInQuestion, authorisedForQuestion, _citizenshipCodes, deepQueryAll, isTrapField,
+    authorisedCountries, countryInQuestion, authorisedForQuestion, _citizenshipCodes, deepQueryAll, isForeignUi, isTrapField,
     normaliseProfile, _fieldOfStudy, _degreeLevel,
     setValue, valueFitsField, fillSelect, fillRadioGroup, fillCustomDropdown, chooseOption, HOW_HEARD,
     isVisible, optionMatches, optionStartsWith, soleMatch, escapeSelector, DEFAULTS, _isDecline,

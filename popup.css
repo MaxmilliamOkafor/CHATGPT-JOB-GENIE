@@ -3253,3 +3253,11 @@ input:not([type=checkbox]):not([type=radio]), select, textarea { max-width: 100%
 .popup-footer { display: flex; flex-wrap: wrap; gap: 8px; }
 @media (max-width: 419px) { body { width: 100%; min-width: 320px; } .container { padding: 14px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* In Chrome's side panel the screen fills the panel and scrolls its full
+   height, instead of the popup's fixed 380 by 700 pixels. */
+html.jg-panel body {
+  width: auto;
+  max-height: none;
+  min-height: 100vh;
+}

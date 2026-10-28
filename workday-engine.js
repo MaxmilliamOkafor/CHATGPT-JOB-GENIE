@@ -224,7 +224,9 @@
 
   // ── PAGE HELPERS ───────────────────────────────────────────────────────
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const qa = (s, root) => { try { return Array.from((root || document).querySelectorAll(s)); } catch (e) { return []; } };
+  // Never another tool's panel (AutofillCore.isForeignUi).
+  const notForeign = (e) => { try { return !(global.AutofillCore && global.AutofillCore.isForeignUi && global.AutofillCore.isForeignUi(e)); } catch (err) { return true; } };
+  const qa = (s, root) => { try { return Array.from((root || document).querySelectorAll(s)).filter(notForeign); } catch (e) { return []; } };
   const q = (s, root) => { try { return (root || document).querySelector(s); } catch (e) { return null; } };
   const text = (el) => String((el && el.textContent) || '').replace(/\s+/g, ' ').trim();
 
