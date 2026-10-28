@@ -9049,10 +9049,22 @@ class ATSTailor {
 
       // ============ STEP 2: Load Profile & Generate Base CV ============
       updateStep(2, 'working');
-      updateProgress(20, 'Step 2/3: Loading profile & generating tailored CV...');
+      updateProgress(20, 'Step 2/3: Loading your profile...');
 
-      // Fetch user profile (API call) - includes CV file info
-      const profileRes = await fetch(
+      // Fetch user profile (API call) - includes CV file info. It normally
+      // answers in under a second; it had no time limit, so a database that
+      // did not answer left this step on screen with nothing happening.
+      // Twenty seconds, once more, then a plain message.
+      const profileFetch = (url, init) => {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 20000);
+        return fetch(url, Object.assign({}, init, { signal: ctl.signal })).finally(() => clearTimeout(timer));
+      };
+      const fetchProfileOnce = (url, init) => profileFetch(url, init).catch(() => {
+        updateProgress(22, 'Step 2/3: The website is slow to send your profile; trying again...');
+        return profileFetch(url, init);
+      }).catch(() => { throw new Error('Your profile did not load from the website (no answer in 40 seconds). Check your connection and press Extract & Apply again.'); });
+      const profileRes = await fetchProfileOnce(
         // EVERY COLUMN, BECAUSE A HAND-WRITTEN LIST DRIFTS AND GOES QUIET.
         //
         // This named twenty-six columns, and the code reading the result
