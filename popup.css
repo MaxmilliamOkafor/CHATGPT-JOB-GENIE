@@ -3261,3 +3261,16 @@ html.jg-panel body {
   max-height: none;
   min-height: 100vh;
 }
+
+/* The Audit button in the header: every log and the full export. */
+.header-controls { display: flex; align-items: center; gap: 8px; }
+.audit-btn {
+  border: 1px solid var(--border-color, rgba(255,255,255,0.15));
+  background: transparent;
+  color: inherit;
+  font: 600 12px/1 inherit;
+  padding: 6px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.audit-btn:hover { background: rgba(255,255,255,0.08); }

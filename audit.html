@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Job Genie Audit</title>
+  <style>
+    :root { --bg: #0f1020; --card: #17182b; --line: #2a2c45; --text: #e7e8f3; --muted: #9a9cb8; --accent: #4f46e5;
+      --err: #ef4444; --warn: #f59e0b; --ok: #22c55e; --info: #60a5fa; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    header { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); padding: 14px 20px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    h1 { font-size: 18px; margin: 0 12px 0 0; }
+    .meta { color: var(--muted); font-size: 12px; }
+    button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text); padding: 7px 12px; border-radius: 8px; cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+    button:hover { filter: brightness(1.15); }
+    main { padding: 16px 20px 40px; max-width: 1400px; margin: 0 auto; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+    .card b { display: block; font-size: 22px; }
+    .card span { color: var(--muted); font-size: 12px; }
+    section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; margin-bottom: 16px; }
+    section h2 { font-size: 14px; margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-bottom: 1px solid var(--line); align-items: center; }
+    .chip.on { background: var(--accent); border-color: var(--accent); }
+    input[type=search], select { font: inherit; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+    input[type=search] { flex: 1; min-width: 200px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--card); }
+    tr.row { cursor: pointer; }
+    tr.row:hover td { background: #1d1f36; }
+    td.when { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .lvl { display: inline-block; min-width: 62px; text-align: center; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; }
+    .lvl.error { background: rgba(239,68,68,.18); color: var(--err); }
+    .lvl.warning { background: rgba(245,158,11,.18); color: var(--warn); }
+    .lvl.success { background: rgba(34,197,94,.18); color: var(--ok); }
+    .lvl.info { background: rgba(96,165,250,.16); color: var(--info); }
+    pre.details { margin: 0; white-space: pre-wrap; word-break: break-word; color: var(--muted); font-size: 12px; }
+    .scroll { max-height: 62vh; overflow: auto; }
+    .empty { color: var(--muted); padding: 16px 12px; }
+    .note { color: var(--muted); font-size: 12px; padding: 0 12px 10px; }
+    #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--accent); padding: 8px 14px; border-radius: 8px; display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Job Genie Audit</h1>
+    <span class="meta" id="meta"></span>
+    <span style="flex:1"></span>
+    <button class="primary" id="exportAll" title="One file with every log, setting and record, passwords and keys removed">Export everything</button>
+    <button id="copySummary">Copy summary</button>
+    <button id="refresh">Refresh</button>
+    <button id="clearLog" title="Empties the audit log only">Clear log</button>
+  </header>
+  <main>
+    <div class="cards" id="cards"></div>
+
+    <section>
+      <h2>Problems, grouped</h2>
+      <div class="scroll" style="max-height: 30vh"><table><thead><tr><th>Times</th><th>Last</th><th>Part</th><th>Problem</th></tr></thead><tbody id="problems"></tbody></table></div>
+    </section>
+
+    <section>
+      <h2>Jobs</h2>
+      <div class="scroll" style="max-height: 30vh"><table><thead><tr><th>When</th><th>What happened</th><th>Job</th></tr></thead><tbody id="jobs"></tbody></table></div>
+    </section>
+
+    <section>
+      <h2>Everything, newest first</h2>
+      <div class="filters">
+        <button class="chip on" data-level="all">All</button>
+        <button class="chip" data-level="error">Errors</button>
+        <button class="chip" data-level="warning">Warnings</button>
+        <button class="chip" data-level="success">Done</button>
+        <button class="chip" data-level="info">Info</button>
+        <select id="area"><option value="">Every part</option></select>
+        <select id="range">
+          <option value="0">Any time</option><option value="3600000">Last hour</option><option value="86400000" selected>Last 24 hours</option><option value="604800000">Last 7 days</option>
+        </select>
+        <input type="search" id="q" placeholder="Search: a job, a site, an error...">
+      </div>
+      <p class="note">Click a row for its details. Every part of Job Genie writes here: the popup and side panel, the background, the page scripts on job sites, and Apply for me. Passwords, tokens and API keys are never recorded.</p>
+      <div class="scroll"><table><thead><tr><th>When</th><th>Level</th><th>Where</th><th>Part</th><th>What</th><th>Site</th></tr></thead><tbody id="rows"></tbody></table></div>
+    </section>
+  </main>
+  <div id="toast"></div>
+  <script src="audit-log.js"></script>
+  <script src="audit.js"></script>
+</body>
+</html>

@@ -396,6 +396,15 @@ class ATSTailor {
     chrome.windows && chrome.windows.onFocusChanged && chrome.windows.onFocusChanged.addListener((w) => { if (w !== chrome.windows.WINDOW_ID_NONE) follow(); });
   }
 
+  // A step for the audit log (audit-log.js), with the job it belongs to.
+  audit(area, what, details, level) {
+    try {
+      if (!window.JGAudit) return;
+      const j = this.currentJob || {};
+      window.JGAudit.event(area, what, Object.assign({ job: [j.title, j.company].filter(Boolean).join(' at '), url: j.url || '' }, details || {}), level);
+    } catch (e) {}
+  }
+
   // The panel closes only when you close it.
   closeWindow() { if (!this.inSidePanel) window.close(); }
   
@@ -865,6 +874,8 @@ class ATSTailor {
       } catch (e) {}
     });
     document.getElementById('refreshJob')?.addEventListener('click', () => this.detectCurrentJob());
+    // One click: the audit page, with every log and the full export.
+    document.getElementById('openAudit')?.addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('audit.html') }));
     document.getElementById('editJobTitle')?.addEventListener('click', () => this.toggleJobTitleEdit());
     document.getElementById('jobTitleInput')?.addEventListener('keypress', (e) => { if (e.key === 'Enter') this.saveJobTitleEdit(); });
     document.getElementById('jobTitleInput')?.addEventListener('blur', () => this.saveJobTitleEdit());
@@ -8880,6 +8891,7 @@ class ATSTailor {
 
     this._tailoringStartedAt = Date.now();
     let tailorOk = false;
+    this.audit('tailor', 'Tailoring started', { location: (this.currentJob && this.currentJob.location) || '' });
     this._tailoringInProgress = true;
 
     // Find the recruiter NOW, as its own step.
@@ -9297,6 +9309,7 @@ class ATSTailor {
       } finally { clearInterval(ticker); }
 
       updateProgress(40, 'Step 2/3: Processing API response...');
+      this.audit('tailor', 'Website answered: ' + (response.ok ? 'OK' : 'error ' + response.status), { seconds: Math.round((Date.now() - tailorStarted) / 1000), status: response.status }, response.ok ? 'info' : 'error');
 
       // OPENAI THROTTLE: Post-call delay to reduce API usage
       if (this.aiProvider !== 'kimi') {
@@ -9973,6 +9986,8 @@ class ATSTailor {
           this.generatedDocuments.cv = audited.cvText;
           if (audited.coverLetterText) this.generatedDocuments.coverLetter = audited.coverLetterText;
           this.generatedDocuments.recruiterAudit = audited.report;
+          this.audit('checks', 'CV and letter checks: ' + ((audited.report && audited.report.fixes) || []).length + ' fixes, ' + ((audited.report && audited.report.warnings) || []).length + ' warnings',
+            { fixes: ((audited.report && audited.report.fixes) || []).slice(0, 30), warnings: ((audited.report && audited.report.warnings) || []).map((w) => w.kind || w.note || w).slice(0, 20) });
           // THE SCORE HAS TO DESCRIBE THE FILE THAT GETS SENT.
           //
           // The audit rewrites the CV, and the coverage measurement ran
@@ -10184,6 +10199,7 @@ class ATSTailor {
 
       tailorOk = true;
     } catch (error) {
+      this.audit('tailor', 'Tailoring failed: ' + ((error && error.message) || error), { stack: String((error && error.stack) || '').split('\n').slice(0, 5).join('\n') }, 'error');
       // ██ THIS CATCH USED TO END THE STORY ██
       //
       // Reported as "still crashes when Processing tailored Document",
@@ -11930,6 +11946,9 @@ class ATSTailor {
         if (Object.keys(waiting).length) {
           try { armed = !!(await chrome.runtime.sendMessage({ action: 'JG_PENDING_ATTACH', tabId: tab.id, url: this._jobTabUrl || tab.url || '', docs: waiting }) || {}).armed; } catch (e) {}
         }
+        this.audit('attach', 'Attach: CV ' + (cv?.success ? 'attached' : 'not attached') + ', cover letter ' + (cover?.success ? 'attached' : 'not attached') + (armed ? ' (waiting for the field: ' + Object.keys(waiting).join(', ') + ')' : ''),
+          { cv: cv && (cv.success ? cv.fileName || g.cvDocxFileName : cv.message), cover: cover && (cover.success ? g.coverDocxFileName : cover.message), site: tab.url ? new URL(tab.url).hostname : '' },
+          success ? 'success' : (armed ? 'warning' : 'error'));
         // For the follow-up: whether your CV reached the form in this tab.
         this._lastAttach = { tabId: tab.id, cv: !!cv?.success, cover: !!cover?.success, waiting: armed ? Object.keys(waiting) : [], at: Date.now() };
         const label = (name, result, key) => `${name}: ${result?.success ? 'attached' : (armed && waiting[key] ? 'attaches as soon as the upload field appears' : result?.message || 'not attached')}`;

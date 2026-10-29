@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Job Genie — Smart CV, Cover Letter & AI Page Autofill",
-  "version": "3.10.43",
+  "version": "3.10.44",
   "description": "Tailor CVs and cover letters, review keyword coverage, and autofill applications from your profile with user-controlled settings.",
   "side_panel": {
     "default_path": "popup.html?view=panel"
@@ -308,6 +308,7 @@
         "https://*.stripe.com/careers/*"
       ],
       "js": [
+        "audit-log.js",
         "ats-platforms.js",
         "jd-context.js",
         "debug-logger.js",
@@ -385,6 +386,7 @@
         "https://mail.google.com/*"
       ],
       "js": [
+        "audit-log.js",
         "gmail-compose-attach.js"
       ],
       "run_at": "document_idle",
@@ -396,6 +398,7 @@
         "https://*.linkedin.com/*"
       ],
       "js": [
+        "audit-log.js",
         "ats-platforms.js",
         "email-reveal.js",
         "jd-contact-sources.js",
@@ -411,6 +414,7 @@
         "https://*.linkedin.com/in/*"
       ],
       "js": [
+        "audit-log.js",
         "linkedin-profile-memory.js"
       ],
       "run_at": "document_idle",

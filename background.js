@@ -1,6 +1,8 @@
 // ATS Tailored CV & Cover Letter - Background Service Worker
 // Handles extension lifecycle, Workday full flow coordination, Bulk CSV automation, and Auto-Trigger for ATS
 
+// The audit log first, so it records everything after it (audit-log.js).
+try { importScripts('audit-log.js'); } catch (e) {}
 console.log('[ATS Tailor] Background service worker started');
 try {
   importScripts('contact-enrichment.js', 'apollo-browser.js');
@@ -57,6 +59,50 @@ try {
 } catch (e) {
   console.warn('[ATS Tailor] bulk apply load failed:', e && e.message);
 }
+
+// OUTCOMES INTO THE AUDIT LOG. Every part writes its result to storage
+// (a submission, a follow-up sent or not, a late attach, a tailored job,
+// an Autopilot run); each change is recorded here as a step, so the audit
+// shows what happened to every job in order, from one place.
+try {
+  const A = () => self.JGAudit;
+  const newKeys = (o, n) => Object.keys(n || {}).filter((k) => !(o && k in o));
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== 'local' || !A()) return;
+    try {
+      if (ch.followup_last_outcome && ch.followup_last_outcome.newValue) {
+        const v = ch.followup_last_outcome.newValue;
+        A().event('follow-up', v.message || v.state || 'follow-up update', { state: v.state, job: v.job },
+          /not-submitted|failed|error|no address/i.test((v.state || '') + ' ' + (v.message || '')) ? 'warning' : 'info');
+      }
+      if (ch.followup_sent_log) for (const k of newKeys(ch.followup_sent_log.oldValue, ch.followup_sent_log.newValue)) {
+        A().event('follow-up', 'Follow-up email sent', Object.assign({ posting: k }, ch.followup_sent_log.newValue[k]), 'success');
+      }
+      if (ch.jg_submitted) for (const k of newKeys(ch.jg_submitted.oldValue, ch.jg_submitted.newValue)) {
+        A().event('apply', 'Application submitted and confirmed by the site', { posting: k }, 'success');
+      }
+      if (ch.jg_pa_attached && ch.jg_pa_attached.newValue) {
+        const o = ch.jg_pa_attached.oldValue || {}, n = ch.jg_pa_attached.newValue;
+        for (const tab of Object.keys(n)) for (const kind of Object.keys(n[tab] || {})) {
+          if (!(o[tab] && o[tab][kind])) A().event('attach', (kind === 'cv' ? 'CV' : 'Cover letter') + ' attached when its upload field appeared', { tab }, 'success');
+        }
+      }
+      if (ch.jg_pending_attach) {
+        for (const tab of newKeys(ch.jg_pending_attach.oldValue, ch.jg_pending_attach.newValue)) {
+          const e = ch.jg_pending_attach.newValue[tab];
+          A().event('attach', 'Waiting for the upload field: ' + Object.keys((e && e.docs) || {}).join(' and '), { tab, site: e && e.host }, 'warning');
+        }
+      }
+      if (ch.jg_last_tailored_for && ch.jg_last_tailored_for.newValue) {
+        const v = ch.jg_last_tailored_for.newValue;
+        A().event('tailor', 'Tailored: ' + (v.title || 'a job'), { url: v.url }, 'success');
+      }
+      if (ch.jg_autopilot_last && ch.jg_autopilot_last.newValue) {
+        A().event('autopilot', 'Autopilot run finished', ch.jg_autopilot_last.newValue);
+      }
+    } catch (e) {}
+  });
+} catch (e) {}
 
 // JOB GENIE STAYS OPEN. The toolbar popup closes the moment you click the
 // page, so it could not be used to start the next job. Clicking the icon
@@ -1042,7 +1088,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 const AUTOFILL_SCRIPT_ID = 'jg-autofill-engine-v1_5_4';
 const AUTOFILL_STYLE_ID = 'jg-autofill-engine-v1_5_4-css';
-const AUTOFILL_VENDOR_FILES = ['ats-platforms.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'workday-engine.js', 'workday-steps.js', 'autofill-runner.js'];
+const AUTOFILL_VENDOR_FILES = ['audit-log.js', 'ats-platforms.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'workday-engine.js', 'workday-steps.js', 'autofill-runner.js'];
 const AUTOFILL_VENDOR_CSS = [];
 
 // Hosts where the 7.5 MB vendor bundle would crash heavy SPAs.  Mirror of
@@ -1243,7 +1289,7 @@ const LINKEDIN_SCRIPT_ID = 'jg-linkedin-autofill';
 async function _registerSiteFiller(id, files, matches, allFrames) {
   const scriptDef = {
     id,
-    js: ['autofill-core.js'].concat(files),
+    js: ['audit-log.js', 'autofill-core.js'].concat(files),
     matches,
     runAt: 'document_idle',
     allFrames: !!allFrames,

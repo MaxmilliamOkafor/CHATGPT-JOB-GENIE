@@ -20,6 +20,8 @@
         </div>
       </div>
       <div class="header-controls">
+        <!-- One click: every log, in one place, and one file with everything (audit.html) -->
+        <button id="openAudit" class="audit-btn" type="button" title="Audit: everything Job Genie did, every log, and one-click export">Audit</button>
         <div class="status-indicator" id="statusIndicator" role="status" aria-live="polite">
           <span class="status-dot"></span>
           <span class="status-text">Ready</span>
@@ -1189,6 +1191,7 @@
        Every export therefore read "4 entries, 0 errors, 0 successes" no
        matter what had gone wrong. Loaded first so it is available to the
        scripts below. -->
+  <script src="audit-log.js"></script>
   <script src="debug-logger.js"></script>
   <script src="cache-manager.js"></script>
   <script src="strategic-keyword-integration.js"></script>

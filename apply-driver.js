@@ -15,7 +15,7 @@
  */
 (function (global) {
   'use strict';
-  const ENGINE_FILES = ['application-confirmed.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'workday-engine.js', 'workday-steps.js', 'apply-engine.js'];
+  const ENGINE_FILES = ['application-confirmed.js', 'audit-log.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'workday-engine.js', 'workday-steps.js', 'apply-engine.js'];
   // Enough for a six-page Workday wizard after a full account recovery
   // (create, exists, sign in, forgot, reset, sign in again); the same-page
   // check still stops a run that is going nowhere long before this.
