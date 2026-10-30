@@ -1456,7 +1456,7 @@
       const published = [...(ctx?.emails || []), ...(ctx?.pageEmails || [])]
         .map(p => typeof p === 'string' ? { email: p } : p).filter(p => p && isRealEmail(p.email));
       if (published.length) return { ok: true, results: published.map(p => ({ ...p, source: 'job-page', provider: 'job-page', confidence: 'published' })), source: 'job-page' };
-      return new Promise(resolve => {
+      const viaApollo = await new Promise(resolve => {
         let settled = false;
         const finish = value => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } };
         const timer = setTimeout(() => finish({ ok: false, results: [], reason: 'apollo-timeout' }), 260000);
@@ -1467,6 +1467,15 @@
           });
         } catch (_) { finish({ ok: false, results: [], reason: 'apollo-browser-unavailable' }); }
       });
+      if (viaApollo && viaApollo.ok && (viaApollo.results || []).length) return viaApollo;
+      // NOT THE END WHEN APOLLO HAS NOTHING. "Apollo showed no usable work
+      // email for the best match" stopped the lookup here, though a Hunter,
+      // ContactOut or Closely key was saved. Those are tried next, in the
+      // usual order. Apollo's own API is skipped: it is the same data, and
+      // another credit for the same empty answer.
+      const others = await findContacts(ctx, Object.assign({}, o, { provider: 'hunter', exclude: ['apollo'] })).catch(() => null);
+      if (others && others.ok && (others.results || []).length) return Object.assign({}, others, { afterApollo: viaApollo && viaApollo.reason });
+      return viaApollo;
     }
     if (!ctx || (!ctx.company && !(ctx.linkedinProfiles || []).length)) {
       return { ok: false, results: [], reason: 'no-company' };
@@ -1634,7 +1643,7 @@
     }
     const first = o.provider || cfg.provider || DEFAULT_PROVIDER;
     for (const id of [first].concat(Object.keys(PROVIDERS))) {
-      if (chain.indexOf(id) !== -1 || !PROVIDERS[id]) continue;
+      if (chain.indexOf(id) !== -1 || !PROVIDERS[id] || (o.exclude || []).indexOf(id) !== -1) continue;
       if (!hasCred(await getCred(id), PROVIDERS[id])) {
         trace.push(PROVIDERS[id].label + ': skipped, no key saved');
         continue;
