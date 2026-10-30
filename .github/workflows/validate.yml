@@ -13,10 +13,10 @@ jobs:
         with:
           node-version: '22'
       # The libraries the tests read pages and files with (a browser-like
-      # page, DOCX, PDF, a real Chromium). Without them those tests skip;
-      # here they run. Kept outside the extension folder, so nothing ships
-      # with it.
-      - run: npm install --no-save --no-audit --no-fund --prefix "$GITHUB_WORKSPACE/../testdeps" jsdom@30.1.1 jszip@3.10.2 pdf-parse@2.4.5 jspdf@2.5.2 playwright-core@1.56.1
+      # page, DOCX, PDF, a real Chromium, React for the mock Workday).
+      # Without them those tests skip; here they run. Kept outside the
+      # extension folder, so nothing ships with it.
+      - run: npm install --no-save --no-audit --no-fund --prefix "$GITHUB_WORKSPACE/../testdeps" jsdom@30.1.1 jszip@3.10.2 pdf-parse@2.4.5 jspdf@2.5.2 playwright-core@1.56.1 react@18.3.1 react-dom@18.3.1
       - run: |
           node "$NODE_PATH/playwright-core/cli.js" install --with-deps chromium
           echo "CHROMIUM_PATH=$(node -e "console.log(require('playwright-core').chromium.executablePath())")" >> "$GITHUB_ENV"

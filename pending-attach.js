@@ -89,8 +89,17 @@
           const note = () => { if (noted) return; noted = true; delete W.docs[kind]; told(kind); };
           window.__JG_FILE_ATTACH_AUTHORISED__ = true;
           let r = null;
-          const watchHold = setInterval(() => { if (holds()) note(); }, 50);
-          try { r = await A.replace({ doc: document, file: fileOf(d), kind, matches }); } catch (e) { r = null; } finally { window.__JG_FILE_ATTACH_AUTHORISED__ = false; clearInterval(watchHold); }
+          // Noted in the same moment the field takes the file (its change
+          // event), so a page that moves on at once cannot lose it. The
+          // timer is the backstop for a site that sends no event.
+          const onChange = () => { if (holds()) note(); };
+          document.addEventListener('change', onChange, true);
+          document.addEventListener('input', onChange, true);
+          const watchHold = setInterval(onChange, 50);
+          try { r = await A.replace({ doc: document, file: fileOf(d), kind, matches }); } catch (e) { r = null; } finally {
+            window.__JG_FILE_ATTACH_AUTHORISED__ = false; clearInterval(watchHold);
+            document.removeEventListener('change', onChange, true); document.removeEventListener('input', onChange, true);
+          }
           if ((r && r.success) || holds()) note();
         }
       } finally { W.busy = false; }
