@@ -31,7 +31,7 @@ const page = `<!doctype html><html><body><form>
 (async () => {
   let chromium;
   try { ({ chromium } = require('playwright-core')); } catch (e) { console.log('SKIP the page: playwright-core not installed'); }
-  const browser = chromium ? await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' }).catch(() => null) : null;
+  const browser = chromium ? await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/opt/pw-browsers/chromium' }).catch(() => null) : null;
   if (browser) {
     const p = await browser.newPage();
     await p.setContent(page);

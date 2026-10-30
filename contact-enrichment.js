@@ -2018,7 +2018,9 @@
       return { email: '', name: '', reason: r.reason || 'none',
         // What stopped step 1, when step 1 is what stopped. The caller
         // shows this instead of guessing at generic advice.
-        profileWhy: r.profileWhy || '', trace: r.trace || [] };
+        profileWhy: r.profileWhy || '', trace: r.trace || [],
+        // Apollo matched these people but showed no email for them.
+        people: Array.isArray(r.people) ? r.people : [] };
     }
     const top = r.results.find(p => !isPersonalEmail(p.email) && _companyAgrees(p.company, ctx?.company) === true && (/recruit|talent|hiring|people|human resources/i.test(p.title || '') ? coverageFit(p.title, ctx?.title) !== 'other' : isHiringManagerFor(p.title, ctx?.title)) && (p.verified === true || p.source === 'job-poster' || p.source === 'apollo-browser'));
     if (!top) return {email:'',name:'',reason:'needs-recipient-review',alternatives:r.results,requiresReview:true};
@@ -2035,6 +2037,7 @@
       verified: top.verified === true,
       relevance: relevance(top, ctx),
       provider: r.source || '',
+      afterApollo: r.afterApollo || '',
       alternatives: r.results.filter(p => p !== top),
     };
   }

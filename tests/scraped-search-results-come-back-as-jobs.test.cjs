@@ -36,7 +36,7 @@ t('a file with no jobs gives none', A.postingsInText('a,b\n1,2').length === 0);
   let chromium;
   try { ({ chromium } = require('playwright-core')); } catch (e) { console.log('SKIP the page: playwright-core not installed'); }
   if (chromium) {
-    const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: ['--allow-file-access-from-files'] }).catch(() => null);
+    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/opt/pw-browsers/chromium', args: ['--allow-file-access-from-files'] }).catch(() => null);
     if (!browser) console.log('SKIP the page: no Chromium');
     else {
       const page = await browser.newPage();

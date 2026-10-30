@@ -114,7 +114,16 @@
         // A job advert has its Apply (or Submit) button; a thank-you page does not.
         const advert = Array.from(document.querySelectorAll('button,a,[role="button"],input[type="submit"]')).slice(0, 400)
           .some((e) => /^(?:apply|apply now|apply for this job|apply for this position|start (?:your )?application|submit|submit application|submit your application)$/i.test(((e.innerText || e.textContent || e.value || '') + '').trim()));
-        return { heads: headings.filter((h) => RE.test(h)), headStrong: headings.some((h) => STRONG.test(h)), bodyStrong: STRONG.test(body), advert };
+        // The form itself: fields you can fill, whether a file is held in
+        // an upload field, and any "required" or error message showing.
+        const shown = (e) => { try { const r = e.getClientRects(); return r.length > 0 && getComputedStyle(e).visibility !== 'hidden'; } catch (x) { return false; } };
+        const inputs = Array.from(document.querySelectorAll('input,select,textarea')).slice(0, 600);
+        const fields = inputs.filter((e) => !/^(?:hidden|submit|button|reset|image|file|search)$/i.test(e.type || '') && shown(e)).length;
+        const fileHeld = inputs.some((e) => /^file$/i.test(e.type || '') && e.files && e.files.length > 0);
+        const errors = Array.from(document.querySelectorAll('[role="alert"],[aria-invalid="true"],.error,.errors,[class*="error" i]')).slice(0, 200)
+          .some((e) => shown(e) && (e.getAttribute('aria-invalid') === 'true' || /required|invalid|error|please (?:fill|enter|select|complete)|must be/i.test((e.innerText || e.textContent || '').slice(0, 200))));
+        return { heads: headings.filter((h) => RE.test(h)), headStrong: headings.some((h) => STRONG.test(h)), bodyStrong: STRONG.test(body), advert,
+          fields, fileHeld, errors, words: body.trim().split(/\s+/).filter(Boolean).length };
       },
     }).then((res) => (res || []).map((r) => r && r.result).filter(Boolean)).catch(() => []);
   }
@@ -256,6 +265,7 @@
     try { chrome.tabs.onUpdated.addListener(onUpdated); } catch (e) {}
     try {
       let first = true, bodyAtStart = false, headsAtStart = new Set();
+      let formSeen = false, emptied = 0;
       try { startUrl = noHash((await chrome.tabs.get(tid)).url); } catch (e) { return 'closed'; }
       const startId = jobIdOf(startUrl);
       await watchTab(tid, true);
@@ -293,6 +303,23 @@
           for (let i = 0; i < 8 && !seen; i++) await sleep(200);
           return seen ? 'confirmed' : 'moved-on';
         }
+        // THE FORM EMPTIED. A site that confirms in its own words ("All
+        // set", a tick, a reference number) is read here too: the form
+        // held your file and had fields to fill, and now, on the same
+        // site, every field is gone, with no error, no Apply button and
+        // page text to read. Seen on two reads in a row, so a form
+        // redrawing between steps never counts. The next step of a form
+        // (Workday's "My Experience") still has fields, and is not this.
+        const fields = frames.reduce((n, f) => n + (f.fields || 0), 0);
+        if (frames.some((f) => f.fileHeld) && fields >= 3) formSeen = true;
+        const sameSite = (() => { try { return new URL(url).hostname === new URL(startUrl).hostname; } catch (e) { return false; } })();
+        if (formSeen && sameSite && frames.length && fields === 0 && !advert && !frames.some((f) => f.errors)
+          && frames.reduce((n, f) => n + (f.words || 0), 0) >= 5 && tab.status === 'complete') {
+          if (++emptied >= 2) {
+            try { if (window.JGAudit) window.JGAudit.event('follow-up', 'Application taken as submitted: the form emptied after Submit, on the same site', { url }, 'success'); } catch (e) {}
+            return 'confirmed';
+          }
+        } else emptied = 0;
         if (first) {
           // What the page said before you applied never counts.
           first = false; bodyAtStart = body; headsAtStart = new Set(heads);

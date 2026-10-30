@@ -21,7 +21,7 @@ const src = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
 
   let chromium;
   try { ({ chromium } = require('playwright-core')); } catch (e) { console.log('SKIP the page: playwright-core not installed'); }
-  const browser = chromium ? await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' }).catch(() => null) : null;
+  const browser = chromium ? await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/opt/pw-browsers/chromium' }).catch(() => null) : null;
   if (!browser) console.log('SKIP the page: no Chromium');
   if (browser) {
     const page = await browser.newPage();

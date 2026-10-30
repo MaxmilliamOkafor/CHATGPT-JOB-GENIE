@@ -636,7 +636,10 @@
         } catch (_) { /* the status stays unknown; the address is still offered for review */ }
       }
       result = { ok: true, results: results.sort(byPreference(ctx)).slice(0, 5),
-        source: 'apollo-browser', reason: results.length ? '' : (ctx._otherFirm ? 'apollo-other-firm' : ranked.length ? 'apollo-email-unavailable' : 'no-match'), trace };
+        source: 'apollo-browser', reason: results.length ? '' : (ctx._otherFirm ? 'apollo-other-firm' : ranked.length ? 'apollo-email-unavailable' : 'no-match'), trace,
+        // The people matched when none showed an email: their names let
+        // the employer's own email format build the address instead.
+        people: results.length || ctx._otherFirm ? [] : ranked.slice(0, 3).map(p => ({ name: p.name, title: p.title || '' })) };
     } catch (e) {
       // Apollo's own page did not load (no connection, the site down): not
       // a sign-in problem, and the message says so.

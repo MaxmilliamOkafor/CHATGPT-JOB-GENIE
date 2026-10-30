@@ -1414,7 +1414,9 @@
     }
     const json = await res.json().catch(() => ({}));
     console.log(TAG, 'sent', json && json.id);
-    return { ok: true, id: json && json.id };
+    // Gmail's own answer: the message id, its thread, and the SENT label,
+    // which is what proves it is in your Sent folder.
+    return { ok: true, id: json && json.id, threadId: (json && json.threadId) || '', labels: (json && json.labelIds) || [] };
   }
 
   // Send the rendered template to the user's own address, so they can see

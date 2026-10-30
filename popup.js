@@ -3782,6 +3782,20 @@ class ATSTailor {
     } catch (e) { return ''; }
   }
 
+  // What Gmail itself answered, kept in the Audit log: the message id and
+  // the SENT label are the proof the note left from your account, with
+  // the files that went with it.
+  auditSend(what, to, subject, files, gmail, extra) {
+    const labels = (gmail && gmail.labels) || [];
+    this.audit('email', what, Object.assign({
+      to, subject,
+      gmailMessageId: (gmail && gmail.id) || '',
+      gmailThreadId: (gmail && gmail.threadId) || '',
+      inSentFolder: labels.indexOf('SENT') !== -1,
+      attachments: (files || []).map((f) => (f.filename || 'file') + (f.base64 ? ' (' + Math.round(String(f.base64).length * 0.75 / 1024) + ' KB)' : '')),
+    }, extra || {}), labels.indexOf('SENT') !== -1 ? 'success' : 'warning');
+  }
+
   async followupSend({ test }) {
     const result = document.getElementById('followupResult');
     const setMsg = (msg, color) => { if (result) { result.textContent = msg; result.style.color = color || ''; } };
@@ -3822,13 +3836,14 @@ class ATSTailor {
         // one thing it could not show. Same subject, same body, same
         // files; only the recipient differs.
         const testFiles = this.followupAttachments();
-        await FollowupEmail.send({
+        const gmail = await FollowupEmail.send({
           to: ctx.myEmail,
           subject,
           body,
           fromName: ctx.myName,
           attachments: testFiles,
         });
+        this.auditSend('Test follow-up sent through Gmail', ctx.myEmail, subject, testFiles, gmail);
         setMsg('Test sent to ' + ctx.myEmail
           + (testFiles.length ? ' with ' + testFiles.length + ' attachment(s)' : ' (no documents generated yet, so nothing attached)')
           + ' ✓', 'var(--success)');
@@ -3873,7 +3888,8 @@ class ATSTailor {
 
       setMsg('Sending…');
       const files = this.followupAttachments();
-      await FollowupEmail.send({ to: ctx.email, subject, body, fromName: ctx.myName, attachments: files });
+      const gmail = await FollowupEmail.send({ to: ctx.email, subject, body, fromName: ctx.myName, attachments: files });
+      this.auditSend('Follow-up sent through Gmail', ctx.email, subject, files, gmail, { source: ctx.emailSource || '' });
       await FollowupEmail.markSent(jobKey, {
         to: ctx.email, name: ctx.contactName || '', title: ctx.title, jobId: ctx.jobId, company: ctx.company,
       });
@@ -3883,6 +3899,7 @@ class ATSTailor {
       this.showToast('Follow-up email sent', 'success');
       return { state: 'sent' };
     } catch (e) {
+      this.audit('email', (test ? 'Test follow-up' : 'Follow-up') + ' not sent', { error: String((e && e.message) || e) }, 'error');
       setMsg('Send failed: ' + (e.message || e), 'var(--error)');
       return { state: 'failed', message: 'Send failed: ' + (e && e.message ? e.message : e) + '.' };
     }
@@ -4960,7 +4977,11 @@ class ATSTailor {
     // on with their own key; then the free route, which needs no key at all.
     const viaProvider = await this.followupEnrich();
     if (viaProvider) return viaProvider;
-    if (typeof ContactEnrichment !== 'undefined' && (await ContactEnrichment.loadConfig()).provider === 'apollo-browser') return '';
+    // Apollo matched the right person but showed no email for them: their
+    // name and the employer's own email format still give an address,
+    // marked for review. With nobody matched, Apollo's reason stays.
+    if (typeof ContactEnrichment !== 'undefined' && (await ContactEnrichment.loadConfig()).provider === 'apollo-browser'
+      && !(this._apolloPeople || []).length) return '';
     return this.followupFormatEmail();
   }
 
@@ -4987,6 +5008,7 @@ class ATSTailor {
       for (const n of (detected.sourceNames || [])) {
         if (n && n.name) people.push({ name: n.name, title: n.title || '', profile: n.profile || '', source: 'poster' });
       }
+      for (const p of (this._apolloPeople || [])) people.push({ name: p.name, title: p.title || '', source: 'apollo' });
       for (const p of await this.linkedInSearchResultPeople()) people.push(p);
       if (!people.length) return '';
       const ranked = (typeof LinkedInPeopleSearch !== 'undefined' && LinkedInPeopleSearch.rankPeople)
@@ -5023,7 +5045,8 @@ class ATSTailor {
           'domain-takes-no-mail': 'the company\'s domain does not accept email',
         }[resp && resp.status];
         if (info && why) {
-          info.textContent = 'No address for ' + (ranked[0].name || 'the contact') + ': ' + why
+          info.textContent = (this._apolloReason ? this.apolloLookupMessage(this._apolloReason) + ' ' : '')
+            + 'No address for ' + (ranked[0].name || 'the contact') + ': ' + why
             + '. You can paste one into the field above.';
           info.style.color = 'var(--warning)';
         }
@@ -5065,6 +5088,8 @@ class ATSTailor {
   // published address is both more accurate and more welcome.
   async followupEnrich() {
     const info = document.getElementById('followupDetected');
+    // Never another job's people.
+    this._apolloPeople = [];
     const nothing = () => {
       if (info) {
         info.textContent = 'No contact email published for this role, and none found on the company site. '
@@ -5111,8 +5136,14 @@ class ATSTailor {
 
       const lookupJob = JSON.stringify([this.currentJob?.url, this.currentJob?.title, this.currentJob?.company, this.currentJob?.location]);
       this._apolloReason = '';
+      this._apolloPeople = [];
       const hit = await ContactEnrichment.bestEmail(ctx);
-      if (cfg.provider === 'apollo-browser' && !hit.email) this._apolloReason = hit.reason || (hit.alternatives && hit.alternatives.length ? 'needs-recipient-review' : 'no-match');
+      if (cfg.provider === 'apollo-browser' && !hit.email) {
+        this._apolloReason = hit.reason || (hit.alternatives && hit.alternatives.length ? 'needs-recipient-review' : 'no-match');
+        this._apolloPeople = Array.isArray(hit.people) ? hit.people.filter(p => p && p.name) : [];
+      }
+      if (typeof JGAudit !== 'undefined' && !hit.email) JGAudit.event('contact', 'Contact lookup found no address', { provider: cfg.provider, reason: this._apolloReason || hit.reason || 'none', explained: cfg.provider === 'apollo-browser' ? this.apolloLookupMessage(this._apolloReason) : '', matchedPeople: (this._apolloPeople || []).length, job: this.currentJob?.title || '', company: ctx.company }, 'warning');
+      else if (typeof JGAudit !== 'undefined' && hit.email) JGAudit.event('contact', 'Contact found by lookup', { provider: hit.provider || cfg.provider, afterApollo: hit.afterApollo || '', job: this.currentJob?.title || '', company: ctx.company });
       if (lookupJob !== JSON.stringify([this.currentJob?.url, this.currentJob?.title, this.currentJob?.company, this.currentJob?.location]) || this.followupToTaken()) return '';
       if (!hit.email) {
         if (cfg.provider === 'apollo-browser' && !hit.alternatives?.length && info) {

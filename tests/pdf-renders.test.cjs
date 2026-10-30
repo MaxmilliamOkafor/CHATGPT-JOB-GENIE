@@ -89,9 +89,14 @@ const COMPS = ['Stakeholder management', 'Azure DevOps', 'Agile delivery',
   const parsed = await new PDFParse({ data: new Uint8Array(Buffer.from(b64, 'base64')) }).getText();
   const lines = parsed.text.split('\n').map((s) => s.trim()).filter(Boolean);
 
-  console.log('\n  ONE COMPETENCY PER LINE');
+  // Skills are listed on comma-separated lines now ("Programming: Python,
+  // SQL"), as in the DOCX, not one per line. What matters to a parser is
+  // that each skill is on the page whole and separated from the next: a
+  // long one may wrap onto the following line.
+  console.log('\n  EVERY COMPETENCY IS ON THE PAGE, WHOLE');
+  const flat = lines.join(' ').replace(/\s+/g, ' ');
   for (const c of COMPS) {
-    t('    "' + c + '"', lines.some((l) => l.replace(/^[-•*]\s*/, '').trim() === c),
+    t('    "' + c + '"', new RegExp('(^|[,:•*-]\\s*|\\s)' + c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s*[,.]|\\s|$)').test(flat),
       'found instead: ' + JSON.stringify(lines.filter((l) => l.includes(c.split(' ')[0]))));
   }
 
