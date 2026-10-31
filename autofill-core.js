@@ -1281,8 +1281,14 @@
       if (a === 'Yes' || a === 'No') return a;
     }
 
+    // "Do you have documents entitling you to work in the EU (valid work
+    // permits)?" asks whether you HOLD the right, not whether you need
+    // one: it named a work permit, read as sponsorship, and answered No
+    // (Greenhouse, 27 Oct 2026 test; the answer is Yes for an EU citizen).
+    const holdsPermit = /\b(?:have|hold|possess|in possession of)\b.{0,40}\b(?:documents?|papers|work permits?|permission)\b/.test(l)
+      && !/sponsor|require|need|apply for/.test(l);
     // --- polarity pair, sponsorship first ----------------------------
-    if (/sponsor|visa|work permit|employment pass|immigration status/.test(l)) {
+    if (!holdsPermit && /sponsor|visa|work permit|employment pass|immigration status/.test(l)) {
       // "...work WITHOUT sponsorship", "...do NOT require sponsorship"
       // are the same question asked the other way round.
       // "without sponsorship", "without requiring visa sponsorship",
@@ -1314,7 +1320,7 @@
       }
       return needsSponsor;
     }
-    if (/authoriz|authoris|legally (?:able|entitled|permitted|allowed)|right to work|eligible to work|permission to work|permitted to work/.test(l)) {
+    if (holdsPermit || /authoriz|authoris|legally (?:able|entitled|permitted|allowed)|right to work|eligible to work|permission to work|permitted to work|entitl\w* (?:you |me )?to work/.test(l)) {
       const byCountry = authorisedForQuestion(question, P);
       if (byCountry) return byCountry;
       // A COUNTRY-LESS FLAG CANNOT ANSWER A QUESTION ABOUT A COUNTRY.
@@ -1397,9 +1403,29 @@
     const appliedHere = P._appliedHere ? 'Yes' : 'No';
     if (/first ?time (?:application|applying|applicant)|first application/.test(l)) return _pref(P.applied_before, appliedHere) === 'Yes' ? 'No' : 'Yes';
     if (/(?:applied|apply) (?:\w+ ){0,4}before|previously applied|applied (?:to|with) us|(?:applied|apply)(?:ed)? (?:to|with|for) (?:this|our|us|\w+ ?\w*) .{0,40}(?:last|past|previous|within) .{0,12}(?:\d+|six|twelve) (?:months?|years?)/.test(l)) return _pref(P.applied_before, appliedHere);
+    // "Is Workday your most recent employer?": compared with your latest role.
+    if (/\b(?:most recent|current|latest|last) employer\b/.test(l) && /^(?:is|are|was|were)\b|\byour (?:most recent|current|latest|last) employer\?*$/.test(l)) {
+      const exp = P.professional_experience || P.professionalExperience || [];
+      const latest = _norm((Array.isArray(exp) && exp[0] && (exp[0].company || exp[0].employer || exp[0].organisation || exp[0].organization)) || '');
+      const named = _norm(P._company || '');
+      if (latest && named) return latest === named || latest.indexOf(named) === 0 || named.indexOf(latest) === 0 ? 'Yes' : 'No';
+      if (named && /^(?:is|are|was|were) /.test(l)) return _pref(P.worked_here_before, '');
+    }
+    // EXPORT CONTROL: "Are you a citizen, national or permanent resident of
+    // Cuba, Iran, North Korea, Syria, or the Crimea, DNR or LNR regions of
+    // Ukraine?" (Salesforce on Workday, SmartRecruiters). No, unless your
+    // citizenship or country is one of them.
+    if (/\b(?:cuba|iran|north korea|syria|crimea|donetsk|luhansk|dnr|lnr|sanctioned (?:country|countries))\b/.test(l)
+        && /citizen|national|resident|residency|reside|live|born/.test(l)) {
+      const mine = _norm([P.citizenship, P.nationality, P.country, P.state].filter(Boolean).join(' '));
+      return /\b(?:cuba|cuban|iran|iranian|north korea|syria|syrian|crimea|donetsk|luhansk|dprk)\b/.test(mine) ? '' : 'No';
+    }
     // A public-sector employee: Yes only when an employer in your history
     // is one (a department, ministry, council or the civil service).
-    if (/(?:current|former)?\s*(?:government|civil service|public sector) (?:employee|official|worker)|civil servant|public official|politically exposed/.test(l)) {
+    // "Have you been an employee of the United States government" puts
+    // the words the other way round.
+    if (/(?:current|former)?\s*(?:government|civil service|public sector) (?:employee|official|worker)|civil servant|public official|politically exposed/.test(l)
+        || /\b(?:employee|employed|worked) (?:of|by|for|with) (?:the |a )?(?:[a-z]+ ){0,4}(?:government|civil service|public sector)\b/.test(l)) {
       const stated = _pref(P.government_employee, '');
       if (stated) return stated;
       const exp = P.professional_experience || P.professionalExperience || [];
@@ -1795,6 +1821,20 @@
     const P = normaliseProfile(profile || {});
     const q = _lower(question);
     const w = _lower(wanted);
+    // "Would you consider relocating?" with "I am local to where the job
+    // is posted" among the answers (Workday): the true answer that keeps
+    // you in, when the job is in your city. Picked before a plain Yes.
+    if (/relocat|willing to move/.test(q)) {
+      const city = _lower(P.city), where = _lower(P._jobLocation);
+      const local = opts.find((t) => /\b(?:i am|i'm|already)\b.{0,20}\b(?:local|based|living|live)\b|\blocal to\b/i.test(t) && !/\bnot\b/i.test(t));
+      if (local && city && city.length > 2 && where.indexOf(city) !== -1) return local;
+    }
+    // Contact about other roles, marketing, talent community: always the
+    // "No, please do not contact me" side (Salesforce on Workday).
+    if (opts.length >= 2 && opts.every((t) => /contact|opportunit|marketing|newsletter|talent (?:community|network|pool)|job alerts?|keep (?:me|you) (?:informed|updated)/i.test(t))) {
+      const no = _pick(opts, [(t) => /^no\b|\b(?:do not|don't|not)\b.{0,20}\b(?:contact|send|subscribe|inform|keep)/.test(t)]);
+      if (no) return no;
+    }
     const direct = w && soleMatch(opts.map((t) => ({ textContent: t })), wanted);
     if (direct) return direct.textContent;
 

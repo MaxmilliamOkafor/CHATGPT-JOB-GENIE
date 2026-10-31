@@ -494,8 +494,12 @@
       let added = 0;
       for (const s of me.skills) {
         if (d.selectedItems(c).some((x) => d.similarity(x, s) >= 0.85)) continue;
-        await pace();
-        if (await d.multiselectPick(c, s, { min: 0.75 })) added++;
+        // Nothing for "Amazon Web Services (AWS)": "AWS", then "Amazon Web
+        // Services" (the guide: a shorter word finds it).
+        for (const v of skillVariants(s)) {
+          await pace();
+          if (await d.multiselectPick(c, v, { min: 0.75 })) { added++; break; }
+        }
       }
       ctx.filled += added;
     }
@@ -508,6 +512,15 @@
       for (let i = 0; i < Math.min(bs.length, me.sites.length); i++) await fill(ctx, 'urlF', me.sites[i], bs[i]);
     }
     await fill(ctx, 'linkedin', me.linkedin);
+  }
+
+  /** A skill, then its shorter spellings: the bracketed short form, the words outside it, a version dropped. */
+  function skillVariants(s) {
+    const t = String(s || '').trim();
+    const inBrackets = (t.match(/\(([^)]{2,20})\)/) || [])[1] || '';
+    const outside = t.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+    const noVersion = outside.replace(/\s+v?\d+(\.\d+)*\+?$/i, '').trim();
+    return [t, inBrackets, outside, noVersion].filter((x, i, a) => x && x.length >= 2 && a.indexOf(x) === i);
   }
 
   /** The tailored CV and cover letter, replacing anything left from before. */
@@ -577,6 +590,9 @@
 
   const CONSENT = /agree|accept|consent|acknowledge|privacy|terms|einverstanden|zustimm|akzeptier|bedingungen|j'accepte|acepto|aceito|accetto|ga akkoord|akceptuj/i;
   const MARKETING = /marketing|newsletter|subscribe|job alerts?|offers|promotions/i;
+  // Sensitive in general, but answered in your own Knockout Questions document.
+  const DOCUMENTED = /non-?compete|non-?solicit|restrictive covenant|non-?disclosure agreement|relatives?|related to|family member|government (official|employee|contract)|employee of .{0,40}government|politically exposed|attest|certify|acknowledge|signature|true and (complete|correct|accurate)/i;
+  const SIGNATURE = /signature|sign (your|with your) (full )?name|type your (full |legal )?name|electronic(ally)? sign|e-?signature/i;
 
   /** Any other question: your saved answers, then your profile, then the job's own documents. */
   async function questions(ctx) {
@@ -594,11 +610,17 @@
       const required = d.isRequired(c);
       const fromSaved = api.savedAnswerFor ? api.savedAnswerFor(label, saved) : '';
       let answer = fromSaved || '';
-      if (!answer && d.SENSITIVE_RX.test(label) && !(kind === 'checkbox' && CONSENT.test(label))) {
+      // Your own written answers (Knockout Questions, 27 Oct 2026) cover the
+      // non-compete, relatives, government and attestation questions: those
+      // go to the profile's answers like any other. A signature box takes
+      // your full name. Criminal record, dismissal, drug tests and
+      // conflicts of interest still wait for an answer you saved yourself.
+      if (!answer && d.SENSITIVE_RX.test(label) && !(kind === 'checkbox' && CONSENT.test(label)) && !DOCUMENTED.test(label)) {
         // Your own saved answer to the criminal-record question counts.
         if (/convict|criminal|felony|offen[cs]e|vorstraf|straftat|verurteilt|casier|condamn|antecedentes|precedenti|strafblad|karaln/iu.test(label) && P.criminal_record) answer = String(P.criminal_record);
         else { flag(ctx, label, 'a question only you can answer', required); continue; }
       }
+      if (!answer && (kind === 'text' || kind === 'textarea') && SIGNATURE.test(label)) answer = (ctx.me.first + ' ' + ctx.me.last).trim();
       const en = asEnglish(label);
       if (!answer && kind === 'checkbox') answer = CONSENT.test(label) && !MARKETING.test(label) ? 'yes' : '';
       if (!answer && (kind === 'dropdown' || kind === 'radio' || kind === 'checkboxGroup')) {
@@ -814,5 +836,5 @@
     return null;
   }
 
-  global.JGWorkday = { __v: 1, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, tailoredBullets, tailoredSkills, ym, rangeOf, workdayPhone };
+  global.JGWorkday = { __v: 1, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
 })(typeof window !== 'undefined' ? window : globalThis);

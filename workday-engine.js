@@ -359,6 +359,10 @@
     const x = norm(a), y = norm(b);
     if (!x || !y) return 0;
     if (x === y) return 1;
+    // "AWS" is "Amazon Web Services (AWS)", its own short form, before it
+    // is "AWS Lambda", which only starts with it.
+    const alias = (s) => norm((String(s || '').match(/\(([^()]{2,30})\)\s*$/) || [])[1] || '');
+    if ((alias(b) && alias(b) === x) || (alias(a) && alias(a) === y)) return 0.95;
     if (y.startsWith(x) || x.startsWith(y)) return 0.92;
     if (y.includes(x) || x.includes(y)) return 0.85;
     const tx = new Set(x.split(' ')), ty = new Set(y.split(' '));
@@ -470,9 +474,33 @@
     await sleep(120);
     await waitStable(250, 4000);
     if (!dropdownValue(t)) { try { match.click(); } catch (e) {} await sleep(150); }
+    if (!dropdownValue(t)) await keyboardPick(btn, opts, match);
     const got = dropdownValue(t);
     if (got) { try { btn.dataset.jgWrote = got; } catch (e) {} }
     return !!got;
+  }
+
+  /**
+   * An option that ignores the click (Mastercard, iCIMS): focus the box,
+   * Down arrow to the option, Enter, as a person does with the keyboard.
+   */
+  async function keyboardPick(btn, opts, match) {
+    const key = (el, k, code) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: code || k, keyCode: k === 'Enter' ? 13 : 40, bubbles: true, cancelable: true }));
+    try { btn.focus(); } catch (e) {}
+    if (!openListbox(btn)) { key(btn, 'ArrowDown'); await sleep(200); }
+    const list = await waitFor(() => openListbox(btn), 2000);
+    if (!list) return false;
+    const live = qa('[role="option"]', list).filter((o) => text(o));
+    const at = live.findIndex((o) => o === match || text(o) === text(match));
+    if (at < 0) return false;
+    const target = document.activeElement && list.contains(document.activeElement) ? document.activeElement : btn;
+    for (let i = 0; i <= at; i++) { key(target, 'ArrowDown'); await sleep(40); }
+    const active = document.getElementById(btn.getAttribute('aria-activedescendant') || list.getAttribute('aria-activedescendant') || '');
+    if (active && active !== live[at]) { try { live[at].focus(); } catch (e) {} }
+    key(document.activeElement || target, 'Enter');
+    await sleep(150);
+    await waitStable(250, 3000);
+    return !!dropdownValue(btn.closest('[data-automation-id^="formField-"]') || btn);
   }
 
   const selectedItems = (t) => qa(sel('selectedItem'), t).map(text).filter(Boolean);
@@ -530,6 +558,7 @@
     const input = q(sel('searchBox'), t) || q('input[data-uxi-widget-type="selectinput"]', t) || q('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])', t);
     if (!input) return false;
     const before = selectedItems(t).length;
+    const added = () => selectedItems(t).length > before || (!!wanted && selectedItems(t).some((s) => similarity(wanted, s) >= 0.85));
     const done = async () => {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       // A word left in the search box is read by Workday as an
@@ -555,15 +584,31 @@
         options = (await waitFor(() => { const v = promptChoices(input); return v.length ? v : null; }, 3000)) || [];
       }
       if (!options.length) break;
+      // The Enter that ran the search may already have added it: a second
+      // Enter would untick it again.
+      if (added()) { await done(); return true; }
       let match = wanted ? bestMatch(options, wanted, min) : null;
+      let folder = false;
       if (!match && !usedVia) {
-        for (const v of via) { if ((match = bestMatch(options, v, 0.8))) { usedVia = true; break; } }
+        for (const v of via) { if ((match = bestMatch(options, v, 0.8))) { usedVia = folder = true; break; } }
       }
       if (!match && o && o.fallbackFirst) match = options[0];
       if (!match) break;
+      // THE SEARCH, THEN ENTER (Skills, "How did you hear"): Workday adds
+      // the result it highlights when Enter is pressed in the search box,
+      // which is how a person adds a skill; a click on the result's tick
+      // box is not always taken. Down arrow moves the highlight to the
+      // match first. A folder is opened by its click, below.
+      if (!folder) {
+        const at = options.indexOf(match);
+        for (let i = 0; i < at; i++) { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, bubbles: true, cancelable: true })); await sleep(40); }
+        pressEnter(input);
+        await sleep(250);
+        if (await waitFor(added, 1500, 100)) { await done(); return true; }
+      }
       const ticked = await choose(match);
       await sleep(200);
-      if (ticked || selectedItems(t).length > before) { await done(); return true; }
+      if (ticked || added()) { await done(); return true; }
     }
     await done();
     return !!wanted && selectedItems(t).some((s) => similarity(wanted, s) >= 0.6);

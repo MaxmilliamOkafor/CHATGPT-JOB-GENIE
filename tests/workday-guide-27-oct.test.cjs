@@ -98,6 +98,55 @@ test('"How did you hear": LinkedIn is found inside the Social Media folder, and 
   assert.equal(s.value, '');
 });
 
+// Skills as in the screenshot of 31 Oct: type, Enter searches, Enter again
+// adds the highlighted result as a chip; a click on its tick box is ignored.
+function skillsWidget(w) {
+  const d = w.document;
+  const c = d.querySelector('[data-automation-id="formField-skills"]');
+  const s = c.querySelector('[data-automation-id="searchBox"]'), list = d.getElementById('list'), chips = c.querySelector('ul');
+  const catalogue = ['Python', 'Python (Programming Language)', 'Amazon Web Services (AWS)', 'AWS Lambda', 'Kubernetes'];
+  let results = [], hi = 0, enters = 0;
+  const render = () => {
+    list.innerHTML = '';
+    for (const r of results) {
+      const li = d.createElement('div');
+      li.setAttribute('role', 'option');
+      li.innerHTML = '<input type="checkbox" onclick="return false"><div data-automation-id="promptOption">' + r + '</div>';
+      list.appendChild(li);
+    }
+  };
+  s.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { hi = Math.min(hi + 1, results.length - 1); return; }
+    if (e.key !== 'Enter') return;
+    enters++;
+    const term = s.value.trim().toLowerCase();
+    const found = catalogue.filter((x) => x.toLowerCase().indexOf(term) !== -1);
+    if (results.length && results.join() === found.join()) {
+      chips.insertAdjacentHTML('beforeend', '<li data-automation-id="selectedItem">' + results[hi] + '</li>');
+    } else { results = found; hi = 0; render(); }
+  });
+  return { c, s, chips, enters: () => enters };
+}
+const SKILLS = `<div data-automation-id="formField-skills"><label>Type to Add Skills</label><ul></ul>
+  <div><input data-automation-id="searchBox"></div></div><div id="list" role="listbox"></div>`;
+
+test('a skill is searched, then added with Enter, when its tick box ignores the click', async () => {
+  const w = workdayPage(SKILLS);
+  const k = skillsWidget(w);
+  assert.equal(await w.JGWorkdayDom.multiselectPick(k.c, 'Python', { min: 0.75 }), true);
+  assert.deepEqual([...w.JGWorkdayDom.selectedItems(k.c)], ['Python']);
+  assert.equal(k.enters(), 2, 'one Enter to search, one to add');
+  assert.equal(k.s.value, '');
+});
+
+test('Down arrow moves to the closest result before Enter', async () => {
+  const w = workdayPage(SKILLS);
+  const k = skillsWidget(w);
+  assert.equal(await w.JGWorkdayDom.multiselectPick(k.c, 'AWS', { min: 0.75 }), true);
+  // "Amazon Web Services (AWS)" and "AWS Lambda" are both offered: AWS itself is the one meant.
+  assert.deepEqual([...w.JGWorkdayDom.selectedItems(k.c)], ['Amazon Web Services (AWS)']);
+});
+
 test('"Something went wrong, refresh": reloaded twice, then left for you', () => {
   const w = workdayPage('<div role="alert">Something went wrong. Please refresh the page and try again.</div>');
   assert.equal(w.JGWorkday.recover().state, 'opening');
