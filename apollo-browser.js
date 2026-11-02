@@ -261,8 +261,15 @@
           for (const dlg of [...document.querySelectorAll('[role="dialog"],[role="alertdialog"]')].filter(visible)) {
             const words = text(dlg);
             if (!/e-?mail|credit|reveal|access/i.test(words) || /upgrade|purchase|\bbuy\b|billing|subscri|pricing|\bplan\b|trial|payment/i.test(words)) continue;
+            // Apollo's own "access emails on LinkedIn: Continue" pop-up
+            // took the tab to LinkedIn's feed and the lookup ended with no
+            // address (2 Nov). Never one about LinkedIn, the extension,
+            // installing or connecting, and never a control that leaves
+            // Apollo.
+            if (/linkedin|extension|chrome|install|connect|integrat|\bsync\b|download/i.test(words)) continue;
+            const offSite = b => { const a = b.closest('a[href]'); if (!a) return false; try { return new URL(a.getAttribute('href'), location.href).origin !== location.origin; } catch (_) { return true; } };
             const ok = [...dlg.querySelectorAll('button,[role="button"]')].filter(visible)
-              .find(b => /^(?:access(?: email)?|reveal(?: email)?|confirm|continue|yes)\b/i.test(text(b)) && !b.disabled && b.getAttribute('aria-disabled') !== 'true');
+              .find(b => /^(?:access(?: email)?|reveal(?: email)?|confirm|continue|yes)\b/i.test(text(b)) && !offSite(b) && !b.disabled && b.getAttribute('aria-disabled') !== 'true');
             if (ok) { done.add(expected.revealing); ok.click(); break; }
           }
         }
@@ -478,7 +485,8 @@
       const queries = searchUrls({ ...ctx, noDomainSearch });
       let domain = clean(ctx.domain).toLowerCase();
       try { domain = domain ? new URL(domain.includes('://') ? domain : 'https://' + domain).hostname.replace(/^www\./, '') : ''; } catch (_) { domain = ''; }
-      tab = await chrome.tabs.create({ url: 'https://app.apollo.io/#/people', active: false });
+      // In Job Genie's minimised window, out of your tab bar (quiet-tab.js).
+      tab = root.QuietTab ? await root.QuietTab.open('https://app.apollo.io/#/people') : await chrome.tabs.create({ url: 'https://app.apollo.io/#/people', active: false });
       const step = async (action, expected) => {
         const current = await bounded(chrome.tabs.get(tab.id));
         const cfg = await root.ContactEnrichment.loadConfig();

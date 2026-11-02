@@ -2697,7 +2697,7 @@ class ATSTailor {
           delete missed[id];
           await chrome.storage.local.set({ jg_followup_handoff: all, jg_followup_missed: missed,
             followup_last_outcome: { at: Date.now(), state: 'sending', job: (all[id].job && all[id].job.title) || '', message: 'Sending now: finding the contact and writing the note...' } });
-          await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') + '?followupTab=' + (all[id].tab || 0) + '&handoff=' + id, active: false });
+          await this.openRunner(chrome.runtime.getURL('popup.html') + '?followupTab=' + (all[id].tab || 0) + '&handoff=' + id);
         }
         this.showToast('Sending the follow-up now', 'success');
       } catch (e) { this.showToast('Could not send: ' + ((e && e.message) || e), 'error'); }
@@ -4919,6 +4919,12 @@ class ATSTailor {
   // was found for this job. The general-inbox stand-in does not count. It
   // used to, so any posting with an hr@ or info@ on it never reached the
   // careers lookup or Apollo, and the note went to that inbox instead.
+  // The follow-up runs in Job Genie's minimised window, not your tab bar
+  // (quiet-tab.js).
+  openRunner(url) {
+    return window.QuietTab ? window.QuietTab.open(url) : chrome.tabs.create({ url, active: false });
+  }
+
   followupToTaken() {
     const toEl = document.getElementById('followupTo');
     return !!(toEl && toEl.value.trim() && toEl.dataset.fallback !== '1');
@@ -11831,7 +11837,7 @@ class ATSTailor {
         return true;
       }
       const KEY = 'jg_followup_handoff';
-      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      let id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       // DOCX is what gets attached; the PDFs are dropped when DOCX exists,
       // to keep the handoff small.
       const g = Object.assign({}, this.generatedDocuments || {});
@@ -11851,11 +11857,24 @@ class ATSTailor {
       // The tab is kept with it, so a later job in the same tab (a tool
       // moving on after Submit) is told apart from this one.
       const att = this._lastAttach && this._lastAttach.tabId === tab.id ? this._lastAttach : null;
+      // ONE FOLLOW-UP PER JOB. The handoff is made again for the same job
+      // (Tailor & Review, Apply for me, the submit): a second "sending your
+      // follow-up" tab opened beside the first and both searched Apollo
+      // (2 Nov). The waiting one takes the newest documents instead.
+      const Q = window.BulkQueue;
+      const jobUrl = String((this.currentJob && (this.currentJob.url || this.currentJob.jobUrl)) || '');
+      const prior = jobUrl && Object.keys(all).find((k) => all[k] && all[k].tab === tab.id && all[k].job
+        && (Q && Q.samePosting ? Q.samePosting(all[k].job.url || all[k].job.jobUrl || '', jobUrl) : (all[k].job.url || '') === jobUrl));
+      let runnerOpen = false;
+      if (prior) {
+        id = prior;
+        try { runnerOpen = (await chrome.tabs.query({ url: chrome.runtime.getURL('popup.html') + '*' })).some((t) => String(t.url || '').includes('handoff=' + prior)); } catch (e) {}
+      }
       all[id] = { at: Date.now(), tab: tab.id, fromRunner: !!o.fromRunner, job: this.currentJob, docs: g, typedTo, waitForSubmit: o.waitForSubmit !== false,
         attached: !!(att && att.cv), waitingAttach: att ? att.waiting : [],
         files: Array.isArray(this._followupFiles) ? this._followupFiles : null };
       await chrome.storage.local.set({ [KEY]: all });
-      await chrome.tabs.create({ url: chrome.runtime.getURL('popup.html') + '?followupTab=' + tab.id + '&handoff=' + id, active: false });
+      if (!runnerOpen) await this.openRunner(chrome.runtime.getURL('popup.html') + '?followupTab=' + tab.id + '&handoff=' + id);
       const el = document.getElementById('followupResult');
       if (el) {
         el.textContent = 'Follow-up ready: once the site confirms your application, the contact is found and the note sent in the background with your CV and cover letter. You can close this popup.';

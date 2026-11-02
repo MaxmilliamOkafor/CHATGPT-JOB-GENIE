@@ -471,6 +471,7 @@
         }
       }
     }
+    lines = backedSkillsOnly(lines, o.profileText || '', changes);
     const labelled = tidyLabelledSkills(labelSkills(lines));
     if (labelled.join('\n') !== lines.join('\n')) changes.push('skills');
     let out = labelled.join('\n');
@@ -478,6 +479,49 @@
     if (named !== out) changes.push('names');
     out = named;
     return { text: out, changes, changed: out !== before };
+  }
+
+  // ── ONLY SKILLS YOU CAN SHOW ──────────────────────────────────────────
+  // The AlphaSense CV (2 Nov) listed Intune, Equipment Lifecycle and Device
+  // Management under Domain: the posting's words, named nowhere in the
+  // profile or the work above. An ATS scores them; the recruiter asks about
+  // them and finds nothing. A skill stays when the profile records it or the
+  // CV's own experience shows it ("Major Incident Management" stands on an
+  // incident-management bullet). Spoken languages are left alone, and when
+  // most of the list would go the profile is too thin to judge by.
+  const SECTION_HEAD = /^[A-Z][A-Z &/]{3,}$/;
+  const MODIFIER = /^(?:major|advanced|senior|enterprise|strategic|end[- ]to[- ]end|modern|effective|hands[- ]on|applied|core)\s+/i;
+  function backedSkillsOnly(lines, profileText, changes) {
+    if (!profileText) return lines;
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return lines;
+    let end = at + 1;
+    while (end < lines.length && !SECTION_HEAD.test(lines[end].trim())) end++;
+    const evidence = lines.slice(0, at).concat(lines.slice(end)).join('\n') + '\n' + profileText;
+    const T = root.KeywordTaxonomy;
+    const shown = (term) => {
+      if (T && typeof T.appearsIn === 'function') { try { return T.appearsIn(evidence, term); } catch (e) {} }
+      return new RegExp('(?:^|[^\\w+#])' + esc(term) + '(?![\\w+#])', 'i').test(evidence);
+    };
+    const backed = (item) => {
+      const term = item.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      if (!term || shown(term) || shown(item.trim())) return true;
+      const plain = term.replace(MODIFIER, '');
+      return plain !== term && plain.split(/\s+/).length >= 2 && shown(plain);
+    };
+    const out = lines.slice();
+    let total = 0, dropped = 0;
+    for (let i = at + 1; i < end; i++) {
+      const m = /^(\s*[^:]{1,40}:\s*)(.*)$/.exec(out[i]);
+      if (!m || /languages?|spoken/i.test(m[1])) continue;
+      const items = m[2].split(/\s*,\s*/).filter(Boolean);
+      const kept = items.filter(backed);
+      total += items.length; dropped += items.length - kept.length;
+      out[i] = kept.length ? m[1] + kept.join(', ') : '';
+    }
+    if (!dropped || dropped > total * 0.6) return lines;
+    changes.push('unbacked skill');
+    return out.filter((l, i) => !(i > at && i < end && l === '' && lines[i] !== ''));
   }
 
   // ── A CLAIM BOLTED ONTO REAL WORK ─────────────────────────────────────
@@ -921,6 +965,15 @@
       if (!out[i].trim()) continue;
       out[i] = out[i].split(/(\s*[|·]\s*)/).map((seg) => (/[|·]/.test(seg) || !seg.trim() ? seg : seg.replace(seg.trim(), expand(seg.trim()))))
         .join('').replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, (e) => e.toLowerCase());
+    }
+    // The same line twice ("https://linkedin.com/in/maxokafor" on two lines
+    // of the AlphaSense letter, 2 Nov): written once.
+    const seen = new Set();
+    for (let i = first + 1; i < end; i++) {
+      const key = out[i].trim().toLowerCase().replace(/^https?:\/\/(?:www\.)?/, '').replace(/\/+$/, '');
+      if (!key) continue;
+      if (seen.has(key)) { out.splice(i, 1); i--; end--; continue; }
+      seen.add(key);
     }
     const loc = expand(String(o.location || '').trim());
     const city = loc.split(',')[0].trim();

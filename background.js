@@ -4,6 +4,7 @@
 // The audit log first, so it records everything after it (audit-log.js).
 try { importScripts('audit-log.js'); } catch (e) {}
 console.log('[ATS Tailor] Background service worker started');
+try { importScripts('quiet-tab.js'); } catch (e) {}
 try {
   importScripts('contact-enrichment.js', 'apollo-browser.js');
 } catch (e) {
