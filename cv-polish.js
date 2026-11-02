@@ -113,7 +113,7 @@
     ['Programming', /^(python|java|javascript|typescript|c\+\+|c#|go|golang|rust|ruby|php|scala|kotlin|swift|r|sql|t-sql|pl\/sql|bash|shell|powershell|html|css|matlab|vba|\.net|asp\.net|vb\.net)$/i],
     ['Frameworks', /\b(react|node(?:\.js)?|next\.js|angular|vue|django|flask|fastapi|spring|graphql|rest(?:ful)?(?: apis?)?|\.net|express|front[- ]?end|back[- ]?end|full[- ]?stack)\b/i],
     ['Cloud & DevOps', /\b(aws|azure|gcp|google cloud|kubernetes|docker|terraform|ansible|helm|jenkins|github actions|gitlab ci|ci\/cd|argo ?cd|linux|serverless|cloudformation|devops|sre|prometheus|grafana|datadog|microservices)\b/i],
-    ['Data & ML', /\b(spark|airflow|kafka|etl|elt|data pipelines?|dbt|snowflake|databricks|bigquery|redshift|hadoop|pandas|numpy|pytorch|tensorflow|scikit|keras|machine learning|deep learning|ml|ai|llms?|rag|nlp|computer vision|power bi|tableau|looker|excel|statistics|analytics|data modelling|data modeling|mlflow)\b/i],
+    ['Data & ML', /\b(spark|pyspark|presto|trino|sql server|postgres(?:ql)?|mysql|mongodb|airflow|kafka|etl|elt|data pipelines?|dbt|snowflake|databricks|bigquery|redshift|hadoop|pandas|numpy|pytorch|tensorflow|scikit|keras|machine learning|deep learning|ml|ai|llms?|rag|nlp|computer vision|power bi|tableau|looker|excel|statistics|analytics|data modelling|data modeling|mlflow)\b/i],
     ['Risk & Compliance', /\b(iso ?27001|iso ?42001|soc ?2|gdpr|nist|risk|compliance|grc|audit|aml|kyc|dora|nis2|sox|pci|hipaa|controls?|governance|privacy)\b/i],
   ];
   const SPOKEN = /^(english|irish|french|spanish|german|italian|portuguese|dutch|polish|mandarin|chinese|cantonese|japanese|korean|arabic|hindi|russian|turkish|swedish|danish|norwegian|finnish|greek|romanian|hungarian|czech|ukrainian|yoruba|igbo|hausa)\b/i;
@@ -472,6 +472,8 @@
       }
     }
     lines = backedSkillsOnly(lines, o.profileText || '', changes);
+    lines = toolsYouUsed(lines, changes);
+    lines = headlineYouCanBack(lines, o.profileText || '', changes);
     const labelled = tidyLabelledSkills(labelSkills(lines));
     if (labelled.join('\n') !== lines.join('\n')) changes.push('skills');
     let out = labelled.join('\n');
@@ -524,6 +526,104 @@
     return out.filter((l, i) => !(i > at && i < end && l === '' && lines[i] !== ''));
   }
 
+  // ── THE TOOLS YOUR BULLETS NAME, IN YOUR SKILLS ───────────────────────
+  // The Capco Data Engineer CV (2 Nov) listed "Programming: Python, SQL"
+  // while its bullets named PySpark, Presto, Airflow, Kafka and SQL Server:
+  // an ATS reads the skills section first, and a recruiter sees a data
+  // engineer without their tools. A tool named in a bullet's "(...)" or a
+  // project's tool line joins the skills line it belongs on, when the CV
+  // has that line. "Data Pipeline (Data Pipelines)" says one thing once.
+  function toolsYouUsed(lines, changes) {
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return lines;
+    let end = at + 1;
+    while (end < lines.length && !isHeading(lines[end].trim())) end++;
+    const rows = [];
+    for (let k = at + 1; k < end; k++) {
+      const m = /^(\s*)([A-Z][\w &/+-]{1,30}):\s*(.*)$/.exec(lines[k]);
+      if (m) rows.push({ k, head: m[1] + m[2] + ': ', label: m[2].trim(), items: m[3].split(/\s*,\s*/).filter(Boolean) });
+    }
+    if (!rows.length) return lines;
+    let changed = false;
+    for (const r of rows) {
+      r.items = r.items.map((x) => {
+        const p = /^(.+?)\s*\(([^)]+)\)$/.exec(x.trim());
+        if (!p) return x;
+        const a = foldSkill(p[1]), b = foldSkill(p[2]);
+        if (a === b || a + 's' === b || b + 's' === a) { changed = true; return p[1].trim(); }
+        return x;
+      });
+    }
+    const named = [];
+    let inProjects = false;
+    lines.forEach((l, i) => {
+      if (i >= at && i < end) return;
+      const t = l.trim();
+      if (isHeading(t)) { inProjects = /PROJECT/.test(t); return; }
+      const tail = /\(([^()]*(?:\([^)]*\)[^()]*)*)\)\.?\s*$/.exec(t);
+      if (BULLET.test(l) && tail) named.push(...tail[1].split(/\s*,\s*|\s+and\s+/));
+      else if (inProjects && !BULLET.test(l) && l.indexOf('\t') !== -1) named.push(...l.split('\t').pop().split(/\s*,\s*/));
+      // Tools named in the sentence itself ("rebuilding the PySpark and
+      // Presto pipeline"): a capitalised name only, so "risk" or "analytics"
+      // in prose stays prose.
+      if (BULLET.test(l)) {
+        const said = BULLET.exec(l)[2];
+        for (const m of said.matchAll(/\b[A-Z][\w+#.]*[\w+#](?:\s[A-Z][\w+#]*)?/g)) {
+          // "Led AI and NLP...": the opening verb is not part of the name.
+          named.push({ prose: m.index === 0 && / /.test(m[0]) ? m[0].split(' ')[1] : m[0] });
+        }
+      }
+    });
+    const have = new Set([].concat(...rows.map((r) => r.items)).map(foldSkill));
+    for (let x of named) {
+      const prose = typeof x === 'object';
+      x = (prose ? x.prose : x).replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const fx = foldSkill(x);
+      if (!x || x.length > 30 || have.has(fx) || have.has(fx + 's') || have.has(fx.replace(/s$/, ''))) continue;
+      // "AWS Transcribe" beside "AWS" says AWS again.
+      if (/^(?:aws|azure|gcp|google cloud) /.test(fx) && [...have].some((h) => fx.startsWith(h + ' '))) continue;
+      const g = GROUPS.find(([, re]) => re.test(x));
+      if (!g || (prose && (g[0] === 'Risk & Compliance' || /^(?:excel|statistics|analytics)$/i.test(x)))) continue;
+      const row = rows.find((r) => r.label === g[0]) || (g[0] === 'Frameworks' ? rows.find((r) => r.label === 'Programming') : null);
+      if (!row) continue;
+      row.items.push(x);
+      have.add(foldSkill(x));
+      changed = true;
+    }
+    if (!changed) return lines;
+    changes.push('tools from bullets');
+    const out = lines.slice();
+    for (const r of rows) out[r.k] = r.head + r.items.join(', ');
+    return out;
+  }
+
+  // ── A HEADLINE YOU CAN BACK ───────────────────────────────────────────
+  // "Data Engineer Informatica Intelligent Data Management Cloud (IDMC) &
+  // ETL Development" under your name names a platform nothing on the CV
+  // shows. The headline keeps the role; the posting's full title stays in
+  // the letter's "Re:" line and the summary, where it reads as the job's
+  // name rather than your claim.
+  const ROLE_END = /^(.*?\b(?:Engineer|Developer|Analyst|Manager|Architect|Scientist|Designer|Consultant|Specialist|Administrator|Lead|Director|Officer))\b\s*[-–—:,|/]?\s+(.+)$/;
+  const TITLE_WORDS = /^(?:development|developer|engineering|cloud|data|management|intelligent|platform|platforms|services|solutions|systems|integration|operations|analytics|senior|junior|lead|team|and|the|of|for|with|remote|hybrid|ii|iii|iv|engineer|developer|analyst|manager|architect|scientist|designer|consultant|specialist|administrator|director|officer)$/i;
+  function headlineYouCanBack(lines, profileText, changes) {
+    if (!profileText) return lines;
+    const first = lines.findIndex((l) => l.trim());
+    let h = first + 1;
+    while (h < lines.length && !lines[h].trim()) h++;
+    if (h >= lines.length || CONTACTISH(lines[h]) || isHeading(lines[h].trim())) return lines;
+    const m = ROLE_END.exec(lines[h].trim());
+    if (!m) return lines;
+    // The work and the skills, not the summary, which repeats the title.
+    const evidence = lines.slice(h + 1).filter((l) => BULLET.test(l) || /^\s*[A-Z][\w &/+-]{1,30}:\s/.test(l) || l.indexOf('\t') !== -1).join('\n') + '\n' + profileText;
+    const names = (m[2].match(/[A-Z][A-Za-z0-9+#.]{2,}/g) || []).filter((w) => !TITLE_WORDS.test(w));
+    const unshown = names.filter((w) => !new RegExp('(?:^|[^\\w])' + esc(w) + '(?![\\w])', 'i').test(evidence));
+    if (!unshown.length) return lines;
+    const out = lines.slice();
+    out[h] = m[1];
+    changes.push('headline claim');
+    return out;
+  }
+
   // ── A CLAIM BOLTED ONTO REAL WORK ─────────────────────────────────────
   // "Built a speech analysis pipeline, showing familiarity with
   // AI-assisted development tools by converting patient conversations...",
@@ -534,9 +634,25 @@
   // The work stays, said plainly.
   const ING_PAST = { owning: 'owned', leading: 'led', building: 'built', delivering: 'delivered', managing: 'managed', running: 'ran', driving: 'drove',
     creating: 'created', designing: 'designed', developing: 'developed', shipping: 'shipped', writing: 'wrote', defining: 'defined', taking: 'took',
-    coordinating: 'coordinated', launching: 'launched', automating: 'automated', mentoring: 'mentored', training: 'trained', resolving: 'resolved' };
+    coordinating: 'coordinated', launching: 'launched', automating: 'automated', mentoring: 'mentored', training: 'trained', resolving: 'resolved',
+    closing: 'closed', replacing: 'replaced', cutting: 'cut', reducing: 'reduced', rebuilding: 'rebuilt', migrating: 'migrated', moving: 'moved',
+    redesigning: 'redesigned', establishing: 'established', introducing: 'introduced', architecting: 'architected', raising: 'raised', ending: 'ended' };
+  const pastOf = (v) => { const p = ING_PAST[String(v).toLowerCase()]; return p ? p.charAt(0).toUpperCase() + p.slice(1) : ''; };
   function claimPadding(b) {
     let s = String(b || '');
+    // A duty from the posting stitched in front of the real work (Capco,
+    // 2 Nov): "Worked with cross-functional teams to design, implement,
+    // test and support reliable, scalable data engineering solutions,
+    // closing all but three gaps..." and "Built and optimized data
+    // transformation workflows, ensuring efficient data processing... by
+    // replacing a 40-tab Excel pack". What follows is what was done.
+    s = s.replace(/^(?:Worked|Collaborated|Partnered|Engaged)\s+(?:closely\s+)?with\s+(?:cross[- ]functional\s+)?(?:teams|stakeholders)\s+to\s+(?:\w+,\s+)+(?:\w+\s+)?and\s+\w+\s+[^.;]{3,140}?,\s+(\w+ing)\b/i,
+      (m0, v) => pastOf(v) || m0);
+    s = s.replace(/^(?:Built|Designed|Developed|Created|Delivered|Implemented)(?:\s+and\s+\w+)?\s+[^,.;]{3,80},\s+(?:ensuring|enabling|supporting|delivering)\s+[^.;]{3,200}?\s+by\s+(\w+ing)\b/i,
+      (m0, v) => pastOf(v) || m0);
+    // "...leading the incident review, communicating findings effectively
+    // and authoring..." keeps "leading the incident review and authoring".
+    s = s.replace(/,\s+communicating\s+(?:[\w-]+\s+){0,3}effectively\s+and\s+/i, ' and ');
     // ", showing familiarity with X by converting..." keeps ", converting...".
     s = s.replace(/,?\s+(?:showing|demonstrating|showcasing|highlighting|reflecting|evidencing)\s+(?:strong\s+|deep\s+|solid\s+|clear\s+)?(?:familiarity|proficiency|expertise|knowledge|competence|experience|understanding|skills?|(?:the\s+)?ability|aptitude|capability|commitment)\s+(?:with|in|of|to|for)\s+[^,.;]*?(?:\s+by\s+(?=\w+ing\b)|(?=[,.;]|$))/i,
       (m0) => (/\sby\s+$/.test(m0) ? ', ' : ''));
@@ -610,6 +726,9 @@
       ? l.replace(/(^|[|·]\s*)(?:e-?mail|phone|mobile|tel)\s*:\s*/gi, '$1') : l);
     lines = letterHeader(dropRepeatedSentences(humanLetter(lines, o)), o);
     lines = letterSpecifics(lines, o);
+    // "Capco builds data pipelines and integration solutions of financial
+    // services" (2 Nov): built for a sector, not of it.
+    lines = lines.map((l) => l.replace(/\b(solutions|services|platforms|products|software|systems|tools|pipelines) of (financial services|banks|insurers|retailers|healthcare|the (?:financial services|banking|insurance|retail|healthcare) (?:industry|sector))\b/g, '$1 for $2'));
     // A legal suffix left in the prose: "Inc.." and "Inc. Sells".
     lines = lines.map((l) => l.replace(/\b(Inc|Ltd|Corp|LLC|plc|GmbH)\.\.(?=\s|$)/g, '$1.')
       .replace(/\b(Inc|Ltd|Corp)\. (Is|Has|Was|[A-Z][a-z]{2,}(?:s|ed))\b(?= [a-z])/g, (m, a, b) => a + '. ' + b.toLowerCase()));
