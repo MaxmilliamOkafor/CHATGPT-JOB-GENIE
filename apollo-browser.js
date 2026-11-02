@@ -12,6 +12,7 @@
   const PEOPLE_TTL = 90 * 24 * 60 * 60 * 1000;
   const BIG_COUNTRY = /^(?:united states|united kingdom|germany|canada|india|australia)$/;
   const LIMIT_MS = 120000;
+  const LOGIN_GRACE_MS = 8000;
   const clean = v => String(v || '').replace(/\s+/g, ' ').trim();
   const companyKey = v => clean(v).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '')
     .replace(/\b(ltd|limited|inc|incorporated|llc|plc|corp|corporation)\b/g, '').replace(/\s+/g, ' ').trim();
@@ -491,6 +492,10 @@
         const response = await bounded(chrome.scripting.executeScript({ target: { tabId: tab.id }, func: pageStep, args: [action, expected || null] }));
         const value = response?.[0]?.result;
         if (!value) throw new Error('apollo-ui-changed');
+        // A freshly opened Apollo tab can pass through its sign-in page
+        // while it restores your session. Only a sign-in page that is
+        // still there after a few seconds means you are signed out.
+        if (value.reason === 'apollo-login-required' && action === 'snapshot' && Date.now() - started < LOGIN_GRACE_MS) return { rows: [], ready: false };
         if (value.reason) throw new Error(value.reason);
         return value;
       };
