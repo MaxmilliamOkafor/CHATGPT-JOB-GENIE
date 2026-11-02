@@ -428,6 +428,31 @@
     return !!req(a) && req(a) === req(b) && host(a) === host(b);
   }
 
+  // THE JOB AN ADDRESS NAMES: Greenhouse's number, Lever's and Ashby's id,
+  // Workday's requisition, or a ?gh_jid= on a careers page. '' when the
+  // address names no job.
+  function postingId(url) {
+    let u;
+    try { u = new URL(String(url || '')); } catch (_) { return ''; }
+    const q = u.searchParams.get('gh_jid') || u.searchParams.get('jobId') || u.searchParams.get('jobid') || u.searchParams.get('currentJobId');
+    if (q) return q.toLowerCase();
+    const p = u.pathname;
+    const m = p.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)
+      || p.match(/_((?:J?R|REQ)[-_]?\d{3,})(?=$|[/?#])/i)
+      || p.match(/\/(\d{5,})(?=$|[/?#-])/);
+    return m ? (m[1] || m[0]).toLowerCase() : '';
+  }
+
+  // ANOTHER JOB IN THE SAME TAB. LazyApply and the like move one tab from
+  // job to job on the same site; what was tailored for the first job must
+  // not go onto the next. True only when both addresses name a job and
+  // the jobs differ.
+  function anotherPosting(a, b) {
+    if (!a || !b || samePosting(a, b)) return false;
+    const x = postingId(a), y = postingId(b);
+    return !!x && !!y && x !== y;
+  }
+
   function remove(state, id) {
     const s = normalise(state);
     if (s.run.currentId === id) return s;   // the running job is stopped with Skip, not deleted
@@ -470,7 +495,7 @@
 
   const api = {
     STORAGE_KEY, JOB_TIMEOUT_MS, GAP_MS, STATUS, FINISHED,
-    canonical, samePosting, parseInput, jobsFromText, csvRows, isJobLink, empty, normalise, appliedIndex, addJobs, find, next, holdFor, companyKey, employerOf,
+    canonical, samePosting, postingId, anotherPosting, parseInput, jobsFromText, csvRows, isJobLink, empty, normalise, appliedIndex, addJobs, find, next, holdFor, companyKey, employerOf,
     classify, start, finish, requeue, remove, clearFinished, isStale, counts, toCsv,
   };
   root.BulkQueue = api;

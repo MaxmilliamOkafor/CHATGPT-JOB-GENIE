@@ -104,13 +104,12 @@ try {
   });
 } catch (e) {}
 
-// JOB GENIE STAYS OPEN. The toolbar popup closes the moment you click the
-// page, so it could not be used to start the next job. Clicking the icon
-// now opens the same screen in Chrome's side panel, which stays open
-// beside your tabs and follows the one in front.
+// THE TOOLBAR ICON OPENS THE POPUP, as it always did. A side panel was
+// tried on 28 Oct and taken out again on 2 Nov at your request; this
+// undoes the panel setting Chrome kept from that version.
 try {
   if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
-    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
   }
 } catch (e) {}
 

@@ -24,7 +24,20 @@
   function allowed(entry, url) {
     const h = hostOf(url);
     if (!h || /^chrome|^about|^edge/.test(String(url))) return false;
-    return siteOf(h) === siteOf(entry.host) || ATS_HOST.test(h);
+    const sameSite = siteOf(h) === siteOf(entry.host);
+    if (!sameSite && !ATS_HOST.test(h)) return false;
+    return !movedOn(entry, url);
+  }
+  // The tab is on another job now (LazyApply moved it on, or you opened
+  // the next one): the CV tailored for the first job never goes there.
+  // A careers page that hands you to its ATS is the same job, whatever
+  // number the ATS gives it.
+  function movedOn(entry, url) {
+    const Q = root.BulkQueue;
+    if (!Q || !Q.anotherPosting || !entry.url) return false;
+    const h = hostOf(url);
+    const near = siteOf(h) === siteOf(entry.host) || (ATS_HOST.test(h) && ATS_HOST.test(entry.host));
+    return near && Q.anotherPosting(entry.url, url);
   }
 
   async function all() { try { return (await chrome.storage.local.get([KEY]))[KEY] || {}; } catch (e) { return {}; } }
@@ -68,8 +81,23 @@
       try { chrome.runtime.sendMessage({ action: 'JG_PENDING_ATTACH_DONE', kind }).catch(() => {}); } catch (e) {}
     };
     const stop = () => { clearInterval(W.timer); W.timer = null; if (W.obs) W.obs.disconnect(); W.obs = null; };
+    // The job this page showed when the watch began (BulkQueue.postingId,
+    // repeated here because this runs inside the page). A page that swaps
+    // in another job without reloading ends the watch.
+    const jobOf = (href) => {
+      try {
+        const u = new URL(href);
+        const q = u.searchParams.get('gh_jid') || u.searchParams.get('jobId') || u.searchParams.get('jobid') || u.searchParams.get('currentJobId');
+        if (q) return q.toLowerCase();
+        const m = u.pathname.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i) || u.pathname.match(/_((?:J?R|REQ)[-_]?\d{3,})(?=$|[/?#])/i) || u.pathname.match(/\/(\d{5,})(?=$|[/?#-])/);
+        return m ? (m[1] || m[0]).toLowerCase() : '';
+      } catch (e) { return ''; }
+    };
+    if (!W.job) W.job = jobOf(location.href);
     const tick = async () => {
       if (W.busy) return;
+      const now = jobOf(location.href);
+      if (W.job && now && now !== W.job) { W.docs = {}; stop(); return; }
       if (Date.now() > W.until || !Object.keys(W.docs).length) { stop(); return; }
       const inputs = Array.from(document.querySelectorAll('input[type="file"]')).filter((el) => !(A.isForeignUi && A.isForeignUi(el)));
       if (!inputs.length) return;
@@ -154,6 +182,7 @@
     await save(map);
     let tab = null;
     try { tab = await chrome.tabs.get(Number(tabId)); } catch (err) { delete map[tabId]; await save(map); return; }
+    if (tab && movedOn(e, tab.url || '')) { delete map[tabId]; await save(map); return; }
     if (!tab || !allowed(e, tab.url || '')) return;
     const docs = {};
     for (const k of left) docs[k] = e.docs[k];
@@ -200,7 +229,7 @@
     chrome.tabs.onRemoved.addListener(async (tabId) => { const map = await all(); if (map[tabId]) { delete map[tabId]; await save(map); } });
   }
 
-  const api = { register, arm, done, allowed, watch, install, KEY, TTL, ATTACHED };
+  const api = { register, arm, done, allowed, movedOn, watch, install, KEY, TTL, ATTACHED };
   root.PendingAttach = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage && typeof window === 'undefined') install();

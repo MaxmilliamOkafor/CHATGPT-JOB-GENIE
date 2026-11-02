@@ -11965,6 +11965,15 @@ class ATSTailor {
         if (this._jobTabId) { try { tab = await chrome.tabs.get(this._jobTabId); } catch (e) { tab = null; } }
         if (!tab) [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
         if (!tab?.id) throw new Error('No active application tab');
+        // That tab is on another job by now (LazyApply moved it on, or you
+        // opened the next one): these files were tailored for the first job.
+        const Q = window.BulkQueue;
+        if (this._jobTabUrl && tab.url && Q && Q.anotherPosting && Q.anotherPosting(this._jobTabUrl, tab.url)) {
+          const msg = 'Not attached: the tab has moved on to another job. These files were tailored for ' + (this.currentJob?.title || 'the job you tailored') + '.';
+          this.audit('attach', msg, { tailoredFor: this._jobTabUrl, tabNow: tab.url }, 'warning');
+          this.showToast(msg, 'error');
+          return { success: false, movedOn: true, message: msg };
+        }
         const cv = await this.attachDocument('cv', tab.id);
         const cover = await this.attachDocument('cover', tab.id);
         const success = !!cv?.success && !!cover?.success;

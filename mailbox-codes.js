@@ -260,7 +260,11 @@
   }
 
   // ---- did they reply? (for the follow-up) ------------------------------
-  const NOT_A_REPLY = /automatic reply|auto-?reply|out of (?:the )?office|away from (?:the )?office|on leave|undeliverable|delivery (?:status|failure|has failed)|mail delivery|returned mail|no longer (?:with|at)/i;
+  // The ATS's own "thanks for applying" comes from the same talent@ inbox
+  // you wrote to (Tide, 2 Nov): it is the site, not a person writing back,
+  // and it blocked every later note to that employer as "already in touch".
+  // A rejection is still kept from: WarmContacts lists who turned you down.
+  const NOT_A_REPLY = /automatic reply|auto-?reply|out of (?:the )?office|away from (?:the )?office|on leave|undeliverable|delivery (?:status|failure|has failed)|mail delivery|returned mail|no longer (?:with|at)|thanks? (?:you )?for (?:your )?(?:applying|application|applying to|submitting)|(?:we(?:'ve| have)|has been|was) (?:successfully )?received|application (?:received|confirmation|submitted|acknowledg)|do not reply|no-?reply/i;
   async function repliedSince({ email, since } = {}) {
     if (!(await isOn())) return { ok: false, reason: 'not-connected' };
     const t = await token(false).catch(() => '');
