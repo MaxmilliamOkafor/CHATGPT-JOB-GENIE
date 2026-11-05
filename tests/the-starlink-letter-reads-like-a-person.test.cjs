@@ -33,6 +33,6 @@ t('  the credit risk sentence keeps its facts', /rebuilt the credit risk reporti
 t('  "At Citigroup" opens at most one sentence', (body.match(/At Citigroup,/g) || []).length <= 1, body);
 t('  added sentences do not all start "I also"', (body.match(/\bI also\b/g) || []).length <= 1, body);
 t('  the closing line is kept', /I look forward to/.test(body), body);
-t('  the body reaches 150 words', RA.coverLetterHealth(r.text).bodyWords >= 150, RA.coverLetterHealth(r.text).bodyWords);
+t('  the body reaches 100 words, with at most two CV lines added', RA.coverLetterHealth(r.text).bodyWords >= 100, RA.coverLetterHealth(r.text).bodyWords);
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
 process.exit(FAIL ? 1 : 0);

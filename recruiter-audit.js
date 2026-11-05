@@ -631,6 +631,7 @@
   };
 
   // Each CV bullet with the employer it sits under.
+  const _CL_JOB_TITLE = /\b(?:engineer|developer|analyst|manager|architect|scientist|designer|consultant|specialist|administrator|lead|director|officer|associate|intern|accountant|executive|coordinator|technician|advisor|adviser|owner|head|president|vp)\s*$/i;
   function _clCvBullets(cvText) {
     const out = [];
     let inExp = false, company = '', expectHeader = true;
@@ -645,10 +646,15 @@
         continue;
       }
       if (expectHeader) {
-        company = l.split('\t')[0]
+        const name = l.split('\t')[0]
           .replace(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}\b.*$/i, '')
           .replace(/\b\d{4}\s*-\s*(?:\d{4}|present|current).*$/i, '')
           .replace(/[\s,|]+$/, '').trim();
+        // "Solutions Architect" above "Accenture" (5 Nov: "At Solutions
+        // Architect, ..."): a job title is not the employer, so the line
+        // after it is.
+        if (_CL_JOB_TITLE.test(name)) { company = ''; continue; }
+        company = name;
         expectHeader = false;
       }
     }
@@ -765,6 +771,9 @@
       const asked = _flatKeywords(jobKeywords).map((k) => String(k || '').toLowerCase().trim())
         .filter((k) => k.length > 2);
       const pool = bullets
+        // Half a bullet ("across access control, credential rotation...")
+        // starts lower-case: it is not an achievement on its own.
+        .filter((b) => /^[A-Z]/.test(b.text) && b.company)
         .filter((b) => b.text.split(/\s+/).length >= 8 && b.text.split(/\s+/).length <= 40)
         .filter((b) => !used(b))
         .map((b, idx) => ({ b, idx, score:
@@ -777,7 +786,9 @@
       let lastCo = null;
       let linkAt = 0;
       for (const { b } of pool) {
-        if (words() + added.join(' ').split(/\s+/).length >= 150 || added.length >= 5) break;
+        // Two at most: a letter of CV lines read out is the thing a
+        // recruiter skips (4 and 5 Nov), and a short letter is not.
+        if (words() + added.join(' ').split(/\s+/).length >= 150 || added.length >= 2) break;
         const first = b.text.split(/\s+/)[0];
         const lead = /^[A-Z][a-z]+$/.test(first) ? first.toLowerCase() : first;
         const body = lead + b.text.slice(first.length).replace(/\s*[.;]*\s*$/, '') + '.';

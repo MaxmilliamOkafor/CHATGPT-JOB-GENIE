@@ -71,16 +71,16 @@ console.log('\nYOUR WORDING, WHEN THE REWORD ADDED NOTHING');
   t('the audit runs it on your profile bullets', /const r = restoreYourWording\(outCV, mine, jobKeywords\);/.test(src));
 }
 
-console.log('\nTHE PHONE NUMBER DIALS');
+console.log('\nTHE PHONE NUMBER (A HELPER; THE DOCUMENTS KEEP THE PARSER FORM)');
 {
   t('"+353 087 426 1508" is "+353 87 426 1508"', P.fixPhones('+353 087 426 1508') === '+353 87 426 1508');
   t('"+44 (0)20 7946 0958" is "+44 20 7946 0958"', P.fixPhones('+44 (0)20 7946 0958') === '+44 20 7946 0958');
   t('Italy keeps its 0', P.fixPhones('+39 06 1234 5678') === '+39 06 1234 5678');
   t('Greece "+30 210" is left alone', P.fixPhones('+30 210 1234567') === '+30 210 1234567');
+  // The CV and letter keep the trunk zero the DOCX writes on purpose, for
+  // the ATS parsers (docx-generator.js normalizePhoneToken).
   const cv = P.polishCv(['Max Okafor', 'Engineer', 'Dublin | +353 087 426 1508 | max@example.com', '', 'EDUCATION', 'BSc'].join('\n'), {}).text;
-  t('...on the CV', /\+353 87 426 1508/.test(cv), cv);
-  const cl = P.polishLetter(['Dear Hiring Team,', '', 'I am applying.', '', 'Kind regards,', 'Max Okafor'].join('\n'), { name: 'Max Okafor', phone: '+353 087 426 1508', email: 'max@example.com' });
-  t('...and in the letter header', /\+353 87 426 1508/.test(cl) && !/\+353 087/.test(cl), cl);
+  t('...but the CV keeps the form the DOCX writes for parsers', /\+353 087 426 1508/.test(cv), cv);
 }
 
 console.log('\nA TOOL THAT DID NOT EXIST YET');
@@ -183,6 +183,28 @@ console.log('\nBYBIT, 5 NOV: SOFT SKILLS AND SKILLS YOUR WORK SHOWS STAY; PLACES
   t('"Dubai UAE", "Hong Kong SAR", "Kuala Lumpur, Malaysia" are places, not keywords', A.isPlaceOnly('Dubai UAE') && A.isPlaceOnly('Hong Kong SAR') && A.isPlaceOnly('Kuala Lumpur, Malaysia'));
   t('..."Employee Engagement", "Multi-country", "Workday" and "Java" are not', !A.isPlaceOnly('Employee Engagement') && !A.isPlaceOnly('Multi-country') && !A.isPlaceOnly('Workday') && !A.isPlaceOnly('Java'));
   t('the requirements filter uses it', /if \(ATSTailor\.isPlaceOnly\(k\)\) return false;/.test(pop));
+}
+
+console.log('\nBYBIT LETTER, 5 NOV: THE EMPLOYER, WHOLE ACHIEVEMENTS, TWO CV LINES AT MOST');
+{
+  const cv = ['Maxmilliam Okafor', 'Employee Experience Director', '', 'PROFESSIONAL EXPERIENCE',
+    'Software Engineer\tJanuary 2023 - Present', 'Meta\tDublin, Ireland',
+    '•  Cut response times on backend services for the ads delivery platform by running downstream calls in parallel rather than in sequence.',
+    '•  Increased ad revenue with ranking model features derived from advertiser bid history across a four-week live test.',
+    'Solutions Architect\tApril 2021 - July 2022', 'Accenture\tLondon, United Kingdom',
+    '•  Closed all but three gaps found in a regulated client ISO 27001 pre-audit as security architecture lead,',
+    '•  across access control, credential rotation, network segmentation and encryption for every service.',
+    '•  Served as technical lead on five pre-sales bids, authoring the architecture sections and presenting solutions to client CTOs.',
+    '', 'EDUCATION', 'BSc'].join('\n');
+  const letter = ['Dear Hiring Team,', '', 'I am applying for the Employee Experience Director role at Bybit.', '', 'Kind regards,', 'Maxmilliam Okafor'].join('\n');
+  const r = RA.repairCoverLetter(cv, letter, { jdTitle: 'Employee Experience Director', jobKeywords: ['pre-sales', 'ISO 27001'] });
+  t('the employer is named, never the job title', !/At (?:Software Engineer|Solutions Architect)\b/.test(r.text) && /At (?:Meta|Accenture), I/.test(r.text), r.text);
+  t('half a bullet is never pasted in as an achievement', !/across access control/.test(r.text), r.text);
+  t('two CV lines at most', (r.text.match(/^(?:At [A-Z][\w ]+, I |I also |Alongside that, I |Separately, I |In the same period, I )/gm) || []).length + (r.text.match(/\. (?:At [A-Z][\w ]+, I |I also )/g) || []).length <= 2, r.text);
+  const cvText = ['PROFESSIONAL EXPERIENCE', 'Meta\tJanuary 2023 - Present', '•  Led AI and NLP development for a dementia detection product used by clinicians.', '', 'TECHNICAL SKILLS', 'Data & ML: AI, NLP'].join('\n');
+  const thin = ['Dear Hiring Team,', '', 'I am applying.', '', 'Kind regards,', 'Max'].join('\n');
+  const f = P.letterFloor(thin, { cvText, jobTitle: 'Employee Experience Director', company: 'Bybit', jobDescription: 'AI and automation' });
+  t('"I would bring hands-on AI" is not written: one vague word', !/would bring hands-on AI from/.test(f), f);
 }
 
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');

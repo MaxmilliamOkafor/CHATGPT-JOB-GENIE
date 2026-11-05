@@ -425,11 +425,12 @@
       return keep.length === 2 ? keep[0] + ' and ' + keep[1] : keep.slice(0, -1).join(', ') + ' and ' + keep[keep.length - 1];
     });
   }
-  // AN INTERNATIONAL NUMBER HAS NO TRUNK ZERO. "+353 087 426 1508" (4 Nov)
-  // is dialled as +353 87 426 1508: the 0 is only for calls inside the
-  // country, and a recruiter abroad dialling it as written does not get
-  // through. "+44 (0)20" is "+44 20". Italy (+39) keeps its 0, which is
-  // part of the number there.
+  // AN INTERNATIONAL NUMBER WITHOUT ITS TRUNK ZERO: "+353 087 426 1508"
+  // is "+353 87 426 1508", "+44 (0)20" is "+44 20"; Italy (+39) keeps its
+  // 0. NOT APPLIED to the CV or letter: the DOCX writes the trunk zero on
+  // purpose (docx-generator.js normalizePhoneToken), because ATS parsers
+  // read "+353 087 426 1508" as a phone and miss "+353 87 426 1508". Kept
+  // for any place that needs the dialling form.
   function fixPhones(text) {
     return String(text || '').replace(/(^|[^\w+])\+(\d{1,3})(\s*\(0\)\s*|[\s.-]+0[\s.-]*)(?=\d)/g, (m0, pre, cc, sp) => (
       /^(?:39|378|379)$/.test(cc) ? m0 : pre + '+' + cc + ' '));
@@ -450,7 +451,7 @@
   function polishCv(text, opts) {
     const o = opts || {};
     const changes = [];
-    let lines = fixPhones(String(text || '')).split('\n');
+    let lines = String(text || '').split('\n');
     const before = lines.join('\n');
     // A US job where the profile says you can work in the US.
     let usAuthorised = false;
@@ -753,9 +754,8 @@
    * the header when it was left out (opts.linkedin).
    */
   function polishLetter(text, opts) {
-    const o = Object.assign({}, opts || {});
-    if (o.phone) o.phone = fixPhones(o.phone);
-    let lines = fixPhones(String(text || '')).split('\n');
+    const o = opts || {};
+    let lines = String(text || '').split('\n');
     // THE LETTER STARTS WITH WHO IT IS FROM. A letter that came back
     // starting at the date had no name or contact line, and the DOCX took
     // the date for the name.
@@ -1424,8 +1424,10 @@
         }
       }
     }
-    const list = skills.slice(0, 3);
-    const bring = list.length
+    // "I would bring hands-on AI from that work" (Bybit, 5 Nov): one vague
+    // word is not a line worth writing. Two real names, or nothing.
+    const list = skills.filter((x) => !/^(?:ai|ml|it|data|cloud|software|technology|automation|analytics)$/i.test(x)).slice(0, 3);
+    const bring = list.length >= 2
       ? 'For the ' + (shortTitle(o.jobTitle) || 'role') + (o.company ? ' role at ' + cleanEmployerName(o.company) : ' role') + ', I would bring hands-on ' + (list.length === 1 ? list[0] : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]) + ' from that work.'
       : '';
     const add = (proof ? [proof] : []).concat(bring ? [bring] : []);

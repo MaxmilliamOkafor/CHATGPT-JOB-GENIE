@@ -78,7 +78,8 @@ t('  the closing paragraph is kept', /I look forward to/.test(r1.text) && /I loo
 console.log('\nA SHORT BODY IS MADE WHOLE WITH THE CV\'S OWN WORK');
 for (const [name, r] of [['customer advocacy', r1], ['engineering manager', r2]]) {
   const w = RA.coverLetterHealth(r.text).bodyWords;
-  t('  ' + name + ': body at least 150 words', w >= 150, w);
+  // At most two CV lines are added (5 Nov): a letter is not the CV read out.
+  t('  ' + name + ': body at least 100 words', w >= 100, w);
   t('  ' + name + ': and under 350', RA.coverLetterHealth(r.text).wordCount <= 350, RA.coverLetterHealth(r.text).wordCount);
 }
 t('  the management letter now talks about the people',
@@ -110,7 +111,7 @@ console.log('\nTHE FULL AUDIT RUNS IT');
   const out = RA.runRecruiterAudit({ cvText: CV, coverLetterText: CL2, jdText: 'Engineering manager for observability.',
     jdTitle: EM, candidateName: 'Maxmilliam Okafor' });
   t('  the letter that comes out is the repaired one', !/well-prepared/.test(out.coverLetterText)
-    && RA.coverLetterHealth(out.coverLetterText).bodyWords >= 150, out.coverLetterText);
+    && RA.coverLetterHealth(out.coverLetterText).bodyWords >= 100, out.coverLetterText);
 }
 
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
