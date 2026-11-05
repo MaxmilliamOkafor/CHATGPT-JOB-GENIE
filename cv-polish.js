@@ -504,6 +504,7 @@
   // incident-management bullet). Spoken languages are left alone, and when
   // most of the list would go the profile is too thin to judge by.
   const SECTION_HEAD = /^[A-Z][A-Z &/]{3,}$/;
+  const SOFT_SKILL_ITEM = /^(?:communication(?: skills)?|written communication|verbal communication|leadership|collaboration|cross[- ]functional collaboration|teamwork|team ?work|decision[- ]making|problem[- ]solving|critical thinking|innovation|creativity|adaptability|flexibility|time management|prioriti[sz]ation|stakeholder management|stakeholder engagement|attention to detail|mentoring|coaching|negotiation|presentation(?: skills)?|interpersonal skills|ownership|initiative|accountability|emotional intelligence|conflict resolution|relationship building|customer focus|organi[sz]ation(?:al skills)?)$/i;
   const MODIFIER = /^(?:major|advanced|senior|enterprise|strategic|end[- ]to[- ]end|modern|effective|hands[- ]on|applied|core)\s+/i;
   function backedSkillsOnly(lines, profileText, changes) {
     if (!profileText) return lines;
@@ -517,9 +518,19 @@
       if (T && typeof T.appearsIn === 'function') { try { return T.appearsIn(evidence, term); } catch (e) {} }
       return new RegExp('(?:^|[^\\w+#])' + esc(term) + '(?![\\w+#])', 'i').test(evidence);
     };
+    // SOFT SKILLS STAY, AND WORK THAT SHOWS A SKILL BACKS IT. The rule
+    // took only the exact word as proof, so "Led the incident review" did
+    // not back Leadership, HIPAA and ISO 27001 did not back Compliance,
+    // and a whole Professional line (Communication, Leadership,
+    // Collaboration, Decision Making) went: 16% coverage on 5 Nov. A soft
+    // skill is never a tool claim, and a skill the work implies is backed;
+    // a tool the profile never names (Intune) still goes.
+    const implied = (term) => { if (T && typeof T.impliedIn === 'function') { try { return T.impliedIn(evidence, term); } catch (e) {} } return false; };
+    const soft = (term) => SOFT_SKILL_ITEM.test(term)
+      || (T && typeof T.categoryOf === 'function' && (() => { try { return T.categoryOf(term) === 'Soft Skills'; } catch (e) { return false; } })());
     const backed = (item) => {
       const term = item.replace(/\s*\([^)]*\)\s*$/, '').trim();
-      if (!term || shown(term) || shown(item.trim())) return true;
+      if (!term || shown(term) || shown(item.trim()) || soft(term) || implied(term)) return true;
       const plain = term.replace(MODIFIER, '');
       return plain !== term && plain.split(/\s+/).length >= 2 && shown(plain);
     };

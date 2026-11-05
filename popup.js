@@ -7839,6 +7839,31 @@ class ATSTailor {
     return this.__ordinaryWords;
   }
 
+  // Countries (from the browser's own list), cities, and the regions a
+  // posting names. A keyword of nothing else is a place.
+  static isPlaceOnly(k) {
+    const words = String(k || '').toLowerCase().replace(/[(),.]/g, ' ').split(/\s+/).filter(Boolean);
+    if (!words.length) return false;
+    if (!ATSTailor._PLACES) {
+      const set = new Set(('uae ksa uk usa us eu emea apac mena gcc latam anz dach nordics benelux sar remote hybrid onsite global worldwide '
+        + 'dubai abu dhabi sharjah riyadh jeddah doha kuwait manama muscat cairo istanbul tel aviv london dublin belfast edinburgh manchester '
+        + 'paris berlin munich frankfurt hamburg amsterdam rotterdam brussels zurich geneva vienna madrid barcelona lisbon milan rome warsaw '
+        + 'krakow prague budapest bucharest stockholm oslo copenhagen helsinki tallinn singapore hong kong kowloon kuala lumpur jakarta bangkok '
+        + 'manila ho chi minh hanoi taipei seoul tokyo osaka shanghai beijing shenzhen bangalore bengaluru mumbai delhi hyderabad pune chennai '
+        + 'sydney melbourne auckland toronto vancouver montreal new york san francisco seattle austin boston chicago los angeles dallas miami '
+        + 'denver atlanta washington lagos nairobi johannesburg cape town city region area').split(/\s+/));
+      try {
+        const names = new Intl.DisplayNames(['en'], { type: 'region' });
+        for (let a = 65; a <= 90; a++) for (let b = 65; b <= 90; b++) {
+          const n = names.of(String.fromCharCode(a, b));
+          if (n && n.length > 2 && !/^[A-Z]{2}$/.test(n)) for (const w of n.toLowerCase().replace(/[(),.&]/g, ' ').split(/\s+/)) if (w.length > 2 && !/^(?:and|the|of|islands?|republic|united|states|saint|new|south|north|east|west|central)$/.test(w)) set.add(w);
+        }
+      } catch (e) { /* no Intl region names: the list above */ }
+      ATSTailor._PLACES = set;
+    }
+    return words.every((w) => ATSTailor._PLACES.has(w));
+  }
+
   static requirementsOnly(list) {
     const junk = this._JUNK_KEYWORDS;
     const ordinary = this._ORDINARY_WORDS;
@@ -7857,6 +7882,10 @@ class ATSTailor {
       if (/\b(?:provinces?|states|regions?|countries|territor(?:y|ies)|time ?zones?|cities|counties|municipalit(?:y|ies))\b/.test(k)
         || /\b(?:quebec|ontario|alberta|manitoba|saskatchewan|nova scotia|new brunswick|newfoundland|british columbia|yukon|nunavut|puerto rico|guam)\b/.test(k)) return false;
       if (/\s(?:consultants|managers|engineers|analysts|developers|stakeholders|clients|partners|leaders|executives|users|customers|vendors|employees|candidates|members|specialists|teams|recruiters|officers|directors)$/.test(k)) return false;
+      // "Dubai UAE", "Hong Kong SAR", "Kuala Lumpur, Malaysia" (Bybit,
+      // 5 Nov): a keyword made only of places is where the job is, not a
+      // skill. Every word must be a place, so "Asia Markets" stays.
+      if (ATSTailor.isPlaceOnly(k)) return false;
       // A single ordinary word survives only if the taxonomy knows it as
       // a requirement -- which is how "Go" and "R" stay while "off" and
       // "managers" do not.

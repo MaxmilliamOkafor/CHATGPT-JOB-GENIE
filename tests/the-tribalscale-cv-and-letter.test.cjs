@@ -165,5 +165,25 @@ console.log('\nTHE PANEL');
   t('while it waits, the follow-up says who it goes to', /' It goes to ' \+ found/.test(run) && /Apollo finds the hiring contact when it sends/.test(run) && /contact lookup is off/.test(run));
 }
 
+console.log('\nBYBIT, 5 NOV: SOFT SKILLS AND SKILLS YOUR WORK SHOWS STAY; PLACES ARE NOT KEYWORDS');
+{
+  const profile = ['PROFESSIONAL EXPERIENCE', 'Meta', '•  Led the incident review and authored the incident response documentation.',
+    '•  Defined the HIPAA and patient data requirements; closed the ISO 27001 pre-audit gaps.', '•  Mentored two junior engineers.'].join('\n').repeat(3);
+  const cv = ['Max Okafor', 'Engineer', 'Dublin | max@example.com', '', 'PROFESSIONAL EXPERIENCE', 'Meta\tJanuary 2023 - Present', 'Software Engineer\tDublin',
+    '•  Led the incident review.', '', 'TECHNICAL SKILLS', 'Programming: Python, SQL',
+    'Domain: Agile, Compliance, Performance Management, Intune, Device Management, Equipment Lifecycle',
+    'Professional: Communication, Leadership, Collaboration, Decision Making, Innovation', '', 'EDUCATION', 'BSc'].join('\n');
+  const out = P.polishCv(cv, { profileText: profile }).text;
+  t('the soft skills line stays whole', /^Professional: Communication, Leadership, Collaboration, Decision Making, Innovation$/m.test(out), out);
+  t('Compliance (HIPAA, ISO 27001 in the work) stays', /^Domain: [^\n]*Compliance/m.test(out), out);
+  t('...a tool the profile never names still goes (Intune)', !/Intune/.test(out), out);
+  const pop = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
+  const i = pop.indexOf('  static isPlaceOnly(k) {'), j = pop.indexOf('  static requirementsOnly(list) {');
+  const A = {}; eval('A.isPlaceOnly=function' + pop.slice(i + '  static isPlaceOnly'.length, j).replace(/\}\s*$/, '}').replace(/ATSTailor\./g, 'A.'));
+  t('"Dubai UAE", "Hong Kong SAR", "Kuala Lumpur, Malaysia" are places, not keywords', A.isPlaceOnly('Dubai UAE') && A.isPlaceOnly('Hong Kong SAR') && A.isPlaceOnly('Kuala Lumpur, Malaysia'));
+  t('..."Employee Engagement", "Multi-country", "Workday" and "Java" are not', !A.isPlaceOnly('Employee Engagement') && !A.isPlaceOnly('Multi-country') && !A.isPlaceOnly('Workday') && !A.isPlaceOnly('Java'));
+  t('the requirements filter uses it', /if \(ATSTailor\.isPlaceOnly\(k\)\) return false;/.test(pop));
+}
+
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
 process.exit(FAIL ? 1 : 0);
