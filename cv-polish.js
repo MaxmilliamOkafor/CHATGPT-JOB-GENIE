@@ -478,12 +478,14 @@
         for (let i = skillsAt + 1; i < lines.length && !/^[A-Z][A-Z &/]{3,}$/.test(lines[i].trim()); i++) {
           const m = /^(\s*[^:]{1,40}:\s*)(.*)$/.exec(lines[i]);
           if (!m) continue;
-          const items = m[2].split(/\s*,\s*/).filter((x) => x && x.trim().toLowerCase() !== employer.toLowerCase());
+          // "DataKind At DataKind" (5 Nov): any item naming the employer.
+          const items = m[2].split(/\s*,\s*/).filter((x) => x && !new RegExp('(?:^|[^\\w])' + esc(employer) + '(?![\\w])', 'i').test(x));
           if (items.join(', ') !== m[2]) { lines[i] = items.length ? m[1] + items.join(', ') : ''; changes.push('employer not a skill'); }
         }
       }
     }
     lines = backedSkillsOnly(lines, o.profileText || '', changes, o.asked);
+    lines = postingWordBesideYours(lines, o.asked, changes);
     lines = toolsYouUsed(lines, changes);
     lines = conceptsOutOfToolRows(lines, changes);
     lines = headlineYouCanBack(lines, o.profileText || '', changes);
@@ -507,6 +509,10 @@
   const SECTION_HEAD = /^[A-Z][A-Z &/]{3,}$/;
   const SOFT_SKILL_ITEM = /^(?:communication(?: skills)?|written communication|verbal communication|leadership|collaboration|cross[- ]functional collaboration|teamwork|team ?work|decision[- ]making|problem[- ]solving|critical thinking|innovation|creativity|adaptability|flexibility|time management|prioriti[sz]ation|stakeholder management|stakeholder engagement|attention to detail|mentoring|coaching|negotiation|presentation(?: skills)?|interpersonal skills|ownership|initiative|accountability|emotional intelligence|conflict resolution|relationship building|customer focus|organi[sz]ation(?:al skills)?)$/i;
   const MODIFIER = /^(?:major|advanced|senior|enterprise|strategic|end[- ]to[- ]end|modern|effective|hands[- ]on|applied|core)\s+/i;
+  // A certification, licence or clearance is a fact about you, not a
+  // skill: "CompTIA Security+" on a Skills line reads as holding it (5 Nov).
+  // One the profile does not name never goes on the CV.
+  const CREDENTIAL = /(?:^|[^\w])(?:CompTIA\b|Security\+|Network\+|A\+(?![\w+])|CISSP|CISM|CISA|CCSP|CEH\b|OSCP|CCNA|CCNP|CCIE|PMP\b|PRINCE2|CSM\b|CSPO|CPA\b|ACCA|CIMA\b|CFA\b|FRM\b|GIAC|ITIL\s*(?:v?\d|Foundation|Expert)|Six Sigma (?:Green|Black) Belt|\w*\s*certifi(?:ed|cation|cate)\b|licen[cs]ed\b|\blicen[cs]e\b|security clearance|chartered\b)/i;
   function backedSkillsOnly(lines, profileText, changes, asked) {
     if (!profileText) return lines;
     // A term the posting asks for stays: the skills section is where a
@@ -536,7 +542,9 @@
       || (T && typeof T.categoryOf === 'function' && (() => { try { return T.categoryOf(term) === 'Soft Skills'; } catch (e) { return false; } })());
     const backed = (item) => {
       const term = item.replace(/\s*\([^)]*\)\s*$/, '').trim();
-      if (!term || askedSet.has(term.toLowerCase()) || askedSet.has(item.trim().toLowerCase())) return true;
+      if (!term) return true;
+      if (CREDENTIAL.test(term) && !shown(term)) return false;
+      if (askedSet.has(term.toLowerCase()) || askedSet.has(item.trim().toLowerCase())) return true;
       if (T && typeof T.keyOf === 'function' && askedSet.size) {
         try { const key = T.keyOf(term); if ([...askedSet].some((a) => T.keyOf(a) === key)) return true; } catch (e) {}
       }
@@ -557,6 +565,78 @@
     if (!dropped || dropped > total * 0.6) return lines;
     changes.push('unbacked skill');
     return out.filter((l, i) => !(i > at && i < end && l === '' && lines[i] !== ''));
+  }
+
+  // ── THE POSTING'S WORD BESIDE YOUR OWN ────────────────────────────────
+  // The IT Operations & Security Lead CV (5 Nov) listed Kubernetes and
+  // Identity and Access Management in Skills only, while its bullets said
+  // "47 AWS microservices on EKS" and "across access control": the same
+  // work in other words. A requirement no bullet names gets the posting's
+  // word beside your own, once, in the first bullet whose prose shows it:
+  // "on EKS (Kubernetes)". Only where your term IS the posting's (EKS is
+  // Kubernetes), never a guess, at most one per bullet and four per CV.
+  const INSTANCE_OF = [
+    ['Kubernetes', ['EKS', 'AKS', 'GKE', 'OpenShift']],
+    ['Apache Spark', ['PySpark', 'Spark SQL']],
+    ['Spark', ['PySpark', 'Spark SQL']],
+    ['Identity and Access Management', ['role-based access control', 'access control', 'Okta', 'Azure AD', 'Entra ID', 'single sign-on']],
+    ['IAM', ['role-based access control', 'access control', 'Okta', 'Azure AD', 'Entra ID', 'single sign-on']],
+    ['Access Management', ['role-based access control', 'access control']],
+    ['Infrastructure as Code', ['Terraform', 'CloudFormation', 'Pulumi']],
+    ['CI/CD', ['GitHub Actions', 'GitLab CI', 'CircleCI', 'ArgoCD', 'Jenkins']],
+    ['Incident Response', ['incident review', 'on-call', 'postmortem', 'post-mortem']],
+    ['Observability', ['Prometheus', 'Grafana', 'Datadog', 'OpenTelemetry']],
+    ['Machine Learning', ['PyTorch', 'TensorFlow', 'scikit-learn', 'XGBoost']],
+    ['Containerization', ['Docker']],
+    ['Microservices', ['microservice']],
+  ];
+  function postingWordBesideYours(lines, asked, changes) {
+    const want = (asked || []).map((x) => String(x || '').trim()).filter(Boolean);
+    if (!want.length) return lines;
+    const out = lines.slice();
+    const bullets = [];
+    let inExp = false;
+    for (let i = 0; i < out.length; i++) {
+      const t = out[i].trim();
+      if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; continue; }
+      if (isHeading(t)) { inExp = false; continue; }
+      if (inExp && BULLET.test(out[i])) bullets.push(i);
+    }
+    if (!bullets.length) return lines;
+    const touched = new Set();
+    let added = 0;
+    for (const term of want) {
+      if (added >= 4) break;
+      const entry = INSTANCE_OF.find(([label]) => label.toLowerCase() === term.toLowerCase());
+      if (!entry) continue;
+      // The literal word, as an ATS reads it: "access control" counting
+      // as Identity and Access Management for the gauge is not the
+      // posting's word on the page.
+      const literal = new RegExp('(?:^|[^\\w])' + esc(term) + '(?![\\w])', 'i');
+      if (bullets.some((i) => literal.test(out[i]))) continue;
+      for (const i of bullets) {
+        if (touched.has(i)) continue;
+        const m = BULLET.exec(out[i]);
+        let done = false;
+        for (const own of entry[1]) {
+          const re = new RegExp('(^|[^\\w-])(' + esc(own) + ')(?![\\w-])', 'i');
+          const hit = re.exec(m[2]);
+          if (!hit) continue;
+          const at = hit.index + hit[1].length;
+          // In prose only: a "(...)" tool list already says it in its own way.
+          const before = m[2].slice(0, at);
+          if ((before.match(/\(/g) || []).length > (before.match(/\)/g) || []).length) continue;
+          if (/^\s*\(/.test(m[2].slice(at + hit[2].length))) continue;
+          const word = /^[A-Z][a-z]+(?: (?:and|[a-z]+))+$/.test(term) && /^[a-z]/.test(hit[2]) ? term.toLowerCase() : term;
+          out[i] = m[1] + m[2].slice(0, at + hit[2].length) + ' (' + word + ')' + m[2].slice(at + hit[2].length);
+          touched.add(i); added++; done = true;
+          break;
+        }
+        if (done) break;
+      }
+    }
+    if (added) changes.push('posting word in bullet');
+    return added ? out : lines;
   }
 
   // ── THE TOOLS YOUR BULLETS NAME, IN YOUR SKILLS ───────────────────────
@@ -1008,7 +1088,19 @@
             const hit = bw.length && ws.size ? bw.filter((w) => ws.has(w)).length / Math.min(new Set(bw).size, ws.size) : 0;
             if (hit > score && b.at && !ROLE_TITLE.test(b.at)) { best = b.at; score = hit; }
           }
-          return score >= 0.4 ? 'At ' + best + ', ' + rest : 'In my ' + at.trim() + ' role, ' + rest;
+          if (score >= 0.4) return 'At ' + best + ', ' + rest;
+          // The employer the CV's own headings put this title under.
+          const under = titleEmployer(o.cvText || '', at.trim());
+          return under ? 'At ' + under + ', ' + rest : 'In my ' + at.trim() + ' role, ' + rest;
+        });
+        // "In my Meta role, I increased..." is "At Meta, I increased...".
+        // "In my AI Product Manager role, I..." is "At SolimHealth, I..."
+        // when the CV's headings put that title under an employer.
+        s = s.replace(/^In my ([A-Z][\w&.'/+ -]{1,50}?) role,\s+(I\s)/, (m0, at, i) => {
+          const name = at.trim();
+          if (employers.some((e) => e.name === name)) return 'At ' + name + ', ' + i;
+          const under = titleEmployer(o.cvText || '', name);
+          return under ? 'At ' + under + ', ' + i : m0;
         });
         // "I rewrote the diagnostics tool in TypeScript at Meta." reads
         // "At Meta, I rewrote the diagnostics tool in TypeScript."
@@ -1408,6 +1500,25 @@
     }
     return out;
   }
+  /** The employer a job title sits under in the CV's role headings, or ''. */
+  function titleEmployer(cvText, title) {
+    const want = String(title || '').trim().toLowerCase();
+    if (!want) return '';
+    const rows = String(cvText || '').split('\n').map((l) => l.trim());
+    const first = (l) => l.split(/\s*[|\t]\s*/)[0].replace(/\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b.*$/i, '').replace(/\s+(?:19|20)\d{2}.*$/, '').trim();
+    for (let i = 0; i < rows.length; i++) {
+      if (first(rows[i]).toLowerCase() !== want) continue;
+      // Employer above the title ("Meta  January 2023" then "Software Engineer"),
+      // or below it when the title carries the dates.
+      for (const j of [i - 1, i + 1]) {
+        const r = rows[j];
+        if (!r || BULLET.test(r) || /^[A-Z][A-Z &/]{3,}$/.test(r)) continue;
+        const name = first(r);
+        if (name && !ROLE_TITLE.test(name) && name.split(/\s+/).length <= 5 && !DATE_START.test(name)) return name;
+      }
+    }
+    return '';
+  }
   function letterFloor(text, opts) {
     const o = opts || {};
     const lines = String(text || '').split('\n');
@@ -1506,7 +1617,7 @@
     return lines.join('\n');
   }
 
-  const api = { polishCv, polishLetter, letterFloor, linksWhenAsked, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { polishCv, polishLetter, letterFloor, linksWhenAsked, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

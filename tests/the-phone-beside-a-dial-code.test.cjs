@@ -56,3 +56,13 @@ test('the national number, for any country', () => {
   // The old behaviour without a picker is unchanged.
   assert.equal(core._nationalPhone('+12025550100', '+1'), '2025550100');
 });
+
+test('a phone box that already holds the code twice is put right', async () => {
+  const doc = await fill(GREENHOUSE.replace('<input id="phone" type="tel">', '<input id="phone" type="tel" value="+3530874261508">'), ME);
+  assert.equal(doc.getElementById('phone').value, '87 426 1508');
+});
+
+test('a number you typed yourself without the code is left alone', async () => {
+  const doc = await fill(GREENHOUSE.replace('<input id="phone" type="tel">', '<input id="phone" type="tel" value="087 111 2222">'), ME);
+  assert.equal(doc.getElementById('phone').value, '087 111 2222');
+});

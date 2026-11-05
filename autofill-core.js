@@ -816,14 +816,18 @@
     const P = normaliseProfile(p);
     const saved = _savedAnswer(P, raw);
     if (saved !== undefined && saved !== null) return String(saved);
-    if (/^(are|do|did|have|has|will|would|can|could|is)\b/.test(l) && !/years/.test(l)) return yesNoFor(raw, P);
+    // "Were you referred by an employee?" is a Yes/No question too (5 Nov).
+    if (/^(are|do|did|have|has|will|would|can|could|is|were|was)\b/.test(l) && !/years/.test(l)) return yesNoFor(raw, P);
 
     // --- compound / trap questions FIRST -----------------------------
     // Referral-name asks for a person we don't have; the /state/ rule
     // below would otherwise write the user's region into it.
     // Not referred (the default): "N/A" is the true answer, and a required
     // box left empty stopped the form. Referred: the name is yours to give.
-    if (/referral.*name|referr(er|ing).*name|employee.?s? .*name|name of .*(referr|employee)/.test(l)) return /^(yes|true)$/i.test(String(P.was_referred || '')) ? (P.referrer_name || '') : 'N/A';
+    // "If you were referred by a DataKinder..., please let us know their
+    // name" and "Who referred you?" ask for a person, not where you saw
+    // the job: they got "LinkedIn" (5 Nov).
+    if (/referral.*name|referr(er|ing).*name|employee.?s? .*name|name of .*(referr|employee)|\breferred\b.*\b(?:their|his|her|the person'?s?|who)\b.*\bname\b|\bwho referred\b|\breferred\b.*\bname\b/.test(l)) return /^(yes|true)$/i.test(String(P.was_referred || '')) ? (P.referrer_name || '') : 'N/A';
     // "What sponsorship would you require" needs a sentence, not Yes/No.
     if (/what .*sponsor|which .*sponsor|sponsor(ship)? .*(would|do) .*(require|need)/.test(l)) {
       return P.sponsorship_details || '';
@@ -2437,7 +2441,17 @@
           if (await fillCustomDropdown(el, value, Object.assign({}, o, { question: label, profile }))) { filled++; if (!value) answerable++; }
         } else {
           if (!value) continue;
-          if (String(el.value || '').trim()) { alreadySet++; continue; }  // respect user input
+          // A phone box beside a "+353" picker that already holds
+          // "+3530874261508" (browser autofill or another tool, 5 Nov) has
+          // the code twice. That value is put right; anything else typed
+          // there is still left alone.
+          const had = String(el.value || '').trim();
+          const dial = had && (type === 'tel' || /phone|mobile|cell|telephone/i.test(String(label || ''))) ? _dialCodeBeside(el) : '';
+          if (dial && had.replace(/[^\d+]/g, '').indexOf(dial) === 0 && had.replace(/\D/g, '') !== String(value).replace(/\D/g, '')) {
+            if (setValue(el, value)) filled++;
+            continue;
+          }
+          if (had) { alreadySet++; continue; }  // respect user input
           if (setValue(el, value)) filled++;
         }
       } catch (e) { /* one bad field must never abort the pass */ }

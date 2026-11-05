@@ -8629,7 +8629,14 @@ class ATSTailor {
     // should be ready to talk about. It no longer decides what is
     // written.
     const unevidenced = cleanMissing.filter((kw) => !this._profileEvidences(kw, evidence));
-    let remaining = cleanMissing;
+    // TWO THINGS ARE NEVER A SKILL (5 Nov). A certification, licence or
+    // clearance you do not hold ("CompTIA Security+") reads as holding it,
+    // and the employer's own name ("DataKind At DataKind") is not a skill.
+    const CRED = (typeof CvPolish !== 'undefined' && CvPolish.CREDENTIAL) || null;
+    const employer = String((this.currentJob && this.currentJob.company) || '').replace(/,?\s+(?:inc|ltd|llc|plc|gmbh|corp)\.?$/i, '').trim();
+    const namesEmployer = (kw) => employer.length > 2 && new RegExp('(?:^|[^\\w])' + employer.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w])', 'i').test(String(kw));
+    let remaining = cleanMissing.filter((kw) => !namesEmployer(kw)
+      && !(CRED && CRED.test(String(kw)) && unevidenced.indexOf(kw) !== -1));
     this._unevidencedKeywords = unevidenced;
     if (unevidenced.length) {
       console.log('[ATS Tailor] ' + unevidenced.length + ' requirement(s) added to the skills '
