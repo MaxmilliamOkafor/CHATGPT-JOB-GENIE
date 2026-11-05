@@ -905,6 +905,7 @@
     if (/phone|mobile|cell|telephone/.test(l)) {
       // National when the form carries the country code separately, or
       // it arrives twice and the field is rejected. See fillContainer.
+      if (o.dialCodeBeside) return _nationalPhone(P.phone, o.dialCodeBeside, { afterCode: true });
       return o.hasCountryCodeField ? _nationalPhone(P.phone, P.phoneCountryCode) : (P.phone || '');
     }
 
@@ -1654,8 +1655,21 @@
    * The remaining digits are never altered: only the prefix is removed,
    * and a number that does not start with a code is returned untouched.
    */
-  function _nationalPhone(phone, countryCode) {
+  function _nationalPhone(phone, countryCode, opts) {
     const raw = String(phone == null ? '' : phone).trim();
+    // BESIDE A DIAL-CODE PICKER, THE NUMBER AFTER THE CODE (5 Nov). A form
+    // showing "+353" in its own box got "+3530874261508" in the phone box:
+    // the code twice, and the trunk 0 that is never dialled after it. The
+    // code comes off, and so does a leading 0 (Italy keeps its 0).
+    if (opts && opts.afterCode) {
+      // "00353 ..." is "+353 ...".
+      const intl = raw.replace(/^\s*00\s*/, '+');
+      const code = String(countryCode || '').replace(/\D/g, '') || (intl.match(/^\+\s*(\d{1,3})/) || [])[1] || '';
+      let rest = intl.charAt(0) === '+' ? _nationalPhone(intl, code) : intl;
+      if (rest.charAt(0) === '+') return rest;   // another country's number: left whole
+      if (!/^(?:39|378|379)$/.test(code)) rest = rest.replace(/^\(?0\)?\s*/, '');
+      return rest.trim();
+    }
     if (!raw || raw.charAt(0) !== '+') return raw;
     const cc = String(countryCode || '').replace(/\D/g, '');
     if (cc) {
@@ -2247,6 +2261,34 @@
    * entered, never ticks a checkbox that isn't an explicit consent, and
    * never clicks a submit control.
    */
+  /**
+   * The dial code a picker next to this phone box shows ("+353"), or ''.
+   * Looks at the box's own group, a few levels up, for a select, button or
+   * combobox reading "+<1 to 4 digits>", or an intl-tel-input style flag
+   * container. Text inside the phone box itself does not count.
+   */
+  function _dialCodeBeside(el) {
+    try {
+      let box = el.parentElement;
+      for (let up = 0; box && up < 4; up++, box = box.parentElement) {
+        const others = Array.from(box.querySelectorAll('select, button, [role="combobox"], [aria-haspopup="listbox"], .iti__selected-dial-code, .selected-dial-code, .PhoneInputCountry, .flag-dropdown, [class*="ountry"], [class*="dial"], [class*="Dial"], input'))
+          .filter((x) => x !== el && !x.contains(el));
+        for (const x of others) {
+          let t = '';
+          if (x.tagName === 'SELECT') t = (x.options && x.selectedIndex >= 0 && x.options[x.selectedIndex]) ? (x.options[x.selectedIndex].text + ' ' + x.value) : x.value;
+          else if (x.tagName === 'INPUT') { if (x.type === 'hidden' || /phone|tel/i.test(x.type + ' ' + (x.name || ''))) continue; t = x.value; }
+          else t = x.textContent || x.getAttribute('aria-label') || x.getAttribute('title') || '';
+          const m = String(t || '').match(/(?:^|[^\d+])\+\s?(\d{1,4})(?!\d)/) || String(t || '').trim().match(/^\+?(\d{1,4})$/);
+          if (m && x.tagName !== 'INPUT') return '+' + m[1];
+          if (m && x.tagName === 'INPUT' && /^\s*\+\d{1,4}\s*$/.test(t)) return '+' + m[1];
+        }
+        // Stop once the group holds another question: the dial code must be this field's.
+        if (box.querySelectorAll('input:not([type="hidden"]), textarea').length > 3) break;
+      }
+    } catch (e) {}
+    return '';
+  }
+
   async function fillContainer(root, profile, opts) {
     const o = { ...(opts || {}) };
     const doc = (root && root.ownerDocument) || document;
@@ -2356,7 +2398,10 @@
             if (/^(yes|no)$/i.test(String(generic).trim())) value = generic;
           }
         } else {
-          value = answerFor(label, profile, o);
+          // A phone box with a dial-code picker beside it ("+353" with a
+          // flag), whatever the picker's label says: "Country" on 5 Nov.
+          const code = (type === 'tel' || /phone|mobile|cell|telephone/i.test(String(label || ''))) ? _dialCodeBeside(el) : '';
+          value = answerFor(label, profile, code ? Object.assign({}, o, { dialCodeBeside: code }) : o);
         }
         // A choice control is answered from its own options even when no
         // plain answer exists: "Where did you hear about us?" offering
@@ -2585,7 +2630,7 @@
     isVisible, optionMatches, optionStartsWith, soleMatch, escapeSelector, DEFAULTS, _isDecline,
     // Exported so the boundary between "motivation" and "claim", and the
     // length clamp, can be asserted directly rather than through a DOM.
-    _isMotivationQuestion, _clampToMaxLength, _nationalPhone,
+    _isMotivationQuestion, _clampToMaxLength, _nationalPhone, _dialCodeBeside,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.AutofillCore;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));

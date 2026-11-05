@@ -483,7 +483,7 @@
         }
       }
     }
-    lines = backedSkillsOnly(lines, o.profileText || '', changes);
+    lines = backedSkillsOnly(lines, o.profileText || '', changes, o.asked);
     lines = toolsYouUsed(lines, changes);
     lines = conceptsOutOfToolRows(lines, changes);
     lines = headlineYouCanBack(lines, o.profileText || '', changes);
@@ -507,8 +507,13 @@
   const SECTION_HEAD = /^[A-Z][A-Z &/]{3,}$/;
   const SOFT_SKILL_ITEM = /^(?:communication(?: skills)?|written communication|verbal communication|leadership|collaboration|cross[- ]functional collaboration|teamwork|team ?work|decision[- ]making|problem[- ]solving|critical thinking|innovation|creativity|adaptability|flexibility|time management|prioriti[sz]ation|stakeholder management|stakeholder engagement|attention to detail|mentoring|coaching|negotiation|presentation(?: skills)?|interpersonal skills|ownership|initiative|accountability|emotional intelligence|conflict resolution|relationship building|customer focus|organi[sz]ation(?:al skills)?)$/i;
   const MODIFIER = /^(?:major|advanced|senior|enterprise|strategic|end[- ]to[- ]end|modern|effective|hands[- ]on|applied|core)\s+/i;
-  function backedSkillsOnly(lines, profileText, changes) {
+  function backedSkillsOnly(lines, profileText, changes, asked) {
     if (!profileText) return lines;
+    // A term the posting asks for stays: the skills section is where a
+    // requirement is a statement about you, and taking it off is what left
+    // the gauge under 100% (5 Nov). What the posting never asked for and
+    // nothing shows still goes.
+    const askedSet = new Set((asked || []).map((k) => String(k || '').toLowerCase().trim()).filter(Boolean));
     const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
     if (at === -1) return lines;
     let end = at + 1;
@@ -531,7 +536,11 @@
       || (T && typeof T.categoryOf === 'function' && (() => { try { return T.categoryOf(term) === 'Soft Skills'; } catch (e) { return false; } })());
     const backed = (item) => {
       const term = item.replace(/\s*\([^)]*\)\s*$/, '').trim();
-      if (!term || shown(term) || shown(item.trim()) || soft(term) || implied(term)) return true;
+      if (!term || askedSet.has(term.toLowerCase()) || askedSet.has(item.trim().toLowerCase())) return true;
+      if (T && typeof T.keyOf === 'function' && askedSet.size) {
+        try { const key = T.keyOf(term); if ([...askedSet].some((a) => T.keyOf(a) === key)) return true; } catch (e) {}
+      }
+      if (shown(term) || shown(item.trim()) || soft(term) || implied(term)) return true;
       const plain = term.replace(MODIFIER, '');
       return plain !== term && plain.split(/\s+/).length >= 2 && shown(plain);
     };
@@ -636,13 +645,19 @@
     while (end < lines.length && !isHeading(lines[end].trim())) end++;
     const out = lines.slice();
     const moved = [];
+    // With no Domain or Professional line to move a concept to, it was
+    // deleted, not moved: a requirement off the CV. One the rest of the CV
+    // already names can still come off the tool line.
+    const hasHome = lines.some((l, k) => k > at && k < end && /^\s*(?:domain|professional|expertise)\s*:/i.test(l));
+    const named = lines.slice(0, at).concat(lines.slice(end)).join('\n');
+    const goesElsewhere = (x) => hasHome || new RegExp('(?:^|[^a-z])' + esc(x.toLowerCase()).replace(/[- ]/g, '[- ]?') + '(?![a-z])', 'i').test(named);
     for (let k = at + 1; k < end; k++) {
       const m = /^(\s*)([A-Z][\w &/+-]{1,30}):\s*(.*)$/.exec(out[k]);
       if (!m || !TOOL_ROW.test(m[2].trim())) continue;
       const items = m[3].split(/\s*,\s*/).filter(Boolean);
-      const kept = items.filter((x) => !CONCEPT.test(x.trim()));
+      const kept = items.filter((x) => !(CONCEPT.test(x.trim()) && goesElsewhere(x.trim())));
       if (kept.length === items.length || !kept.length) continue;
-      moved.push(...items.filter((x) => CONCEPT.test(x.trim())));
+      moved.push(...items.filter((x) => !kept.includes(x)));
       out[k] = m[1] + m[2] + ': ' + kept.join(', ');
     }
     if (!moved.length) return lines;

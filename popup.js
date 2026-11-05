@@ -1432,8 +1432,25 @@ class ATSTailor {
           const np = AutofillCore.normaliseProfile ? AutofillCore.normaliseProfile(p) : p;
           authorisedFor = (sentence) => AutofillCore.authorisedForQuestion(sentence, np);
         }
-        if (g.cv) g.cv = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], profileText: profileText.length > 200 ? profileText : '', usJob: usStyle, authorisedFor,
+        // The posting's requirements, as the gauge counts them.
+        let asked = [];
+        try { asked = g.keywords ? (this.canonicaliseTiers(g.keywords).all || []) : []; } catch (e) { asked = []; }
+        if (g.cv) g.cv = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], asked, profileText: profileText.length > 200 ? profileText : '', usJob: usStyle, authorisedFor,
           company: (this.currentJob && this.currentJob.company) || '' }).text;
+        // EVERY REQUIREMENT STAYS ON THE CV AFTER THE LAST PASS. This pass
+        // runs last, after the coverage top-up, so a skills item it took
+        // out was missing from the file that gets sent and the gauge read
+        // under 100% (5 Nov). Whatever the posting asks for and the CV
+        // now lacks goes back on the skills section, as the top-up does.
+        if (g.cv && asked.length) {
+          try {
+            const after = this.calculateMatchScore(g.cv, { all: asked });
+            if (after.missingKeywords && after.missingKeywords.length) {
+              const back = this.fastKeywordInjection(g.cv, g.keywords, after.missingKeywords);
+              if (back && back.injectedKeywords && back.injectedKeywords.length) g.cv = back.tailoredCV;
+            }
+          } catch (e) { console.warn('[ATS Tailor] requirement restore skipped:', e && e.message); }
+        }
         if (g.coverLetter) {
           const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
           const loc = [p.city, p.country].filter(Boolean).join(', ') || p.location || '';
