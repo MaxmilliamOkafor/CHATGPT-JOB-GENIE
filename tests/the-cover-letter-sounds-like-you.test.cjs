@@ -164,8 +164,13 @@ console.log('\nTHE COMPANY PARAGRAPH SAYS WHY (DRAGOS)');
     'Dragos is the global leader in xOT cybersecurity, combining technology, threat intelligence and expert services to protect critical infrastructure systems.', '',
     'I am available for a call whenever suits you.', '', 'Kind regards,', 'Maxmilliam Okafor'].join('\n');
   const o = P.polishLetter(d, { usStyle: false, company: 'Dragos', jobTitle: 'Senior Customer Success Manager', cvText: cv });
-  t('the boast goes: "the global leader in" says "works in"', /\nDragos works in xOT cybersecurity, combining/.test(o) && !/global leader/.test(o), o);
-  t('...and the paragraph says why, naming the role', /protect critical infrastructure systems\. That is the work I want to be part of as your Senior Customer Success Manager\.\n/.test(o), o);
+  // 4 Nov: the employer's own description alone, with a stock line after
+  // it, read as their marketing handed back. Alone it goes.
+  t('the employer\'s description alone goes, with no stock line', !/Dragos is the global leader|Dragos works in/.test(o) && !/That is the work I want to be part of/.test(o), o);
+  const why = P.polishLetter(d.replace('protect critical infrastructure systems.', 'protect critical infrastructure systems. I spent a year securing patient data at SolimHealth.'),
+    { usStyle: false, company: 'Dragos', jobTitle: 'Senior Customer Success Manager', cvText: cv });
+  t('...with your own reason beside it, it stays, and the boast goes: "the global leader in" says "works in"',
+    /\nDragos works in xOT cybersecurity, combining[^\n]+I spent a year securing patient data/.test(why) && !/global leader/.test(why), why);
   t('"artificial intelligence and natural language processing" reads "AI and NLP"', /delivered AI and NLP systems/.test(o), o);
   t('no "Email:" label in the letter header', /\|  maxokafordev@gmail\.com$/m.test(o) && !/Email:/.test(o), o);
   t('...and once only', P.polishLetter(o, { usStyle: false, company: 'Dragos', jobTitle: 'Senior Customer Success Manager', cvText: cv }) === o);

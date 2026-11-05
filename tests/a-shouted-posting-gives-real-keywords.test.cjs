@@ -55,7 +55,7 @@ console.log('\nA CAPITALISED WORD IS NEVER WOVEN INTO A BULLET');
 {
   const cv = ['PROFESSIONAL EXPERIENCE', 'Citigroup', 'Data Analyst', 'August 2017 - March 2021',
     '•  Rebuilt the credit risk reporting suite in SQL and Python for a consumer lending portfolio.'].join('\n');
-  const r = RA.weaveToolsIntoBullets(cv, ['MANAGE'], 'Experience with SQL, MANAGE and Python.');
+  const r = RA.weaveToolsIntoBullets(cv, ['MANAGE'], 'Experience with SQL, MANAGE and Python.', { evidence: cv + ' MANAGE' });
   t('  "MANAGE" stays out of "SQL and Python"', !/MANAGE/.test(r.text), r.text);
 }
 

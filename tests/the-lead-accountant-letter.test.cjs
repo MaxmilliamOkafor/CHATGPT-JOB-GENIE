@@ -37,7 +37,10 @@ t('"That is what drew me to" is gone', !/That is what drew me to/.test(out), out
 t('a bullet sentence gets its "I"', /I hold primary on-call for two critical services/.test(out), out);
 t('the ad\'s small print never appears', !/unsolicited|headhunter|third-party agency|signed agreement/.test(out), out);
 t('...nor the line that pointed at it', !/That is the work I want to be part of/.test(out), out);
-t('a date is never read as an employer', !/At August\b|At January\b/.test(out) && /At Citigroup, I/.test(out), out);
+t('a date is never read as an employer', !/At August\b|At January\b/.test(out), out);
+// 4 Nov: a letter that already tells your work at Meta is not given more
+// CV bullets to read out; it gets only the line on what you would bring.
+t('no further CV bullet is pasted in', !/At Citigroup, I/.test(out), out);
 t('what you would bring is what your bullets show, not soft skills or keywords', /I would bring hands-on (?:Python and SQL|SQL and Python)/.test(out) && !/Leadership|Compliance|NetSuite|Billing/.test(body.split('would bring')[1] || ''), (out.match(/would bring[^.]*\./) || [''])[0]);
 t('...under the short job title', /For the Lead Accountant role at New Relic/.test(out), (out.match(/For the [^,]*,/) || [''])[0]);
 

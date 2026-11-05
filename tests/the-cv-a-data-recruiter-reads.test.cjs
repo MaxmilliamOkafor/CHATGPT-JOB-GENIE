@@ -56,6 +56,6 @@ test('the headline keeps the role, not a platform nothing shows', () => {
 
 test('the letter builds for a sector, not of it', () => {
   const letter = ['Maxmilliam Okafor', 'maxokafordev@gmail.com', '', 'Dear Hiring Team,', '',
-    'Capco builds data pipelines and integration solutions of financial services. That is the work I want to be part of.', '', 'Kind regards,', 'Maxmilliam Okafor'].join('\n');
+    'Capco builds data pipelines and integration solutions of financial services. I built the same pipelines for risk reporting at Citigroup.', '', 'Kind regards,', 'Maxmilliam Okafor'].join('\n');
   assert.match(P.polishLetter(letter, { company: 'Capco' }), /integration solutions for financial services/);
 });

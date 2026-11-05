@@ -924,6 +924,9 @@
         const negativeUse = /\b(?:not|never)\s+(?:(?:directly|previously|personally|yet)\s+)*(?:worked|used|implemented|built|learned|worked with)\b[^.!?;]{0,100}$/i;
         const directNegation = /\b(?:no|neither|nor|without)\s*$/i;
         const after = haystack.slice(match.index + match[0].length, match.index + match[0].length + 60);
+        // "Go-Live support" and "go-to-market" are not the Go language
+        // (Elite Technology, 5 Nov); "Go-based tooling" and "in Go" are.
+        if (/^go$/i.test(match[0]) && /^[\s-]+(?:live|to\b|getter|ahead|forward|back\b|out\b|over\b|through|with\b|beyond|above)/i.test(after)) continue;
         const negatedNoun = negativeBefore.test(scope)
           && /^\s*(?:experience|knowledge|exposure|proficiency|familiarity|background)\b/i.test(after);
         if (!negativeExperience.test(scope) && !negativeUse.test(scope)

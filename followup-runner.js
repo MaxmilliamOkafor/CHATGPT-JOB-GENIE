@@ -338,6 +338,31 @@
     }
   }
 
+  // WHO IT GOES TO, WHILE IT WAITS. "No email was found" (5 Nov) was a
+  // note waiting for Submit with nothing saying who it was for. The
+  // posting's own address when it has one; otherwise what will find one
+  // when it sends, or that nothing can.
+  async function sayWhoItGoesTo(app, to, waitMsg) {
+    try {
+      await Promise.race([app.contactDetection, sleep(20000)]);
+      const found = (app.jdContact && app.jdContact.email) || (to && to.value.trim()) || '';
+      let who = '';
+      if (found) who = ' It goes to ' + found + '.';
+      else {
+        const cfg = window.ContactEnrichment ? await window.ContactEnrichment.loadConfig().catch(() => ({})) : {};
+        who = cfg.enabled !== true
+          ? ' No address is published for this job and contact lookup is off (Settings, Contact lookup), so there is nobody to send it to yet.'
+          : cfg.provider === 'apollo-browser'
+            ? ' No address is published for this job: Apollo finds the hiring contact when it sends.'
+            : ' No address is published for this job: your contact lookup finds one when it sends.';
+      }
+      const cur = (await chrome.storage.local.get(['followup_last_outcome'])).followup_last_outcome || {};
+      if (cur.state === 'waiting' && cur.message === waitMsg) {
+        await chrome.storage.local.set({ followup_last_outcome: Object.assign({}, cur, { message: waitMsg + who }) });
+      }
+    } catch (e) {}
+  }
+
   async function run() {
     for (let i = 0; i < 100 && !window.atsTailor; i++) await sleep(100);
     const app = window.atsTailor;
@@ -362,8 +387,9 @@
       // Whoever submits (you, LazyApply, another tool), the note waits for
       // the site to say the application went in.
       if (h.waitForSubmit) {
-        await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'waiting', job: (h.job && h.job.title) || '',
-          message: 'Waiting for the site to confirm your application. The email is sent then, or, once your tailored CV is attached, when the tab closes or moves on to the next job.' } });
+        const waitMsg = 'Waiting for the site to confirm your application. The email is sent then, or, once your tailored CV is attached, when the tab closes or moves on to the next job.';
+        await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'waiting', job: (h.job && h.job.title) || '', message: waitMsg } });
+        sayWhoItGoesTo(app, to, waitMsg);
         let got = await waitForConfirmation(tabId, WAIT_MS, h);
         // The same job tailored again: the newer handover carries on.
         if (got === 'replaced') return;

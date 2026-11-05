@@ -1,6 +1,6 @@
 // The Nametag CV (Full Stack Engineer): the tailoring put "Frontend" and
 // "js" into lists of tools and bolted vague clauses onto bullets. The
-// polish step takes the slips out and leaves every job keyword in.
+// polish step takes the slips out, and a tool your profile never names.
 let PASS = 0, FAIL = 0;
 const t = (name, ok, info) => { if (ok) PASS++; else { FAIL++; console.log('FAIL', name, info || ''); } };
 const path = require('path');
@@ -11,10 +11,18 @@ console.log = log;
 const profile = 'Skills: Python, PyTorch, React, TypeScript, Go, Node.js. Built services for clients. ' + 'x'.repeat(200);
 const jobWords = ['Java', 'GraphQL', 'React'];
 
-let r = P.dropUnnamedTools('Rewrote the internal campaign diagnostics tool in React, TypeScript, Java, Frontend and GraphQL, clearing the ticket queue.', profile, jobWords);
-t('a job keyword stays even if the profile never names it', /Java/.test(r) && /GraphQL/.test(r), r);
+let r = P.dropUnnamedTools('Rewrote the internal campaign diagnostics tool in React, TypeScript, Java, Frontend and GraphQL, clearing the ticket queue.', profile + ' Java GraphQL', jobWords);
 t('"Frontend" is taken out of a list of tools', !/Frontend/.test(r), r);
 t('the list still reads as a list', /React, TypeScript, Java and GraphQL/.test(r), r);
+// 4 Nov: "(Python, Node.js, iOS and C++)" and "React, TypeScript, React
+// Native and GraphQL". A posting tool your profile never names is not
+// written into your work, whatever the posting asks.
+r = P.dropUnnamedTools('Cut response times by running calls in parallel (Python, Node.js, iOS and C++).', profile + ' C++', ['iOS']);
+t('a posting tool the profile never names goes from a bullet', r === 'Cut response times by running calls in parallel (Python, Node.js and C++).', r);
+r = P.dropUnnamedTools('Rebuilt the diagnostics tool in React, TypeScript, React Native and GraphQL.', profile + ' GraphQL', ['React Native']);
+t('..."React Native" beside React too', r === 'Rebuilt the diagnostics tool in React, TypeScript and GraphQL.', r);
+r = P.dropUnnamedTools('Shipped the app for iOS, macOS and Android.', profile + ' iOS macOS Android', []);
+t('...and a tool the profile does name stays, iOS included', r === 'Shipped the app for iOS, macOS and Android.', r);
 
 r = P.dropUnnamedTools('Delivered ranking model improvements in Python, js and PyTorch, which produced a revenue increase.', profile, jobWords);
 t('"js" is taken out', /in Python and PyTorch,/.test(r), r);

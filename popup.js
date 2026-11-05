@@ -2668,6 +2668,14 @@ class ATSTailor {
       let o = null;
       try { o = (await chrome.storage.local.get(['followup_last_outcome'])).followup_last_outcome; } catch (e) {}
       if (!o || !o.message || Date.now() - (o.at || 0) > 24 * 3600000) { line.classList.add('hidden'); return; }
+      // ONLY THIS JOB'S FOLLOW-UP. Tailoring "Senior Solutions Consultant"
+      // showed "Follow-up (Forward Deployed Full Stack Engineer): Waiting
+      // for the site to confirm..." with a send button under it (5 Nov):
+      // the last job's note, on this job's card. It still waits in the
+      // background and is in the Follow-up tab; here, only this job.
+      const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const here = norm(this.currentJob && this.currentJob.title);
+      if (here && o.job && norm(o.job) !== here) { line.classList.add('hidden'); return; }
       text.textContent = '✉️ Follow-up' + (o.job ? ' (' + o.job + ')' : '') + ', ' + new Date(o.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ': ' + o.message;
       line.classList.remove('hidden');
       btn.classList.toggle('hidden', !(o.state === 'waiting' || o.state === 'not-submitted'));
@@ -5627,6 +5635,11 @@ class ATSTailor {
             ? `🚨 ${w.note || 'Tailored CV lost all metrics.'} (${w.count}/${w.totalBullets} bullets unquantified)`
             : `${w.count} of ${w.totalBullets} bullets have no number/metric`,
         'over-long-bullets': (w) => `${w.count} bullet(s) longer than 2 lines`,
+        'tool-before-it-existed': (w) => {
+          const s0 = (w.samples && w.samples[0]) || {};
+          return `⚠️ "${esc(s0.tool || '')}" first came out in ${s0.year}, but your ${esc(s0.role || 'role')} role ended in ${s0.endYear}.`
+            + (w.count > 1 ? ` ${w.count - 1} more like it.` : '') + ' A recruiter who knows the tool will notice. Correct it in your profile.';
+        },
         'weak-verbs-added': (w) => {
           const s0 = (w.samples && w.samples[0]) || {};
           return `⚠️ The tailoring opened ${w.count} bullet(s) with a weak verb: "${esc((s0.sample || '').slice(0, 60))}..."`
@@ -6768,6 +6781,8 @@ class ATSTailor {
   }
 
   updateJobDisplay() {
+    // The follow-up line follows the job on screen.
+    try { if (this._renderFollowupStatus) this._renderFollowupStatus().catch(() => {}); } catch (e) {}
     const titleEl = document.getElementById('jobTitle');
     const companyEl = document.getElementById('jobCompany');
     const locationEl = document.getElementById('jobLocation');
@@ -7832,6 +7847,16 @@ class ATSTailor {
       const k = String(kw == null ? '' : kw).toLowerCase().trim();
       if (!k || junk.has(k)) return false;
       if (this.isCriterion(kw)) return false;
+      // NOT A SKILL: A PLACE OR A KIND OF PERSON. "Ontario Provinces" came
+      // from "we are unable to hire employees located in Quebec or Ontario
+      // Provinces" and "Technical Consultants" from "work with Project
+      // Management and Technical Consultants" (5 Nov): red chips no CV
+      // should ever answer. A phrase that names places, or ends in people
+      // ("consultants", "managers", "stakeholders"), goes. "Project
+      // Management" and "Consulting" stay.
+      if (/\b(?:provinces?|states|regions?|countries|territor(?:y|ies)|time ?zones?|cities|counties|municipalit(?:y|ies))\b/.test(k)
+        || /\b(?:quebec|ontario|alberta|manitoba|saskatchewan|nova scotia|new brunswick|newfoundland|british columbia|yukon|nunavut|puerto rico|guam)\b/.test(k)) return false;
+      if (/\s(?:consultants|managers|engineers|analysts|developers|stakeholders|clients|partners|leaders|executives|users|customers|vendors|employees|candidates|members|specialists|teams|recruiters|officers|directors)$/.test(k)) return false;
       // A single ordinary word survives only if the taxonomy knows it as
       // a requirement -- which is how "Go" and "R" stay while "off" and
       // "managers" do not.
@@ -8374,7 +8399,10 @@ class ATSTailor {
     const SUFFIXES = ['ibilities', 'abilities', 'ibility', 'ability', 'ilities', 'ility',
       'ements', 'ement', 'ations', 'ation', 'ities', 'ings', 'ship', 'ical', 'ible',
       'able', 'ment', 'ions', 'ion', 'ing', 'ate', 'ies', 'ied', 'ers', 'ics',
-      'ity', 'er', 'ic', 'at', 'es', 'ed', 'ly', 's'];
+      'ity', 'er', 'ic', 'at', 'es', 'ed', 'ly', 's',
+      // "Data Analyst" is evidence for "Data Analysis", and "mentored four
+      // consultants" for "Consulting" (5 Nov: both were red).
+      'ysts', 'ysis', 'yst', 'ants', 'ant'];
     // Suffix and silent-e are stripped in ONE loop, not one after the
     // other: "services" reaches serv only through -es then -ic, while
     // "service" needs the e dropped first to reach the same -ic. Run
@@ -9707,7 +9735,7 @@ class ATSTailor {
         && typeof RecruiterAudit !== 'undefined' && RecruiterAudit.weaveToolsIntoBullets) {
         try {
           const wv = RecruiterAudit.weaveToolsIntoBullets(this.generatedDocuments.cv, keywords,
-            this.currentJob?.description || '');
+            this.currentJob?.description || '', { evidence: this._profileEvidenceBlob() });
           if (wv.woven.length) {
             this.generatedDocuments.cv = wv.text;
             console.log('[ATS Tailor] Woven into existing bullets:', wv.woven.map((w) => w.keyword).join(', '));
@@ -10166,6 +10194,8 @@ class ATSTailor {
         console.warn('[ATS Tailor] Auto-attach failed:', attachError);
         // Don't throw - document generation was successful
       }
+      // And the rest of the form, from your profile.
+      await this.fillFormAfterTailor().catch(() => {});
 
       updateProgress(100, 'Documents prepared. Review missing requirements and confirm all facts before applying.');
 
@@ -11970,6 +12000,80 @@ class ATSTailor {
       if (!tabId) throw new Error('No active application tab');
       return await this.attachInAnyFrame(tabId, { action: 'attachDocument', type, docx, text, filename, replaceExisting: true });
     } catch (error) { return { success: false, message: error.message || 'Attachment failed' }; }
+  }
+
+  // THE FORM, NOT ONLY THE FILES. A tailoring on Greenhouse (5 Nov)
+  // attached the CV and cover letter and left First Name, Last Name,
+  // Email, Country, Phone, LinkedIn and every question empty. The page
+  // filler runs on pages opened after form filling was switched on, so a
+  // page already open was never filled, and with it off nothing said so.
+  // After the files go in, the form on the same tab is filled now (the
+  // filler is added to the page first when the page predates it). With
+  // form filling off, the card says so, and one press switches it on and
+  // fills this form.
+  async fillFormAfterTailor() {
+    const line = document.getElementById('formFillLine');
+    const text = document.getElementById('formFillText');
+    const btn = document.getElementById('formFillOnBtn');
+    const say = (msg, showBtn) => {
+      if (!line || !text) return;
+      text.textContent = msg;
+      line.classList.toggle('hidden', !msg);
+      if (btn) btn.classList.toggle('hidden', !showBtn);
+    };
+    if (btn && !btn._bound) {
+      btn._bound = true;
+      btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        const t = document.getElementById('autofillEnabledToggle');
+        if (t) { t.checked = true; t.dispatchEvent(new Event('change')); }
+        else await chrome.storage.local.set({ autofill_enabled: true });
+        await new Promise((r) => setTimeout(r, 800));
+        btn.disabled = false;
+        await this.fillFormAfterTailor();
+      });
+    }
+    let tab = null;
+    if (this._jobTabId) { try { tab = await chrome.tabs.get(this._jobTabId); } catch (e) { tab = null; } }
+    if (!tab) { try { [tab] = await chrome.tabs.query({ active: true, currentWindow: true }); } catch (e) {} }
+    if (!tab || !tab.id || !/^https?:/i.test(tab.url || '')) return { state: 'no-tab' };
+    const on = (await chrome.storage.local.get(['autofill_enabled'])).autofill_enabled === true;
+    if (!on) {
+      say('Your CV and cover letter are attached. Form filling is off, so your name, email, phone and the questions were left for you.', true);
+      this.audit('autofill', 'Form not filled: form filling is off', { url: tab.url }, 'warning');
+      return { state: 'off' };
+    }
+    say('Filling the form from your profile...', false);
+    try {
+      const [probe] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => !!window.AutofillController });
+      if (!(probe && probe.result)) await chrome.runtime.sendMessage({ action: 'JG_AUTOFILL_INJECT', tabId: tab.id });
+    } catch (e) { /* a page that cannot be scripted */ }
+    let r = null;
+    try {
+      r = await Promise.race([
+        chrome.tabs.sendMessage(tab.id, { action: 'RUN_MANUAL_AUTOFILL' }),
+        new Promise((res) => setTimeout(() => res({ success: false, error: 'timeout' }), 30000)),
+      ]);
+    } catch (e) { r = { success: false, error: e && e.message }; }
+    // The filler also runs by itself when it is added to the page, so the
+    // run above can report nothing new: what counts is the page.
+    let n = (r && r.filledCount) || 0;
+    if (!n) {
+      await new Promise((res) => setTimeout(res, 1500));
+      try {
+        const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => Array.from(document.querySelectorAll('input,textarea,select'))
+          .filter((e) => !/^(?:hidden|submit|button|file|checkbox|radio|search)$/i.test(e.type || '') && e.getClientRects().length && String(e.value || '').trim()).length });
+        n = (frames || []).reduce((a, f) => a + ((f && f.result) || 0), 0);
+      } catch (e) {}
+    }
+    if (n > 0) {
+      say('Form filled: ' + n + ' field(s) from your profile. Check it before you submit.', false);
+      this.audit('autofill', 'Form filled after tailoring', { filled: n, url: tab.url }, 'success');
+      return { state: 'filled', filled: n };
+    }
+    say('The form could not be filled here' + (r && r.error ? ' (' + r.error + ')' : '') + '. Your CV and cover letter are attached.', false);
+    this.audit('autofill', 'Form not filled after tailoring', { url: tab.url, result: r }, 'warning');
+    return { state: 'not-filled', result: r };
   }
 
   async attachBothDocuments() {

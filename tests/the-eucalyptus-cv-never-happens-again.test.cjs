@@ -57,7 +57,7 @@ t('"Hq - London, UK" is read as London', /Relocating to London, United Kingdom/.
 // The header TEXT (what the popup preview and Copy show) matches the DOCX.
 t('the preview text says "EU work authorised", not the long wording', /\|  EU work authorised$/m.test(cv) && !/visa sponsorship/i.test(cv), lines[2]);
 const labelled = P.polishCv('Max\nAnalyst\nDublin, Ireland  |  Email: max@x.com  |  Phone: +353 087 426 1508\n\nPROFESSIONAL SUMMARY\nx', {}).text.split('\n')[2];
-t('no "Email:" or "Phone:" label in the header text', labelled === 'Dublin, Ireland  |  max@x.com  |  +353 087 426 1508', labelled);
+t('no "Email:" or "Phone:" label in the header text', labelled === 'Dublin, Ireland  |  max@x.com  |  +353 87 426 1508', labelled);
 // Summary
 // The owner wants the role named in the summary (an ATS reads the job
 // title there): the polish keeps it, and the audit names it without the place.

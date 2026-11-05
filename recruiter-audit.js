@@ -209,6 +209,186 @@
     }
     return score >= 0.5 ? best : null;
   }
+  // ===================================================================
+  // A REWORD THAT ADDS NOTHING GOES BACK TO YOUR WORDS
+  // -------------------------------------------------------------------
+  // "Architected a UK retailer's migration ... to 47 AWS microservices on
+  // EKS, all delivered within 11 months and cut annual infrastructure
+  // cost" and "Reduced environment provisioning from a multi-week request
+  // to a single automated pipeline run and Helm charts the client still
+  // operates" (4 Nov): the same work, the same figures, no word from the
+  // posting gained, and the grammar lost on the way. A tailored bullet
+  // that is your profile bullet said again, with the same numbers and no
+  // posting keyword yours lacks, is your bullet. A reword that brought a
+  // posting keyword in, or cut yours shorter, stays as it is.
+  // ===================================================================
+  const _NUMS = (t) => [...new Set((String(t || '').match(/[£$€]?\d[\d.,]*\s*(?:%|[kmb]n?\b|x\b)?/gi) || []).map((n) => n.replace(/[.,]+$/, '').replace(/\s+/g, '').toLowerCase()))].sort().join('|');
+  function restoreYourWording(text, originals, jobKeywords) {
+    if (!text || !originals || !originals.length) return { text: text || '', restored: [] };
+    const TX = (typeof window !== 'undefined' && window.KeywordTaxonomy) || (typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy : null);
+    const has = (t, k) => (TX && TX.appearsIn ? TX.appearsIn(t, k) : _strict(t, k));
+    const kws = _flatKeywords(jobKeywords).map((k) => String((k && (k.keyword || k.term)) || k || '').trim()).filter(Boolean);
+    const used = new Set();
+    const restored = [];
+    let inExp = false;
+    const out = String(text).split('\n').map((raw) => {
+      const bare = raw.trim();
+      if (_EXP_HEAD.test(bare)) { inExp = true; return raw; }
+      if (_ANY_HEAD.test(bare)) { inExp = false; return raw; }
+      const m = /^(\s*(?:[\-*•●▪]|\d+\.)\s+)(.+)$/.exec(raw);
+      if (!inExp || !m) return raw;
+      const mine = _openerWords(m[2]);
+      if (mine.size < 5) return raw;
+      let best = null, score = 0;
+      for (const o of originals) {
+        if (used.has(o)) continue;
+        const theirs = _openerWords(o);
+        let same = 0;
+        for (const w of mine) if (theirs.has(w)) same++;
+        const r = Math.min(same / mine.size, same / (theirs.size || 1));
+        if (r > score) { score = r; best = o; }
+      }
+      if (!best || score < 0.6) return raw;
+      const norm = (x) => x.replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim().toLowerCase();
+      if (norm(best) === norm(m[2])) { used.add(best); return raw; }
+      if (_NUMS(best) !== _NUMS(m[2])) return raw;                    // a figure changed: not the same claim
+      // A cut is the tailoring's call (a shorter bullet for one page); a
+      // reword of about the same length is the case this is for.
+      if (m[2].length < best.length * 0.9) return raw;
+      if (kws.some((k) => has(m[2], k) && !has(best, k))) return raw;  // it brought a posting word in
+      used.add(best);
+      const mine2 = best.replace(/\s+$/, '');
+      restored.push({ from: m[2].slice(0, 80), to: mine2.slice(0, 80) });
+      return m[1] + (/[.!?]$/.test(mine2) ? mine2 : mine2 + '.');
+    });
+    return { text: restored.length ? out.join('\n') : String(text), restored };
+  }
+
+  // ===================================================================
+  // A TOOL THAT DID NOT EXIST YET
+  // -------------------------------------------------------------------
+  // "FLUX Kontext" on a role that ended in December 2022 (4 Nov): it came
+  // out in 2025. Anyone who knows the tool sees it, and doubts the rest.
+  // The year each tool first came out; a role that ended before it is
+  // flagged for you to correct in your profile. Nothing is rewritten:
+  // only you know what you actually used. Names that are also ordinary
+  // words (Cursor, Bun, Astro, Chroma) or older acronyms (MCP, a Microsoft
+  // certification long before 2024) are left out.
+  // ===================================================================
+  const _FIRST_YEAR = [
+    ['FLUX Kontext', 2025], ['FLUX.1', 2024], ['FLUX', 2024], ['Claude Code', 2025], ['Model Context Protocol', 2024],
+    ['GPT-4o', 2024], ['GPT-4', 2023], ['ChatGPT', 2022], ['GPT-3', 2020], ['Claude', 2023], ['Gemini', 2023], ['Llama 3', 2024], ['Llama 2', 2023], ['LLaMA', 2023],
+    ['Mistral', 2023], ['Mixtral', 2023], ['DeepSeek', 2023], ['Ollama', 2023], ['vLLM', 2023], ['LangGraph', 2024], ['LangChain', 2022], ['LlamaIndex', 2022],
+    ['CrewAI', 2023], ['AutoGen', 2023], ['DSPy', 2023], ['ChromaDB', 2022], ['Pinecone', 2021], ['Stable Diffusion', 2022], ['Midjourney', 2022],
+    ['DALL-E 3', 2023], ['DALL-E 2', 2022], ['Whisper', 2022], ['Sora', 2024], ['GitHub Copilot', 2021], ['Vercel AI SDK', 2023],
+    ['shadcn/ui', 2023], ['Next.js App Router', 2023], ['SvelteKit', 2022], ['Vite', 2020], ['Deno', 2020], ['Supabase', 2020], ['Polars', 2020],
+    ['DuckDB', 2019], ['Jetpack Compose', 2021], ['SwiftUI', 2019], ['visionOS', 2023], ['Apple Vision Pro', 2023], ['Microsoft Fabric', 2023], ['Copilot Studio', 2023],
+  ];
+  const _MONTH_IDX = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+  function toolsBeforeTheyExisted(cvText) {
+    const lines = String(cvText || '').split('\n');
+    const out = [];
+    let inExp = false, endYear = null, role = '';
+    for (const raw of lines) {
+      const bare = raw.trim();
+      if (_EXP_HEAD.test(bare)) { inExp = true; continue; }
+      if (_ANY_HEAD.test(bare)) { inExp = false; continue; }
+      if (!inExp || !bare) continue;
+      const d = /\b(?:([A-Za-z]{3})[a-z]*\.?\s+)?((?:19|20)\d{2})\s*[-\u2013\u2014]\s*(?:(present|current|now)|(?:[A-Za-z]{3}[a-z]*\.?\s+)?((?:19|20)\d{2}))/i.exec(bare);
+      if (d && !/^[-•*▪◦]/.test(bare)) {
+        endYear = d[3] ? null : Number(d[4]);
+        role = bare.split('\t')[0].replace(/\s+(?:[A-Za-z]{3,9}\.?\s+)?(?:19|20)\d{2}.*$/, '').trim();
+        continue;
+      }
+      if (!endYear || !/^[-•*▪◦]/.test(bare)) continue;
+      const taken = new Set();
+      for (const [tool, year] of _FIRST_YEAR) {
+        if (year <= endYear) continue;
+        // Case as the tool writes it: "whisper" or "claude" in prose is not the tool.
+        const re = new RegExp('(?<![\\w.+#-])' + _esc(tool) + '(?![\\w+#-])');
+        if (!re.test(bare) || [...taken].some((t) => t.indexOf(tool) !== -1)) continue;
+        taken.add(tool);
+        out.push({ tool, year, role, endYear, sample: bare.replace(/^[-•*▪◦]\s*/, '').slice(0, 90) });
+      }
+    }
+    return out;
+  }
+
+  // ===================================================================
+  // A BULLET CUT TO ITS TAIL, OR GLUED TO A POSTING DUTY
+  // -------------------------------------------------------------------
+  // Senior Solutions Consultant, 5 Nov. The tailoring returned, for your
+  // own bullets:
+  //   "Replaced four conflicting sources."   (from "...by rebuilding the
+  //       credit risk reporting suite in SQL and Python, replacing four
+  //       conflicting sources")
+  //   "Reported team's deadline."            (from "...before the
+  //       reporting team's deadline")
+  //   "Included a TensorFlow.js avatar..."   (from "Developed the
+  //       clinician dashboard..., including a TensorFlow.js avatar")
+  //   "Delivered assignments within scope according to budget and
+  //       schedule by architecting..."  and "Showed outstanding
+  //       organizational and time management skills by meeting..."
+  //       (the posting's words in front of your work)
+  // Either the work went and a trailing "-ing" word became the verb, or
+  // the posting's wording was put in front of it. Your bullet comes back.
+  // ===================================================================
+  const _stem = (w) => w.toLowerCase().replace(/(?:ing|ed|es|s|d)$/, '');
+  const _words = (t) => (String(t || '').toLowerCase().match(/[a-z][a-z0-9+#.'-]{2,}/g) || [])
+    .map((w) => w.replace(/[.']+$/, '').replace(/'s$/, '')).filter((w) => w.length > 2 && !_OPENER_STOP.has(w));
+  function repairCutAndStitchedBullets(text, originals, jdText) {
+    if (!text || !originals || !originals.length) return { text: text || '', repaired: [] };
+    const jd = new Set(_words(jdText).map(_stem));
+    const repaired = [];
+    const used = new Set();
+    let inExp = false;
+    const out = String(text).split('\n').map((raw) => {
+      const bare = raw.trim();
+      if (_EXP_HEAD.test(bare)) { inExp = true; return raw; }
+      if (_ANY_HEAD.test(bare)) { inExp = false; return raw; }
+      const m = /^(\s*(?:[\-*•●▪]|\d+\.)\s+)(.+)$/.exec(raw);
+      if (!inExp || !m) return raw;
+      const mine = _words(m[2]).map(_stem);
+      if (!mine.length) return raw;
+      let best = null, bestScore = 0;
+      for (const o of originals) {
+        const theirs = new Set(_words(o).map(_stem));
+        const inside = mine.filter((w) => theirs.has(w)).length / mine.length;
+        if (inside > bestScore) { bestScore = inside; best = o; }
+      }
+      if (!best) return raw;
+      const orig = _words(best).map(_stem);
+      const origSet = new Set(orig);
+      const kept = orig.filter((w) => mine.indexOf(w) !== -1).length / (orig.length || 1);
+      const first = (m[2].match(/^[A-Za-z]+/) || [''])[0];
+      const origFirst = (best.match(/^[A-Za-z]+/) || [''])[0];
+      let why = '';
+      // CUT TO ITS TAIL: every word of it is yours, most of yours is gone,
+      // and its verb is a later "-ing" word of yours made past tense.
+      if (bestScore >= 0.9 && kept < 0.8 && first && first.toLowerCase() !== origFirst.toLowerCase()
+        && !new RegExp('\\b' + origFirst + '\\b', 'i').test(m[2])) {
+        const tailVerb = new RegExp('\\b' + _stem(first) + '\\w*ing\\b', 'i').test(best.replace(/^\S+/, ''));
+        if (tailVerb) why = 'cut to its last clause';
+      }
+      // GLUED TO A POSTING DUTY: all your words are there, and what was
+      // added is the posting's own wording.
+      if (!why && kept >= 0.85) {
+        const added = mine.filter((w) => !origSet.has(w));
+        const fromJd = added.filter((w) => jd.has(w)).length;
+        if (added.length >= 4 && fromJd / added.length >= 0.6) why = 'posting wording added in front of your work';
+        else if (added.length >= 4 && /^(?:showed|demonstrated|displayed|exhibited|delivered|ensured|provided)\b/i.test(m[2]) && / by \w+ing\b/.test(m[2])) why = 'posting wording added in front of your work';
+      }
+      if (!why) return raw;
+      // Your bullet once, never twice on the page.
+      if (used.has(best) || String(text).indexOf(best.replace(/[.\s]+$/, '')) !== -1) return raw;
+      used.add(best);
+      const mineText = best.replace(/\s+$/, '');
+      repaired.push({ from: m[2].slice(0, 90), to: mineText.slice(0, 90), why });
+      return m[1] + (/[.!?]$/.test(mineText) ? mineText : mineText + '.');
+    });
+    return { text: repaired.length ? out.join('\n') : String(text), repaired };
+  }
+
   const _STARTS_NOUN_PHRASE = /^(?:the|a|an|our|its|their|all|every|each|two|three|four|five|six|seven|eight|nine|ten|\d|[£$€]|[A-Z])/;
   function restoreStrongOpeners(text, originals) {
     if (!text || !originals || !originals.length) return { text: text || '', restored: [] };
@@ -4334,9 +4514,17 @@
     // A lone tool ("Go based deployment tooling") is not a list to join.
     return items.length >= 2 ? { start, end, items } : null;
   }
-  function weaveToolsIntoBullets(cvText, jobKeywords, jdText) {
+  // ONLY A TOOL YOUR PROFILE SHOWS GOES INTO A BULLET. A bullet's tool
+  // list is a claim about that piece of work: "(Python, Node.js, iOS and
+  // C++)" on a back-end bullet and "React Native" on a web tool came from
+  // the posting, not from you (4 Nov). opts.evidence is your saved profile
+  // and uploaded CV; a posting tool they never name is not written into
+  // your work. Without it nothing is woven, rather than guessing.
+  function weaveToolsIntoBullets(cvText, jobKeywords, jdText, opts) {
     const text = String(cvText || '');
     if (!text || !jdText) return { text, woven: [] };
+    const evidence = String((opts && opts.evidence) || '');
+    if (!evidence.trim()) return { text, woven: [] };
     const TX = (typeof window !== 'undefined' && window.KeywordTaxonomy)
       || (typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy : null);
     const has = (t, k) => (TX && TX.appearsIn ? TX.appearsIn(t, k) : _strict(t, k));
@@ -4367,6 +4555,7 @@
       // shouted heading) is never a tool to write into a sentence.
       if (/^[A-Z]{6,}$/.test(term)) continue;
       if (has(expText(), term)) continue;              // already in a bullet
+      if (!has(evidence, term)) continue;              // you never named it
       const cat = TX && TX.categoryOf ? TX.categoryOf(term) : null;
       if (cat === 'Soft Skills' || cat === 'Domain Expertise') continue;
       const peers = _jdPeers(term, jdText);
@@ -9043,6 +9232,28 @@
       if (yours.length) report.warnings.push({ kind: 'weak-bullet-openers', count: yours.length, samples: yours.slice(0, 3), inProfile: originals.length > 0 });
     }
 
+    // A tool named on a role that ended before the tool existed.
+    if (outCV) {
+      const early = toolsBeforeTheyExisted(outCV);
+      if (early.length) report.warnings.push({ kind: 'tool-before-it-existed', count: early.length, samples: early.slice(0, 3) });
+    }
+
+    // Your own wording back where the reword added nothing (above).
+    if (outCV && experience) {
+      const mine = _originalBullets('', experience);
+      const cut = repairCutAndStitchedBullets(outCV, mine, jdText);
+      if (cut.repaired.length) {
+        outCV = cut.text;
+        report.fixes.push('your bullets: ' + cut.repaired.length + ' given back as you wrote them ('
+          + [...new Set(cut.repaired.map((x) => x.why))].join('; ') + ')');
+      }
+      const r = restoreYourWording(outCV, mine, jobKeywords);
+      if (r.restored.length) {
+        outCV = r.text;
+        report.fixes.push('your wording: ' + r.restored.length + ' bullet(s) the tailoring reworded without adding anything, given back as you wrote them');
+      }
+    }
+
     // The four gaps found by reading what Enhancv, Resume Worded,
     // Jobscan and Rezi score. Warnings only: every one of them needs a
     // judgement about the work that this code does not have, and a
@@ -9735,7 +9946,7 @@
     normaliseSkillLabels,
     sanitiseSkillsSection, regroupSkills, stripPaddingTails, leadWithLeadership, repairCoverLetter,
     weaveToolsIntoBullets,
-    ensureTitleInSummary, restoreStrongOpeners, weakVerbAudit, _originalBullets,
+    ensureTitleInSummary, restoreStrongOpeners, restoreYourWording, repairCutAndStitchedBullets, toolsBeforeTheyExisted, weakVerbAudit, _originalBullets,
     moveEmploymentType,
     echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, inventedNumberAudit, workOnlyMoney, lockRoleTitles, letterAnswersTheAd, requiredQualifications, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,

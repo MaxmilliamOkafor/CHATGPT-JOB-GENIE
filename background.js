@@ -1066,7 +1066,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // ============ AI PAGE AUTOFILL INJECTION (Jobright v1.5.4 engine) ============
   if (message.action === 'JG_AUTOFILL_INJECT') {
-    const tabId = sender?.tab?.id;
+    // From a page, its own tab; from the popup (after tailoring), the
+    // job's tab it names.
+    const tabId = sender?.tab?.id || (sender?.id === chrome.runtime.id && !sender?.tab && Number(message.tabId)) || null;
     if (!tabId) {
       sendResponse({ ok: false, error: 'no-tab' });
       return true;
