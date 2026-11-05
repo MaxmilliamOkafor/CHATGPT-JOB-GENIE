@@ -131,7 +131,7 @@ try {
 
 // Daily Job Search: the optional morning fetch from the boards.
 try {
-  importScripts('daily-job-search-engine.js', 'job-board-api.js', 'daily-job-fetch.js', 'daily-job-auto.js', 'search-collect.js');
+  importScripts('daily-job-search-engine.js', 'job-board-api.js', 'daily-job-fetch.js', 'euro-top-tech.js', 'daily-job-auto.js', 'search-collect.js');
 } catch (e) {
   console.warn('[ATS Tailor] daily job search load failed:', e && e.message);
 }

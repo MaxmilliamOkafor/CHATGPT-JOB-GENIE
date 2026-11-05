@@ -51,13 +51,22 @@
     try { await F.addKnownEmployers(); } catch (e) {}
     const got = await chrome.storage.local.get([K.settings, K.companies, K.jobs, K.taken, K.seen]);
     const companies = got[K.companies] || [];
-    if (!companies.length) {
+    if (!companies.length && !root.EuroTopTech) {
       await chrome.storage.local.set({ [K.last]: { at: Date.now(), fetched: 0, matched: 0, newCount: 0, failed: [], note: 'No companies to ask yet.' } });
       return;
     }
     const now = new Date();
     const form = got[K.settings] || {};
-    const r = await F.fetchCompanies(companies, F.workdayOpts ? F.workdayOpts(form) : {});
+    const r = companies.length ? await F.fetchCompanies(companies, F.workdayOpts ? F.workdayOpts(form) : {}) : { all: [], failed: [], unreadable: 0 };
+    // Your Euro Top Tech board, through your website, with the rest: the
+    // morning fetch keeps it current even when the website is not open.
+    if (root.EuroTopTech) {
+      try {
+        const ett = await root.EuroTopTech.fetchJobs({ days: root.EuroTopTech.daysFor(form.time) });
+        r.all = r.all.concat(ett.jobs);
+        if (ett.error) r.failed = r.failed.concat(['Euro Top Tech (' + ett.error + ')']);
+      } catch (e) {}
+    }
     let matched = F.filterForForm(r.all, form, now);
     // Workday lists carry no descriptions: read for the matches, filtered again.
     if (F.fillWorkday && matched.some((j) => j.board === 'Workday')) matched = F.filterForForm(await F.fillWorkday(matched, { max: 40 }), form, now);

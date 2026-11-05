@@ -627,6 +627,14 @@
     all.push.apply(all, got.all);
     failed.push.apply(failed, got.failed);
     unreadable += got.unreadable;
+    // Your Euro Top Tech member board, through your website: the newest
+    // postings it keeps, through the same filters as every board.
+    if (window.EuroTopTech) {
+      setJobStatus('Asking Euro Top Tech for the newest postings…');
+      const ett = await window.EuroTopTech.fetchJobs({ days: window.EuroTopTech.daysFor(form.time) });
+      all.push.apply(all, ett.jobs);
+      if (ett.error) failed.push('Euro Top Tech (' + ett.error + ')');
+    }
 
     const fetched = all.length;
     // The same filters the searches use. A board reply is structured, so
@@ -927,11 +935,15 @@
     // Straight into the Bulk Apply queue. Sending is exporting, so the
     // rows are recorded as taken like every other export.
     $('sendToBulk').addEventListener('click', async () => {
-      const rows = shownJobs().filter((j) => ticked.has(j.url));
+      let rows = shownJobs().filter((j) => ticked.has(j.url));
       if (refuseEmpty(rows.length, 'tick the jobs to send first.', setJobStatus)) return;
+      // Euro Top Tech: one apply link per job sent.
+      const ett = window.EuroTopTech && rows.some((j) => j.ettJobId) ? await window.EuroTopTech.resolveForBulk(rows) : { rows, failed: [] };
+      rows = rows.filter((j) => !j.ettJobId || ett.rows.some((x) => x.ettJobId === j.ettJobId));
+      if (!rows.length) { setJobStatus('Not sent: ' + ett.failed.join('; ') + '.', true); return; }
       const r = await new Promise((resolve) => {
         try {
-          chrome.runtime.sendMessage({ action: 'JG_BULK_ADD', items: rows.map((j) => ({ url: j.url, title: j.title, company: j.company, source: 'Daily Job Search' })) },
+          chrome.runtime.sendMessage({ action: 'JG_BULK_ADD', items: ett.rows.map((j) => ({ url: j.url, title: j.title, company: j.company, source: 'Daily Job Search' })) },
             (x) => { void chrome.runtime.lastError; resolve(x || { error: 'Job Genie did not answer.' }); });
         } catch (e) { resolve({ error: e.message }); }
       });
@@ -939,6 +951,7 @@
       for (const j of rows) ticked.delete(j.url);
       await recordTaken(rows);
       const bits = ['Sent ' + r.added + ' job' + (r.added === 1 ? '' : 's') + ' to Bulk Apply'];
+      if (ett.failed.length) bits.push('not sent: ' + ett.failed.join('; '));
       if (r.already) bits.push(r.already + ' you already applied to were marked Skipped');
       if (r.duplicates) bits.push(r.duplicates + ' were already in the queue');
       setJobStatus(bits.join(', ') + '. Open Bulk Apply and press Start.');
