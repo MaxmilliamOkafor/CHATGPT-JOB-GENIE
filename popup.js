@@ -12031,15 +12031,16 @@ class ATSTailor {
     } catch (error) { return { success: false, message: error.message || 'Attachment failed' }; }
   }
 
-  // THE FORM, NOT ONLY THE FILES. A tailoring on Greenhouse (5 Nov)
-  // attached the CV and cover letter and left First Name, Last Name,
-  // Email, Country, Phone, LinkedIn and every question empty. The page
-  // filler runs on pages opened after form filling was switched on, so a
-  // page already open was never filled, and with it off nothing said so.
-  // After the files go in, the form on the same tab is filled now (the
-  // filler is added to the page first when the page predates it). With
-  // form filling off, the card says so, and one press switches it on and
-  // fills this form.
+  // THE FORM, NOT ONLY THE FILES, EVERY TIME. Greenhouse on 5 Nov, twice:
+  // the CV and cover letter attached, and First Name, Last Name, Email,
+  // Country, Phone and every question left empty, because the page-load
+  // autofill switch was off and the card only offered a button. Pressing
+  // Tailor on a job page is the request to fill it: after the files go
+  // in, the form on that tab is filled and its questions answered from
+  // your profile by the Apply for me engine, with Submit never pressed.
+  // The page-load switch still decides only what happens on its own when
+  // a page opens. "Fill the form after tailoring" in storage
+  // (jg_fill_after_tailor) turns this off; it is on unless you say so.
   async fillFormAfterTailor() {
     const line = document.getElementById('formFillLine');
     const text = document.getElementById('formFillText');
@@ -12052,57 +12053,55 @@ class ATSTailor {
     };
     if (btn && !btn._bound) {
       btn._bound = true;
+      btn.textContent = 'Fill this form now';
       btn.addEventListener('click', async () => {
         btn.disabled = true;
-        const t = document.getElementById('autofillEnabledToggle');
-        if (t) { t.checked = true; t.dispatchEvent(new Event('change')); }
-        else await chrome.storage.local.set({ autofill_enabled: true });
-        await new Promise((r) => setTimeout(r, 800));
-        btn.disabled = false;
-        await this.fillFormAfterTailor();
+        try { await this.fillFormAfterTailor({ force: true }); } finally { btn.disabled = false; }
       });
     }
+    const opts = arguments[0] || {};
     let tab = null;
     if (this._jobTabId) { try { tab = await chrome.tabs.get(this._jobTabId); } catch (e) { tab = null; } }
     if (!tab) { try { [tab] = await chrome.tabs.query({ active: true, currentWindow: true }); } catch (e) {} }
     if (!tab || !tab.id || !/^https?:/i.test(tab.url || '')) return { state: 'no-tab' };
-    const on = (await chrome.storage.local.get(['autofill_enabled'])).autofill_enabled === true;
-    if (!on) {
-      say('Your CV and cover letter are attached. Form filling is off, so your name, email, phone and the questions were left for you.', true);
-      this.audit('autofill', 'Form not filled: form filling is off', { url: tab.url }, 'warning');
+    const st = await chrome.storage.local.get(['jg_fill_after_tailor']);
+    if (st.jg_fill_after_tailor === false && !opts.force) {
+      say('Your CV and cover letter are attached. Filling the form after tailoring is switched off.', true);
       return { state: 'off' };
     }
-    say('Filling the form from your profile...', false);
-    try {
-      const [probe] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => !!window.AutofillController });
-      if (!(probe && probe.result)) await chrome.runtime.sendMessage({ action: 'JG_AUTOFILL_INJECT', tabId: tab.id });
-    } catch (e) { /* a page that cannot be scripted */ }
+    if (typeof ApplyDriver === 'undefined' || !ApplyDriver.run) {
+      say('Your CV and cover letter are attached. The form filler did not load: reload Job Genie.', true);
+      return { state: 'no-driver' };
+    }
+    say('Filling the form and answering the questions from your profile...', false);
+    const g = this.generatedDocuments || {};
     let r = null;
     try {
-      r = await Promise.race([
-        chrome.tabs.sendMessage(tab.id, { action: 'RUN_MANUAL_AUTOFILL' }),
-        new Promise((res) => setTimeout(() => res({ success: false, error: 'timeout' }), 30000)),
-      ]);
-    } catch (e) { r = { success: false, error: e && e.message }; }
-    // The filler also runs by itself when it is added to the page, so the
-    // run above can report nothing new: what counts is the page.
-    let n = (r && r.filledCount) || 0;
-    if (!n) {
-      await new Promise((res) => setTimeout(res, 1500));
-      try {
-        const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => Array.from(document.querySelectorAll('input,textarea,select'))
-          .filter((e) => !/^(?:hidden|submit|button|file|checkbox|radio|search)$/i.test(e.type || '') && e.getClientRects().length && String(e.value || '').trim()).length });
-        n = (frames || []).reduce((a, f) => a + ((f && f.result) || 0), 0);
-      } catch (e) {}
-    }
+      r = await ApplyDriver.run(tab.id, {
+        submit: false, checkPosting: true, jobUrl: this.currentJob?.url || tab.url,
+        company: this.currentJob?.company || '',
+        onStatus: (m) => say(m, false),
+        attach: () => this.attachBothDocuments(),
+        docs: { cv: g.cv || '', coverLetter: g.coverLetter || '', company: this.currentJob?.company || '',
+          location: this.currentJob?.location || '', description: this.currentJob?.description || '' },
+      });
+    } catch (e) { r = { state: 'blocked', reason: e && e.message }; }
+    // What the page now holds is the measure.
+    let n = 0;
+    try {
+      const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => Array.from(document.querySelectorAll('input,textarea,select'))
+        .filter((e) => !/^(?:hidden|submit|button|file|checkbox|radio|search)$/i.test(e.type || '') && e.getClientRects().length && String(e.value || '').trim()).length });
+      n = (frames || []).reduce((a, f) => a + ((f && f.result) || 0), 0);
+    } catch (e) {}
+    const left = r && r.state === 'needs-you' && r.reason ? ' ' + r.reason : '';
     if (n > 0) {
-      say('Form filled: ' + n + ' field(s) from your profile. Check it before you submit.', false);
-      this.audit('autofill', 'Form filled after tailoring', { filled: n, url: tab.url }, 'success');
-      return { state: 'filled', filled: n };
+      say('Form filled: ' + n + ' field(s) from your profile. Check it, then press Submit.' + left, false);
+      this.audit('autofill', 'Form filled after tailoring', { filled: n, state: r && r.state, reason: r && r.reason, url: tab.url }, 'success');
+      return { state: 'filled', filled: n, driver: r };
     }
-    say('The form could not be filled here' + (r && r.error ? ' (' + r.error + ')' : '') + '. Your CV and cover letter are attached.', false);
+    say('The form could not be filled here' + (r && r.reason ? ': ' + r.reason : '') + '. Your CV and cover letter are attached.', true);
     this.audit('autofill', 'Form not filled after tailoring', { url: tab.url, result: r }, 'warning');
-    return { state: 'not-filled', result: r };
+    return { state: 'not-filled', driver: r };
   }
 
   async attachBothDocuments() {
@@ -13772,3 +13771,17 @@ document.addEventListener('DOMContentLoaded', () => {
   } catch (e) { console.warn('[ATS Tailor] trace instrumentation skipped:', e && e.message); }
   window.atsTailor = new ATSTailor();
 });
+
+// THE VERSION RUNNING, IN VIEW. A fix is only in your browser once the
+// extension is reloaded; the version under the name says which one you
+// are using, so a run can be matched to the release it came from.
+(() => {
+  const show = () => {
+    try {
+      const el = document.querySelector('.tagline');
+      const v = chrome.runtime.getManifest().version;
+      if (el && v && !/\bv\d/.test(el.textContent)) el.textContent = el.textContent.trim() + ' · v' + v;
+    } catch (e) {}
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();
+})();

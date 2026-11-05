@@ -17,7 +17,8 @@ const GH = '<!doctype html><html><head><title>Job Application for Senior Solutio
   + '<label for="email">Email *</label><input id="email" name="email" type="email" required>'
   + '<label for="phone">Phone *</label><input id="phone" name="phone" type="tel">'
   + '<label for="resume">Resume/CV *</label><input id="resume" name="resume" type="file">'
-  + '<button type="submit">Submit application</button></form></body></html>';
+  + '<button type="submit">Submit application</button></form>'
+  + '<script>document.getElementById("application-form").addEventListener("submit", (e) => { e.preventDefault(); window.__submitted = true; });</script></body></html>';
 
 (async () => {
   const ctx = await chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'jg-tf-')), {
@@ -37,26 +38,36 @@ const GH = '<!doctype html><html><head><title>Job Application for Senior Solutio
   await job.waitForTimeout(2500);
   await ext.bringToFront();
 
-  const off = await ext.evaluate(async () => {
+  // Page-load autofill OFF, as in both Greenhouse recordings (5 Nov).
+  const r = await ext.evaluate(async () => {
     const [t] = await chrome.tabs.query({ url: 'https://job-boards.greenhouse.io/*' });
     window.atsTailor._jobTabId = t.id;
-    const r = await window.atsTailor.fillFormAfterTailor();
-    const line = document.getElementById('formFillLine');
-    return { state: r.state, text: document.getElementById('formFillText').textContent, shown: !line.classList.contains('hidden'),
-      btn: !document.getElementById('formFillOnBtn').classList.contains('hidden') };
+    window.atsTailor.currentJob = { title: 'Senior Solutions Consultant', company: 'Elite Technology', url: t.url, location: 'US' };
+    window.atsTailor.generatedDocuments = { cv: 'Max Okafor\n\nPROFESSIONAL EXPERIENCE\nAccenture\n\u2022  Led client delivery.', coverLetter: 'Dear Hiring Team,' };
+    const out = await window.atsTailor.fillFormAfterTailor();
+    return { state: out.state, filled: out.filled, text: document.getElementById('formFillText').textContent,
+      autofillOn: (await chrome.storage.local.get(['autofill_enabled'])).autofill_enabled === true };
   });
-  check('OFF: the panel says form filling is off', off.state === 'off' && off.shown && /Form filling is off/.test(off.text), JSON.stringify(off));
-  check('...and offers one press to switch it on', off.btn, JSON.stringify(off));
-  check('...and nothing on the page is touched', await job.evaluate(() => document.getElementById('first_name').value === ''), 'filled while off');
+  const vals = await job.evaluate(() => ['first_name', 'last_name', 'email', 'phone'].map((i) => document.getElementById(i).value).join(' | '));
+  check('with page-load autofill OFF, tailoring still fills the form', /Max/.test(vals) && /max@example\.com/.test(vals), vals + ' / ' + r.text);
+  check('...and says so', r.state === 'filled' && /Form filled: \d+ field/.test(r.text), JSON.stringify(r));
+  check('...without switching page-load autofill on', r.autofillOn === false, 'switched on');
+  check('...and Submit is never pressed', await job.evaluate(() => !window.__submitted), 'submitted');
 
-  await ext.evaluate(() => document.getElementById('formFillOnBtn').click());
-  await ext.waitForFunction(() => /Form filled|could not be filled/.test(document.getElementById('formFillText').textContent), null, { timeout: 45000 }).catch(() => {});
-  const said = await ext.evaluate(() => document.getElementById('formFillText').textContent);
-  const vals = await job.evaluate(() => ['first_name', 'last_name', 'email'].map((i) => document.getElementById(i).value).join(' | '));
-  check('the button switches form filling on', await ext.evaluate(async () => (await chrome.storage.local.get(['autofill_enabled'])).autofill_enabled === true), 'still off');
-  check('...and fills the page that was already open', /Max/.test(vals) && /max@example\.com/.test(vals), vals + ' / ' + said);
-  check('...and says so', /Form filled: \d+ field/.test(said), said);
-
+  // Switched off in storage: nothing is touched, and one press fills it.
+  const job2 = await ctx.newPage();
+  await job2.goto('https://job-boards.greenhouse.io/elitetechnology/jobs/5473744009');
+  await job2.waitForTimeout(2000);
+  await ext.bringToFront();
+  const off = await ext.evaluate(async () => {
+    await chrome.storage.local.set({ jg_fill_after_tailor: false });
+    const [t] = await chrome.tabs.query({ url: 'https://job-boards.greenhouse.io/*5473744009' });
+    window.atsTailor._jobTabId = t.id;
+    const out = await window.atsTailor.fillFormAfterTailor();
+    return { state: out.state, btn: !document.getElementById('formFillOnBtn').classList.contains('hidden'), label: document.getElementById('formFillOnBtn').textContent };
+  });
+  check('switched off: nothing is filled, and the card offers "Fill this form now"', off.state === 'off' && off.btn && /Fill this form now/.test(off.label)
+    && await job2.evaluate(() => document.getElementById('first_name').value === ''), JSON.stringify(off));
   await ctx.close();
   console.log(failed ? failed + ' failed' : 'all passed');
   process.exit(failed ? 1 : 0);
