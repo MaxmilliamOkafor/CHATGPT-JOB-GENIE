@@ -1474,7 +1474,39 @@
     return letterVoice(lines.join('\n').replace(/\n{3,}/g, '\n\n'), o);
   }
 
-  const api = { polishCv, polishLetter, letterFloor, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  // ── WHAT THE POSTING ASKS YOU TO INCLUDE ──────────────────────────────
+  // "Please include links to the AI products you have built" (Naphora,
+  // 5 Nov): the letter carried no link at all, and the portfolio and
+  // GitHub were on the profile. When a posting asks for links, work
+  // samples, a portfolio or code, the letter gets your own links, once,
+  // before its closing paragraph. Nothing is added that the profile does
+  // not hold, and a letter that already has a link is left alone.
+  const ASKS_FOR_LINKS = /\b(?:include|share|send|provide|attach|add)\b[^.]{0,60}\b(?:links?|urls?|portfolio|github|code samples?|examples? of (?:your|the) work|work samples?|case stud(?:y|ies))\b|\blinks? to (?:the |your |any )?(?:[\w-]+ ){0,3}(?:products?|projects?|work|apps?|portfolio|repos(?:itor(?:y|ies))?)\b|\b(?:portfolio|github profile|code samples?) (?:is|are) (?:required|a plus|preferred|welcome)\b/i;
+  function linksWhenAsked(text, opts) {
+    const o = opts || {};
+    if (!ASKS_FOR_LINKS.test(String(o.jobDescription || ''))) return text;
+    const url = (u) => { const t = String(u || '').trim(); return t ? (/^https?:\/\//i.test(t) ? t : 'https://' + t.replace(/^\/+/, '')) : ''; };
+    const site = url(o.portfolio), code = url(o.github);
+    if (!site && !code) return text;
+    const lines = String(text || '').split('\n');
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return text;
+    let end = lines.findIndex((l, i) => i > dear && SIGNOFF.test(l.trim()));
+    if (end === -1) end = lines.length;
+    if (lines.slice(dear + 1, end).some((l) => /https?:\/\/|www\.|github\.com|\.(?:app|io|dev|com)\b\/?/i.test(l))) return text;
+    const sentence = site && code && site !== code
+      ? 'You can see my work at ' + site + ' and my code at ' + code + '.'
+      : 'You can see my work at ' + (site || code) + '.';
+    const body = [];
+    for (let i = dear + 1; i < end; i++) if (lines[i].trim()) body.push(i);
+    if (!body.length) return text;
+    // Before the closing paragraph when there is more than one; otherwise after the only one.
+    const at = body.length >= 2 ? body[body.length - 1] : body[0] + 1;
+    lines.splice(at, 0, sentence, '');
+    return lines.join('\n');
+  }
+
+  const api = { polishCv, polishLetter, letterFloor, linksWhenAsked, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
