@@ -5152,6 +5152,10 @@
   function _historyFacts(cvText) {
     const lines = String(cvText || '').split('\n');
     const titles = [], companies = [], years = [], achievements = [];
+    // Which role each achievement sits under, 0 for the most recent, and
+    // that role's title: the summary prefers recent work in a related role.
+    const roleOf = new Map();
+    let role = -1, roleTitle = '';
     let inExp = false, ongoing = false, pending = '';
     for (const raw of lines) {
       const l = raw.trim();
@@ -5164,12 +5168,16 @@
         // sentence on some CVs and carries no digit at all, so a
         // digits-only test threw it away before it could be considered.
         if (/\d/.test(l) || _SPELLED_NUMBER.test(l)) {
-          achievements.push(l.replace(/^[-•*]\s*/, '').trim());
+          const a = l.replace(/^[-•*]\s*/, '').trim();
+          achievements.push(a);
+          if (!roleOf.has(a)) roleOf.set(a, { role: Math.max(0, role), title: roleTitle });
         }
         continue;
       }
       const found = l.match(/\b(19|20)\d{2}\b/g);
       if (found) {
+        role++;
+        roleTitle = _TITLE_WORD.test(l.split(_DATE_START)[0]) ? l.split(_DATE_START)[0].replace(/[\s|,]+$/, '').trim() : '';
         for (const y of found) years.push(parseInt(y, 10));
         if (/present|current/i.test(l)) ongoing = true;
         // "Meta January 2023 - Present" -- the employer is whatever sits
@@ -5194,8 +5202,10 @@
         continue;
       }
       if (_TITLE_WORD.test(l) && l.split(/\s+/).length <= 7) {
-        const clean = l.replace(/\s*\([^)]*\)\s*$/, '').trim();
+        // "Software Engineer\tDublin, Ireland": the place after the tab is not the title.
+        const clean = l.split('\t')[0].replace(/\s*\([^)]*\)\s*$/, '').trim();
         if (clean && titles.indexOf(clean) === -1) titles.push(clean);
+        if (!roleTitle) roleTitle = clean.split('\t')[0].trim();
         continue;
       }
       // A plain line inside the experience block, before a date line:
@@ -5209,7 +5219,7 @@
       const to = ongoing ? new Date().getFullYear() : Math.max.apply(null, years);
       span = Math.max(0, to - from);
     }
-    return { titles, companies, years: span, achievements };
+    return { titles, companies, years: span, achievements, roleOf };
   }
 
   function _spellNumber(n) {
@@ -5398,7 +5408,12 @@
     // disciplines reads as assembled, which is what it is. A bullet
     // that touches something the POSTING asked for is worth more than a
     // bigger number about something it did not.
-    const relevance = (a) => {
+    const relevance = (cut) => {
+      // Scored on the whole bullet: trimming "...by rebuilding the PySpark
+      // and Presto pipeline" off the sentence took "pipeline" out of the
+      // count, and the result lost to one about another discipline.
+      const stem = String(cut || '').replace(/[\s.;,]+$/, '');
+      const a = (facts.achievements || []).find((x) => stem && x.indexOf(stem) === 0) || cut;
       let hits = 0;
       for (const term of (Array.isArray(asked) ? asked : [])) {
         const present = TX && TX.appearsIn ? TX.appearsIn(a, term)
@@ -5468,7 +5483,29 @@
       const cut = shorten(a, 92);
       return (cut && cut.length >= 45) ? cut : a;
     };
-    const weigh = (a) => (
+    // RECENT WORK IN A RELATED ROLE FIRST (5 Nov). A Full Stack Engineer
+    // summary led with "moved four delivery teams to daily deployment" and
+    // "replaced a 40-tab Excel pack with Power BI" (an architect's and an
+    // analyst's results) over the current engineering role. The posting's
+    // terms still count most; then the role's fit to the target title,
+    // then how recent it is, then the figures.
+    const FAMILY = [/engineer|developer|programmer|sre|devops/, /architect/, /analyst|scientist/, /product|program|project/, /design/, /sales|account|business development/, /consult/, /market/, /recruit|talent|people|hr\b/];
+    const familyOf = (t) => FAMILY.findIndex((re) => re.test(String(t || '').toLowerCase()));
+    const targetFamily = familyOf(o.jdTitle || '');
+    const roleInfo = (a) => {
+      const m = facts.roleOf && facts.roleOf.get ? facts.roleOf : null;
+      if (!m) return null;
+      for (const [full, info] of m) if (full === a || full.indexOf(a) === 0) return info;
+      return null;
+    };
+    const placeWeight = (a) => {
+      const info = roleInfo(a);
+      if (!info) return 0;
+      // Tie-breakers: never enough to outrank a requirement or a figure.
+      const fit = targetFamily !== -1 && familyOf(info.title) === targetFamily ? 1 : 0;
+      return (fit + Math.max(0, 2 - info.role) * 0.5) / 100;
+    };
+    const weigh = (a) => placeWeight(a) + (
         // SCALE IS THE DIFFERENTIATOR.
         //
         // Everyone applying has done things. What separates a shortlist
@@ -5549,6 +5586,10 @@
       }
       for (let j = 0; j < top.length; j++) {
         if (j === i || !distinct(top[i].text, top[j].text)) continue;
+        // A second outcome about nothing the posting asks for, beside one
+        // that is, reads as assembled: "moved four delivery teams...;
+        // replaced a 40-tab Excel pack" on a Full Stack Engineer CV (5 Nov).
+        if (top.some((x) => relevance(x.text) > 0) && (relevance(top[i].text) === 0 || relevance(top[j].text) === 0)) continue;
         const pair = join([top[i], top[j]]);
         // SCORED ON WHAT IS ACTUALLY EMITTED. The pair is written in
         // its tight form, and tightening can cut the very figure the

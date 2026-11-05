@@ -993,6 +993,23 @@
         // "During my time at SolimHealth," and "In my role at Accenture,"
         // are "At SolimHealth," and "At Accenture,".
         s = s.replace(/^(?:During my time at|In my (?:previous |recent |current |last )?role at|While (?:working )?at|Whilst at|When I was at|Working at) ([A-Z][\w&.'-]*(?:\s[A-Z][\w&.'-]*){0,2}),\s+/, 'At $1, ');
+        // "At Software Engineer, I cut response times..." (Naphora, 5 Nov):
+        // a job title where the employer goes, from a saved role whose
+        // company and title fields were the wrong way round. The employer
+        // is the one the CV puts the same work under; with no such work,
+        // the sentence says "In my <title> role".
+        s = s.replace(/^At ([A-Z][\w&/+ .-]{1,50}?),\s+(I\s+[^.]*)/, (m0, at, rest) => {
+          const heldTitle = String(o.cvText || '').split('\n').some((l) => l.split('\t')[0].trim() === at.trim()) && !cvBullets(o.cvText || '').some((b) => b.at === at.trim());
+          if (!(ROLE_TITLE.test(at.trim()) || heldTitle) || employers.some((e) => e.name === at)) return m0;
+          const ws = new Set(lwords(rest));
+          let best = null, score = 0;
+          for (const b of cvBullets(o.cvText || '')) {
+            const bw = lwords(b.text);
+            const hit = bw.length && ws.size ? bw.filter((w) => ws.has(w)).length / Math.min(new Set(bw).size, ws.size) : 0;
+            if (hit > score && b.at && !ROLE_TITLE.test(b.at)) { best = b.at; score = hit; }
+          }
+          return score >= 0.4 ? 'At ' + best + ', ' + rest : 'In my ' + at.trim() + ' role, ' + rest;
+        });
         // "I rewrote the diagnostics tool in TypeScript at Meta." reads
         // "At Meta, I rewrote the diagnostics tool in TypeScript."
         for (const e of employers) {
