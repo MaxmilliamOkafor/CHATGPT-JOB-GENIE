@@ -1,3 +1,4 @@
+import { evidencePhraseAppears } from "./documentChecks.ts";
 /**
  * THE SUMMARY IS THE LINE THAT DECIDES WHETHER THE REST IS READ.
  *
@@ -43,6 +44,7 @@ export interface SummaryContext {
   experienceBullets: string[];
   /** Original profile bullets, preferred for outcome prose and verbatim figures. */
   outcomeBullets?: string[];
+  outcomeRoles?: { title: string; bullets: string[] }[];
   /** Employer names, so they can never appear. */
   employers?: string[];
   /** Place names (city, country, role locations), so they can never appear. */
@@ -267,7 +269,7 @@ export function evidencedRequirements(requirements: string[], experienceBullets:
     if (NOT_A_STRENGTH.test(term)) continue;
     const key = term.toLowerCase();
     if (seen.has(key)) continue;
-    if (!hasWord(body, term)) continue;
+    if (!hasWord(body, term) && !evidencePhraseAppears(body, term)) continue;
     seen.add(key);
     out.push(term.length > 3 && term === term.toUpperCase() ? term : term.toLowerCase());
     if (out.length >= limit) break;
@@ -325,7 +327,7 @@ export function outcomeClause(line: string): string {
 const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const upperFirst = (s: string) => (/^[a-z]/.test(s) ? s[0].toUpperCase() + s.slice(1) : s);
 
-const ACTION_OPENING = /^(?:achieved|automated|built|created|cut|delivered|designed|developed|directed|drove|enabled|established|generated|implemented|improved|increased|launched|led|managed|migrated|optimised|reduced|replaced|resolved|scaled|streamlined|transformed|saved|supported|owned|rebuilt|re-engineered|processed|maintained|deployed|introduced|trained|coached|mentored|presented|negotiated|standardised|consolidated|grew|expanded|recovered|halved|doubled|tripled)\b/i;
+const ACTION_OPENING = /^(?:served|authored|gave|brought|ended|enabled|achieved|automated|built|created|cut|delivered|designed|developed|directed|drove|enabled|established|generated|implemented|improved|increased|launched|led|managed|migrated|optimised|reduced|replaced|resolved|scaled|streamlined|transformed|saved|supported|owned|rebuilt|re-engineered|processed|maintained|deployed|introduced|trained|coached|mentored|presented|negotiated|standardised|consolidated|grew|expanded|recovered|halved|doubled|tripled)\b/i;
 const FRAGMENT_OPENING = /^[^,.;]{2,50},\s+(?:cutting|reducing|increasing|improving|replacing|saving|delivering|supporting|processing)\b/i;
 const FINITE_PARTICIPLE: Record<string, string> = {
   cutting: "Cut",
@@ -350,9 +352,41 @@ export function isGrammaticalOutcome(clause: string): boolean {
   return ACTION_OPENING.test(text) && !FRAGMENT_OPENING.test(text);
 }
 
-/** Trims a clause at its own comma boundaries, never dropping the figure. */
+/**
+ * A shortened clause ends where the sentence breaks naturally: at its end,
+ * a comma or semicolon, or before "by", "so", "which", "rather than" and
+ * the like. "by rebuilding the PySpark" taken from "by rebuilding the
+ * PySpark and Presto pipeline" (5 Nov) ended inside a list of names.
+ */
+const NATURAL_NEXT = /^(?:\s*$|\s*[,;.:)]|\s+(?:by|so|which|rather|in order|allowing|enabling|meaning|making|while|before|after|across|for|with|using|through|from|to|at|on|in)\b)/i;
+export function endsAtNaturalBreak(original: string, cut: string): boolean {
+  const o = String(original || "").trim(), c = String(cut || "").trim().replace(/[,;.]+$/, "");
+  const at = o.indexOf(c);
+  if (at === -1 || !c) return true;
+  return NATURAL_NEXT.test(o.slice(at + c.length));
+}
+
+/** Trims a clause at its own comma boundaries, never dropping the figure, never mid-list. */
 export function shortenClause(clause: string, maxLen: number): string {
-  let text = clause.trim();
+  const out = shortenClauseAtBoundaries(clause, maxLen);
+  if (endsAtNaturalBreak(clause, out)) return out;
+  // Back to the last natural break before the cut that keeps the figure,
+  // else the whole clause: a longer line beats a broken one.
+  const text = clause.trim().replace(/\s*\([^)]*\)\s*$/, "");
+  const words = out.trim().split(/\s+/);
+  for (let n = words.length - 1; n >= 4; n--) {
+    const candidate = words.slice(0, n).join(" ").replace(/[,;]+$/, "");
+    if (text.startsWith(candidate) && endsAtNaturalBreak(text, candidate) && rankOutcome(candidate) > 0) return candidate;
+  }
+  return text;
+}
+
+function shortenClauseAtBoundaries(clause: string, maxLen: number): string {
+  let text = clause.trim().replace(/\s*\([^)]*\)\s*$/, "");
+  if (!rankOutcome(text) && text.length > maxLen) {
+    const prefix = text.split(/,\s+/)[0];
+    if (isGrammaticalOutcome(prefix)) return prefix;
+  }
   if (text.length <= maxLen) return text;
   // An explanatory tail states why the change mattered; the figure states what
   // changed. When the clause is over budget the tail goes first, and only if the
@@ -458,18 +492,31 @@ export function shortenClause(clause: string, maxLen: number): string {
  * number on the CV: a coaching posting is better served by "trained 24 analysts
  * across two offices" than by a batch job going from six hours to one.
  */
-export function pickOutcomes(experienceBullets: string[], requirements: string[] = []): string[] {
+/** Posting responsibilities for summary ranking only, not the ATS denominator. */
+export function summaryRequirements(requirements: string[], posting: string): string[] {
+  const responsibilities = ["client", "pre-sales", "workshop", "handover", "stakeholder", "delivery", "presentation", "consulting"];
+  return [...new Set([...requirements, ...responsibilities.filter((term) => evidencePhraseAppears(posting, term))])];
+}
+
+export function pickOutcomes(experienceBullets: string[], requirements: string[] = [], roles: { title: string; bullets: string[] }[] = [], targetTitle = ""): string[] {
   const wanted = requirements.map((r) => (r || "").trim()).filter((r) => r.length > 2);
-  const relevance = (line: string) => (wanted.some((r) => hasWord(line, r)) ? 1 : 0);
+  const relevance = (line: string) => wanted.filter((r) => hasWord(line, r) || evidencePhraseAppears(line, r)).length;
+  const roleRank = (line: string) => {
+    const index = roles.findIndex((r) => r.bullets.some((b) => stripBullet(b) === stripBullet(line)));
+    if (index < 0) return { fit: 0, recent: roles.length };
+    const words = new Set(tokens(targetTitle));
+    return { fit: tokens(roles[index].title).filter((w) => words.has(w) || (/consult|architect/.test(w) && [...words].some((x) => /consult|solution|architect/.test(x)))).length, recent: index };
+  };
   const scored = experienceBullets
     .map((line, index) => ({
-      clause: outcomeClause(line),
+      clause: outcomeClause(line.replace(/\s*\([^)]*\)\s*$/, "")),
       rank: rankOutcome(line),
       relevant: relevance(line),
       index,
+      role: roleRank(line),
     }))
-    .filter((c) => c.rank > 0 && c.clause.length > 12 && isGrammaticalOutcome(c.clause))
-    .sort((a, b) => (b.relevant - a.relevant) || (b.rank - a.rank) || (a.index - b.index));
+    .filter((c) => (c.rank > 0 || c.relevant > 0 || c.role.fit > 0) && c.clause.length > 12 && isGrammaticalOutcome(c.clause))
+    .sort((a, b) => (b.relevant - a.relevant) || (b.role.fit - a.role.fit) || (a.role.recent - b.role.recent) || (b.rank - a.rank) || (a.index - b.index));
   const out: string[] = [];
   for (const candidate of scored) {
     if (out.some((o) => o.toLowerCase() === candidate.clause.toLowerCase())) continue;
@@ -527,7 +574,7 @@ export function findViolations(summary: string, ctx: SummaryContext): string[] {
   const outcomeSentence = sentences[sentences.length - 1] || "";
   if (!outcomeSentence.includes(";")) problems.push("outcomes not joined with a semicolon");
   const halves = outcomeSentence.split(";").map((h) => h.trim()).filter(Boolean);
-  if (halves.length < 2 || halves.some((h) => rankOutcome(h) === 0)) problems.push("fewer than two figures");
+  if (halves.length < 2 || halves.some((h) => rankOutcome(h) === 0 && !ctx.experienceBullets.some((b) => evidencePhraseAppears(b, h)))) problems.push("fewer than two figures");
   if (halves.some((h) => !isGrammaticalOutcome(h))) problems.push("ungrammatical outcome clause");
   if (sentences.length > 2) problems.push("more than two sentences");
 
@@ -544,6 +591,8 @@ export function buildSummary(ctx: SummaryContext): string {
   const outcomes = pickOutcomes(
     ctx.outcomeBullets?.length ? ctx.outcomeBullets : ctx.experienceBullets,
     ctx.requirements,
+    ctx.outcomeRoles,
+    ctx.targetTitle,
   );
   if (!field || outcomes.length === 0) return "";
 
