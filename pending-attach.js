@@ -143,6 +143,62 @@
     return { armed: true, kinds: Object.keys(W.docs) };
   }
 
+  // KEPT ATTACHED (Align, 6 Nov). Another autofill tool pressed "Enter
+  // manually" on the cover letter after Job Genie attached it, which drops
+  // the file, and the application went without it. For two minutes after
+  // the attach, a file that leaves its box is attached again, twice at
+  // most per file, so two tools can never take turns forever. Runs in the
+  // page, after document-attachments.js.
+  function keepAttached(cfg) {
+    const A = window.JobGenieAttachments;
+    if (!A || !cfg || !cfg.docs) return { kept: false };
+    const K = window.__jgKeepAttached || (window.__jgKeepAttached = { docs: {}, tries: {}, timer: null, until: 0 });
+    Object.assign(K.docs, cfg.docs);
+    K.until = Date.now() + (cfg.ms || 120000);
+    if (K.timer) return { kept: true };
+    const labelOf = (el) => {
+      const parts = [el.getAttribute('aria-label') || '', el.name || '', el.id || ''];
+      if (el.id) { try { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) parts.push(l.textContent || ''); } catch (e) {} }
+      let p = el.parentElement;
+      for (let i = 0; i < 4 && p; i++, p = p.parentElement) {
+        if (p.querySelectorAll('input[type="file"]').length > 1) break;
+        parts.push((p.textContent || '').slice(0, 240));
+      }
+      return parts.join(' ').toLowerCase();
+    };
+    const kindOf = (el) => { const t = labelOf(el); return /cover/.test(t) ? 'cover' : /resume|résumé|\bcv\b|curriculum|lebenslauf/.test(t) ? 'cv' : ''; };
+    const fileOf = (d) => {
+      const bin = atob(String(d.b64).split(',').pop());
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new File([bytes], d.name, { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', lastModified: Date.now() });
+    };
+    const shows = (name) => { const stem = String(name || '').replace(/\.[a-z0-9]+$/i, ''); const t = (document.querySelector('form') || document.body).textContent || ''; return !!stem && stem.length > 4 && (t.indexOf(name) !== -1 || t.indexOf(stem) !== -1); };
+    let busy = false;
+    const tick = async () => {
+      if (busy) return;
+      if (Date.now() > K.until) { clearInterval(K.timer); K.timer = null; return; }
+      busy = true;
+      try {
+        const inputs = Array.from(document.querySelectorAll('input[type="file"]')).filter((el) => !(A.isForeignUi && A.isForeignUi(el)));
+        for (const kind of Object.keys(K.docs)) {
+          const d = K.docs[kind];
+          if ((K.tries[kind] || 0) >= 2) continue;
+          const matches = (el) => kindOf(el) === kind || (kind === 'cv' && inputs.length === 1 && kindOf(el) !== 'cover');
+          const field = inputs.filter(matches);
+          if (!field.length) continue;
+          const holds = field.some((el) => Array.from(el.files || []).some((f) => f.name === d.name));
+          if (holds || shows(d.name)) continue;
+          K.tries[kind] = (K.tries[kind] || 0) + 1;
+          window.__JG_FILE_ATTACH_AUTHORISED__ = true;
+          try { await A.replace({ doc: document, file: fileOf(d), kind, matches }); } catch (e) {} finally { window.__JG_FILE_ATTACH_AUTHORISED__ = false; }
+        }
+      } finally { busy = false; }
+    };
+    K.timer = setInterval(tick, 1500);
+    return { kept: true };
+  }
+
   // A lasting record of what attached in which tab, kept two hours after
   // the waiting list itself is gone (the follow-up reads it when the tab
   // has closed).
@@ -229,7 +285,7 @@
     chrome.tabs.onRemoved.addListener(async (tabId) => { const map = await all(); if (map[tabId]) { delete map[tabId]; await save(map); } });
   }
 
-  const api = { register, arm, done, allowed, movedOn, watch, install, KEY, TTL, ATTACHED };
+  const api = { register, arm, done, allowed, movedOn, watch, keepAttached, install, KEY, TTL, ATTACHED };
   root.PendingAttach = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage && typeof window === 'undefined') install();

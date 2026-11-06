@@ -12241,6 +12241,17 @@ class ATSTailor {
         const waiting = {};
         if (!cv?.success && g.cvDocx) waiting.cv = { b64: g.cvDocx, name: g.cvDocxFileName || 'CV.docx' };
         if (!cover?.success && g.coverDocx) waiting.cover = { b64: g.coverDocx, name: g.coverDocxFileName || 'Cover_Letter.docx' };
+        // What did attach stays attached: another tool taking a file off
+        // again (Greenhouse's "Enter manually") gets it put back.
+        const kept = {};
+        if (cv?.success && g.cvDocx) kept.cv = { b64: g.cvDocx, name: g.cvDocxFileName || 'CV.docx' };
+        if (cover?.success && g.coverDocx) kept.cover = { b64: g.coverDocx, name: g.coverDocxFileName || 'Cover_Letter.docx' };
+        if (Object.keys(kept).length && window.PendingAttach && window.PendingAttach.keepAttached) {
+          try {
+            await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['document-attachments.js'] });
+            await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: window.PendingAttach.keepAttached, args: [{ docs: kept, ms: 120000 }] });
+          } catch (e) {}
+        }
         let armed = false;
         if (Object.keys(waiting).length) {
           try { armed = !!(await chrome.runtime.sendMessage({ action: 'JG_PENDING_ATTACH', tabId: tab.id, url: this._jobTabUrl || tab.url || '', docs: waiting }) || {}).armed; } catch (e) {}
