@@ -6526,9 +6526,33 @@ class ATSTailor {
   /** A page off the known hosts counts as a posting when it reads like one. */
   static looksLikePosting(job) {
     if (!job || !String(job.title || '').trim()) return false;
+    const title = String(job.title || '').trim();
+    // A page's own buttons run together are not a job title:
+    // "GmailSearchtabHelpTrainingSend feedback to GoogleTry Gemini..." (6 Nov).
+    if (!ATSTailor.titleReadsAsJob(title)) return false;
     const d = String(job.description || '');
     if (d.length < 150) return false;
-    return /responsibilit|requirement|qualification|what you(?:'ll| will)? (?:do|bring|need)|about the (?:role|job|position)|you (?:have|bring|will)|experience (?:with|in|of)|skills|apply/i.test(d);
+    // Two different signs of a posting, not one: an inbox full of
+    // "Application submitted" emails says "apply" and "skills" too.
+    const CUES = [/responsibilit/i, /requirement|qualification/i, /what you(?:'ll| will)? (?:do|bring|need)/i, /about the (?:role|job|position)/i,
+      /you (?:have|bring|will)\b/i, /experience (?:with|in|of)/i, /\bskills\b/i, /\bapply\b/i, /salary|compensation|benefits/i, /full[- ]time|part[- ]time|contract|remote|hybrid|on-?site/i];
+    return CUES.filter((re) => re.test(d)).length >= 3;
+  }
+
+  /** A heading a job could have: short, words not run together. */
+  static titleReadsAsJob(title) {
+    const t = String(title || '').trim();
+    if (!t || t.length > 140 || t.split(/\s+/).length > 18) return false;
+    // Three or more words glued together ("SearchtabHelpTraining").
+    if (/[a-z][A-Z][a-z]+[A-Z][a-z]+[A-Z]/.test(t.replace(/\b(?:[A-Z][a-z]+){1,2}(?:AI|ML|Ops|DB|JS|QL|Kit|Hub|Lab|Labs|Force|Point|Desk|Script|Shift|Sec)\b/g, ''))) return false;
+    return true;
+  }
+
+  static neverAJobHost(hostname) {
+    const h = String(hostname || '').toLowerCase();
+    return /^(?:mail|calendar|docs|drive|meet|chat|keep|contacts|photos|sheets|slides|accounts|myaccount|translate|news|maps|gemini)\.google\.[a-z.]+$/.test(h)
+      || /(?:^|\.)(?:outlook\.(?:live|office|office365)\.com|mail\.yahoo\.com|mail\.proton\.me|mail\.zoho\.[a-z]+|web\.whatsapp\.com|web\.telegram\.org|app\.slack\.com|teams\.microsoft\.com|discord\.com|notion\.so|chatgpt\.com|chat\.openai\.com|claude\.ai|youtube\.com|facebook\.com|instagram\.com|x\.com|twitter\.com|reddit\.com|stackoverflow\.com|wikipedia\.org|apollo\.io)$/.test(h)
+      || /^(?:www\.)?(?:google|bing|duckduckgo)\.[a-z.]+$/.test(h);
   }
 
   isSupportedHost(hostname) {
@@ -6568,6 +6592,14 @@ class ATSTailor {
       // as a posting; the list only decides who needs that check.
       const url = new URL(tab.url);
       const listedHost = this.isSupportedHost(url.hostname);
+      // Never a job page: mail, calendars, documents, chat and search. On
+      // Gmail the inbox was read as a posting and tailoring started (6 Nov).
+      if (ATSTailor.neverAJobHost(url.hostname)) {
+        this.currentJob = null;
+        this.updateJobDisplay();
+        this.setStatus('Navigate to a job page', 'error');
+        return false;
+      }
 
       const results = await chrome.scripting.executeScript({
         target: { tabId: tab.id },
