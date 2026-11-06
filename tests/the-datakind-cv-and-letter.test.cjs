@@ -44,7 +44,7 @@ console.log('THE POSTING\'S WORD BESIDE YOUR OWN, IN THE BULLET');
   t('a term a bullet already says is not added again', (out.match(/incident response/gi) || []).length === 1, out);
   t('a tool list in brackets is left as it is', /\(Prometheus, Grafana, Datadog\)\./.test(out), out);
   t('work you have not done never enters a bullet', !/•[^\n]*(?:MDM|Help Desk)/.test(out), out);
-  t('it still sits on the Skills section', /Domain:[^\n]*MDM/.test(out), out);
+  t('it still sits on the Skills section', /(?:Domain|Security & IT):[^\n]*MDM/.test(out), out);
   t('polishing twice changes nothing', P.polishCv(out, { asked: ASKED, profileText: PROFILE, company: 'DataKind' }).text === out);
   const five = ['PROFESSIONAL EXPERIENCE', 'Acme \t2020 - 2022', '•  Ran EKS, PySpark, access control, Terraform and PyTorch work across the estate for the client.', 'EDUCATION'];
   const one = P.postingWordBesideYours(five, ['Kubernetes', 'Apache Spark', 'Identity and Access Management'], []);

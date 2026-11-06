@@ -514,7 +514,7 @@
   // A certification, licence or clearance is a fact about you, not a
   // skill: "CompTIA Security+" on a Skills line reads as holding it (5 Nov).
   // One the profile does not name never goes on the CV.
-  const CREDENTIAL = /(?:^|[^\w])(?:CompTIA\b|Security\+|Network\+|A\+(?![\w+])|CISSP|CISM|CISA|CCSP|CEH\b|OSCP|CCNA|CCNP|CCIE|PMP\b|PRINCE2|CSM\b|CSPO|CPA\b|ACCA|CIMA\b|CFA\b|FRM\b|GIAC|ITIL\s*(?:v?\d|Foundation|Expert)|Six Sigma (?:Green|Black) Belt|\w*\s*certifi(?:ed|cation|cate)\b|licen[cs]ed\b|\blicen[cs]e\b|security clearance|chartered\b)/i;
+  const CREDENTIAL = /(?:^|[^\w])(?:CompTIA\b|Security\+|Network\+|A\+(?![\w+])|CISSP|CISM|CISA|CCSP|CEH\b|OSCP|CCNA|CCNP|CCIE|PMP\b|PRINCE2|CSM\b|CSPO|CPA\b|ACCA|CIMA\b|CFA\b|FRM\b|GIAC|ITIL\s*(?:v?\d|Foundation|Expert)|Six Sigma (?:Green|Black) Belt|\w*\s*certifi(?:ed|cations?|cates?)\b|licen[cs]ed\b|\blicen[cs]e\b|security clearance|chartered\b)/i;
   function backedSkillsOnly(lines, profileText, changes, asked) {
     if (!profileText) return lines;
     // A term the posting asks for stays: the skills section is where a
@@ -577,7 +577,7 @@
   // endpoint and workspace tools sitting on a catch-all line move to a
   // "Security & IT" line of their own when there are three or more.
   const NOT_A_SKILL = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{4}|(?:19|20)\d{2}|q[1-4]\s+\d{4}|programming|information|information technology|technology|technologies|ip|tools?|skills?|software|systems?|experience|knowledge|various|etc\.?)$/i;
-  const SECURITY_IT = /^(?:okta|ldap|active directory|azure ad|entra id|sso|single sign-on|saml|scim|oauth|jamf(?: pro)?|fleetdm|intune|kandji|mdm|mobile device management|endpoint management|endpoint security|device management|google workspace|g suite|microsoft 365|office 365|windows|macos|ios|android|chromeos|devsecops|identity and access management|iam|zero trust|siem|edr|xdr|crowdstrike|sentinelone|vulnerability management|patch management|telemetry|1password|yubikey|mfa|multi-factor authentication)$/i;
+  const SECURITY_IT = /^(?:okta|ldap|active directory|office 365|microsoft 365|office 365 \(microsoft 365\)|exchange online|exchange|sharepoint|teams administration|group polic(?:y|ies)|iis|dns|dhcp|tcp\/ip|networking(?: concepts)?|server hardening|service desk|help ?desk|it support|windows server|azure ad(?: connect)?|intune|vpn|firewalls?|backup|disaster recovery|azure ad|entra id|sso|single sign-on|saml|scim|oauth|jamf(?: pro)?|fleetdm|intune|kandji|mdm|mobile device management|endpoint management|endpoint security|device management|google workspace|g suite|microsoft 365|office 365|windows|macos|ios|android|chromeos|devsecops|identity and access management|iam|zero trust|siem|edr|xdr|crowdstrike|sentinelone|vulnerability management|patch management|telemetry|1password|yubikey|mfa|multi-factor authentication)$/i;
   function skillsAPersonWrites(lines, changes) {
     const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
     if (at === -1) return lines;
@@ -620,6 +620,21 @@
         sec = { k: after.k + 0.5, head: 'Security & IT: ', label: 'Security & IT', items: [...new Set(moving)], fresh: true };
         rows.push(sec);
       }
+      changed = true;
+    }
+    // Languages close the section: a skills line under them reads as an
+    // afterthought ("Security & IT" below Languages, 6 Nov).
+    const langRow = rows.find((r) => /^languages?$/i.test(r.label));
+    const lastRowK = Math.max(...rows.map((r) => r.k));
+    if (langRow && rows.some((r) => r !== langRow && r.k > langRow.k && r.items.length)) {
+      const others = rows.filter((r) => r !== langRow).sort((a, b) => a.k - b.k);
+      const slots = rows.map((r) => r.k).filter((k) => Number.isInteger(k)).sort((a, b) => a - b);
+      // Re-seat the rows in order, Languages in the last slot.
+      const order = others.filter((r) => Number.isInteger(r.k)).concat([langRow]);
+      const fresh = rows.filter((r) => !Number.isInteger(r.k));
+      order.forEach((r, i) => { r.k = slots[i]; });
+      fresh.forEach((r) => { if (r.k > langRow.k) r.k = slots[slots.length - 2] + 0.5; });
+      void lastRowK;
       changed = true;
     }
     if (!changed) return lines;

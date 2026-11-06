@@ -7954,6 +7954,8 @@ class ATSTailor {
       // never a requirement, so never counted, shown or added back.
       const NA = (typeof CvPolish !== 'undefined' && CvPolish.NOT_A_SKILL) || null;
       if (NA && NA.test(String(kw).trim())) return false;
+      // Two letters that name no skill ("AZ" from "AZ-104").
+      if (/^[a-z]{1,2}$/.test(k) && !/^(?:ai|ml|bi|qa|ux|ui|go|r|c|it|hr|pm|ar|vr|os|db|3d|5g)$/.test(k)) return false;
       if (this._employerWord && k === this._employerWord) return false;
       // NOT A SKILL: A PLACE OR A KIND OF PERSON. "Ontario Provinces" came
       // from "we are unable to hire employees located in Quebec or Ontario
@@ -8908,7 +8910,10 @@ class ATSTailor {
                     extra.push(cat + ': ' + terms.join(', '));
                   }
                 }
-                if (extra.length) cvLines.splice(end, 0, ...extra);
+                // Above the Languages line, which closes a skills section.
+                let at = end;
+                for (let i = head + 1; i < end; i++) if (/^\s*languages?\s*:/i.test(String(cvLines[i] || ''))) { at = i; break; }
+                if (extra.length) cvLines.splice(at, 0, ...extra);
               }
             }
           } else {
