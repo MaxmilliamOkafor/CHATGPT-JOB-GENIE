@@ -1717,7 +1717,62 @@
     return lines.join('\n');
   }
 
-  const api = { polishCv, polishLetter, letterFloor, linksWhenAsked, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  // ── THEIR NEED, THEN YOUR PROOF ───────────────────────────────────────
+  // A letter is the case for picking you: what the posting asks for, and
+  // the work that shows you have done it (6 Nov). The letter told the
+  // work and never said which need it answered. The first two proof lines
+  // ("At Meta, I...") each gain the posting's own requirement in front of
+  // them, only where the line shows it (named, or implied: Terraform is
+  // infrastructure as code), a hard skill or domain, never a soft skill.
+  function needThenProof(text, opts) {
+    const o = opts || {};
+    const asked = (o.asked || []).map((x) => String(x || '').trim()).filter((x) => x.length > 2);
+    if (!asked.length) return text;
+    const lines = String(text || '').split('\n');
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return text;
+    let end = lines.findIndex((l, i) => i > dear && SIGNOFF.test(l.trim()));
+    if (end === -1) end = lines.length;
+    if (lines.slice(dear + 1, end).some((l) => /You need someone strong in /.test(l))) return text;
+    const T = root.KeywordTaxonomy;
+    const soft = (term) => SOFT_SKILL.test(term) || SOFT_SKILL_ITEM.test(term)
+      || (T && typeof T.categoryOf === 'function' && (() => { try { return /soft skills/i.test(T.categoryOf(term) || ''); } catch (e) { return false; } })())
+      || /^(?:leadership|communication|collaboration|decision making|problem solving|innovation|delivery|english|ownership|judgment|tradeoffs|trade-offs|saas|ai|policy)$/i.test(term);
+    const shows = (sent, term) => new RegExp('(?:^|[^\\w])' + esc(term) + '(?![\\w])', 'i').test(sent)
+      || (T && typeof T.impliedIn === 'function' && (() => { try { return T.impliedIn(sent, term); } catch (e) { return false; } })());
+    const phrase = (term) => (/^[A-Z][a-z]+(?: (?:and|as|of|for|[A-Z][a-z]+))+$/.test(term) ? term.toLowerCase() : term);
+    // Every proof line and every need it shows; the posting's main needs
+    // first, a bare programming language only after them.
+    const LANGUAGE = /^(?:python|java|javascript|typescript|go|golang|c\+\+|c#|rust|ruby|php|scala|kotlin|swift|r|sql|bash|powershell)$/i;
+    const pairs = [];
+    const split = {};
+    for (let i = dear + 1; i < end; i++) {
+      if (!lines[i].trim()) continue;
+      split[i] = sentencesOf(lines[i]);
+      split[i].forEach((sent, k) => {
+        const t = sent.trim();
+        if (!/^At [A-Z][\w&.' -]{1,40},\s+I\s/.test(t)) return;
+        asked.forEach((x, rank) => { if (!soft(x) && shows(t, x)) pairs.push({ i, k, term: x, rank: rank + (LANGUAGE.test(x) ? 1000 : 0) }); });
+      });
+    }
+    pairs.sort((a, b) => a.rank - b.rank);
+    const usedTerm = new Set(), usedSent = new Set(), picked = [];
+    for (const p of pairs) {
+      if (picked.length >= 2) break;
+      const key = p.i + ':' + p.k;
+      if (usedSent.has(key) || usedTerm.has(p.term.toLowerCase())) continue;
+      usedSent.add(key); usedTerm.add(p.term.toLowerCase()); picked.push(p);
+    }
+    if (!picked.length) return text;
+    for (const p of picked) {
+      const t = split[p.i][p.k].trim();
+      split[p.i][p.k] = split[p.i][p.k].replace(t, 'You need someone strong in ' + phrase(p.term) + '. ' + t);
+    }
+    for (const i of new Set(picked.map((p) => p.i))) lines[i] = split[i].join(' ');
+    return lines.join('\n');
+  }
+
+  const api = { polishCv, polishLetter, letterFloor, linksWhenAsked, needThenProof, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

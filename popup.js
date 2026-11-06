@@ -1471,6 +1471,9 @@ class ATSTailor {
           // Never a letter of seventy words: proof and what you would bring, from the CV.
           if (CvPolish.letterFloor) g.coverLetter = CvPolish.letterFloor(g.coverLetter, { cvText: g.cv || '', jobTitle: (this.currentJob && this.currentJob.title) || '',
             company: (this.currentJob && this.currentJob.company) || '', jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '' });
+          // Their need, then your proof: the posting's requirement in front of
+          // the work that shows it.
+          if (CvPolish.needThenProof) g.coverLetter = CvPolish.needThenProof(g.coverLetter, { asked });
           // Links to your work, when the posting asks applicants for them.
           if (CvPolish.linksWhenAsked) g.coverLetter = CvPolish.linksWhenAsked(g.coverLetter, { jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '',
             portfolio: p.portfolio_url || p.website || p.portfolio || '', github: p.github_url || p.github || '' });

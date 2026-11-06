@@ -1005,7 +1005,7 @@
     'SRE': ['on-call', 'oncall', 'incident response', 'error budget', 'reliability target',
       'postmortem', 'post-mortem', 'SLO', 'production incident'],
     'Incident Response': ['on-call', 'oncall', 'postmortem', 'post-mortem', 'production incident',
-      'paged', 'PagerDuty'],
+      'paged', 'PagerDuty', 'incident review'],
     'Scalability': ['billions of requests', 'millions of requests', 'high availability',
       'horizontally', 'load balanc', 'throughput', 'distributed'],
     'CI/CD': ['Jenkins', 'GitHub Actions', 'GitLab CI', 'ArgoCD', 'CircleCI', 'build pipeline',
