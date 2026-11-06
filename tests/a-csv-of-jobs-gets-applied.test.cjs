@@ -36,7 +36,7 @@ t('tab- and semicolon-separated files read too', Q.jobsFromText('Title\tURL\nPM\
 const pop = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
 t('the popup\'s CSV panel uses the same reader', /BulkQueue\.jobsFromText\(this\.bulkCsvRaw\)/.test(pop) && !/line\.split\(','\)/.test(pop), 'first column only');
 t('the dashboard uses it', /Q\.jobsFromText\(text\)/.test(fs.readFileSync(path.join(DIR, 'bulk-apply.js'), 'utf8')), 'every link');
-t('any site is read; one off the list must read as a posting', !/setStatus\(`Unsupported: \$\{url\.hostname\}`/.test(pop) && /if \(!listedHost && !ATSTailor\.looksLikePosting\(fresh\)\)/.test(pop), 'host list still refuses');
+t('any site is read; one off the list must read as a posting', !/setStatus\(`Unsupported: \$\{url\.hostname\}`/.test(pop) && /if \(!listedHost && !ATSTailor\.looksLikePosting\(fresh, tab\.url\)\)/.test(pop), 'host list still refuses');
 t('the attach module is put on a page where no script answers', /attachByInjection\(tabId, message\)/.test(pop) && /files: \['document-attachments\.js'\]/.test(pop), 'no fallback');
 
 const eng = fs.readFileSync(path.join(DIR, 'apply-engine.js'), 'utf8');

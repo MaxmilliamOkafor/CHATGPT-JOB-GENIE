@@ -6524,9 +6524,17 @@ class ATSTailor {
   }
 
   /** A page off the known hosts counts as a posting when it reads like one. */
-  static looksLikePosting(job) {
+  static looksLikePosting(job, pageUrl) {
     if (!job || !String(job.title || '').trim()) return false;
     const title = String(job.title || '').trim();
+    // POSITIVE PROOF, ON ANY SITE OFF THE JOB-BOARD LIST (6 Nov). Gmail was
+    // read as a posting; a list of wrong sites can never be complete, so a
+    // page has to show it is a job: the page's own JobPosting data, a job
+    // address (/jobs/, /careers/, a job id), or a heading that names a role.
+    const url = String(pageUrl || job.url || '');
+    const jobAddress = /\/(?:jobs?|careers?|positions?|openings?|vacanc(?:y|ies)|requisitions?|postings?|opportunit(?:y|ies)|join-us|work-with-us|apply)(?:[\/?#._-]|$)|[?&](?:gh_jid|jobid|job_id|jid|req(?:uisition)?_?id|posting_?id|lever-origin)=|\b(?:jobs|careers)\./i.test(url);
+    const ROLE_WORD = /\b(?:engineer|developer|architect|analyst|scientist|manager|director|lead|head|consultant|specialist|designer|administrator|officer|associate|executive|coordinator|technician|intern|accountant|advisor|adviser|representative|recruiter|assistant|nurse|teacher|operator|writer|editor|product owner|vp|president|programmer|strategist|researcher|partner)s?\b/i;
+    if (!job.hasJobPostingData && !jobAddress && !ROLE_WORD.test(title)) return false;
     // A page's own buttons run together are not a job title:
     // "GmailSearchtabHelpTrainingSend feedback to GoogleTry Gemini..." (6 Nov).
     if (!ATSTailor.titleReadsAsJob(title)) return false;
@@ -6543,6 +6551,10 @@ class ATSTailor {
   static titleReadsAsJob(title) {
     const t = String(title || '').trim();
     if (!t || t.length > 140 || t.split(/\s+/).length > 18) return false;
+    // An article or a question, not a role: "How I got my first developer
+    // job", "Why remote work is here to stay", "Top 10 interview tips?".
+    if (/\?\s*$/.test(t) || /^(?:how|why|what|when|where|who|which|is|are|can|do|does|should|will|top \d+|\d+ (?:ways|tips|things|reasons))\b/i.test(t)) return false;
+    if (/\b(?:I|I'm|I've|my|me)\b/.test(t)) return false;
     // Three or more words glued together ("SearchtabHelpTraining").
     if (/[a-z][A-Z][a-z]+[A-Z][a-z]+[A-Z]/.test(t.replace(/\b(?:[A-Z][a-z]+){1,2}(?:AI|ML|Ops|DB|JS|QL|Kit|Hub|Lab|Labs|Force|Point|Desk|Script|Shift|Sec)\b/g, ''))) return false;
     return true;
@@ -6627,7 +6639,7 @@ class ATSTailor {
         this.setStatus('This is a results list. Open a job posting.', 'error');
         return false;
       }
-      if (!listedHost && !ATSTailor.looksLikePosting(fresh)) {
+      if (!listedHost && !ATSTailor.looksLikePosting(fresh, tab.url)) {
         this.currentJob = null;
         this.updateJobDisplay();
         this.setStatus('No job posting found on this page', 'error');
@@ -8921,6 +8933,17 @@ class ATSTailor {
    * 
    * UI updates at each stage for responsiveness
    */
+  /** Never tailor on mail, chat, documents or search, whatever was detected. */
+  _onNeverAJobHost() {
+    let never = false;
+    try { never = !!(this.currentJob && this.currentJob.url && ATSTailor.neverAJobHost(new URL(this.currentJob.url).hostname)); } catch (e) {}
+    if (!never) return false;
+    this.currentJob = null;
+    if (this.updateJobDisplay) this.updateJobDisplay();
+    this.showToast('This page is not a job posting. Open the job itself.', 'error');
+    return true;
+  }
+
   async tailorDocuments(options = {}) {
     if (!this.currentJob) {
       this.showToast(this._notAJobHeading
@@ -8935,6 +8958,7 @@ class ATSTailor {
       this.showToast('This page is not a job posting ("' + String(this.currentJob.title || '').slice(0, 60) + '"). Open the job itself.', 'error');
       throw new Error('Not a job posting: ' + String(this.currentJob.title || '').slice(0, 60));
     }
+    if (this._onNeverAJobHost()) return;
     // THE GAUGE IS AN ANSWER, NOT A PROGRESS BAR.
     //
     // Coverage is measured four times during a run -- once on the raw
@@ -13321,6 +13345,8 @@ function extractJobInfoFromPageInjected() {
         let data = JSON.parse(script.textContent);
         if (Array.isArray(data)) data = data.find(d => d['@type'] === 'JobPosting');
         if (data?.['@type'] === 'JobPosting') {
+          // The page says itself that it is a posting (read by looksLikePosting).
+          result.hasJobPostingData = true;
           if (!result.title && data.title) result.title = data.title;
           if (!result.company && data.hiringOrganization?.name) {
             result.company = data.hiringOrganization.name;
