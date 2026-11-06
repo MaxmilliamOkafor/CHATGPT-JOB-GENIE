@@ -5817,6 +5817,7 @@ class ATSTailor {
 
   /** The same, across priority tiers: a higher tier keeps the requirement. */
   canonicaliseTiers(keywordsObj) {
+    ATSTailor._employerWord = String((this.currentJob && this.currentJob.company) || '').replace(/,?\s+(?:inc|ltd|llc|plc|gmbh|corp)\.?$/i, '').toLowerCase().trim();
     const TX = typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy
       : (typeof window !== 'undefined' ? window.KeywordTaxonomy : null);
     const obj = keywordsObj || {};
@@ -7948,6 +7949,12 @@ class ATSTailor {
       const k = String(kw == null ? '' : kw).toLowerCase().trim();
       if (!k || junk.has(k)) return false;
       if (this.isCriterion(kw)) return false;
+      // A date or a word that names no skill ("June 2025", "IP",
+      // "Information", "Programming"), and the employer's own name (6 Nov):
+      // never a requirement, so never counted, shown or added back.
+      const NA = (typeof CvPolish !== 'undefined' && CvPolish.NOT_A_SKILL) || null;
+      if (NA && NA.test(String(kw).trim())) return false;
+      if (this._employerWord && k === this._employerWord) return false;
       // NOT A SKILL: A PLACE OR A KIND OF PERSON. "Ontario Provinces" came
       // from "we are unable to hire employees located in Quebec or Ontario
       // Provinces" and "Technical Consultants" from "work with Project
@@ -8045,6 +8052,7 @@ class ATSTailor {
    * OPTIMIZED: Calculate match score with single-pass matching
    */
   calculateMatchScore(cvText, keywords) {
+    ATSTailor._employerWord = String((this.currentJob && this.currentJob.company) || '').replace(/,?\s+(?:inc|ltd|llc|plc|gmbh|corp)\.?$/i, '').toLowerCase().trim();
     const asked = ATSTailor.requirementsOnly(keywords?.all || []);
     const result = window.DynamicScore.calculateDynamicMatch(cvText, asked);
     return {matchScore:result.score, matchedKeywords:result.matched, missingKeywords:result.missing};

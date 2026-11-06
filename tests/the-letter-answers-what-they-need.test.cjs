@@ -13,7 +13,7 @@ for (const f of ['keyword-taxonomy.js', 'jd-requirements.js', 'recruiter-audit.j
 const P = require(path.join(DIR, 'cv-polish.js'));
 console.log = quiet;
 
-const L = ['Dear Hiring Team,', 'I am applying for the Senior Corporate Security Engineer role at GitLab. At Citigroup, I enabled the investigations team to clear a two-year backlog by redesigning alert scoring in Python.',
+const L = ['Dear Hiring Team,', 'GitLab keeps a remote company secure. At Citigroup, I enabled the investigations team to clear a two-year backlog by redesigning alert scoring in Python.',
   'At Meta, I resolved a production failure that had recurred monthly for over a year by leading the incident review.',
   'At Accenture, I reduced environment provisioning to a single automated pipeline run, authoring the Terraform modules.',
   'I am available for a call whenever suits you.', 'Kind regards,', 'Max'].join('\n');
@@ -26,5 +26,10 @@ t('never a soft skill', !/strong in leadership/i.test(P.needThenProof(L.replace(
 t('a need the line does not show is never claimed', P.needThenProof(L, { asked: ['Kubernetes', 'Okta'] }) === L);
 t('running it twice changes nothing', P.needThenProof(out, { asked: ASKED }) === out);
 t('the popup runs it with the posting\'s requirements', /CvPolish\.needThenProof\(g\.coverLetter, \{ asked \}\)/.test(require('fs').readFileSync(path.join(DIR, 'popup.js'), 'utf8')));
+// A letter still opening "I am applying for..." opens with what the role asks for.
+const opening = P.needThenProof(L.replace('GitLab keeps a remote company secure.', 'I am applying for the Senior Corporate Security Engineer role at GitLab.'), { asked: ASKED });
+t('"I am applying for..." becomes what the role asks for', /The Senior Corporate Security Engineer role at GitLab asks for infrastructure as code and incident response, and I have done both\./.test(opening) && !/I am applying/.test(opening), opening);
+t('...and the proof lines follow without a second lead-in', !/You need someone strong in/.test(opening), opening);
+t('a need implied only loosely is never claimed', !/escalation management/i.test(P.needThenProof(L, { asked: ['Escalation Management'] })));
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
 if (FAIL) process.exit(1);

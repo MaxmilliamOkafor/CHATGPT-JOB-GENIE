@@ -576,7 +576,7 @@
   // is a date or a word that names no skill comes off, and identity,
   // endpoint and workspace tools sitting on a catch-all line move to a
   // "Security & IT" line of their own when there are three or more.
-  const NOT_A_SKILL = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{4}|(?:19|20)\d{2}|q[1-4]\s+\d{4}|programming|information technology|technology|technologies|ip|tools?|skills?|software|systems?|experience|knowledge|various|etc\.?)$/i;
+  const NOT_A_SKILL = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{4}|(?:19|20)\d{2}|q[1-4]\s+\d{4}|programming|information|information technology|technology|technologies|ip|tools?|skills?|software|systems?|experience|knowledge|various|etc\.?)$/i;
   const SECURITY_IT = /^(?:okta|ldap|active directory|azure ad|entra id|sso|single sign-on|saml|scim|oauth|jamf(?: pro)?|fleetdm|intune|kandji|mdm|mobile device management|endpoint management|endpoint security|device management|google workspace|g suite|microsoft 365|office 365|windows|macos|ios|android|chromeos|devsecops|identity and access management|iam|zero trust|siem|edr|xdr|crowdstrike|sentinelone|vulnerability management|patch management|telemetry|1password|yubikey|mfa|multi-factor authentication)$/i;
   function skillsAPersonWrites(lines, changes) {
     const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
@@ -1192,6 +1192,16 @@
           const under = titleEmployer(o.cvText || '', name);
           return under ? 'At ' + under + ', ' + i : m0;
         });
+        // "I would bring hands-on Python and Terraform from that work" after
+        // the letter has named both says nothing new (6 Nov).
+        {
+          const bring = /^For the .+? role(?: at [^,]+)?, I would bring hands-on (.+?) from that work\.$/.exec(s.trim());
+          if (bring) {
+            const rest = out.slice(dear + 1).join(' ').replace(s, '');
+            const tools = bring[1].split(/,\s*|\s+and\s+/).filter(Boolean);
+            if (tools.length && tools.every((x) => new RegExp('(?:^|[^\\w])' + esc(x) + '(?![\\w])', 'i').test(rest))) continue;
+          }
+        }
         // A tool list in brackets, "(Python, Go and C++)", or a keyword
         // gloss, "(Infrastructure as Code)", is CV shorthand: in a letter it
         // is the tell that the sentence was pasted from the CV (6 Nov).
@@ -1764,14 +1774,20 @@
     if (dear === -1) return text;
     let end = lines.findIndex((l, i) => i > dear && SIGNOFF.test(l.trim()));
     if (end === -1) end = lines.length;
-    if (lines.slice(dear + 1, end).some((l) => /You need someone strong in /.test(l))) return text;
+    if (lines.slice(dear + 1, end).some((l) => /You need someone strong in |^The .+? (?:role|position)(?: at [^.]+)? asks for /.test(l.trim()))) return text;
     const T = root.KeywordTaxonomy;
     const soft = (term) => SOFT_SKILL.test(term) || SOFT_SKILL_ITEM.test(term)
       || (T && typeof T.categoryOf === 'function' && (() => { try { return /soft skills/i.test(T.categoryOf(term) || ''); } catch (e) { return false; } })())
       || /^(?:leadership|communication|collaboration|decision making|problem solving|innovation|delivery|english|ownership|judgment|tradeoffs|trade-offs|saas|ai|policy)$/i.test(term);
+    // Named in the line, or implied only where the implication is exact
+    // (Terraform is infrastructure as code). "Escalation management" was
+    // read into an anti-money-laundering result (6 Nov).
+    const SAFE_IMPLIED = /^(?:infrastructure as code|incident response|ci\/cd|observability|monitoring|machine learning|data engineering|cloud infrastructure|microservices|testing|mlops|security)$/i;
     const shows = (sent, term) => new RegExp('(?:^|[^\\w])' + esc(term) + '(?![\\w])', 'i').test(sent)
-      || (T && typeof T.impliedIn === 'function' && (() => { try { return T.impliedIn(sent, term); } catch (e) { return false; } })());
-    const phrase = (term) => (/^[A-Z][a-z]+(?: (?:and|as|of|for|[A-Z][a-z]+))+$/.test(term) ? term.toLowerCase() : term);
+      || (SAFE_IMPLIED.test(term) && T && typeof T.impliedIn === 'function' && (() => { try { return T.impliedIn(sent, term); } catch (e) { return false; } })());
+    // A tool keeps its capital ("Python"); a common word does not ("automation").
+    const phrase = (term, sent) => (new RegExp('(?:^|[^\\w])' + esc(term) + '(?![\\w])').test(sent || '') && !/^[A-Z][a-z]+(?: (?:and|as|of|for|[A-Z][a-z]+))+$/.test(term)
+      ? term : (/^[A-Z][a-z]+(?:\s|$)/.test(term) && !/[A-Z].*[A-Z]/.test(term.slice(1).replace(/ (?:and|as|of|for) /g, ' ')) || /^[A-Z][a-z]+(?: (?:and|as|of|for|[A-Z][a-z]+))+$/.test(term) ? term.toLowerCase() : term));
     // Every proof line and every need it shows; the posting's main needs
     // first, a bare programming language only after them.
     const LANGUAGE = /^(?:python|java|javascript|typescript|go|golang|c\+\+|c#|rust|ruby|php|scala|kotlin|swift|r|sql|bash|powershell)$/i;
@@ -1782,8 +1798,10 @@
       split[i] = sentencesOf(lines[i]);
       split[i].forEach((sent, k) => {
         const t = sent.trim();
-        if (!/^At [A-Z][\w&.' -]{1,40},\s+I\s/.test(t)) return;
-        asked.forEach((x, rank) => { if (!soft(x) && shows(t, x)) pairs.push({ i, k, term: x, rank: rank + (LANGUAGE.test(x) ? 1000 : 0) }); });
+        if (!/^(?:At [A-Z][\w&.' -]{1,40},\s+I|I also)\s/.test(t)) return;
+        // The role's needs before single tools, tools before a bare language.
+        const tool = (x) => /^[A-Z][\w.+#-]*$/.test(x) && new RegExp('(?:^|[^\\w])' + esc(x) + '(?![\\w])').test(t);
+        asked.forEach((x, rank) => { if (!soft(x) && shows(t, x)) pairs.push({ i, k, term: x, rank: rank + (LANGUAGE.test(x) ? 1000 : tool(x) ? 500 : 0) }); });
       });
     }
     pairs.sort((a, b) => a.rank - b.rank);
@@ -1795,15 +1813,27 @@
       usedSent.add(key); usedTerm.add(p.term.toLowerCase()); picked.push(p);
     }
     if (!picked.length) return text;
+    // A letter still opening "I am applying for the X role at Y." opens
+    // with what the role asks for instead, and the proof lines follow.
+    const firstAt = Object.keys(split).map(Number).sort((a, b) => a - b)[0];
+    const open = firstAt !== undefined ? /^I am (?:applying|writing to apply) for (the .+? (?:role|position))(?: at ([^.]+))?\.$/i.exec((split[firstAt][0] || '').trim()) : null;
+    if (open) {
+      const needs = picked.map((p) => phrase(p.term, split[p.i][p.k]));
+      const at = open[2] ? ' at ' + open[2].trim() : '';
+      const what = needs.length === 1 ? needs[0] : needs.slice(0, -1).join(', ') + ' and ' + needs[needs.length - 1];
+      split[firstAt][0] = split[firstAt][0].replace(open[0], 'The ' + open[1].replace(/^the /i, '') + at + ' asks for ' + what + (needs.length > 1 ? ', and I have done both.' : ', and I have done it.'));
+      lines[firstAt] = split[firstAt].join(' ');
+      return lines.join('\n');
+    }
     for (const p of picked) {
       const t = split[p.i][p.k].trim();
-      split[p.i][p.k] = split[p.i][p.k].replace(t, 'You need someone strong in ' + phrase(p.term) + '. ' + t);
+      split[p.i][p.k] = split[p.i][p.k].replace(t, 'You need someone strong in ' + phrase(p.term, t) + '. ' + t);
     }
     for (const i of new Set(picked.map((p) => p.i))) lines[i] = split[i].join(' ');
     return lines.join('\n');
   }
 
-  const api = { polishCv, polishLetter, letterFloor, linksWhenAsked, needThenProof, openWithThem, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { polishCv, polishLetter, letterFloor, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
