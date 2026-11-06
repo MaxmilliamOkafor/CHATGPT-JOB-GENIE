@@ -5,6 +5,16 @@
 try { importScripts('audit-log.js'); } catch (e) {}
 console.log('[ATS Tailor] Background service worker started');
 try { importScripts('quiet-tab.js'); } catch (e) {}
+// The follow-up window is minimised once the popup closes, never while it
+// is open: taking focus from the popup closes it (6 Nov).
+try {
+  chrome.runtime.onConnect.addListener((port) => {
+    if (!port || port.name !== 'jg-popup') return;
+    port.onDisconnect.addListener(() => {
+      try { if (globalThis.QuietTab && QuietTab.tuckAway) QuietTab.tuckAway(); } catch (e) {}
+    });
+  });
+} catch (e) {}
 try {
   importScripts('contact-enrichment.js', 'apollo-browser.js');
 } catch (e) {

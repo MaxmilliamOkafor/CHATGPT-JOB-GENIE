@@ -1172,6 +1172,9 @@ class ATSTailor {
     document.getElementById('followupTestBtn')?.addEventListener('click', () => this.followupSend({ test: true }));
     document.getElementById('followupSendBtn')?.addEventListener('click', () => this.followupSend({ test: false }));
     this.followupStatusBind();
+    // Tells the background script when this popup closes, so it can tuck the
+    // follow-up window away then rather than while you are using the popup.
+    try { if (!/followupTab=/.test(location.search || '')) chrome.runtime.connect({ name: 'jg-popup' }); } catch (e) {}
 
     // NEW: Automatic Autofill Toggle (Workday panel)
     document.getElementById('workdayAutofillToggle')?.addEventListener('change', (e) => {

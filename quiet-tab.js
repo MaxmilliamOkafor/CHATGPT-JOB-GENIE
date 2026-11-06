@@ -22,7 +22,15 @@
     // Windows can show a window it was asked to open minimised (6 Nov: the
     // follow-up runner appeared over the job page), so it is minimised
     // again once open, and whenever it is used.
-    const tuck = async (wid) => { try { await chrome.windows.update(wid, { state: 'minimized' }); } catch (e) {} };
+    // Never from the open popup: minimising another window takes focus,
+    // and Chrome closes a popup that loses focus ("after Tailor my
+    // extension pop-up closes", 6 Nov). The background script tucks the
+    // window away once the popup closes (background.js, jg-popup port).
+    const inPopup = typeof location !== 'undefined' && /popup\.html$/.test(location.pathname || '') && !/followupTab=/.test(location.search || '');
+    const tuck = async (wid) => {
+      if (inPopup) return;
+      try { const w = await chrome.windows.get(wid); if (w && w.state !== 'minimized') await chrome.windows.update(wid, { state: 'minimized' }); } catch (e) {}
+    };
     if (id) {
       try { const t = await chrome.tabs.create({ windowId: id, url, active: false }); await tuck(id); return t; } catch (e) {}
     }
@@ -37,7 +45,14 @@
     return chrome.tabs.create({ url, active: false });
   }
 
-  const api = { open, KEY };
+  /** Minimise the quiet window if it is showing (called when the popup closes). */
+  async function tuckAway() {
+    const id = await windowId();
+    if (!id) return;
+    try { const w = await chrome.windows.get(id); if (w && w.state !== 'minimized') await chrome.windows.update(id, { state: 'minimized' }); } catch (e) {}
+  }
+
+  const api = { open, tuckAway, KEY };
   root.QuietTab = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

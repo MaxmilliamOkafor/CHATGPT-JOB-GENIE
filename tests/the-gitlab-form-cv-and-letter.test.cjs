@@ -54,7 +54,10 @@ const ME = { first_name: 'Max', last_name: 'Okafor', phone: '+353 087 426 1508',
   const engine = fs.readFileSync(path.join(DIR, 'apply-engine.js'), 'utf8');
   t('a question that appears after another is answered gets a second pass', /setTimeout\(r, 700\)\);\s*const again = await core\.fillContainer\(document, profile/.test(engine));
   const quietTab = fs.readFileSync(path.join(DIR, 'quiet-tab.js'), 'utf8');
-  t('the follow-up window is minimised again once open', /windows\.update\(wid, \{ state: 'minimized' \}\)/.test(quietTab) && /await tuck\(w\.id\);/.test(quietTab));
+  t('the follow-up window is minimised again once open, never from the open popup', /if \(inPopup\) return;/.test(quietTab) && /await tuck\(w\.id\);/.test(quietTab));
+  const bg = fs.readFileSync(path.join(DIR, 'background.js'), 'utf8');
+  const pop = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
+  t('...the background tucks it away when the popup closes', /port\.name !== 'jg-popup'/.test(bg) && /QuietTab\.tuckAway\(\)/.test(bg) && /chrome\.runtime\.connect\(\{ name: 'jg-popup' \}\)/.test(pop));
 
   console.log('\nTHE SKILLS SECTION');
   const cv = ['Max Okafor', 'PROFESSIONAL EXPERIENCE', 'Meta', 'Software Engineer | Dublin', 'January 2023 - Present', '•  Built ads services in Python.',
