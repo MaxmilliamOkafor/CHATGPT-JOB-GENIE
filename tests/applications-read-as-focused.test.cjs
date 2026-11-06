@@ -62,6 +62,6 @@ test('Daily Job Search leaves out intern and junior jobs once by default', () =>
 // the notice period and the languages line are built from.
 test('the tailoring request carries citizenship, work rights, notice period and languages', () => {
   const pop = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8');
-  const req = pop.slice(pop.indexOf("fetch(`${SUPABASE_URL}/functions/v1/tailor-application`"), pop.indexOf("}).finally(() => clearTimeout(tailorTimeoutId));"));
+  const req = pop.slice(pop.indexOf("fetch(`${SUPABASE_URL}/functions/v1/tailor-application?keepalive=1`"), pop.indexOf("}).finally(() => clearTimeout(tailorTimeoutId));"));
   for (const k of ['citizenship:', 'workAuthorizedCountries:', 'noticePeriod:', 'languages:']) assert.ok(req.includes(k), k + ' is sent');
 });

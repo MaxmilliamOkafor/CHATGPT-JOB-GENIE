@@ -2901,7 +2901,7 @@
       } catch (e) { openingStory = null; }
 
       // Call tailor API
-      const response = await fetch(`${SUPABASE_URL}/functions/v1/tailor-application`, {
+      const response = await fetch(`${SUPABASE_URL}/functions/v1/tailor-application?keepalive=1`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

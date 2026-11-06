@@ -9315,7 +9315,9 @@ class ATSTailor {
       // last message the whole time.
       const tailorTimeoutId = setTimeout(() => tailorController.abort(), 240_000);
 
-      return fetch(`${SUPABASE_URL}/functions/v1/tailor-application`, {
+      // ?keepalive=1: the website sends a space every 15 seconds while it
+      // works, so its host does not stop a long run as idle (6 Nov).
+      return fetch(`${SUPABASE_URL}/functions/v1/tailor-application?keepalive=1`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -9471,6 +9473,8 @@ class ATSTailor {
       let result;
       try {
         const responseText = await response.text();
+        // Only the keep-alive spaces: the host stopped the run before it finished.
+        if (!responseText.trim()) throw Object.assign(new Error('The tailoring took too long and the website stopped it. Press Extract & Apply again.'), { emptyKeepAlive: true });
         
         // Try to parse as JSON
         try {
@@ -9509,6 +9513,7 @@ class ATSTailor {
           }
         }
       } catch (textError) {
+        if (textError && textError.emptyKeepAlive) throw textError;
         console.error('[ATS Tailor] Failed to read response text:', textError);
         throw new Error('Failed to read server response. Please try again.');
       }
