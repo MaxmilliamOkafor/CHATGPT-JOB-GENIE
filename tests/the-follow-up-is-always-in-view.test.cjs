@@ -10,7 +10,8 @@ const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const html = read('popup.html'), pop = read('popup.js'), run = read('followup-runner.js');
 t('the status line sits under the main button', html.indexOf('id="followupStatusLine"') > html.indexOf('id="tailorBtn"') && html.indexOf('id="followupStatusLine"') < html.indexOf('id="progressContainer"'));
 t('it shows the last result and follows every change', /followup_last_outcome/.test(pop.slice(pop.indexOf('  followupStatusBind() {'), pop.indexOf('  followupStatusBind() {') + 3000)) && /chrome\.storage\.onChanged\.addListener\(\(changes, area\) => \{ if \(area === 'local' && changes\.followup_last_outcome\)/.test(pop));
-t('the button shows while waiting or after it gave up', /o\.state === 'waiting' \|\| o\.state === 'not-submitted'/.test(pop));
+// 6 Nov: no button to press. The email sends by itself once the CV is attached.
+t('there is no send button to press: it stays hidden', /\/\/ No button to press \(6 Nov\)[\s\S]{0,200}btn\.classList\.add\('hidden'\);/.test(pop));
 t('while waiting, the press counts as the confirmation', /jg_followup_send_now: \{ at: Date\.now\(\) \}/.test(pop) && /if \(await sendNowAsked\(h\)\) return 'confirmed';/.test(run));
 t('...during the Gmail wait as well', /await mailConfirms\(h\) \|\| await sendNowAsked\(h\)/.test(run));
 t('a follow-up that gave up is kept a day, to send without waiting', /jg_followup_missed/.test(run) && /waitForSubmit: false/.test(pop) && /\?followupTab=' \+ \(all\[id\]\.tab \|\| 0\) \+ '&handoff=' \+ id/.test(pop));

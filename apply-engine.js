@@ -641,6 +641,16 @@
       _jobLocation: (o.docs && o.docs.location) || pageLocation(),
     });
     const res = await core.fillContainer(document, profile, { allowConsent: true });
+    // A QUESTION THAT APPEARS ONCE ANOTHER IS ANSWERED. Greenhouse shows
+    // "Please identify your race" only after "Are you Hispanic/Latino?"
+    // is answered (GitLab, 6 Nov), so the one pass left it empty. A second
+    // pass a moment later fills what has appeared; anything already
+    // filled, by you or the first pass, is left as it is.
+    try {
+      await new Promise((r) => setTimeout(r, 700));
+      const again = await core.fillContainer(document, profile, { allowConsent: true });
+      if (res && again && typeof again.filled === 'number') res.filled = (res.filled || 0) + again.filled;
+    } catch (e) {}
 
     // GREENHOUSE PUBLISHES ITS OWN QUESTION LIST: the exact wording, whether
     // each is required, and every dropdown choice. Its dropdowns are

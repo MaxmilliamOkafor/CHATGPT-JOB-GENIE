@@ -1422,7 +1422,10 @@ class ATSTailor {
         // bullet's list (one never named in the profile) can be told apart.
         // professional_experience is where the website saves your bullets.
         const exp = [].concat(p.professional_experience || p.work_experience || p.experience || p.professionalExperience || []);
-        const profileText = [p.skills, p.technical_skills, p.summary, p.base_cv, JSON.stringify(exp), JSON.stringify(p.relevant_projects || p.projects || [])]
+        // Certifications count as yours: "Certified Kubernetes Administrator
+        // (CKA)" on the profile backs CKA on the CV (6 Nov).
+        const profileText = [p.skills, p.technical_skills, p.summary, p.base_cv, JSON.stringify(exp), JSON.stringify(p.relevant_projects || p.projects || []),
+          JSON.stringify(p.certifications || []), JSON.stringify(p.achievements || [])]
           .map((x) => (typeof x === 'string' ? x : x ? JSON.stringify(x) : '')).join(' ');
         const where = String((this.currentJob && this.currentJob.location) || '');
         const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
@@ -2698,7 +2701,9 @@ class ATSTailor {
       if (here && o.job && norm(o.job) !== here) { line.classList.add('hidden'); return; }
       text.textContent = '✉️ Follow-up' + (o.job ? ' (' + o.job + ')' : '') + ', ' + new Date(o.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ': ' + o.message;
       line.classList.remove('hidden');
-      btn.classList.toggle('hidden', !(o.state === 'waiting' || o.state === 'not-submitted'));
+      // No button to press (6 Nov): the email sends by itself once your CV
+      // is attached and the tab closes, moves on, or 30 minutes pass.
+      btn.classList.add('hidden');
     };
     this._renderFollowupStatus = render;
     render().catch(() => {});

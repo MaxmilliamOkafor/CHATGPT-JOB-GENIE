@@ -35,7 +35,7 @@ const ME = { first_name: 'Maxmilliam', last_name: 'Okafor', phone: '+353 087 426
 
 test('beside a +353 picker the phone box gets the number after the code', async () => {
   const doc = await fill(GREENHOUSE, ME);
-  assert.equal(doc.getElementById('phone').value, '87 426 1508');
+  assert.equal(doc.getElementById('phone').value, '874261508');
 });
 
 test('with no picker the whole number is written, as before', async () => {
@@ -44,13 +44,13 @@ test('with no picker the whole number is written, as before', async () => {
 });
 
 test('the national number, for any country', () => {
-  assert.equal(core._nationalPhone('+353 087 426 1508', '+353', { afterCode: true }), '87 426 1508');
+  assert.equal(core._nationalPhone('+353 087 426 1508', '+353', { afterCode: true }), '874261508');
   assert.equal(core._nationalPhone('+3530874261508', '+353', { afterCode: true }), '874261508');
-  assert.equal(core._nationalPhone('+44 7700 900123', '+44', { afterCode: true }), '7700 900123');
-  assert.equal(core._nationalPhone('00353 87 426 1508', '+353', { afterCode: true }), '87 426 1508');
-  assert.equal(core._nationalPhone('087 426 1508', '+353', { afterCode: true }), '87 426 1508');
+  assert.equal(core._nationalPhone('+44 7700 900123', '+44', { afterCode: true }), '7700900123');
+  assert.equal(core._nationalPhone('00353 87 426 1508', '+353', { afterCode: true }), '874261508');
+  assert.equal(core._nationalPhone('087 426 1508', '+353', { afterCode: true }), '874261508');
   // Italy dials its 0 after the code.
-  assert.equal(core._nationalPhone('+39 06 1234 5678', '+39', { afterCode: true }), '06 1234 5678');
+  assert.equal(core._nationalPhone('+39 06 1234 5678', '+39', { afterCode: true }), '0612345678');
   // A number from another country than the picker shows is left whole.
   assert.equal(core._nationalPhone('+44 7700 900123', '+353', { afterCode: true }), '+44 7700 900123');
   // The old behaviour without a picker is unchanged.
@@ -59,7 +59,7 @@ test('the national number, for any country', () => {
 
 test('a phone box that already holds the code twice is put right', async () => {
   const doc = await fill(GREENHOUSE.replace('<input id="phone" type="tel">', '<input id="phone" type="tel" value="+3530874261508">'), ME);
-  assert.equal(doc.getElementById('phone').value, '87 426 1508');
+  assert.equal(doc.getElementById('phone').value, '874261508');
 });
 
 test('a number you typed yourself without the code is left alone', async () => {

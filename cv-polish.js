@@ -112,14 +112,15 @@
   const GROUPS = [
     ['Programming', /^(python|java|javascript|typescript|c\+\+|c#|go|golang|rust|ruby|php|scala|kotlin|swift|r|sql|t-sql|pl\/sql|bash|shell|powershell|html|css|matlab|vba|\.net|asp\.net|vb\.net)$/i],
     ['Frameworks', /\b(react|node(?:\.js)?|next\.js|angular|vue|django|flask|fastapi|spring|graphql|rest(?:ful)?(?: apis?)?|\.net|express|front[- ]?end|back[- ]?end|full[- ]?stack)\b/i],
-    ['Cloud & DevOps', /\b(aws|azure|gcp|google cloud|kubernetes|docker|terraform|ansible|helm|jenkins|github actions|gitlab ci|ci\/cd|argo ?cd|linux|serverless|cloudformation|devops|sre|prometheus|grafana|datadog|microservices)\b/i],
+    ['Cloud & DevOps', /\b(aws|azure|gcp|google cloud|kubernetes|docker|terraform|ansible|helm|jenkins|github actions|gitlab ci|ci\/cd|argo ?cd|linux|serverless|cloudformation|devops|sre|prometheus|grafana|datadog|microservices|git|gitops|github|gitlab|version control|continuous integration|continuous delivery|shell scripting|infrastructure as code|platform engineering|observability)\b/i],
     ['Data & ML', /\b(spark|pyspark|presto|trino|sql server|postgres(?:ql)?|mysql|mongodb|airflow|kafka|etl|elt|data pipelines?|dbt|snowflake|databricks|bigquery|redshift|hadoop|pandas|numpy|pytorch|tensorflow|scikit|keras|machine learning|deep learning|ml|ai|llms?|rag|nlp|computer vision|power bi|tableau|looker|excel|statistics|analytics|data modelling|data modeling|mlflow)\b/i],
-    ['Risk & Compliance', /\b(iso ?27001|iso ?42001|soc ?2|gdpr|nist|risk|compliance|grc|audit|aml|kyc|dora|nis2|sox|pci|hipaa|controls?|governance|privacy)\b/i],
+    ['Risk & Compliance', /\b(iso ?27001|iso ?42001|soc ?2|gdpr|nist|risk|compliance|grc|audit|aml|kyc|dora|nis2|sox|pci|hipaa|(?<!version )controls?|governance|privacy)\b/i],
   ];
   const SPOKEN = /^(english|irish|french|spanish|german|italian|portuguese|dutch|polish|mandarin|chinese|cantonese|japanese|korean|arabic|hindi|russian|turkish|swedish|danish|norwegian|finnish|greek|romanian|hungarian|czech|ukrainian|yoruba|igbo|hausa)\b/i;
   const RTW = /\b(citizen|citizenship|sponsorship|right to work|work permit|visa)\b/i;
   const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL PROFICIENCIES|CORE COMPETENCIES)$/;
   const isHeading = (t) => /^[A-Z][A-Z &/-]{3,}$/.test(t);
+  const ROLE_TITLE_HEAD = /\b(?:engineer|developer|analyst|manager|architect|scientist|designer|consultant|specialist|administrator|lead|director|officer|associate|intern|accountant|executive|coordinator|technician|advisor|adviser|owner|head|president|vp)\b\s*$/i;
 
   function groupSkills(items) {
     const out = new Map();
@@ -489,6 +490,7 @@
     lines = toolsYouUsed(lines, changes);
     lines = conceptsOutOfToolRows(lines, changes);
     lines = headlineYouCanBack(lines, o.profileText || '', changes);
+    lines = skillsAPersonWrites(lines, changes);
     const labelled = tidyLabelledSkills(labelSkills(lines));
     if (labelled.join('\n') !== lines.join('\n')) changes.push('skills');
     let out = labelled.join('\n');
@@ -565,6 +567,72 @@
     if (!dropped || dropped > total * 0.6) return lines;
     changes.push('unbacked skill');
     return out.filter((l, i) => !(i > at && i < end && l === '' && lines[i] !== ''));
+  }
+
+  // ── SKILLS A PERSON WOULD WRITE ───────────────────────────────────────
+  // The GitLab CV (6 Nov) had a 29-item "Professional" line holding "June
+  // 2025", "Programming", "Information Technology" and "IP" beside Okta,
+  // Jamf Pro, macOS and Windows. Two fixes, for any posting: an item that
+  // is a date or a word that names no skill comes off, and identity,
+  // endpoint and workspace tools sitting on a catch-all line move to a
+  // "Security & IT" line of their own when there are three or more.
+  const NOT_A_SKILL = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{4}|(?:19|20)\d{2}|q[1-4]\s+\d{4}|programming|information technology|technology|technologies|ip|tools?|skills?|software|systems?|experience|knowledge|various|etc\.?)$/i;
+  const SECURITY_IT = /^(?:okta|ldap|active directory|azure ad|entra id|sso|single sign-on|saml|scim|oauth|jamf(?: pro)?|fleetdm|intune|kandji|mdm|mobile device management|endpoint management|endpoint security|device management|google workspace|g suite|microsoft 365|office 365|windows|macos|ios|android|chromeos|devsecops|identity and access management|iam|zero trust|siem|edr|xdr|crowdstrike|sentinelone|vulnerability management|patch management|telemetry|1password|yubikey|mfa|multi-factor authentication)$/i;
+  function skillsAPersonWrites(lines, changes) {
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return lines;
+    let end = at + 1;
+    while (end < lines.length && !isHeading(lines[end].trim())) end++;
+    const out = lines.slice();
+    const rows = [];
+    for (let k = at + 1; k < end; k++) {
+      const m = /^(\s*)([A-Z][\w &/+-]{1,30}):\s*(.*)$/.exec(out[k]);
+      if (m) rows.push({ k, head: m[1] + m[2] + ': ', label: m[2].trim(), items: m[3].split(/\s*,\s*/).filter(Boolean) });
+    }
+    if (!rows.length) return lines;
+    let changed = false;
+    for (const r of rows) {
+      if (/^languages?$/i.test(r.label)) continue;
+      const kept = r.items.filter((x) => !NOT_A_SKILL.test(x.trim()));
+      if (kept.length !== r.items.length) { r.items = kept; changed = true; }
+    }
+    // "Version Control" under Risk & Compliance: a tool on the wrong line
+    // goes to the line its group has, when the CV has one.
+    for (const r of rows) {
+      if (!/^risk/i.test(r.label)) continue;
+      const risk = GROUPS.find(([g]) => g === 'Risk & Compliance')[1];
+      for (const x of r.items.slice()) {
+        if (risk.test(x)) continue;
+        const g = GROUPS.find(([, re]) => re.test(x));
+        const to = g && rows.find((y) => y.label === g[0]);
+        if (to && to !== r) { r.items = r.items.filter((y) => y !== x); if (!to.items.includes(x)) to.items.push(x); changed = true; }
+      }
+    }
+    const catchAll = rows.filter((r) => /^(?:professional|domain|core competencies|additional(?: skills)?|other|key skills|competencies)$/i.test(r.label));
+    const moving = [];
+    for (const r of catchAll) for (const x of r.items) if (SECURITY_IT.test(x.trim())) moving.push(x);
+    let sec = rows.find((r) => /^security(?: & it)?$/i.test(r.label));
+    if (moving.length >= 3 || (sec && moving.length)) {
+      for (const r of catchAll) r.items = r.items.filter((x) => moving.indexOf(x) === -1);
+      if (sec) { for (const x of moving) if (!sec.items.some((y) => y.toLowerCase() === x.toLowerCase())) sec.items.push(x); }
+      else {
+        const after = rows.find((r) => /cloud|devops/i.test(r.label)) || rows.find((r) => !catchAll.includes(r)) || rows[0];
+        sec = { k: after.k + 0.5, head: 'Security & IT: ', label: 'Security & IT', items: [...new Set(moving)], fresh: true };
+        rows.push(sec);
+      }
+      changed = true;
+    }
+    if (!changed) return lines;
+    changes.push('skills a person writes');
+    const result = [];
+    for (let i = 0; i < out.length; i++) {
+      const r = rows.find((x) => x.k === i);
+      if (r) { if (r.items.length) result.push(r.head + r.items.join(', ')); }
+      else result.push(out[i]);
+      const extra = rows.find((x) => x.fresh && x.k === i + 0.5);
+      if (extra && extra.items.length) result.push(extra.head + extra.items.join(', '));
+    }
+    return result;
   }
 
   // ── THE POSTING'S WORD BESIDE YOUR OWN ────────────────────────────────
@@ -967,23 +1035,46 @@
   const DATE_START = /^(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|Present|Current|(?:19|20)\d{2})\b/i;
   // The employers in the CV, each with the text of its own section, and
   // the tools the CV names, so "Go at Meta" can be checked.
+  // The employer among the lines above a role's dates: "Meta" over
+  // "Software Engineer | Dublin, Ireland" over "January 2023 - Present"
+  // is how the tailored text lays a role out, and taking the line just
+  // above the dates named the job title as the employer ("At Software
+  // Engineer, I...", 5 and 6 Nov). The first line that is not a job title.
+  function employerAbove(heads) {
+    for (const h of heads) {
+      const name = String(h || '').split(/\s*[|\t]\s*/)[0].trim();
+      if (name && !ROLE_TITLE_HEAD.test(name) && name.split(/\s+/).length <= 5 && !DATE_START.test(name)) return name;
+    }
+    return '';
+  }
   function cvEmployers(cvText) {
     const lines = String(cvText || '').split('\n');
     const out = [];
-    let inExp = false, cur = null, prev = '';
+    let inExp = false, cur = null, heads = [], wantName = false;
     for (const l of lines) {
       const t = l.trim();
       if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; continue; }
       if (/^[A-Z][A-Z &/]{3,}$/.test(t)) { inExp = false; cur = null; continue; }
       if (!inExp) continue;
-      if (/\b(?:19|20)\d{2}\b/.test(t) && !/^[•●▪◦‣∙·*-]/.test(t)) {
-        const name = t.split('\t')[0].replace(/\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b.*$/i, '').replace(/\s+(?:19|20)\d{2}.*$/, '').trim();
+      const bullet = /^[•●▪◦‣∙·*-]/.test(t);
+      if (/\b(?:19|20)\d{2}\b/.test(t) && !bullet) {
+        const name = t.split(/\s*[|\t]\s*/)[0].replace(/\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b.*$/i, '').replace(/\s+(?:19|20)\d{2}.*$/, '').trim();
+        // A job title on the dates line: the employer is above it or, failing that, below it.
+        if (name && ROLE_TITLE_HEAD.test(name)) {
+          const above = employerAbove(heads);
+          if (above) { cur = { name: above, text: '' }; out.push(cur); } else wantName = true;
+          heads = []; continue;
+        }
         // "August 2017 - March 2021" on its own line is a date, not an employer.
-        if (name && name.split(/\s+/).length <= 5 && !DATE_START.test(name)) { cur = { name, text: '' }; out.push(cur); continue; }
-        // The dates on a line of their own: the employer is the line above.
-        if (DATE_START.test(t) && prev && prev.split(/\s+/).length <= 5) { cur = { name: prev.split(/\s*[|\t]\s*/)[0].trim(), text: '' }; out.push(cur); prev = ''; continue; }
+        if (name && name.split(/\s+/).length <= 5 && !DATE_START.test(name)) { cur = { name, text: '' }; out.push(cur); heads = []; continue; }
+        // The dates on a line of their own: the employer is the first line above that is not a job title.
+        const above = DATE_START.test(t) ? employerAbove(heads) : '';
+        if (above) { cur = { name: above, text: '' }; out.push(cur); heads = []; continue; }
       }
-      if (t && !/^[•●▪◦‣∙·*-]/.test(t)) prev = t; else if (t) prev = '';
+      if (wantName && t && !bullet && !ROLE_TITLE_HEAD.test(t.split(/\s*[|\t]\s*/)[0].trim())) {
+        cur = { name: t.split(/\s*[|\t]\s*/)[0].trim(), text: '' }; out.push(cur); wantName = false; heads = []; continue;
+      }
+      if (t && !bullet) heads.push(t); else if (t) heads = [];
       if (cur) cur.text += ' ' + t;
     }
     return out;
@@ -1079,8 +1170,7 @@
         // is the one the CV puts the same work under; with no such work,
         // the sentence says "In my <title> role".
         s = s.replace(/^At ([A-Z][\w&/+ .-]{1,50}?),\s+(I\s+[^.]*)/, (m0, at, rest) => {
-          const heldTitle = String(o.cvText || '').split('\n').some((l) => l.split('\t')[0].trim() === at.trim()) && !cvBullets(o.cvText || '').some((b) => b.at === at.trim());
-          if (!(ROLE_TITLE.test(at.trim()) || heldTitle) || employers.some((e) => e.name === at)) return m0;
+          if (!ROLE_TITLE.test(at.trim()) || employers.some((e) => e.name === at)) return m0;
           const ws = new Set(lwords(rest));
           let best = null, score = 0;
           for (const b of cvBullets(o.cvText || '')) {
@@ -1102,6 +1192,10 @@
           const under = titleEmployer(o.cvText || '', name);
           return under ? 'At ' + under + ', ' + i : m0;
         });
+        // A tool list in brackets, "(Python, Go and C++)", or a keyword
+        // gloss, "(Infrastructure as Code)", is CV shorthand: in a letter it
+        // is the tell that the sentence was pasted from the CV (6 Nov).
+        s = s.replace(/\s*\((?:[A-Z][\w.+#/-]*(?:\s(?:as|of|for|on|the|[A-Z][\w.+#/-]*)){0,4})(?:(?:,\s*|\s+and\s+)[A-Z][\w.+#/-]*(?:\s(?:as|of|for|on|the|[A-Z][\w.+#/-]*)){0,4})*\)(?=[\s,.;]|$)/g, '');
         // "I rewrote the diagnostics tool in TypeScript at Meta." reads
         // "At Meta, I rewrote the diagnostics tool in TypeScript."
         for (const e of employers) {
@@ -1470,14 +1564,14 @@
   const ROLE_TITLE = /\b(?:engineer|developer|analyst|manager|architect|scientist|designer|consultant|specialist|administrator|lead|director|officer|associate|intern|accountant|executive|coordinator|technician|advisor|adviser|owner|head|president|vp)\b\s*$/i;
   function cvBullets(cvText) {
     const out = [];
-    let inExp = false, at = '', prev = '', wantEmployer = false;
+    let inExp = false, at = '', prev = '', wantEmployer = false, heads = [];
     for (const raw of String(cvText || '').split('\n')) {
       const t = raw.trim();
       if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; continue; }
       if (/^[A-Z][A-Z &/]{3,}$/.test(t)) { inExp = false; continue; }
       if (!inExp || !t) continue;
       const b = BULLET.exec(raw);
-      if (b) { if (at) out.push({ at, text: b[2].trim() }); prev = ''; continue; }
+      if (b) { if (at) out.push({ at, text: b[2].trim() }); prev = ''; heads = []; continue; }
       // The employer, not the job title: "Solutions Architect\tApril 2021
       // - July 2022" under "Accenture" gave "At Solutions Architect, I..."
       // (5 Nov). A title on the date line takes the employer beside it.
@@ -1491,12 +1585,13 @@
           if (above && !ROLE_TITLE.test(above) && above.split(/\s+/).length <= 5) at = above;
           else wantEmployer = true;
         } else if (name && name.split(/\s+/).length <= 5 && !DATE_START.test(name)) at = name;
-        // The dates on a line of their own: the employer is the line above.
-        else if (DATE_START.test(t) && prev && prev.split(/\s+/).length <= 5) at = prev.split(/\s*[|\t]\s*/)[0].trim();
-        prev = '';
+        // The dates on a line of their own: the employer is the first line
+        // above them that is not a job title.
+        else if (DATE_START.test(t) && heads.length) { const e = employerAbove(heads); if (e) at = e; }
+        prev = ''; heads = [];
         continue;
       }
-      prev = t;
+      prev = t; heads.push(t);
     }
     return out;
   }
@@ -1569,7 +1664,12 @@
     }
     // "I would bring hands-on AI from that work" (Bybit, 5 Nov): one vague
     // word is not a line worth writing. Two real names, or nothing.
-    const list = skills.filter((x) => !/^(?:ai|ml|it|data|cloud|software|technology|automation|analytics)$/i.test(x)).slice(0, 3);
+    // And only tools the letter has not already named: "I would bring
+    // hands-on Python and Terraform" after two paragraphs naming both reads
+    // as a template line (GitLab, 6 Nov).
+    const said = lines.slice(dear + 1, end).join(' ').toLowerCase();
+    const list = skills.filter((x) => !/^(?:ai|ml|it|data|cloud|software|technology|automation|analytics)$/i.test(x))
+      .filter((x) => !new RegExp('(^|[^a-z0-9])' + esc(x.toLowerCase()) + '(?![a-z0-9])').test(said)).slice(0, 3);
     const bring = list.length >= 2
       ? 'For the ' + (shortTitle(o.jobTitle) || 'role') + (o.company ? ' role at ' + cleanEmployerName(o.company) : ' role') + ', I would bring hands-on ' + (list.length === 1 ? list[0] : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]) + ' from that work.'
       : '';

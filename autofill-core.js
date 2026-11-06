@@ -939,6 +939,12 @@
     if (/zip|postal|eircode|post.?code/.test(l) && typeof location !== 'undefined' && /(^|\.)oraclecloud\.com$/i.test(location.hostname || '')) return P.oracle_postal_code || 'SW1W 0RH';
     if (/zip|postal|eircode|post.?code/.test(l)) return P.postal_code || P.zip || '';
     if (/nationality|citizenship/.test(l)) return P.nationality || P.citizenship || '';
+    // "Please choose the country in which you are located" on a US role
+    // (GitLab, 6 Nov): United States, when the profile says you can work
+    // there. Residence, citizenship and nationality still get your own.
+    if (/country/.test(l) && /\b(?:located|based)\b/.test(l) && !/code|phone|dial|resid|citizen|nationalit|born|passport/.test(l)
+      && (/united states/i.test(String(P._jobLocation || '')) || /\bU\.?S\.?A?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(String(P._jobLocation || '')))
+      && authorisedForQuestion('Are you legally authorised to work in the United States?', P) === 'Yes') return 'United States';
     if (/country/.test(l) && !/code|phone|dial/.test(l)) return _country(P);
     if (/address|street/.test(l) && !/e ?mail/.test(l)) return P.address || '';
     // Location FIELDS only -- not eligibility questions mentioning "location".
@@ -1027,7 +1033,14 @@
     if (/hispanic|latino|latinx/.test(l)) return P.hispanic_latino === true ? 'Yes' : DEFAULTS.ethnicity;
     if (/lgbt|sexual orientation|transgender/.test(l)) return P.lgbtq || DEFAULTS.gender;
     if (/ethnic|\brace\b|racial|heritage/.test(l)) return P.ethnicity || P.race || DEFAULTS.ethnicity;
-    if (/veteran|military|armed forces/.test(l)) return P.veteran || DEFAULTS.veteran;
+    // The website saves it as veteran_status (a switch): read either (6 Nov).
+    if (/veteran|military|armed forces/.test(l)) {
+      const v = (P.veteran !== undefined && P.veteran !== null && P.veteran !== '') ? P.veteran : P.veteran_status;
+      const yn = _pref(v, '');
+      if (yn === 'No') return 'I am not a protected veteran';
+      if (yn === 'Yes') return 'I identify as one or more of the classifications of a protected veteran';
+      return (typeof v === 'string' && v.trim()) ? v : DEFAULTS.veteran;
+    }
     if (/disabilit/.test(l)) return P.disability || DEFAULTS.disability;
     // An age BRACKET is a voluntary question like gender: declining is one
     // of its own answers. A date of birth is never invented.
@@ -1672,7 +1685,8 @@
       let rest = intl.charAt(0) === '+' ? _nationalPhone(intl, code) : intl;
       if (rest.charAt(0) === '+') return rest;   // another country's number: left whole
       if (!/^(?:39|378|379)$/.test(code)) rest = rest.replace(/^\(?0\)?\s*/, '');
-      return rest.trim();
+      // Digits only: "874261508", as Greenhouse's box takes it (6 Nov).
+      return rest.replace(/\D/g, '');
     }
     if (!raw || raw.charAt(0) !== '+') return raw;
     const cc = String(countryCode || '').replace(/\D/g, '');
@@ -2274,7 +2288,7 @@
   function _dialCodeBeside(el) {
     try {
       let box = el.parentElement;
-      for (let up = 0; box && up < 4; up++, box = box.parentElement) {
+      for (let up = 0; box && up < 6; up++, box = box.parentElement) {
         const others = Array.from(box.querySelectorAll('select, button, [role="combobox"], [aria-haspopup="listbox"], .iti__selected-dial-code, .selected-dial-code, .PhoneInputCountry, .flag-dropdown, [class*="ountry"], [class*="dial"], [class*="Dial"], input'))
           .filter((x) => x !== el && !x.contains(el));
         for (const x of others) {
@@ -2286,6 +2300,18 @@
           if (m && x.tagName !== 'INPUT') return '+' + m[1];
           if (m && x.tagName === 'INPUT' && /^\s*\+\d{1,4}\s*$/.test(t)) return '+' + m[1];
         }
+        // Any text in the group reading "+353" on its own: the picker's
+        // shown value, whatever element or class holds it. GitLab's
+        // Greenhouse form (6 Nov) matched none of the selectors above.
+        try {
+          const doc = box.ownerDocument;
+          const walker = doc.createTreeWalker(box, 4 /* NodeFilter.SHOW_TEXT */);
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (el.contains(n)) continue;
+            const m = /^\s*(?:[A-Z]{2}\s+)?\+\s?(\d{1,4})\s*$/.exec(n.nodeValue || '');
+            if (m) return '+' + m[1];
+          }
+        } catch (e) {}
         // Stop once the group holds another question: the dial code must be this field's.
         if (box.querySelectorAll('input:not([type="hidden"]), textarea').length > 3) break;
       }

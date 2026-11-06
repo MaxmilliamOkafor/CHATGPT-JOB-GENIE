@@ -1437,6 +1437,13 @@
     'Tools & Platforms': ['Jira', 'Confluence', 'Salesforce', 'Workday', 'SAP', 'NetSuite',
       'Zendesk', 'ServiceNow', 'ADP', 'Ceridian', 'Deel', 'HRIS', 'Payroll Software',
       'Oracle EBS', 'Asana', 'Notion'],
+    // Identity, endpoint and workspace tools (GitLab, 6 Nov): with no
+    // category they landed on a catch-all "Professional" line.
+    'Security & IT': ['Okta', 'LDAP', 'Active Directory', 'Azure AD', 'Entra ID', 'SSO',
+      'SAML', 'SCIM', 'Jamf', 'Jamf Pro', 'FleetDM', 'Intune', 'Kandji', 'MDM',
+      'Endpoint Management', 'Endpoint Security', 'Google Workspace', 'Microsoft 365',
+      'Windows', 'macOS', 'iOS', 'DevSecOps', 'Identity and Access Management', 'IAM',
+      'Zero Trust', 'SIEM', 'EDR', 'CrowdStrike', 'Vulnerability Management', 'MFA'],
     'Soft Skills': ['Communication', 'Collaboration', 'Problem Solving', 'Adaptability',
       'Time Management', 'Attention to Detail', 'Critical Thinking', 'Negotiation',
       'Presentation', 'Written Communication', 'Self-organised', 'Storytelling',

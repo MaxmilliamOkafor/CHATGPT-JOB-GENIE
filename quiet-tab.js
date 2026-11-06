@@ -19,12 +19,18 @@
   /** A tab for Job Genie's own work, in the minimised window. */
   async function open(url) {
     const id = await windowId();
+    // Windows can show a window it was asked to open minimised (6 Nov: the
+    // follow-up runner appeared over the job page), so it is minimised
+    // again once open, and whenever it is used.
+    const tuck = async (wid) => { try { await chrome.windows.update(wid, { state: 'minimized' }); } catch (e) {} };
     if (id) {
-      try { return await chrome.tabs.create({ windowId: id, url, active: false }); } catch (e) {}
+      try { const t = await chrome.tabs.create({ windowId: id, url, active: false }); await tuck(id); return t; } catch (e) {}
     }
     try {
       const w = await chrome.windows.create({ url, state: 'minimized', focused: false });
       try { await chrome.storage.session.set({ [KEY]: w.id }); } catch (e) {}
+      await tuck(w.id);
+      setTimeout(() => { tuck(w.id); }, 400);
       if (w && w.tabs && w.tabs[0]) return w.tabs[0];
     } catch (e) {}
     // No window could be made: a background tab, as before.
