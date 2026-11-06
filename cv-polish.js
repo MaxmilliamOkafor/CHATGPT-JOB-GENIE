@@ -1717,6 +1717,37 @@
     return lines.join('\n');
   }
 
+  // ── THE FIRST LINE IS ABOUT THEM ──────────────────────────────────────
+  // "I am applying for the X role at Y." opens every letter a recruiter
+  // reads (6 Nov). When the letter has a paragraph on the company itself
+  // (it starts with the company's name), that paragraph opens the letter,
+  // followed by "That is why I am applying for the X role."
+  function openWithThem(text, opts) {
+    const o = opts || {};
+    const company = cleanEmployerName(o.company || '') || String(o.company || '').trim();
+    if (!company) return text;
+    const lines = String(text || '').split('\n');
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return text;
+    let end = lines.findIndex((l, i) => i > dear && SIGNOFF.test(l.trim()));
+    if (end === -1) end = lines.length;
+    const body = [];
+    for (let i = dear + 1; i < end; i++) if (lines[i].trim()) body.push(i);
+    if (body.length < 2) return text;
+    const firstSents = sentencesOf(lines[body[0]]);
+    const m = /^I am (?:applying|writing to apply) for (the .+? (?:role|position))(?: at [^.]+)?\.$/i.exec((firstSents[0] || '').trim());
+    if (!m) return text;
+    const factAt = body.slice(1).find((i) => new RegExp('^' + esc(company) + '\\b').test(lines[i].trim()));
+    if (factAt === undefined) return text;
+    const fact = lines[factAt].trim().replace(/\s*$/, '');
+    const rest = firstSents.slice(1).join(' ').trim();
+    const out = lines.slice();
+    out[body[0]] = fact + ' That is why I am applying for ' + m[1] + '.' + (rest ? '\n\n' + rest : '');
+    out.splice(factAt, 1);
+    // A blank line left doubled where the paragraph was.
+    return out.join('\n').replace(/\n{3,}/g, '\n\n');
+  }
+
   // ── THEIR NEED, THEN YOUR PROOF ───────────────────────────────────────
   // A letter is the case for picking you: what the posting asks for, and
   // the work that shows you have done it (6 Nov). The letter told the
@@ -1772,7 +1803,7 @@
     return lines.join('\n');
   }
 
-  const api = { polishCv, polishLetter, letterFloor, linksWhenAsked, needThenProof, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { polishCv, polishLetter, letterFloor, linksWhenAsked, needThenProof, openWithThem, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

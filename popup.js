@@ -1473,6 +1473,7 @@ class ATSTailor {
             company: (this.currentJob && this.currentJob.company) || '', jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '' });
           // Their need, then your proof: the posting's requirement in front of
           // the work that shows it.
+          if (CvPolish.openWithThem) g.coverLetter = CvPolish.openWithThem(g.coverLetter, { company: (this.currentJob && this.currentJob.company) || '' });
           if (CvPolish.needThenProof) g.coverLetter = CvPolish.needThenProof(g.coverLetter, { asked });
           // Links to your work, when the posting asks applicants for them.
           if (CvPolish.linksWhenAsked) g.coverLetter = CvPolish.linksWhenAsked(g.coverLetter, { jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '',
