@@ -2279,6 +2279,19 @@
    * entered, never ticks a checkbox that isn't an explicit consent, and
    * never clicks a submit control.
    */
+  /** A value another autofill tool left in a box, which your answer replaces. */
+  function _foreignLeftover(had, label, value, dial) {
+    const h = String(had || '').trim(), l = String(label || '').toLowerCase(), v = String(value || '').trim();
+    if (!h || !v || h === v) return false;
+    const letterBox = /cover letter|motivation|why (?:are|do) you|why .*interest|tell us|about yourself|additional information|message/.test(l);
+    if (!letterBox && /^(?:I am writing to apply|I'?m writing to apply|I am excited to apply|I'?m excited to apply|I am thrilled|Dear (?:Hiring|Sir|Madam|Recruit))/i.test(h)) return true;
+    const contactBox = /e-?mail|phone|mobile|contact|address|name/.test(l);
+    if (!contactBox && /@[\w-]+\.[a-z]{2,}/i.test(h) && /\+?\d[\d\s().-]{7,}\d/.test(h) && /\b[A-Z]{3,}\s+[A-Z]{3,}\b/.test(h)) return true;
+    // "087 426 1508" beside a +353 picker: the trunk 0 the code replaces.
+    if (dial && h.replace(/\D/g, '') === '0' + v.replace(/\D/g, '')) return true;
+    return false;
+  }
+
   /**
    * The dial code a picker next to this phone box shows ("+353"), or ''.
    * Looks at the box's own group, a few levels up, for a select, button or
@@ -2474,6 +2487,16 @@
           const had = String(el.value || '').trim();
           const dial = had && (type === 'tel' || /phone|mobile|cell|telephone/i.test(String(label || ''))) ? _dialCodeBeside(el) : '';
           if (dial && had.replace(/[^\d+]/g, '').indexOf(dial) === 0 && had.replace(/\D/g, '') !== String(value).replace(/\D/g, '')) {
+            if (setValue(el, value)) filled++;
+            continue;
+          }
+          // ANOTHER TOOL'S LEFTOVERS, NOT YOUR INPUT (Align, 6 Nov). A box
+          // opening with a stock letter line ("I am writing to apply to
+          // Align46. 21 Mount Andrew Crescent"), your CV's header line in a
+          // box that is not for contact details, or "087 426 1508" beside a
+          // +353 picker is put right with your answer. Anything else typed
+          // there is still left alone.
+          if (had && _foreignLeftover(had, label, value, dial || ((type === 'tel' || /phone|mobile|cell|telephone/i.test(String(label || ''))) ? _dialCodeBeside(el) : ''))) {
             if (setValue(el, value)) filled++;
             continue;
           }

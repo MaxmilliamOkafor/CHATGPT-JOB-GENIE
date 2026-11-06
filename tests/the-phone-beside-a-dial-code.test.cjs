@@ -66,3 +66,20 @@ test('a number you typed yourself without the code is left alone', async () => {
   const doc = await fill(GREENHOUSE.replace('<input id="phone" type="tel">', '<input id="phone" type="tel" value="087 111 2222">'), ME);
   assert.equal(doc.getElementById('phone').value, '087 111 2222');
 });
+
+// ANOTHER TOOL'S LEFTOVERS (Align Communications, 6 Nov).
+test('a stock letter line or a CV header left by another tool is replaced; your own text is not', async () => {
+  const box = (id, label, val) => `<div><label for="${id}">${label}</label><input id="${id}" type="text" value="${val.replace(/"/g, '&quot;')}"></div>`;
+  const html = GREENHOUSE.replace('<input id="phone" type="tel">', '<input id="phone" type="tel" value="087 426 1508">')
+    + box('addr', 'Mailing address:', 'I am writing to apply to Align46. 21 Mount Andrew Crescent')
+    + box('heard', 'How did you hear about this position?', 'I am writing to apply to Align46. Senior Software Engineer')
+    + box('why', 'Why are you considering a career change at Align?', 'MAXMILLIAM OKAFOR, MSC(+353) 87-426-1508 | Maxokafordev@gmail.com')
+    + box('mine', 'Preferred First Name', 'Max');
+  const doc = await fill(html, Object.assign({}, ME, { address: '21 Mount Andrew Crescent, Dublin', how_heard: 'LinkedIn', preferred_name: 'Maxmilliam',
+    cover_letter: 'At Accenture I moved four delivery teams to daily releases, and I want to do that kind of platform work at a managed services company.' }));
+  assert.equal(doc.getElementById('phone').value, '874261508');
+  assert.equal(doc.getElementById('addr').value, '21 Mount Andrew Crescent, Dublin');
+  assert.equal(doc.getElementById('heard').value, 'LinkedIn');
+  assert.ok(!/MAXMILLIAM OKAFOR, MSC/.test(doc.getElementById('why').value), doc.getElementById('why').value);
+  assert.equal(doc.getElementById('mine').value, 'Max');
+});
