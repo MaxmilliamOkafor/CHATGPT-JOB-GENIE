@@ -369,7 +369,7 @@
       const k = $('flowApiKey'); if (k) { k.value = ''; k.placeholder = isKey(c.apiKey) ? 'Saved: flow_live_...' + c.apiKey.slice(-4) : 'flow_live_...'; }
       if (!isKey(c.apiKey)) status('Off: no Flow key saved.');
       else if (c.enabled === false) status('Key saved, switched off.');
-      else status('On: the recruiter is found for each job, emailed when no other address exists, and sent one LinkedIn note after the site confirms your application.', true);
+      else status('On, ahead of Apollo: the recruiter is found for each job, emailed when the posting gives no address, and sent one LinkedIn note after the site confirms your application.', true);
     };
     $('flowSaveBtn').addEventListener('click', async () => {
       const k = clean($('flowApiKey') && $('flowApiKey').value);

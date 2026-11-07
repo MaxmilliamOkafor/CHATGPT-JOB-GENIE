@@ -173,3 +173,14 @@ test('wired in: loaded by the popup, used after Apollo, the note after the email
     assert.ok(!/flow_live_[A-Za-z0-9]{12,}/.test(fs.readFileSync(path.join(__dirname, '..', f), 'utf8').replace(/flow_live_testtesttest/g, '')), f);
   }
 });
+
+test('Flow comes before Apollo, after the reply, rejection and warm-contact checks; never for the hiring manager note', () => {
+  const pop = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8');
+  const start = pop.indexOf('async followupApolloNow(');
+  const body = pop.slice(start, pop.indexOf('\n  }\n', start));
+  const flow = body.indexOf('await this.followupFlowEmail(ctx)');
+  assert.ok(flow > 0 && flow < body.indexOf('await this.followupEnrich()'), 'Flow before the Apollo search');
+  assert.ok(flow > body.indexOf('scan.rejectedThisJob') && flow > body.indexOf('scan.warm'), 'after the checks');
+  assert.ok(/!\(opts && opts\.noWarm\) && await this\.followupFlowEmail\(ctx\)/.test(body));
+  assert.ok(/this\._flowAsked\[jk\] && this\._flowAsked\[jk\] !== 'used'/.test(pop), 'asked once per job');
+});

@@ -3627,11 +3627,21 @@ class ATSTailor {
       if (!(await FlowLinkedIn.isOn())) return false;
       if (!this.followupAttachments().length) return false;
       const job = Object.assign({}, this.currentJob || {}, { title: ctx.title, company: ctx.company, url: ctx.jobUrl || (this.currentJob && this.currentJob.url) || '' });
+      // Asked once per job: Flow first, and again after Apollo only if Flow
+      // was never asked (Apollo switched off).
+      const jk = FlowLinkedIn.jobKey(job);
+      this._flowAsked = this._flowAsked || {};
+      if (this._flowAsked[jk] && this._flowAsked[jk] !== 'used') { this._flowReason = this._flowAsked[jk]; return false; }
       let domain = '';
       try { domain = this.followupCompanyDomain() || ''; } catch (e) {}
       const r = await FlowLinkedIn.findEmail({ job, contact: this.jdContact, domain });
-      if (!r || !r.email) { this._flowReason = (r && r.reason) || ''; return false; }
-      if (typeof WarmContacts !== 'undefined' && await WarmContacts.blocked(r.email).catch(() => '')) return false;
+      if (!r || !r.email) { this._flowReason = this._flowAsked[jk] = (r && r.reason) || 'Flow found no email.'; return false; }
+      // One note per person, ever, and never someone who asked you to stop.
+      if ((this._apolloAvoid || []).includes(r.email) || (typeof WarmContacts !== 'undefined' && await WarmContacts.blocked(r.email).catch(() => ''))) {
+        this._flowReason = this._flowAsked[jk] = r.email + ' has already heard from you.';
+        return false;
+      }
+      this._flowAsked[jk] = 'used';
       const detected = this.jdContact || this.generatedDocuments?.jdContact || (this.jdContact = {});
       Object.assign(detected, { email: r.email, contactEmail: r.email, contactName: r.name || '', contactFirstName: '', emailSource: 'enriched',
         hasPublishedEmail: false, requiresReview: !r.verified, verified: !!r.verified, personal: !!r.personal, contactRole: 'recruiter',
@@ -3852,6 +3862,8 @@ class ATSTailor {
         return null;
       }
     }
+    // Flow first, after the checks above; Apollo if Flow has no one.
+    if (!(opts && opts.noWarm) && await this.followupFlowEmail(ctx)) { this._apolloAvoid = []; return null; }
     this._apolloNow = true;
     try { await this.followupEnrich(); } finally { this._apolloNow = false; this._apolloAvoid = []; }
     return null;

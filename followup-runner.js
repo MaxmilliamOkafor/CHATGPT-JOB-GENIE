@@ -350,7 +350,11 @@
       if (found) who = ' It goes to ' + found + '.';
       else {
         const cfg = window.ContactEnrichment ? await window.ContactEnrichment.loadConfig().catch(() => ({})) : {};
-        who = cfg.enabled !== true
+        const flowOn = window.FlowLinkedIn ? await window.FlowLinkedIn.isOn().catch(() => false) : false;
+        who = flowOn
+          ? ' No address is published for this job: Flow finds the recruiter on LinkedIn and their email when it sends'
+            + (cfg.enabled === true && cfg.provider === 'apollo-browser' ? ', with Apollo if Flow has none.' : '.')
+          : cfg.enabled !== true
           ? ' No address is published for this job and contact lookup is off (Settings, Contact lookup), so there is nobody to send it to yet.'
           : cfg.provider === 'apollo-browser'
             ? ' No address is published for this job: Apollo finds the hiring contact when it sends.'
