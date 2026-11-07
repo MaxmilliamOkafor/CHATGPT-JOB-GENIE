@@ -39,7 +39,7 @@
 
   // ---- who ----------------------------------------------------------------
 
-  const RECRUITER = /\b(?:recruit\w*|talent (?:acquisition|partner|lead|sourcer|scout|team)|sourcer|sourcing|hiring (?:partner|lead|specialist|coordinator)|human resources|hr (?:manager|director|business partner|generalist|lead)|people (?:operations|partner|and culture|& culture))\b/i;
+  const RECRUITER = /\b(?:recruit\w*|recrut\w*|reclut\w*|rekrut\w*|personalreferent\w*|personalberater\w*|selezione del personale|talent (?:acquisition|partner|lead|sourcer|scout|team)|sourcer|sourcing|hiring (?:partner|lead|specialist|coordinator)|human resources|hr (?:manager|director|business partner|generalist|lead)|people (?:operations|partner|and culture|& culture))\b/i;
   // Where nobody recruits (a 16-person contractor), the person who leads
   // the team the job sits in. Never a sales, marketing or finance lead.
   const LEADER = /\b(?:director|head of|vp|vice president|chief|cto|cio|ceo|coo|president|founder|co.founder|owner|general manager|manager|lead)\b/i;
@@ -49,17 +49,99 @@
   const stems = (s) => new Set(norm(s).split(' ').filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.slice(0, 5)));
   const NEVER = /\b(?:sales (?:manager|director|executive|representative|rep)|account (?:executive|manager)|business development|bdr|sdr|legal|counsel|attorney|lawyer|privacy|press|public relations|customer (?:support|success|service)|support (?:engineer|specialist|agent)|accessibility)\b/i;
   const LEFT = /\b(?:former(?:ly)?|ex|previously|retired|open to work|seeking)\b/i;
-  // Recruiters for another kind of role.
-  const NON_TECH_DESK = /\b(?:gtm|go.to.market|sales|professional services|pubsec|public sector|executive search|campus|university|early careers|g&a|finance|legal) (?:recruit|hiring|talent)|\b(?:gtm|sales|g&a|executive|campus) recruiter/i;
-  const TECH_DESK = /\b(?:technical|tech|engineering|software|product|data|r&d|infrastructure|security) (?:recruit\w*|talent|hiring|sourc\w*)|\b(?:recruit\w*|talent)[^|]{0,30}\b(?:engineering|technical|tech|data|infrastructure|security)\b/i;
-  const TECH_JOB = /\b(?:engineer\w*|developer|software|data|devops|sre|cloud|security|machine learning|ml|ai|architect|platform|infrastructure|it|technical|analyst|scientist|qa|test)\b/i;
+  const TECH_JOB = /\b(?:engineer\w*|developer|software|data|devops|sre|cloud|security|machine learning|ml|ai|architect|platform|infrastructure|it|technical|analyst|scientist|qa|test\w*|programmer|sysadmin|administrator)\b/i;
 
-  const US = /\b(?:us|usa|u s|united states|america)\b|,\s*(?:a[klrz]|c[aot]|d[ce]|fl|ga|hi|i[adln]|k[sy]|la|m[adeinost]|n[cdehjmvy]|o[hkr]|pa|ri|s[cd]|t[nx]|ut|v[at]|w[aivy])\b/i;
-  const UK = /\b(?:uk|united kingdom|england|scotland|wales|london)\b/i;
-  function place(s) {
+  // WHICH DESK HIRES FOR THE JOB, AND WHICH DESK A RECRUITER SITS ON.
+  // A big employer's recruiters each cover one kind of role: a technical
+  // recruiter does not own a sales job, and a campus recruiter owns the
+  // graduate roles, not the senior ones.
+  const DESK_JOB = [
+    ['campus', /\b(?:intern(?:ship)?|graduate|new grad|apprentice\w*|entry.level|trainee|working student|werkstudent)\b/i],
+    ['gtm', /\b(?:sales|account (?:executive|manager)|business development|bdr|sdr|marketing|customer success|partnerships?|pre.?sales|solutions? (?:consultant|engineer)|revenue|go.to.market)\b/i],
+    ['tech', /\b(?:security|cyber\w*|it audit\w*)\b/i],
+    ['ga', /\b(?:finance|financial|accounting|accountant|bookkeep\w*|controller|treasury|legal|counsel|paralegal|payroll|procurement|tax|audit\w*|hr|human resources|recruit\w*|talent acquisition)\b/i],
+    ['tech', new RegExp(TECH_JOB.source + '|\\b(?:product (?:manager|owner|lead|designer)|head of product|designer|ux|ui)\\b', 'i')],
+    ['ga', /\b(?:people|office|operations|admin\w*|assistant|facilities)\b/i],
+  ];
+  const DESK_HEAD = {
+    campus: /\b(?:campus|university|early careers?|graduate|emerging talent|intern)\b/i,
+    gtm: /\b(?:gtm|go.to.market|sales|commercial|revenue|marketing|customer success|professional services)\b/i,
+    tech: /\b(?:technical|tech|engineering|software|product|data|r&d|infrastructure|security|it|developer|machine learning|ai)\b/i,
+    ga: /\b(?:g&a|corporate functions?|business functions?|finance|legal|people|hr|operations)\b/i,
+    exec: /\b(?:executive search|executive recruit\w*|leadership hiring)\b/i,
+  };
+  function deskOfJob(title) {
+    for (const [d, re] of DESK_JOB) if (re.test(title || '')) return d;
+    return 'other';
+  }
+  // The desks a headline names, besides "recruiter" itself.
+  // Only the words beside "recruiter" say what they recruit for: "AI
+  // Certified Talent Professional, Senior GTM Recruiter" recruits for sales.
+  const RECRUIT_WORD = /\b(?:recruit\w*|recrut\w*|reclut\w*|rekrut\w*|talent (?:acquisition|partner|sourcer)|sourc(?:er|ing)|hiring)\b/gi;
+  function desksOfHead(head) {
+    // The clause the word is in ("Senior GTM Recruiter"), and the next one
+    // when that clause is only the word ("Recruiter, Finance and Legal").
+    const parts = clean(head).split(/\s*(?:[|,;•·]|\s-\s|-\s|\s@\s?|@|\bat\b|\bchez\b|\bbei\b|\ben\b)\s*/i).filter(Boolean);
+    let near = '';
+    parts.forEach((p, i) => {
+      RECRUIT_WORD.lastIndex = 0;
+      if (!RECRUIT_WORD.test(p)) return;
+      near += ' ' + p;
+      const bare = p.replace(RECRUIT_WORD, '').replace(/\b(?:senior|sr|lead|principal|staff|global|associate|junior)\b/gi, '').trim();
+      if (!bare && parts[i + 1]) near += ' ' + parts[i + 1];
+    });
+    near = near.replace(/\b(?:talent acquisition|technical recruit\w*)\b/gi, (x) => /technical/i.test(x) ? 'tech ' : ' ');
+    return Object.keys(DESK_HEAD).filter((d) => DESK_HEAD[d].test(near));
+  }
+
+  // WHERE: the country of a job or a profile, from what LinkedIn and job
+  // boards write ("Dublin, Ireland", "New York, NY", "Greater St. Louis",
+  // "Remote - EMEA"). '' when it cannot be told.
+  const COUNTRIES = {
+    'United States': /\b(?:united states|usa|u\.s\.a?\.?|america)\b|\bus\b|,\s*(?:a[klrz]|c[aot]|d[ce]|fl|ga|hi|i[adln]|k[sy]|la|m[adeinost]|n[cdehjmvy]|o[hkr]|pa|ri|s[cd]|t[nx]|ut|v[at]|w[aivy])\b|\b(?:alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming|bay area|san francisco|seattle|austin|boston|chicago|los angeles|atlanta|denver|dallas|houston|st\.? louis|miami|phoenix|san diego|portland|philadelphia|pittsburgh|raleigh|nashville|detroit|minneapolis|salt lake)\b/i,
+    'United Kingdom': /\b(?:united kingdom|uk|u\.k\.|england|scotland|wales|northern ireland|london|manchester|edinburgh|glasgow|birmingham|bristol|leeds|cambridge|oxford|belfast|reading)\b/i,
+    'Ireland': /\b(?:ireland|eire|dublin|cork|galway|limerick|kerry|waterford|kildare|wicklow|sandyford)\b/i,
+    'Germany': /\b(?:germany|deutschland|berlin|munich|m(?:u|ue|ü)nchen|hamburg|frankfurt|cologne|k(?:o|oe|ö)ln|stuttgart|d(?:u|ue|ü)sseldorf)\b/i,
+    'France': /\b(?:france|paris|lyon|marseille|toulouse|lille|nantes)\b/i,
+    'Netherlands': /\b(?:netherlands|holland|amsterdam|rotterdam|utrecht|eindhoven|the hague)\b/i,
+    'Spain': /\b(?:spain|espa(?:n|ñ)a|madrid|barcelona|valencia|malaga|seville)\b/i,
+    'Portugal': /\b(?:portugal|lisbon|lisboa|porto)\b/i,
+    'Italy': /\b(?:italy|italia|milan|milano|rome|roma|turin|torino)\b/i,
+    'Switzerland': /\b(?:switzerland|schweiz|suisse|zurich|z(?:u|ü)rich|geneva|gen(?:e|è)ve|basel|lausanne)\b/i,
+    'Poland': /\b(?:poland|polska|warsaw|warszawa|krakow|krak(?:o|ó)w|wroclaw|gdansk)\b/i,
+    'Sweden': /\b(?:sweden|sverige|stockholm|gothenburg|malm(?:o|ö))\b/i,
+    'Denmark': /\b(?:denmark|copenhagen|k(?:o|ø)benhavn|aarhus)\b/i,
+    'Norway': /\b(?:norway|oslo|bergen)\b/i,
+    'Finland': /\b(?:finland|helsinki|espoo)\b/i,
+    'Belgium': /\b(?:belgium|brussels|antwerp|ghent)\b/i,
+    'Austria': /\b(?:austria|vienna|wien)\b/i,
+    'Czechia': /\b(?:czech|czechia|prague|brno)\b/i,
+    'Romania': /\b(?:romania|bucharest|cluj)\b/i,
+    'Greece': /\b(?:greece|athens)\b/i,
+    'Estonia': /\b(?:estonia|tallinn)\b/i,
+    'Luxembourg': /\bluxembourg\b/i,
+    'Canada': /\b(?:canada|toronto|vancouver|montreal|ottawa|calgary|waterloo)\b|,\s*(?:on|bc|qc|ab)\b/i,
+    'Australia': /\b(?:australia|sydney|melbourne|brisbane|perth|adelaide|canberra)\b/i,
+    'India': /\b(?:india|bangalore|bengaluru|hyderabad|pune|chennai|mumbai|delhi|gurgaon|gurugram|noida)\b/i,
+    'Singapore': /\bsingapore\b/i,
+    'Israel': /\b(?:israel|tel aviv|haifa)\b/i,
+    'United Arab Emirates': /\b(?:united arab emirates|uae|dubai|abu dhabi)\b/i,
+  };
+  const REGIONS = { EMEA: /\bemea\b/i, Europe: /\b(?:europe|eu|european union)\b/i, APAC: /\b(?:apac|asia.pacific)\b/i, 'North America': /\bnorth america\b|\bnamer\b/i, 'Latin America': /\b(?:latam|latin america)\b/i };
+  const EUROPE = new Set(['United Kingdom', 'Ireland', 'Germany', 'France', 'Netherlands', 'Spain', 'Portugal', 'Italy', 'Switzerland', 'Poland', 'Sweden', 'Denmark', 'Norway', 'Finland', 'Belgium', 'Austria', 'Czechia', 'Romania', 'Greece', 'Estonia', 'Luxembourg']);
+  function placeOf(s) {
     const t = clean(s);
-    const words = new Set(norm(t).split(' ').filter((w) => w.length > 2 && !/^(?:area|greater|metropolitan|remote|hybrid|region|city)$/.test(w)));
-    return { words, us: US.test(t), uk: UK.test(t) };
+    // Northern Ireland is in the UK: checked before Ireland.
+    if (/\bnorthern ireland\b|\bbelfast\b/i.test(t)) return { country: 'United Kingdom', region: 'Europe' };
+    // The last place named is the country ("London, Ontario, Canada").
+    let best = '', at = -1;
+    for (const [c, re] of Object.entries(COUNTRIES)) {
+      const g = new RegExp(re.source, 'gi'); let m;
+      while ((m = g.exec(t))) if (m.index >= at) { at = m.index; best = c; }
+    }
+    let region = best && EUROPE.has(best) ? 'Europe' : '';
+    if (!best) for (const [r, re] of Object.entries(REGIONS)) if (re.test(t)) { region = r === 'EMEA' ? 'EMEA' : r; break; }
+    return { country: best, region };
   }
 
   // Works at this employer now, from what the row shows. A search filtered
@@ -96,8 +178,8 @@
   function pickPerson(rows, opts) {
     const o = opts || {};
     const want = norm(o.named);
-    const tech = TECH_JOB.test(o.jobTitle || '');
-    const where = place(o.jobLocation);
+    const desk = deskOfJob(o.jobTitle);
+    const where = placeOf(o.jobLocation);
     let best = null, bestScore = -Infinity;
     for (const r of rows || []) {
       if (!r || (!r.provider_id && !r.public_identifier)) continue;
@@ -111,16 +193,23 @@
       if (!o.filtered && !atEmployer(r, o.company)) continue;
       if (atAnother(r, o.company)) continue;
       let score = (isNamed ? 1000 : 0) + (recruits ? 10 : 0);
-      if (tech) {
-        if (TECH_DESK.test(head)) score += 6;
-        if (NON_TECH_DESK.test(head)) score -= 8;
+      // Their desk: the job's own +6, another one -8 (a sales recruiter for
+      // an engineering job), none named 0. Executive search only for a
+      // head-of role.
+      const desks = desksOfHead(head);
+      if (desks.includes(desk)) score += 6;
+      else if (desks.some((d) => d !== desk && !(d === 'tech' && desk === 'other'))) score -= 8;
+      if (desks.includes('exec') && !/\b(?:head|director|vp|vice president|chief)\b/i.test(o.jobTitle || '')) score -= 8;
+      // Their place: the job's country +5, its region +2, elsewhere -3.
+      if (where.country || where.region) {
+        const there = placeOf(r.location);
+        if (where.country && there.country === where.country) score += 5;
+        else if (there.region && there.region === (where.region || '')) score += 2;
+        else if (there.country) score -= 3;
       }
-      const there = place(r.location);
-      if (where.us && there.us) score += 4;
-      else if (where.uk && there.uk) score += 4;
-      for (const w of where.words) if (there.words.has(w)) { score += 4; break; }
       if (/\b(?:senior|lead|principal)\b/i.test(head)) score += 1;
       if (/\b(?:head of|director|vp|vice president|chief)\b/i.test(head)) score -= 2;   // leads the team, rarely owns the req
+      if (/\bcoordinator\b/i.test(head)) score -= 3;                                     // schedules interviews, does not decide
       if (/\(via [^)]+\)/i.test(head)) score -= 1;                                        // agency contractor placed there
       if (score > bestScore) { best = r; bestScore = score; }
     }
@@ -144,10 +233,13 @@
       if (atAnother(r, o.company)) continue;
       let fit = 0;
       for (const w of stems(head)) if (job.has(w)) fit++;
-      if (TECH_JOB.test(o.jobTitle || '') && /\b(?:engineering|technology|technical|it|delivery|operations|quality|platform|infrastructure|security|data|software)\b/i.test(head)) fit++;
+      if (deskOfJob(o.jobTitle) === 'tech' && /\b(?:engineering|technology|technical|it|delivery|operations|quality|platform|infrastructure|security|data|software)\b/i.test(head)) fit++;
       const top = TOP.test(head);
       if (!fit && !(o.small && top)) continue;
       let score = fit * 5 + (/\b(?:director|head of|manager)\b/i.test(head) ? 3 : 0) + (/\b(?:vp|vice president)\b/i.test(head) ? 2 : 0) + (top ? 1 : 0);
+      const where = placeOf(o.jobLocation), there = placeOf(r.location);
+      if (where.country && there.country === where.country) score += 3;
+      else if (where.country && there.country) score -= 2;
       if (score > bestScore) { best = r; bestScore = score; }
     }
     return best;
@@ -157,7 +249,7 @@
 
   const firstName = (n) => {
     const f = clean(n).split(' ')[0] || '';
-    return /^[A-Za-z][A-Za-z'\-]+$/.test(f) ? f : '';
+    return /^\p{L}[\p{L}'\-]+$/u.test(f) ? f : '';
   };
 
   /** Under 300 characters, no dashes, nothing you did not give it. */
@@ -243,17 +335,80 @@
     return { ok: true, who: clean(u.display_name || u.name || u.email || ''), warn };
   }
 
-  async function companyId(call, company) {
-    const rows = rowsOf(await call('GET', '/search/parameters?type=COMPANY&service=CLASSIC&limit=10&keywords=' + encodeURIComponent(clean(company))));
-    const c = norm(company);
-    const exact = rows.find((x) => norm(x.title) === c);
-    return exact ? String(exact.id) : '';
+  // THE EMPLOYER'S OWN LINKEDIN PAGE. Exact name first ("G2IT, LLC." is
+  // G2IT); then a page whose extra words only say where or that it is the
+  // same firm ("Deloitte Ireland", "JPMorganChase" for "JPMorgan Chase &
+  // Co."). Never a different firm that shares a word ("G2IT Sarl" is not
+  // G2IT when an exact page exists; "GitLab Foundation" is not GitLab).
+  const SAME_FIRM = /^(?:global|international|worldwide|careers?|jobs|official|hq|the|and|of|us|usa|uk|eu|emea|europe|ireland|germany|deutschland|france|india|canada|australia|singapore|netherlands|spain|italy|poland|nordics?|apac|americas?|north america|latam|uk and ireland|ie)$/;
+  const squash = (s) => norm(s).replace(/\s+and$/, '').replace(/\s+/g, '');
+  function companyMatch(rows, company) {
+    const c = norm(company).replace(/\s+and$/, '');
+    if (!c) return null;
+    const exact = rows.find((x) => norm(x.title).replace(/\s+and$/, '') === c) || rows.find((x) => squash(x.title) === squash(company));
+    if (exact) return exact;
+    return rows.find((x) => {
+      const t = norm(x.title);
+      if (!t.startsWith(c + ' ')) return false;
+      return t.slice(c.length).trim().split(' ').every((w) => SAME_FIRM.test(w));
+    }) || null;
   }
+
+  async function cached(kind, key, make) {
+    const log = await readLog();
+    log.ids = log.ids || {};
+    const k = kind + ':' + key;
+    if (log.ids[k] !== undefined) return log.ids[k];
+    const v = await make();
+    const again = await readLog();
+    again.ids = Object.assign({}, again.ids || {}, { [k]: v });
+    await set(LOG, again);
+    return v;
+  }
+
+  async function companyId(call, company) {
+    return cached('company', norm(company), async () => {
+      const rows = rowsOf(await call('GET', '/search/parameters?type=COMPANY&service=CLASSIC&limit=10&keywords=' + encodeURIComponent(clean(company))));
+      const m = companyMatch(rows, company);
+      return m ? String(m.id) : '';
+    });
+  }
+
+  async function locationId(call, name) {
+    if (!name) return '';
+    return cached('place', name.toLowerCase(), async () => {
+      const rows = rowsOf(await call('GET', '/search/parameters?type=LOCATION&service=CLASSIC&limit=5&keywords=' + encodeURIComponent(name)));
+      const m = rows.find((x) => clean(x.title).toLowerCase() === name.toLowerCase());
+      return m ? String(m.id) : '';
+    });
+  }
+
+  // The words LinkedIn is searched with: everyone who recruits, in one go.
+  const RECRUITER_WORDS = 'recruiter OR recruiting OR "talent acquisition" OR sourcer OR "talent partner"';
+  const LEADER_WORDS = {
+    tech: '"engineering manager" OR "head of engineering" OR "director of engineering" OR "head of IT" OR "IT manager" OR CTO',
+    gtm: '"head of sales" OR "sales director" OR "VP sales" OR "head of marketing"',
+    ga: '"head of finance" OR "head of operations" OR "head of people" OR "finance director"',
+    campus: '"engineering manager" OR "head of engineering" OR "team lead"',
+    other: 'director OR "head of" OR manager',
+  };
 
   // One search per job: the email step and the LinkedIn step share it.
   const found = new Map();
 
-  /** The person for this job, searched once. { person, reason } */
+  /**
+   * The person for this job, searched once: { person, role, reason }.
+   *
+   * 1. The person the posting names, at this employer.
+   * 2. Recruiters at the employer IN THE JOB'S COUNTRY (its region when the
+   *    job names only one, as "Remote, EMEA" does), ten at a time.
+   * 3. Recruiters at the employer anywhere, ranked by desk and place.
+   * 4. Nobody recruits there: the lead of the job's own area (HR counts as
+   *    a recruiter), in the job's country first; at a small employer, its
+   *    head.
+   * Each step runs only when the one before found nobody, so a usual job
+   * spends ten search results of the day's allowance.
+   */
   async function findPerson({ job, contact, fetchImpl, call }) {
     const jk = jobKey(job);
     if (found.has(jk)) return found.get(jk);
@@ -262,40 +417,60 @@
     const company = clean(job.company);
     const named = clean(contact && contact.contactName);
     const opts = { company, named, jobTitle: job.title, jobLocation: job.location, filtered: true };
+    const search = async (body) => {
+      const r = await call('POST', '/search', Object.assign({ surface: 'classic', category: 'people' }, body));
+      const rows = rowsOf(r);
+      return { rows, total: Math.max(Number((r && r.paging && r.paging.total_count_raw) || 0), rows.length) };
+    };
     let out;
     const cid = await companyId(call, company);
     if (!cid) {
-      // Without the employer's own LinkedIn page, only a named person found
-      // with the company in their headline is safe to write to.
+      // Without the employer's own LinkedIn page, only a named person whose
+      // headline names the employer is safe to write to.
       if (named) {
-        const r = await call('POST', '/search', { surface: 'classic', category: 'people', keywords: named + ' ' + company, limit: 10 });
-        const p = pickPerson(rowsOf(r), Object.assign({}, opts, { filtered: false }));
+        const { rows } = await search({ keywords: named + ' ' + company, limit: 10 });
+        const p = pickPerson(rows, Object.assign({}, opts, { filtered: false }));
         if (p) out = { person: p, role: 'recruiter' };
       }
       out = out || { person: null, reason: 'Flow could not match ' + company + ' to a LinkedIn company page.' };
-    } else {
-      const searches = [];
-      if (named) searches.push(named);
-      searches.push(TECH_JOB.test(job.title || '') ? 'technical recruiter' : 'recruiter', 'recruiter', 'talent acquisition');
-      const seen = [];
-      let total = 0;
-      for (const keywords of [...new Set(searches)]) {
-        const r = await call('POST', '/search', { surface: 'classic', category: 'people', keywords, company: cid, limit: 25 });
-        const rows = rowsOf(r);
-        seen.push(...rows);
-        total = Math.max(total, Number((r && r.paging && r.paging.total_count_raw) || 0), rows.length);
-        const p = pickPerson(rows, opts);
-        if (p) { out = { person: p, role: 'recruiter' }; break; }
-        // A small employer: LinkedIn returned everyone there, so another
-        // wording of "recruiter" finds no one new.
-        if (total && total <= 25) break;
-      }
-      if (!out) {
-        const lead = pickLeader(seen, Object.assign({}, opts, { small: total <= 50 }));
-        if (lead) out = { person: lead, role: 'hiring-manager' };
-      }
-      out = out || { person: null, reason: 'Flow found no recruiter or team lead at ' + company + ' on LinkedIn.' };
+      found.set(jk, out);
+      return out;
     }
+    if (named) {
+      const { rows } = await search({ keywords: named, company: cid, limit: 5 });
+      const want = norm(named);
+      const p = rows.find((r) => norm(r.name).replace(/\s+(?:assoc|cipd|mba|phd|msc|bsc)\b.*$/, '') === want && !atAnother(r, company));
+      if (p) out = { person: p, role: RECRUITER.test(clean(p.headline)) ? 'recruiter' : 'hiring-manager' };
+    }
+    const where = placeOf(job.location);
+    const placeName = where.country || where.region || '';
+    const loc = !out && placeName ? await locationId(call, placeName) : '';
+    const seen = [];
+    let anywhereTotal = 0;
+    if (!out && loc) {
+      const { rows } = await search({ keywords: RECRUITER_WORDS, company: cid, location: loc, limit: 10 });
+      seen.push(...rows);
+      const p = pickPerson(rows, opts);
+      if (p) out = { person: p, role: 'recruiter' };
+    }
+    if (!out) {
+      const { rows, total } = await search({ keywords: RECRUITER_WORDS, company: cid, limit: 25 });
+      anywhereTotal = total;
+      seen.push(...rows);
+      const p = pickPerson(rows, opts);
+      if (p) out = { person: p, role: 'recruiter' };
+    }
+    if (!out) {
+      // A small employer: LinkedIn returns everyone there for any words.
+      const small = anywhereTotal > 0 && anywhereTotal <= 50;
+      let lead = pickLeader(seen, Object.assign({}, opts, { small }));
+      if (!lead && !small) {
+        const { rows } = await search(Object.assign({ keywords: LEADER_WORDS[deskOfJob(job.title)] || LEADER_WORDS.other, company: cid, limit: 10 }, loc ? { location: loc } : {}));
+        lead = pickLeader(rows, opts);
+      }
+      if (lead) out = { person: lead, role: 'hiring-manager' };
+    }
+    out = out || { person: null, reason: 'Flow found no recruiter or team lead at ' + company + ' on LinkedIn.' };
     found.set(jk, out);
     return out;
   }
@@ -436,7 +611,7 @@
     if (global.document.readyState === 'loading') global.document.addEventListener('DOMContentLoaded', go); else go();
   }
 
-  const api = { afterApplication, findEmail, findPerson, pickPerson, pickLeader, connectNote, connectedMessage, atEmployer, isKey, isOn,
+  const api = { afterApplication, findEmail, findPerson, pickPerson, pickLeader, placeOf, deskOfJob, companyMatch, connectNote, connectedMessage, atEmployer, isKey, isOn,
     loadConfig, saveConfig, clearKey, testKey, jobKey, noDashes, NOTE_MAX, LOG, KEY, LIST_NAME, _found: found };
   global.FlowLinkedIn = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

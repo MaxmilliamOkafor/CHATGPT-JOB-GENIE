@@ -76,6 +76,7 @@ function fakeFlow(opts) {
     const ok = (j, s) => ({ ok: (s || 200) < 400, status: s || 200, json: async () => j });
     if (o.status) return ok({ message: 'Invite limit reached for today' }, o.status);
     if (u.pathname === '/auth/me') return ok({ display_name: 'Maxmilliam Okafor', linkedin_connected: true, company_active: true });
+    if (u.pathname === '/search/parameters' && /type=LOCATION/.test(u.search)) return ok({ data: [{ id: 'loc-ie', title: 'Ireland' }, { id: 'loc-us', title: 'United States' }, { id: 'loc-uk', title: 'United Kingdom' }].filter((x) => x.title === u.searchParams.get('keywords')), next_cursor: null });
     if (u.pathname === '/search/parameters') return ok({ data: o.companyRows, next_cursor: null });
     if (u.pathname === '/search') return ok({ data: o.rows, next_cursor: null });
     if (u.pathname === '/lists' && init.method === 'GET') return ok({ data: [] });
@@ -216,7 +217,7 @@ test('HR at a firm without recruiters counts as the recruiter', () => {
   assert.equal(p.name, 'Pat Kim');
 });
 
-test('G2IT end to end: one search, the team lead gets the note and the email is marked as a hiring manager', async () => {
+test('G2IT end to end: the team lead gets the note and the email is marked as a hiring manager', async () => {
   reset(); await F.saveConfig({ apiKey: 'flow_live_testtesttest' });
   const f = fakeFlow({ rows: G2IT, email: 'mrizzo@g2-it.com', companyRows: [{ id: '18116867', title: 'G2IT, LLC.' }, { id: '109375636', title: 'G2IT' }] });
   const fetchImpl = async (url, init) => {
@@ -226,10 +227,96 @@ test('G2IT end to end: one search, the team lead gets the note and the email is 
   };
   const e = await F.findEmail({ job: G2IT_JOB, fetchImpl });
   assert.equal(e.name, 'Michael Rizzo'); assert.equal(e.role, 'hiring-manager');
-  assert.equal(f.calls.filter((c) => c.path === '/search').length, 1, 'one search: LinkedIn already returned everyone there');
-  assert.equal(f.calls.find((c) => c.path === '/search').body.company, '18116867');
+  const searches = f.calls.filter((c) => c.path === '/search');
+  assert.equal(searches.length, 2, 'in the US, then anywhere; no third search, LinkedIn already returned everyone there');
+  assert.equal(searches[0].body.location, 'loc-us');
+  assert.ok(searches.every((c) => c.body.company === '18116867'));
   const r = await F.afterApplication({ job: G2IT_JOB, myName: 'Maxmilliam Okafor', fetchImpl });
   assert.equal(r.state, 'queued', r.message);
   assert.ok(/^Hi Michael, I have just applied for the ServiceNow QA Tester \(IT Customer Support Services\) role at G2IT\./.test(f.calls.find((c) => c.path === '/scheduled/invitations').body.items[0].note));
 });
 
+
+// ANY POSTING (7 Nov): the right desk, the right country, the right page.
+test('the recruiter on the job\'s own desk', () => {
+  const rows = [
+    row('Tara Tech', 'Senior Technical Recruiter at Stripe', 'Dublin, Ireland'),
+    row('Gina Sales', 'GTM Recruiter, EMEA at Stripe', 'Dublin, Ireland'),
+    row('Cal Campus', 'University Recruiter | Stripe', 'Dublin, Ireland'),
+    row('Fay Corp', 'Recruiter, Finance and Legal (G&A) at Stripe', 'Dublin, Ireland'),
+  ];
+  const o = (jobTitle) => ({ company: 'Stripe', jobTitle, jobLocation: 'Dublin, Ireland', filtered: true });
+  assert.equal(F.pickPerson(rows, o('Backend Engineer')).name, 'Tara Tech');
+  assert.equal(F.pickPerson(rows, o('Account Executive, Enterprise')).name, 'Gina Sales');
+  assert.equal(F.pickPerson(rows, o('Software Engineering Intern 2027')).name, 'Cal Campus');
+  assert.equal(F.pickPerson(rows, o('Senior Financial Analyst')).name, 'Fay Corp');
+  // "AI" elsewhere in a sales recruiter's headline does not make them technical.
+  const ai = [row('Ann Gtm', 'AI Certified Talent Professional, Senior GTM Recruiter at Stripe', 'Dublin'), row('Bo Gen', 'Recruiter at Stripe', 'Dublin')];
+  assert.equal(F.pickPerson(ai, o('Backend Engineer')).name, 'Bo Gen');
+});
+
+test('the recruiter in the job\'s country', () => {
+  const rows = [
+    row('Uma US', 'Technical Recruiter at Datadog', 'New York, NY'),
+    row('Pia Paris', 'Technical Recruiter at Datadog', 'Paris, Ile-de-France, France'),
+    row('Dirk Berlin', 'Technical Recruiter at Datadog', 'Berlin, Germany'),
+    row('Liam Dublin', 'Technical Recruiter at Datadog', 'County Dublin, Ireland'),
+  ];
+  const at = (jobLocation) => F.pickPerson(rows, { company: 'Datadog', jobTitle: 'Software Engineer', jobLocation, filtered: true }).name;
+  assert.equal(at('Berlin, Germany'), 'Dirk Berlin');
+  assert.equal(at('München, Bayern'), 'Dirk Berlin');
+  assert.equal(at('Dublin, Ireland'), 'Liam Dublin');
+  assert.equal(at('Remote, United States'), 'Uma US');
+  assert.equal(at('Austin, TX'), 'Uma US');
+  assert.equal(at('Paris'), 'Pia Paris');
+  assert.equal(F.placeOf('Belfast, Northern Ireland').country, 'United Kingdom');
+  assert.equal(F.placeOf('Remote - EMEA').region, 'EMEA');
+  assert.equal(F.placeOf('London, Ontario, Canada').country, 'Canada');
+});
+
+test('recruiters in other languages, and names with accents', () => {
+  const o = { company: 'SAP', jobTitle: 'Entwickler', jobLocation: 'Berlin, Germany', filtered: true };
+  for (const h of ['Recruiterin bei SAP', 'Chargée de recrutement chez SAP', 'Reclutadora IT en SAP', 'Personalreferentin | SAP', 'Rekruter IT w SAP'])
+    assert.ok(F.pickPerson([row('X Y', h, 'Berlin, Germany')], o), h);
+  assert.ok(/^Hi Mairéad,/.test(F.connectNote({ name: "Mairéad O'Connor", jobTitle: 'Engineer', company: 'GitLab', myName: 'Max' })));
+});
+
+test('the employer\'s own page, never a namesake', () => {
+  assert.equal(F.companyMatch([{ id: 1, title: 'GitLab Foundation' }, { id: 2, title: 'GitLab' }], 'GitLab').id, 2);
+  assert.equal(F.companyMatch([{ id: 3, title: 'JPMorganChase' }], 'JPMorgan Chase & Co.').id, 3);
+  assert.equal(F.companyMatch([{ id: 4, title: 'Deloitte Ireland' }], 'Deloitte').id, 4);
+  assert.equal(F.companyMatch([{ id: 5, title: 'Stripe' }], 'Stripe, Inc.').id, 5);
+  assert.equal(F.companyMatch([{ id: 6, title: 'G2IT Sarl' }, { id: 7, title: 'GitLab Foundation' }], 'G2IT'), null);
+  assert.equal(F.companyMatch([{ id: 7, title: 'GitLab Foundation' }], 'GitLab'), null);
+});
+
+test('the search: the job\'s country first with every recruiter word at once, anywhere only when nobody there', async () => {
+  reset(); await F.saveConfig({ apiKey: 'flow_live_testtesttest' });
+  const f = fakeFlow();
+  const r = await F.findPerson({ job: JOB, fetchImpl: f.fetchImpl });
+  assert.equal(r.person.name, 'Nadine Oppermann Assoc CIPD');
+  const searches = f.calls.filter((c) => c.path === '/search');
+  assert.equal(searches.length, 1);
+  assert.equal(searches[0].body.location, 'loc-ie');
+  assert.equal(searches[0].body.limit, 10);
+  assert.ok(/recruiter OR .*"talent acquisition" OR sourcer/.test(searches[0].body.keywords));
+  // The company and place ids are remembered: the next job asks for neither.
+  F._found.clear();
+  const before = f.calls.filter((c) => c.path === '/search/parameters').length;
+  await F.findPerson({ job: Object.assign({}, JOB, { url: JOB.url + '9' }), fetchImpl: f.fetchImpl });
+  assert.equal(f.calls.filter((c) => c.path === '/search/parameters').length, before);
+});
+
+// Stripe in Dublin, live from Flow (7 Nov): ten recruiters, each for a desk.
+test('Stripe Dublin: each kind of job gets its own desk\'s recruiter', () => {
+  const rows = [row('Leon Cunningham', 'Technical Recruiter at Stripe', 'Dublin'), row('Ivan Gleasure', 'GTM Recruiter at Stripe', 'Dublin'),
+    row('Katie Carey', 'GTM Recruiter - Stripe', 'Dublin'), row('Tom McDonagh', 'Senior Technical Recruiter', 'Dublin'),
+    row('Chris Murphy', 'Tech Recruitment @ Stripe', 'Dublin'), row('Simon Kennedy', 'EMEA Technical Recruiter @Stripe', 'Greater Dublin'),
+    row('Aisling D', 'Operations Recruiter at Stripe', 'Ireland'), row('Martin O Connor', 'Recruiting @ Stripe', 'Ireland'),
+    row('Niamh Taylor', 'Global Talent Acquisition @ Stripe', 'Dublin'), row('Hannah Sutton', 'Recruiting Coordinator- Assoc CIPD', 'Dublin')];
+  const pick = (t) => F.pickPerson(rows, { company: 'Stripe', jobTitle: t, jobLocation: 'Dublin, Ireland', filtered: true }).name;
+  assert.ok(['Ivan Gleasure', 'Katie Carey'].includes(pick('Account Executive, Enterprise')));
+  assert.ok(['Tom McDonagh', 'Leon Cunningham', 'Simon Kennedy', 'Chris Murphy'].includes(pick('Senior Backend Engineer')));
+  assert.equal(pick('Operations Associate'), 'Aisling D');
+  assert.notEqual(pick('Software Engineering Intern'), 'Hannah Sutton');
+});
