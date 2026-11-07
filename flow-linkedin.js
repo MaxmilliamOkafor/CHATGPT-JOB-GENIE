@@ -39,7 +39,14 @@
 
   // ---- who ----------------------------------------------------------------
 
-  const RECRUITER = /\b(?:recruit\w*|talent (?:acquisition|partner|lead|sourcer|scout|team)|sourcer|sourcing|hiring (?:partner|lead|specialist|coordinator))\b/i;
+  const RECRUITER = /\b(?:recruit\w*|talent (?:acquisition|partner|lead|sourcer|scout|team)|sourcer|sourcing|hiring (?:partner|lead|specialist|coordinator)|human resources|hr (?:manager|director|business partner|generalist|lead)|people (?:operations|partner|and culture|& culture))\b/i;
+  // Where nobody recruits (a 16-person contractor), the person who leads
+  // the team the job sits in. Never a sales, marketing or finance lead.
+  const LEADER = /\b(?:director|head of|vp|vice president|chief|cto|cio|ceo|coo|president|founder|co.founder|owner|general manager|manager|lead)\b/i;
+  const NOT_LEADER_DESK = /\b(?:sales|business development|marketing|finance|accounting|partnerships?|account|revenue|growth|investor)\b/i;
+  const TOP = /\b(?:ceo|(?<!vice )president|founder|co.founder|owner|managing director|general manager)\b/i;
+  const STOP = new Set(['and', 'the', 'for', 'with', 'senior', 'junior', 'lead', 'principal', 'staff', 'remote', 'hybrid', 'full', 'time', 'role', 'position', 'opportunity', 'level']);
+  const stems = (s) => new Set(norm(s).split(' ').filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.slice(0, 5)));
   const NEVER = /\b(?:sales (?:manager|director|executive|representative|rep)|account (?:executive|manager)|business development|bdr|sdr|legal|counsel|attorney|lawyer|privacy|press|public relations|customer (?:support|success|service)|support (?:engineer|specialist|agent)|accessibility)\b/i;
   const LEFT = /\b(?:former(?:ly)?|ex|previously|retired|open to work|seeking)\b/i;
   // Recruiters for another kind of role.
@@ -115,6 +122,32 @@
       if (/\b(?:senior|lead|principal)\b/i.test(head)) score += 1;
       if (/\b(?:head of|director|vp|vice president|chief)\b/i.test(head)) score -= 2;   // leads the team, rarely owns the req
       if (/\(via [^)]+\)/i.test(head)) score -= 1;                                        // agency contractor placed there
+      if (score > bestScore) { best = r; bestScore = score; }
+    }
+    return best;
+  }
+
+  /**
+   * No recruiter among the results: the leader of the job's own area, or,
+   * at a small employer, its head. Null when nobody fits.
+   * opts: as pickPerson, plus small (the employer has few people on LinkedIn).
+   */
+  function pickLeader(rows, opts) {
+    const o = opts || {};
+    const job = stems(o.jobTitle);
+    let best = null, bestScore = -Infinity;
+    for (const r of rows || []) {
+      if (!r || (!r.provider_id && !r.public_identifier) || r.pending_invitation === true) continue;
+      const head = clean(r.headline);
+      if (!LEADER.test(head) || NOT_LEADER_DESK.test(head) || NEVER.test(head) || LEFT.test(head)) continue;
+      if (!o.filtered && !atEmployer(r, o.company)) continue;
+      if (atAnother(r, o.company)) continue;
+      let fit = 0;
+      for (const w of stems(head)) if (job.has(w)) fit++;
+      if (TECH_JOB.test(o.jobTitle || '') && /\b(?:engineering|technology|technical|it|delivery|operations|quality|platform|infrastructure|security|data|software)\b/i.test(head)) fit++;
+      const top = TOP.test(head);
+      if (!fit && !(o.small && top)) continue;
+      let score = fit * 5 + (/\b(?:director|head of|manager)\b/i.test(head) ? 3 : 0) + (/\b(?:vp|vice president)\b/i.test(head) ? 2 : 0) + (top ? 1 : 0);
       if (score > bestScore) { best = r; bestScore = score; }
     }
     return best;
@@ -237,19 +270,31 @@
       if (named) {
         const r = await call('POST', '/search', { surface: 'classic', category: 'people', keywords: named + ' ' + company, limit: 10 });
         const p = pickPerson(rowsOf(r), Object.assign({}, opts, { filtered: false }));
-        if (p) out = { person: p };
+        if (p) out = { person: p, role: 'recruiter' };
       }
       out = out || { person: null, reason: 'Flow could not match ' + company + ' to a LinkedIn company page.' };
     } else {
       const searches = [];
       if (named) searches.push(named);
       searches.push(TECH_JOB.test(job.title || '') ? 'technical recruiter' : 'recruiter', 'recruiter', 'talent acquisition');
+      const seen = [];
+      let total = 0;
       for (const keywords of [...new Set(searches)]) {
         const r = await call('POST', '/search', { surface: 'classic', category: 'people', keywords, company: cid, limit: 25 });
-        const p = pickPerson(rowsOf(r), opts);
-        if (p) { out = { person: p }; break; }
+        const rows = rowsOf(r);
+        seen.push(...rows);
+        total = Math.max(total, Number((r && r.paging && r.paging.total_count_raw) || 0), rows.length);
+        const p = pickPerson(rows, opts);
+        if (p) { out = { person: p, role: 'recruiter' }; break; }
+        // A small employer: LinkedIn returned everyone there, so another
+        // wording of "recruiter" finds no one new.
+        if (total && total <= 25) break;
       }
-      out = out || { person: null, reason: 'Flow found no recruiter at ' + company + ' on LinkedIn.' };
+      if (!out) {
+        const lead = pickLeader(seen, Object.assign({}, opts, { small: total <= 50 }));
+        if (lead) out = { person: lead, role: 'hiring-manager' };
+      }
+      out = out || { person: null, reason: 'Flow found no recruiter or team lead at ' + company + ' on LinkedIn.' };
     }
     found.set(jk, out);
     return out;
@@ -264,7 +309,7 @@
     const cfg = await loadConfig();
     const call = client(cfg.apiKey, fetchImpl);
     try {
-      const { person, reason } = await findPerson({ job, contact, call });
+      const { person, reason, role } = await findPerson({ job, contact, call });
       if (!person) return { email: '', reason };
       const log = await readLog();
       // The list the leads go on. Created paused, so Flow's own campaign never
@@ -299,7 +344,7 @@
       const d = clean(domain).toLowerCase().replace(/^www\./, '');
       const companyWord = norm(job.company).split(' ')[0] || '';
       const theirs = d ? (host === d || host.endsWith('.' + d)) : (!!companyWord && companyWord.length > 2 && host.replace(/[^a-z0-9]/g, '').includes(companyWord));
-      return { email, person, name: clean(person.name), headline: clean(person.headline), personal, verified: !personal && theirs };
+      return { email, person, role: role || 'recruiter', name: clean(person.name), headline: clean(person.headline), personal, verified: !personal && theirs };
     } catch (e) {
       return { email: '', reason: clean(e && e.message) };
     }
@@ -391,7 +436,7 @@
     if (global.document.readyState === 'loading') global.document.addEventListener('DOMContentLoaded', go); else go();
   }
 
-  const api = { afterApplication, findEmail, findPerson, pickPerson, connectNote, connectedMessage, atEmployer, isKey, isOn,
+  const api = { afterApplication, findEmail, findPerson, pickPerson, pickLeader, connectNote, connectedMessage, atEmployer, isKey, isOn,
     loadConfig, saveConfig, clearKey, testKey, jobKey, noDashes, NOTE_MAX, LOG, KEY, LIST_NAME, _found: found };
   global.FlowLinkedIn = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

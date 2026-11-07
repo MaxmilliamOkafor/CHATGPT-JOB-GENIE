@@ -3644,7 +3644,7 @@ class ATSTailor {
       this._flowAsked[jk] = 'used';
       const detected = this.jdContact || this.generatedDocuments?.jdContact || (this.jdContact = {});
       Object.assign(detected, { email: r.email, contactEmail: r.email, contactName: r.name || '', contactFirstName: '', emailSource: 'enriched',
-        hasPublishedEmail: false, requiresReview: !r.verified, verified: !!r.verified, personal: !!r.personal, contactRole: 'recruiter',
+        hasPublishedEmail: false, requiresReview: !r.verified, verified: !!r.verified, personal: !!r.personal, contactRole: r.role || 'recruiter',
         contactTitle: r.headline || '', contactRelevance: 'flow-linkedin', fallback: null });
       if (this.generatedDocuments) this.generatedDocuments.jdContact = detected;
       const toEl = document.getElementById('followupTo');

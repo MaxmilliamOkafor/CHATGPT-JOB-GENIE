@@ -184,3 +184,52 @@ test('Flow comes before Apollo, after the reply, rejection and warm-contact chec
   assert.ok(/!\(opts && opts\.noWarm\) && await this\.followupFlowEmail\(ctx\)/.test(body));
   assert.ok(/this\._flowAsked\[jk\] && this\._flowAsked\[jk\] !== 'used'/.test(pop), 'asked once per job');
 });
+
+// G2IT, 7 Nov: sixteen people on LinkedIn, none of them a recruiter. "No
+// recruiter found" meant nobody heard about the application at all.
+const G2IT = [
+  row('William Gauche', 'Graduate of Loyola University of Maryland', 'Baltimore City County, MD'),
+  row('Michael Rizzo', 'G2IT Director of Service Delivery | UCLA Anderson MBA | Top Secret Clearance', 'Los Angeles, CA'),
+  row('Reta Gauche', 'President at G2IT, LLC.', 'Annapolis, MD'),
+  row('Jake Dwinell', 'Director of Public Sector Sales at G2IT, LLC.', 'Washington, DC'),
+  row('Joseph Woodward', 'Sales and BD Executive, IT Services', 'Greater Tampa Bay Area'),
+  row('Mike G', 'Vice President at G2IT, LLC.', 'Annapolis, MD'),
+  row('Tristan Cutting', 'System Administrator at G2IT, LLC.', 'Belleville, IL'),
+  row('Toby Mitchell', 'Program Manager/Project Manager', 'Troy, IL'),
+  row('Randy Smith', 'Help Desk Support Specialist - Senior', 'Scott AFB, IL'),
+];
+const G2IT_JOB = { title: 'ServiceNow QA Tester (IT Customer Support Services)', company: 'G2IT', location: 'Remote, United States', url: 'https://job-boards.greenhouse.io/g2it/jobs/5466913008' };
+
+test('no recruiter at a small employer: the lead of the job\'s own area, never sales', () => {
+  const o = { company: 'G2IT', jobTitle: G2IT_JOB.title, jobLocation: G2IT_JOB.location, filtered: true };
+  assert.equal(F.pickPerson(G2IT, o), null, 'nobody there recruits');
+  assert.equal(F.pickLeader(G2IT, Object.assign({}, o, { small: true })).name, 'Michael Rizzo');
+  // With nobody in the job's area, the head of a small employer; at a large one, nobody.
+  const noArea = G2IT.filter((r) => r.name !== 'Michael Rizzo');
+  assert.equal(F.pickLeader(noArea, Object.assign({}, o, { small: true })).name, 'Reta Gauche');
+  assert.equal(F.pickLeader(noArea, Object.assign({}, o, { small: false })), null);
+  assert.equal(F.pickLeader([G2IT[3], G2IT[4]], Object.assign({}, o, { small: true })), null, 'never sales');
+});
+
+test('HR at a firm without recruiters counts as the recruiter', () => {
+  const p = F.pickPerson([row('Pat Kim', 'HR Manager at G2IT', 'Annapolis, MD')].concat(G2IT), { company: 'G2IT', jobTitle: 'QA Tester', filtered: true });
+  assert.equal(p.name, 'Pat Kim');
+});
+
+test('G2IT end to end: one search, the team lead gets the note and the email is marked as a hiring manager', async () => {
+  reset(); await F.saveConfig({ apiKey: 'flow_live_testtesttest' });
+  const f = fakeFlow({ rows: G2IT, email: 'mrizzo@g2-it.com', companyRows: [{ id: '18116867', title: 'G2IT, LLC.' }, { id: '109375636', title: 'G2IT' }] });
+  const fetchImpl = async (url, init) => {
+    const r = await f.fetchImpl(url, init);
+    if (/\/search$/.test(new URL(url).pathname)) { const j = await r.json(); return { ok: true, status: 200, json: async () => Object.assign(j, { paging: { total_count_raw: 16 } }) }; }
+    return r;
+  };
+  const e = await F.findEmail({ job: G2IT_JOB, fetchImpl });
+  assert.equal(e.name, 'Michael Rizzo'); assert.equal(e.role, 'hiring-manager');
+  assert.equal(f.calls.filter((c) => c.path === '/search').length, 1, 'one search: LinkedIn already returned everyone there');
+  assert.equal(f.calls.find((c) => c.path === '/search').body.company, '18116867');
+  const r = await F.afterApplication({ job: G2IT_JOB, myName: 'Maxmilliam Okafor', fetchImpl });
+  assert.equal(r.state, 'queued', r.message);
+  assert.ok(/^Hi Michael, I have just applied for the ServiceNow QA Tester \(IT Customer Support Services\) role at G2IT\./.test(f.calls.find((c) => c.path === '/scheduled/invitations').body.items[0].note));
+});
+
