@@ -479,6 +479,33 @@
               <div id="enrichStatus" class="fu-note"></div>
             </div>
 
+            <!-- 2c. Flow: the recruiter, their email and one LinkedIn note. -->
+            <div class="fu-card">
+              <div class="fu-card-title">LinkedIn through Flow <span class="fu-hint">optional</span></div>
+              <p class="fu-note" style="margin-top:0;">
+                Flow finds the recruiter for each job on LinkedIn, emails them when no other address
+                exists, and, once the site confirms your application, sends them one connection request
+                with a note (or a message if you are connected). It sends from the LinkedIn account you
+                connected in Flow, at Flow's pace and limits. One note per job, one per person ever.
+              </p>
+              <div class="fu-field">
+                <label class="fu-label" for="flowEnabledLabel">On</label>
+                <label class="toggle-switch" for="flowEnabledToggle" id="flowEnabledLabel" aria-label="Toggle LinkedIn through Flow">
+                  <input type="checkbox" id="flowEnabledToggle" />
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+              <div class="fu-field" style="margin-top:9px;">
+                <label class="fu-label" for="flowApiKey">Flow API key <span class="fu-hint">stored on this device only</span></label>
+                <input type="password" id="flowApiKey" class="fu-input fu-input-mono" placeholder="flow_live_..." autocomplete="off" />
+              </div>
+              <div class="fu-actions">
+                <button id="flowSaveBtn" class="fu-btn fu-btn-primary">Save and check key</button>
+                <button id="flowClearBtn" class="fu-btn">Clear</button>
+              </div>
+              <div id="flowStatus" class="fu-note"></div>
+            </div>
+
             <!-- 3. Message -->
             <div class="fu-card">
               <div class="fu-card-title">Message template</div>
@@ -1255,6 +1282,7 @@
   <script src="shared-inboxes.js"></script>
   <script src="warm-contacts.js"></script>
   <script src="bounces.js"></script>
+  <script src="flow-linkedin.js"></script>
   <script src="document-sync.js"></script>
   <script src="letter-style.js"></script>
   <script src="pending-attach.js"></script>

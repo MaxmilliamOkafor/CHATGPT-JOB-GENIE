@@ -3413,6 +3413,7 @@ class ATSTailor {
       if (this._followupPostingSent && first && (first.state === 'sent' || first.state === 'compose-opened' || personOnly)) {
         await this.followupHiringManagerToo(this._followupPostingSent, first);
       }
+      await this.followupLinkedInNote(first);
       return;
     }
     // Every exit from this method is recorded and shown. Fifteen
@@ -3493,10 +3494,13 @@ class ATSTailor {
         if (held) { await outcome(held.state, held.message, 'warning'); return; }
         ctx = await this.followupContext();
       }
+      // Still nobody: the recruiter Flow finds on LinkedIn, and their email.
+      if (!ctx.email && await this.followupFlowEmail(ctx)) ctx = await this.followupContext();
       if (!ctx.email) {
         const enrichState = await this.followupEnrichmentState();
         await outcome('no-recipient',
-          'No address found for this role, so no note was sent. ' + enrichState, 'warning');
+          'No address found for this role, so no note was sent. ' + enrichState
+          + (this._flowReason ? ' Flow: ' + this._flowReason : ''), 'warning');
         return;
       }
       const sharedWhy = typeof SharedInboxes !== 'undefined' ? SharedInboxes.why(ctx.email) : '';
@@ -3607,6 +3611,66 @@ class ATSTailor {
       } catch (reportError) {
         console.warn('[ATS Tailor] could not report follow-up failure:', reportError && reportError.message);
       }
+    }
+  }
+
+  /**
+   * No address from the posting or Apollo: the recruiter Flow finds on
+   * LinkedIn for this job, with the email Flow has for them. A work address
+   * at the employer's own domain goes out unseen like a verified Apollo
+   * contact; anything else opens in Gmail for you to check, as before.
+   */
+  async followupFlowEmail(ctx) {
+    this._flowReason = '';
+    if (typeof FlowLinkedIn === 'undefined') return false;
+    try {
+      if (!(await FlowLinkedIn.isOn())) return false;
+      if (!this.followupAttachments().length) return false;
+      const job = Object.assign({}, this.currentJob || {}, { title: ctx.title, company: ctx.company, url: ctx.jobUrl || (this.currentJob && this.currentJob.url) || '' });
+      let domain = '';
+      try { domain = this.followupCompanyDomain() || ''; } catch (e) {}
+      const r = await FlowLinkedIn.findEmail({ job, contact: this.jdContact, domain });
+      if (!r || !r.email) { this._flowReason = (r && r.reason) || ''; return false; }
+      if (typeof WarmContacts !== 'undefined' && await WarmContacts.blocked(r.email).catch(() => '')) return false;
+      const detected = this.jdContact || this.generatedDocuments?.jdContact || (this.jdContact = {});
+      Object.assign(detected, { email: r.email, contactEmail: r.email, contactName: r.name || '', contactFirstName: '', emailSource: 'enriched',
+        hasPublishedEmail: false, requiresReview: !r.verified, verified: !!r.verified, personal: !!r.personal, contactRole: 'recruiter',
+        contactTitle: r.headline || '', contactRelevance: 'flow-linkedin', fallback: null });
+      if (this.generatedDocuments) this.generatedDocuments.jdContact = detected;
+      const toEl = document.getElementById('followupTo');
+      if (toEl && !this.followupToTaken()) { toEl.value = r.email; toEl.dataset.autofilled = '1'; delete toEl.dataset.fallback; }
+      const info = document.getElementById('followupDetected');
+      if (info) { info.textContent = 'Found through Flow: ' + (r.name ? r.name + ' (' + r.email + ')' : r.email) + (r.headline ? ', ' + r.headline.slice(0, 80) : '') + '.'; info.style.color = 'var(--success)'; }
+      return true;
+    } catch (e) {
+      this._flowReason = (e && e.message) || '';
+      return false;
+    }
+  }
+
+  /**
+   * After the email: one LinkedIn note through Flow to the recruiter, once
+   * per job and once per person. Not when the follow-up was held back for
+   * a reason that applies to any note (not a job, turned down, the spam
+   * guard), and never instead of telling you what happened to the email.
+   */
+  async followupLinkedInNote(first) {
+    if (typeof FlowLinkedIn === 'undefined') return;
+    if (first && /^(?:module-missing|not-a-job|placeholder|not-ours|rejected|do-not-contact|skipped|no-documents)$/.test(first.state)) return;
+    try {
+      if (!(await FlowLinkedIn.isOn())) return;
+      const ctx = await this.followupContext();
+      const job = Object.assign({}, this.currentJob || {}, { title: ctx.title, company: ctx.company, url: ctx.jobUrl || (this.currentJob && this.currentJob.url) || '' });
+      const r = await FlowLinkedIn.afterApplication({ job, contact: this.jdContact, myName: ctx.myName });
+      if (!r || r.state === 'off' || !r.message) return;
+      const cur = (await chrome.storage.local.get(['followup_last_outcome'])).followup_last_outcome || {};
+      const message = (cur.message ? cur.message + ' ' : '') + r.message;
+      await chrome.storage.local.set({ followup_last_outcome: Object.assign({}, cur, { at: Date.now(), message, linkedin: r.state }) });
+      const el = document.getElementById('followupResult');
+      if (el) el.textContent = message;
+      try { this.audit('linkedin', r.state === 'queued' ? 'LinkedIn note queued in Flow' : 'LinkedIn note not sent', { job: job.title, company: job.company, message: r.message }); } catch (e) {}
+    } catch (e) {
+      console.warn('[ATS Tailor] LinkedIn note failed:', e && e.message);
     }
   }
 
