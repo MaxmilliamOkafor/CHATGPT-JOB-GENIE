@@ -78,7 +78,7 @@ test('3. the projects that show what the posting asks for come first', () => {
   const order = ['SignalDesk', 'DriftGuard', 'LedgerLens'].map((n) => out.indexOf('\n' + n + '\n'));
   assert.ok(order[0] < order[1] && order[1] < order[2], out.slice(out.indexOf('PROJECTS'), out.indexOf('TECHNICAL SKILLS')));
   // Each project keeps its own lines, and the section its blank lines.
-  assert.match(out, /SignalDesk\nPython, LangChain, RAG, LLMs\n- Streams financial news[^\n]*\nCode: https:\/\/github\.com\/x\/signaldesk\n\nDriftGuard/);
+  assert.match(out, /SignalDesk\nPython, LangChain, RAG, (?:Large Language Models \(LLMs\)|LLMs)\n- Streams financial news[^\n]*\nCode: https:\/\/github\.com\/x\/signaldesk\n\nDriftGuard/);
   // A fintech posting: LedgerLens first.
   const fin = P.keywordsAtWork(CV, { must: [], asked: ['SQL'], profileText: PROFILE }).text;
   assert.ok(fin.indexOf('\nLedgerLens\n') < fin.indexOf('\nDriftGuard\n'));
@@ -113,4 +113,42 @@ test('wired into the last pass, after the requirement restore', () => {
   assert.ok(at > pop.indexOf('requirement restore skipped') && at < pop.indexOf('CvPolish.polishLetter(g.coverLetter'));
   assert.ok(/highPriority/.test(pop.slice(at - 400, at)));
   assert.ok(pop.indexOf('CvPolish.availabilityLine(g.coverLetter') > pop.indexOf('CvPolish.needThenProof(g.coverLetter'));
+});
+
+// ACRONYM AND FULL FORM, ONCE EACH; "ANY ONE OF" LISTS (8 Nov).
+test('an acronym and its full form appear once each, only for terms the CV already names', () => {
+  const jd = 'You will build a Proof of Concept (POC) on RAG with LLMs. Experience with AWS.';
+  const cv = ['PROFESSIONAL SUMMARY', 'Built RAG pipelines and a POC with AWS for Meta.', 'TECHNICAL SKILLS', 'AI: RAG, LLMs', 'PROFESSIONAL EXPERIENCE', 'Meta', '• Built a RAG service (Python, RAG).'].join('\n');
+  const out = P.keywordsAtWork(cv, { must: [], asked: ['RAG', 'Proof of Concept', 'LLMs', 'AWS', 'Snowflake', 'AI'], jobDescription: jd }).text;
+  assert.match(out, /Built Retrieval-Augmented Generation \(RAG\) pipelines and a Proof of Concept \(POC\) with AWS for Meta\./);
+  assert.match(out, /AI: RAG, Large Language Models \(LLMs\)/, 'a skills item, never the row label');
+  assert.ok(!/Amazon Web Services/.test(out), 'AWS alone in the posting: no spelled-out form');
+  assert.ok(!/Snowflake/.test(out), 'never a term the CV does not name');
+  assert.ok(!/Artificial Intelligence/.test(out));
+  assert.equal(P.keywordsAtWork(out, { must: [], asked: ['RAG', 'Proof of Concept', 'LLMs'], jobDescription: jd }).text, out, 'once');
+  assert.deepEqual(P.pairsInPosting('Total Cost of Ownership (TCO) and KYC (Know Your Customer).'), [['TCO', 'Total Cost of Ownership'], ['KYC', 'Know Your Customer']]);
+});
+
+test('"AWS, Azure or GCP" is one requirement; "Python, Java and Scala" is three', () => {
+  const terms = ['AWS', 'Azure', 'GCP', 'Python', 'SQL', 'Kubernetes', 'Docker', 'Terraform', 'Pulumi', 'Java', 'Go', 'Rust', 'Scala'];
+  const g = (jd) => JSON.stringify(P.anyOneOf(jd, terms));
+  assert.equal(g('Experience with AWS, Azure or GCP.'), '[["AWS","Azure","GCP"]]');
+  assert.equal(g('Cloud: AWS/Azure/GCP.'), '[["AWS","Azure","GCP"]]');
+  assert.equal(g('Terraform and/or Pulumi.'), '[["Terraform","Pulumi"]]');
+  assert.equal(g('Java, Go, or Rust is a plus.'), '[["Java","Go","Rust"]]');
+  assert.equal(g('Python, Java and Scala.'), '[]');
+  assert.equal(g('Kubernetes/Docker experience.'), '[]', 'two slashed tools usually means both');
+  assert.equal(g('Strong Python and SQL.'), '[]');
+  const met = P.metByAlternative([['AWS', 'Azure', 'GCP']], (t) => t === 'AWS');
+  assert.deepEqual([...met].sort(), ['azure', 'gcp']);
+  assert.equal(P.metByAlternative([['AWS', 'Azure', 'GCP']], () => false).size, 0, 'none held: all stay asked');
+});
+
+test('the gauge and the last pass use the "any one of" groups', () => {
+  const pop = require('fs').readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8');
+  const calc = pop.slice(pop.indexOf('  calculateMatchScore(cvText, keywords) {'), pop.indexOf('  _anyOneOfGroups(asked) {'));
+  assert.ok(/CvPolish\.metByAlternative\(groups/.test(calc) && /missing = missing\.filter/.test(calc));
+  const prep = pop.slice(pop.indexOf('  prepareDocumentText() {'), pop.indexOf('CvPolish.polishCv(g.cv'));
+  assert.ok(/metByAlternative\(this\._anyOneOfGroups\(asked\), profileHas\)/.test(prep), 'only your profile meets a group');
+  assert.ok(/jobDescription: jdText/.test(pop));
 });

@@ -1441,6 +1441,19 @@ class ATSTailor {
         // The posting's requirements, as the gauge counts them.
         let asked = [];
         try { asked = g.keywords ? (this.canonicaliseTiers(g.keywords).all || []) : []; } catch (e) { asked = []; }
+        // "AWS, Azure or GCP": with AWS on your CV or profile, Azure and GCP
+        // are not asked of you, so the Skills section does not list them
+        // unless your profile does (8 Nov).
+        const jdText = String((this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '');
+        try {
+          if (CvPolish.anyOneOf && CvPolish.metByAlternative && jdText && asked.length) {
+            // Met when your profile names it; an item the tailoring put on the
+            // CV does not count, or the extras would always look met.
+            const profileHas = (t) => new RegExp('(?:^|[^\\w+#.-])' + String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w+#-])', String(t).length <= 2 ? '' : 'i').test(profileText);
+            const alt = CvPolish.metByAlternative(this._anyOneOfGroups(asked), profileHas);
+            asked = asked.filter((t) => !(alt.has(String(t).toLowerCase()) && !profileHas(t)));
+          }
+        } catch (e) {}
         if (g.cv) g.cv = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], asked, profileText: profileText.length > 200 ? profileText : '', usJob: usStyle, authorisedFor,
           company: (this.currentJob && this.currentJob.company) || '' }).text;
         // EVERY REQUIREMENT STAYS ON THE CV AFTER THE LAST PASS. This pass
@@ -1464,7 +1477,7 @@ class ATSTailor {
           try {
             let must = [];
             try { must = this.canonicaliseTiers(g.keywords).highPriority || []; } catch (e) {}
-            g.cv = CvPolish.keywordsAtWork(g.cv, { must, asked, profileText: profileText.length > 200 ? profileText : '' }).text;
+            g.cv = CvPolish.keywordsAtWork(g.cv, { must, asked, profileText: profileText.length > 200 ? profileText : '', jobDescription: jdText }).text;
           } catch (e) { console.warn('[ATS Tailor] keywords at work skipped:', e && e.message); }
         }
         if (g.coverLetter) {
@@ -8148,7 +8161,33 @@ class ATSTailor {
     ATSTailor._employerWord = String((this.currentJob && this.currentJob.company) || '').replace(/,?\s+(?:inc|ltd|llc|plc|gmbh|corp)\.?$/i, '').toLowerCase().trim();
     const asked = ATSTailor.requirementsOnly(keywords?.all || []);
     const result = window.DynamicScore.calculateDynamicMatch(cvText, asked);
-    return {matchScore:result.score, matchedKeywords:result.matched, missingKeywords:result.missing};
+    let matched = result.matched || [], missing = result.missing || [], score = result.score;
+    // "AWS, Azure or GCP" asks for one of them: the one you have meets it,
+    // and the others are not missing (8 Nov).
+    try {
+      const groups = this._anyOneOfGroups(asked);
+      if (groups.length && missing.length) {
+        const has = new Set(matched.map((x) => String(x).toLowerCase()));
+        const met = CvPolish.metByAlternative(groups, (t) => has.has(String(t).toLowerCase()));
+        const moved = missing.filter((m) => met.has(String(m).toLowerCase()));
+        if (moved.length) {
+          missing = missing.filter((m) => !met.has(String(m).toLowerCase()));
+          matched = matched.concat(moved);
+          score = Math.round((100 * matched.length) / Math.max(1, matched.length + missing.length));
+        }
+      }
+    } catch (e) {}
+    return {matchScore:score, matchedKeywords:matched, missingKeywords:missing};
+  }
+
+  // The posting's "any one of" groups ("AWS, Azure or GCP"), read once per posting.
+  _anyOneOfGroups(asked) {
+    if (typeof CvPolish === 'undefined' || !CvPolish.anyOneOf) return [];
+    const jd = String((this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '');
+    if (!jd) return [];
+    const key = jd.length + '|' + jd.slice(0, 80) + '|' + (asked || []).length;
+    if (this._anyOneOfKey !== key) { this._anyOneOfKey = key; this._anyOneOfCache = CvPolish.anyOneOf(jd, asked || []); }
+    return this._anyOneOfCache || [];
   }
 
   /**

@@ -2020,6 +2020,154 @@
     return lines.slice(0, at + 1).concat(rebuilt, lines.slice(end));
   }
 
+  // ── ACRONYM AND FULL FORM, ONCE EACH (8 Nov) ─────────────────────────
+  // An ATS that searches "RAG" and one that searches "Retrieval-Augmented
+  // Generation" should both find you. For a term the posting asks for and
+  // the CV already names in one form, the first mention outside brackets
+  // gets the other: "Retrieval-Augmented Generation (RAG)". Never for a
+  // term the CV does not already name.
+  const PAIRS = [
+    ['RAG', 'Retrieval-Augmented Generation'], ['LLM', 'Large Language Model'], ['LLMs', 'Large Language Models'],
+    ['NLP', 'Natural Language Processing'], ['ML', 'Machine Learning'], ['AI', 'Artificial Intelligence'], ['GenAI', 'Generative AI'],
+    ['MLOps', 'Machine Learning Operations'], ['CI/CD', 'Continuous Integration and Continuous Delivery'], ['IaC', 'Infrastructure as Code'],
+    ['SRE', 'Site Reliability Engineering'], ['ETL', 'Extract, Transform, Load'], ['ELT', 'Extract, Load, Transform'],
+    ['IAM', 'Identity and Access Management'], ['SIEM', 'Security Information and Event Management'], ['SOC', 'Security Operations Centre'],
+    ['GRC', 'Governance, Risk and Compliance'], ['DLP', 'Data Loss Prevention'], ['EDR', 'Endpoint Detection and Response'],
+    ['MDM', 'Mobile Device Management'], ['SSO', 'Single Sign-On'], ['MFA', 'Multi-Factor Authentication'], ['RBAC', 'Role-Based Access Control'],
+    ['PII', 'Personally Identifiable Information'], ['POC', 'Proof of Concept'], ['PoC', 'Proof of Concept'], ['TCO', 'Total Cost of Ownership'],
+    ['SLA', 'Service Level Agreement'], ['SLO', 'Service Level Objective'], ['KPI', 'Key Performance Indicator'], ['OKR', 'Objectives and Key Results'],
+    ['BI', 'Business Intelligence'], ['CRM', 'Customer Relationship Management'], ['ERP', 'Enterprise Resource Planning'],
+    ['SaaS', 'Software as a Service'], ['SDLC', 'Software Development Life Cycle'], ['AWS', 'Amazon Web Services'], ['GCP', 'Google Cloud Platform'],
+    ['AML', 'Anti-Money Laundering'], ['KYC', 'Know Your Customer'], ['RFP', 'Request for Proposal'], ['API', 'Application Programming Interface'],
+    ['QA', 'Quality Assurance'], ['UX', 'User Experience'], ['TDD', 'Test-Driven Development'], ['DDD', 'Domain-Driven Design'],
+  ];
+  // Pairs the posting itself writes: "Proof of Concept (POC)", "POC (Proof of Concept)".
+  function pairsInPosting(jd) {
+    const out = [];
+    const t = String(jd || '');
+    const initialsFit = (long, short) => {
+      const caps = short.replace(/[^A-Za-z]/g, '').replace(/s$/, '').toUpperCase();
+      const words = long.split(/[\s-]+/).filter(Boolean);
+      const all = words.map((w) => w[0].toUpperCase()).join('');
+      const main = words.filter((w) => !/^(?:of|and|for|as|the|a|to|in)$/i.test(w)).map((w) => w[0].toUpperCase()).join('');
+      return caps.length >= 2 && (caps === all || caps === main);
+    };
+    let m;
+    const a = /\b([A-Z][A-Za-z]+(?:[\s-](?:of|and|for|as|the|to|in|[A-Z][A-Za-z]+)){1,5})\s*\(([A-Z][A-Za-z0-9/&]{1,8})\)/g;
+    while ((m = a.exec(t))) if (initialsFit(m[1], m[2])) out.push([m[2], m[1]]);
+    const b = /\b([A-Z][A-Z0-9/&]{1,8}s?)\s*\(([A-Z][A-Za-z]+(?:[\s-](?:of|and|for|as|the|to|in|[A-Z][A-Za-z]+)){1,5})\)/g;
+    while ((m = b.exec(t))) if (initialsFit(m[2], m[1])) out.push([m[1], m[2]]);
+    return out;
+  }
+  // Searched in both forms often enough to spell out even when the
+  // posting writes only one.
+  const BOTH_SEARCHED = new Set(['RAG', 'LLM', 'LLMs', 'NLP', 'MLOps', 'IaC', 'SRE', 'IAM', 'SIEM', 'GRC', 'POC', 'PoC', 'TCO', 'AML', 'KYC', 'DLP', 'EDR']);
+  function bothForms(lines, asked, jd) {
+    const want = (asked || []).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
+    if (!want.length) return { lines, done: [] };
+    const out = lines.slice();
+    const kind = sectionOf(out);
+    const body = out.filter((l, i) => kind[i] !== 'header').join('\n');
+    const pairs = pairsInPosting(jd).concat(PAIRS);
+    const seen = new Set();
+    const done = [];
+    for (const [short, long] of pairs) {
+      const key = long.toLowerCase();
+      if (seen.has(key)) continue;
+      if (done.length >= 5) break;
+      if (!want.includes(short.toLowerCase()) && !want.includes(key)) continue;
+      // Only where it helps: the posting writes the other form too, it
+      // declares the pair, or the term is searched both ways.
+      const postingHasLong = new RegExp('(?:^|[^\\w-])' + esc(long) + '(?![\\w-])', 'i').test(String(jd || ''));
+      const postingHasShort = new RegExp('(?:^|[^\\w/+#.-])' + esc(short) + '(?![\\w/+#-])').test(String(jd || ''));
+      if (!(postingHasLong && postingHasShort) && !BOTH_SEARCHED.has(short)) continue;
+      const reShort = new RegExp('(^|[^\\w/+#.-])(' + esc(short) + ')(?![\\w/+#-])');
+      const reLong = new RegExp('(^|[^\\w-])(' + esc(long) + ')(?![\\w-])', 'i');
+      const hasShort = reShort.test(body), hasLong = reLong.test(body);
+      if (hasShort === hasLong) { if (hasShort) seen.add(key); continue; }
+      const re = hasShort ? reShort : reLong;
+      // The first mention outside brackets: the summary and bullets before
+      // the skills rows.
+      const order = out.map((l, i) => i).filter((i) => kind[i] !== 'header' && kind[i] !== 'head')
+        .sort((x, y) => {
+          const rank = (i) => (kind[i] === 'summary' || kind[i] === 'exp' ? 0 : kind[i] === 'skills' ? 1 : 2);
+          return rank(x) - rank(y) || x - y;
+        });
+      for (const i of order) {
+        // In a skills row, the items only, never its label ("AI: ...").
+        const from = kind[i] === 'skills' ? Math.max(0, out[i].indexOf(':') + 1) : 0;
+        const m = re.exec(out[i].slice(from));
+        if (!m) continue;
+        const at = from + m.index + m[1].length;
+        const before = out[i].slice(0, at);
+        if ((before.match(/\(/g) || []).length > (before.match(/\)/g) || []).length) continue;
+        if (/^\s*\(/.test(out[i].slice(at + m[2].length))) continue;
+        const both = long + ' (' + short + ')';
+        out[i] = out[i].slice(0, at) + both + out[i].slice(at + m[2].length);
+        seen.add(key);
+        done.push(short);
+        break;
+      }
+    }
+    return { lines: done.length ? out : lines, done };
+  }
+
+  // ── "ANY ONE OF" LISTS (8 Nov) ───────────────────────────────────────
+  // "AWS, Azure or GCP" asks for one cloud, not three. The posting's
+  // requirements that it lists as alternatives, as groups: a run of two or
+  // more of its terms joined by commas or slashes with an "or" (or only
+  // slashes, or "and/or"). A list joined by "and" asks for all of them.
+  function anyOneOf(jd, terms) {
+    const text = String(jd || '').replace(/\s+/g, ' ');
+    const list = [...new Set((terms || []).map((x) => String(x || '').trim()).filter((x) => x.length >= 2))]
+      .sort((a, b) => b.length - a.length);
+    if (!text || list.length < 2) return [];
+    // Where each term appears, longest first, never overlapping.
+    const hits = [];
+    const taken = new Array(text.length).fill(false);
+    for (const term of list) {
+      const re = new RegExp('(^|[^\\w+#.-])(' + esc(term) + ')(?![\\w+#-])', term.length <= 2 ? 'g' : 'gi');
+      let m;
+      while ((m = re.exec(text))) {
+        const start = m.index + m[1].length, end = start + m[2].length;
+        if (taken.slice(start, end).some(Boolean)) continue;
+        for (let k = start; k < end; k++) taken[k] = true;
+        hits.push({ term, start, end });
+      }
+    }
+    hits.sort((a, b) => a.start - b.start);
+    const groups = [];
+    let run = hits.length ? [hits[0]] : [], joins = [];
+    const close = () => {
+      const terms2 = [...new Set(run.map((h) => h.term))];
+      const said = joins.map((j) => j.replace(/and\/or/gi, 'or'));
+      const orSaid = said.some((j) => /\bor\b/i.test(j));
+      const slashOnly = said.every((j) => /^\s*\/\s*$/.test(j));
+      // "Kubernetes/Docker" usually means both: slashes alone count only
+      // for three or more ("AWS/Azure/GCP").
+      const any = !said.some((j) => /\band\b/i.test(j)) && (orSaid || (slashOnly && run.length >= 3));
+      if (terms2.length >= 2 && any) groups.push(terms2);
+      run = []; joins = [];
+    };
+    for (let k = 1; k < hits.length; k++) {
+      const gap = text.slice(hits[k - 1].end, hits[k].start);
+      if (/^\s*(?:,\s*(?:or\s+|and\/or\s+)?|\/\s*|(?:or|and\/or)\s+|,?\s+or\s+|,?\s+and\s+)$/i.test(gap) && gap.length <= 9) {
+        run.push(hits[k]); joins.push(gap);
+      } else { close(); run = [hits[k]]; }
+    }
+    if (run.length) close();
+    return groups;
+  }
+  /** The requirements another one in its "any one of" group already meets. */
+  function metByAlternative(groups, isMet) {
+    const out = new Set();
+    for (const g of groups || []) {
+      if (!g.some((t) => isMet(t))) continue;
+      for (const t of g) if (!isMet(t)) out.add(t.toLowerCase());
+    }
+    return out;
+  }
+
   /** The three rules above, on the finished CV. { text, changes } */
   function keywordsAtWork(text, opts) {
     const o = opts || {};
@@ -2028,6 +2176,8 @@
     lines = mustAtWork(lines, o.must, o.profileText, changes);
     lines = noMoreThanThree(lines, o.asked, changes);
     lines = projectsForTheJob(lines, o.asked, changes);
+    const forms = bothForms(lines, o.asked, o.jobDescription);
+    if (forms.done.length) { lines = forms.lines; changes.push('acronym and full form'); }
     return { text: lines.join('\n'), changes };
   }
 
@@ -2081,7 +2231,7 @@
     return lines.join('\n');
   }
 
-  const api = { polishCv, polishLetter, letterFloor, keywordsAtWork, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { polishCv, polishLetter, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
