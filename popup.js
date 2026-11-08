@@ -1457,6 +1457,16 @@ class ATSTailor {
             }
           } catch (e) { console.warn('[ATS Tailor] requirement restore skipped:', e && e.message); }
         }
+        // The posting's MUST keywords inside a work bullet your profile
+        // backs, no keyword more than three times, and the projects that
+        // show what it asks for first (8 Nov).
+        if (g.cv && asked.length && CvPolish.keywordsAtWork) {
+          try {
+            let must = [];
+            try { must = this.canonicaliseTiers(g.keywords).highPriority || []; } catch (e) {}
+            g.cv = CvPolish.keywordsAtWork(g.cv, { must, asked, profileText: profileText.length > 200 ? profileText : '' }).text;
+          } catch (e) { console.warn('[ATS Tailor] keywords at work skipped:', e && e.message); }
+        }
         if (g.coverLetter) {
           const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
           const loc = [p.city, p.country].filter(Boolean).join(', ') || p.location || '';
@@ -1475,6 +1485,11 @@ class ATSTailor {
           // the work that shows it.
           if (CvPolish.openWithThem) g.coverLetter = CvPolish.openWithThem(g.coverLetter, { company: (this.currentJob && this.currentJob.company) || '' });
           if (CvPolish.needThenProof) g.coverLetter = CvPolish.needThenProof(g.coverLetter, { asked });
+          // Where you are and when you can start, once, from the profile.
+          if (CvPolish.availabilityLine) {
+            const place = (typeof FlowLinkedIn !== 'undefined' && FlowLinkedIn.placeOf) ? FlowLinkedIn.placeOf(where) : { country: '' };
+            g.coverLetter = CvPolish.availabilityLine(g.coverLetter, { city: p.city || '', jobCountry: place.country || '', notice: p.notice_period || p.noticePeriod || '', authorisedFor });
+          }
           // Links to your work, when the posting asks applicants for them.
           if (CvPolish.linksWhenAsked) g.coverLetter = CvPolish.linksWhenAsked(g.coverLetter, { jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '',
             portfolio: p.portfolio_url || p.website || p.portfolio || '', github: p.github_url || p.github || '' });

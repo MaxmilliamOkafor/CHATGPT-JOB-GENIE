@@ -1848,7 +1848,240 @@
     return lines.join('\n');
   }
 
-  const api = { polishCv, polishLetter, letterFloor, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  // ── THE POSTING'S KEYWORDS AT WORK, NOT JUST LISTED (8 Nov) ────────────
+  // Three rules from Max's tailoring brief, applied after everything else
+  // so nothing undoes them:
+  //   1. A MUST keyword the Skills section lists and your own work shows
+  //      also appears inside a work bullet: the bullet that tells that same
+  //      story in your profile gets the posting's word ("..., using
+  //      Terraform."). Never a bullet whose story does not have it.
+  //   2. No keyword more than three times. Extra mentions come out of tool
+  //      lists in brackets and repeated skills rows, never out of a
+  //      sentence, and the summary or skills mention and one bullet
+  //      mention always stay.
+  //   3. Projects that show what the posting asks for come first.
+  const HEAD_LINE = /^[A-Z][A-Z &/]{3,}$/;
+  const EXP_HEAD = /^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i;
+  const PROJ_HEAD = /^(?:SELECTED PROJECTS|PROJECTS|KEY PROJECTS|TECHNICAL PROJECTS)$/i;
+  const termRe = (term, flags) => new RegExp('(?:^|[^\\w+#/.-])' + esc(term) + '(?![\\w+#-])', (flags || '') + (term.length <= 2 ? '' : 'i'));
+  // The story words of a sentence: the lower-case ones, so two lists of
+  // the same tools do not read as the same piece of work.
+  const wordsOf = (s) => new Set((String(s || '').match(/(?:^|[^\w])([a-z][a-z-]{3,})/g) || []).map((w) => w.replace(/^[^a-z]+/, '')));
+  // A tool or technology: a capital, a digit or a symbol, three words at
+  // most, and not a soft skill or a credential.
+  const TOOL_LIKE = (t) => /[A-Z0-9+#/.]/.test(t) && t.split(/\s+/).length <= 3 && !SOFT_SKILL_ITEM.test(t) && !CREDENTIAL.test(t);
+
+  function sectionOf(lines) {
+    const kind = [];
+    let cur = 'header';
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (EXP_HEAD.test(t)) { cur = 'exp'; kind.push('head'); continue; }
+      if (PROJ_HEAD.test(t)) { cur = 'proj'; kind.push('head'); continue; }
+      if (SKILLS_HEAD.test(t.toUpperCase())) { cur = 'skills'; kind.push('head'); continue; }
+      if (/^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE|CAREER SUMMARY)$/i.test(t)) { cur = 'summary'; kind.push('head'); continue; }
+      if (HEAD_LINE.test(t)) { cur = 'other'; kind.push('head'); continue; }
+      kind.push(cur);
+    }
+    return kind;
+  }
+
+  function mustAtWork(lines, must, profileText, changes) {
+    const terms = (must || []).map((x) => String(x || '').trim()).filter((t) => t && TOOL_LIKE(t));
+    if (!terms.length || !profileText) return lines;
+    const out = lines.slice();
+    const kind = sectionOf(out);
+    const bullets = out.map((l, i) => (kind[i] === 'exp' && BULLET.test(l) ? i : -1)).filter((i) => i >= 0);
+    if (!bullets.length) return lines;
+    // Your own sentences, from the profile, that name each term.
+    const sentences = String(profileText).replace(/\\n/g, '\n').split(/(?<=[.!?])\s+|\n|","|"\s*,\s*"|\["|"\]/).map((x) => x.trim()).filter((x) => x.length > 25);
+    const touched = new Set();
+    let added = 0;
+    for (const term of terms) {
+      if (added >= 6) break;
+      const re = termRe(term);
+      if (bullets.some((i) => re.test(out[i]))) continue;
+      // A sentence about work, not a skills list: five words or more in
+      // lower case.
+      const own = sentences.filter((x) => re.test(x) && (x.match(/(?:^|\s)[a-z][a-z-]+/g) || []).length >= 5);
+      if (!own.length) continue;
+      let best = -1, bestScore = 0;
+      for (const i of bullets) {
+        if (touched.has(i)) continue;
+        const b = wordsOf(out[i]);
+        for (const sent of own) {
+          const w = wordsOf(sent.replace(re, ' '));
+          let shared = 0;
+          for (const x of w) if (b.has(x)) shared++;
+          const score = shared / Math.max(4, Math.min(w.size, b.size));
+          if (score > bestScore) { bestScore = score; best = i; }
+        }
+      }
+      if (best === -1 || bestScore < 0.3) continue;
+      const m = BULLET.exec(out[best]);
+      let body = m[2];
+      const list = /\(([^()]{2,80})\)(\.?)\s*$/.exec(body);
+      const listItems = list ? list[1].split(/\s*,\s*|\s+and\s+/).filter(Boolean) : [];
+      if (list && listItems.every((x) => /[A-Za-z]/.test(x) && TOOL_LIKE(x.trim()))) {
+        body = body.slice(0, list.index) + '(' + list[1].replace(/\s+and\s+/, ', ') + ', ' + term + ')' + list[2];
+      } else if (/\busing\b/i.test(body)) {
+        continue;
+      } else {
+        body = body.replace(/\s*\.?\s*$/, '') + ', using ' + term + '.';
+      }
+      out[best] = m[1] + body;
+      touched.add(best);
+      added++;
+    }
+    if (added) changes.push('must keyword in a bullet');
+    return added ? out : lines;
+  }
+
+  function noMoreThanThree(lines, asked, changes) {
+    const out = lines.slice();
+    const kind = sectionOf(out);
+    let cut = 0;
+    for (const raw of asked || []) {
+      const term = String(raw || '').trim();
+      if (term.length < 2) continue;
+      const re = termRe(term, 'g');
+      const hits = [];
+      for (let i = 0; i < out.length; i++) {
+        if (kind[i] === 'header' || kind[i] === 'head') continue;
+        re.lastIndex = 0;
+        let m;
+        while ((m = re.exec(out[i]))) hits.push({ i, at: m.index });
+      }
+      if (hits.length <= 3) continue;
+      const firstBullet = hits.find((h) => kind[h.i] === 'exp' && BULLET.test(out[h.i]));
+      const firstListed = hits.find((h) => kind[h.i] === 'summary' || kind[h.i] === 'skills');
+      let extra = hits.length - 3;
+      // Latest first: the top of the CV keeps its mentions.
+      for (const h of hits.slice().reverse()) {
+        if (extra <= 0) break;
+        if (h === firstBullet || h === firstListed) continue;
+        const line = out[h.i];
+        const one = new RegExp('(?:^|[^\\w+#/.-])' + esc(term) + '(?![\\w+#-])', term.length <= 2 ? '' : 'i');
+        let next = line;
+        if (kind[h.i] === 'skills') {
+          const m = /^(\s*[^:]{1,40}:\s*)(.*)$/.exec(line);
+          if (!m) continue;
+          const items = m[2].split(/\s*,\s*/);
+          const k = items.findIndex((x) => x.trim().toLowerCase() === term.toLowerCase());
+          // A skill listed twice: the later row loses it.
+          const elsewhere = out.some((l, j) => j < h.i && kind[j] === 'skills' && one.test(l));
+          if (k === -1 || !elsewhere) continue;
+          items.splice(k, 1);
+          next = items.length ? m[1] + items.join(', ') : '';
+        } else {
+          // Only inside a tool list in brackets.
+          let done = false;
+          next = line.replace(/\(([^()]*)\)/g, (all, inside) => {
+            if (done || !one.test(' ' + inside)) return all;
+            const items = inside.split(/\s*,\s*|\s+and\s+/).filter((x) => x.trim().toLowerCase() !== term.toLowerCase());
+            if (items.length === inside.split(/\s*,\s*|\s+and\s+/).length) return all;
+            done = true;
+            return items.length ? '(' + items.join(', ') + ')' : '';
+          }).replace(/\s+\./g, '.').replace(/\s{2,}/g, ' ');
+        }
+        if (next !== line) { out[h.i] = next; extra--; cut++; }
+      }
+    }
+    if (cut) changes.push('keyword repeats capped');
+    return cut ? out : lines;
+  }
+
+  function projectsForTheJob(lines, asked, changes) {
+    const at = lines.findIndex((l) => PROJ_HEAD.test(l.trim()));
+    if (at === -1 || !(asked || []).length) return lines;
+    let end = at + 1;
+    while (end < lines.length && !HEAD_LINE.test(lines[end].trim())) end++;
+    const body = lines.slice(at + 1, end);
+    // Blocks: a project starts at a plain line after a blank, a bullet or
+    // a links line (name, then its tool line, bullets and links).
+    const blocks = [];
+    let cur = null, prev = 'blank';
+    for (const l of body) {
+      const t = l.trim();
+      const isBlank = !t, isBullet = BULLET.test(l), isLinks = /^(?:Live demo|Code|Demo|Repo|GitHub)\s*:/i.test(t);
+      if (!isBlank && !isBullet && !isLinks && (prev === 'blank' || prev === 'bullet' || prev === 'links')) { cur = { lines: [] }; blocks.push(cur); }
+      if (cur && !isBlank) cur.lines.push(l);
+      prev = isBlank ? 'blank' : isBullet ? 'bullet' : isLinks ? 'links' : 'text';
+    }
+    if (blocks.length < 2) return lines;
+    const lead = body.slice(0, body.findIndex((l) => blocks[0] && l === blocks[0].lines[0]));
+    blocks.forEach((b, n) => { b.n = n; b.score = asked.filter((t) => termRe(String(t)).test(b.lines.join(' '))).length; });
+    const sorted = blocks.slice().sort((a, b) => b.score - a.score || a.n - b.n);
+    if (sorted.every((b, n) => b.n === n)) return lines;
+    const blank = body.some((l) => !l.trim());
+    const rebuilt = lead.concat(...sorted.map((b, n) => (blank && n ? [''] : []).concat(b.lines)));
+    if (body.length && !body[body.length - 1].trim()) rebuilt.push('');
+    changes.push('projects ordered for the job');
+    return lines.slice(0, at + 1).concat(rebuilt, lines.slice(end));
+  }
+
+  /** The three rules above, on the finished CV. { text, changes } */
+  function keywordsAtWork(text, opts) {
+    const o = opts || {};
+    const changes = [];
+    let lines = String(text || '').split('\n');
+    lines = mustAtWork(lines, o.must, o.profileText, changes);
+    lines = noMoreThanThree(lines, o.asked, changes);
+    lines = projectsForTheJob(lines, o.asked, changes);
+    return { text: lines.join('\n'), changes };
+  }
+
+  // ── WHERE YOU ARE AND WHEN YOU CAN START, ONCE, IN THE LETTER ─────────
+  // A recruiter's first screening questions, answered before they ask:
+  // "I am based in Dublin, need no sponsorship to work in Ireland, and can
+  // start on one month's notice." Every part only from the profile, the
+  // right to work only where the profile says so for the job's country,
+  // and nothing when the letter already says any of it.
+  const NUM_WORD = { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 6: 'six', 8: 'eight', 12: 'twelve' };
+  function noticePhrase(raw) {
+    const t = String(raw || '').trim().toLowerCase();
+    if (!t) return '';
+    if (/immediate|asap|now|0 (?:days?|weeks?)/.test(t)) return 'can start immediately';
+    const m = /(\d+)\s*(day|week|month)s?/.exec(t);
+    if (!m) return '';
+    const n = Number(m[1]);
+    const unit = m[2] + (n === 1 ? "'s" : "s'");
+    return 'can start on ' + (NUM_WORD[n] || n) + ' ' + unit + ' notice';
+  }
+  function availabilityLine(letter, opts) {
+    const o = opts || {};
+    const text = String(letter || '');
+    if (!text.trim()) return text;
+    if (LETTER_RTW.test(text) || /\bnotice\b|\bstart (?:immediately|date)\b|\bbased in\b|\brelocat/i.test(text)) return text;
+    const parts = [];
+    const city = String(o.city || '').trim();
+    if (city) parts.push('am based in ' + city);
+    const country = String(o.jobCountry || '').trim();
+    if (country && typeof o.authorisedFor === 'function') {
+      let yes = '';
+      try { yes = o.authorisedFor('Are you legally authorised to work in ' + country + '?'); } catch (e) {}
+      let sponsor = '';
+      try { sponsor = o.authorisedFor('Will you now or in the future require sponsorship for employment visa status in ' + country + '?'); } catch (e) {}
+      if (yes === 'Yes' && sponsor !== 'Yes') parts.push('need no sponsorship to work in ' + (country === 'United States' ? 'the US' : country === 'United Kingdom' ? 'the UK' : country));
+    }
+    const notice = noticePhrase(o.notice);
+    if (notice) parts.push(notice);
+    if (!parts.length || (parts.length === 1 && city)) return text;
+    const sentence = 'I ' + (parts.length === 1 ? parts[0] : parts.slice(0, -1).join(', ') + (parts.length > 2 ? ',' : '') + ' and ' + parts[parts.length - 1]) + '.';
+    const lines = text.split('\n');
+    // Before the closing line when there is one, otherwise at the end of
+    // the last paragraph above the sign-off.
+    let at = lines.findIndex((l) => l.includes(CLOSE_LINE));
+    if (at !== -1) { lines[at] = lines[at].replace(CLOSE_LINE, sentence + ' ' + CLOSE_LINE); return lines.join('\n'); }
+    const sign = lines.findIndex((l) => /^(?:Kind regards|Best regards|Regards|Sincerely|Yours (?:sincerely|faithfully)|Thank you|Many thanks|Best)\b,?\s*$/i.test(l.trim()));
+    let last = (sign === -1 ? lines.length : sign) - 1;
+    while (last >= 0 && !lines[last].trim()) last--;
+    if (last < 0 || /^Dear\b/i.test(lines[last].trim())) return text;
+    lines[last] = lines[last].replace(/\s*$/, '') + ' ' + sentence;
+    return lines.join('\n');
+  }
+
+  const api = { polishCv, polishLetter, letterFloor, keywordsAtWork, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
