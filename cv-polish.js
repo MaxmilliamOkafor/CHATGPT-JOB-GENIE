@@ -1853,8 +1853,9 @@
   // so nothing undoes them:
   //   1. A MUST keyword the Skills section lists and your own work shows
   //      also appears inside a work bullet: the bullet that tells that same
-  //      story in your profile gets the posting's word ("..., using
-  //      Terraform."). Never a bullet whose story does not have it.
+  //      story in your profile gets the posting's word in its tool list
+  //      ("...pipeline run (Terraform)."), never a ", using X." tail.
+  //      Never a bullet whose story does not have it.
   //   2. No keyword more than three times. Extra mentions come out of tool
   //      lists in brackets and repeated skills rows, never out of a
   //      sentence, and the summary or skills mention and one bullet
@@ -1924,10 +1925,12 @@
       const listItems = list ? list[1].split(/\s*,\s*|\s+and\s+/).filter(Boolean) : [];
       if (list && listItems.every((x) => /[A-Za-z]/.test(x) && TOOL_LIKE(x.trim()))) {
         body = body.slice(0, list.index) + '(' + list[1].replace(/\s+and\s+/, ', ') + ', ' + term + ')' + list[2];
-      } else if (/\busing\b/i.test(body)) {
+      } else if (/\(|\b(?:using|with)\b/i.test(body)) {
         continue;
       } else {
-        body = body.replace(/\s*\.?\s*$/, '') + ', using ' + term + '.';
+        // Never a ", using X." tail: the bullet gets a tool list in
+        // brackets, the way the CV lists tools.
+        body = body.replace(/\s*\.?\s*$/, '') + ' (' + term + ').';
       }
       out[best] = m[1] + body;
       touched.add(best);

@@ -41,7 +41,8 @@ const PROFILE = JSON.stringify([
 
 test('1. a MUST keyword your work shows goes into the bullet that tells that story', () => {
   const out = P.keywordsAtWork(CV, { must: ['Terraform', 'Snowflake', 'Stakeholder Management'], asked: ['Terraform'], profileText: PROFILE }).text;
-  assert.match(out, /•  Reduced environment provisioning from a multi-week request to a single automated pipeline run, using Terraform\./);
+  assert.match(out, /•  Reduced environment provisioning from a multi-week request to a single automated pipeline run \(Terraform\)\./);
+  assert.ok(!/, using [A-Z]/.test(out), 'never a ", using X." tail');
   // Listed but in no story of yours: never put in a bullet.
   assert.ok(!/•[^\n]*Snowflake/.test(out), out);
   // A soft skill is not bolted onto a bullet.
