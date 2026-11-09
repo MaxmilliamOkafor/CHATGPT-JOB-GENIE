@@ -985,6 +985,7 @@
       ? l.replace(/(^|[|·]\s*)(?:e-?mail|phone|mobile|tel)\s*:\s*/gi, '$1') : l);
     lines = letterHeader(dropRepeatedSentences(humanLetter(lines, o)), o);
     lines = letterSpecifics(lines, o);
+    lines = letterGrounded(lines, o);
     // "Capco builds data pipelines and integration solutions of financial
     // services" (2 Nov): built for a sector, not of it.
     lines = lines.map((l) => l.replace(/\b(solutions|services|platforms|products|software|systems|tools|pipelines) of (financial services|banks|insurers|retailers|healthcare|the (?:financial services|banking|insurance|retail|healthcare) (?:industry|sector))\b/g, '$1 for $2'));
@@ -1587,6 +1588,94 @@
   const lwords = (x) => (String(x || '').toLowerCase().match(/[a-z][a-z+#.-]{2,}/g) || []).filter((w) => !LSTOP.has(w) && w.length >= 4)
     .map((w) => (w.length > 5 ? w.replace(/(?:ing|ed|es|s)$/, '') : w));
   const ROLE_TITLE = /\b(?:engineer|developer|analyst|manager|architect|scientist|designer|consultant|specialist|administrator|lead|director|officer|associate|intern|accountant|executive|coordinator|technician|advisor|adviser|owner|head|president|vp)\b\s*$/i;
+  // ── A LETTER A RECRUITER BELIEVES ─────────────────────────────────────
+  // A letter from a typical AI template (9 Nov) never named the employer,
+  // opened on "deep hands-on expertise in Python, PyTorch, TensorFlow,
+  // MLOps, AWS, Kubernetes, and scalable system design", said "improved
+  // performance" and "a revenue lift" where the CV had 38% and 2.1%, and
+  // closed each paragraph on a sentence any candidate could have written
+  // ("bridged technical and business stakeholders ... improved speed,
+  // quality, and operational outcomes"). A recruiter reads all four as
+  // mass-produced. Each is fixed only from the CV and the posting:
+  //   - the opening names the employer
+  //   - a list of five or more tools is cut to the three the posting asks
+  //     for (topped up from the CV), never adding one the CV lacks
+  //   - a sentence that tells a CV achievement without its number takes
+  //     the CV bullet's own wording, number and all
+  //   - a claim with no number, no tool and no employer in it goes, if its
+  //     paragraph keeps a sentence
+  //   - "to your team" names the team
+  const GENERIC_CLAIM = /\b(?:bridg(?:ed|ing) (?:the gap between )?(?:technical|business|engineering)|translat(?:ed|ing) (?:business )?requirements into|(?:improv|deliver|driv)(?:ed|ing) (?:speed, quality|quality, speed|operational (?:outcomes|excellence)|business (?:value|outcomes))|strengthened (?:testing|quality|reliability)[^.]*(?:for|across) critical|proven track record|passion(?:ate)? (?:for|about)|results[- ]driven|wide range of|variety of (?:projects|stakeholders)|fast[- ]paced environment)\b/i;
+  const LIST_LEAD = /\b((?:deep |strong |extensive |broad )?(?:hands-on )?(?:expertise|experience|skills?|proficiency|background) (?:in|with|across)|(?:skilled|proficient|experienced|fluent) (?:in|with))\s+((?:(?:(?!\b(?:with|in|across|including|and)\b)[^,.;]){1,30},\s+){4,}(?:and\s+)?(?:(?!\b(?:with|in|across|including|and)\b)[^,.;]){1,30})(?=[.;]|,?\s+(?:and|as well as|plus)\s+(?:a|an|the|I)\b|$)/i;
+  function letterGrounded(lines, o) {
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return lines;
+    let company = cleanEmployerName(o.company || '');
+    if (/^(?:an?|the|our|my)\s+[a-z]/i.test(company) && /\s[a-z]{3,}/.test(company) || /^(?:fintech|confidential|stealth|startup|client|our client|company|undisclosed|anonymous)$/i.test(company)) company = '';
+    if (company.split(/\s+/).length > 4) company = '';
+    const jd = String(o.jobDescription || '') + ' ' + String(o.jobTitle || '');
+    const cv = String(o.cvText || '');
+    const bullets = cvBullets(cv).filter((b) => /\d/.test(b.text));
+    const has = (text, term) => {
+      const T = root.KeywordTaxonomy;
+      if (T && typeof T.appearsIn === 'function') { try { return T.appearsIn(text, term); } catch (e) {} }
+      return new RegExp('(?:^|[^\\w+#])' + esc(term) + '(?![\\w+#])', 'i').test(text);
+    };
+    const words = (x) => new Set((String(x).toLowerCase().match(/[a-z][a-z0-9+#-]{3,}/g) || []).filter((w) => !_STOP.has(w) && !LSTOP.has(w)));
+    const out = lines.slice();
+    let named = !company || out.slice(dear).some((l) => l.includes(company));
+    for (let i = dear + 1; i < out.length; i++) {
+      const t = out[i].trim();
+      if (!t) continue;
+      if (SIGNOFF.test(t)) break;
+      let sents = sentencesOf(t);
+      sents = sents.map((s) => {
+        // The employer, named where the letter applies for the job.
+        if (!named && /\b(?:apply|applying|application)\b/i.test(s)) {
+          const m = /\b(the [^,.;]{2,80}? (?:role|position|opening|vacancy))(?! at\b| with\b)/i.exec(s);
+          if (m) { s = s.replace(m[1], m[1] + ' at ' + company); named = true; }
+        }
+        s = s.replace(/^I am writing to apply for\b/, 'I am applying for');
+        // A wall of tools: the posting's three.
+        const lm = LIST_LEAD.exec(s);
+        if (lm) {
+          const items = lm[2].replace(/,?\s+and\s+(?=[^,]*$)/, ', ').split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
+          const keep = items.filter((x) => has(jd, x)).slice(0, 3);
+          for (const x of items) { if (keep.length >= 3) break; if (!keep.includes(x) && (!cv || has(cv, x))) keep.push(x); }
+          if (keep.length >= 2 && keep.length < items.length) {
+            const lead = lm[1].replace(/^(?:deep|strong|extensive|broad)\s+/i, '');
+            const list = keep.length === 2 ? keep.join(' and ') : keep.slice(0, -1).join(', ') + ' and ' + keep[keep.length - 1];
+            s = s.replace(lm[0], lead + ' ' + list);
+          }
+        }
+        // The CV's number, where the letter tells the same result without it.
+        if (!/\d/.test(s) && bullets.length) {
+          const sw = words(s);
+          let best = null, score = 0;
+          for (const b of bullets) {
+            let n = 0;
+            for (const w of words(b.text)) if (sw.has(w)) n++;
+            if (n > score) { score = n; best = b; }
+          }
+          if (best && score >= 4) {
+            const lead = (/^(?:At [A-Z][^,]{1,40},\s*|In my (?:current |previous )?role at [^,]{1,40},\s*)/.exec(s) || [''])[0].replace(/^In my (?:current |previous )?role at /, 'At ');
+            const also = /^(?:[^,]*,\s*)?I also\b/.test(s) ? 'also ' : '';
+            const body = best.text.replace(/\.$/, '');
+            s = (lead || '') + 'I ' + also + body.charAt(0).toLowerCase() + body.slice(1) + '.';
+          }
+        }
+        return s;
+      });
+      // A claim anyone could make, if its paragraph keeps a sentence.
+      const kept = sents.filter((s) => !(GENERIC_CLAIM.test(s) && !/\d/.test(s)));
+      if (kept.length && kept.length < sents.length) sents = kept;
+      let line = sents.join(' ');
+      if (company) line = line.replace(/\b(to|join|with) your (?:team|company|organi[sz]ation)\b/g, '$1 ' + company);
+      out[i] = out[i].replace(t, line);
+    }
+    return out;
+  }
+
   function cvBullets(cvText) {
     const out = [];
     let inExp = false, at = '', prev = '', wantEmployer = false, heads = [];

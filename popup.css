@@ -1271,6 +1271,25 @@ body::-webkit-scrollbar-thumb {
   font-weight: 600;
 }
 
+.tailor-changes {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-color, rgba(255,255,255,0.12));
+  border-radius: 8px;
+}
+.tailor-changes-title {
+  font-size: 11px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.tailor-changes-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 11px;
+  line-height: 1.45;
+}
+.tailor-changes-list li + li { margin-top: 3px; }
+
 .keyword-description {
   font-size: 10px;
   color: var(--text-muted);

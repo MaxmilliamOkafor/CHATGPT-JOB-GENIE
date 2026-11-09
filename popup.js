@@ -1454,8 +1454,15 @@ class ATSTailor {
             asked = asked.filter((t) => !(alt.has(String(t).toLowerCase()) && !profileHas(t)));
           }
         } catch (e) {}
-        if (g.cv) g.cv = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], asked, profileText: profileText.length > 200 ? profileText : '', usJob: usStyle, authorisedFor,
-          company: (this.currentJob && this.currentJob.company) || '' }).text;
+        // Your own CV, the "before" the What changed list compares against.
+        this._ownCvText = (typeof p.base_cv === 'string' && p.base_cv.length > 200) ? p.base_cv : profileText;
+        if (g.cv) {
+          const polished = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], asked, profileText: profileText.length > 200 ? profileText : '', usJob: usStyle, authorisedFor,
+            company: (this.currentJob && this.currentJob.company) || '' });
+          if (!this._polishChanges) this._polishChanges = new Set();
+          (polished.changes || []).forEach((t) => this._polishChanges.add(t));
+          g.cv = polished.text;
+        }
         // EVERY REQUIREMENT STAYS ON THE CV AFTER THE LAST PASS. This pass
         // runs last, after the coverage top-up, so a skills item it took
         // out was missing from the file that gets sent and the gauge read
@@ -5972,6 +5979,29 @@ class ATSTailor {
   // and stale documents from a previous run.
   //
   // Rendering is not load-bearing. It gets its own boundary.
+  // WHAT CHANGED (tailor-changes.js): a few lines saying what the tailoring
+  // did to your CV, so it can be checked in seconds before it is sent.
+  renderTailorChanges(keywords) {
+    const box = document.getElementById('tailorChanges');
+    const list = document.getElementById('tailorChangesList');
+    if (!box || !list) return;
+    const cv = (this.generatedDocuments && this.generatedDocuments.cv) || '';
+    let lines = [];
+    try {
+      if (typeof TailorChanges !== 'undefined' && cv) {
+        lines = TailorChanges.summarise({ before: this._ownCvText || '', after: cv, keywords: keywords || [],
+          polishChanges: Array.from(this._polishChanges || []) }).lines;
+      }
+    } catch (e) { lines = []; }
+    list.textContent = '';
+    for (const line of lines) {
+      const li = document.createElement('li');
+      li.textContent = line;
+      list.appendChild(li);
+    }
+    box.classList.toggle('hidden', !lines.length);
+  }
+
   updateMatchAnalysisUI() {
     try {
       this._renderMatchAnalysis();
@@ -6019,6 +6049,7 @@ class ATSTailor {
     
     // Update gauge
     this.updateMatchGauge(matchScore, matchedKeywords.length, totalKeywords);
+    if (typeof this.renderTailorChanges === 'function') this.renderTailorChanges(canonical?.all?.length ? canonical.all : [...matchedKeywords, ...missingKeywords]);
     
     // Build keywords object if not present
     const cvText = this.generatedDocuments.cv || '';
@@ -7396,6 +7427,7 @@ class ATSTailor {
       // A new posting: whatever CV is still in memory belongs to the
       // last one, so the panel must not score against it.
       this._tailoringRanThisJob = false;
+      this._polishChanges = new Set();
       
       // Update UI to show extracted keywords
       this.updateMatchAnalysisUI();
@@ -7515,6 +7547,7 @@ class ATSTailor {
       this.generatedDocuments.matchedKeywords = [];
       this.generatedDocuments.matchScore = 0;
       this._tailoringRanThisJob = false;
+      this._polishChanges = new Set();
       
       // Update UI to show extracted keywords
       this.updateMatchAnalysisUI();
@@ -9868,8 +9901,16 @@ class ATSTailor {
       // full line, skills in labelled lines, tool names spelt right. Every
       // job keyword is kept.
       this._polishKeep = keepWords;
+      // What the last pass changed, for the "What changed" list. A fresh
+      // tailoring starts a fresh list.
+      this._polishChanges = new Set();
       const polishCv = (text) => {
-        try { return typeof CvPolish !== 'undefined' && text ? CvPolish.polishCv(text, { keep: keepWords }).text : text; } catch (e) { return text; }
+        try {
+          if (typeof CvPolish === 'undefined' || !text) return text;
+          const r = CvPolish.polishCv(text, { keep: keepWords });
+          (r.changes || []).forEach((t) => this._polishChanges.add(t));
+          return r.text;
+        } catch (e) { return text; }
       };
       const sanitisedCv = polishCv(plain(sanitise(this.normalizeDocumentText(result.tailoredResume, 'cv')), 'cv'));
       // The run happened. Whether it produced usable text is a separate
