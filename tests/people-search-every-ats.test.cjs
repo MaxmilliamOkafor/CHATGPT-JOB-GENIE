@@ -49,7 +49,7 @@ const HOST = {
   teamtailor: 'acme.teamtailor.com', bamboohr: 'acme.bamboohr.com',
   recruitee: 'acme.recruitee.com', jazzhr: 'acme.applytojob.com',
   jobvite: 'jobs.jobvite.com', successfactors: 'acme.successfactors.com',
-  personio: 'acme.jobs.personio.com', eightfold: 'acme.eightfold.ai',
+  personio: 'acme.jobs.personio.com', eightfold: 'acme.eightfold.ai', phenom: 'acme.phenompeople.com', clearcompany: 'acme.clearcompany.com',
   avature: 'acme.avature.net', cornerstone: 'acme.csod.com',
   brassring: 'acme.brassring.com', ultipro: 'acme.ultipro.com',
   adp: 'workforcenow.adp.com', breezy: 'acme.breezy.hr',

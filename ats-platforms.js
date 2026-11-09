@@ -268,12 +268,66 @@
     eightfold: {
       label: 'Eightfold',
       host: ['eightfold.ai'],
-      title: ['h1', '[class*="position-title"]', '[data-test-id*="title"]'],
+      // No plain h1: verified live 2026-11-09 (paypal.eightfold.ai), the
+      // page's only h1 is a screen-reader heading reading "Single
+      // Position", which became the job title. The title is an h2 with a
+      // hashed class (position-title-3TPtN).
+      title: ['h2[class*="position-title"]', '[class*="position-title"]', '[data-test-id*="title"]'],
       company: ['[class*="company"]', 'header img'],
-      location: ['[class*="location"]', '[class*="position-location"]'],
-      description: ['[class*="jobDescription"]', '[class*="job-description"]', '.job-description'],
-      jobId: /eightfold\.ai\/careers\?.*?[?&]pid=(\d+)/i,
-      apply: ['[class*="apply"]', 'button[type="submit"]'],
+      location: ['[class*="position-location"]', '[class*="location"]'],
+      description: ['#job-description-container', '[class*="jobDescription"]', '[class*="job-description"]', '.job-description'],
+      // /careers/job/<id> (current) and /careers?pid=<id> (older links).
+      jobId: /eightfold\.ai\/careers(?:\/job\/|(?:\/apply)?\?(?:.*?&)?pid=)(\d+)/i,
+      apply: ['a[href*="/careers/apply"]', '[class*="apply"]', 'button[type="submit"]'],
+      // Verified live 2026-11-09: no sign-in; one page of labelled
+      // fields (aria-labelledby on its dropdowns) with the CV upload at
+      // the top. Whether it parses the CV into the form is unwatched.
+      autofill: { mode: 'exists-untested', verified: false, note: 'guest form; dropdowns are ARIA comboboxes' },
+    },
+    phenom: {
+      label: 'Phenom',
+      // Phenom career sites live on the employer's own domain
+      // (careers.mastercard.com), so the host list rarely matches; the
+      // page is recognised by `signals` instead.
+      host: ['phenompeople.com'],
+      signals: ['script[src*="phenompeople.com"]', 'link[href*="phenompeople.com"]', '[data-ph-at-id="job-title"]'],
+      // Title and location come from the page's JobPosting JSON-LD, which
+      // content.js reads first. .job-title and .job-location are on the
+      // "similar jobs" cards too, so they are not used.
+      title: ['[data-ph-at-id="job-title"]', 'h1'],
+      company: ['[class*="company"]', 'header img'],
+      location: ['[data-ph-at-id="job-location"]'],
+      // Verified live 2026-11-09. The posting is div.job-description; the
+      // "similar jobs" cards use p.job-description and reuse data-ph-at-id=
+      // "jobdescription-text", so neither the class nor that attribute
+      // alone is the posting.
+      description: ['div.job-description .jd-info', 'div.job-description'],
+      jobId: /\/[a-z]{2}\/[a-z]{2}\/job\/([A-Za-z]{0,6}-?\d{3,}[A-Za-z0-9-]*)(?:\/|$)/,
+      apply: ['a[data-ph-at-id="apply-link"]', 'a[href*="/apply?jobSeqNo="]'],
+      // Every live job page carries a hidden "this position is no longer
+      // available" block (data-ph-at-id="job-expire-block"); see
+      // posting-check.js.
+      closedBlock: '[data-ph-at-id="job-expire-block"]',
+      // Verified live 2026-11-09: no sign-in, a multi-step form
+      // (personalInformation first) with <label for> on every field.
+      autofill: { mode: 'exists-untested', verified: false, note: 'guest multi-step form; often hands off to Workday instead' },
+    },
+    clearcompany: {
+      label: 'ClearCompany',
+      host: ['clearcompany.com', 'hrmdirect.com'],
+      title: ['h1.ccs-job-description-title', 'h1'],
+      company: ['[class*="company"]'],
+      location: ['.ccs-job-description-meta-field-value-custom', '.ccs-job-description-meta-grid'],
+      description: ['.ccs-job-description-text', '.ccs-job-description-body-card', 'article.ccs-job-description-article'],
+      // apply.clearcompany.com/<tenant>?jobId=<guid> and
+      // <tenant>.clearcompany.com/careers/jobs/<guid>/apply; the old
+      // hrmdirect.com job-opening.php?req=<n> pages now redirect there.
+      jobId: /(?:[?&]jobId=|\/careers\/jobs\/|job-opening\.php\?req=)([0-9a-f]{8}-[0-9a-f-]{27}|\d{5,})/i,
+      apply: ['a.ccs-apply-button', 'a[href*="/apply"]'],
+      // Verified live 2026-11-09: name, email twice, mobile and two
+      // yes/no radios on a guest page; the label sits beside the input
+      // in .form-group, not linked by for=.
+      autofill: { mode: 'none', verified: false },
     },
     avature: {
       label: 'Avature',
@@ -307,13 +361,19 @@
     },
     ultipro: {
       label: 'UKG / UltiPro',
-      host: ['ultipro.com', 'ukg.com'],
-      title: ['h1', '[data-automation="job-title"]', '.job-title'],
+      // ukg.net: UKG Pro Recruiting's newer tenants (*.rec.pro.ukg.net).
+      host: ['ultipro.com', 'ukg.com', 'ukg.net'],
+      // Verified live 2026-11-09 (recruiting.ultipro.com). The page is
+      // built from ukg-* web components; these nodes are in the light DOM.
+      title: ['[data-automation="opportunity-title"]', 'h1', '[data-automation="job-title"]'],
       company: ['[class*="company"]', 'header img'],
-      location: ['[data-automation="city-state-location"]', '[class*="location"]'],
+      location: ['[data-automation="city-state-zip-country-label"]', '[data-automation="physical-location"]', '[data-automation="city-state-location"]'],
       description: ['[data-automation="job-description"]', '.job-description', '[class*="description"]'],
-      jobId: /ultipro\.com\/.*?\/JobBoard\/.*?\/OpportunityDetail\?opportunityId=([0-9a-f-]+)/i,
-      apply: ['[data-automation="apply"]', 'button[type="submit"]'],
+      jobId: /(?:ultipro\.com|ukg\.net)\/.*?\/JobBoard\/.*?\/OpportunityDetail\?opportunityId=([0-9a-f-]+)/i,
+      apply: ['[data-automation="apply-now-button"]', '[data-automation="apply"]', 'button[type="submit"]'],
+      // Verified live 2026-11-09: "Apply now" goes to signin-us.ultipro.com
+      // (sign in, sign up or Google) before any application field.
+      autofill: { mode: 'gated', verified: true, gate: 'account-creation' },
     },
     adp: {
       label: 'ADP',
@@ -594,7 +654,7 @@
     return hostname === frag || hostname.endsWith('.' + frag);
   }
 
-  function detect(hostname, href) {
+  function detect(hostname, href, doc) {
     const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
     const u = String(href || '').toLowerCase();
     for (const key of Object.keys(PLATFORMS)) {
@@ -604,7 +664,31 @@
         if (frag.indexOf('/') !== -1 && u.indexOf('//' + frag) !== -1) return key;
       }
     }
+    // A platform on the employer's own domain (Phenom on
+    // careers.mastercard.com) is known by what its page loads. Only the
+    // page being asked about: the current document when href is its own.
+    let d = doc || null;
+    try {
+      if (!d && typeof document !== 'undefined' && typeof location !== 'undefined'
+        && String(location.href).toLowerCase() === u) d = document;
+    } catch (e) {}
+    if (d && d.querySelector) {
+      for (const key of Object.keys(PLATFORMS)) {
+        for (const sel of PLATFORMS[key].signals || []) {
+          try { if (d.querySelector(sel)) return key; } catch (e) {}
+        }
+      }
+    }
     return '';
+  }
+
+  /**
+   * The platform's own "this job is closed" block, when the platform
+   * ships one hidden on every live page (Phenom). '' when it has none.
+   */
+  function closedBlockFor(platformKey) {
+    const p = PLATFORMS[platformKey];
+    return (p && p.closedBlock) || '';
   }
 
   /**
@@ -899,7 +983,7 @@
     PLATFORMS, GENERIC, detect, selectorsFor, descriptionPartsFor,
     apiRequestFor, fromApiResponse, autofillCapability,
     allDescriptionSelectors, jobIdFromUrl, list,
-    fromJobPostingLd,
+    fromJobPostingLd, closedBlockFor,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.ATSPlatforms;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -13318,16 +13318,23 @@ function extractJobInfoFromPageInjected() {
     }
 
     // ============ COMPANY-SPECIFIC EXTRACTION ============
+    // An employer's board ON AN ATS (paypal.eightfold.ai) names the
+    // employer, not the page: the employer's own-site selectors read
+    // Eightfold's screen-reader h1, "Single Position", as the job title
+    // (2026-11-09). The company is kept; the ATS branch below reads the page.
+    const onAtsHost = /(?:^|\.)(?:eightfold\.ai|ultipro\.com|ukg\.net|clearcompany\.com|hrmdirect\.com)$/.test(host);
     if (companyConfig) {
       result.detectedCompany = companyConfig.company;
       result.companySource = 'domain';
       result.company = companyConfig.company;
-      
+
       // Use company-specific selectors
-      result.title = getText(...companyConfig.title);
-      result.location = getText(...companyConfig.location);
-      result.description = getText(...companyConfig.description);
-      
+      if (!onAtsHost) {
+        result.title = getText(...companyConfig.title);
+        result.location = getText(...companyConfig.location);
+        result.description = getText(...companyConfig.description);
+      }
+
       console.log(`[ATS Tailor] Detected ${companyConfig.company} career page, extracted: "${result.title}"`);
     }
 
@@ -13471,6 +13478,42 @@ function extractJobInfoFromPageInjected() {
       result.location = result.location || getText('.job-location', '[class*="location"]');
       result.description = result.description || getText('.job-description', '.job-details', 'main');
       result.companySource = 'selector';
+    }
+    // --- Eightfold --- (verified live 2026-11-09). The only h1 is a
+    // screen-reader heading, "Single Position"; the title is an h2.
+    else if (!result.title && /(?:^|\.)eightfold\.ai$/.test(host)) {
+      result.title = getText('h2[class*="position-title"]', '[class*="position-title"]');
+      result.location = result.location || getText('[class*="position-location"]');
+      result.description = result.description || getText('#job-description-container', '[class*="job-description"]');
+      result.companySource = result.companySource || 'selector';
+    }
+    // --- UKG Pro Recruiting --- (verified live 2026-11-09)
+    else if (!result.title && /(?:^|\.)(?:ultipro\.com|ukg\.net)$/.test(host)) {
+      result.title = getText('[data-automation="opportunity-title"]', 'h1');
+      result.location = result.location || getText('[data-automation="city-state-zip-country-label"]', '[data-automation="physical-location"]');
+      result.description = result.description || getText('[data-automation="job-description"]');
+      result.companySource = result.companySource || 'selector';
+    }
+    // --- ClearCompany --- (verified live 2026-11-09)
+    else if (!result.title && /(?:^|\.)(?:clearcompany\.com|hrmdirect\.com)$/.test(host)) {
+      result.title = getText('h1.ccs-job-description-title', 'h1');
+      result.location = result.location || getText('.ccs-job-description-meta-field-value-custom');
+      result.description = result.description || getText('.ccs-job-description-text', '.ccs-job-description-body-card');
+      // "Asylee Outreach Project Intern at HIAS Inc": the page title names
+      // the employer; the "at" rule further down reads it.
+      result.companySource = result.companySource || 'selector';
+    }
+    // --- Phenom, on the employer's own domain --- (verified live
+    // 2026-11-09, careers.mastercard.com). Recognised by what the page
+    // loads. Not `main`: it holds the "similar jobs" cards and a hidden
+    // "this position is no longer available" block, and read as the
+    // description that block closed every live job. The cards also carry
+    // .job-title and .job-location, so title and place come from the
+    // page's JobPosting JSON-LD (read below) and only div.job-description
+    // (the cards use p.job-description) is the posting.
+    else if (!result.title && document.querySelector('script[src*="phenompeople.com"], link[href*="phenompeople.com"]')) {
+      result.description = result.description || getText('div.job-description .jd-info', 'div.job-description');
+      result.companySource = result.companySource || 'selector';
     }
     // --- Generic fallback ---
     else if (!result.title) {

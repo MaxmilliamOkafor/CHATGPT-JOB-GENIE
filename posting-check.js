@@ -89,6 +89,15 @@
     /\b(?:deze )?vacature[^.!?\n]{0,40}\b(?:is (?:niet meer beschikbaar|gesloten|vervuld|verlopen))\b/i,
     /\b(?:esta )?vaga[^.!?\n]{0,40}\b(?:não está mais disponível|foi (?:encerrada|preenchida)|está encerrada|expirou)\b/i,
   ];
+  // A CLOSED MESSAGE THAT IS NOT SHOWING. Phenom career sites
+  // (careers.mastercard.com, 2026-11-09) ship "We're sorry...this specific
+  // position is no longer available" in the HTML of every live job, inside
+  // a block the page hides once the job loads. Read as text, every live
+  // Phenom job looked closed. The block is taken out before the words are
+  // read; a tab's own text (innerText) never had it.
+  const DORMANT_CLOSED = /<([a-z][\w-]*)\b[^>]*(?:data-ph-at-id="job-(?:expire-block|completion-info|completion-suggestion-info)"|key="[^"]*job-expire-view[^"]*")[^>]*>[\s\S]*?<\/\1>/gi;
+  const dormantClosedOut = (html) => String(html || '').replace(DORMANT_CLOSED, ' ');
+
   /** The wording that says this posting is closed, or ''. */
   function closedWording(pageText) {
     const t = String(pageText || '').replace(/\s+/g, ' ');
@@ -110,7 +119,7 @@
         // Gone is gone; anything else that is not a page says nothing.
         if (r.status === 404 || r.status === 410) return { live: false, board: 'the job site', said: 'the posting page no longer exists (' + r.status + ')' };
         if (!r.ok) return { live: null };
-        const page = htmlToText(await r.text());
+        const page = htmlToText(dormantClosedOut(await r.text()));
         const w = closedWording(page);
         return w ? { live: false, board: 'the job site', said: w } : { live: null };
       } catch (e) { return { live: null }; }

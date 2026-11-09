@@ -178,11 +178,22 @@
           .filter(Boolean);
         if (parts.length) return parts.join(' ').slice(0, 160);
       }
-      // 4. Question group heading (fieldset legend / form-element label)
-      const grp = el.closest(GROUP_SELECTOR);
-      if (grp) {
-        const q = grp.querySelector(LABEL_IN_GROUP);
-        if (q && _clean(q.textContent)) return _clean(q.textContent).slice(0, 160);
+      // 4. Question group heading (fieldset legend / form-element label).
+      // The nearest group can be the input's own wrapper with nothing but
+      // an "Optional" hint in it: ClearCompany (2026-11-09) puts each input
+      // in .form-field inside .form-group, with the label in .form-group,
+      // so Email read as unlabelled and Mobile Phone as "Optional". The
+      // next group out is tried, up to three, and only while it holds this
+      // one field: a group of several fields has several labels.
+      let grp = el.closest(GROUP_SELECTOR);
+      for (let hop = 0; grp && hop < 3; hop++) {
+        if (hop > 0 && grp.querySelectorAll('input:not([type="hidden"]), select, textarea').length > 1) break;
+        const q = Array.prototype.find.call(grp.querySelectorAll(LABEL_IN_GROUP), (n) => {
+          const t = _clean(n.textContent);
+          return t && !/^\(?(?:optional|required|\*)\)?$/i.test(t);
+        });
+        if (q) return _clean(q.textContent).slice(0, 160);
+        grp = grp.parentElement && grp.parentElement.closest(GROUP_SELECTOR);
       }
       // 5. Weak fallbacks
       const prev = el.previousElementSibling;
@@ -1513,8 +1524,10 @@
     }
     if (/convicted|felony|criminal (?:record|history|convict)|pleaded guilty/.test(l)) return _pref(P.criminal_record, '');
     if (/background check|background screen|drug (?:test|screen)|reference check|credit check|right to represent|pre ?employment/.test(l)) return _pref(P.consent_background_check, 'Yes');
-    // Never an opt-in to marketing, newsletters or alerts.
-    if (/marketing|newsletter|subscribe|promotional|job alerts?|special offers/.test(l)) return '';
+    // Never an opt-in to marketing, newsletters or alerts, nor to text
+    // messages (ClearCompany's optional "sms-opt-in", 2026-11-09): "I
+    // consent to receive text messages" is not consent to the application.
+    if (/marketing|newsletter|subscribe|promotional|job alerts?|special offers|text messag|\bsms\b/.test(l)) return '';
     if (/agree|acknowledge|consent|certif|attest|confirm|understand and accept|terms|privacy|store my data|retain my data/.test(l)) return 'Yes';
     if (/available to start|able to start|can you start|start (?:on|by|immediately|within)/.test(l)) {
       const want = P.notice_period ? _days(P.notice_period) : null;

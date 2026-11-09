@@ -43,7 +43,7 @@ const HOSTS = {
   smartrecruiters:'jobs.smartrecruiters.com', workable:'apply.workable.com', icims:'careers.icims.com', taleo:'acme.taleo.net', teamtailor:'acme.teamtailor.com',
   bamboohr:'acme.bamboohr.com', recruitee:'acme.recruitee.com', jazzhr:'acme.applytojob.com',
   jobvite:'jobs.jobvite.com', successfactors:'career5.successfactors.eu', personio:'acme.jobs.personio.de',
-  eightfold:'acme.eightfold.ai', avature:'acme.avature.net', cornerstone:'acme.csod.com',
+  eightfold:'acme.eightfold.ai', phenom:'acme.phenompeople.com', clearcompany:'apply.clearcompany.com', avature:'acme.avature.net', cornerstone:'acme.csod.com',
   brassring:'acme.brassring.com', ultipro:'acme.ultipro.com', adp:'workforcenow.adp.com',
   breezy:'acme.breezy.hr', dover:'app.dover.io',
   pinpoint:'acme.pinpointhq.com', zohorecruit:'acme.zohorecruit.com', occupop:'acme.occupop.com',
