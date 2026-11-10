@@ -3659,7 +3659,11 @@ class ATSTailor {
     this._flowReason = '';
     if (typeof FlowLinkedIn === 'undefined') return false;
     try {
-      if (!(await FlowLinkedIn.isOn())) return false;
+      // LeadOcean first when its key is saved: it holds the person's title
+      // and a checked work email. Flow is asked only if it has nobody.
+      const loOn = typeof LeadOcean !== 'undefined' && await LeadOcean.isOn().catch(() => false);
+      const flowOn = await FlowLinkedIn.isOn();
+      if (!loOn && !flowOn) return false;
       if (!this.followupAttachments().length) return false;
       const job = Object.assign({}, this.currentJob || {}, { title: ctx.title, company: ctx.company, url: ctx.jobUrl || (this.currentJob && this.currentJob.url) || '' });
       // Asked once per job: Flow first, and again after Apollo only if Flow
@@ -3669,8 +3673,17 @@ class ATSTailor {
       if (this._flowAsked[jk] && this._flowAsked[jk] !== 'used') { this._flowReason = this._flowAsked[jk]; return false; }
       let domain = '';
       try { domain = this.followupCompanyDomain() || ''; } catch (e) {}
-      const r = await FlowLinkedIn.findEmail({ job, contact: this.jdContact, domain });
-      if (!r || !r.email) { this._flowReason = this._flowAsked[jk] = (r && r.reason) || 'Flow found no email.'; return false; }
+      let r = null, via = 'Flow', loReason = '';
+      if (loOn) {
+        r = await LeadOcean.findEmail({ job, contact: this.jdContact, domain });
+        if (r && r.email) via = 'LeadOcean';
+        else { loReason = (r && r.reason && r.reason !== 'off') ? r.reason : ''; r = null; }
+      }
+      if (!r && flowOn) r = await FlowLinkedIn.findEmail({ job, contact: this.jdContact, domain });
+      if (!r || !r.email) {
+        this._flowReason = this._flowAsked[jk] = [loReason, (r && r.reason && r.reason !== 'off') ? r.reason : (flowOn ? 'Flow found no email.' : '')].filter(Boolean).join(' ') || 'No email found.';
+        return false;
+      }
       // One note per person, ever, and never someone who asked you to stop.
       if ((this._apolloAvoid || []).includes(r.email) || (typeof WarmContacts !== 'undefined' && await WarmContacts.blocked(r.email).catch(() => ''))) {
         this._flowReason = this._flowAsked[jk] = r.email + ' has already heard from you.';
@@ -3680,12 +3693,12 @@ class ATSTailor {
       const detected = this.jdContact || this.generatedDocuments?.jdContact || (this.jdContact = {});
       Object.assign(detected, { email: r.email, contactEmail: r.email, contactName: r.name || '', contactFirstName: '', emailSource: 'enriched',
         hasPublishedEmail: false, requiresReview: !r.verified, verified: !!r.verified, personal: !!r.personal, contactRole: r.role || 'recruiter',
-        contactTitle: r.headline || '', contactRelevance: 'flow-linkedin', fallback: null });
+        contactTitle: r.headline || '', contactRelevance: via === 'LeadOcean' ? 'leadocean' : 'flow-linkedin', fallback: null });
       if (this.generatedDocuments) this.generatedDocuments.jdContact = detected;
       const toEl = document.getElementById('followupTo');
       if (toEl && !this.followupToTaken()) { toEl.value = r.email; toEl.dataset.autofilled = '1'; delete toEl.dataset.fallback; }
       const info = document.getElementById('followupDetected');
-      if (info) { info.textContent = 'Found through Flow: ' + (r.name ? r.name + ' (' + r.email + ')' : r.email) + (r.headline ? ', ' + r.headline.slice(0, 80) : '') + '.'; info.style.color = 'var(--success)'; }
+      if (info) { info.textContent = 'Found through ' + via + ': ' + (r.name ? r.name + ' (' + r.email + ')' : r.email) + (r.headline ? ', ' + r.headline.slice(0, 80) : '') + '.'; info.style.color = 'var(--success)'; }
       return true;
     } catch (e) {
       this._flowReason = (e && e.message) || '';
@@ -3705,8 +3718,11 @@ class ATSTailor {
     try {
       if (!(await FlowLinkedIn.isOn())) return;
       const ctx = await this.followupContext();
-      const job = Object.assign({}, this.currentJob || {}, { title: ctx.title, company: ctx.company, url: ctx.jobUrl || (this.currentJob && this.currentJob.url) || '' });
-      const r = await FlowLinkedIn.afterApplication({ job, contact: this.jdContact, myName: ctx.myName });
+      // The job's own reference, so the recruiter can find the application.
+      const jobId = String((this.jdContact && this.jdContact.jobId) || ctx.jobId || (this.currentJob && this.currentJob.jobId) || '').trim();
+      const job = Object.assign({}, this.currentJob || {}, { title: ctx.title, company: ctx.company, url: ctx.jobUrl || (this.currentJob && this.currentJob.url) || '', jobId });
+      // "I have also emailed you" only when the email really went.
+      const r = await FlowLinkedIn.afterApplication({ job, contact: this.jdContact, myName: ctx.myName, emailed: !!(first && first.state === 'sent') });
       if (!r || r.state === 'off' || !r.message) return;
       const cur = (await chrome.storage.local.get(['followup_last_outcome'])).followup_last_outcome || {};
       const message = (cur.message ? cur.message + ' ' : '') + r.message;

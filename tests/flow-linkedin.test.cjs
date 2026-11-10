@@ -58,7 +58,7 @@ test('the person the posting names comes first', () => {
 test('the note: under 300 characters, no dashes, their first name, your first name', () => {
   const n = F.connectNote({ name: 'Nadine Oppermann Assoc CIPD', jobTitle: 'Senior Corporate Security Engineer – Platform', company: 'GitLab', myName: 'Maxmilliam Okafor' });
   assert.ok(n.length <= 300, n.length);
-  assert.ok(/^Hi Nadine, I have just applied for the Senior Corporate Security Engineer, Platform role at GitLab\./.test(n), n);
+  assert.ok(/^Hi Nadine, I have just applied for the Senior Corporate Security Engineer, Platform role at GitLab as Maxmilliam Okafor\./.test(n), n);
   assert.ok(!/[–—]| - /.test(n), n);
   assert.ok(/Thank you, Maxmilliam$/.test(n), n);
   const long = F.connectNote({ name: 'A', jobTitle: 'X'.repeat(200), company: 'Y'.repeat(80), myName: 'Max' });
@@ -233,7 +233,7 @@ test('G2IT end to end: the team lead gets the note and the email is marked as a 
   assert.ok(searches.every((c) => c.body.company === '18116867'));
   const r = await F.afterApplication({ job: G2IT_JOB, myName: 'Maxmilliam Okafor', fetchImpl });
   assert.equal(r.state, 'queued', r.message);
-  assert.ok(/^Hi Michael, I have just applied for the ServiceNow QA Tester \(IT Customer Support Services\) role at G2IT\./.test(f.calls.find((c) => c.path === '/scheduled/invitations').body.items[0].note));
+  assert.ok(/^Hi Michael, I have just applied for the ServiceNow QA Tester \(IT Customer Support Services\) role at G2IT as Maxmilliam Okafor\./.test(f.calls.find((c) => c.path === '/scheduled/invitations').body.items[0].note));
 });
 
 

@@ -253,14 +253,19 @@
   };
 
   /** Under 300 characters, no dashes, nothing you did not give it. */
-  function connectNote({ name, jobTitle, company, myName }) {
+  function connectNote({ name, jobTitle, company, myName, jobId, emailed }) {
     const hi = firstName(name) ? 'Hi ' + firstName(name) + ',' : 'Hello,';
     const role = noDashes(jobTitle);
     const at = noDashes(company);
     const sign = firstName(myName);
+    // WHAT THEY NEED TO FIND THE APPLICATION (10 Nov): the job's own
+    // reference and the name it was made under, when you have them, and
+    // that the CV is already in their inbox when it is. Only what you
+    // gave it, and the first line is always the application.
+    const ref = finder({ myName, jobId });
     const parts = [
-      hi + ' I have just applied for the ' + role + ' role at ' + at + '.',
-      'I would value connecting, as I think my background fits what the team needs.',
+      hi + ' I have just applied for the ' + role + ' role at ' + at + ref + '.',
+      emailed ? 'I have also emailed you my CV and cover letter.' : 'I would value connecting, as I think my background fits what the team needs.',
       'Happy to share anything that helps.',
       sign ? 'Thank you, ' + sign : 'Thank you.',
     ];
@@ -272,11 +277,20 @@
     return text.slice(0, NOTE_MAX);
   }
 
+  /** " (job ID 12345), as Maxmilliam Okafor": only the parts you have. */
+  function finder({ myName, jobId }) {
+    const id = clean(jobId).replace(/[^\w./-]/g, '').slice(0, 24);
+    const full = clean(myName);
+    const named = /^\p{L}[\p{L}'\-]+(?: \p{L}[\p{L}'.\-]*)+$/u.test(full) ? full : '';
+    return (id ? ' (job ID ' + id + ')' : '') + (named && id ? ', as ' + named : named ? ' as ' + named : '');
+  }
+
   /** To someone you are already connected to. */
-  function connectedMessage({ name, jobTitle, company, myName }) {
+  function connectedMessage({ name, jobTitle, company, myName, jobId, emailed }) {
     const hi = firstName(name) ? 'Hi ' + firstName(name) + ',' : 'Hello,';
     const sign = firstName(myName);
-    return [hi, 'I have just applied for the ' + noDashes(jobTitle) + ' role at ' + noDashes(company) + '.',
+    return [hi, 'I have just applied for the ' + noDashes(jobTitle) + ' role at ' + noDashes(company) + finder({ myName, jobId }) + '.',
+      ...(emailed ? ['I have also emailed you my CV and cover letter.'] : []),
       'If you are looking after it, I would welcome a short conversation. If not, I would be grateful if you could point me to whoever is.',
       sign ? 'Thank you, ' + sign : 'Thank you.'].join(' ');
   }
@@ -412,6 +426,17 @@
   async function findPerson({ job, contact, fetchImpl, call }) {
     const jk = jobKey(job);
     if (found.has(jk)) return found.get(jk);
+    // THE SAME PERSON THE EMAIL WENT TO. When LeadOcean found someone for
+    // this job, the note goes to them: an email to one recruiter and a
+    // LinkedIn note to another reads as a mail-merge, and the two together
+    // are what gets an application looked at.
+    const LO = global.LeadOcean;
+    if (LO && typeof LO.personFor === 'function') {
+      try {
+        const p = await LO.personFor(job);
+        if (p && p.public_identifier) { const same = { person: p, role: p.role || 'recruiter' }; found.set(jk, same); return same; }
+      } catch (e) {}
+    }
     const cfg = await loadConfig();
     call = call || client(cfg.apiKey, fetchImpl);
     const company = clean(job.company);
@@ -530,7 +555,7 @@
    * Returns { state, message }: off | done-before | recent-company |
    * no-person | already-written | queued | failed.
    */
-  async function afterApplication({ job, contact, myName, fetchImpl } = {}) {
+  async function afterApplication({ job, contact, myName, emailed, fetchImpl } = {}) {
     if (!(await isOn())) return { state: 'off', message: '' };
     if (!job || !clean(job.company) || !clean(job.title)) return { state: 'no-person', message: 'LinkedIn note: no employer or job title to search for.' };
     const log = await readLog();
@@ -553,7 +578,7 @@
       const target = { provider_id: p.provider_id || null, public_identifier: p.public_identifier || null, name: p.name || null, headline: p.headline || null,
         profile_url: clean(p.linkedin_url).split('?')[0] || null, avatar_url: p.avatar_url || null };
       const addr = p.provider_id ? { provider_id: p.provider_id } : { identifier: p.public_identifier };
-      const words = { name: p.name, jobTitle: job.title, company: job.company, myName };
+      const words = { name: p.name, jobTitle: job.title, company: job.company, myName, jobId: job.jobId || '', emailed: emailed === true };
       const connected = /FIRST|DISTANCE_1\b/i.test(String(p.network_distance || ''));
       const res = connected
         ? await call('POST', '/scheduled/messages', { items: [Object.assign({}, addr, { text: connectedMessage(words), target })] })

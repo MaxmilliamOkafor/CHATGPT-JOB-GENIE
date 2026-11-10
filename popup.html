@@ -481,6 +481,33 @@
 
             <!-- 2c. Flow: the recruiter, their email and one LinkedIn note. -->
             <div class="fu-card">
+              <div class="fu-card-title">The right person through LeadOcean <span class="fu-hint">optional</span></div>
+              <p class="fu-note" style="margin-top:0;">
+                LeadOcean finds the person to write to at each employer (the recruiter for that kind of role
+                in the job's country, or the team lead where nobody recruits) with their LinkedIn profile and
+                checked work email. Your follow-up email goes to them from your Gmail, and Flow sends its
+                LinkedIn note to that same person. An address at another employer's domain is never used.
+                A usual job spends ten to twenty-five search records and one or two email records.
+              </p>
+              <div class="fu-field">
+                <label class="fu-label" for="leadOceanEnabledLabel">On</label>
+                <label class="toggle-switch" for="leadOceanEnabledToggle" id="leadOceanEnabledLabel" aria-label="Toggle LeadOcean">
+                  <input type="checkbox" id="leadOceanEnabledToggle" />
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+              <div class="fu-field" style="margin-top:9px;">
+                <label class="fu-label" for="leadOceanApiKey">LeadOcean API key <span class="fu-hint">stored on this device only</span></label>
+                <input type="password" id="leadOceanApiKey" class="fu-input fu-input-mono" placeholder="lo_live_..." autocomplete="off" />
+              </div>
+              <div class="fu-actions">
+                <button id="leadOceanSaveBtn" class="fu-btn fu-btn-primary">Save and check key</button>
+                <button id="leadOceanClearBtn" class="fu-btn">Clear</button>
+              </div>
+              <div id="leadOceanStatus" class="fu-note"></div>
+            </div>
+
+            <div class="fu-card">
               <div class="fu-card-title">LinkedIn through Flow <span class="fu-hint">optional</span></div>
               <p class="fu-note" style="margin-top:0;">
                 Flow finds the recruiter for each job on LinkedIn and emails them when the posting gives
@@ -1289,6 +1316,7 @@
   <script src="warm-contacts.js"></script>
   <script src="bounces.js"></script>
   <script src="flow-linkedin.js"></script>
+  <script src="leadocean.js"></script>
   <script src="document-sync.js"></script>
   <script src="letter-style.js"></script>
   <script src="pending-attach.js"></script>
