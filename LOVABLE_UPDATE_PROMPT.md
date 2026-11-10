@@ -1,5 +1,180 @@
 # Job Genie Lovable update prompt
 
+## Current prompt (10 November 2026)
+
+Paste everything in this section into Lovable. It replaces the earlier prompts, which are kept below for reference.
+
+Update my existing Job Genie Lovable app (website + Supabase edge functions) to match the browser extension at
+GitHub MaxmilliamOkafor/CHATGPT-JOB-GENIE, branch codex/professional-ui-ats-autofill, commit 500786a or later.
+Inspect the existing app, schema and functions first. Preserve working authentication, existing user data and the
+current look (near-black #0b0b18 background, dark violet #151527 cards, compact single-view layout). Implement,
+test, deploy the edge functions named below, and report what you changed and what remains.
+
+### 1. Sync the edge functions from the repository (do this first)
+
+The repository folder supabase/functions is the source of truth. Take these files from it exactly as they are.
+
+Changed since the last website deploy:
+- supabase/functions/tailor-application/index.ts
+- supabase/functions/tailor-application/guards.ts
+- supabase/functions/tailor-application/letterSlots.ts
+- supabase/functions/generate-pdf/index.ts
+- supabase/functions/_shared/coverLetter.ts
+- supabase/functions/_shared/coverage.ts
+- supabase/functions/_shared/evidence.ts
+- supabase/functions/_shared/skillsPlacement.ts
+- supabase/functions/_shared/summaryShape.ts
+
+New (the files above import them; the functions will not build without them):
+- supabase/functions/tailor-application/review.ts
+- supabase/functions/tailor-application/savedProfile.ts
+- supabase/functions/generate-pdf/coverLetterStyle.ts
+- supabase/functions/generate-pdf/documentIntegrity.ts
+- supabase/functions/_shared/documentChecks.ts
+- supabase/functions/_shared/keywordChecks.ts
+- supabase/functions/_shared/monetaryClaims.ts
+- supabase/functions/_shared/timeBudget.ts
+
+Keep the website-only files that the repository does not have (_shared/boardJobs.ts, _shared/contactDiscovery.ts
+and any other function not listed here). Do not delete or rewrite them.
+
+Then deploy tailor-application and generate-pdf, and confirm both respond.
+
+### 2. Tailoring rules to add to the tailor-application prompt
+
+The extension now enforces the rules below on every document after it arrives. Add them to the generation prompt so
+the text is right the first time. Each one is subject to the existing RULE -1 (immutable facts) and RULE 0
+(anti-fabrication): nothing is added that the saved profile does not show.
+
+**A. The document never talks about itself (hard ban).**
+The CV and the cover letter must never contain the words ATS, applicant tracking, keyword, keywords, keyword
+extraction, keyword injection, resume content, optimised/optimized for, job description requirements, or any sentence
+about how the document was written or matched. Not in the summary, not in a bullet, not in a project line. A summary
+that says "skilled in keyword extraction and aligning resume content to ATS requirements" is an automatic failure.
+
+**B. Keywords go in the bullet that shows the work, not only in Skills.**
+For each required keyword, in this order:
+1. If an experience bullet already describes that same work under another name, use the posting's name there:
+   "monthly close reporting" becomes "month-end close reporting".
+2. If a bullet describes work that is an instance of the requirement, put the posting's word beside the candidate's
+   own, once: "a four-week live test (A/B testing)", "GitHub Actions (CI/CD) pipelines", "built in PyTorch
+   (deep learning)". Ordinary phrases in lower case; names and acronyms keep their capitals.
+3. Otherwise the keyword goes in the Skills section only.
+
+Limits: one such addition per bullet, six per CV. Never a ", using X." or ", leveraging X" tail (RULE 14 stays).
+Never put a keyword into a bullet whose work does not show it.
+
+**C. The Skills section reads like a person wrote it.**
+- Every added term sits on the line where its peers already are (Kubernetes with the other infrastructure, Month-End
+  Close with the other accounting terms). Never a line called "Additional Skills" or "Core Competencies".
+- No line with a single item unless it is Languages or Soft Skills: a lone item joins the line most of whose items
+  are its kind. "Tools" and "Tools & Platforms" are one line.
+- A tool named in a bullet appears in Skills under its full name ("GitHub Actions", never "GitHub").
+- Never list a qualification the profile does not hold: ACA, ACCA, CPA, CIMA, AAT, CGMA, CMA, CIA, CFA, CISSP, CISM,
+  CKA, PMP, PRINCE2, any "certified", "chartered" or "licensed". If the posting asks for one the candidate lacks, it
+  is left out of the CV entirely.
+
+**D. Headline.**
+The line under the name is the role only, as a whole title ("Lead Accountant", "Senior Data Engineer"). Never cut a
+two-word title to its first word, and never add a platform or tool the experience does not show.
+
+**E. What counts as a requirement (keyword extraction and requirement grading).**
+Never treat any of these as a requirement or put them on the CV:
+- the employer's own name, even when it is also a product name ("New Relic is hiring a Lead Accountant" does not ask
+  for New Relic), unless the posting separately asks for experience with it by name;
+- "hiring" from "X is hiring"; "leadership" from "our leadership team"; "shipping" from "shipping models/features to
+  production";
+- bare numbers and fragments: "6+", "FP" from "FP&A", "GAAP" when the posting says "US GAAP";
+- departments the role partners with ("Partner with FP&A, Tax and Treasury").
+
+"SOX controls" on a finance posting is the requirement "SOX", not "SOX IT Controls". A sentence that mentions GDPR is
+legal boilerplate only when it is about the applicant's own data ("we process your personal data"); "experience with
+dbt and exposure to GDPR" is a requirement sentence and must be read.
+
+**F. Cover letter.**
+- The opening names the employer. "I am applying for the <role> role at <Company>." Never "I am writing to apply",
+  never "the role" with no company.
+- No list of more than three tools or skills in one sentence. Keep the three the posting asks for, topped up only
+  from tools the CV shows. Never name a tool in the letter that the CV does not contain.
+- Every result told in the letter carries the CV's own figure. If the CV bullet says 38%, 2.1% or "from six hours to
+  under one", the letter says the same; never "improved performance", "a revenue lift" or "much faster".
+- No sentence any candidate could have written: "bridged technical and business stakeholders", "translated
+  requirements into reliable delivery", "improved speed, quality and operational outcomes", "proven track record",
+  "passionate about", "fast-paced environment", "results-driven". Delete it, unless it is the only sentence in its
+  paragraph.
+- "to your team" / "join your company" names the company.
+- No bracketed shorthand from the CV in the letter: not "(CI/CD)", "(A/B testing)" or "(Python, Go and C++)".
+- The line "For the <role> role at <Company>, I would bring hands-on X and Y from that work." appears at most once,
+  and never when the paragraphs above it already name X and Y.
+- The proof paragraphs come before the closing ("Thank you for considering my application..."), never after it.
+- If a paragraph about the company exists (it starts with the company's name), it opens the letter, followed by
+  "That is why I am applying for the <role> role." That sentence must be kept.
+
+**G. Stable output.**
+The extension re-runs its clean-up pass on the text every time the user previews or downloads. Do not add any
+post-processing on the website that rewrites the CV or letter after it is returned, and make sure a second call with
+the same inputs does not append a second copy of any sentence or bracketed word. The preview on the website and the
+downloaded DOCX must contain exactly the same text.
+
+### 3. Website changes
+
+**A. "What changed" summary.** After tailoring, show up to five plain lines above the keyword list:
+- "Keyword coverage: 57% in your own CV, 71% now (5 of 7)." (or "the same as your own CV" when unchanged)
+- "Now says, in the job's own words: ETL, dbt." (keywords in the tailored CV that the saved profile did not have;
+  at most six names, then "and N more")
+- one line per real removal ("Removed skills your CV does not show you using...", "Cut the headline back to the role
+  your experience supports.", "Added tools named in your bullets to the Skills section...")
+- "Not added, because your CV does not show them: Snowflake, dbt. Add them yourself only if they are true."
+
+Compute it from the saved profile text (before) and the final CV text (after) with the same whole-term matcher as
+the coverage gauge. Render the lines as text, never as HTML. Hide the box when there is nothing to say.
+
+**B. Recruiter contact source.** The extension now writes contactRelevance = "leadocean" (as well as the existing
+"flow-linkedin" and Apollo values) when the contact came from LeadOcean. Wherever contact provenance is stored,
+validated or displayed, accept that value and label it "Found through LeadOcean". Do not reject, drop or relabel it.
+
+**C. LeadOcean and Flow keys stay in the extension.** The LeadOcean API key (lo_live_...) and the Flow API key
+(flow_live_...) are saved on the user's device by the extension and are never sent to the website. Do not add a
+field that stores either key in the database, and do not proxy LeadOcean calls through an edge function. If the
+Settings page lists integrations, add a read-only note: "LeadOcean and Flow are set up in the extension's Settings.
+Their keys stay on your device."
+
+**D. Job sites.** Where the site lists or validates supported job boards, add UKG / UltiPro (ultipro.com, ukg.net),
+Phenom (employer career sites built on phenompeople.com), Eightfold (eightfold.ai) and ClearCompany
+(clearcompany.com, hrmdirect.com).
+
+### 4. Keep everything already in place
+
+Do not revert any earlier rule: British English, RULE -1 and RULE 0, the two-sentence professional summary shape
+(RULE 7), no "native" language proficiency, right-to-work statements kept, excluded keywords (jsonb column with the
+covers array that may grow between reads), the four-paragraph cover letter shape, the originality rules that never
+empty a paragraph and keep the body at 150 words or more, no em or en dashes, DOCX for both attachments, and the
+evidence reader that reads every spelling of every field. A sync that overwrites those files with older copies
+reintroduces bugs that were already fixed once.
+
+### 5. Tests and report
+
+Add regression tests for:
+- a CV or letter containing "ATS", "keyword" or "resume content" is rejected and regenerated;
+- "monthly close" becomes "month-end close" in the bullet; a keyword no bullet shows stays in Skills only;
+- at most one added keyword per bullet and six per CV;
+- no single-item skill line except Languages and Soft Skills; no "Core Competencies" line;
+- ACA / ACCA / CPA never listed when the profile does not hold them;
+- "Lead Accountant" headline stays whole;
+- the employer's name, "6+", "FP", "Hiring", "Shipping" and "Leadership" (from "leadership team") are not returned
+  as requirements for the postings that produced them;
+- the letter names the employer in its opening, lists at most three tools, carries the CV's figures, and has no
+  bracketed shorthand;
+- calling tailor-application twice with the same inputs returns the same CV and letter.
+
+Report: files changed, functions deployed, migration requirements (there should be none), test results with fixture
+tests listed separately from live checks, and anything you could not do. Website changes alone do not update the
+installed extension; say so in the report rather than claiming the extension changed.
+
+---
+
+## Earlier prompts (kept for reference; section 4 above depends on them)
+
 Update my existing Job Genie Lovable app to align with the extension changes in draft PR #1 of MaxmilliamOkafor/CHATGPT-JOB-GENIE. Inspect the existing app and schema first; preserve working authentication and existing user data. Implement the changes, test them, and report remaining limitations.
 
 1. Restore the original green styling and original compact sizing. Preserve the website's existing primary navigation and remove the added nested task tabs/subsections. Keep the main workflow in one straightforward view with advanced preferences collapsed. Use clear labels, readable text, and visible focus states. Do not impose the superseded navy/violet/teal four-view redesign.
