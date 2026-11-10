@@ -19,7 +19,18 @@ const letter = ['Max Okafor', '', 'Dear Hiring Team,', '', 'I am applying for th
 const jd = 'Desktop support: tickets, troubleshooting, onboarding, SQL and Python helpful.';
 const f = P.letterFloor(letter, { cvText: out, jobTitle: 'Desktop Support', company: 'Capstone', jobDescription: jd });
 t('a short letter gets a proof paragraph from the CV', /At Meta, I rewrote the internal campaign diagnostics tool/.test(f) && /At Citigroup, I rebuilt the credit risk reporting suite/.test(f), f);
-t('...and what you would bring, only skills the CV shows', /I would bring hands-on Python and SQL/.test(f) && !/troubleshooting/i.test(f.split('I would bring')[1].split('\n')[0]));
+// The proof above already names SQL and Python, so "I would bring hands-on
+// Python and SQL" said nothing new: the next clean-up run took it out, and
+// the letter previewed was not the letter downloaded (9 Nov). It is no
+// longer added after a proof that names the same tools.
+t('...and no "I would bring" line naming only what the proof just named', !/I would bring hands-on/.test(f), f);
+{
+  const told = letter.replace('I am applying for the Desktop Support role at Capstone.', 'I am applying for the Desktop Support role at Capstone. At Meta, I mentored two junior engineers.');
+  const f2 = P.letterFloor(told, { cvText: out, jobTitle: 'Desktop Support', company: 'Capstone', jobDescription: jd });
+  t('...what you would bring is said when the letter has not named it, only skills the CV shows',
+    /I would bring hands-on Python and SQL/.test(f2) && !/troubleshooting/i.test((f2.split('I would bring')[1] || '').split('\n')[0]), f2);
+  t('...and it is added once, however many runs', (P.letterFloor(f2, { cvText: out, jobTitle: 'Desktop Support', company: 'Capstone', jobDescription: jd }).match(/I would bring hands-on/g) || []).length === 1);
+}
 t('...before the closing line', f.indexOf('At Meta') < f.indexOf('whenever suits you'));
 const long = letter.replace('I am applying for the Desktop Support role at Capstone.', 'At Meta I rebuilt reporting pipelines, cut costs and trained colleagues on new tooling. '.repeat(12));
 t('a letter with enough in it is left alone', P.letterFloor(long, { cvText: out, jobDescription: jd }) === long);

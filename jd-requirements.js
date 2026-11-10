@@ -104,7 +104,7 @@
   // whole IT onboarding duty was discarded as a perk. A bare substring
   // is never safe against ordinary English.
   const PROSE_MARKERS = [
-    [SECTION.LEGAL, /\b(?:equal opportunity employer|unlawful discrimination|without regard to race|protected veteran|reasonable accommodation|e-verify|gdpr|data protection law|recruitment database|zero tolerance policy)\b/i],
+    [SECTION.LEGAL, /\b(?:equal opportunity employer|unlawful discrimination|without regard to race|protected veteran|reasonable accommodation|e-verify|gdpr(?=[^.]{0,120}\b(?:your (?:personal )?data|applicants?|candidates?|privacy (?:notice|policy)|recruitment)\b)|(?:your (?:personal )?data|privacy (?:notice|policy)|we (?:process|collect|store|retain))[^.]{0,120}\bgdpr|data protection law|recruitment database|zero tolerance policy)\b/i],
     [SECTION.BENEFITS, /\b(?:we offer|our benefits|benefits package|paid time off|pto|health insurance|dental|vision(?:\s+(?:insurance|cover|plan))?|401\s?\(?k\)?|pension|stock options|equity (?:ownership|grant|package)|parental leave|learning (?:budget|stipend)|training budget|wellness stipend|home office stipend|mentorship programme|mentorship program)\b|\byou(?:'| wi)?ll (?:get|receive|enjoy)\b/i],
     [SECTION.CONDITIONS, /\b(?:must be able to lift|ability to lift|onsite \d|in[- ]office|hybrid schedule|days per week in|willing to travel|travel up to|must reside|authorized to work|authorised to work|physical office work)\b/i],
   ];
@@ -118,6 +118,19 @@
   // concept -- which is what makes "Python, Go, and Java" work without
   // listing every possible phrasing of a language list.
   const AMBIGUOUS = {
+    // Three ordinary words read as requirements (9 Nov): "New Relic is
+    // hiring a Lead Accountant" asked for Hiring, "recommendations for our
+    // leadership team" asked for Leadership, and "experience shipping
+    // models to production" asked for Shipping. Each went to the CV's
+    // skills section.
+    'Hiring': { need: /\bhiring\s+(?:managers?|process(?:es)?|pipelines?|plans?|decisions?|loops?|panels?|strategy|bar)\b|\b(?:experience|involved|participat\w+|help\w*|support\w*|lead\w*|own\w*)\s+(?:in |with |on |the |our )*hiring\b|\btechnical hiring\b|\brecruit(?:ing|ment)\b|\btalent acquisition\b/i,
+      reject: /\b(?:is|are|we(?:'| a)re|now|currently|actively)\s+hiring\b|\bhiring\s+(?:an?|for|our next|across)\b/i },
+    // Only the group of people ("our leadership team"). "Updates to senior
+    // leadership" is left as it was read before: a posting that asks you
+    // to present to leaders is, by the existing fixtures, asking for it.
+    'Leadership': { reject: /\bleadership\s+(?:team|group|meetings?|principles)\b/i },
+    'Shipping': { need: /\bshipping\s+(?:(?:and|&)\s+)?(?:receiving|logistics|handling|labels?|rates?|costs?|carriers?|operations|documents?|manifests?)\b|\b(?:freight|parcels?|carriers?|warehouse|logistics|fulfil?lment|customs|couriers?)\b/i,
+      reject: null },
     // "Metrics" is a KPI in a business posting and telemetry in an
     // engineering one. "Grafana Cloud Metrics" is a product, and "metrics
     // pipeline" is infrastructure; neither is a KPI to report on.
@@ -378,6 +391,8 @@
       if (header && header.has(low)) return;
       if (isPlace(v)) return;
       if (/^\d+$/.test(v)) return;
+      // "6+" from "with 6+ years of experience": no letter, no tool.
+      if (!/[A-Za-z]/.test(v)) return;
       if (!out.some((o) => o.toLowerCase() === low)) out.push(v);
     };
     // A degree subject, a qualification or a place of study is not a tool.
@@ -388,6 +403,9 @@
       while ((m = _TOOL_CUE.exec(text))) {
         const rest = text.slice(m.index + m[0].length);
         const list = rest.split(/[.;:!?]|\s[-–]\s/)[0];
+        // "Partner with FP&A, Tax and Treasury": FP&A is one name. Split
+        // at the "&" it gave "FP", which went on the CV (9 Nov).
+        if (/\b[A-Z]{1,4}&[A-Z]{1,4}\b/.test(list)) continue;
         const items = list.split(_LIST_SPLIT);
         // "Coordinate with Sales, Customer Success and Marketing
         // stakeholders" names departments, not software.
@@ -427,7 +445,11 @@
     if (!shouting && !scholastic) {
       // A plural is the same acronym: "payment APIs", "program KPIs".
       // Never half of a hyphenated word: "PRE-EMPLOYMENT" is not PRE.
-      for (const raw of text.match(/(?<![A-Za-z]-)\b[A-Z]{2,6}(?:\s\d{1,5})?s?\b(?!-[A-Za-z])/g) || []) {
+      // Never half of "FP&A" or "R&D" ("FP" went on a CV, 9 Nov), and
+      // never the second half of "US GAAP", which is its own requirement.
+      for (const m of text.matchAll(/(?<![A-Za-z]-|&)\b[A-Z]{2,6}(?:\s\d{1,5})?s?\b(?!-[A-Za-z]|&)/g)) {
+        const raw = m[0];
+        if (/\b(?:US|UK|EU|Irish|German|French)\s$/.test(text.slice(0, m.index))) continue;
         const w = /^[A-Z]{2,6}s$/.test(raw) ? raw.slice(0, -1) : raw;
         if (!_NOT_AN_ACRONYM.has(w.split(' ')[0])) add(w);
       }
@@ -788,6 +810,15 @@
             : st.section === SECTION.SOFT ? 'soft' : 'required';
         const existing = byKey.get(key);
         const surface = resolved === label ? _surfaceForm(resolved, st.text) : null;
+        // The posting's own word is checked too. "Delivery" was found
+        // through "shipping models to production", relabelled with the
+        // posting's word, and went out as the requirement "Shipping"
+        // without ever being asked what it meant here (9 Nov).
+        if (surface && surface !== resolved && AMBIGUOUS[surface] && !resolve(surface, st.text, named)) {
+          excluded.push({ term: surface, reason: 'means something else here',
+            section: st.section, evidence: st.text, start: st.start, end: st.end });
+          continue;
+        }
         if (existing && surface && !existing._literal) {
           existing.label = surface;
           Object.defineProperty(existing, '_literal', { value: true, enumerable: false, writable: true });
@@ -903,7 +934,31 @@
           scopingAbandoned: true, version: VERSION };
       }
     }
-    return { requirements: verified, excluded, conditions, statements, version: VERSION };
+    // THE EMPLOYER IS NOT ONE OF ITS OWN REQUIREMENTS. "New Relic is
+    // hiring a Lead Accountant" put New Relic, the monitoring product, on
+    // an accountant's CV (9 Nov). Whoever the posting says is hiring is
+    // the employer, and its name is dropped unless the posting also asks
+    // for it by name as a skill ("experience with New Relic").
+    const body = String(jdText == null ? '' : jdText);
+    const employers = new Set();
+    const NAME = "([A-Z][\\w&.'-]*(?: [A-Z][\\w&.'-]*){0,2})";
+    for (const re of [
+      new RegExp('(?:^|[\\n.!?]\\s*)' + NAME + ' (?:is|are) (?:now |currently |actively )?(?:hiring|looking for|seeking|recruiting|searching for)\\b', 'g'),
+      new RegExp('(?:^|\\n)\\s*(?:About|Why|Life at|Working at) ' + NAME + '\\s*(?:\\n|$)', 'g'),
+      new RegExp('\\b(?:At|Join) ' + NAME + ",? (?:we|you(?:'ll| will)?|our)\\b", 'g'),
+    ]) {
+      let m;
+      while ((m = re.exec(body))) employers.add(m[1].trim().toLowerCase());
+    }
+    const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const kept = !employers.size ? verified : verified.filter((r) => {
+      if (!employers.has(String(r.label).toLowerCase())) return true;
+      const askedFor = new RegExp('\\b(?:experience (?:with|in|using)|knowledge of|familiar\\w* with|proficien\\w* (?:in|with)|using|skills? (?:in|with))\\s+(?:[\\w.+#/-]+,?\\s+(?:and\\s+|or\\s+)?){0,6}' + esc(r.label) + '\\b', 'i').test(body);
+      if (askedFor) return true;
+      excluded.push({ term: r.label, reason: 'the employer, not a requirement', section: r.section, evidence: r.evidence, start: r.start, end: r.end });
+      return false;
+    });
+    return { requirements: kept, excluded, conditions, statements, version: VERSION };
   }
 
   /**
