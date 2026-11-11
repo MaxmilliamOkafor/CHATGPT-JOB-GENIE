@@ -31,5 +31,17 @@ for (const tab of ['Apply', 'Documents', 'Follow-up', 'Settings']) t('  ' + tab,
 t('  Quick Extract, AI Extract and Skill Gap fold into Tailor', /boost\.hidden = true/.test(nav), '');
 t('  an edit to the preview rebuilds the DOCX', /t\.buildDocxArtifact\(\)/.test(nav), '');
 
+console.log('\nNO CARD IS LEFT BEHIND UNDER THE TABS');
+// 11 Nov: the LeadOcean and Flow cards were never moved, so they sat in a
+// dropdown inside a dropdown below every tab. Every card in the follow-up
+// panel must be one the navigation moves by its title.
+const moved = [...nav.matchAll(/card\('([^']+)'\)/g)].map((m) => m[1]);
+const titles = [...html.matchAll(/fu-card-title">([^<]+)/g)].map((m) => m[1].trim().toLowerCase());
+for (const title of titles) t('  "' + title + '" is moved to a tab', moved.some((m) => title.startsWith(m)), 'no card(...) call for it in popup-navigation.js');
+t('  Settings opens with the Connections list', /section\('Connections', settings\)/.test(nav) && /settings\.prepend\(jump\)/.test(nav), '');
+t('  each connection row goes to its card', /goTo\(key\)/.test(nav) && /leadocean: loCard, flow: flowCard, gmail: gmailCard/.test(nav), '');
+t('  the Follow-up tab shows who finds the person', /connList\(\['leadocean', 'flow', 'gmail'\]\)/.test(nav), '');
+t('  LeadOcean shows its recent activity', html.includes('id="leadOceanActivity"'), '');
+
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
 process.exit(FAIL ? 1 : 0);

@@ -191,3 +191,39 @@ test('the popup asks LeadOcean first, has its settings card, and no key is in th
     assert.ok(!/lo_live_[A-Za-z0-9]{20,}/.test(fs.readFileSync(path.join(root, f), 'utf8').replace(/'lo_live_' \+ 'x'\.repeat\(32\)/, '')), f);
   }
 });
+
+test('every application gets a person, also when the email went to the posting address, and it is logged', async () => {
+  await reset();
+  const { calls, fetchImpl } = net((p) => p === '/v1/people/search'
+    ? { data: [rec({ id: 'jeremy-r', name: 'Jeremy Reid', title: 'Technical Recruiter', headline: 'Technical Recruiter at Stripe', pid: 'p1' })] } : {});
+  const got = await L.ensurePerson({ job: JOB, domain: 'stripe.com', fetchImpl });
+  assert.equal(got.person && got.person.name, 'Jeremy Reid');
+  assert.ok(calls.every((c) => c.path === '/v1/people/search'), 'no email record is spent for the person alone');
+  const same = await L.personFor(JOB);
+  assert.equal(same && same.public_identifier, 'jeremy-r');
+  // Asked once per job: the second call spends nothing.
+  const before = calls.length;
+  await L.ensurePerson({ job: JOB, domain: 'stripe.com', fetchImpl });
+  assert.equal(calls.length, before);
+  const log = await L.activity();
+  assert.equal(log.length, 1);
+  assert.equal(log[0].company, 'Stripe');
+  assert.match(log[0].message, /^Found Jeremy Reid .*for the LinkedIn note\.$/);
+  assert.equal(log[0].ok, true);
+});
+
+test('a search that finds nobody is logged with its reason, and switched off logs nothing', async () => {
+  await reset();
+  const { fetchImpl } = net(() => ({ data: [] }));
+  const r = await L.findEmail({ job: JOB, domain: 'stripe.com', fetchImpl });
+  assert.equal(r.email, '');
+  const log = await L.activity();
+  assert.equal(log.length, 1);
+  assert.equal(log[0].ok, false);
+  assert.ok(log[0].message.length > 5);
+  await L.saveConfig({ enabled: false });
+  await L.findEmail({ job: Object.assign({}, JOB, { url: 'https://stripe.com/jobs/listing/2' }), fetchImpl });
+  assert.equal((await L.activity()).length, 1);
+  const js = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8');
+  assert.ok(js.indexOf('LeadOcean.ensurePerson(') > 0 && js.indexOf('LeadOcean.ensurePerson(') < js.indexOf('FlowLinkedIn.afterApplication('), 'the person is found before the LinkedIn note');
+});

@@ -351,7 +351,10 @@
       else {
         const cfg = window.ContactEnrichment ? await window.ContactEnrichment.loadConfig().catch(() => ({})) : {};
         const flowOn = window.FlowLinkedIn ? await window.FlowLinkedIn.isOn().catch(() => false) : false;
-        who = flowOn
+        const loOn = window.LeadOcean ? await window.LeadOcean.isOn().catch(() => false) : false;
+        who = loOn
+          ? ' No address is published for this job: LeadOcean finds the right person and their work email when it sends' + (flowOn ? ', and Flow sends them the LinkedIn note.' : '.')
+          : flowOn
           ? ' No address is published for this job: Flow finds the recruiter on LinkedIn and their email when it sends'
             + (cfg.enabled === true && cfg.provider === 'apollo-browser' ? ', with Apollo if Flow has none.' : '.')
           : cfg.enabled !== true

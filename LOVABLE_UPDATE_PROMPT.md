@@ -133,11 +133,47 @@ the coverage gauge. Render the lines as text, never as HTML. Hide the box when t
 "flow-linkedin" and Apollo values) when the contact came from LeadOcean. Wherever contact provenance is stored,
 validated or displayed, accept that value and label it "Found through LeadOcean". Do not reject, drop or relabel it.
 
-**C. LeadOcean and Flow keys stay in the extension.** The LeadOcean API key (lo_live_...) and the Flow API key
-(flow_live_...) are saved on the user's device by the extension and are never sent to the website. Do not add a
-field that stores either key in the database, and do not proxy LeadOcean calls through an edge function. If the
-Settings page lists integrations, add a read-only note: "LeadOcean and Flow are set up in the extension's Settings.
-Their keys stay on your device."
+**C. LeadOcean and Flow keys are kept with the user's account (11 November).** The extension now saves the
+LeadOcean API key (lo_live_...) and the Flow API key (flow_live_...) against the signed-in user, so a reinstall or a
+second computer gets them back without pasting. It reads and writes one table directly through the REST API, signed
+in as the user. Create it with this migration, exactly:
+
+```sql
+create table if not exists public.user_integration_keys (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  provider text not null check (provider in ('leadocean', 'flow')),
+  api_key text not null check (char_length(api_key) between 20 and 200),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, provider)
+);
+
+alter table public.user_integration_keys enable row level security;
+alter table public.user_integration_keys force row level security;
+
+create policy "own keys: read" on public.user_integration_keys
+  for select to authenticated using (auth.uid() = user_id);
+create policy "own keys: insert" on public.user_integration_keys
+  for insert to authenticated with check (auth.uid() = user_id);
+create policy "own keys: update" on public.user_integration_keys
+  for update to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+create policy "own keys: delete" on public.user_integration_keys
+  for delete to authenticated using (auth.uid() = user_id);
+
+revoke all on public.user_integration_keys from anon;
+grant select, insert, update, delete on public.user_integration_keys to authenticated;
+```
+
+Rules for this table:
+- No policy for the anon role, and no policy that lets one user read another's row. Test it: a second signed-in
+  user selecting from the table gets zero rows, and a signed-out request is refused.
+- Do not add these keys to the profiles table, to any view, to any edge function response, to realtime
+  publications, or to any log or analytics event.
+- Do not proxy LeadOcean or Flow calls through an edge function: the extension calls them itself.
+- The website never shows a key in full. If the Settings page lists integrations, show for each of LeadOcean and
+  Flow either "Connected (ends in ab12)" with a Remove button that deletes the row, or "Not connected: add the key
+  in the extension's Settings". Do not add a field for typing a key on the website.
+- The extension upserts with on_conflict=user_id,provider and Prefer: resolution=merge-duplicates, selects
+  provider and api_key for the user's own rows, and deletes one row when the user presses Clear.
 
 **D. Job sites.** Where the site lists or validates supported job boards, add UKG / UltiPro (ultipro.com, ukg.net),
 Phenom (employer career sites built on phenompeople.com), Eightfold (eightfold.ai) and ClearCompany
@@ -167,7 +203,7 @@ Add regression tests for:
   bracketed shorthand;
 - calling tailor-application twice with the same inputs returns the same CV and letter.
 
-Report: files changed, functions deployed, migration requirements (there should be none), test results with fixture
+Report: files changed, functions deployed, migration requirements (one: the user_integration_keys table in section 3C), test results with fixture
 tests listed separately from live checks, and anything you could not do. Website changes alone do not update the
 installed extension; say so in the report rather than claiming the extension changed.
 

@@ -218,10 +218,65 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // ---- SETTINGS: everything else, flat -----------------------------------
   const settings = panels.settings;
-  const account = section('Account', settings);
-  move($('.user-bar'), account);
+
+  // WHAT IS CONNECTED, FIRST (11 Nov). The LeadOcean and Flow cards were
+  // never moved to a tab: they stayed inside the old dropdown, inside a
+  // second dropdown, under every tab. Settings now opens with one row per
+  // service saying whether it is on, and a click goes to its card.
+  const CONNECTIONS = [
+    ['leadocean', 'LeadOcean', 'Finds the right person and their work email'],
+    ['flow', 'Flow', 'Sends the LinkedIn note'],
+    ['gmail', 'Gmail', 'Sends the follow-up email'],
+    ['ai', 'AI model', 'Writes the CV and cover letter'],
+  ];
+  const connRows = {};
+  const connList = (keys) => {
+    const list = el('div', 'jg-conn');
+    for (const [key, name, what] of CONNECTIONS) {
+      if (keys && !keys.includes(key)) continue;
+      const b = el('button', 'jg-conn-row');
+      b.type = 'button';
+      b.dataset.conn = key;
+      const dot = el('span', 'jg-conn-dot');
+      const text = el('span', 'jg-conn-text');
+      text.append(el('span', 'jg-conn-name', name), el('span', 'jg-conn-what', what));
+      const state = el('span', 'jg-conn-state', 'Checking');
+      b.append(dot, text, state, el('span', 'jg-conn-go', '›'));
+      b.addEventListener('click', () => goTo(key));
+      (connRows[key] = connRows[key] || []).push(b);
+      list.appendChild(b);
+    }
+    return list;
+  };
+  const connections = section('Connections', settings);
+  connections.id = 'jgSec-connections';
+  connections.appendChild(connList());
+
+  // Jump to a part of Settings without scrolling for it.
+  const jump = el('nav', 'jg-jump');
+  jump.setAttribute('aria-label', 'Jump to a part of Settings');
+  settings.prepend(jump);
+
+  const people = section('Find the right person', settings);
+  people.id = 'jgSec-people';
+  const loCard = move(card('the right person through leadocean'), people);
+  const flowCard = move(card('linkedin through flow'), people);
+  if (loCard) loCard.id = 'jgCard-leadocean';
+  if (flowCard) flowCard.id = 'jgCard-flow';
+
+  const email = section('Email', settings);
+  email.id = 'jgSec-email';
+  const gmailCard = move(card('gmail connection'), email);
+  if (gmailCard) gmailCard.id = 'jgCard-gmail';
+  const lookup = move(card('contact lookup'), email);
+  if (lookup) lookup.querySelectorAll('details').forEach((d) => flatten(d));
+
+  const ai = section('AI model', settings);
+  ai.id = 'jgSec-ai';
+  const aiCard = move($('#aiSettingsPanel'), ai);
 
   const automation = section('Automation', settings);
+  automation.id = 'jgSec-automation';
   const ws = $('.workspace-settings');
   const location = ws ? $('.location-setting', ws) : null;
   if (ws) {
@@ -237,15 +292,8 @@ document.addEventListener('DOMContentLoaded', () => {
       if (/follow-?up|hiring contacts|published\b.*recruiter email/i.test(p.textContent)) p.remove();
     });
   }
-  const ai = section('AI model', settings);
-  move($('#aiSettingsPanel'), ai);
-
-  const email = section('Email', settings);
-  move(card('gmail connection'), email);
-  const lookup = move(card('contact lookup'), email);
-  if (lookup) lookup.querySelectorAll('details').forEach((d) => flatten(d));
-
   const profile = section('Your profile', settings);
+  profile.id = 'jgSec-profile';
   move(location, profile);
 
   // Saved screening answers, kept from the previous layout.
@@ -281,8 +329,27 @@ document.addEventListener('DOMContentLoaded', () => {
     finally { saveBtn.disabled = false; }
   });
 
+  const account = section('Account', settings);
+  account.id = 'jgSec-account';
+  move($('.user-bar'), account);
+
   // The rarely used tools, as rows at the very bottom.
   const more = section('More tools', settings);
+  more.id = 'jgSec-more';
+
+  for (const [id, label] of [['connections', 'Connections'], ['people', 'People'], ['email', 'Email'], ['ai', 'AI'],
+    ['automation', 'Automation'], ['profile', 'Profile'], ['account', 'Account'], ['more', 'Tools']]) {
+    const b = el('button', 'jg-jump-chip', label);
+    b.type = 'button';
+    b.addEventListener('click', () => reveal(document.getElementById('jgSec-' + id)));
+    jump.appendChild(b);
+  }
+
+  // The Follow-up tab says who finds the recipient and what sends the
+  // note, with the same one click to set either up.
+  const fuConn = section('Who it goes to, and how', fu);
+  fuConn.appendChild(connList(['leadocean', 'flow', 'gmail']));
+  fu.insertBefore(fuConn, onOff.nextSibling);
   const footer = $('.popup-footer');
   if (footer) { footer.classList.add('jg-links'); move(footer, more); }
   for (const sel of ['.bulk-panel', '#parseCVDebugPanel', '#diffPanel']) {
@@ -307,6 +374,10 @@ document.addEventListener('DOMContentLoaded', () => {
       panels[idOf(t)].hidden = !on;
       if (on && focus) t.focus();
     }
+    // A field left focused on the tab being hidden would pull that tab back.
+    const act = document.activeElement;
+    const from = act && act.closest ? act.closest('.jg-panel') : null;
+    if (from && from.hidden && act.blur) act.blur();
     try { sessionStorage.setItem('jg_tab', id); } catch (e) { /* storage blocked */ }
     window.scrollTo(0, 0);
   };
@@ -329,6 +400,53 @@ document.addEventListener('DOMContentLoaded', () => {
   show(panels[start] ? start : 'apply');
   mirror();
 
-  // Exposed so popup.js or a test can open a tab by name.
-  window.JGTabs = { show };
+  // ---- going straight to a card, and what is connected ---------------------
+  const TARGET = { leadocean: loCard, flow: flowCard, gmail: gmailCard, ai: aiCard };
+  const FIELD = { leadocean: '#leadOceanApiKey', flow: '#flowApiKey' };
+  function reveal(node) {
+    if (!node) return;
+    const top = node.getBoundingClientRect().top + window.scrollY - (bar.offsetHeight + jump.offsetHeight + 14);
+    window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
+    node.classList.remove('jg-flash');
+    void node.offsetWidth;
+    node.classList.add('jg-flash');
+  }
+  function goTo(key) {
+    show('settings');
+    const node = TARGET[key];
+    reveal(node);
+    const field = node && FIELD[key] ? $(FIELD[key], node) : null;
+    if (field) { try { field.focus({ preventScroll: true }); } catch (e) { field.focus(); } }
+  }
+  const setState = (key, on, text) => {
+    for (const row of connRows[key] || []) {
+      row.dataset.on = on === true ? 'yes' : on === false ? 'no' : 'warn';
+      const s = row.querySelector('.jg-conn-state');
+      if (s) s.textContent = text;
+    }
+  };
+  const keyed = async (api) => {
+    if (!api || typeof api.loadConfig !== 'function') return [false, 'Not available'];
+    const c = await api.loadConfig();
+    if (!api.isKey(c.apiKey)) return [false, 'Add key'];
+    return c.enabled === false ? [null, 'Switched off'] : [true, 'On'];
+  };
+  async function refreshConnections() {
+    try { setState('leadocean', ...(await keyed(window.LeadOcean))); } catch (e) { setState('leadocean', false, 'Add key'); }
+    try { setState('flow', ...(await keyed(window.FlowLinkedIn))); } catch (e) { setState('flow', false, 'Add key'); }
+    try {
+      const ok = typeof FollowupEmail !== 'undefined' && !!(await FollowupEmail.isConnected());
+      setState('gmail', ok ? true : null, ok ? 'Connected' : 'Opens Gmail for you');
+    } catch (e) { setState('gmail', null, 'Opens Gmail for you'); }
+    const model = $('#activeProviderBadge .badge-text');
+    setState('ai', true, (model && model.textContent.trim()) || 'On');
+  }
+  refreshConnections();
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local') refreshConnections(); });
+  } catch (e) { /* not an extension page */ }
+  if (aiCard) new MutationObserver(refreshConnections).observe(aiCard, { subtree: true, childList: true, characterData: true });
+
+  // Exposed so popup.js or a test can open a tab or a card by name.
+  window.JGTabs = { show, goTo, refreshConnections };
 });

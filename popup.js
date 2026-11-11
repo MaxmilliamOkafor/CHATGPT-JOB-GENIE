@@ -3716,11 +3716,26 @@ class ATSTailor {
     if (typeof FlowLinkedIn === 'undefined') return;
     if (first && /^(?:module-missing|not-a-job|placeholder|not-ours|rejected|do-not-contact|skipped|no-documents)$/.test(first.state)) return;
     try {
-      if (!(await FlowLinkedIn.isOn())) return;
+      if (!(await FlowLinkedIn.isOn())) {
+        // LeadOcean on with no Flow key: say so once, where it is seen.
+        if (typeof LeadOcean !== 'undefined' && await LeadOcean.isOn().catch(() => false)) {
+          const cur0 = (await chrome.storage.local.get(['followup_last_outcome'])).followup_last_outcome || {};
+          const add = 'No LinkedIn note: add your Flow key in Settings, Connections.';
+          if (!String(cur0.message || '').includes(add)) await chrome.storage.local.set({ followup_last_outcome: Object.assign({}, cur0, { at: Date.now(), message: (cur0.message ? cur0.message + ' ' : '') + add }) });
+        }
+        return;
+      }
       const ctx = await this.followupContext();
       // The job's own reference, so the recruiter can find the application.
       const jobId = String((this.jdContact && this.jdContact.jobId) || ctx.jobId || (this.currentJob && this.currentJob.jobId) || '').trim();
       const job = Object.assign({}, this.currentJob || {}, { title: ctx.title, company: ctx.company, url: ctx.jobUrl || (this.currentJob && this.currentJob.url) || '', jobId });
+      // The person LeadOcean finds for this job, for every application:
+      // also when the email went to the posting's own address.
+      if (typeof LeadOcean !== 'undefined' && typeof LeadOcean.ensurePerson === 'function') {
+        let domain = '';
+        try { domain = this.followupCompanyDomain() || ''; } catch (e) {}
+        try { await LeadOcean.ensurePerson({ job, contact: this.jdContact, domain }); } catch (e) {}
+      }
       // "I have also emailed you" only when the email really went.
       const r = await FlowLinkedIn.afterApplication({ job, contact: this.jdContact, myName: ctx.myName, emailed: !!(first && first.state === 'sent') });
       if (!r || r.state === 'off' || !r.message) return;

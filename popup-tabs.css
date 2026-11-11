@@ -89,3 +89,65 @@
 /* Apply for me and Job site accounts */
 .jg-row { display: flex; gap: 6px; flex-wrap: wrap; }
 #jgAtsAccount .jg-card-title + .setting-help { margin-top: 2px; }
+
+/* ---- Settings: what is connected, and a way to jump (11 Nov) ---------- */
+.jg-conn {
+  display: grid; background: var(--bg-card); border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md); overflow: hidden;
+}
+.jg-conn-row {
+  display: grid; grid-template-columns: 10px 1fr auto 10px; align-items: center; gap: 10px;
+  width: 100%; padding: 10px 12px; border: 0; border-top: 1px solid var(--border-subtle);
+  background: none; color: var(--text-primary); text-align: left; cursor: pointer; font-family: inherit;
+  transition: background var(--transition-fast);
+}
+.jg-conn-row:first-child { border-top: 0; }
+.jg-conn-row:hover { background: var(--bg-card-hover); }
+.jg-conn-row:focus-visible, .jg-jump-chip:focus-visible { outline: 2px solid var(--accent-secondary); outline-offset: -2px; }
+.jg-conn-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-muted); }
+.jg-conn-row[data-on="yes"] .jg-conn-dot { background: var(--success); box-shadow: 0 0 0 3px rgba(34, 197, 94, .16); }
+.jg-conn-row[data-on="warn"] .jg-conn-dot { background: #f59e0b; }
+.jg-conn-text { display: grid; gap: 2px; min-width: 0; }
+.jg-conn-name { font-size: 13px; font-weight: 600; }
+.jg-conn-what { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jg-conn-state { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); white-space: nowrap; }
+.jg-conn-row[data-on="yes"] .jg-conn-state { color: var(--success); }
+.jg-conn-row[data-on="no"] .jg-conn-state {
+  color: #fff; background: var(--accent-primary); padding: 4px 9px; border-radius: var(--radius-full);
+}
+.jg-conn-go { color: var(--text-muted); font-size: 16px; line-height: 1; }
+
+.jg-jump {
+  position: sticky; top: 46px; z-index: 15;
+  display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none;
+  margin: -4px -16px 0 !important; padding: 6px 16px;
+  background: var(--bg-primary); border-bottom: 1px solid var(--border-subtle);
+}
+.jg-jump::-webkit-scrollbar { display: none; }
+.jg-jump-chip {
+  flex: none; padding: 6px 11px; border: 1px solid var(--border-subtle); border-radius: var(--radius-full);
+  background: var(--bg-card); color: var(--text-secondary); font: 500 12px/1 inherit; font-family: inherit; cursor: pointer;
+}
+.jg-jump-chip:hover { color: var(--text-primary); border-color: var(--border-accent); }
+
+/* Cards in Settings sit on the page, not inside another box. */
+.jg-panel .fu-card { background: var(--bg-card); border-radius: var(--radius-md); padding: 12px; }
+.jg-panel .fu-card-title { font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--text-primary); font-weight: 600; }
+.jg-panel .fu-card-title::after { display: none; }
+.jg-panel .fu-card-title .fu-hint { margin-left: auto; }
+
+@keyframes jg-flash { from { box-shadow: 0 0 0 2px var(--accent-secondary); } to { box-shadow: 0 0 0 2px transparent; } }
+.jg-flash { animation: jg-flash 1.4s ease-out; }
+@media (prefers-reduced-motion: reduce) { .jg-flash { animation: none; outline: 2px solid var(--accent-secondary); } }
+
+.jg-activity { display: grid; gap: 4px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+.jg-activity-line { font-size: 11.5px; line-height: 1.45; color: var(--text-secondary); padding-left: 10px; border-left: 2px solid var(--text-muted); }
+.jg-activity-line[data-ok="yes"] { border-left-color: var(--success); }
+.jg-activity-line[data-ok="no"] { border-left-color: #f59e0b; }
+.jg-panel .fu-card-title .fu-hint {
+  font-size: 10.5px; font-weight: 500; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-full); padding: 2px 7px;
+}
+.jg-panel .fu-field:has(> .toggle-switch) { display: flex; align-items: center; justify-content: space-between; }
+.jg-key-sync:empty { display: none; }
+.jg-key-sync[data-where="account"] { color: var(--success); }

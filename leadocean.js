@@ -23,6 +23,7 @@
   const KEY = 'leadocean';              // { apiKey, enabled }
   const FOUND = 'leadocean_found';      // { [jobKey]: person }
   const KEEP = 200;
+  const ACTIVITY = 'leadocean_activity'; // the last 30 things it did, newest first
 
   const clean = (s) => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   const Flow = () => global.FlowLinkedIn || null;
@@ -215,7 +216,50 @@
    * The person and their work email for this job.
    * { email, person, name, headline, role, verified, status } or { email: '', reason, person? }.
    */
-  async function findEmail({ job, contact, domain, fetchImpl } = {}) {
+  async function findEmail(args = {}) {
+    const out = await findEmailInner(args);
+    if (out && out.reason !== 'off') {
+      await note(args.job, out.email
+        ? 'Found ' + out.name + (out.headline ? ' (' + clean(out.headline).slice(0, 60) + ')' : '') + ' and their work email' + (out.verified ? ', checked.' : ', not checked, so you see it first.')
+        : (out.person ? 'Found ' + out.person.name + ' for the LinkedIn note. ' : '') + (out.reason || 'Nobody found.'), !!(out.email || out.person));
+    }
+    return out;
+  }
+
+  /**
+   * WHO THIS APPLICATION'S LINKEDIN NOTE GOES TO, FOR EVERY JOB (11 Nov).
+   * LeadOcean used to be asked only when the posting published no address,
+   * so most applications never used it and nothing showed that. This asks
+   * for the person alone (search records, no email record) when the email
+   * went to the posting's own address. { person, role } or { person: null, reason }.
+   */
+  async function ensurePerson({ job, contact, domain, fetchImpl } = {}) {
+    if (!(await isOn())) return { person: null, reason: 'off' };
+    if (!job || !clean(job.company)) return { person: null, reason: 'No employer to search.' };
+    const had = await personFor(job);
+    if (had) return { person: had, role: had.role };
+    try {
+      const got = await findPerson({ job, contact, domain, fetchImpl });
+      if (got.person) await remember(job, got.person, got.role);
+      await note(job, got.person ? 'Found ' + got.person.name + (got.person.headline ? ' (' + clean(got.person.headline).slice(0, 60) + ')' : '') + ' for the LinkedIn note.' : (got.reason || 'Nobody found.'), !!got.person);
+      return got;
+    } catch (e) {
+      const reason = clean(e && e.message);
+      await note(job, reason, false);
+      return { person: null, reason };
+    }
+  }
+
+  // ---- what it did, so you can see it working -----------------------------
+
+  async function note(job, message, ok) {
+    const list = ((await get(ACTIVITY)) || []).slice(0, 29);
+    list.unshift({ at: Date.now(), company: clean(job && job.company), title: clean(job && job.title), message: clean(message), ok: !!ok });
+    await set(ACTIVITY, list);
+  }
+  async function activity() { return (await get(ACTIVITY)) || []; }
+
+  async function findEmailInner({ job, contact, domain, fetchImpl } = {}) {
     if (!(await isOn())) return { email: '', reason: 'off' };
     if (!job || !clean(job.company)) return { email: '', reason: 'No employer to search.' };
     const cfg = await loadConfig();
@@ -316,13 +360,34 @@
     if ($('leadOceanClearBtn')) $('leadOceanClearBtn').addEventListener('click', async () => { await clearKey(); await refresh(); });
     if ($('leadOceanEnabledToggle')) $('leadOceanEnabledToggle').addEventListener('change', async (e) => { await saveConfig({ enabled: !!e.target.checked }); await refresh(); });
     refresh();
+    // The last few jobs it was used on, under the key.
+    const recent = $('leadOceanActivity');
+    const draw = async () => {
+      if (!recent) return;
+      const rows = (await activity()).slice(0, 5);
+      recent.textContent = '';
+      const head = doc.createElement('div');
+      head.className = 'fu-label';
+      head.textContent = rows.length ? 'Recent activity' : 'No activity yet. It runs when a follow-up goes out for a job you tailored.';
+      recent.appendChild(head);
+      for (const r of rows) {
+        const line = doc.createElement('div');
+        line.className = 'jg-activity-line';
+        line.dataset.ok = r.ok ? 'yes' : 'no';
+        line.textContent = new Date(r.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+          + '  ' + (r.company || 'Unknown employer') + ': ' + r.message;
+        recent.appendChild(line);
+      }
+    };
+    draw();
+    try { global.chrome.storage.onChanged.addListener((ch, area) => { if (area === 'local' && ch[ACTIVITY]) draw(); }); } catch (e) {}
   }
   if (global.document && global.document.addEventListener) {
     const go = () => { try { bind(global.document); } catch (e) {} };
     if (global.document.readyState === 'loading') global.document.addEventListener('DOMContentLoaded', go); else go();
   }
 
-  const api = { findEmail, findPerson, personFor, toRow, countryCode, isKey, isOn, loadConfig, saveConfig, clearKey, testKey, jobKey,
+  const api = { findEmail, findPerson, ensurePerson, activity, ACTIVITY, personFor, toRow, countryCode, isKey, isOn, loadConfig, saveConfig, clearKey, testKey, jobKey,
     RECRUITER_TITLES, LEADER_TITLES, KEY, FOUND, _found: found };
   global.LeadOcean = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
