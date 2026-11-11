@@ -118,11 +118,13 @@
   async function findAndApply(status) {
     const app = window.atsTailor || {};
     const profile = app._cachedProfile || app.baseCVContent || null;
-    status.textContent = 'Finding jobs that fit you. Follow it on the Bulk Apply page.';
+    status.textContent = 'Finding jobs that fit you. Progress shows in Bulk Apply, here in the popup.';
     try {
       chrome.runtime.sendMessage({ action: 'JG_AUTOPILOT_RUN', profile: profile && typeof profile === 'object' ? profile : null }, () => void chrome.runtime.lastError);
     } catch (e) {}
-    chrome.tabs.create({ url: chrome.runtime.getURL('bulk-apply.html'), active: true });
+    // Shown inside the popup, not as a browser tab.
+    if (window.JGSheet) window.JGSheet.page('bulk');
+    else chrome.tabs.create({ url: chrome.runtime.getURL('bulk-apply.html'), active: true });
   }
 
   async function start(opts) {

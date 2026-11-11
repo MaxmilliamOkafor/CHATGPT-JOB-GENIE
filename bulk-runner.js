@@ -42,7 +42,14 @@
   const origCreate = chrome.tabs.create.bind(chrome.tabs);
   const wrappedCreate = function (props, cb) {
     const p = Object.assign({ active: false }, props || {});
-    return origCreate(p, cb);
+    // This runner now lives in Job Genie's minimised window. Something
+    // you have to see (a Gmail draft waiting for Send) belongs beside the
+    // job, in the job's window, not hidden in here with it.
+    const ready = p.windowId ? Promise.resolve(p)
+      : chrome.tabs.get(tabId).then((t) => Object.assign(p, { windowId: t.windowId })).catch(() => p);
+    const made = ready.then((pp) => origCreate(pp));
+    if (typeof cb === 'function') { made.then(cb, () => cb(undefined)); return undefined; }
+    return made;
   };
   let patched = false;
   try {

@@ -1236,10 +1236,11 @@
           <span>Open Dashboard</span>
           <span class="link-arrow">→</span>
         </a>
-        <button id="openDebugSettings" class="btn btn-link">🔧 Debug Console</button>
-        <button id="showDebugReportBtn" class="btn btn-link">🐛 Debug Report</button>
-        <button id="openBulkApply" class="btn btn-link">Bulk Apply Dashboard</button>
-        <button id="openDailyJobSearch" class="btn btn-link">Daily Job Search (Boolean)</button>
+        <button id="openBulkApply" class="btn btn-link">Bulk Apply</button>
+        <button id="openDailyJobSearch" class="btn btn-link">Daily Job Search</button>
+        <!-- One Debug entry: the report for this run and the console, as two views of one sheet. -->
+        <button id="openDebugSettings" class="btn btn-link">Debug</button>
+        <button id="showDebugReportBtn" class="btn btn-link" hidden>Debug Report</button>
       </div>
     </section>
 
@@ -1321,6 +1322,7 @@
   <script src="document-sync.js"></script>
   <script src="letter-style.js"></script>
   <script src="pending-attach.js"></script>
+  <script src="popup-sheet.js"></script>
   <script src="tailor-changes.js"></script>
   <script src="plain-wording.js"></script>
   <script src="cv-polish.js"></script>

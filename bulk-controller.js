@@ -190,7 +190,12 @@
     const url = chrome.runtime.getURL('popup.html') + '?bulkTab=' + tabId + '&bulkJob=' + encodeURIComponent(job.id)
       + (job.reuse ? '&reuse=1' : '');
     try {
-      const r = await chrome.tabs.create({ windowId, url, active: false });
+      // OUT OF SIGHT (11 Nov). This copy of the popup was a tab beside the
+      // job, in your own window for Apply for me: "my extension is opening
+      // random tabs". It opens in the minimised window Job Genie keeps for
+      // its own work, and is closed when the job is recorded, as before.
+      const quiet = globalThis.QuietTab && typeof globalThis.QuietTab.open === 'function' ? globalThis.QuietTab : null;
+      const r = quiet ? await quiet.open(url) : await chrome.tabs.create({ windowId, url, active: false });
       const s2 = await load();
       s2.run.runnerTabId = r.id;
       await save(s2);

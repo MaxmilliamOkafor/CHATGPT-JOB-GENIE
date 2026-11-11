@@ -875,7 +875,14 @@ class ATSTailor {
     });
     document.getElementById('refreshJob')?.addEventListener('click', () => this.detectCurrentJob());
     // One click: the audit page, with every log and the full export.
-    document.getElementById('openAudit')?.addEventListener('click', () => chrome.tabs.create({ url: chrome.runtime.getURL('audit.html') }));
+    // The popup's own pages open inside the popup (popup-sheet.js), never
+    // as a browser tab.
+    const inPopup = (name, file) => {
+      if (window.JGSheet) { name === 'debug' ? window.JGSheet.debug('console') : window.JGSheet.page(name); return; }
+      chrome.tabs.create({ url: chrome.runtime.getURL(file) });
+    };
+    this._openInPopup = inPopup;
+    document.getElementById('openAudit')?.addEventListener('click', () => inPopup('audit', 'audit.html'));
     document.getElementById('editJobTitle')?.addEventListener('click', () => this.toggleJobTitleEdit());
     document.getElementById('jobTitleInput')?.addEventListener('keypress', (e) => { if (e.key === 'Enter') this.saveJobTitleEdit(); });
     document.getElementById('jobTitleInput')?.addEventListener('blur', () => this.saveJobTitleEdit());
@@ -902,25 +909,19 @@ class ATSTailor {
     document.getElementById('testConnectionBtn')?.addEventListener('click', () => this.testAPIKeyConnection());
     
     // Debug Report Buttons
-    document.getElementById('showDebugReportBtn')?.addEventListener('click', () => this.showDebugReport());
-    document.getElementById('closeDebugReport')?.addEventListener('click', () => this.hideDebugReport());
+    document.getElementById('showDebugReportBtn')?.addEventListener('click', () => (window.JGSheet ? window.JGSheet.debug() : this.showDebugReport()));
+    document.getElementById('closeDebugReport')?.addEventListener('click', () => (window.JGSheet && window.JGSheet.isOpen() ? window.JGSheet.close() : this.hideDebugReport()));
     document.getElementById('downloadDebugReport')?.addEventListener('click', () => this.downloadDebugReport());
     document.getElementById('copyDebugReport')?.addEventListener('click', () => this.copyDebugReport());
 
     // Bulk Apply Dashboard
-    document.getElementById('openBulkApply')?.addEventListener('click', () => {
-      chrome.tabs.create({ url: chrome.runtime.getURL('bulk-apply.html') });
-    });
+    document.getElementById('openBulkApply')?.addEventListener('click', () => inPopup('bulk', 'bulk-apply.html'));
     
     // Daily Job Search (Boolean)
-    document.getElementById('openDailyJobSearch')?.addEventListener('click', () => {
-      chrome.tabs.create({ url: chrome.runtime.getURL('daily-job-search.html') });
-    });
+    document.getElementById('openDailyJobSearch')?.addEventListener('click', () => inPopup('daily', 'daily-job-search.html'));
 
     // Debug Settings Console
-    document.getElementById('openDebugSettings')?.addEventListener('click', () => {
-      chrome.tabs.create({ url: chrome.runtime.getURL('debug-settings.html') });
-    });
+    document.getElementById('openDebugSettings')?.addEventListener('click', () => (window.JGSheet ? window.JGSheet.debug() : inPopup('console', 'debug-settings.html')));
     // My stories: the cover letter opens with the one that fits the job.
     const storiesBox = document.getElementById('myStories');
     if (storiesBox) {
@@ -2157,7 +2158,7 @@ class ATSTailor {
     const added = await send({ action: 'JG_BULK_ADD', items: this.bulkCsvJobs.map((j) => ({ url: j.url, title: j.title || '', company: j.company || '', source: 'CSV' })) });
     await send({ action: 'JG_BULK_START' });
     this.showToast('Added ' + (added.added || 0) + ' job(s) to Bulk Apply and started.', 'success');
-    chrome.tabs.create({ url: chrome.runtime.getURL('bulk-apply.html') });
+    if (window.JGSheet) window.JGSheet.page('bulk'); else chrome.tabs.create({ url: chrome.runtime.getURL('bulk-apply.html') });
   }
 
   pauseBulkAutomation() {

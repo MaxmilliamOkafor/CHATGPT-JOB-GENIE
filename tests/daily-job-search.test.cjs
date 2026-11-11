@@ -171,5 +171,7 @@ test('the page is packaged and reachable from the popup', () => {
   const html = fs.readFileSync(path.join(root, 'daily-job-search.html'), 'utf8');
   assert.doesNotMatch(html, /<script>(?!<)/, 'MV3 pages cannot run inline scripts');
   assert.match(fs.readFileSync(path.join(root, 'popup.html'), 'utf8'), /id="openDailyJobSearch"/);
-  assert.match(fs.readFileSync(path.join(root, 'popup.js'), 'utf8'), /getURL\('daily-job-search\.html'\)/);
+  // Opened inside the popup (popup-sheet.js), with a tab only as the fallback.
+  assert.match(fs.readFileSync(path.join(root, 'popup.js'), 'utf8'), /inPopup\('daily', 'daily-job-search\.html'\)/);
+  assert.match(fs.readFileSync(path.join(root, 'popup-sheet.js'), 'utf8'), /file: 'daily-job-search\.html'/);
 });
