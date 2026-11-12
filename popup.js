@@ -1505,7 +1505,7 @@ class ATSTailor {
           // Their need, then your proof: the posting's requirement in front of
           // the work that shows it.
           if (CvPolish.openWithThem) g.coverLetter = CvPolish.openWithThem(g.coverLetter, { company: (this.currentJob && this.currentJob.company) || '' });
-          if (CvPolish.needThenProof) g.coverLetter = CvPolish.needThenProof(g.coverLetter, { asked });
+          if (CvPolish.needThenProof) g.coverLetter = CvPolish.needThenProof(g.coverLetter, { asked, jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '' });
           // Where you are and when you can start, once, from the profile.
           if (CvPolish.availabilityLine) {
             const place = (typeof FlowLinkedIn !== 'undefined' && FlowLinkedIn.placeOf) ? FlowLinkedIn.placeOf(where) : { country: '' };
@@ -13777,6 +13777,19 @@ function extractJobInfoFromPageInjected() {
 
     // --- Cleanup ---
     result.title = result.title.replace(/\s+/g, ' ').trim().substring(0, 200);
+    // THE TAB TITLE IS NOT THE ROLE (12 Nov). Greenhouse's embedded form
+    // has no heading, so the title came from the tab: "Job Application for
+    // Account Executive, Platforms Hunter (German fluency) at Stripe". The
+    // CV, the letter ("The Job Application for Account Executive role at
+    // Stripe") and the file names all carried it. The wrapper goes, and
+    // the employer after " at " is kept as the company when none was found.
+    {
+      const wrapped = /^\s*(?:job\s+)?application\s+for\s+(?:the\s+)?(.+?)(?:\s+at\s+(.+?))?(?:\s+[|–—-]\s+.*)?\s*$/i.exec(result.title);
+      if (wrapped && wrapped[1]) {
+        result.title = wrapped[1].trim();
+        if (wrapped[2] && !result.company) result.company = wrapped[2].trim();
+      }
+    }
     // Greenhouse prints the employer as "at Acme" under the title.
     result.company = result.company.replace(/\s+/g, ' ').trim().replace(/^at\s+(?=\S)/, '').substring(0, 100);
     result.location = result.location.replace(/\s+/g, ' ').trim().substring(0, 100);

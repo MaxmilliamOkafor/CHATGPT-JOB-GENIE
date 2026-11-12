@@ -25,7 +25,7 @@ t('two at most, and a bare language waits behind the main needs', (out.match(/Yo
 t('never a soft skill', !/strong in leadership/i.test(P.needThenProof(L.replace('leading the incident review', 'leading the team'), { asked: ['Leadership'] })));
 t('a need the line does not show is never claimed', P.needThenProof(L, { asked: ['Kubernetes', 'Okta'] }) === L);
 t('running it twice changes nothing', P.needThenProof(out, { asked: ASKED }) === out);
-t('the popup runs it with the posting\'s requirements', /CvPolish\.needThenProof\(g\.coverLetter, \{ asked \}\)/.test(require('fs').readFileSync(path.join(DIR, 'popup.js'), 'utf8')));
+t('the popup runs it with the posting\'s requirements', /CvPolish\.needThenProof\(g\.coverLetter, \{ asked, jobDescription: /.test(require('fs').readFileSync(path.join(DIR, 'popup.js'), 'utf8')));
 // A letter still opening "I am applying for..." opens with what the role asks for.
 const opening = P.needThenProof(L.replace('GitLab keeps a remote company secure.', 'I am applying for the Senior Corporate Security Engineer role at GitLab.'), { asked: ASKED });
 t('"I am applying for..." becomes what the role asks for', /The Senior Corporate Security Engineer role at GitLab asks for infrastructure as code and incident response, and I have done both\./.test(opening) && !/I am applying/.test(opening), opening);

@@ -5,7 +5,7 @@
 Paste everything in this section into Lovable. It replaces the earlier prompts, which are kept below for reference.
 
 Update my existing Job Genie Lovable app (website + Supabase edge functions) to match the browser extension at
-GitHub MaxmilliamOkafor/CHATGPT-JOB-GENIE, branch codex/professional-ui-ats-autofill, commit e486e9d or later.
+GitHub MaxmilliamOkafor/CHATGPT-JOB-GENIE, branch codex/professional-ui-ats-autofill, commit 5d55e2b or later.
 Inspect the existing app, schema and functions first. Preserve working authentication, existing user data and the
 current look (near-black #0b0b18 background, dark violet #151527 cards, compact single-view layout). Implement,
 test, deploy the edge functions named below, and report what you changed and what remains.
@@ -201,6 +201,8 @@ Add regression tests for:
   as requirements for the postings that produced them;
 - the letter names the employer in its opening, lists at most three tools, carries the CV's figures, and has no
   bracketed shorthand;
+- a second signed-in user cannot read another user's row in user_integration_keys, and a signed-out request is
+  refused;
 - calling tailor-application twice with the same inputs returns the same CV and letter.
 
 Report: files changed, functions deployed, migration requirements (one: the user_integration_keys table in section 3C), test results with fixture

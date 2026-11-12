@@ -31,7 +31,9 @@ t('one long list becomes labelled lines', s.length >= 4 && s.every((l) => /^[A-Z
 t('programming first', /^Programming: Python, Java, TypeScript, C\+\+, SQL, Front End$/.test(s[0]), s[0]);
 t('spoken languages on their own line', s.some((l) => l === 'Languages: English (fluent), French (fluent), Spanish (advanced), German (advanced)'));
 t('the right to work leaves the skills (it is in the header)', !/citizen/i.test(s.join(' ')));
-const words = ['Python', 'Java', 'TypeScript', 'C++', 'SQL', 'Front End', 'AWS', 'Azure', 'Google Cloud Platform', 'Kubernetes', 'Docker', 'Terraform', 'Apache Spark', 'Airflow', 'Kafka', 'ETL', 'Data Pipelines', 'PyTorch', 'TensorFlow', 'Design Leadership', 'Roadmap', 'Cross Functional', 'Leadership'];
+const words = ['Python', 'Java', 'TypeScript', 'C++', 'SQL', 'Front End', 'AWS', 'Azure', 'Google Cloud Platform', 'Kubernetes', 'Docker', 'Terraform', 'Apache Spark', 'Airflow', 'Kafka', 'ETL', 'Data Pipelines', 'PyTorch', 'TensorFlow', 'Design Leadership', 'Roadmap', 'Cross-functional Collaboration', 'Leadership'];
+// "Cross Functional", half a phrase from an ad, is written the way a
+// person lists the skill (12 Nov).
 // "Leadership" beside "Design Leadership" says it twice; the word is
 // still on the line for the ATS to find.
 t('every skill word is kept for the ATS', words.every((w) => new RegExp('(?:^|[\\s,:])' + w.replace(/[+]/g, '\\+') + '(?=$|[\\s,])').test(s.join(', '))), s.join(' / '));

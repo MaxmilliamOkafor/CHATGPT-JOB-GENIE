@@ -189,9 +189,25 @@
     const byLabel = new Map(rows.map((r) => [r.label, r]));
     let changed = false;
     for (const r of rows) {
-      if (r.label === 'Languages') continue;
+      if (r.label === 'Languages') {
+        // "German (advanced), German": one entry per language, the one
+        // that gives the level kept (12 Nov).
+        const seen = new Map();
+        for (const x of r.items) {
+          const bare = x.replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
+          if (!seen.has(bare) || (/\(/.test(x) && !/\(/.test(seen.get(bare)))) seen.set(bare, x);
+        }
+        const one = [...seen.values()];
+        if (one.length !== r.items.length) { r.items = one; changed = true; }
+        continue;
+      }
       const keep = [];
-      for (const x of r.items) {
+      for (const x0 of r.items) {
+        // Half a phrase lifted from the ad ("Cross Functional", "Analytical
+        // Ability") is written the way a person lists the skill.
+        const x = SKILL_FRAGMENT[x0.toLowerCase()] || x0;
+        if (x !== x0) changed = true;
+        if (x !== x0 && r.items.concat(keep).some((y) => y !== x0 && y.toLowerCase() === x.toLowerCase())) continue;
         const bare = x.replace(/\s*\([^)]*\)\s*$/, '').trim();
         if (/^[A-Za-z0-9#]{1,2}$/.test(bare) && !SHORT_SKILLS.has(bare.toLowerCase())) { changed = true; continue; }
         if (r.label === 'Professional' || /competenc|additional|other/i.test(r.label)) {
@@ -449,6 +465,53 @@
    * The CV, polished. opts.keep: the job's keywords (never cut).
    * Returns { text, changes: [what changed] }.
    */
+  const WORD_NAMED_TOOL = /^(?:segment|heap|mode|linear|monday|notion|front|basecamp|loom|pitch|close|gong|outreach|clay)$/i;
+  const SKILL_FRAGMENT = {
+    'cross functional': 'Cross-functional Collaboration',
+    'cross-functional': 'Cross-functional Collaboration',
+    'analytical ability': 'Analytical Skills',
+    'analytical abilities': 'Analytical Skills',
+    'communication ability': 'Communication',
+    'problem solving ability': 'Problem Solving',
+  };
+
+  // ── NEVER INSIDE A NOUN PHRASE (12 Nov) ─────────────────────────────
+  // "cutting annual (operational efficiency) infrastructure cost": the
+  // posting's word was dropped between an adjective and its noun. After an
+  // ordinary lower-case word, a word in brackets goes only where the phrase
+  // ends: before punctuation, the end, or a joining word such as "in",
+  // "for" or "and". After a tool's name it reads as meant: "GitHub Actions
+  // (CI/CD) pipelines".
+  const MID_PHRASE = (rest) => /^\s+[A-Za-z]/.test(rest)
+    && !/^\s+(?:in|on|for|with|and|or|but|by|to|across|from|at|of|that|which|who|so|while|within|into|using|via|through|after|before|during|over|under|as|then|than|cutting|reducing|saving|leading)\b/i.test(rest);
+
+  // ── A REQUIREMENT IS NOT A VERB (12 Nov) ────────────────────────────
+  // "Ability to understand complex technical ecosystems" in a Stripe ad
+  // came back as "Understood complex technical ecosystems by architecting
+  // a UK retailer's migration...": the posting's line grafted on as the
+  // bullet's opening, with the real work demoted to a "by ...ing" clause.
+  // The graft goes; the work leads, in the past tense.
+  const IRREGULAR_PAST = { lead: 'Led', build: 'Built', run: 'Ran', write: 'Wrote', drive: 'Drove', make: 'Made', take: 'Took', set: 'Set', cut: 'Cut', put: 'Put', bring: 'Brought', buy: 'Bought', sell: 'Sold', teach: 'Taught', win: 'Won', grow: 'Grew', hold: 'Held', keep: 'Kept', send: 'Sent', spend: 'Spent', meet: 'Met', find: 'Found', give: 'Gave', begin: 'Began', choose: 'Chose', deal: 'Dealt', shape: 'Shaped', rewrite: 'Rewrote', rebuild: 'Rebuilt', oversee: 'Oversaw', undertake: 'Undertook' };
+  const GRAFT = /^(?:Understood|Demonstrated|Showed|Showcased|Exhibited|Displayed|Possessed|Proved|Evidenced|Applied (?:an? |my )?(?:ability|understanding|knowledge)|Leveraged (?:an? |my )?(?:ability|understanding|knowledge|expertise))\b[^,;.]{0,90}?\bby ([a-z]{3,}ing)\b\s*/;
+  function graftPast(gerund) {
+    const stem = gerund.replace(/ing$/, '');
+    for (const base of [stem, stem + 'e', stem.replace(/(.)\1$/, '$1')]) if (IRREGULAR_PAST[base]) return IRREGULAR_PAST[base];
+    return stem.charAt(0).toUpperCase() + stem.slice(1) + (/e$/.test(stem) ? 'd' : 'ed');
+  }
+  // A lower-case gloss left inside a noun phrase by an earlier run
+  // ("annual (operational efficiency) infrastructure cost") comes out.
+  const strayGloss = (s) => String(s || '').replace(/(^|[^\w-])([a-z][a-z-]*) \(([a-z][a-z /-]{3,40})\)(?=( [A-Za-z][\s\S]*)$)/g, (m0, pre, w, g, rest) => (MID_PHRASE(rest) ? pre + w : m0));
+  function noGraftedAbility(body) {
+    body = strayGloss(body);
+    const m = GRAFT.exec(String(body || ''));
+    if (!m) return body;
+    return graftPast(m[1]) + ' ' + body.slice(m[0].length);
+  }
+  // The same graft inside a letter sentence: "I also understood complex
+  // technical ecosystems by architecting..." -> "I also architected...".
+  const LETTER_GRAFT = /\b(I(?: also)?) (?:understood|demonstrated|showed|showcased|exhibited|displayed|proved)\b[^,;.]{0,90}?\bby ([a-z]{3,}ing)\b/g;
+  const letterGraftOut = (l) => strayGloss(l).replace(LETTER_GRAFT, (m0, who, ger) => who + ' ' + graftPast(ger).toLowerCase());
+
   function polishCv(text, opts) {
     const o = opts || {};
     const changes = [];
@@ -466,7 +529,7 @@
       if (!m) return l.replace(OLD_CLOSE, (m0, title) => ' Bringing this experience to the ' + (cleanJobTitle(title) || title) + ' role.');
       // ", ...through effective communication" bolts a keyword onto real work.
       const plain = claimPadding(m[2].replace(/,?\s+through effective (?:communication|collaboration|stakeholder management)(?: of [^,.]*)?(?=[,.]|$)/i, ''));
-      const t = tightenBullet(cutPadding(dropUnnamedTools(plain, o.profileText || '', o.keep)), o.keep);
+      const t = tightenBullet(cutPadding(dropUnnamedTools(noGraftedAbility(plain), o.profileText || '', o.keep)), o.keep);
       if (t !== m[2]) changes.push('bullet');
       return m[1] + t;
     });
@@ -547,6 +610,10 @@
       const term = item.replace(/\s*\([^)]*\)\s*$/, '').trim();
       if (!term) return true;
       if (CREDENTIAL.test(term) && !shown(term)) return false;
+      // A product named like an ordinary word ("Segment", "Heap") is the
+      // posting's verb or noun far more often than the tool: Stripe's
+      // "segment" put a data tool on the CV nobody had used (12 Nov).
+      if (WORD_NAMED_TOOL.test(term) && !shown(term)) return false;
       if (askedSet.has(term.toLowerCase()) || askedSet.has(item.trim().toLowerCase())) return true;
       if (T && typeof T.keyOf === 'function' && askedSet.size) {
         try { const key = T.keyOf(term); if ([...askedSet].some((a) => T.keyOf(a) === key)) return true; } catch (e) {}
@@ -720,6 +787,7 @@
           const before = m[2].slice(0, at);
           if ((before.match(/\(/g) || []).length > (before.match(/\)/g) || []).length) continue;
           if (/^\s*\(/.test(m[2].slice(at + hit[2].length))) continue;
+          if (/^[a-z]/.test(hit[2]) && MID_PHRASE(m[2].slice(at + hit[2].length))) continue;
           const word = /^[A-Z][a-z]+(?: (?:and|[a-z]+))+$/.test(term) && /^[a-z]/.test(hit[2]) ? term.toLowerCase() : term;
           out[i] = m[1] + m[2].slice(0, at + hit[2].length) + ' (' + word + ')' + m[2].slice(at + hit[2].length);
           touched.add(i); added++; done = true;
@@ -800,6 +868,7 @@
           const before = m[2].slice(0, at);
           if ((before.match(/\(/g) || []).length > (before.match(/\)/g) || []).length) continue;
           if (/^\s*\(/.test(m[2].slice(at + hit[2].length))) continue;
+          if (/^[a-z]/.test(hit[2]) && MID_PHRASE(m[2].slice(at + hit[2].length))) continue;
           out[i] = m[1] + m[2].slice(0, at + hit[2].length) + ' (' + lower(term) + ')' + m[2].slice(at + hit[2].length);
           touched.add(i); added++; done = true;
           break;
@@ -1143,7 +1212,71 @@
     // A legal suffix left in the prose: "Inc.." and "Inc. Sells".
     lines = lines.map((l) => l.replace(/\b(Inc|Ltd|Corp|LLC|plc|GmbH)\.\.(?=\s|$)/g, '$1.')
       .replace(/\b(Inc|Ltd|Corp)\. (Is|Has|Was|[A-Z][a-z]{2,}(?:s|ed))\b(?= [a-z])/g, (m, a, b) => a + '. ' + b.toLowerCase()));
+    lines = lines.map(letterGraftOut);
+    // "I am happy to relocate to Dublin" from a candidate who lives in
+    // Dublin (12 Nov): the sentence goes.
+    const homeCity = String((o && o.location) || '').split(',')[0].trim();
+    if (homeCity) {
+      const re = new RegExp('\\s*I am (?:happy|willing|open) to relocate to ' + esc(homeCity) + '\\b[^.]*\\.', 'i');
+      lines = lines.map((l) => l.replace(re, ''));
+    }
+    lines = languageTheAdAsks(noRepeatedOpeners(lines), o);
     return letterVoice(fixNames(lines.join('\n')), o);
+  }
+
+  // ── "AT ACCENTURE, ... AT ACCENTURE, ..." (12 Nov) ──────────────────
+  // Two sentences in a row opening on the same employer read as a form
+  // being filled in. The second says "Also at Accenture," instead.
+  function noRepeatedOpeners(lines) {
+    let last = '';
+    return lines.map((l) => {
+      if (!l.trim()) return l;
+      return sentencesOf(l).map((s) => {
+        const m = /^(\s*)At ([A-Z][\w&.' -]{1,40}),\s/.exec(s);
+        if (!m) { if (s.trim()) last = ''; return s; }
+        if (m[2] === last) return s.replace(/^(\s*)At /, '$1Also at ');
+        last = m[2];
+        return s;
+      }).join(' ');
+    });
+  }
+
+  // ── THE LANGUAGE THE AD ASKS FOR, IN THE LETTER (12 Nov) ────────────
+  // Stripe's "German fluency" role got a letter that never said German,
+  // though the CV lists it. A language the ad asks for and the CV lists
+  // is said once, with the CV's own level, before the closing line.
+  function languageTheAdAsks(lines, o) {
+    const jd = String((o && o.jobDescription) || '');
+    const cv = String((o && o.cvText) || '');
+    if (!jd || !cv) return lines;
+    const row = (cv.split('\n').find((l) => /^\s*Languages?\s*:/i.test(l)) || '').replace(/^\s*Languages?\s*:\s*/i, '');
+    if (!row) return lines;
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return lines;
+    let end = lines.findIndex((l, i) => i > dear && SIGNOFF.test(l.trim()));
+    if (end === -1) end = lines.length;
+    // The role's own name ("Account Executive (German fluency)") says what
+    // they want, not what you speak.
+    const body = lines.slice(dear + 1, end).join(' ').replace(/\([^)]*\)/g, ' ');
+    for (const item of row.split(/\s*,\s*/)) {
+      const m = /^([A-Z][a-z]+)(?:\s*\(([^)]+)\))?$/.exec(item.trim());
+      if (!m || /^English$/.test(m[1])) continue;
+      const lang = m[1];
+      const asks = new RegExp('\\b' + lang + '\\b[^.\\n]{0,40}\\b(?:fluen|proficien|speak|spoken|written|language|native)|\\b(?:fluen|proficien|speak)\\w*\\b[^.\\n]{0,40}\\b' + lang + '\\b', 'i');
+      if (!asks.test(jd) || new RegExp('\\b' + lang + '\\b', 'i').test(body)) continue;
+      const level = m[2] ? m[2].trim().toLowerCase() : '';
+      const line = level === 'fluent' || level === 'native' ? 'I speak ' + lang + ' fluently.' : level ? 'I speak ' + lang + ' at ' + (/^[aeiou]/.test(level) ? 'an ' : 'a ') + level + ' level.' : 'I speak ' + lang + '.';
+      let at = -1;
+      for (let i = end - 1; i > dear; i--) if (lines[i].trim()) { at = i; break; }
+      if (at === -1) return lines;
+      const sents = sentencesOf(lines[at]);
+      const close = sents.findIndex((s) => /\b(?:available|happy to talk|call|speak with|discuss)\b/i.test(s));
+      if (close === -1) sents.push(line); else sents.splice(close, 0, line);
+      lines = lines.slice();
+      lines[at] = sents.join(' ');
+      break;
+    }
+    return lines;
   }
 
   // A SENTENCE THAT ONLY REPEATS ITS NEIGHBOURS. "The tool had been slow
@@ -2047,13 +2180,27 @@
   // infrastructure as code), a hard skill or domain, never a soft skill.
   function needThenProof(text, opts) {
     const o = opts || {};
-    const asked = (o.asked || []).map((x) => String(x || '').trim()).filter((x) => x.length > 2);
+    // "The role asks for operational efficiency" (12 Nov): the posting
+    // never said it. With the ad's text to hand, a need is only one it
+    // names in words.
+    const adText = String(o.jobDescription || '');
+    const inAd = (x) => !adText || new RegExp('(?:^|[^\\w])' + esc(x) + '(?![\\w])', 'i').test(adText);
+    const asked = (o.asked || []).map((x) => String(x || '').trim()).filter((x) => x.length > 2 && inAd(x));
     if (!asked.length) return text;
     const lines = String(text || '').split('\n');
     const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
     if (dear === -1) return text;
     let end = lines.findIndex((l, i) => i > dear && SIGNOFF.test(l.trim()));
     if (end === -1) end = lines.length;
+    // An opener from an earlier run naming a need the ad never says goes
+    // back to a plain one, and is rebuilt below from what the ad says.
+    if (adText) {
+      for (let i = dear + 1; i < end; i++) {
+        lines[i] = lines[i].replace(/^(\s*)The (.+? (?:role|position)(?: at [^.,]+)?) asks for (.+?), and I have done (?:it|both)\./, (m0, sp, role, needs) =>
+          needs.split(/,\s*|\s+and\s+/).every((x) => inAd(x.trim())) ? m0 : sp + 'I am applying for the ' + role.replace(/^the /i, '') + '.');
+      }
+      text = lines.join('\n');
+    }
     if (lines.slice(dear + 1, end).some((l) => /You need someone strong in |^The .+? (?:role|position)(?: at [^.]+)? asks for /.test(l.trim()))) return text;
     const T = root.KeywordTaxonomy;
     const soft = (term) => SOFT_SKILL.test(term) || SOFT_SKILL_ITEM.test(term)
@@ -2063,7 +2210,8 @@
     // (Terraform is infrastructure as code). "Escalation management" was
     // read into an anti-money-laundering result (6 Nov).
     const SAFE_IMPLIED = /^(?:infrastructure as code|incident response|ci\/cd|observability|monitoring|machine learning|data engineering|cloud infrastructure|microservices|testing|mlops|security)$/i;
-    const shows = (sent, term) => new RegExp('(?:^|[^\\w])' + esc(term) + '(?![\\w])', 'i').test(sent)
+    // "pre-sales" is not "sales" (12 Nov): a hyphen joins, it does not part.
+    const shows = (sent, term) => new RegExp('(?:^|[^\\w-])' + esc(term) + '(?![\\w-])', 'i').test(sent)
       || (SAFE_IMPLIED.test(term) && T && typeof T.impliedIn === 'function' && (() => { try { return T.impliedIn(sent, term); } catch (e) { return false; } })());
     // A tool keeps its capital ("Python"); a common word does not ("automation").
     const phrase = (term, sent) => (new RegExp('(?:^|[^\\w])' + esc(term) + '(?![\\w])').test(sent || '') && !/^[A-Z][a-z]+(?: (?:and|as|of|for|[A-Z][a-z]+))+$/.test(term)

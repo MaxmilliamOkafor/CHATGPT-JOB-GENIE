@@ -2091,7 +2091,12 @@
     }
     // Moving for the job, as the CV header already says.
     const reloc = (String(cvText || '').split('\n').slice(0, 6).join(' ').match(/Relocating to ([^|\n]+?)(?:\s*\||$)/) || [])[1];
-    if (reloc && body.length && !/\brelocat|\bmov(?:e|ing) to\b/i.test(bodyText)) {
+    // Never "relocate" to the city the header already lives in: a Dublin
+    // candidate once got "I am happy to relocate to Dublin".
+    const homeLine = (String(cvText || '').split('\n').slice(0, 6).find((l) => /Relocating to/.test(l)) || '');
+    const home = (homeLine.split(/\s*[|·•]\s*/)[0] || '').split(',')[0].trim().toLowerCase();
+    const relocCity = String(reloc || '').split(',')[0].trim().toLowerCase();
+    if (reloc && body.length && relocCity !== home && !/\brelocat|\bmov(?:e|ing) to\b/i.test(bodyText)) {
       const city = reloc.split(',')[0].trim();
       const last = body[body.length - 1];
       const sents = last.trim().split(/(?<=[.!?])\s+/);
