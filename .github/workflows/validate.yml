@@ -4,7 +4,10 @@ permissions:
   contents: read
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest moved to 26.04 on 11 Nov 2026, where
+    # playwright-core 1.56.1 refuses to install Chromium, so every run
+    # failed before a single test ran.
+    runs-on: ubuntu-24.04
     env:
       NODE_PATH: ${{ github.workspace }}/../testdeps/node_modules
     steps:

@@ -47,10 +47,13 @@ const GH = '<!doctype html><html><head><title>Job Application for Data Analyst a
   await pop.waitForTimeout(2500);
 
   check('the popup has the one-click Audit button', await pop.evaluate(() => !!document.getElementById('openAudit')), 'missing');
-  const opened = ctx.waitForEvent('page');
+  // The audit opens inside the popup (popup-sheet.js), not as a tab.
+  const tabsBefore = ctx.pages().length;
   await pop.click('#openAudit');
-  const audit = await opened;
+  const frameEl = await pop.waitForSelector('.jg-sheet iframe.jg-sheet-frame', { timeout: 10000 });
+  const audit = await frameEl.contentFrame();
   await audit.waitForLoadState();
+  check('the audit opens inside the popup, with no new tab', ctx.pages().length === tabsBefore, ctx.pages().length + ' pages, was ' + tabsBefore);
   await audit.waitForFunction(() => document.querySelectorAll('#rows tr.row').length > 0, null, { timeout: 10000 }).catch(() => {});
   const rows = await audit.evaluate(() => Array.from(document.querySelectorAll('#rows tr.row')).map((r) => r.textContent).join('\n'));
   check('a popup warning is on the audit page', /popup test warning/.test(rows), rows.slice(0, 300));
@@ -60,7 +63,8 @@ const GH = '<!doctype html><html><head><title>Job Application for Data Analyst a
   const probs = await audit.evaluate(() => document.getElementById('problems').textContent);
   check('problems are grouped at the top', /background test error/.test(probs) && /Cover DOCX build failed/.test(probs), probs.slice(0, 300));
 
-  const dlP = audit.waitForEvent('download');
+  // A download from the frame is an event of the popup page that holds it.
+  const dlP = pop.waitForEvent('download');
   await audit.click('#exportAll');
   const d = await dlP;
   const file = path.join(dl, d.suggestedFilename());
