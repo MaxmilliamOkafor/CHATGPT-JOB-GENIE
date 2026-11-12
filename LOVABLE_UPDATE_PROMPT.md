@@ -116,6 +116,29 @@ post-processing on the website that rewrites the CV or letter after it is return
 the same inputs does not append a second copy of any sentence or bracketed word. The preview on the website and the
 downloaded DOCX must contain exactly the same text.
 
+**H. Lessons from a Stripe application in Dublin (12 November).**
+- A requirement is never a bullet's verb. "Ability to understand complex technical ecosystems" must not become
+  "Understood complex technical ecosystems by architecting...". The work leads: "Architected a UK retailer's
+  migration...". Never open a bullet or a letter sentence with Understood, Demonstrated, Showed, Showcased,
+  Exhibited, Displayed or Possessed followed by "by ...ing".
+- A bracketed word goes only where a phrase ends, never between an adjective and its noun: not "cutting annual
+  (operational efficiency) infrastructure cost". After a tool's name it is fine: "GitHub Actions (CI/CD) pipelines".
+- A bare city name in a posting is the capital or major city people mean (Dublin is Ireland, Paris is France,
+  Sydney is Australia), never the last match in a city table. Never write "Relocating to <city>" or "happy to
+  relocate to <city>" when that city is where the candidate already lives, and never "US work authorised" for a job
+  outside the US.
+- A page title such as "Job Application for <role> at <Company>" gives the role and the company. "Job Application
+  for" is never part of the role, the letter or a file name.
+- One entry per language in Languages ("German (advanced)", never "German (advanced), German").
+- A product named like an ordinary word (Segment, Heap, Mode, Linear, Notion, Close, Outreach, Gong) goes on the CV
+  only when the saved profile shows the candidate used it; in an ad it is usually the plain word.
+- Half-phrases from the ad are written the way a person lists the skill: "Cross-functional Collaboration", not
+  "Cross Functional"; "Analytical Skills", not "Analytical Ability".
+- The letter's opening names only needs the posting states in words. "Pre-sales" is not "sales". Two sentences in a
+  row never both open "At <employer>,".
+- When the posting asks for fluency in a language the CV lists, the letter says so once, at the CV's level ("I speak
+  German at an advanced level."), before the closing line. The role's title "(German fluency)" does not count.
+
 ### 3. Website changes
 
 **A. "What changed" summary.** After tailoring, show up to five plain lines above the keyword list:
@@ -203,7 +226,9 @@ Add regression tests for:
   bracketed shorthand;
 - a second signed-in user cannot read another user's row in user_integration_keys, and a signed-out request is
   refused;
-- calling tailor-application twice with the same inputs returns the same CV and letter.
+- calling tailor-application twice with the same inputs returns the same CV and letter;
+- for a Dublin posting and a Dublin candidate: no "Relocating to", no "US work authorised", no "Understood ... by",
+  no bracketed word mid-phrase, German listed once, and the letter says German at the CV's level.
 
 Report: files changed, functions deployed, migration requirements (one: the user_integration_keys table in section 3C), test results with fixture
 tests listed separately from live checks, and anything you could not do. Website changes alone do not update the
