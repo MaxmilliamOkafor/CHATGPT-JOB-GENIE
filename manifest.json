@@ -367,6 +367,7 @@
         "autofill-controller.js",
         "document-attachments.js",
         "application-confirmed.js",
+        "job-key.js",
         "content.js"
       ],
       "css": [

@@ -128,7 +128,7 @@ test('labelled existing CV can be replaced when the employer hides the input',as
 
 function backgroundAttachmentSetup({cv=true,cover=true,throwCv=false}={}) {
  const source=fs.readFileSync(require.resolve('../content.js'),'utf8');
- const start=source.indexOf('  async function attachPreparedDocuments()'),end=source.indexOf('  function loadFilesAndStart()',start);
+ const start=source.indexOf('  async function attachPreparedDocuments()'),end=source.indexOf('  function loadFilesAndStart(',start);
  const calls=[];
  const ctx={cvFile:cv?{name:'CV.docx'}:null,coverFile:cover?{name:'Letter.docx'}:null,isCVField(){},isCoverField(){},stopAttachLoops(){},document:{},
  alternativeFiles:()=>[],cvPlainText:'',coverLetterText:'',

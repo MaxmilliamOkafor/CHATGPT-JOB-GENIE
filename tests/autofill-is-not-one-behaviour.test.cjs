@@ -101,7 +101,7 @@ console.log('\nAND THE ATTACH FLOW SAYS SO OUT LOUD');
   // the capability has to be merged into what the popup receives for a
   // CV attach, however that line is written today.
   t('  the attach reply carries the capability',
-    /describeAutofill\(\)/.test(src.slice(src.indexOf('attachDocument'), src.indexOf('attachDocument') + 4000)),
+    /describeAutofill\(\)/.test(src.slice(src.indexOf('attachDocument'), src.indexOf('attachDocument') + 6000)),
     'the attach reply is identical on all ten platforms');
   t('  the description is built from the map, not hardcoded',
     /AP\.autofillCapability\(key\)/.test(src), 'a second copy of the platform knowledge');

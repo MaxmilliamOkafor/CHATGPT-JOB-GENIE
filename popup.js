@@ -11086,6 +11086,8 @@ class ATSTailor {
       if (!tabId) return;
       const payload = {
         action: 'JG_SET_ATTACH_PAYLOAD',
+        // The job these files were made for: the page refuses them if it now shows another (13 Nov).
+        jobUrl: (this.currentJob && this.currentJob.url) || '',
         format: 'docx',
         // CV
         cvDocx: this.generatedDocuments.cvDocx || null,
@@ -12103,6 +12105,17 @@ class ATSTailor {
    * information, not failure -- only every frame skipping is a failure.
    */
   async attachInAnyFrame(tabId, message) {
+    // NEVER ON ANOTHER JOB (13 Nov). If the tab has moved to a different
+    // job since these files were made, nothing is attached, whichever way
+    // the attach would have gone (page script or injection).
+    if (message && message.jobUrl && typeof JobKey !== 'undefined') {
+      try {
+        const tab = await chrome.tabs.get(tabId);
+        if (tab && tab.url && !JobKey.same(tab.url, message.jobUrl)) {
+          return { success: false, reason: 'job-changed', message: 'This tab now shows a different job, so the file made for the previous one was not attached. Tailor this job to attach its own.' };
+        }
+      } catch (e) {}
+    }
     const ask = (frameId) => new Promise((resolve) => {
       const opts = (frameId === undefined) ? undefined : { frameId };
       const timer = setTimeout(() => resolve({ success: false, message: 'Application frame timed out.' }), 10000);
@@ -12138,6 +12151,8 @@ class ATSTailor {
     for (const frameId of frameIds) {
       const r = await ask(frameId);
       if (r && r.success) return r;
+      // A frame that says the job changed is final: no injection fallback.
+      if (r && r.reason === 'job-changed') return r;
       if (r) lastAnswer = r;
     }
     // NOBODY ANSWERED: the page scripts only load on the sites they list,
@@ -12356,7 +12371,7 @@ class ATSTailor {
     try {
       if (!tabId) { const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }); tabId = tab?.id; }
       if (!tabId) throw new Error('No active application tab');
-      return await this.attachInAnyFrame(tabId, { action: 'attachDocument', type, docx, text, filename, replaceExisting: true });
+      return await this.attachInAnyFrame(tabId, { action: 'attachDocument', type, docx, text, filename, replaceExisting: true, jobUrl: (this.currentJob && this.currentJob.url) || '' });
     } catch (error) { return { success: false, message: error.message || 'Attachment failed' }; }
   }
 

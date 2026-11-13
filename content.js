@@ -524,7 +524,9 @@
   // whenever the generated document should differ. The manifest version
   // covers a released update; the constant covers changes made without a
   // version bump, which is most of them during development.
-  const TAILOR_CACHE_V = 2;
+  // 3 (13 Nov): stored files now carry the job they were made for, and
+  // older entries, which do not, re-tailor once.
+  const TAILOR_CACHE_V = 3;
   const TAILOR_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
   function TAILOR_CACHE_STAMP() {
     let ver = '0';
@@ -533,8 +535,31 @@
   }
   let defaultLocation = 'Dublin, IE'; // User configurable default location for Remote jobs
   const startTime = Date.now();
-  const currentJobUrl = window.location.href;
-  
+  // THE JOB THIS PAGE SHOWS NOW (13 Nov). It was fixed when the page
+  // loaded, so a site that moved to another job without a page load kept
+  // tailoring for the first one and attached its CV to the second. Now it
+  // follows the page: jobKeyNow is the job (job-key.js), jobEpoch counts
+  // the jobs this page has shown, and work started for an earlier epoch
+  // is dropped the moment it finishes.
+  let currentJobUrl = window.location.href;
+  const jobKeyOf = (u) => (window.JobKey ? window.JobKey.of(u) : String(u || '').split('#')[0]);
+  let jobKeyNow = jobKeyOf(currentJobUrl);
+  let jobEpoch = 0;
+  let isBulkTab = false;
+  // Files sent by the popup say which page they were made for. The top
+  // page compares its own job with it. A frame inside the page (an
+  // embedded Greenhouse form) has its own address, so it compares only
+  // when both name a Greenhouse job id, which is the same in both.
+  function madeForAnotherJob(madeForUrl) {
+    if (!madeForUrl) return false;
+    const theirs = jobKeyOf(madeForUrl);
+    if (theirs === jobKeyNow) return false;
+    let top = true;
+    try { top = window.top === window; } catch (e) { top = false; }
+    if (top) return true;
+    return /^gh:/.test(theirs) && /^gh:/.test(jobKeyNow);
+  }
+
   // Load default location from storage
   chrome.storage.local.get(['ats_defaultLocation'], (result) => {
     if (result.ats_defaultLocation) {
@@ -621,6 +646,7 @@
     cvFile = null;
     coverFile = null;
     coverLetterText = '';
+    cvPlainText = '';
     hasTriggeredTailor = false;
     tailoringInProgress = false;
 
@@ -664,10 +690,36 @@
       automationCompleteForUrl.delete(oldest);
     }
 
-    // ALWAYS force reset for new recognized ATS URL (even if previous automation was running)
-    console.log('[ATS Tailor] ✅ New ATS page detected - FORCING fresh automation');
+    // THE SAME JOB AT ANOTHER ADDRESS IS NOT A NEW JOB (13 Nov). The
+    // posting moving to its application form ("/jobs/123" to
+    // "/jobs/123/apply") keeps the run and the files it is making.
+    const newKey = jobKeyOf(newUrl);
+    if (newKey === jobKeyNow) {
+      console.log('[ATS Tailor] Same job, next step (' + newKey + '): keeping the tailoring for it');
+      currentJobUrl = newUrl;
+      return;
+    }
+
+    // A DIFFERENT JOB. Everything made for the old one is dropped: the run
+    // still going finishes into nothing (it checks jobEpoch), files on the
+    // page are forgotten, a held submit for the old form is let go without
+    // being sent, and tailoring starts again for the job on screen now.
+    console.log('[ATS Tailor] 🔀 Job changed: ' + jobKeyNow + ' -> ' + newKey + '. Dropping the old run and re-tailoring.');
+    jobEpoch++;
+    jobKeyNow = newKey;
+    currentJobUrl = newUrl;
     forceResetForNewJob();
-    
+    try {
+      createStatusBanner();
+      updateBanner('🔀 New job on this page. Tailoring your CV and cover letter for it now; nothing made for the previous job will be attached.', 'working');
+    } catch (e) {}
+    // Re-tailor as soon as the new job's page has settled.
+    const epochAtChange = jobEpoch;
+    setTimeout(() => {
+      if (epochAtChange !== jobEpoch || isBulkTab) return;
+      try { initAutoTailor(); } catch (e) { console.warn('[ATS Tailor] re-tailor start failed:', e && e.message); }
+    }, 400);
+
     // Clear this URL from completed set (we want fresh automation)
     automationCompleteForUrl.delete(newUrl);
     
@@ -699,6 +751,14 @@
   if (document.body) {
     urlChangeObserver.observe(document.body, { childList: true, subtree: true });
   }
+
+  // A site can change its address without changing the page (history
+  // pushState with the new job drawn later), which the observer above
+  // does not see. A cheap look every 400 ms catches it within half a
+  // second, so a job switch is noticed before an autofill can finish.
+  setInterval(() => {
+    if (window.location.href !== lastProcessedUrl) handleUrlChange(window.location.href);
+  }, 400);
 
   // Also listen for popstate events (browser back/forward)
   window.addEventListener('popstate', () => {
@@ -817,6 +877,10 @@
     // reliably AND the file recruiters actually open. PDF is accepted
     // as a fallback only when the DOCX hasn't been built yet.
     if (message.action === 'JG_SET_ATTACH_PAYLOAD') {
+      if (madeForAnotherJob(message.jobUrl)) {
+        sendResponse({ ok: false, reason: 'job-changed', error: 'This page now shows a different job, so files made for the previous one were not attached.' });
+        return true;
+      }
       try {
         // CV: DOCX base64 -> build DOCX from text -> PDF fallback
         const cvF = message.cvDocx
@@ -1251,8 +1315,13 @@
         sendResponse({ success: false, message: 'Cannot attach on dashboard pages' });
         return true;
       }
+      if (madeForAnotherJob(message.jobUrl)) {
+        console.log('[ATS Tailor] 🔀 attachDocument refused: made for ' + message.jobUrl + ', this page is ' + jobKeyNow);
+        sendResponse({ success: false, reason: 'job-changed', message: 'This page now shows a different job, so the file made for the previous one was not attached. Tailor this job to attach its own.' });
+        return true;
+      }
       console.log('[ATS Tailor] attachDocument triggered for:', message.type);
-      
+
       (async () => {
         try {
           const { type, docx, pdf, text, filename, file: given } = message;
@@ -2773,6 +2842,13 @@
     }
     hasTriggeredTailor = true;
     tailoringInProgress = true;
+    // The job this run is for. If the page moves to another job while it
+    // works, every checkpoint below sees it and the run ends without
+    // storing or attaching anything.
+    const runEpoch = jobEpoch;
+    const runKey = jobKeyNow;
+    const stale = () => runEpoch !== jobEpoch;
+    const dropStale = (where) => console.log('[ATS Tailor] 🔀 Job changed during tailoring (' + where + '): the files for ' + runKey + ' are dropped, not attached.');
 
     // Check if we've already tailored for this URL
     const cached = await new Promise(resolve => {
@@ -2794,8 +2870,12 @@
     // prompt or the posting may have moved since.
     const stamp = TAILOR_CACHE_STAMP();
     const hit = cached[currentJobUrl];
+    // The stored files are shared by every tab, so a hit for this address
+    // only counts when the files in storage were made for this same job.
+    const storedFor = await new Promise((res) => chrome.storage.local.get(['jg_files_job_key'], (r) => res((r && r.jg_files_job_key) || '')));
+    if (stale()) { dropStale('cache check'); return; }
     const fresh = hit && typeof hit === 'object' && hit.v === stamp
-      && (Date.now() - (hit.at || 0)) < TAILOR_CACHE_TTL_MS;
+      && (Date.now() - (hit.at || 0)) < TAILOR_CACHE_TTL_MS && storedFor === runKey;
     if (fresh) {
       console.log('[ATS Tailor] Already tailored for this URL on this build, loading cached files');
       // Cache hit -- release the in-progress flag so future explicit
@@ -2968,6 +3048,7 @@
 
       const result = await response.json();
       if (result.error) throw new Error(result.error);
+      if (stale()) { dropStale('after the CV came back'); return; }
 
       console.log('[ATS Tailor] Tailoring complete! Match score:', result.matchScore);
       updateBanner('⏳ Step 3/3: Attaching CV & Cover Letter...', 'working');
@@ -3067,8 +3148,12 @@
         DocumentSync.save(jobInfo, { cv: cvTextOut, coverLetter: coverTextOut }).catch(() => {});
       }
 
+      if (stale()) { dropStale('before storing the files'); return; }
       await new Promise(resolve => {
         chrome.storage.local.set({
+          // The job these files belong to: nothing attaches them anywhere else.
+          jg_files_job_key: runKey,
+          jg_files_job_url: currentJobUrl,
           cvPDF: result.resumePdf,
           coverPDF: result.coverLetterPdf,
           cvText: cvTextOut,
@@ -3102,14 +3187,28 @@
       });
 
       // Now load files and start attaching - success banner shown inside after attach completes
-      loadFilesAndStart();
+      if (stale()) { dropStale('before attaching'); return; }
+      // This run's own files, from memory: another tab tailoring at the
+      // same time may already have replaced the shared stored copy.
+      loadFilesAndStart({
+        jg_files_job_key: runKey,
+        cvDocx: cvDocxB64, cvDocxFileName: cvDocxName,
+        coverDocx: coverDocxB64, coverDocxFileName: coverDocxName,
+        cvText: cvTextOut, coverLetterText: coverTextOut,
+        cvFileName: cvDocxName || `${fallbackName}_CV.docx`,
+        coverFileName: coverDocxName || `${fallbackName}_Cover_Letter.docx`,
+      });
 
     } catch (error) {
       // Silent log - don't show as error in extension console
       console.log('[ATS Tailor] Auto-tailor completed with notice:', error?.message || error);
       // Continue silently without disrupting the user
     } finally {
-      tailoringInProgress = false;
+      // A run for an earlier job never touches the flags of the run for
+      // the job on screen now.
+      if (!stale()) {
+        tailoringInProgress = false;
+      }
     }
   }
 
@@ -3484,11 +3583,24 @@
     return { success, ...outcomes, message: `${describe('CV', outcomes.cv)}. ${describe('Cover letter', outcomes.cover)}` };
   }
 
-  function loadFilesAndStart() {
-    chrome.storage.local.get([
+  function loadFilesAndStart(given) {
+    const epochAtLoad = jobEpoch;
+    const read = (cb) => (given ? cb(given) : chrome.storage.local.get([
       'cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName',
-      'cvText', 'coverLetterText', 'cvFileName', 'coverFileName',
-    ], async (data) => {
+      'cvText', 'coverLetterText', 'cvFileName', 'coverFileName', 'jg_files_job_key',
+    ], cb));
+    read(async (data) => {
+      // FILES FOR ANOTHER JOB ARE NEVER ATTACHED (13 Nov). Storage is
+      // shared by every tab, and the page may have moved on while the
+      // files were being read.
+      if (epochAtLoad !== jobEpoch) return;
+      if (data.jg_files_job_key && data.jg_files_job_key !== jobKeyNow) {
+        console.log('[ATS Tailor] 🔀 Stored files are for ' + data.jg_files_job_key + ', this page is ' + jobKeyNow + ': not attached; tailoring this job.');
+        hasTriggeredTailor = false;
+        updateBanner('The last files made were for a different job, so they were not attached. Tailoring this job now.', 'working');
+        autoTailorDocuments({ manual: true });
+        return;
+      }
       // Rebuild invalid or absent DOCX payloads from this payload's text only.
       cvFile = createDocxFile(data.cvDocx, data.cvDocxFileName || 'Tailored_Resume.docx')
         || buildDocxFileFromText(data.cvText || '', data.cvFileName, 'cv');
@@ -3498,6 +3610,7 @@
       cvPlainText = data.cvText || '';
       filesLoaded = !!cvFile;
       const result = await attachPreparedDocuments();
+      if (epochAtLoad !== jobEpoch) return;   // the job changed mid-attach; the new run owns the page
       updateBanner(result.message, result.success ? 'success' : 'error');
     });
   }
@@ -3882,6 +3995,7 @@
         clearTimeout(fallback);
         if (r && r.bulk) {
           started = true;
+          isBulkTab = true;
           console.log('[ATS Tailor] Bulk Apply tab: the runner does the tailoring here.');
           return;
         }

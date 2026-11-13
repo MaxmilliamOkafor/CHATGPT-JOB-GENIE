@@ -207,7 +207,7 @@ test('the attach path reveals hidden upload fields before replacing', () => {
   const fs = require('node:fs');
   const source = fs.readFileSync(require.resolve('../content.js'), 'utf8');
   const body = source.slice(source.indexOf('  async function attachPreparedDocuments()'),
-    source.indexOf('  function loadFilesAndStart()'));
+    source.indexOf('  function loadFilesAndStart('));
   assert.match(body, /revealUploadFields\(\)/);
   assert.match(source, /async function revealUploadFields\(\)/);
   // And it opens widgets only -- it must never click a remove control.
