@@ -216,14 +216,12 @@ Rules for this table:
 Phenom (employer career sites built on phenompeople.com), Eightfold (eightfold.ai) and ClearCompany
 (clearcompany.com, hrmdirect.com).
 
-**E. Education dates on the profile (13 November).** Wherever the website shows education (the Profile page, the
-profile preview, any CV preview or PDF/DOCX built on the website), show each entry with its graduation year only:
-"MSc Artificial Intelligence and Machine Learning, Imperial College London, 2021" and "BSc Computer Science,
-University of Derby, 2020". A course still running shows "2025 - Present". Do not delete or change the stored start
-and end dates: keep both fields in the database and in the profile edit form (label them "Start date" and
-"Graduation date"), because the extension fills application forms (Workday and others) that ask for both. Only what
-is displayed changes. If the profile editor has a free-text dates field, keep the value as typed and display only
-its last year. No migration is needed.
+**E. Education dates in generated documents only (13 November).** In every CV the website builds (the DOCX
+download first, and any on-screen CV preview or PDF), show each education entry with its graduation year only:
+"Imperial College London 2021", "University of Derby 2020". A course still running shows "2025 - Present".
+Do NOT change the Profile page: it keeps showing the full stored dates ("August 2016 - July 2020"), and the stored
+start and end dates stay exactly as they are in the database and the profile edit form, because the extension fills
+application forms (Workday and others) from them with both dates. No migration is needed.
 
 ### 4. Keep everything already in place
 
@@ -254,8 +252,8 @@ Add regression tests for:
   no bracketed word mid-phrase, German listed once, and the letter says German at the CV's level;
 - with careerFocus "Machine Learning Engineer" the summary opens as that role; education shows graduation years
   only; a five-month role has at most three bullets;
-- the Profile page shows "University of Derby, 2020" for an entry stored as 2016 to 2020, and both stored dates are
-  still there after saving the profile.
+- for an education entry stored as August 2016 to July 2020, the generated CV DOCX shows "University of Derby 2020",
+  while the Profile page still shows "August 2016 - July 2020" and both stored dates are unchanged.
 
 Report: files changed, functions deployed, migration requirements (one: the user_integration_keys table in section 3C), test results with fixture
 tests listed separately from live checks, and anything you could not do. Website changes alone do not update the
