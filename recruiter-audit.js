@@ -3766,6 +3766,15 @@
     .replace(/\s*[–—]\s*/g, ' - ').replace(/\s*-\s*/g, ' - ')
     .replace(/\s{2,}/g, ' ').trim();
 
+  // The last year in a date or range: "Aug 2020 - Jun 2021" -> "2021".
+  // A course still running keeps what it says ("2024 - Present").
+  const _gradYear = (d) => {
+    const s = String(d || '');
+    if (/present|current|now|ongoing/i.test(s)) return '';
+    const ys = s.match(/\b(?:19|20)\d{2}\b/g);
+    return ys ? (/expected/i.test(s) ? 'Expected ' : '') + ys[ys.length - 1] : '';
+  };
+
   const _eduNorm = (s) => String(s || '').toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -3812,7 +3821,12 @@
       const next = (lines[at + 1] || '').trim();
       if (next && _HAS_YEAR.test(next) && next.split(/\s+/).length <= 6) continue;
 
-      inserts.push({ at, line: _prettyEduDate(dates) });
+      // THE GRADUATION YEAR ONLY (12 Nov). "August 2016 - July 2020" beside
+      // a job that started in 2017 reads as a timeline problem; "2020" is
+      // what a parser reads as the graduation date and all a recruiter
+      // needs. The application form's From/To fields are filled from the
+      // profile, not from the CV, so nothing is lost there.
+      inserts.push({ at, line: _gradYear(dates) || _prettyEduDate(dates) });
     }
     if (!inserts.length) return { text, added: 0 };
 
@@ -9135,7 +9149,7 @@
         const r = restoreEducationDates(outCV, education);
         if (r.added) {
           outCV = r.text;
-          report.fixes.push('education: graduation date restored on ' + r.added
+          report.fixes.push('education: graduation year restored on ' + r.added
             + ' entr' + (r.added === 1 ? 'y' : 'ies')
             + ' (enterprise ATS education blocks require From/To years)');
         }
@@ -10005,7 +10019,7 @@
     weaveToolsIntoBullets,
     ensureTitleInSummary, restoreStrongOpeners, restoreYourWording, repairCutAndStitchedBullets, toolsBeforeTheyExisted, weakVerbAudit, _originalBullets,
     moveEmploymentType,
-    echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, inventedNumberAudit, workOnlyMoney, lockRoleTitles, letterAnswersTheAd, requiredQualifications, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
+    restoreEducationDates, echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, inventedNumberAudit, workOnlyMoney, lockRoleTitles, letterAnswersTheAd, requiredQualifications, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,
     // v2
     stripFillers,

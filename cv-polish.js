@@ -548,6 +548,8 @@
         }
       }
     }
+    lines = educationYearOnly(lines, changes);
+    lines = olderRolesCondensed(lines, o.asked, changes, o.today);
     lines = backedSkillsOnly(lines, o.profileText || '', changes, o.asked);
     lines = postingWordBesideYours(lines, o.asked, changes);
     lines = toolsYouUsed(lines, changes);
@@ -555,7 +557,7 @@
     lines = conceptsOutOfToolRows(lines, changes);
     lines = headlineYouCanBack(lines, o.profileText || '', changes);
     lines = skillsAPersonWrites(lines, changes);
-    const labelled = tidyLabelledSkills(labelSkills(lines));
+    const labelled = skillsForTheFocus(tidyLabelledSkills(labelSkills(lines)), o.careerFocus, changes);
     if (labelled.join('\n') !== lines.join('\n')) changes.push('skills');
     let out = labelled.join('\n');
     const named = fixArticles(fixNames(out));
@@ -2294,6 +2296,119 @@
   // A tool or technology: a capital, a digit or a symbol, three words at
   // most, and not a soft skill or a credential.
   const TOOL_LIKE = (t) => /[A-Z0-9+#/.]/.test(t) && t.split(/\s+/).length <= 3 && !SOFT_SKILL_ITEM.test(t) && !CREDENTIAL.test(t);
+
+  // ── THE SKILLS YOUR CAREER FOCUS NEEDS COME FIRST (12 Nov) ──────────
+  // A CV that spans data, architecture, product and engineering is easier
+  // to place when it leads with one track. With Settings > Career focus
+  // set ("Machine Learning Engineer"), the skills line for that track is
+  // the first one under the heading. Nothing is added or removed.
+  const FOCUS_ROWS = [
+    [/\b(?:machine learning|ml|ai|data scien|nlp|llm)\b/i, /^(?:data\s*&\s*ml|machine learning|ai|ml|data science)/i],
+    [/\bdata (?:engineer|analyst|platform)|\banalytics\b/i, /^(?:data|analytics)/i],
+    [/\b(?:architect|cloud|devops|platform|sre|infrastructure|reliability)\b/i, /^(?:cloud|devops|infrastructure|platform)/i],
+    [/\b(?:product manager|product owner|product lead)\b/i, /^(?:product|professional)/i],
+    [/\b(?:software|backend|back-end|full[\s-]?stack|frontend|front-end|developer)\b/i, /^(?:programming|languages & frameworks|frameworks)/i],
+  ];
+  function skillsForTheFocus(lines, focus, changes) {
+    const f = String(focus || '').trim();
+    if (!f) return lines;
+    const pair = FOCUS_ROWS.find(([want]) => want.test(f));
+    if (!pair) return lines;
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return lines;
+    let first = -1, row = -1;
+    for (let i = at + 1; i < lines.length && !SECTION_HEAD.test(lines[i].trim()); i++) {
+      const m = /^\s*([A-Z][\w &/+-]{1,30}):/.exec(lines[i]);
+      if (!m) continue;
+      if (first === -1) first = i;
+      if (row === -1 && pair[1].test(m[1].trim()) && !/^languages?$/i.test(m[1].trim())) row = i;
+    }
+    if (row === -1 || row === first) return lines;
+    const out = lines.slice();
+    const [moved] = out.splice(row, 1);
+    out.splice(first, 0, moved);
+    if (changes) changes.push('skills led by your career focus');
+    return out;
+  }
+
+  // ── EDUCATION SHOWS THE GRADUATION YEAR (12 Nov) ────────────────────
+  // "University of Derby  August 2016 - July 2020" beside "Citigroup
+  // August 2017 - March 2021" reads as full-time study and a full-time
+  // job at once, and a recruiter stops to work it out. The graduation
+  // year is what an ATS reads as the education date and all a recruiter
+  // needs: "University of Derby  2020". A course still running keeps its
+  // range ("2024 - Present"). Nothing is invented or moved; the start
+  // date is simply not shown.
+  const MONTH_WORD = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
+  const EDU_RANGE = new RegExp('(?:' + MONTH_WORD + '\\s+)?((?:19|20)\\d{2})\\s*(?:-|–|—|to)\\s*(?:' + MONTH_WORD + '\\s+)?((?:19|20)\\d{2})\\b', 'i');
+  function educationYearOnly(lines, changes) {
+    const at = lines.findIndex((l) => /^\s*(?:EDUCATION|EDUCATION AND QUALIFICATIONS|ACADEMIC BACKGROUND|ACADEMIC QUALIFICATIONS)\s*$/i.test(l));
+    if (at === -1) return lines;
+    const out = lines.slice();
+    let n = 0;
+    for (let i = at + 1; i < out.length && !SECTION_HEAD.test(out[i].trim()); i++) {
+      const next = out[i].replace(EDU_RANGE, (m0, a, b) => b);
+      if (next !== out[i]) { out[i] = next; n++; }
+    }
+    if (n) changes.push('education: graduation year only');
+    return n ? out : lines;
+  }
+
+  // ── EARLIER AND SHORTER ROLES SAY LESS (12 Nov) ─────────────────────
+  // Six bullets for a five-month role and five for a job that ended five
+  // years ago take the page from the work a hiring manager reads first.
+  // The latest role keeps all its bullets; the others keep four; a role
+  // that ended more than five years ago, or lasted under a year, keeps
+  // three. The bullets that go are the last ones, never the only bullet
+  // naming something the posting asks for, and no role goes below two.
+  const ROLE_DATES = new RegExp('(?:(' + MONTH_WORD + ')\\s+)?((?:19|20)\\d{2})\\s*(?:-|–|—|to)\\s*(?:(?:(' + MONTH_WORD + ')\\s+)?((?:19|20)\\d{2})|(present|current|now))', 'i');
+  const MONTH_INDEX = (w) => (w ? ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(w.slice(0, 3).toLowerCase()) : -1);
+  function olderRolesCondensed(lines, asked, changes, today) {
+    const now = today instanceof Date ? today : new Date();
+    const nowM = now.getFullYear() * 12 + now.getMonth();
+    const kind = sectionOf(lines);
+    // A role starts at a line in the experience section carrying a date
+    // range; its bullets are the bullet lines up to the next such line.
+    const roles = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (kind[i] !== 'exp' || BULLET.test(lines[i])) continue;
+      const m = ROLE_DATES.exec(lines[i]);
+      if (!m) continue;
+      const sm = MONTH_INDEX(m[1]), em = MONTH_INDEX(m[3]);
+      const start = Number(m[2]) * 12 + (sm === -1 ? 0 : sm);
+      const end = m[5] ? nowM : Number(m[4]) * 12 + (em === -1 ? 11 : em);
+      roles.push({ at: i, start, end, bullets: [] });
+    }
+    if (roles.length < 2) return lines;
+    for (let r = 0; r < roles.length; r++) {
+      const stop = r + 1 < roles.length ? roles[r + 1].at : lines.length;
+      for (let i = roles[r].at + 1; i < stop; i++) if (kind[i] === 'exp' && BULLET.test(lines[i])) roles[r].bullets.push(i);
+    }
+    const terms = (asked || []).map((x) => String(x || '').trim()).filter((x) => x.length > 1);
+    const carries = (l, t) => new RegExp('(?:^|[^\\w])' + esc(t) + '(?![\\w])', 'i').test(l);
+    const score = (l) => terms.reduce((n, t) => n + (carries(l, t) ? 1 : 0), 0);
+    const latest = roles.reduce((a, b) => (b.end > a.end || (b.end === a.end && b.start > a.start) ? b : a));
+    const drop = new Set();
+    for (const role of roles) {
+      if (role === latest) continue;
+      const limit = (nowM - role.end > 60 || role.end - role.start < 12) ? 3 : 4;
+      let extra = role.bullets.length - Math.max(2, limit);
+      // Least related to the posting first ("technical lead on five
+      // pre-sales bids" stays for a sales role), the later bullet on a tie.
+      const order = role.bullets.map((i, k) => ({ i, k, s: score(lines[i]) })).sort((a, b) => a.s - b.s || b.k - a.k);
+      for (const { i } of order) {
+        if (extra <= 0) break;
+        const text = lines[i];
+        // The only bullet on the page naming a posting requirement stays.
+        const sole = terms.some((t) => carries(text, t) && !lines.some((l, j) => j !== i && !drop.has(j) && kind[j] === 'exp' && carries(l, t)));
+        if (sole) continue;
+        drop.add(i); extra--;
+      }
+    }
+    if (!drop.size) return lines;
+    changes.push('earlier roles condensed');
+    return lines.filter((l, i) => !drop.has(i));
+  }
 
   function sectionOf(lines) {
     const kind = [];

@@ -139,6 +139,20 @@ downloaded DOCX must contain exactly the same text.
 - When the posting asks for fluency in a language the CV lists, the letter says so once, at the CV's level ("I speak
   German at an advanced level."), before the closing line. The role's title "(German fluency)" does not count.
 
+**I. One track, two pages, a clean timeline (12 November).**
+- The request may now carry careerFocus, a short string such as "Machine Learning Engineer" or "Solutions
+  Architect" (Settings > Career focus in the extension). When present, the professional summary's first sentence
+  presents the candidate as that role, backed by the experience that supports it; other experience is described
+  as support for that track, never as a second identity. Never open the summary with "Background in ...". When
+  careerFocus is absent, follow the job's title as before. Never claim the focus title as a job held unless the
+  experience section shows it.
+- Education shows the graduation year only ("University of Derby 2020"), never a start date or a range. A course
+  still running keeps "2025 - Present". This is what ATS parsers read as the education date, and it avoids study
+  dates appearing to overlap full-time work. The application form's education fields are still filled from the
+  profile, with full dates.
+- The CV fits two pages. The latest role keeps all its bullets; other roles keep at most four; a role that ended more
+  than five years ago or lasted under a year keeps at most three. Keep the bullets most related to the posting.
+
 ### 3. Website changes
 
 **A. "What changed" summary.** After tailoring, show up to five plain lines above the keyword list:
@@ -202,6 +216,15 @@ Rules for this table:
 Phenom (employer career sites built on phenompeople.com), Eightfold (eightfold.ai) and ClearCompany
 (clearcompany.com, hrmdirect.com).
 
+**E. Education dates on the profile (13 November).** Wherever the website shows education (the Profile page, the
+profile preview, any CV preview or PDF/DOCX built on the website), show each entry with its graduation year only:
+"MSc Artificial Intelligence and Machine Learning, Imperial College London, 2021" and "BSc Computer Science,
+University of Derby, 2020". A course still running shows "2025 - Present". Do not delete or change the stored start
+and end dates: keep both fields in the database and in the profile edit form (label them "Start date" and
+"Graduation date"), because the extension fills application forms (Workday and others) that ask for both. Only what
+is displayed changes. If the profile editor has a free-text dates field, keep the value as typed and display only
+its last year. No migration is needed.
+
 ### 4. Keep everything already in place
 
 Do not revert any earlier rule: British English, RULE -1 and RULE 0, the two-sentence professional summary shape
@@ -228,7 +251,11 @@ Add regression tests for:
   refused;
 - calling tailor-application twice with the same inputs returns the same CV and letter;
 - for a Dublin posting and a Dublin candidate: no "Relocating to", no "US work authorised", no "Understood ... by",
-  no bracketed word mid-phrase, German listed once, and the letter says German at the CV's level.
+  no bracketed word mid-phrase, German listed once, and the letter says German at the CV's level;
+- with careerFocus "Machine Learning Engineer" the summary opens as that role; education shows graduation years
+  only; a five-month role has at most three bullets;
+- the Profile page shows "University of Derby, 2020" for an entry stored as 2016 to 2020, and both stored dates are
+  still there after saving the profile.
 
 Report: files changed, functions deployed, migration requirements (one: the user_integration_keys table in section 3C), test results with fixture
 tests listed separately from live checks, and anything you could not do. Website changes alone do not update the

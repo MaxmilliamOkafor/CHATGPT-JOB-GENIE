@@ -116,7 +116,8 @@ const eduGap=(needle)=>{const p=paras.filter(x=>textOf(x).indexOf(needle)===0)[0
 chk('first degree present',/Master of Science/.test(flat),'missing');
 chk('second degree present',/Bachelor of Science/.test(flat),'missing');
 chk('second degree opens a new entry (gap)',eduGap('Bachelor of Science')>=150,'w:before='+eduGap('Bachelor of Science')+' -- folds into the first entry');
-chk('graduation years restored',/2021 - 2022/.test(flat)&&/2016 - 2019/.test(flat),'Workday requires From/To years');
+// The graduation year only (12 Nov); the form's From/To fields come from the profile.
+chk('graduation years restored',/\b2022\b/.test(flat)&&/\b2019\b/.test(flat)&&!/2021 - 2022|2016 - 2019/.test(flat),'expected the graduation years only');
 
 console.log('\n=== PROJECTS (both) ===');
 chk('first project present',/SignalDesk/.test(flat),'missing');

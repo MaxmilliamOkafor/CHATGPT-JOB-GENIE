@@ -2899,6 +2899,9 @@
           openingStory = LetterStory.pickStory(LetterStory.parseStories(raw), { title: jobInfo.title || '', description: jobInfo.description || '', keywords: [] });
         }
       } catch (e) { openingStory = null; }
+      // The one track the candidate wants next (Settings > Career focus).
+      let careerFocus = '';
+      try { careerFocus = String(((await new Promise((res) => chrome.storage.local.get(['jg_career_focus'], res))) || {}).jg_career_focus || '').trim(); } catch (e) {}
 
       // Call tailor API
       const response = await fetch(`${SUPABASE_URL}/functions/v1/tailor-application?keepalive=1`, {
@@ -2931,6 +2934,7 @@
             return undefined;
           })(),
           requirements: [],
+          careerFocus: careerFocus || undefined,
           userProfile: {
             firstName: p.first_name || '',
             lastName: p.last_name || '',
@@ -3028,7 +3032,7 @@
           }
           const where = String((jobInfo && jobInfo.location) || '');
           const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
-          if (cvTextOut) cvTextOut = CvPolish.polishCv(cvTextOut, { usJob: usStyle, authorisedFor, company: (jobInfo && jobInfo.company) || '' }).text;
+          if (cvTextOut) cvTextOut = CvPolish.polishCv(cvTextOut, { careerFocus, usJob: usStyle, authorisedFor, company: (jobInfo && jobInfo.company) || '' }).text;
           if (coverTextOut) {
             const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
             coverTextOut = CvPolish.polishLetter(coverTextOut, { usStyle, name, location: [p.city, p.country].filter(Boolean).join(', '),

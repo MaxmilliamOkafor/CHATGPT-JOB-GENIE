@@ -147,6 +147,24 @@
         </div>
         <p class="setting-help">Runs once per job when upload fields are detected.</p>
 
+        <!-- Career focus: the one track every CV is written for -->
+        <div class="setting-row career-focus-setting">
+          <label class="toggle-label" for="careerFocus">
+            <span class="setting-icon">🎯</span>
+            Career focus
+          </label>
+        </div>
+        <input id="careerFocus" class="fu-textarea" type="text" list="careerFocusOptions" maxlength="80" spellcheck="true"
+          placeholder="e.g. Senior Software Engineer (backend and ML)">
+        <datalist id="careerFocusOptions">
+          <option value="Senior Software Engineer (backend)"></option>
+          <option value="Machine Learning Engineer"></option>
+          <option value="Solutions Architect"></option>
+          <option value="Data Engineer"></option>
+          <option value="AI Product Manager"></option>
+        </datalist>
+        <p class="setting-help">The one role you want next. Every CV's summary is written for it, and the skills it needs are listed first. Your other experience stays on the CV as support. Leave it empty to follow each job's title.</p>
+
         <!-- My stories: the cover letter opens with one of these when it fits the job -->
         <div class="setting-row my-stories-setting">
           <label class="toggle-label" for="myStories">

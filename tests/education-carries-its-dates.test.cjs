@@ -67,10 +67,12 @@ console.log('THE DATES COME BACK FROM THE PROFILE');
   const edu = out.cvText.slice(out.cvText.indexOf('EDUCATION'));
   t('  the single graduation year lands under its institution',
     /Imperial College London\n2022/.test(edu), JSON.stringify(edu));
-  t('  a start/end pair becomes a range with a plain hyphen',
-    /University of Derby\n2016 - 2019/.test(edu), JSON.stringify(edu));
+  // The graduation year only (12 Nov): a start year beside a job that
+  // began before graduating reads as an overlapping timeline.
+  t('  a start/end pair becomes the graduation year',
+    /University of Derby\n2019\b/.test(edu) && !/2016/.test(edu), JSON.stringify(edu));
   t('  and it is reported as a fix',
-    out.report.fixes.some((f) => /education: graduation date restored on 2/.test(f)),
+    out.report.fixes.some((f) => /education: graduation year restored on 2/.test(f)),
     JSON.stringify(out.report.fixes));
   t('  the degree lines are untouched',
     /Master of Science in Artificial Intelligence and Machine Learning - Distinction/.test(edu)
@@ -163,7 +165,7 @@ console.log('\nTHE DOCX PUTS THE DATE ON THE ENTRY LINE, NOT ITS OWN');
       && !/Imperial/.test(p)).length === 0,
     'a bare date paragraph binds to nothing');
   t('  the second entry gets the same treatment',
-    (paras.filter((p) => /University of Derby/.test(p) && /2016 - 2019/.test(p))[0] || '')
+    (paras.filter((p) => /University of Derby/.test(p) && /2019/.test(p))[0] || '')
       .indexOf('<w:tab/>') !== -1,
     JSON.stringify(paras.filter((p) => /University of Derby/.test(p))[0] || '').slice(0, 400));
 }

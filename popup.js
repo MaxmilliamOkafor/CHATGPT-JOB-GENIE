@@ -922,6 +922,17 @@ class ATSTailor {
 
     // Debug Settings Console
     document.getElementById('openDebugSettings')?.addEventListener('click', () => (window.JGSheet ? window.JGSheet.debug() : inPopup('console', 'debug-settings.html')));
+    // Career focus: the one track every CV is written for.
+    const focusBox = document.getElementById('careerFocus');
+    if (focusBox) {
+      chrome.storage.local.get(['jg_career_focus'], (r) => { focusBox.value = (r && r.jg_career_focus) || ''; this._careerFocus = focusBox.value; });
+      let ft = null;
+      focusBox.addEventListener('input', () => {
+        this._careerFocus = focusBox.value.trim();
+        clearTimeout(ft);
+        ft = setTimeout(() => chrome.storage.local.set({ jg_career_focus: focusBox.value.trim() }), 400);
+      });
+    }
     // My stories: the cover letter opens with the one that fits the job.
     const storiesBox = document.getElementById('myStories');
     if (storiesBox) {
@@ -1458,7 +1469,7 @@ class ATSTailor {
         // Your own CV, the "before" the What changed list compares against.
         this._ownCvText = (typeof p.base_cv === 'string' && p.base_cv.length > 200) ? p.base_cv : profileText;
         if (g.cv) {
-          const polished = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], asked, profileText: profileText.length > 200 ? profileText : '', usJob: usStyle, authorisedFor,
+          const polished = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], asked, careerFocus: this._careerFocus || "", profileText: profileText.length > 200 ? profileText : '', usJob: usStyle, authorisedFor,
             company: (this.currentJob && this.currentJob.company) || '' });
           if (!this._polishChanges) this._polishChanges = new Set();
           (polished.changes || []).forEach((t) => this._polishChanges.add(t));
@@ -9630,6 +9641,8 @@ class ATSTailor {
             } catch (e) { return undefined; }
           })(),
           keywordCoverageTarget: { minimum: 90, ideal: 100, keywords: keywords.all || [], highPriority: keywords.highPriority || [] },
+          // The one track the candidate wants next (Settings > Career focus).
+          careerFocus: this._careerFocus || undefined,
           aiProvider: this.aiProvider, // Pass selected AI provider
           userProfile: {
             firstName: p.first_name || '',
