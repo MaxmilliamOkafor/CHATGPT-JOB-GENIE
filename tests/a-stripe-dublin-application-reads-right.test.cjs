@@ -46,11 +46,11 @@ const P = global.CvPolish, RA = global.RecruiterAudit;
 
   // ── The tab title is not the job title ────────────────────────────
   const popup = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
-  const src = (popup.match(/const wrapped = (\/\^.*?\/i)\.exec\(result\.title\)/) || [])[1];
+  const src = (popup.match(/const unwrapTabTitle = (\(raw\) => \{[\s\S]*?\n      \});/) || [])[1];
   t('popup.js unwraps "Job Application for ... at ..." tab titles', !!src, 'pattern not found');
   if (src) {
-    const re = eval(src);
-    const un = (s) => (re.exec(s) || []).slice(1);
+    const fn = eval('(' + src + ')');
+    const un = (s) => { const r = fn(s); return r ? [r.title, r.company || undefined].filter((x) => x !== undefined) : []; };
     t('...keeping the whole role and taking the company', JSON.stringify(un('Job Application for Account Executive, Platforms Hunter (German fluency) at Stripe')) === JSON.stringify(['Account Executive, Platforms Hunter (German fluency)', 'Stripe']), JSON.stringify(un('Job Application for Account Executive, Platforms Hunter (German fluency) at Stripe')));
     t('...a hyphenated role stays whole', un('Job Application for Front-End Engineer at Acme')[0] === 'Front-End Engineer', un('Job Application for Front-End Engineer at Acme')[0]);
     t('...a site suffix is dropped', un('Job Application for Intake Specialist at The Advocates - Greenhouse')[1] === 'The Advocates', un('Job Application for Intake Specialist at The Advocates - Greenhouse')[1]);

@@ -2611,9 +2611,19 @@
     }
 
     let title = ld.title || (selectors ? getText(selectors.title) : '');
-    if (!title) title = getMeta('og:title') || document.title?.split('|')?.[0]?.split('-')?.[0]?.trim() || '';
+    // A tab title shaped "Job Application for <role> at <employer>" is read
+    // whole and unwrapped (job-key.js): splitting it at the first "-" cut
+    // "Account Executive, Product (Global Payouts - Hunter)" in half, and
+    // the wrapper itself reached the CV, the letter and the file names.
+    let companyFromTab = '';
+    if (!title) {
+      const tab = getMeta('og:title') || document.title || '';
+      title = /^\s*(?:job\s+)?application\s+for\s/i.test(tab) ? tab : (getMeta('og:title') || (tab.split('|')[0] || '').split('-')[0].trim());
+    }
+    const unwrapped = window.JobKey && window.JobKey.unwrapTitle ? window.JobKey.unwrapTitle(title) : null;
+    if (unwrapped) { title = unwrapped.title; companyFromTab = unwrapped.company; }
 
-    let company = ld.company || (selectors ? getText(selectors.company) : '');
+    let company = ld.company || (selectors ? getText(selectors.company) : '') || companyFromTab;
     
     // IMPROVED: Multiple fallback strategies for company extraction
     if (!company) company = getMeta('og:site_name') || '';

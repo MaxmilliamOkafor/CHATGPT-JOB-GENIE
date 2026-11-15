@@ -223,6 +223,99 @@ Do NOT change the Profile page: it keeps showing the full stored dates ("August 
 start and end dates stay exactly as they are in the database and the profile edit form, because the extension fills
 application forms (Workday and others) from them with both dates. No migration is needed.
 
+**F. Job titles and company names on saved records (13 November).** The Documents list, Generation History and
+Top Matches show roles saved as the browser-tab title: "Job Application for Account Executive, Product (Global
+Payouts - Hunter) at Stripe", "Job Application for Senior Solutions Architect". The extension now sends the bare
+role, but older rows keep the wrapper. Wherever the site saves or displays a job title (generated documents, queue,
+applications, matches):
+- Unwrap "Job Application for <role> at <employer>" and "Application for the <role> at <employer>": the role is
+  everything before the LAST " at ", and a " - " inside the role ("Global Payouts - Hunter") is part of the role.
+  Only a site suffix after the employer ("at Stripe | Greenhouse", "at Acme - Careers") is dropped. Use the
+  employer as the company only when the row has none. Apply it on save and when displaying old rows; do not rewrite
+  stored rows in place.
+- A location left in the title ("Senior Product Manager, Marketing AI Dublin, Ireland") is shown without it when the
+  row's location field already holds that place.
+- Company names built from a web address ("Quberesearchandtechnologies", "Signalandstrand") are shown as the name the
+  user's other rows already use for that employer ("Qube Research & Technologies") when one exists with the same
+  letters ignoring case, spaces and punctuation. Otherwise show it as stored.
+- Locations: never print empty brackets ("Republic of Ireland ()"), and never pair a city with another country's code
+  ("Dublin, US" for a Stripe Dublin posting is Ireland). When the country is unknown, show the city alone.
+
+**G. Duplicate documents.** The Documents list shows the same job two or three times (Toast Solutions Engineer,
+Stripe Platforms Hunter, Databricks Senior Solutions Architect, Naphora Full Stack Engineer x3, Design Bridge Senior
+Designer x3, and more). Group rows by job (the job URL; when there is none, company plus unwrapped title) and show
+one entry per job with the newest CV and cover letter, plus "2 earlier versions" that expands. Generation History
+on Overview follows the same rule. Do not delete stored rows.
+
+**H. Overview numbers.** Top Matches shows 0% for nine of ten jobs. Compute the match from the saved profile (every
+skill, every experience bullet and project) against the job description; when a job has no description, show "Not
+scored" instead of 0%. Rank Top Matches by that score and by the user's preferred locations (a Sydney posting should
+not top the list for a Dublin candidate who has not chosen Sydney). Applied shows 0 although many applications were
+prepared: count an application as applied when the extension reports a submission (the existing applications
+records), and say "prepared" for documents generated without a submission. Profile Strength should not award
+Certifications 10/10 when the user has chosen to hide certifications from the CV; say "Hidden from CV" there instead.
+
+**I. Live feed (Apply > Live feed): more sources, faster fetching, search that finds the right jobs.** Today a
+search for "data engineer" in Dublin over the last 24 hours shows "No vacancies", and over 7 days it showed
+unrelated roles (Discord Account Executive in San Francisco, Bosch roles in Brazil, Ubisoft in Montreal). The
+causes are in ingest-jobs, search_job_pool and Explore.tsx:
+
+1. Too few sources. job_sources holds 40 employer boards. Seed it (enabled, deduplicated on provider + board_token)
+   from the extension's starter list: starter-companies.js in the extension repository, about 230 Greenhouse, Lever
+   and Ashby employers including the Irish and EU ones at the end (Stripe Dublin and others). Also add, as sources,
+   every company the user adds on the Job search tab (add-board-company) and every Greenhouse, Lever, Ashby,
+   SmartRecruiters, Workable or Recruitee employer the user has generated a CV for (their job URLs carry the board
+   token). Keep the existing failure breaker and the "Where these jobs come from" list, which must show the new count.
+2. Boards are cut off. JOBS_PER_SOURCE = 60 slices whole boards that Greenhouse, Lever, Ashby, Workable and
+   Recruitee already return in one response, so large employers are truncated and fill the results with whatever
+   came first. Keep every posting those APIs return (SmartRecruiters stays paged: follow its offset until done,
+   bounded at 1,000 per source). Keep the 4,000-character description cap.
+3. Fetching is slow. SOURCES_PER_RUN = 12 sequentially means 230+ sources take many runs. Fetch sources in parallel
+   (6 at a time with Promise.allSettled), raise the batch to as many as fit inside the function budget (target 60
+   per run), and schedule ingest-jobs every 15 minutes with pg_cron + pg_net (it is not scheduled in the
+   migrations; only prune-old-job-postings is). Keep the lease, so two runs never overlap. "Refresh now" keeps
+   forcing a run.
+4. Apostrophes are destroyed. clean() replaces every numeric entity (&#\d+;) with a space, so "We&#8217;re" reads
+   "We re". Decode numeric (&#8217;, &#x2019;) and named (&rsquo; &lsquo; &ldquo; &rdquo; &mdash; &ndash; &hellip;
+   &quot; &#39;) entities to their characters instead.
+5. Location matching is a substring of one word. search_job_pool matches jp.location ILIKE '%dublin%', which misses
+   "Ireland", "IE", "Co. Dublin", "Remote - Ireland" and "Remote, EMEA". At ingest, store a normalised country code
+   and city alongside the raw location (the site already has city and country data), plus a remote_region
+   ("Ireland", "EU", "EMEA", "Europe", "Worldwide") when the posting is remote. A search for Dublin then matches
+   the Dublin city group (NEARBY_GROUPS), postings in Ireland with no city, and remote postings whose region covers
+   Ireland, with each result labelled "Dublin", "Ireland" or "Remote, EMEA" so the user sees why it is there.
+6. Keyword matching is too loose. plainto_tsquery('data engineer') matches any description containing both words,
+   anywhere, so a sales role that mentions "data" and "engineering" qualifies. Match the role phrase (and the "Also
+   searched" synonyms) against the title first, phrase-wise (phraseto_tsquery), and use the description only when
+   the title has a related word; rank title matches above description matches.
+7. A dead end is not a result. When the search returns nothing, run the next widenings and offer them as buttons
+   with their counts, without changing filters on their own: "14 in the last 7 days", "6 remote in Europe",
+   "22 data roles in Ireland". When "Last 24 hours" is chosen and fewer than 5 results exist, say how many arrived
+   in the last 7 days.
+8. New since last visit. Mark postings first seen since the user last opened Live feed with a "New" badge, and show
+   "N new since your last visit" above the list.
+9. "Against your saved skills" says "0 of 2 of your saved skills" because confirmedSkills keeps "Technical: Python,
+   Java, ..." as one string. Split each grouped entry on its colon and commas into single skills, drop empties and
+   duplicates, and count all of them (33 today).
+10. The employer spread note ("Bosch Group accounts for 70% of this page") should go away once boards are no longer
+    truncated; keep spreadByEmployer as it is.
+
+**J. Job search tab.** It only watches Greenhouse, Lever and Ashby company boards that the user adds, while the
+Overview Quick Start says "Search across 60+ ATS platforms instantly". Make the Quick Start say what the page does
+("Add the companies you want to follow; their new postings are fetched every run"), or link step 2 to Live feed,
+which is the page that searches.
+
+**K. Profile tidy-ups (display and save only; never change the user's answers).**
+- Skills: drop empty entries and case-insensitive duplicates when saving (the Technical group currently ends in
+  "ETL, ," with ETL listed twice). Put Google Cloud Platform in Cloud & DevOps and Apache Spark in Data & AI in the
+  grouped preview so they do not fall onto the unlabelled "Additional:" line, and remove the "0 competencies first"
+  sentence when there are no competencies.
+- Excluded companies: matching is case-insensitive, so collapse duplicates that differ only by case, spacing or a
+  "-careers" suffix (Shield AI / shieldai, TRIO / trio, Flock Safety / flock safety, chainalysis /
+  chainalysis-careers) when saving, keeping the first spelling.
+- Do not change any knockout answer, salary, language or work-authorisation value: those are the user's own
+  statements.
+
 ### 4. Keep everything already in place
 
 Do not revert any earlier rule: British English, RULE -1 and RULE 0, the two-sentence professional summary shape
@@ -253,7 +346,19 @@ Add regression tests for:
 - with careerFocus "Machine Learning Engineer" the summary opens as that role; education shows graduation years
   only; a five-month role has at most three bullets;
 - for an education entry stored as August 2016 to July 2020, the generated CV DOCX shows "University of Derby 2020",
-  while the Profile page still shows "August 2016 - July 2020" and both stored dates are unchanged.
+  while the Profile page still shows "August 2016 - July 2020" and both stored dates are unchanged;
+- "Job Application for Account Executive, Product (Global Payouts - Hunter) at Stripe" displays as "Account
+  Executive, Product (Global Payouts - Hunter)" at Stripe, and a plain "Application Support Engineer" is unchanged;
+- one Documents entry per job however many times it was generated, with the earlier versions still reachable;
+- a job with no description shows "Not scored", not 0%;
+- a Live feed search for "data engineer" in Dublin returns no San Francisco sales role and no Brazil-only role, and
+  "We’re looking" keeps its apostrophe;
+- a Dublin search returns a posting located "Ireland", one located "Remote - EMEA" (labelled as remote), and none
+  located "Dublin, Ohio" unless the user chose the United States;
+- a sales posting whose description mentions "data" and "engineering" does not match "data engineer";
+- a Greenhouse board with 300 postings stores all 300; ingest-jobs runs on its schedule without overlapping runs;
+- an empty result offers widenings with counts and changes no filter by itself;
+- the skills overlap line counts every saved skill, including those inside a "Technical: ..." group.
 
 Report: files changed, functions deployed, migration requirements (one: the user_integration_keys table in section 3C), test results with fixture
 tests listed separately from live checks, and anything you could not do. Website changes alone do not update the

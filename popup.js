@@ -13810,12 +13810,25 @@ function extractJobInfoFromPageInjected() {
     // Account Executive, Platforms Hunter (German fluency) at Stripe". The
     // CV, the letter ("The Job Application for Account Executive role at
     // Stripe") and the file names all carried it. The wrapper goes, and
-    // the employer after " at " is kept as the company when none was found.
+    // the employer after the LAST " at " is kept as the company when none
+    // was found. A " - " inside the role is part of the role (13 Nov: the
+    // old pattern cut "Account Executive, Product (Global Payouts - Hunter)"
+    // to "...(Global Payouts"). Same rule as JobKey.unwrapTitle; written
+    // out here because this function runs injected into pages that may not
+    // load job-key.js.
     {
-      const wrapped = /^\s*(?:job\s+)?application\s+for\s+(?:the\s+)?(.+?)(?:\s+at\s+(.+?))?(?:\s+[|–—-]\s+.*)?\s*$/i.exec(result.title);
-      if (wrapped && wrapped[1]) {
-        result.title = wrapped[1].trim();
-        if (wrapped[2] && !result.company) result.company = wrapped[2].trim();
+      const unwrapTabTitle = (raw) => {
+        const m = /^\s*(?:job\s+)?application\s+for\s+(?:the\s+)?(.+?)\s*$/i.exec(String(raw || ''));
+        if (!m) return null;
+        let role = m[1], employer = '';
+        const at = role.toLowerCase().lastIndexOf(' at ');
+        if (at > 0) { employer = role.slice(at + 4).replace(/\s+[|–—-]\s+.*$/, '').trim(); role = role.slice(0, at).trim(); }
+        return role ? { title: role, company: employer } : null;
+      };
+      const wrapped = unwrapTabTitle(result.title);
+      if (wrapped) {
+        result.title = wrapped.title;
+        if (wrapped.company && !result.company) result.company = wrapped.company;
       }
     }
     // Greenhouse prints the employer as "at Acme" under the title.

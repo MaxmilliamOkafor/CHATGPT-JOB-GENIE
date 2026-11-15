@@ -40,7 +40,29 @@
 
   function same(a, b) { return of(a) === of(b); }
 
-  const api = { of, same };
+  // THE TAB TITLE IS NOT THE ROLE (13 Nov). A Greenhouse embedded form has
+  // no heading, so the role is read from the tab: "Job Application for
+  // Account Executive, Product (Global Payouts - Hunter) at Stripe". That
+  // whole string reached the CV, the letter, the file names and the
+  // website's records. The wrapper goes and the employer after the LAST
+  // " at " is the company. A " - " inside the role ("Global Payouts -
+  // Hunter") is part of the role: only a site suffix after the employer
+  // ("at Stripe | Greenhouse") is dropped. Returns null when the text is
+  // not wrapped, so callers keep what they had.
+  function unwrapTitle(raw) {
+    const m = /^\s*(?:job\s+)?application\s+for\s+(?:the\s+)?(.+?)\s*$/i.exec(String(raw || ''));
+    if (!m) return null;
+    let title = m[1];
+    let company = '';
+    const at = title.toLowerCase().lastIndexOf(' at ');
+    if (at > 0) {
+      company = title.slice(at + 4).replace(/\s+[|–—-]\s+.*$/, '').trim();
+      title = title.slice(0, at).trim();
+    }
+    return title ? { title, company } : null;
+  }
+
+  const api = { of, same, unwrapTitle };
   root.JobKey = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
