@@ -2332,8 +2332,9 @@
   const WORKDAY_CV_COOLDOWN_MS = 60_000;
 
   function isWorkdayHost() {
+    if (window.JobKey && window.JobKey.isWorkday) return window.JobKey.isWorkday(window.location.href);
     const h = window.location.hostname || '';
-    return h.includes('myworkdayjobs.com') || h.includes('wd1.myworkdayjobs.com') || h.includes('workday.com');
+    return h.includes('myworkdayjobs.com') || h.includes('myworkdaysite.com') || h.includes('workday.com');
   }
 
   function getWorkdayCvCooldownKey() {
@@ -2838,6 +2839,11 @@
   }
 
   async function autoTailorDocuments(opts = {}) {
+    // Workday is autofill only: nothing is tailored there, even on request.
+    if (isWorkdayHost()) {
+      console.log('[ATS Tailor] Workday: autofill only, no tailoring.');
+      return;
+    }
     if (!opts.manual && !(await autoRunAllowed())) {
       console.log('[ATS Tailor] Auto-tailor skipped: AI Page Autofill is OFF');
       return;
@@ -3630,6 +3636,7 @@
   // Open popup and trigger Extract & Apply Keywords button automatically
   async function triggerPopupExtractApply() {
     if (!looksLikeJobPage()) return;   // see looksLikeJobPage
+    if (isWorkdayHost()) return;       // Workday is autofill only
     const jobInfo = extractJobInfo();
     console.log('[ATS Tailor] Triggering popup Extract & Apply for:', jobInfo.title);
     
@@ -3749,65 +3756,14 @@
     createStatusBanner();
     updateBanner('ATS detected! Preparing...', 'working');
     
-    // ============ WORKDAY TOP 1 PRIORITY PATH ============
-    // For Workday, run the special TOP 1 pipeline that:
-    // 1. On listing page: Snapshot JD before clicking Apply
-    // 2. On apply page: Use cached JD for full TurboPipeline
+    // ============ WORKDAY: AUTOFILL ONLY, NO TAILORING (16 Nov) ============
+    // No CV or cover letter is tailored for a Workday job. Apply for me
+    // fills the form and attaches the CV you uploaded on the website, as
+    // it is. Nothing is snapshotted for tailoring and no tailoring
+    // trigger is sent to the popup.
     if (isWorkdayHost()) {
-      console.log('[ATS Workday TOP1] 🚀 Workday detected - TOP 1 priority mode active!');
-      updateBanner('🚀 Workday TOP1: Initializing...', 'working');
-      
-      setTimeout(async () => {
-        const url = window.location.href;
-        
-        // LISTING PAGE: Snapshot JD before Apply
-        if (!url.includes('/apply') && isWorkdayJobPage()) {
-          console.log('[ATS Workday TOP1] 📄 Job listing page detected');
-          updateBanner('🚀 Workday TOP1: Capturing JD...', 'working');
-          
-          // Capture ultra snapshot
-          const jobInfo = await workdayUltraSnapshot();
-          const keywords = await workdayInstantKeywords(jobInfo);
-          
-          // Store snapshot for apply page
-          const workdaySnapshot = {
-            ...jobInfo,
-            keywords,
-            snapshotUrl: window.location.href,
-          };
-          window.workdayJobSnapshot = workdaySnapshot;
-          localStorage.setItem('workdayJobSnapshot', JSON.stringify(workdaySnapshot));
-          sessionStorage.setItem('workdayJobSnapshot', JSON.stringify(workdaySnapshot));
-          chrome.storage.local.set({
-            workday_cached_keywords: keywords,
-            workday_cached_jobInfo: jobInfo,
-            workday_snapshot_url: window.location.href,
-          });
-          
-          console.log(`[ATS Workday TOP1] ✅ JD cached: ${keywords.total} keywords from "${jobInfo.title}"`);
-          updateBanner(`📸 JD Captured: ${keywords.total} keywords | Ready to Apply`, 'success');
-          
-          // Trigger background CV generation prep
-          chrome.runtime.sendMessage({
-            action: 'TRIGGER_EXTRACT_APPLY',
-            jobInfo: jobInfo,
-            showButtonAnimation: false,
-          }).catch(() => {});
-          
-          return;
-        }
-        
-        // APPLY PAGE: Use cached JD to run full TurboPipeline
-        // Apply pages are filled by Apply for me, never on page load.
-        if (url.includes('/apply') || isWorkdayMyExperiencePage() || isWorkdayCreateAccountPage()) {
-          console.log('[ATS Workday] Apply page: filled by Apply for me.');
-          return;
-        }
-        
-        // Unknown Workday page - trigger popup
-        triggerPopupExtractApply();
-      }, 50); // SPEED: Reduced from 100ms to 50ms for faster startup
-      
+      console.log('[ATS Workday] Workday: autofill only, no tailoring.');
+      updateBanner('Workday: autofill only. Your uploaded CV is used, no tailoring.', 'success');
       return;
     }
     

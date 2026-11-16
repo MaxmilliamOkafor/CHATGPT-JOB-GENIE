@@ -1255,6 +1255,11 @@ class ATSTailor {
         // A Bulk Apply runner works on its own job only; a trigger from
         // some other tab is for the popup.
         if (window.JG_BULK_RUNNER || window.JG_FOLLOWUP_RUNNER) return false;
+        // Workday is autofill only: a trigger from a Workday page tailors nothing.
+        try {
+          const u = (message.jobInfo && message.jobInfo.url) || (sender && sender.tab && sender.tab.url) || '';
+          if (u && window.JobKey && window.JobKey.isWorkday(u)) { sendResponse({ status: 'workday-autofill-only' }); return false; }
+        } catch (e) {}
         console.log('[ATS Tailor Popup] Received trigger message:', message.action, 'with animation:', message.showButtonAnimation);
         this.triggerExtractApplyWithUI(message.jobInfo, message.showButtonAnimation !== false);
         sendResponse({ status: 'triggered' });
@@ -9164,6 +9169,15 @@ class ATSTailor {
     return true;
   }
 
+  /** Workday is autofill only (16 Nov): no CV or cover letter is tailored there. */
+  _onWorkday() {
+    let wd = false;
+    try { wd = !!(this.currentJob && this.currentJob.url && window.JobKey && window.JobKey.isWorkday(this.currentJob.url)); } catch (e) {}
+    if (!wd) return false;
+    this.showToast('Workday is autofill only: no tailoring. Apply for me fills the form with the CV you uploaded.', 'info');
+    return true;
+  }
+
   async tailorDocuments(options = {}) {
     if (!this.currentJob) {
       this.showToast(this._notAJobHeading
@@ -9179,6 +9193,7 @@ class ATSTailor {
       throw new Error('Not a job posting: ' + String(this.currentJob.title || '').slice(0, 60));
     }
     if (this._onNeverAJobHost()) return;
+    if (this._onWorkday()) return;
     // THE GAUGE IS AN ANSWER, NOT A PROGRESS BAR.
     //
     // Coverage is measured four times during a run -- once on the raw

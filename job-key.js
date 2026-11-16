@@ -62,7 +62,17 @@
     return title ? { title, company } : null;
   }
 
-  const api = { of, same, unwrapTitle };
+  // WORKDAY IS AUTOFILL ONLY (16 Nov). No CV or cover letter is tailored
+  // for a Workday job: the form is filled and the CV you uploaded on the
+  // website is attached as it is. One rule for the page, the popup and
+  // Bulk Apply.
+  function isWorkday(url) {
+    let host = '';
+    try { host = new URL(String(url || ''), 'https://x.invalid').hostname.toLowerCase(); } catch (e) { return false; }
+    return /(^|\.)(myworkdayjobs\.com|myworkdaysite\.com|workday\.com|workdayjobs\.com)$/.test(host);
+  }
+
+  const api = { of, same, unwrapTitle, isWorkday };
   root.JobKey = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

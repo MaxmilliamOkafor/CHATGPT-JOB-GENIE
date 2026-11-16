@@ -552,7 +552,7 @@
         } else if (target) ctx.attached.cover = true;
       }
     } else if (cvInput && !d.uploadedNames().length) {
-      flag(ctx, 'Resume/CV', 'no tailored CV to upload: tailor first');
+      flag(ctx, 'Resume/CV', 'no CV to upload: upload your CV on the website (Workday is autofill only, nothing is tailored)');
     }
   }
 

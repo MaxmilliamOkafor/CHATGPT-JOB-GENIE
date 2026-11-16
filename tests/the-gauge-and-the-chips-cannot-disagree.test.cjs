@@ -229,7 +229,7 @@ console.log('\nAND THE FLOW ACTUALLY SETS THE FLAG');
 {
   const src = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
   t('  cleared when a tailoring run starts',
-    /async tailorDocuments\([\s\S]{0,1400}this\._coverageFinal = false;/.test(src),
+    /async tailorDocuments\([\s\S]{0,1500}this\._coverageFinal = false;/.test(src),
     'the gauge would never go pending');
   t('  ...and set when it reaches the end',
     /Documents prepared[\s\S]{0,400}this\._coverageFinal = true;/.test(src),

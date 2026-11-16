@@ -261,8 +261,13 @@
       const k = (u) => String(u || '').split('#')[0];
       return !!a && !!b && k(a) === k(b);
     };
+    // WORKDAY IS AUTOFILL ONLY (16 Nov): never tailored, never given
+    // tailored files. The form is filled and the CV you uploaded on the
+    // website is attached as it is; with none uploaded, the form is still
+    // filled and the run says a CV is needed.
+    const onWorkday = !!(window.JobKey && window.JobKey.isWorkday && window.JobKey.isWorkday(app.currentJob.url || ''));
     let reused = false;
-    if (params.get('reuse') === '1') {
+    if (params.get('reuse') === '1' && !onWorkday) {
       try {
         const last = (await chrome.storage.local.get(['jg_last_tailored_for'])).jg_last_tailored_for;
         const g0 = app.generatedDocuments || {};
@@ -284,9 +289,13 @@
       step('Getting the CV you uploaded on your website...');
       uploaded = await withTimeout(app.loadUploadedCv(), 30000, null);
     }
-    if (uploaded) {
+    if (uploaded || onWorkday) {
       const profile = app._cachedProfile || (await chrome.storage.local.get(['ats_profile'])).ats_profile || {};
       const attachUploaded = async () => {
+        if (!uploaded) {
+          attach = { success: false, cv: { success: false, message: 'No CV uploaded on your website: Workday is autofill only, so nothing is tailored. Upload your CV on the website, then run it again.' }, cover: { success: false, message: '' } };
+          return attach;
+        }
         const cv = await app.attachUploadedCv(tabId, uploaded);
         attach = { success: !!(cv && cv.success), cv, cover: { success: false, message: 'No upload field needed: your uploaded CV is used as it is.' } };
         return attach;
@@ -302,7 +311,7 @@
           title: app.currentJob.title || '', company: app.currentJob.company || '', description: app.currentJob.description || '',
           location: app.currentJob.location || '',
           // The file itself, for sites whose engine uploads it (Workday).
-          files: uploaded.base64 ? [{ kind: 'cv', name: uploaded.name || 'CV.pdf', base64: uploaded.base64, mime: uploaded.mime || '' }] : [],
+          files: uploaded && uploaded.base64 ? [{ kind: 'cv', name: uploaded.name || 'CV.pdf', base64: uploaded.base64, mime: uploaded.mime || '' }] : [],
         },
         checkPosting: false,
         onStatus: step,
@@ -310,7 +319,9 @@
       // The follow-up, once the site has confirmed the application: a note
       // saying "I applied" is only sent for an application that went in.
       let followup = null;
-      if (applied && applied.state === 'submitted' && typeof app.followupWithUploadedCv === 'function') {
+      if (!uploaded) {
+        // No file to send with a follow-up.
+      } else if (applied && applied.state === 'submitted' && typeof app.followupWithUploadedCv === 'function') {
         step('Sending your follow-up email...');
         try {
           // Long enough for an Apollo contact lookup (up to 110s) to finish.
@@ -336,7 +347,8 @@
         attached: { cv: !!(attach && attach.cv && attach.cv.success), cvMessage: (attach && attach.cv && attach.cv.message) || '', cover: false, coverMessage: '', coverRequired: false },
         form: { hasForm: false },
         followup,
-        usedUploadedCv: uploaded.name,
+        usedUploadedCv: uploaded ? uploaded.name : '',
+        autofillOnly: onWorkday,
         apply: applied ? { state: applied.state, reason: applied.reason } : null,
       });
       return;
