@@ -1644,7 +1644,7 @@
     BUILT_IN_TEMPLATES,
     buildTokens, render, renderBlock, findUnfilledTokens, compose, _cleanTitle, bestProof,
     isConnected, isLinked, hasLiveToken, connect, disconnect, diagnose, authMode,
-    loadOAuthConfig, saveOAuthConfig, redirectUri, redirectUriVariants, probeRedirect,
+    loadOAuthConfig, saveOAuthConfig, redirectUri, redirectUriVariants, resolveRedirectUri, probeRedirect,
     loadAccountHint, saveAccountHint, buildAuthUrl,
     buildComposeUrl, openCompose, senderAccount,
     send, sendTest, buildRaw, plainText,

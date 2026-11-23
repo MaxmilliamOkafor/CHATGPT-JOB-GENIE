@@ -245,7 +245,19 @@
       mailBtn.disabled = true;
       try {
         if (await window.MailboxCodes.isOn()) await window.MailboxCodes.disconnect();
-        else await window.MailboxCodes.connect();
+        else {
+          // THE SIGN-IN RUNS IN THE BACKGROUND (23 Nov). Google's window
+          // takes the focus and the popup closes, and with it the code
+          // waiting for Google's answer: Connect never finished. The
+          // background keeps running whether the popup is open or not.
+          mailNote.textContent = 'Opening Google sign-in...';
+          const r = await new Promise((resolve) => {
+            try { chrome.runtime.sendMessage({ action: 'JG_MAILBOX_CONNECT' }, (x) => { void chrome.runtime.lastError; resolve(x || null); }); }
+            catch (e) { resolve(null); }
+          });
+          if (!r) await window.MailboxCodes.connect();
+          else if (!r.ok) throw new Error(r.error || 'Gmail did not connect.');
+        }
       } catch (err) { mailNote.textContent = String(err && err.message || err); }
       mailBtn.disabled = false;
       refreshMail();

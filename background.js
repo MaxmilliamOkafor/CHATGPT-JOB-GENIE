@@ -542,6 +542,21 @@ async function processNextBulkJob() {
   }
 }
 
+// GMAIL READ-ONLY CONNECT, run here so it finishes when the popup closes
+// behind Google's sign-in window (23 Nov). Only the extension's own pages.
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || message.action !== 'JG_MAILBOX_CONNECT') return;
+  if (sender.id !== chrome.runtime.id || sender.tab) return;
+  (async () => {
+    try {
+      if (typeof MailboxCodes === 'undefined') { sendResponse({ ok: false, error: 'The Gmail reader did not load: reload Job Genie.' }); return; }
+      await MailboxCodes.connect();
+      sendResponse({ ok: true });
+    } catch (e) { sendResponse({ ok: false, error: String(e && e.message || e) }); }
+  })();
+  return true;
+});
+
 // Keep service worker alive and handle messages
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message?.action === 'JG_APOLLO_BROWSER_LOOKUP') {

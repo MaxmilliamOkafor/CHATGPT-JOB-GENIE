@@ -53,7 +53,15 @@
     if (!f) throw new Error('The Gmail settings did not load.');
     const cfg = await f.loadOAuthConfig();
     if (!cfg || !cfg.clientId) throw new Error('Save your Google client ID under Follow-up first. The same one is used here.');
-    const uri = cfg.redirectUri || f.redirectUri();
+    // THE ADDRESS IS THIS EXTENSION'S OWN (23 Nov). A redirect address
+    // saved under an earlier extension ID was sent as it was, Google
+    // refused it and Connect failed with nothing said. The saved one is
+    // used only while it belongs to this ID; otherwise the one Google
+    // accepts is found again, as the Follow-up connection does.
+    const mine = f.redirectUriVariants ? f.redirectUriVariants() : [f.redirectUri()];
+    let uri = cfg.redirectUri && mine.indexOf(cfg.redirectUri) !== -1 ? cfg.redirectUri : '';
+    if (!uri && f.resolveRedirectUri) uri = await f.resolveRedirectUri(cfg.clientId);
+    if (!uri) uri = mine[0];
     const hint = await f.loadAccountHint();
     return { clientId: cfg.clientId, uri, hint };
   }
@@ -67,11 +75,18 @@
     return url;
   }
 
+  // Resolves to the address Google returned, or '' with the reason kept,
+  // so a failed Connect says why instead of nothing.
+  let _lastFlowError = '';
   function _flow(url, interactive) {
     return new Promise((resolve) => {
       try {
-        chrome.identity.launchWebAuthFlow({ url, interactive }, (r) => { void chrome.runtime.lastError; resolve(r || ''); });
-      } catch (e) { resolve(''); }
+        chrome.identity.launchWebAuthFlow({ url, interactive }, (r) => {
+          const err = chrome.runtime.lastError;
+          _lastFlowError = err ? String(err.message || err) : '';
+          resolve(r || '');
+        });
+      } catch (e) { _lastFlowError = String(e && e.message || e); resolve(''); }
     });
   }
 
@@ -91,7 +106,11 @@
     if (silent) { const s = await _store(silent); if (s) return s; }
     if (!interactive) return '';
     const r = await _flow(_authUrl(c, c.hint ? '' : 'select_account'), true);
-    if (!r) throw new Error('Google did not finish the sign-in. If it showed a block screen, add your account as a test user and enable the Gmail API.');
+    if (!r) {
+      const why = _lastFlowError && !/closed|cancel/i.test(_lastFlowError) ? ' (' + _lastFlowError + ')' : '';
+      throw new Error('Google did not finish the sign-in' + why + '. Check that Google Cloud has this redirect address: ' + c.uri
+        + ' and that your account is a test user with the Gmail API enabled.');
+    }
     return _store(r);
   }
 
