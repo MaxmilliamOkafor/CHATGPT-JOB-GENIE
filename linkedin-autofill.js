@@ -309,7 +309,20 @@
         const label = ((el.getAttribute('aria-label') || '') + ' '
           + (el.textContent || '').slice(0, 600)).toLowerCase();
         const applyish = APPLYISH.test(label);
-        if (rendered && applyish && (machinery || fields)) {
+        // A page with nothing to fill (the resume page, the review page)
+        // still has its footer button. Inside a dialog titled "Apply to
+        // ..." a bare "Next" or "Review" is that footer, and dropping the
+        // dialog there made the run think it had closed (24 Nov).
+        // The dialog's own heading, "Apply to SheMed" -- not any text that
+        // happens to contain the words ("Easy Apply to 3 new jobs").
+        const lb = el.getAttribute('aria-labelledby');
+        const head = (lb && document.getElementById(lb)) || el.querySelector('h1, h2, h3');
+        const titled = !!head && /^s*apply to S/i.test(head.textContent || '');
+        const footer = titled && !machinery && Array.from(el.querySelectorAll('button, [role="button"]')).some((b) => {
+          const t = (b.textContent || '').replace(/s+/g, ' ').trim().toLowerCase();
+          return STEP_TEXT.test(t) || WEAK_STEP_TEXT.test(t);
+        });
+        if (rendered && applyish && (machinery || fields || footer)) {
           trace('modal.found', { via: 'dialog-shape', el: _describe(el) });
           return el;
         }
@@ -1022,7 +1035,14 @@
         }
 
         const moved = await waitForStepChange(modal, sig);
-        if (moved.closed) return done('submitted', 'Dialog closed after the last step.', steps + 1);
+        // Next or Review never sends an application. A dialog that went
+        // away after one is reported as closed, not as submitted, unless
+        // LinkedIn itself says the application was sent (24 Nov).
+        if (moved.closed) {
+          return _submissionConfirmed()
+            ? done('submitted', 'LinkedIn confirmed the application was sent.', steps + 1)
+            : done('closed', 'The dialog closed after ' + btn.kind + '. Nothing was submitted by Job Genie.', steps + 1);
+        }
         if (!moved.changed) {
           // Clicked, nothing moved: LinkedIn rejected something on this step.
           const blocked = unansweredRequired(moved.modal);
