@@ -85,7 +85,7 @@ t('with no posting to hand, a perk still goes', !/\bFSA\b|\bHSA\b/.test(noPostin
 const yours = P.noPerksInSkills(CV.split('\n'), POSTING, 'I ran the T-Mobile account migration.', []).join('\n');
 t('a word your own profile shows stays', /T-Mobile/.test(yours), yours.slice(yours.indexOf('Professional')));
 const count = (s, x) => s.split(x).length - 1;
-t('one piece of work is claimed once', count(polished, 'Replaced a 40 tab Excel reporting pack') === 1, String(count(polished, 'Replaced a 40 tab Excel reporting pack')));
+t('no bullet is taken away, even a copy', count(polished, 'Replaced a 40 tab Excel reporting pack') === count(CV, 'Replaced a 40 tab Excel reporting pack'),String(count(polished, 'Replaced a 40 tab Excel reporting pack')));
 t('...and the role it was copied into keeps its title and dates', /Junior Analyst \(Internship\)/.test(polished) && /August 2017 - April 2019/.test(polished), polished);
 const profile = 'Citi\nJunior Analyst\nAugust 2017 - April 2019\n• Reconciled daily trade breaks across four ledgers, clearing the backlog within a quarter.\n• Replaced a 40 tab Excel reporting pack with a Power BI and Tableau suite.';
 const restored = P.polishCv(CV, { profileText: profile + ' '.repeat(10) }).text;

@@ -269,6 +269,70 @@
     return String(s).split(/(\s+\|\s+)/).map((seg) => (/^\+?[\d\s().-]{7,}$/.test(seg.trim()) ? D.normalizePhone(seg) : seg)).join('');
   }
 
+  // A line of items that breaks only between items ("Power BI" stays
+  // whole). An item wider than the line on its own is wrapped by words.
+  function wrapItems(text, maxW, size) {
+    const items = toWinAnsi(text).split(/\s*,\s*/).filter(Boolean);
+    const out = [];
+    let cur = '';
+    items.forEach((item, n) => {
+      const piece = item + (n < items.length - 1 ? ',' : '');
+      const cand = cur ? cur + ' ' + piece : piece;
+      if (wOf(cand, size, false) <= maxW) { cur = cand; return; }
+      if (cur) out.push(cur);
+      if (wOf(piece, size, false) <= maxW) { cur = piece; return; }
+      const words = wrapTo(piece, maxW, size, false);
+      out.push(...words.slice(0, -1));
+      cur = words[words.length - 1];
+    });
+    if (cur) out.push(cur);
+    return out.length ? out : [''];
+  }
+
+  // Where the items start on every skills line: after the widest label,
+  // unless that label would leave too little room, when longer labels
+  // keep their own width.
+  function skillColumn(lines, from) {
+    let w = 0;
+    for (let i = from; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (i > from && HEAD.test(t)) break;
+      const m = /^([A-Z][\w &/+-]{1,30}):\s+/.exec(t);
+      if (m) w = Math.max(w, wOf(toWinAnsi(m[1] + ': '), SIZE, true));
+    }
+    return Math.min(w, 135);
+  }
+
+  // The contact lines, packed into as few lines as fit: two at most where
+  // a slightly smaller size allows it.
+  function contactLayout(raws) {
+    const segs = [];
+    raws.forEach((raw) => {
+      for (const seg of contactLine(raw).split(/\s+\|\s+/)) {
+        const s = seg.trim().replace(/^https?:\/\/(?:www\.)?/i, '').replace(/\/$/, '');
+        if (s) segs.push(toWinAnsi(s));
+      }
+    });
+    if (!segs.length) return [];
+    const pack = (size) => {
+      const out = [];
+      let cur = '';
+      for (const s of segs) {
+        const cand = cur ? cur + ' | ' + s : s;
+        if (!cur || wOf(cand, size, false) <= MAX_WIDTH) cur = cand;
+        else { out.push(cur); cur = s; }
+      }
+      if (cur) out.push(cur);
+      return out;
+    };
+    const want = Math.max(1, Math.min(2, raws.length));
+    for (const size of [9, 8.5, 8]) {
+      const got = pack(size);
+      if (got.length <= Math.max(want, 2) || size === 8) return got.map((text) => ({ text, size }));
+    }
+    return [];
+  }
+
   function wrapTo(text, maxW, size, bold) {
     const words = toWinAnsi(text).replace(/\s+$/, '').split(/ +/);
     const out = [];
@@ -297,19 +361,25 @@
     while (k < lines.length && !lines[k].trim()) k++;
     // The header: name, headline, contact lines, up to the first heading.
     let headerLine = 0;
+    const contacts = [];
     for (; k < lines.length; k++) {
       const raw = lines[k].trim();
       if (HEAD.test(raw)) break;
-      if (!raw) { if (headerLine) y -= 2; continue; }
+      if (!raw) continue;
       if (headerLine === 0) { room(24); y -= 18; centred(toWinAnsi(raw), 18, 'F2'); y -= 6; }
       else if (headerLine === 1) { room(16); y -= 12; centred(toWinAnsi(raw), 11, 'F1'); y -= 3; }
-      else {
-        for (const piece of wrapTo(contactLine(raw), MAX_WIDTH, 9, false)) { room(12); y -= 11; centred(piece, 9, 'F1'); }
-      }
+      else contacts.push(raw);
       headerLine++;
     }
+    // THE CONTACT DETAILS IN TWO LINES (Terzo CV, 25 Nov): "...| US work"
+    // then "authorised" alone on a line. A line breaks only between two
+    // details, never inside one; details move up to fill a line; links
+    // drop "https://www." (an ATS still reads them as links); and the
+    // size steps down a little before a third line is used.
+    for (const line of contactLayout(contacts)) { room(12); y -= 11; centred(line.text, line.size, 'F1'); }
 
     let section = '';
+    let skillCol = 0;
     for (; k < lines.length; k++) {
       const raw = lines[k].replace(/\s+$/, '');
       const t = raw.trim();
@@ -417,9 +487,15 @@
       }
       const label = /^([A-Z][\w &/+-]{1,30}):\s+(.+)$/.exec(t);
       if (label && /SKILL|COMPETENC/.test(section)) {
+        // ONE COLUMN FOR EVERY SKILLS LINE (Terzo CV, 25 Nov): each line's
+        // items started where its own label ended, so wrapped lines sat at
+        // five different indents, and "Power BI" broke across two lines.
+        // The items start at one column for the whole section, and a line
+        // breaks only between two items.
         const head = toWinAnsi(label[1] + ': ');
-        const hw = wOf(head, SIZE, true);
-        const pieces = wrapTo(label[2], MAX_WIDTH - hw, SIZE, false);
+        if (!skillCol) skillCol = skillColumn(lines, k);
+        const hw = Math.max(wOf(head, SIZE, true), skillCol);
+        const pieces = wrapItems(label[2], MAX_WIDTH - hw, SIZE);
         pieces.forEach((piece, n) => {
           room(LEADING); y -= LEADING;
           if (n === 0) textAt(MARGIN, SIZE, 'F2', head);

@@ -7,9 +7,8 @@
 // at once. Now:
 //   - education shows the graduation year only, which ATS parsers read as
 //     the education date, so the overlap is gone without changing a date;
-//   - the latest role keeps every bullet, other roles keep four, and roles
-//     that ended over five years ago or lasted under a year keep three,
-//     dropping the bullets least related to the posting first;
+//   - every role keeps every bullet (25 Nov: "i never asked to remove
+//     bullets"; the server's RULE 11b). Tailoring rewrites, never trims;
 //   - Settings > Career focus is sent with every tailoring and puts that
 //     track's skills line first.
 let PASS = 0, FAIL = 0;
@@ -92,9 +91,9 @@ t('a date restored from the profile is the graduation year', /University of Derb
 
 // ── Roles ─────────────────────────────────────────────────────────────
 t('the latest role keeps every bullet', role(out, 'Meta').length === 5, role(out, 'Meta').length);
-t('a role under a year keeps three', role(out, 'SolimHealth').length === 3, role(out, 'SolimHealth').length);
-t('a recent role keeps four', role(out, 'Accenture').length === 4, role(out, 'Accenture').length);
-t('a role that ended over five years ago keeps three', role(out, 'Citigroup').length === 3, role(out, 'Citigroup').length);
+t('a role under a year keeps every bullet', role(out, 'SolimHealth').length === 5, role(out, 'SolimHealth').length);
+t('a recent role keeps every bullet', role(out, 'Accenture').length === 6, role(out, 'Accenture').length);
+t('a role that ended over five years ago keeps every bullet', role(out, 'Citigroup').length === 5, role(out, 'Citigroup').length);
 t('the bullet the posting cares about stays ("pre-sales" for Sales)', role(out, 'Accenture').some((l) => /pre-sales bids/.test(l)), role(out, 'Accenture').join(' / '));
 t('running it again changes nothing', P.polishCv(out, { today, asked: ['Sales', 'Python'] }).text === out, 'second run differs');
 const single = 'Max Okafor\nEngineer\nDublin, Ireland  |  max@example.com\n\nPROFESSIONAL EXPERIENCE\nAcme January 2010 - March 2012\nEngineer\n' + [1, 2, 3, 4, 5].map((n) => b('Did thing ' + n + ' well.')).join('\n') + '\n';

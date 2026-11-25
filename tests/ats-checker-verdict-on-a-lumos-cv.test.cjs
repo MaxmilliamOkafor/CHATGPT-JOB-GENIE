@@ -48,9 +48,10 @@ t('no benefits in Skills', !/\b(?:FSA|HSA|T-Mobile|Employee Assistance)\b/.test(
 t('no "Core Competencies" row of benefits', !/Core Competencies/.test(skills), skills);
 t('no posting word after the opening verb', !/^• \w+ \(/m.test(out), out);
 t('no posting word inside a name ("GitHub (...) Actions")', !/GitHub \([^)]*\) Actions/.test(out), out);
-t('the copied Excel bullet appears once', (out.match(/Replaced a 40 tab Excel reporting pack/g) || []).length === 1, out);
-t('the copied training bullet appears once', (out.match(/Trained 24 analysts/g) || []).length === 1, out);
-t('the older Citi role keeps a bullet of its own', /Junior Analyst[^\n]*\n• Built the weekly variance report/.test(out), out);
+// Every bullet is kept (25 Nov): a copy with no own bullet to swap in stays.
+const times = (s, re) => (s.match(re) || []).length;
+t('no bullet is taken away', times(out, /Replaced a 40 tab Excel reporting pack/g) === times(CV, /Replaced a 40 tab Excel reporting pack/g) && times(out, /Trained 24 analysts/g) === times(CV, /Trained 24 analysts/g), out);
+t('the older Citi role keeps its own bullet', /Junior Analyst[^\n]*\n(?:• [^\n]*\n)*• Built the weekly variance report/.test(out), out);
 t('one tense in the Meta role', /• Delivered ranking/.test(out) && /• Held primary on-call/.test(out), out);
 const summary = out.slice(out.indexOf('PROFESSIONAL SUMMARY'), out.indexOf('PROFESSIONAL EXPERIENCE'));
 t('the summary leads with the security work', /security architecture/.test(summary) && /ISO 27001/.test(summary), summary);

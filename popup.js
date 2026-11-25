@@ -1572,6 +1572,16 @@ class ATSTailor {
             g.cv = CvPolish.keywordsAtWork(g.cv, { must, asked, profileText: profileText.length > 200 ? profileText : '', jobDescription: jdText }).text;
           } catch (e) { console.warn('[ATS Tailor] keywords at work skipped:', e && e.message); }
         }
+        // The Skills section a recruiter reads, after every top-up: no lone
+        // filler words, no tool nothing shows, every item capitalised.
+        if (g.cv && CvPolish.skillsARecruiterReads) {
+          // Your own tools stay in your bullets (EKS, ArgoCD, on-call), and
+          // a bullet of yours that shows what the job asks comes back.
+          if (CvPolish.yourToolsStay) {
+            try { g.cv = CvPolish.yourToolsStay(g.cv, { experience: exp, baseCv: typeof p.base_cv === 'string' ? p.base_cv : '', asked }); } catch (e) {}
+          }
+          try { g.cv = CvPolish.skillsARecruiterReads(g.cv, { profileText: profileText.length > 200 ? profileText : '' }); } catch (e) {}
+        }
         if (g.coverLetter) {
           const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
           const loc = [p.city, p.country].filter(Boolean).join(', ') || p.location || '';

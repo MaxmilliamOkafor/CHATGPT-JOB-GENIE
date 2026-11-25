@@ -3183,7 +3183,11 @@
           }
           const where = String((jobInfo && jobInfo.location) || '');
           const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
-          if (cvTextOut) cvTextOut = CvPolish.polishCv(cvTextOut, { careerFocus, usJob: usStyle, authorisedFor, company: (jobInfo && jobInfo.company) || '' }).text;
+          if (cvTextOut) cvTextOut = CvPolish.polishCv(cvTextOut, { careerFocus, usJob: usStyle, authorisedFor, company: (jobInfo && jobInfo.company) || '', posting: (jobInfo && jobInfo.description) || '' }).text;
+          if (cvTextOut && CvPolish.yourToolsStay) {
+            cvTextOut = CvPolish.yourToolsStay(cvTextOut, { experience: [].concat(p.professional_experience || p.work_experience || p.experience || []), baseCv: typeof p.base_cv === 'string' ? p.base_cv : '' });
+          }
+          if (cvTextOut && CvPolish.skillsARecruiterReads) cvTextOut = CvPolish.skillsARecruiterReads(cvTextOut, {});
           if (coverTextOut) {
             const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
             coverTextOut = CvPolish.polishLetter(coverTextOut, { usStyle, name, location: [p.city, p.country].filter(Boolean).join(', '),
@@ -3195,6 +3199,8 @@
             }
             if (CvPolish.letterFloor) coverTextOut = CvPolish.letterFloor(coverTextOut, { cvText: cvTextOut || '', jobTitle: (jobInfo && jobInfo.title) || '',
               company: (jobInfo && jobInfo.company) || '', jobDescription: (jobInfo && jobInfo.description) || '' });
+            // Read last, as in the popup.
+            if (CvPolish.letterReadsOnce) coverTextOut = CvPolish.letterReadsOnce(coverTextOut, { cvText: cvTextOut || '', jobTitle: (jobInfo && jobInfo.title) || '' });
           }
         }
       } catch (e) {}

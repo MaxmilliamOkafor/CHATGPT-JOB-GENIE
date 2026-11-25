@@ -493,6 +493,9 @@
   // after a past-tense verb, never between two words of a name.
   function GLOSS_FITS(body, at, hit) {
     if (at === 0) return false;
+    // Never beside a bracket already there: "(MLOps) (distributed
+    // systems at scale, ...)" stacked two (Terzo CV, 25 Nov).
+    if (/^\s*\(/.test(body.slice(at + hit.length)) || /\)\s*$/.test(body.slice(0, at))) return false;
     if (/^[A-Za-z]+ed$/.test(hit) && !/^[A-Z]{2,}/.test(hit)) return false;
     const rest = body.slice(at + hit.length);
     if (/^[A-Z0-9]/.test(hit) && /^\s+[A-Z][\w.+#-]*/.test(rest) && !/^\s+(?:I|A)\b/.test(rest)) return false;
@@ -555,30 +558,43 @@
         if (!used.some((u) => sameAs(u, m[2]))) return m[2].trim();
       }
     }
+    // The profile's saved experience is JSON (the popup passes it that
+    // way): the role's own entry runs from its title to the next "}",
+    // and its bullets are the sentences quoted inside it.
+    const flat = String(profileText);
+    let from = flat.toLowerCase().indexOf(core);
+    while (from !== -1) {
+      const close = flat.indexOf('}', from);
+      const entry = flat.slice(from, close === -1 ? from + 3000 : close);
+      const said = entry.match(/"((?:[^"\\]|\\.){40,500})"/g) || [];
+      for (const q of said) {
+        const s = JSON.parse(q).replace(/^\s*(?:[•●▪◦‣∙·]|-|\*)\s+/, '').trim();
+        if (/^[A-Z][a-z]+/.test(s) && /\s/.test(s) && !used.some((u) => sameAs(u, s))) return s;
+      }
+      from = flat.toLowerCase().indexOf(core, from + core.length);
+    }
     return '';
   }
   function noRepeatedBullets(lines, changes, profileText) {
     const roles = experienceRoles(lines);
-    const drop = new Set();
+    // A copy is swapped for that role's own bullet from your profile; with
+    // none found it stays. A bullet is never deleted (25 Nov).
     const swap = new Map();
     const seen = [];
     const all = roles.flatMap((r) => r.bullets.map((i) => BULLET.exec(lines[i])[2]));
     for (const r of roles) {
-      let left = r.bullets.length;
       for (const i of r.bullets) {
         const body = BULLET.exec(lines[i])[2];
         if (seen.some((s) => sameAs(s, body))) {
-          if (left > 1) { drop.add(i); left--; continue; }
-          const own = ownBulletFromProfile(lines, r, profileText, all.concat(seen));
-          if (own) { swap.set(i, own); seen.push(own); } else drop.add(i);
-          continue;
+          const own = ownBulletFromProfile(lines, r, profileText, all.concat(seen, [...swap.values()]));
+          if (own) { swap.set(i, own); seen.push(own); continue; }
         }
         seen.push(body);
       }
     }
-    if (!drop.size && !swap.size) return lines;
+    if (!swap.size) return lines;
     changes.push('repeated bullet');
-    return lines.map((l, i) => (swap.has(i) ? BULLET.exec(l)[1] + swap.get(i) : l)).filter((l, i) => !drop.has(i));
+    return lines.map((l, i) => (swap.has(i) ? BULLET.exec(l)[1] + swap.get(i) : l));
   }
 
   // ── ONE TENSE IN A ROLE (25 Nov) ─────────────────────────────────────
@@ -726,7 +742,9 @@
       }
     }
     lines = educationYearOnly(lines, changes);
-    lines = olderRolesCondensed(lines, o.asked, changes, o.today);
+    // olderRolesCondensed no longer runs (25 Nov): every bullet is kept,
+    // as the server's RULE 11b says. Tailoring rewrites a bullet; it
+    // never takes one away.
     lines = noPerksInSkills(lines, o.posting || "", o.profileText || "", changes);
     lines = backedSkillsOnly(lines, o.profileText || '', changes, o.asked);
     lines = noRepeatedBullets(lines, changes, o.profileText || "");
@@ -798,6 +816,170 @@
     if (!changed) return lines;
     changes.push('perk not a skill');
     return out.filter((l, i) => !(i > at && i < end && l === '' && lines[i] !== ''));
+  }
+
+  // ── YOUR TOOLS STAY IN YOUR BULLETS (Terzo CV, 25 Nov) ───────────────
+  // The rewrite turned "AWS microservices on EKS" into "AWS (cloud
+  // infrastructure) microservices", "service-level objectives" into
+  // "formal reliability targets", and left out the Jenkins to GitHub
+  // Actions and ArgoCD bullet on a job asking for CI/CD. An ATS checker
+  // then read Kubernetes, CI/CD and SLO as "in skills, absent from the
+  // work". Two rules, from your own saved bullets only:
+  //   1. A rewritten bullet that lost a tool your own bullet named goes
+  //      back to your own words (the rewrite rule the tailoring is given:
+  //      "keep the candidate's original sentence unchanged instead").
+  //   2. A bullet of yours the rewrite left out comes back under its role
+  //      (one per role, roles under five bullets) when it shows something
+  //      the posting asks for that nothing else in the experience shows.
+  // Nothing is invented: every word comes from your profile.
+  function profileBullets(opts) {
+    const out = [];
+    const push = (employer, body) => {
+      const s = String(body || '').replace(/^\s*(?:[•●▪◦‣∙·]|-|\*)\s+/, '').trim();
+      if (employer && s.length >= 30 && /\s/.test(s)) out.push({ employer: String(employer).trim(), body: s });
+    };
+    for (const job of [].concat(opts.experience || [])) {
+      if (!job || typeof job !== 'object') continue;
+      const employer = job.company || job.employer || job.organisation || job.organization || job.company_name || '';
+      for (const key of ['bullets', 'achievements', 'responsibilities', 'highlights', 'description', 'details', 'accomplishments']) {
+        const v = job[key];
+        if (Array.isArray(v)) v.forEach((x) => push(employer, typeof x === 'string' ? x : (x && (x.text || x.description)) || ''));
+        else if (typeof v === 'string') v.split(/\n|(?:^|\s)•\s/).forEach((x) => push(employer, x));
+      }
+    }
+    if (opts.baseCv) for (const b of cvBulletEmployers(opts.baseCv)) push(b.employer, b.body);
+    return out;
+  }
+  const sameEmployer = (a, b) => { const x = String(a).toLowerCase().trim(), y = String(b).toLowerCase().trim(); return !!x && !!y && (x === y || x.indexOf(y) === 0 || y.indexOf(x) === 0); };
+  function toolsIn(text) {
+    const T = root.KeywordTaxonomy;
+    if (!T || typeof T.sweep !== 'function') return [];
+    try {
+      return T.sweep(text).map((x) => x.label).filter((l) => !VAGUE_SKILL.test(l) && (() => { try { return TOOL_KIND.has(T.categoryOf(l)); } catch (e) { return false; } })());
+    } catch (e) { return []; }
+  }
+  function yourToolsStay(text, opts) {
+    const o = opts || {};
+    const mine = profileBullets(o);
+    if (!mine.length) return text;
+    const T = root.KeywordTaxonomy;
+    const shows = (hay, term) => (T && typeof T.appearsIn === 'function' ? (() => { try { return T.appearsIn(hay, term); } catch (e) { return false; } })() : new RegExp('(?:^|[^\\w])' + esc(term) + '(?![\\w])', 'i').test(hay));
+    const lines = String(text || '').split('\n');
+    // Each experience bullet, with its role's employer and last line.
+    const roles = [];
+    let inExp = false, employer = '', prevBullet = true, cur = null;
+    lines.forEach((raw, i) => {
+      const t = raw.trim();
+      if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; prevBullet = true; return; }
+      if (isHeading(t)) { inExp = false; return; }
+      if (!inExp || !t) return;
+      const b = BULLET.exec(raw);
+      if (b) { if (cur) cur.bullets.push(i); prevBullet = true; return; }
+      if (prevBullet) { employer = t.split('\t')[0].trim(); cur = { employer, bullets: [], head: i }; roles.push(cur); }
+      cur.last = i;
+      prevBullet = false;
+    });
+    const share1 = (a, b) => { const A = [...SIG_WORDS(a)]; const B = SIG_WORDS(b); return A.length ? A.filter((w) => B.has(w)).length / A.length : 0; };
+    const share = (a, b) => Math.max(share1(a, b), share1(b, a));
+    // The word itself: the taxonomy files on-call with incident response,
+    // and a rewrite that kept only the second still lost the first.
+    const literal = (hay, term) => new RegExp('(?:^|[^\\w-])' + esc(term) + '(?![\\w-])', 'i').test(hay);
+    const implied = (hay, term) => shows(hay, term) || (T && typeof T.impliedIn === 'function' && (() => { try { return T.impliedIn(hay, term); } catch (e) { return false; } })());
+    const asked = (o.asked || []).map((x) => String(x || '').trim()).filter((x) => x.length > 1);
+    const out = lines.slice();
+    const used = new Set();
+    let changed = false;
+    // 1. A rewrite that lost your tool.
+    for (const r of roles) {
+      for (const i of r.bullets) {
+        const m = BULLET.exec(out[i]);
+        let best = null, score = 0;
+        mine.forEach((s, k) => { if (!sameEmployer(s.employer, r.employer)) return; const sc = share(s.body, m[2]); if (sc > score) { score = sc; best = k; } });
+        if (best === null || score < 0.5) continue;
+        used.add(best);
+        // A tool you named, or a word the posting asks for (on-call), that
+        // your bullet had and the rewrite lost.
+        const lost = toolsIn(mine[best].body).filter((tool) => !shows(m[2], tool))
+          .concat(asked.filter((term) => literal(mine[best].body, term) && !literal(m[2], term)));
+        if (lost.length) { out[i] = m[1] + mine[best].body; changed = true; }
+      }
+    }
+    // 2. EVERY BULLET IS KEPT (25 Nov, server RULE 11b): "i never asked to
+    // remove bullets". Where a role came back with fewer bullets than your
+    // profile gives it, the ones the rewrite left out come back, in your
+    // order. Only as many as are missing, so a rewrite that changed a
+    // bullet's words past recognition is never doubled.
+    const adds = [];
+    for (const r of roles) {
+      const own = [];
+      mine.forEach((s, k) => { if (sameEmployer(s.employer, r.employer) && !own.some((j) => share(mine[j].body, s.body) >= 0.8)) own.push(k); });
+      let missing = own.length - r.bullets.length;
+      if (missing <= 0) continue;
+      const matched = (k) => r.bullets.some((i) => share(mine[k].body, BULLET.exec(out[i])[2]) >= 0.5);
+      const lead = r.bullets.length ? BULLET.exec(out[r.bullets[0]])[1] : '• ';
+      own.forEach((k, n) => {
+        if (missing <= 0 || used.has(k) || matched(k)) return;
+        // After the bullet that holds your previous one, else the role's end.
+        let at = r.bullets.length ? r.bullets[r.bullets.length - 1] : r.last;
+        for (let p = n - 1; p >= 0; p--) {
+          const hit = r.bullets.find((i) => share(mine[own[p]].body, BULLET.exec(out[i])[2]) >= 0.5);
+          if (hit !== undefined) { at = hit; break; }
+        }
+        used.add(k); missing--;
+        adds.push({ at, seq: adds.length, line: lead + mine[k].body });
+      });
+    }
+    adds.sort((a, b) => b.at - a.at || b.seq - a.seq).forEach((a) => { out.splice(a.at + 1, 0, a.line); changed = true; });
+    return changed ? out.join('\n') : text;
+  }
+
+  // ── THE SKILLS SECTION, READ LAST (Terzo CV, 25 Nov) ─────────────────
+  // "Domain: SLO, Containerisation, ..., Security, Architecture, Policy,
+  // Ray, Tradeoffs, Automation" and a lower-case "observability": words
+  // from the posting's prose ("Privacy Policy", "technical tradeoffs") and
+  // a tool (Ray) nothing in the CV or profile shows. This runs after the
+  // keyword top-up, so nothing puts them back:
+  //   - a lone word that names no skill a recruiter could ask about goes;
+  //   - a named tool goes unless the CV's work or your profile shows it
+  //     (a practice the posting asks for, like SLOs, stays);
+  //   - a lower-case item gets its capital ("Observability").
+  const VAGUE_SKILL = /^(?:security|architecture|policy|policies|tradeoffs?|trade-offs?|automation|ai|technology|innovation|strategy|quality|scale|scalability|performance|reliability|efficiency|operations|delivery|execution|impact|growth|excellence|best practices|systems?|platforms?|infrastructure|engineering|development|solutions?|processes?|tools?|tooling|data)$/i;
+  const TOOL_KIND = new Set(['Programming Languages', 'Programming', 'Frameworks', 'Cloud & DevOps', 'Machine Learning', 'Data Engineering', 'Databases', 'Distributed Systems', 'Security Tools', 'Tools']);
+  function skillsARecruiterReads(text, opts) {
+    const o = opts || {};
+    const lines = String(text || '').split('\n');
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return text;
+    let end = at + 1;
+    while (end < lines.length && !/^[A-Z][A-Z &/]{3,}$/.test(lines[end].trim())) end++;
+    const evidence = lines.slice(0, at).concat(lines.slice(end)).join('\n') + '\n' + (o.profileText || '');
+    const thin = String(o.profileText || '').length < 200;
+    const T = root.KeywordTaxonomy;
+    const shown = (term) => {
+      if (T && typeof T.appearsIn === 'function') { try { if (T.appearsIn(evidence, term)) return true; } catch (e) {} }
+      return new RegExp('(?:^|[^\\w+#])' + esc(term) + '(?![\\w+#])', 'i').test(evidence);
+    };
+    // A product name: one capitalised word or a CamelCase name, in a tool
+    // category. An acronym (SLO, CDC) is a practice as often as a product.
+    const namedTool = (term) => /^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*$/.test(term) && !SOFT_SKILL_ITEM.test(term)
+      && !/(?:i[sz]ation|ing|ity|ment|ance|ence|ics|ism|ture|ure|ops)$/i.test(term)
+      && T && typeof T.categoryOf === 'function' && (() => { try { return TOOL_KIND.has(T.categoryOf(term)); } catch (e) { return false; } })();
+    const out = lines.slice();
+    let changed = false;
+    for (let i = at + 1; i < end; i++) {
+      const m = /^(\s*[^:]{1,40}:\s*)(.*)$/.exec(out[i]);
+      if (!m || /languages?|spoken/i.test(m[1])) continue;
+      const items = m[2].split(/\s*,\s*/).filter(Boolean);
+      const kept = items.filter((item) => {
+        const term = item.trim().replace(/\s*\([^)]*\)\s*$/, '');
+        if (VAGUE_SKILL.test(term)) return false;
+        if (!thin && namedTool(term) && !shown(term)) return false;
+        return true;
+      }).map((item) => (/^[a-z][a-z]/.test(item) && !/[A-Z]/.test(item) ? item.charAt(0).toUpperCase() + item.slice(1) : item));
+      if (kept.join(', ') !== items.join(', ')) { out[i] = kept.length ? m[1] + kept.join(', ') : ''; changed = true; }
+    }
+    if (!changed) return text;
+    return out.filter((l, i) => !(i > at && i < end && l === '' && lines[i] !== '')).join('\n');
   }
 
   const SECTION_HEAD = /^[A-Z][A-Z &/]{3,}$/;
@@ -2480,7 +2662,7 @@
     // A letter still opening "I am applying for the X role at Y." opens
     // with what the role asks for instead, and the proof lines follow.
     const firstAt = Object.keys(split).map(Number).sort((a, b) => a - b)[0];
-    const open = firstAt !== undefined ? /^I am (?:applying|writing to apply) for (the .+? (?:role|position))(?: at ([^.]+))?\.$/i.exec((split[firstAt][0] || '').trim()) : null;
+    const open = firstAt !== undefined ? /^I am (?:applying|writing to apply) for (the .+? (?:role|position))(?: at ([^.,]+))?(?:,[^.]*)?\.$/i.exec((split[firstAt][0] || '').trim()) : null;
     if (open) {
       const needs = picked.map((p) => phrase(p.term, split[p.i][p.k]));
       const at = open[2] ? ' at ' + open[2].trim() : '';
@@ -3064,7 +3246,9 @@
       // The employer the CV gives the work.
       let lastAt = '';
       sents = sents.map((s) => {
-        const m = /^(?:At ([A-Z][\w&.' -]{1,40}),\s+I|I also)\s+(.+)$/.exec(s);
+        // "I led the security architecture..." after a Meta sentence was
+        // Accenture's work (Terzo letter, 25 Nov): a plain "I <verb>" too.
+        const m = /^(?:At ([A-Z][\w&.' -]{1,40}),\s+I|I also|I(?= (?!am\b|would\b|will\b|can\b|have a\b|look\b|bring\b|hope\b|believe\b|want\b)[a-z]+\b))\s+(.+)$/.exec(s);
         if (!m) return s;
         const said = m[1] || lastAt;
         const hit = bullets.find((b) => sameAs(b.body, m[2]));
@@ -3079,7 +3263,7 @@
         const parts = [];
         let cur = [];
         sents.forEach((s, k) => {
-          if (k && /^At [A-Z]/.test(s) && cur.length && cur.join(' ').split(/\s+/).length >= 25) { parts.push(cur.join(' ')); cur = []; }
+          if (k && /^At [A-Z]/.test(s) && cur.length && cur.join(' ').split(/\s+/).length >= 12) { parts.push(cur.join(' ')); cur = []; }
           cur.push(s);
         });
         if (cur.length) parts.push(cur.join(' '));
@@ -3139,7 +3323,7 @@
     return lines.join('\n');
   }
 
-  const api = { polishCv, polishLetter, letterReadsOnce, noPerksInSkills, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { polishCv, polishLetter, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
