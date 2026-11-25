@@ -66,13 +66,14 @@ ${group('cover_letter', 'Cover Letter', false)}
   await page.waitForTimeout(800);
   const files = () => page.evaluate(() => ({ cv: (document.getElementById('resume').files[0] || {}).name || '', cover: (document.getElementById('cover_letter').files[0] || {}).name || '' }));
   const f1 = await files();
-  check('the CV attaches', /_CV\.docx$/.test(f1.cv), JSON.stringify(f1));
-  check('the cover letter attaches', /_Cover_Letter\.docx$/.test(f1.cover), JSON.stringify([f1, res]));
+  // PDF first since 25 Nov: this field takes PDF.
+  check('the CV attaches', /_CV\.pdf$/.test(f1.cv), JSON.stringify(f1));
+  check('the cover letter attaches', /_Cover_Letter\.pdf$/.test(f1.cover), JSON.stringify([f1, res]));
   // Another autofill tool presses "Enter manually" on the cover letter.
   await page.evaluate(() => window.enterManually('cover_letter'));
   await page.waitForTimeout(6000);
   const f2 = await files();
-  check('...and attaches again when another tool takes it off', /_Cover_Letter\.docx$/.test(f2.cover), JSON.stringify(f2));
+  check('...and attaches again when another tool takes it off, as a PDF too', /_Cover_Letter\.pdf$/.test(f2.cover), JSON.stringify(f2));
   await ctx.close();
   console.log(failed ? `\n${failed} failed` : '\nall passed');
   process.exit(failed ? 1 : 0);

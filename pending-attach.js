@@ -70,8 +70,11 @@
       const bin = atob(String(d.b64).split(',').pop());
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return new File([bytes], d.name, { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', lastModified: Date.now() });
+      return new File([bytes], d.name, { type: /\.pdf$/i.test(d.name) ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', lastModified: Date.now() });
     };
+    // PDF first (25 Nov), the DOCX for a field that refuses it.
+    const filesOf = (d) => (d.pdf && d.pdf.b64 ? { file: fileOf(d.pdf), alternatives: [fileOf(d)] } : { file: fileOf(d), alternatives: [] });
+    const namesOf = (d) => [d.name].concat(d.pdf && d.pdf.name ? [d.pdf.name] : []);
     // Told twice: a page that moves on straight after the attach can drop
     // the first note.
     // Written to storage straight from the page as well, which survives
@@ -106,13 +109,13 @@
         for (const kind of Object.keys(W.docs)) {
           const d = W.docs[kind];
           // Already holding this file (the popup's attach worked after all).
-          if (inputs.some((el) => Array.from(el.files || []).some((f) => f.name === d.name))) { delete W.docs[kind]; told(kind); continue; }
+          if (inputs.some((el) => Array.from(el.files || []).some((f) => namesOf(d).includes(f.name)))) { delete W.docs[kind]; told(kind); continue; }
           const matches = (el) => kindOf(el) === kind || (kind === 'cv' && inputs.length === 1 && kindOf(el) !== 'cover');
           if (!inputs.some(matches)) continue;
           // The field holding the file is the attach, whether or not the
           // page shows a sign of it, and the note goes the moment it does:
           // the page may move on before the confirmation wait is over.
-          const holds = () => Array.from(document.querySelectorAll('input[type="file"]')).some((el) => Array.from(el.files || []).some((f) => f.name === d.name));
+          const holds = () => Array.from(document.querySelectorAll('input[type="file"]')).some((el) => Array.from(el.files || []).some((f) => namesOf(d).includes(f.name)));
           let noted = false;
           const note = () => { if (noted) return; noted = true; delete W.docs[kind]; told(kind); };
           window.__JG_FILE_ATTACH_AUTHORISED__ = true;
@@ -124,7 +127,7 @@
           document.addEventListener('change', onChange, true);
           document.addEventListener('input', onChange, true);
           const watchHold = setInterval(onChange, 50);
-          try { r = await A.replace({ doc: document, file: fileOf(d), kind, matches }); } catch (e) { r = null; } finally {
+          try { const o = filesOf(d); r = await A.replace({ doc: document, file: o.file, alternatives: o.alternatives, kind, matches }); } catch (e) { r = null; } finally {
             window.__JG_FILE_ATTACH_AUTHORISED__ = false; clearInterval(watchHold);
             document.removeEventListener('change', onChange, true); document.removeEventListener('input', onChange, true);
           }
@@ -171,8 +174,11 @@
       const bin = atob(String(d.b64).split(',').pop());
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-      return new File([bytes], d.name, { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', lastModified: Date.now() });
+      return new File([bytes], d.name, { type: /\.pdf$/i.test(d.name) ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', lastModified: Date.now() });
     };
+    // PDF first (25 Nov), the DOCX for a field that refuses it.
+    const filesOf = (d) => (d.pdf && d.pdf.b64 ? { file: fileOf(d.pdf), alternatives: [fileOf(d)] } : { file: fileOf(d), alternatives: [] });
+    const namesOf = (d) => [d.name].concat(d.pdf && d.pdf.name ? [d.pdf.name] : []);
     const shows = (name) => { const stem = String(name || '').replace(/\.[a-z0-9]+$/i, ''); const t = (document.querySelector('form') || document.body).textContent || ''; return !!stem && stem.length > 4 && (t.indexOf(name) !== -1 || t.indexOf(stem) !== -1); };
     let busy = false;
     const tick = async () => {
@@ -187,11 +193,11 @@
           const matches = (el) => kindOf(el) === kind || (kind === 'cv' && inputs.length === 1 && kindOf(el) !== 'cover');
           const field = inputs.filter(matches);
           if (!field.length) continue;
-          const holds = field.some((el) => Array.from(el.files || []).some((f) => f.name === d.name));
-          if (holds || shows(d.name)) continue;
+          const holds = field.some((el) => Array.from(el.files || []).some((f) => namesOf(d).includes(f.name)));
+          if (holds || namesOf(d).some(shows)) continue;
           K.tries[kind] = (K.tries[kind] || 0) + 1;
           window.__JG_FILE_ATTACH_AUTHORISED__ = true;
-          try { await A.replace({ doc: document, file: fileOf(d), kind, matches }); } catch (e) {} finally { window.__JG_FILE_ATTACH_AUTHORISED__ = false; }
+          try { const o = filesOf(d); await A.replace({ doc: document, file: o.file, alternatives: o.alternatives, kind, matches }); } catch (e) {} finally { window.__JG_FILE_ATTACH_AUTHORISED__ = false; }
         }
       } finally { busy = false; }
     };

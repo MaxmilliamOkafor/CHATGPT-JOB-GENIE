@@ -137,11 +137,10 @@
 
   // WHAT THIS FIELD WILL TAKE, IN THE ORDER WE WOULD RATHER SEND IT.
   //
-  // DOCX is always first: it is the format the document was reviewed
-  // in, it parses cleanly everywhere, and it is what a recruiter can
-  // open and edit. The alternatives are built from the same text and
-  // exist for the one case that used to end the run -- a field
-  // publishing accept=".pdf".
+  // The caller's file first (a tailored document goes as a PDF since
+  // 25 Nov: almost every field takes one), then the alternatives built
+  // from the same text (the DOCX, then plain text) for a field that
+  // refuses it.
   function chooseFile(input, file, alternatives) {
     for (const candidate of [file].concat(alternatives || [])) {
       if (candidate && accepts(input, candidate)) return candidate;
@@ -280,7 +279,7 @@
         if (candidate !== file) {
           last.converted = candidate.name.split('.').pop().toLowerCase();
           last.message = 'Attached as ' + last.converted.toUpperCase()
-            + ': this field would not take the DOCX.';
+            + ': this field would not take the ' + String(file.name || '').split('.').pop().toUpperCase() + '.';
         }
         return last;
       }

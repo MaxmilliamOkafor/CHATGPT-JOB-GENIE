@@ -888,6 +888,8 @@
           : (buildDocxFileFromText(message.cvText || '', message.cvFileName, 'cv')
              || (message.cvPdf ? createPDFFile(message.cvPdf, message.cvFileName || 'Resume.pdf') : null));
         cvFile = cvF; filesLoaded = !!cvF;
+        if (message.cvText) cvPlainText = message.cvText;
+        if (message.coverText) coverLetterText = message.coverText;
         // Cover letter: same priority
         const coF = message.coverDocx
           ? createDocxFile(message.coverDocx, message.coverDocxFileName || 'Cover_Letter.docx')
@@ -1252,6 +1254,8 @@
             coverFile = (_coverTxt && buildDocxFileFromText(_coverTxt, pdfResult.cover && pdfResult.cover.filename, 'cover'))
               || (pdfResult.cover ? createPDFFile(pdfResult.cover.base64 || pdfResult.cover, pdfResult.cover.filename || 'Cover_Letter.pdf') : null);
             filesLoaded = !!cvFile;
+            if (typeof tailoredCV === 'string' && tailoredCV) cvPlainText = tailoredCV;
+            if (_coverTxt) coverLetterText = _coverTxt;
             
             forceEverything();
             ultraFastReplace();
@@ -1363,9 +1367,10 @@
           if (!window.JobGenieAttachments) throw new Error('Reload this application page to load the updated attachment engine.');
           window.__JG_FILE_ATTACH_AUTHORISED__ = true;
           try {
+            const order = given ? { file, alternatives: [] } : pdfFirst(file, text || '');
             let result = await window.JobGenieAttachments.replace({
-              doc: document, file, kind: type, matches: type === 'cv' ? isCVField : isCoverField,
-              alternatives: alternativeFiles(text || '', file.name),
+              doc: document, file: order.file, kind: type, matches: type === 'cv' ? isCVField : isCoverField,
+              alternatives: given ? alternativeFiles(text || '', file.name) : order.alternatives,
             });
             // No upload field for the cover letter means the form wants
             // it typed. See pasteCoverLetterText.
@@ -1626,6 +1631,8 @@
             || createPDFFile(result.cvPDF.base64 || result.cvPDF, result.cvPDF.filename || 'Resume.pdf');
           coverFile = buildDocxFileFromText(_covTxt, result.coverPDF?.filename || 'Cover_Letter.docx', 'cover');
           filesLoaded = !!cvFile;
+          if (_cvTxt) cvPlainText = _cvTxt;
+          if (_covTxt) coverLetterText = _covTxt;
           
           // Cache in storage
           chrome.storage.local.set({
@@ -1936,7 +1943,11 @@
       let style = null;
       try { style = typeof DocxGenerator !== 'undefined' && DocxGenerator.getLetterStyle ? DocxGenerator.getLetterStyle() : null; } catch (e) {}
       const isLetter = /^\s*dear\b/im.test(text);
-      const pdf = TextPdf.build(text, isLetter && style && style.signature ? { signature: style.signature } : {});
+      // A CV is laid out as its DOCX is (TextPdf.buildCv); a letter keeps
+      // its plain page and signature.
+      const pdf = !isLetter && typeof TextPdf.buildCv === 'function'
+        ? TextPdf.buildCv(text)
+        : TextPdf.build(text, isLetter && style && style.signature ? { signature: style.signature } : {});
       if (!pdf) return null;
       const bytes = new Uint8Array(pdf.length);
       for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xff;
@@ -1958,7 +1969,25 @@
     }
   }
 
-  /** DOCX first, then the formats a stricter field might accept instead. */
+  // ============ PDF FIRST (25 Nov) ============
+  //
+  // Almost every upload field takes a PDF and some take nothing else,
+  // while a field that takes only Word is rare. So a tailored CV or
+  // letter goes to the form as a PDF built from its reviewed text, with
+  // the DOCX next and plain text last, for a field that refuses the PDF.
+  // A file of your own (the CV uploaded on the website) goes as it is.
+  function pdfFirst(file, text) {
+    if (!file) return { file, alternatives: [] };
+    if (!text || !String(text).trim() || !/\.docx$/i.test(file.name || '')) {
+      return { file, alternatives: alternativeFiles(text || '', file.name) };
+    }
+    const pdf = buildPdfFileFromText(text, file.name);
+    if (!pdf) return { file, alternatives: alternativeFiles(text, file.name) };
+    const txt = buildTxtFileFromText(text, file.name);
+    return { file: pdf, alternatives: [file].concat(txt ? [txt] : []) };
+  }
+
+  /** The formats a stricter field might accept instead. */
   function alternativeFiles(text, name) {
     const out = [];
     const pdf = buildPdfFileFromText(text, name);
@@ -2045,7 +2074,11 @@
   function _attachedFileNames() {
     const names = [];
     for (const f of [cvFile, coverFile]) {
-      if (f && f.name) names.push(String(f.name).toLowerCase());
+      if (f && f.name) {
+        names.push(String(f.name).toLowerCase());
+        // Its PDF goes to the form first (pdfFirst), under the same name.
+        names.push(String(f.name).toLowerCase().replace(/\.docx$/, '.pdf'));
+      }
     }
     try {
       for (const i of document.querySelectorAll('input[type="file"]')) {
@@ -2371,6 +2404,25 @@
     }
   }
 
+  // The file a field gets in the fast loops: the PDF first, the DOCX for
+  // a field that takes only Word (see pdfFirst). Built once per document,
+  // not on every pass.
+  const _orderMemo = { cv: null, cover: null };
+  function fileFor(input, kind) {
+    const src = kind === 'cv' ? cvFile : coverFile;
+    const text = kind === 'cv' ? cvPlainText : coverLetterText;
+    if (!src) return null;
+    let m = _orderMemo[kind];
+    if (!m || m.src !== src || m.text !== text) m = _orderMemo[kind] = { src, text, order: pdfFirst(src, text) };
+    const all = [m.order.file].concat(m.order.alternatives || []);
+    const A = window.JobGenieAttachments;
+    if (A && typeof A.accepts === 'function') {
+      const ok = all.find((x) => x && A.accepts(input, x));
+      if (ok) return ok;
+    }
+    return m.order.file;
+  }
+
   function _forceCVReplaceImpl() {
     if (!cvFile) return false;
 
@@ -2418,13 +2470,14 @@
       // Already attached -- by input.files, or by the ATS having rendered
       // the filename after clearing the input. Without the second signal
       // this guard never fires on a React-based ATS.
-      if (inputHoldsFile(input, cvFile)) {
+      const file = fileFor(input, 'cv');
+      if (inputHoldsFile(input, file) || inputHoldsFile(input, cvFile)) {
         attached = true;
         return;
       }
 
       const dt = new DataTransfer();
-      dt.items.add(cvFile);
+      dt.items.add(file);
       input.dataset.jgAttachOk = '1';
       input.files = dt.files;
       fireEvents(input);
@@ -2455,13 +2508,14 @@
         if (!isCoverField(input)) return;
 
         // Same two signals as the CV.
-        if (inputHoldsFile(input, coverFile)) {
+        const file = fileFor(input, 'cover');
+        if (inputHoldsFile(input, file) || inputHoldsFile(input, coverFile)) {
           attached = true;
           return;
         }
 
         const dt = new DataTransfer();
-        dt.items.add(coverFile);
+        dt.items.add(file);
         input.dataset.jgAttachOk = '1';
         input.files = dt.files;
         fireEvents(input);
@@ -3247,11 +3301,13 @@
     // displaying its name. Relying on input.files alone meant the run
     // never reported complete on an ATS that clears the input, so the
     // attach loop ran to its 30-second timeout every time.
-    const cvOk = !cvFile || fileInputs.some((i) => isCVField(i) && inputHoldsFile(i, cvFile))
-      || pageShowsAttachment(cvFile.name);
+    // The PDF goes first (pdfFirst), so either version counts as attached.
+    const asPdf = (f) => String((f && f.name) || '').replace(/\.docx$/i, '.pdf');
+    const cvOk = !cvFile || fileInputs.some((i) => isCVField(i) && (inputHoldsFile(i, cvFile) || inputHoldsFile(i, fileFor(i, 'cv'))))
+      || pageShowsAttachment(cvFile.name) || pageShowsAttachment(asPdf(cvFile));
     const coverOk = (!coverFile && !coverLetterText) ||
-      (coverFile && pageShowsAttachment(coverFile.name)) ||
-      fileInputs.some((i) => isCoverField(i) && inputHoldsFile(i, coverFile)) ||
+      (coverFile && (pageShowsAttachment(coverFile.name) || pageShowsAttachment(asPdf(coverFile)))) ||
+      fileInputs.some((i) => isCoverField(i) && (inputHoldsFile(i, coverFile) || inputHoldsFile(i, fileFor(i, 'cover')))) ||
       Array.from(document.querySelectorAll('textarea')).some((t) => /cover/i.test((t.labels?.[0]?.textContent || t.name || t.id || '')) && (t.value || '').trim().length > 0);
 
     return cvOk && coverOk;
@@ -3573,12 +3629,13 @@
         ['cover', coverFile, isCoverField, coverLetterText],
       ]) {
         try {
+          const order = pdfFirst(file, source);
           outcomes[kind] = file
             ? await window.JobGenieAttachments.replace({
-              doc: document, file, kind, matches,
-              alternatives: alternativeFiles(source, file.name),
+              doc: document, file: order.file, kind, matches,
+              alternatives: order.alternatives,
             })
-            : { success: false, message: 'No current DOCX. Tailor this document again.' };
+            : { success: false, message: 'No current CV or cover letter. Tailor this document again.' };
           // A COVER LETTER WITH NO UPLOAD FIELD IS NOT A DEAD END.
           //
           // Plenty of forms take the cover letter as a textarea and
@@ -3902,6 +3959,7 @@
           || createPDFFile(pdfResult.cv.base64 || pdfResult.cv, pdfResult.cv.filename || 'Resume.pdf');
         coverFile = buildDocxFileFromText(coverLetterText, 'Cover_Letter.docx', 'cover');
         filesLoaded = !!cvFile;
+        if (typeof tailoredCV === 'string' && tailoredCV) cvPlainText = tailoredCV;
         
         // Cache for future use
         chrome.storage.local.set({

@@ -131,7 +131,7 @@ function backgroundAttachmentSetup({cv=true,cover=true,throwCv=false}={}) {
  const start=source.indexOf('  async function attachPreparedDocuments()'),end=source.indexOf('  function loadFilesAndStart(',start);
  const calls=[];
  const ctx={cvFile:cv?{name:'CV.docx'}:null,coverFile:cover?{name:'Letter.docx'}:null,isCVField(){},isCoverField(){},stopAttachLoops(){},document:{},
- alternativeFiles:()=>[],cvPlainText:'',coverLetterText:'',
+ alternativeFiles:()=>[],pdfFirst:(file)=>({file,alternatives:[]}),cvPlainText:'',coverLetterText:'',
  window:{JobGenieAttachments:{async replace({kind}){calls.push(kind);if(kind==='cv'&&throwCv)throw Error('Upload rejected');return {success:true};}}}};
  vm.runInNewContext(source.slice(start,end)+'\nthis.attach=attachPreparedDocuments;',ctx);
  return {ctx,calls};
@@ -139,7 +139,7 @@ function backgroundAttachmentSetup({cv=true,cover=true,throwCv=false}={}) {
 test('background attachment does not report both files attached when cover is missing',async()=>{
  const {ctx,calls}=backgroundAttachmentSetup({cover:false});const result=await ctx.attach();
  assert.equal(result.success,false);assert.equal(result.cv.success,true);assert.equal(result.cover.success,false);
- assert.deepEqual(calls,['cv']);assert.match(result.message,/Cover letter: No current DOCX/);
+ assert.deepEqual(calls,['cv']);assert.match(result.message,/Cover letter: No current CV or cover letter/);
  assert.equal(ctx.window.__JG_FILE_ATTACH_AUTHORISED__,false);
 });
 test('background attachment still tries the cover after a CV upload throws',async()=>{

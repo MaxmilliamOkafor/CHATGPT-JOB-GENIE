@@ -184,7 +184,7 @@
           </span>
         </div>
         <div id="letterStyleSetting"></div>
-        <p class="setting-help">Every cover letter uses this template and is signed with your signature, in the DOCX and in the PDF a form gets when it refuses DOCX.</p>
+        <p class="setting-help">Every cover letter uses this template and is signed with your signature, in the PDF and in the Word version.</p>
 
         <!-- AI Page Autofill Toggle - master kill-switch for the autofill engine -->
         <div class="setting-row autofill-setting">
@@ -969,7 +969,8 @@
             </div>
           </div>
           <div class="document-actions">
-            <button id="downloadCv" class="btn btn-small btn-icon-only" title="Download CV (DOCX)" aria-label="Download CV as DOCX">⬇️</button>
+            <button id="downloadCv" class="btn btn-small btn-icon-only" title="Download CV (PDF)" aria-label="Download CV as PDF">⬇️</button>
+            <button id="downloadCvDocx" class="btn btn-small btn-icon-only" title="Download Word version (DOCX)" aria-label="Download CV as Word DOCX">W</button>
             <button id="downloadCvText" class="btn btn-small btn-icon-only" title="Download Text" aria-label="Download CV as text">📝</button>
           </div>
         </div>
@@ -983,7 +984,8 @@
             </div>
           </div>
           <div class="document-actions">
-            <button id="downloadCover" class="btn btn-small btn-icon-only" title="Download Cover Letter (DOCX)" aria-label="Download cover letter as DOCX">⬇️</button>
+            <button id="downloadCover" class="btn btn-small btn-icon-only" title="Download Cover Letter (PDF)" aria-label="Download cover letter as PDF">⬇️</button>
+            <button id="downloadCoverDocx" class="btn btn-small btn-icon-only" title="Download Word version (DOCX)" aria-label="Download cover letter as Word DOCX">W</button>
             <button id="downloadCoverText" class="btn btn-small btn-icon-only" title="Download Text" aria-label="Download cover letter as text">📝</button>
           </div>
         </div>
@@ -1312,6 +1314,8 @@
        docx-generator.js and popup.js, both of which ask it for a region. -->
   <script src="regional-format.js"></script>
   <script src="docx-generator.js"></script>
+  <!-- The PDF a form gets and the download button saves (25 Nov). -->
+  <script src="text-pdf.js"></script>
   <!-- Location stack: popup.js calls ATSLocationTailor for the job-adaptive
        CV header location; without these it silently no-ops to raw text. -->
   <script src="location-db.js"></script>

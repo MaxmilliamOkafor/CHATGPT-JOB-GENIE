@@ -224,6 +224,173 @@
     return pdf;
   }
 
-  global.TextPdf = { build, paginate, wrap, toWinAnsi, widthOf };
+  // ── THE CV AS A FORMATTED PDF (25 Nov) ────────────────────────────────
+  // PDF is now the file a form gets first: almost every upload field takes
+  // it, and some take nothing else. So the CV is laid out as its DOCX is,
+  // not as plain lines: the name large and bold, contact details small
+  // under it, section headings bold with a rule, employer and dates on one
+  // line with the dates right-aligned, the title in italics, bullets with
+  // a hanging indent, and a skills label in bold. Still real text in the
+  // fourteen standard fonts, one line at a time in reading order, so every
+  // ATS reads every word, in order.
+  // Helvetica and Helvetica-Bold advance widths (Adobe AFM, 1/1000 em) for
+  // ASCII 32-126, so a right-aligned date ends on the margin exactly.
+  const AFM_R = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+  const AFM_B = [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
+  const wOf = (text, size, bold) => {
+    const table = bold ? AFM_B : AFM_R;
+    let total = 0;
+    for (const ch of String(text)) {
+      const c = ch.charCodeAt(0);
+      total += c >= 32 && c <= 126 ? table[c - 32] : c === 0x95 ? 350 : 556;
+    }
+    return total / 1000 * size;
+  };
+  const HEAD = /^[A-Z][A-Z &/-]{3,}$/;
+  const BULLET_LINE = /^\s*(?:[•●▪◦‣∙·]|-|\*)\s+(.*)$/;
+  const DATEISH = /\b(?:19|20)\d{2}\b|\bpresent\b|\bcurrent\b/i;
+
+  function wrapTo(text, maxW, size, bold) {
+    const words = toWinAnsi(text).replace(/\s+$/, '').split(/ +/);
+    const out = [];
+    let cur = '';
+    for (const word of words) {
+      const cand = cur ? cur + ' ' + word : word;
+      if (wOf(cand, size, bold) <= maxW || !cur) { cur = cand; continue; }
+      out.push(cur); cur = word;
+    }
+    if (cur) out.push(cur);
+    return out.length ? out : [''];
+  }
+
+  /** The CV's lines as positioned runs: { page, items: [{x, y, size, font, text} | {rule}] }. */
+  function layoutCv(text) {
+    const lines = String(text == null ? '' : text).split(/\r?\n/);
+    const pages = [[]];
+    const bottom = MARGIN;
+    let y = PAGE_H - MARGIN;
+    const room = (h) => { if (y - h < bottom) { pages.push([]); y = PAGE_H - MARGIN; } };
+    const put = (item) => pages[pages.length - 1].push(item);
+    const textAt = (x, size, font, s) => put({ x, y, size, font, text: s });
+    const centred = (s, size, font) => textAt((PAGE_W - wOf(s, size, font === 'F2')) / 2, size, font, s);
+
+    let k = 0;
+    while (k < lines.length && !lines[k].trim()) k++;
+    // The header: name, headline, contact lines, up to the first heading.
+    let headerLine = 0;
+    for (; k < lines.length; k++) {
+      const raw = lines[k].trim();
+      if (HEAD.test(raw)) break;
+      if (!raw) { if (headerLine) y -= 2; continue; }
+      if (headerLine === 0) { room(24); y -= 18; centred(toWinAnsi(raw), 18, 'F2'); y -= 6; }
+      else if (headerLine === 1) { room(16); y -= 12; centred(toWinAnsi(raw), 11, 'F1'); y -= 3; }
+      else {
+        for (const piece of wrapTo(raw, MAX_WIDTH, 9, false)) { room(12); y -= 11; centred(piece, 9, 'F1'); }
+      }
+      headerLine++;
+    }
+
+    let section = '';
+    for (; k < lines.length; k++) {
+      const raw = lines[k].replace(/\s+$/, '');
+      const t = raw.trim();
+      if (!t) { y -= 3; continue; }
+      if (HEAD.test(t)) {
+        section = t;
+        room(34); y -= 12;
+        y -= 11; textAt(MARGIN, 11, 'F2', toWinAnsi(t));
+        y -= 4; put({ rule: true, y, x1: MARGIN, x2: PAGE_W - MARGIN });
+        y -= 3;
+        continue;
+      }
+      const b = BULLET_LINE.exec(raw);
+      if (b) {
+        const indent = 12, hang = MARGIN + indent + 10;
+        const pieces = wrapTo(b[1], PAGE_W - MARGIN - hang, SIZE, false);
+        pieces.forEach((piece, n) => {
+          room(LEADING); y -= LEADING;
+          if (n === 0) textAt(MARGIN + indent, SIZE, 'F1', '\x95 ');
+          textAt(hang, SIZE, 'F1', piece);
+        });
+        y -= 1;
+        continue;
+      }
+      const tab = raw.indexOf('\t');
+      if (tab !== -1) {
+        // "Employer<TAB>dates" in bold, "Title<TAB>place" in italics.
+        const left = toWinAnsi(raw.slice(0, tab).trim());
+        const right = toWinAnsi(raw.slice(tab + 1).trim());
+        const isEmployer = DATEISH.test(right) || /PROJECT/.test(section);
+        const font = isEmployer ? 'F2' : 'F3';
+        room(LEADING + 3); y -= LEADING + (isEmployer ? 3 : 0);
+        const rw = wOf(right, SIZE, false);
+        const leftPieces = wrapTo(left, MAX_WIDTH - rw - 12, SIZE, isEmployer);
+        // A space ends the left half, so a reader that joins runs reads
+        // "Meta  January 2023", never "MetaJanuary 2023".
+        textAt(MARGIN, SIZE, font, leftPieces[0] + (right ? '  ' : ''));
+        if (right) textAt(PAGE_W - MARGIN - rw, SIZE, 'F1', right);
+        for (const piece of leftPieces.slice(1)) { room(LEADING); y -= LEADING; textAt(MARGIN, SIZE, font, piece); }
+        continue;
+      }
+      const label = /^([A-Z][\w &/+-]{1,30}):\s+(.+)$/.exec(t);
+      if (label && /SKILL|COMPETENC/.test(section)) {
+        const head = toWinAnsi(label[1] + ': ');
+        const hw = wOf(head, SIZE, true);
+        const pieces = wrapTo(label[2], MAX_WIDTH - hw, SIZE, false);
+        pieces.forEach((piece, n) => {
+          room(LEADING); y -= LEADING;
+          if (n === 0) textAt(MARGIN, SIZE, 'F2', head);
+          textAt(MARGIN + hw, SIZE, 'F1', piece);
+        });
+        continue;
+      }
+      // A degree, a school, a plain line: the first line of an education
+      // entry in bold, the rest plain.
+      const strong = /EDUCATION/.test(section) && !DATEISH.test(t) && !/^[a-z]/.test(t);
+      for (const piece of wrapTo(t, MAX_WIDTH, SIZE, strong)) {
+        room(LEADING); y -= LEADING;
+        textAt(MARGIN, SIZE, strong ? 'F2' : 'F1', piece);
+      }
+    }
+    return pages.filter((p, i) => p.length || i === 0);
+  }
+
+  function cvStream(items) {
+    const parts = [];
+    for (const it of items) {
+      if (it.rule) { parts.push('0.6 w 0.25 0.25 0.25 RG ' + it.x1.toFixed(2) + ' ' + it.y.toFixed(2) + ' m ' + it.x2.toFixed(2) + ' ' + it.y.toFixed(2) + ' l S'); continue; }
+      parts.push('BT /' + it.font + ' ' + it.size + ' Tf 1 0 0 1 ' + it.x.toFixed(2) + ' ' + it.y.toFixed(2) + ' Tm (' + escapePdf(it.text) + ') Tj ET');
+    }
+    return parts.join('\n');
+  }
+
+  /** The CV as a formatted, text-based PDF (binary string), or '' for no text. */
+  function buildCv(text) {
+    if (!String(text == null ? '' : text).trim()) return '';
+    const pages = layoutCv(text);
+    const objects = [];
+    const pageIds = pages.map((_, i) => 6 + i * 2);
+    objects.push('<< /Type /Catalog /Pages 2 0 R >>');
+    objects.push('<< /Type /Pages /Kids [' + pageIds.map((id) => id + ' 0 R').join(' ') + '] /Count ' + pages.length + ' >>');
+    objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+    objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+    objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>');
+    pages.forEach((items, i) => {
+      objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PAGE_W + ' ' + PAGE_H
+        + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> >> /Contents ' + (pageIds[i] + 1) + ' 0 R >>');
+      const stream = cvStream(items);
+      objects.push('<< /Length ' + stream.length + ' >>\nstream\n' + stream + '\nendstream');
+    });
+    let pdf = '%PDF-1.4\n';
+    const offsets = [];
+    objects.forEach((body, i) => { offsets.push(pdf.length); pdf += (i + 1) + ' 0 obj\n' + body + '\nendobj\n'; });
+    const xrefAt = pdf.length;
+    pdf += 'xref\n0 ' + (objects.length + 1) + '\n0000000000 65535 f \n';
+    for (const off of offsets) pdf += String(off).padStart(10, '0') + ' 00000 n \n';
+    pdf += 'trailer\n<< /Size ' + (objects.length + 1) + ' /Root 1 0 R >>\nstartxref\n' + xrefAt + '\n%%EOF\n';
+    return pdf;
+  }
+
+  global.TextPdf = { build, buildCv, layoutCv, paginate, wrap, toWinAnsi, widthOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.TextPdf;
 })(typeof window !== 'undefined' ? window : globalThis);
