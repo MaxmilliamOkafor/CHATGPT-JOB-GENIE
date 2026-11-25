@@ -3293,3 +3293,10 @@ html.jg-panel body {
   cursor: pointer;
 }
 .audit-btn:hover { background: rgba(255,255,255,0.08); }
+
+/* Screening answers (25 Nov) */
+.screening-answers { display: grid; gap: 6px; margin: 4px 0 2px; }
+.screening-answers label { display: grid; gap: 3px; font-size: 12px; font-weight: 600; }
+.screening-answers .fu-textarea { width: 100%; box-sizing: border-box; font-weight: 400; height: 32px; min-height: 32px; padding: 4px 8px; resize: none; }
+.screening-saved { font-size: 11px; color: #15803d; min-height: 14px; }
+#screeningAnswers input.fu-textarea, #screeningAnswers select.fu-textarea { height: 32px; min-height: 32px; }

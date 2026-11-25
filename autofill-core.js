@@ -984,7 +984,10 @@
     if (/graduation|grad.?year|grad.?date/.test(l)) return P.graduation_year || P.grad_year || '';
     if (/company|employer|organisation|organization/.test(l) && !/why|about/.test(l)) return P.current_company || P.company || '';
     // "role" appears inside eligibility questions ("...of this role?").
-    if (/job.?title|current.?title|\btitle\b|\bposition\b|\brole\b/.test(l) && !/company|authoriz|authoris|eligib|sponsor|apply|hear|why/.test(l)) {
+    // A question put to you ("This role is hybrid. Are you able to work
+    // from our office?") is not a title field (25 Nov: it got the title).
+    if (/job.?title|current.?title|\btitle\b|\bposition\b|\brole\b/.test(l) && !/company|authoriz|authoris|eligib|sponsor|apply|hear|why/.test(l)
+        && !/\b(?:are|can|could|will|would|do|did|have|is) you\b/.test(l)) {
       return P.current_title || P.title || '';
     }
 
@@ -1401,14 +1404,30 @@
     // unless the question names somewhere else: then your relocation
     // answer decides.
     const located = !!(P.city || P.country || P.state);
-    const goes = _namesOtherPlace(question, P) ? _pref(P.willing_to_relocate, '') : (located ? 'Yes' : '');
+    // The job's own location counts too (25 Nov): "Do you live within
+    // commuting distance of the office?" on a New York posting answered
+    // Yes for someone in Dublin. A job somewhere else (not remote) goes
+    // to your relocation answer, as a question naming that place would.
+    const jobAt = String(P._jobLocation || '').trim();
+    const jobElsewhere = !!jobAt && !/\b(?:remote|anywhere|worldwide|global)\b/i.test(jobAt) && _namesOtherPlace('in ' + jobAt, P);
+    const goes = _namesOtherPlace(question, P) || jobElsewhere ? _pref(P.willing_to_relocate, '') : (located ? 'Yes' : '');
     if (/commut|travel to (?:the )?(?:office|site)|report to (?:the )?office/.test(l)) return _pref(P.willing_to_commute, goes);
     if (/relocat|willing to move/.test(l)) return _pref(P.willing_to_relocate, '');
-    if (/remote|work from home|hybrid|on ?site|in ?office|in person/.test(l)) {
+    if (/remote|work from home|hybrid|on ?site|in ?office|in person|(?:in|from|at) (?:the|our) office/.test(l)) {
       if (/remote|work from home/.test(l) && !/hybrid|on ?site|in ?office|in person/.test(l)) return _pref(P.open_to_remote, 'Yes');
       return _pref(P.open_to_onsite, goes);
     }
     if (/\btravel\b/.test(l)) return _pref(P.willing_to_travel, 'Yes');
+    // "Are you able to work in the EST time zone?", "...overlap with US
+    // Pacific hours?" (25 Nov): Yes when it names your own zone, otherwise
+    // your Screening answers setting decides; never a guess.
+    if (/time ?zone|\b(?:est|edt|pst|pdt|cst|cdt|et|pt|eastern|pacific|central|us|american|gmt|utc|uk|irish|cet)\b (?:time|hours|business hours|working hours)|(?:working|business) hours|overlap/.test(l)
+        && /\b(?:work|available|able|willing|open|comfortable|overlap)\b/.test(l)) {
+      const z = _tzOf(P);
+      if (z === 'WET' && /\b(?:gmt|utc|wet|irish|uk|dublin|london|greenwich)\b/.test(l) && !/\b(?:est|pst|cst|eastern|pacific|central|us|american)\b/.test(l)) return 'Yes';
+      if (z === 'CET' && /\b(?:cet|cest|central europe)/.test(l)) return 'Yes';
+      return _pref(P.other_timezones, '');
+    }
     if (/\b(?:shifts?|weekends?|evenings?|nights?|on[- ]call|overtime|public holidays)\b/.test(l) && /\b(?:work|available|able|willing|open)\b/.test(l)) return _pref(P.shift_work, 'Yes');
 
     // --- this employer, specifically ---------------------------------
@@ -1419,7 +1438,11 @@
       const stated = _pref(P.worked_here_before, '');
       if (stated) return stated;
       const exp = P.professional_experience || P.professionalExperience || [];
-      const employer = _norm(P._company || (question.match(/\b(?:by|for|at|with|of)\s+([A-Z][\w&.-]*(?:\s[A-Z][\w&.-]*){0,3})/) || [])[1] || '');
+      // A company the question names comes first (25 Nov): "Have you ever
+      // been employed by Meta?" on a Terzo form was checked against Terzo
+      // and answered No for someone who worked at Meta.
+      const named = (question.match(/\b(?:by|for|at|with)\s+([A-Z][\w&.-]*(?:\s[A-Z][\w&.-]*){0,3})/) || [])[1] || '';
+      const employer = _norm(named || P._company || '');
       if (!employer || !Array.isArray(exp) || !exp.length) return '';
       const had = exp.some((j) => { const c = _norm(j && (j.company || j.employer || j.organisation || j.organization) || ''); return c && (c === employer || c.indexOf(employer) === 0 || employer.indexOf(c) === 0); });
       return had ? 'Yes' : 'No';

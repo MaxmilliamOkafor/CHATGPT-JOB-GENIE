@@ -176,6 +176,31 @@
           placeholder="[risk, fraud, banking, compliance]&#10;At Citigroup, the anti money laundering team had a two-year backlog of alerts, most of them false. I reworked how those alerts were grouped and scored in Python, and the team cleared the backlog.&#10;&#10;[health, patients, clinical]&#10;At SolimHealth, patients found cognitive screenings uncomfortable..."></textarea>
         <p class="setting-help" id="myStoriesHelp">Write 4 to 6 true moments from your work, 2 or 3 sentences each, with a blank line between them. Tags in [brackets] are optional and help match each story to the right jobs. Each letter opens with the story that fits that job, in your words, then names the role. When none fits, the letter opens plainly. Stories about personal hardship, health, religion, politics or money are never used.</p>
         
+        <!-- Screening answers: the questions only you can answer, set once -->
+        <div class="setting-row screening-answers-setting">
+          <span class="toggle-label">
+            <span class="setting-icon">✅</span>
+            Screening answers
+          </span>
+        </div>
+        <div id="screeningAnswers" class="screening-answers">
+          <label>Expected salary <input data-key="expected_salary" class="fu-textarea" type="text" maxlength="40" placeholder="e.g. 95000"></label>
+          <label>Notice period / start
+            <select data-key="notice_period" class="fu-textarea">
+              <option value="">Ask me on each form</option>
+              <option>Immediately</option><option>1 week</option><option>2 weeks</option>
+              <option>1 month</option><option>2 months</option><option>3 months</option>
+            </select></label>
+          <label>Willing to relocate
+            <select data-key="willing_to_relocate" class="fu-textarea"><option value="">Ask me on each form</option><option>Yes</option><option>No</option></select></label>
+          <label>Driver's licence
+            <select data-key="drivers_license" class="fu-textarea"><option value="">Ask me on each form</option><option>Yes</option><option>No</option></select></label>
+          <label>Can work another time zone's hours (e.g. US Eastern)
+            <select data-key="other_timezones" class="fu-textarea"><option value="">Ask me on each form</option><option>Yes</option><option>No</option></select></label>
+          <span class="screening-saved" id="screeningSaved" aria-live="polite"></span>
+        </div>
+        <p class="setting-help">Every form fills these for you. Left on "Ask me", the form asks you instead, and nothing is guessed. Kept on this device; a sync from the website never overwrites them.</p>
+
         <!-- Cover letter: template and signature (letter-style.js) -->
         <div class="setting-row letter-style-setting">
           <span class="toggle-label">

@@ -957,6 +957,27 @@ class ATSTailor {
         t = setTimeout(() => { chrome.storage.local.set({ jg_my_stories: storiesBox.value }); count(); }, 400);
       });
     }
+    // Screening answers (25 Nov): the questions only you can answer, set
+    // once, kept in ua_profile, which sits on top of the website profile.
+    const screening = document.getElementById('screeningAnswers');
+    if (screening) {
+      const boxes = [...screening.querySelectorAll('[data-key]')];
+      const saved = document.getElementById('screeningSaved');
+      chrome.storage.local.get(['ua_profile', 'ats_profile'], (r) => {
+        const mine = (r && r.ua_profile) || {}, site = (r && r.ats_profile) || {};
+        boxes.forEach((b) => { const v = mine[b.dataset.key] ?? site[b.dataset.key]; if (v != null && v !== '') b.value = String(v); });
+      });
+      let st = null;
+      const save = () => {
+        clearTimeout(st);
+        st = setTimeout(() => chrome.storage.local.get(['ua_profile'], (r) => {
+          const prof = Object.assign({}, (r && r.ua_profile) || {});
+          boxes.forEach((b) => { const v = String(b.value || '').trim(); if (v) prof[b.dataset.key] = v; else delete prof[b.dataset.key]; });
+          chrome.storage.local.set({ ua_profile: prof }, () => { if (saved) { saved.textContent = 'Saved'; setTimeout(() => { saved.textContent = ''; }, 1500); } });
+        }), 300);
+      };
+      boxes.forEach((b) => { b.addEventListener('input', save); b.addEventListener('change', save); });
+    }
     // Auto Tailor Toggle
     document.getElementById('autoTailorToggle')?.addEventListener('change', (e) => {
       const enabled = !!e.target?.checked;
