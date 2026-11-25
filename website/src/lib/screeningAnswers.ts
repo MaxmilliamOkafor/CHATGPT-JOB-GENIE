@@ -177,6 +177,8 @@ export function similarity(a: string, b: string): number {
 }
 
 export const SUGGESTION_THRESHOLD = 0.6;
+/** Word overlap at which a similarly worded saved answer is filled in. */
+export const AUTOFILL_THRESHOLD = 0.75;
 
 /**
  * Resolve one asked question against the memory.
@@ -213,6 +215,17 @@ export function matchAnswer(
       bestScore = score;
       best = a;
     }
+  }
+
+  if (best && bestScore >= AUTOFILL_THRESHOLD) {
+    const gate = confirmationGate(best, now);
+    return {
+      kind: 'suggestion',
+      answer: best,
+      confidence: Number(bestScore.toFixed(2)),
+      needsConfirmation: gate !== null,
+      reason: gate ?? 'Filled from a similarly worded saved answer',
+    };
   }
 
   if (best && bestScore >= SUGGESTION_THRESHOLD) {
