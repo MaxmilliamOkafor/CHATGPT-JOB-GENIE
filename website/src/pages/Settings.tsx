@@ -3,6 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { atsPlatforms } from '@/data/mockJobs';
 import { ProviderEnrichmentSetting } from '@/components/contacts/ProviderEnrichmentSetting';
+import { IntegrationKeysSetting } from '@/components/settings/IntegrationKeysSetting';
 import { Building2, Zap } from 'lucide-react';
 
 
@@ -32,6 +33,8 @@ const Settings = () => {
         </Card>
 
         <ProviderEnrichmentSetting />
+
+        <IntegrationKeysSetting />
 
         <Card className="border-success/30 bg-success/5">
           <CardContent className="pt-6">

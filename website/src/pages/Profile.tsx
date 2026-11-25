@@ -50,6 +50,7 @@ import {
   includedCertifications,
   printedCertifications,
   certificationsBelowLine,
+  skillName,
 } from '@/lib/profileValidation';
 
 
@@ -58,6 +59,7 @@ import {
 // extension payload and the chips below stay in sync.
 import { WORK_AUTH_OPTIONS } from '@/lib/workAuthCountries';
 import { ProfileCompleteness } from '@/components/profile/ProfileCompleteness';
+import { educationStoredDates } from '@/lib/educationDates';
 
 
 // Default ATS answers that pass knockout questions
@@ -125,7 +127,9 @@ const Profile = () => {
         willing_to_relocate: localProfile.willing_to_relocate,
         driving_license: localProfile.driving_license,
         visa_required: localProfile.visa_required,
-        veteran_status: localProfile.veteran_status,
+        // The switch shows off until touched; saved as that, so forms get
+        // "I am not a protected veteran" rather than nothing (6 Nov).
+        veteran_status: localProfile.veteran_status ?? false,
         disability: localProfile.disability,
         security_clearance: localProfile.security_clearance,
         hispanic_latino: localProfile.hispanic_latino,
@@ -1157,10 +1161,10 @@ const Profile = () => {
                     .slice(0, 12)
                     .map(({ skill, index }) => (
                       <span
-                        key={`${skill.name}-${index}`}
+                        key={`${skillName(skill)}-${index}`}
                         className="inline-flex items-center gap-1 rounded-full border bg-background px-2 py-0.5 text-xs text-muted-foreground"
                       >
-                        {skill.name}
+                        {skillName(skill)}
                         <X
                           className="h-3 w-3 cursor-pointer hover:text-destructive"
                           onClick={() => removeSkill(index)}
@@ -1176,7 +1180,9 @@ const Profile = () => {
               const skills = localProfile.skills || [];
               const grouped: Record<string, any[]> = {};
               skills.forEach((skill: any) => {
-                const cat = skill.category || 'technical';
+                // Empty entries print nothing, so they never leave a stray ", ," behind.
+                if (!skillName(skill)) return;
+                const cat = (typeof skill === 'object' && skill?.category) || 'technical';
                 if (!grouped[cat]) grouped[cat] = [];
                 grouped[cat].push(skill);
               });
@@ -1196,8 +1202,8 @@ const Profile = () => {
                       <span className="text-sm font-medium text-foreground">{categoryLabels[category] || category}: </span>
                       <span className="text-sm text-muted-foreground">
                         {categorySkills.map((skill: any, i: number) => (
-                          <span key={skill.name}>
-                            {skill.name}
+                          <span key={`${skillName(skill)}-${i}`}>
+                            {skillName(skill)}
                             {editMode && (
                               <X 
                                 className="inline-block h-3 w-3 ml-1 cursor-pointer hover:text-destructive" 
@@ -1276,9 +1282,11 @@ const Profile = () => {
                             ))}
                           </div>
                         )}
-                        <p className="text-[11px] text-muted-foreground">
-                          Prints as one section: {competencies.length} competencies first, then technical terms.
-                        </p>
+                        {competencies.length > 0 && (
+                          <p className="text-[11px] text-muted-foreground">
+                            Prints as one section: {competencies.length} {competencies.length === 1 ? 'competency' : 'competencies'} first, then technical terms.
+                          </p>
+                        )}
                       </div>
                     );
                   })()}
@@ -2285,36 +2293,37 @@ const Profile = () => {
                     />
                     <div className="flex flex-wrap items-end gap-3">
                       <div className="space-y-1">
-                        <Label className="text-xs text-muted-foreground">From (year)</Label>
+                        <Label className="text-xs text-muted-foreground">Start date</Label>
                         <Input
                           value={edu.start_year || ''}
                           onChange={(e) => {
-                            const raw = e.target.value.replace(/\D/g, '').slice(0, 4);
+                            // Kept as typed ("August 2016"): application forms ask for it.
+                            const raw = e.target.value.slice(0, 30);
                             const edus = [...(localProfile.education || [])];
                             edus[eduIndex] = { ...edus[eduIndex], start_year: raw };
                             updateLocalField('education', edus);
                           }}
-                          placeholder="2016"
-                          inputMode="numeric"
-                          maxLength={4}
-                          className="w-24"
+                          placeholder="August 2016"
+                          maxLength={30}
+                          className="w-36"
+                          aria-label="Start date"
                         />
                       </div>
                       <div className="space-y-1">
-                        <Label className="text-xs text-muted-foreground">To (year)</Label>
+                        <Label className="text-xs text-muted-foreground">Graduation date</Label>
                         <Input
                           value={edu.end_year === 'Present' ? 'Present' : (edu.end_year || '')}
                           disabled={edu.end_year === 'Present'}
                           onChange={(e) => {
-                            const raw = e.target.value.replace(/\D/g, '').slice(0, 4);
+                            const raw = e.target.value.slice(0, 30);
                             const edus = [...(localProfile.education || [])];
                             edus[eduIndex] = { ...edus[eduIndex], end_year: raw };
                             updateLocalField('education', edus);
                           }}
-                          placeholder="2020"
-                          inputMode="numeric"
-                          maxLength={4}
-                          className="w-24"
+                          placeholder="July 2020"
+                          maxLength={30}
+                          className="w-36"
+                          aria-label="Graduation date"
                         />
                       </div>
                       <label className="flex items-center gap-2 text-xs text-muted-foreground pb-2">
@@ -2339,7 +2348,7 @@ const Profile = () => {
                         </p>
                       ) : (
                         <p className="text-xs text-muted-foreground">
-                          Workday requires both years - saving is blocked until they are filled.
+                          Application forms such as Workday ask for both dates, so both are kept. Your CV shows the graduation year only.
                         </p>
                       );
                     })()}
@@ -2365,21 +2374,20 @@ const Profile = () => {
                         className="w-32"
                       />
                       <p className="text-xs text-muted-foreground self-center">
-                        Dates are hidden from CV to prevent age bias
+                        CVs show the graduation year only
                       </p>
                     </div>
                   </div>
                 ) : (
                   <>
                     <h3 className="font-semibold">{edu.degree}</h3>
-                    <p className="text-muted-foreground">{edu.institution}</p>
+                    <p className="text-muted-foreground" data-testid="education-line">{edu.institution || edu.school}</p>
+                    {/* Full stored dates ("August 2016 - July 2020"); only generated CVs show the graduation year. */}
+                    {educationStoredDates(edu) && (
+                      <p className="text-sm text-muted-foreground" data-testid="education-dates">{educationStoredDates(edu)}</p>
+                    )}
                     {edu.field_of_study && (
                       <p className="text-sm text-muted-foreground">{edu.field_of_study}</p>
-                    )}
-                    {(edu.start_year || edu.end_year) && (
-                      <p className="text-sm text-muted-foreground">
-                        {[edu.start_year, edu.end_year].filter(Boolean).join(' - ')}
-                      </p>
                     )}
                     {edu.description && (
                       <p className="text-sm text-muted-foreground mt-1">{edu.description}</p>

@@ -1,5 +1,11 @@
+import { documentEnvelope, documentFileName } from "./fileDelivery.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { sanitizeText, candidateDocumentProperties, createCandidatePdf } from "./documentIntegrity.ts";
 import { normaliseLocation } from "../_shared/location.ts";
+import { educationDisplayDate, yearOnlyText } from "../_shared/educationDates.ts";
+import { removeMonetaryClaimsFromPayload } from "../_shared/monetaryClaims.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { parseCoverLetterStyle, signatureDimensions, coverLetterClosingSpacing, type CoverLetterStyle } from "./coverLetterStyle.ts";
 import {
   PDFDocument,
   rgb,
@@ -15,6 +21,7 @@ import {
   Packer,
   Paragraph,
   TextRun,
+  ImageRun,
   ExternalHyperlink,
   AlignmentType,
   TabStopType,
@@ -104,6 +111,12 @@ const normaliseSkillGroups = (groups: Array<{ label: string; items: string[] }>)
   return [...byLabel.values()].filter((group) => group.items.length > 0);
 };
 
+const shortTitle = (title: string): string => {
+  const whole = String(title || "").trim();
+  const trimmed = whole.replace(/^\([^)]*\)\s+/, "").split(/ - | \u2013 | \| |: | \(|, /)[0].trim();
+  return trimmed.split(/\s+/).filter(Boolean).length >= 2 ? trimmed : whole;
+};
+
 // ============================================================
 // SANITIZATION / DATE-STRIP HELPERS (preserved verbatim)
 // ============================================================
@@ -125,42 +138,6 @@ const stripDatesFromField = (fieldValue: string): string => {
     .trim();
 };
 
-const sanitizeText = (text: string | null | undefined): string => {
-  if (!text) return "";
-  return (
-    String(text)
-      .replace(/[\n\r\t]/g, " ")
-      .replace(/\s+/g, " ")
-      .replace(/[\u0000-\u001F\u007F-\u009F]/g, "")
-      .replace(/[\u2018\u2019\u201A\u2039\u203A]/g, "'")
-      .replace(/[\u201C\u201D\u201E\u00AB\u00BB]/g, '"')
-      .replace(/[\u2013\u2014\u2015\u2212]/g, "-")
-      .replace(/\u2026/g, "...")
-      .replace(
-        /[\u2022\u2023\u25E6\u2043\u2219\u25AA\u25AB\u25A0\u25A1\u25CF\u25CB\u25D8\u25D9\u2B24\u2B58\u29BF\u25C6\u25C7\u2666\u2756\u2605\u2606\u2713\u2714\u2717\u2718\u2794\u27A4\u25B6\u25B8\u25BA\u25BC\u25BE\u25C0\u25C2\u25C4]/g,
-        "-",
-      )
-      .replace(/[\u2190-\u21FF]/g, "->")
-      .replace(/[\u2713\u2714\u2715\u2716\u2717\u2718]/g, "*")
-      .replace(/\u00A9/g, "(c)")
-      .replace(/\u00AE/g, "(R)")
-      .replace(/\u2122/g, "(TM)")
-      // Currency symbols are kept: "GBP2.6bn" misreads as a code, and both
-      // symbols exist in the document font and in ATS text extraction.
-
-      .replace(/\u00A5/g, "JPY")
-      .replace(/\u00B0/g, " deg")
-      .replace(/\u00B1/g, "+/-")
-      .replace(/\u00D7/g, "x")
-      .replace(/\u00F7/g, "/")
-      // Preserve middot (·) used as our contact separator and the pound and
-      // euro signs used in figures; strip other non-ASCII
-      .replace(/[^\x00-\x7F\u00B7\u00A3\u20AC]/g, " ")
-
-      .replace(/\s+/g, " ")
-      .trim()
-  );
-};
 
 // ============================================================
 // PREMIUM PDF DESIGN SYSTEM (Deep Navy, ATS-safe, single column)
@@ -311,7 +288,7 @@ function makeRenderer(pdfDoc: PDFDocument, fonts: Fonts) {
   };
 
   // ---- Header block (name + hyperlinked contact line + navy hairline) ----
-  const drawTopHeader = (name: string, contact: ContactInfo) => {
+  const drawTopHeader = (name: string, contact: ContactInfo, targetTitle?: string) => {
     ensureSpace(80);
     const nameClean = sanitizeText(name);
     page.drawText(nameClean, {
@@ -320,9 +297,12 @@ function makeRenderer(pdfDoc: PDFDocument, fonts: Fonts) {
       size: 22,
       font: fonts.bold,
       color: NAVY,
-      characterSpacing: 0.3,
     });
     y -= 22 + 8;
+    if (targetTitle) {
+      drawWrapped(sanitizeText(targetTitle), MARGIN, 12, fonts.bold, NAVY, CONTENT_W);
+      y -= 7;
+    }
 
     type Seg = { text: string; link?: string; color: ReturnType<typeof rgb> };
     const segs: Seg[] = [];
@@ -398,7 +378,6 @@ function makeRenderer(pdfDoc: PDFDocument, fonts: Fonts) {
       size: 11,
       font: fonts.bold,
       color: NAVY,
-      characterSpacing: 1.2,
     });
     y -= 11 + 5;
     page.drawLine({
@@ -439,31 +418,16 @@ function makeRenderer(pdfDoc: PDFDocument, fonts: Fonts) {
     const loc = sanitizeText(entry.location || "");
     const size = 10.5;
 
-    let lx = MARGIN;
-    if (company) {
-      page.drawText(company, { x: lx, y, size, font: fonts.bold, color: BODY });
-      lx += fonts.bold.widthOfTextAtSize(company, size);
+    const dsize = 9.5;
+    const dw = dates ? fonts.italic.widthOfTextAtSize(dates, dsize) : 0;
+    const headingWidth = CONTENT_W - (dates ? dw + 14 : 0);
+    const headingLines = wrap([company, title].filter(Boolean).join(" | "), fonts.bold, size, headingWidth);
+    ensureSpace(Math.max(1, headingLines.length) * size * 1.4 + 30);
+    if (dates) page.drawText(dates, { x: MARGIN + CONTENT_W - dw, y: y + 0.5, size: dsize, font: fonts.italic, color: MUTED });
+    for (const heading of headingLines) {
+      page.drawText(heading, { x: MARGIN, y, size, font: fonts.bold, color: BODY });
+      y -= size * 1.4;
     }
-    if (title) {
-      const sepText = company ? " | " : "";
-      if (sepText) {
-        page.drawText(sepText, { x: lx, y, size, font: fonts.bold, color: BODY });
-        lx += fonts.bold.widthOfTextAtSize(sepText, size);
-      }
-      page.drawText(title, { x: lx, y, size, font: fonts.bold, color: BODY });
-    }
-    if (dates) {
-      const dsize = 9.5;
-      const dw = fonts.italic.widthOfTextAtSize(dates, dsize);
-      page.drawText(dates, {
-        x: MARGIN + CONTENT_W - dw,
-        y: y + 0.5,
-        size: dsize,
-        font: fonts.italic,
-        color: MUTED,
-      });
-    }
-    y -= size * 1.4;
 
     if (loc) {
       ensureSpace(9 * 1.4);
@@ -528,6 +492,7 @@ function makeRenderer(pdfDoc: PDFDocument, fonts: Fonts) {
       if (!b || !b.trim() || isMetadataLine(b)) continue;
       drawBullet(b);
     }
+    for (const link of p.links || []) drawWrapped(sanitizeText(link), MARGIN, 9.5, fonts.regular, MUTED, CONTENT_W);
     if (!isLast) y -= 7;
   };
 
@@ -633,10 +598,13 @@ function makeRenderer(pdfDoc: PDFDocument, fonts: Fonts) {
   };
 
   // ---- Cover letter body ----
-  const drawCoverLetterBody = (opts: {
+  const drawCoverLetterBody = async (opts: {
     jobTitle: string;
     paragraphs: string[];
     signatureName: string;
+    style?: CoverLetterStyle;
+    greeting?: string;
+    signOff?: string;
   }) => {
     const dateStr = new Date().toLocaleDateString("en-GB", {
       year: "numeric",
@@ -647,7 +615,7 @@ function makeRenderer(pdfDoc: PDFDocument, fonts: Fonts) {
     page.drawText(dateStr, { x: MARGIN, y, size: 10, font: fonts.regular, color: MUTED });
     y -= 10 * 1.5 + 6;
 
-    if (opts.jobTitle) {
+    if (opts.jobTitle && opts.style?.template !== "block") {
       ensureSpace(20);
       const subj = `Re: ${sanitizeText(opts.jobTitle)}`;
       page.drawText(subj, { x: MARGIN, y, size: 11, font: fonts.bold, color: NAVY });
@@ -655,7 +623,7 @@ function makeRenderer(pdfDoc: PDFDocument, fonts: Fonts) {
     }
 
     ensureSpace(20);
-    page.drawText("Dear Hiring Manager,", {
+    page.drawText(opts.greeting || "Dear Hiring Manager,", {
       x: MARGIN,
       y,
       size: 10.5,
@@ -671,15 +639,17 @@ function makeRenderer(pdfDoc: PDFDocument, fonts: Fonts) {
     }
 
     y -= 6;
-    ensureSpace(40);
-    page.drawText("Sincerely,", {
+    const closing = coverLetterClosingSpacing();
+    const signatureHeight = opts.style?.signature ? signatureDimensions(opts.style.signature).height * 72 : 0;
+    ensureSpace(closing.nameOffset + closing.signatureGap + signatureHeight + 35);
+    page.drawText(opts.signOff || "Sincerely,", {
       x: MARGIN,
       y,
       size: 10.5,
       font: fonts.regular,
       color: BODY,
     });
-    y -= 10.5 * 2.2;
+    y -= closing.nameOffset;
     page.drawText(sanitizeText(opts.signatureName), {
       x: MARGIN,
       y,
@@ -687,6 +657,29 @@ function makeRenderer(pdfDoc: PDFDocument, fonts: Fonts) {
       font: fonts.bold,
       color: NAVY,
     });
+    if (opts.style?.signature) {
+      y -= closing.signatureGap;
+      await drawSignature(opts.style);
+    }
+  };
+
+  const drawBlockHeader = (name: string, role: string, contact: ContactInfo, accent: string) => {
+    const colour = rgb(parseInt(accent.slice(0, 2), 16) / 255, parseInt(accent.slice(2, 4), 16) / 255, parseInt(accent.slice(4, 6), 16) / 255);
+    drawWrapped(name.toUpperCase(), MARGIN, 22, fonts.bold, colour);
+    for (const text of [role, contact.location, contact.phone, contact.email]) if (text) drawWrapped(text, MARGIN, 10.5, fonts.regular);
+    y -= 12;
+  };
+
+  const drawSignature = async (style: CoverLetterStyle) => {
+    if (!style.signature) return;
+    const sig = style.signature;
+    const image = await pdfDoc.embedPng(Uint8Array.from(atob(sig.png), (c) => c.charCodeAt(0)));
+    const dimensions = signatureDimensions({ ...sig, w: image.width, h: image.height });
+    const width = dimensions.width * 72, height = dimensions.height * 72;
+    ensureSpace(height + 35);
+    const x = sig.align === "right" ? PAGE_W - MARGIN - width : sig.align === "center" ? MARGIN + (CONTENT_W - width) / 2 : MARGIN;
+    page.drawImage(image, { x, y: y - height, width, height });
+    y -= height + 8;
   };
 
   return {
@@ -694,6 +687,8 @@ function makeRenderer(pdfDoc: PDFDocument, fonts: Fonts) {
       return pages;
     },
     drawTopHeader,
+    drawBlockHeader,
+    drawSignature,
     drawSectionHeader,
     drawSummary,
     drawExperienceEntry,
@@ -760,7 +755,7 @@ function renderResume(
   data: NormalisedResume,
 ): PDFPage[] {
   const r = makeRenderer(pdfDoc, fonts);
-  r.drawTopHeader(data.personalInfo.name, data.personalInfo.contact);
+  r.drawTopHeader(data.personalInfo.name, data.personalInfo.contact, data.targetTitle);
 
   if (data.summary) {
     r.drawSectionHeader("Professional Summary");
@@ -829,21 +824,29 @@ function renderResume(
   return r.pages;
 }
 
-function renderCoverLetter(
+async function renderCoverLetter(
   pdfDoc: PDFDocument,
   fonts: Fonts,
   data: {
     personalInfo: { name: string; contact: ContactInfo };
     jobTitle: string;
     paragraphs: string[];
+    style?: CoverLetterStyle;
+    greeting?: string;
+    signOff?: string;
   },
-): PDFPage[] {
+): Promise<PDFPage[]> {
   const r = makeRenderer(pdfDoc, fonts);
-  r.drawTopHeader(data.personalInfo.name, data.personalInfo.contact);
-  r.drawCoverLetterBody({
+  const style = data.style || parseCoverLetterStyle(null);
+  if (style.template === "block") r.drawBlockHeader(data.personalInfo.name, shortTitle(data.jobTitle), data.personalInfo.contact, style.accent);
+  else r.drawTopHeader(data.personalInfo.name, data.personalInfo.contact);
+  await r.drawCoverLetterBody({
     jobTitle: data.jobTitle,
     paragraphs: data.paragraphs,
     signatureName: data.personalInfo.name,
+    style,
+    greeting: data.greeting,
+    signOff: data.signOff,
   });
   return r.pages;
 }
@@ -946,16 +949,8 @@ interface StructuredCvRequest {
 async function setupPdf(
   title: string,
   author: string,
-  subject: string,
-  keywords: string[] = [],
 ): Promise<{ pdfDoc: PDFDocument; fonts: Fonts }> {
-  const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle(title);
-  pdfDoc.setAuthor(author);
-  pdfDoc.setSubject(subject);
-  pdfDoc.setKeywords(["resume", "cv", "professional", ...keywords]);
-  pdfDoc.setCreator("QuantumHire ATS Optimizer");
-  pdfDoc.setProducer("QuantumHire");
+  const pdfDoc = await createCandidatePdf(PDFDocument, title, author);
   const regular = await pdfDoc.embedFont(StandardFonts.Helvetica);
   const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const italic = await pdfDoc.embedFont(StandardFonts.HelveticaOblique);
@@ -970,14 +965,28 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
 
   try {
-    const requestBody = await req.json();
+    const requestBody = removeMonetaryClaimsFromPayload(await req.json());
+    const requestType = String(requestBody.type || "").toLowerCase().replace(/[^a-z]/g, "");
+    let letterStyle: CoverLetterStyle | undefined;
+    if (["coverletter", "letter"].includes(requestType)) {
+      const authorization = req.headers.get("Authorization") || "";
+      const token = authorization.replace(/^Bearer\s+/i, "");
+      const client = createClient(Deno.env.get("SUPABASE_URL") || "", Deno.env.get("SUPABASE_ANON_KEY") || "", {
+        global: { headers: { Authorization: authorization } }, auth: { persistSession: false },
+      });
+      const { data: auth, error: authError } = await client.auth.getUser(token);
+      if (authError || !auth.user) return new Response(JSON.stringify({ error: "Sign in to export a cover letter." }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      const { data: profile, error } = await client.from("profiles").select("cover_letter_style").eq("user_id", auth.user.id).maybeSingle();
+      if (error) throw new Error("The saved cover letter style could not be loaded.");
+      letterStyle = parseCoverLetterStyle(profile?.cover_letter_style);
+    }
 
     if (requestBody.content && typeof requestBody.content === "string") {
-      return handleRawContentRequest(requestBody);
+      return handleRawContentRequest(requestBody, letterStyle);
     }
 
     if (requestBody.structuredCv && requestBody.type) {
-      return handleStructuredCvRequest(requestBody);
+      return handleStructuredCvRequest(requestBody, letterStyle);
     }
 
     // ResumeData (or profileData → ResumeData)
@@ -997,14 +1006,13 @@ serve(async (req) => {
     const sanitizedData = sanitizeObject(data) as ResumeData;
     const { pdfDoc, fonts } = await setupPdf(
       sanitizedData.type === "resume"
-        ? `${sanitizedData.personalInfo.name} - Resume`
-        : `${sanitizedData.personalInfo.name} - Cover Letter`,
+        ? `${sanitizedData.personalInfo.name} CV`
+        : `${sanitizedData.personalInfo.name} Cover Letter`,
       sanitizedData.personalInfo.name,
-      sanitizedData.type === "resume" ? "Professional Resume" : "Cover Letter",
-      sanitizedData.skills?.primary?.slice(0, 20) || [],
     );
 
     let docxBytes: Uint8Array;
+    let letterPdf: Uint8Array | undefined;
     if (sanitizedData.type === "resume") {
       const contact: ContactInfo = {
         location: normaliseLocation(cleanLocation(sanitizedData.personalInfo.location)),
@@ -1027,13 +1035,15 @@ serve(async (req) => {
           bullets: p.bullets || [],
         })),
         education: (sanitizedData.education || []).map((e) => ({
-          degree: e.degree, school: e.school, dates: e.dates, gpa: e.gpa,
+          degree: e.degree, school: e.school, dates: yearOnlyText(e.dates || ""), gpa: e.gpa,
         })),
         skills: sanitizedData.skills,
         certifications: sanitizedData.certifications || [],
         achievements: sanitizedData.achievements,
       };
       docxBytes = await buildResumeDocxBytes(norm);
+      renderResume(pdfDoc, fonts, norm);
+      letterPdf = await pdfDoc.save();
     } else if (sanitizedData.type === "cover_letter" && sanitizedData.coverLetter) {
       const contact: ContactInfo = {
         location: normaliseLocation(cleanLocation(sanitizedData.personalInfo.location)),
@@ -1047,7 +1057,10 @@ serve(async (req) => {
         personalInfo: { name: sanitizedData.personalInfo.name, contact },
         jobTitle: sanitizedData.coverLetter.jobTitle,
         paragraphs: sanitizedData.coverLetter.paragraphs || [],
+        style: letterStyle,
       });
+      await renderCoverLetter(pdfDoc, fonts, { personalInfo: { name: sanitizedData.personalInfo.name, contact }, jobTitle: sanitizedData.coverLetter.jobTitle, paragraphs: sanitizedData.coverLetter.paragraphs || [], style: letterStyle });
+      letterPdf = await pdfDoc.save();
     } else {
       docxBytes = new Uint8Array();
     }
@@ -1057,7 +1070,7 @@ serve(async (req) => {
     console.log(`Premium DOCX generated: ${fileName} Size: ${docxBytes.length} bytes`);
 
     return new Response(
-      JSON.stringify({ pdf: base64Docx, docx: base64Docx, fileName }),
+      JSON.stringify(documentEnvelope(letterPdf ? bytesToBase64(letterPdf) : "", base64Docx, fileName)),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   } catch (error) {
@@ -1134,8 +1147,8 @@ function profileToResumeData(profile: Record<string, unknown>): ResumeData {
     ? (profile.education as Array<Record<string, unknown>>).map((edu) => ({
         degree: (edu.degree as string) || "",
         school: (edu.institution as string) || (edu.school as string) || "",
-        // Education dates are stored for application forms, never printed on CVs.
-        dates: "",
+        // Graduation year only ("2020"); a course still running shows "2025 - Present".
+        dates: educationDisplayDate(edu),
         gpa: (edu.gpa as string) || "",
       }))
     : [];
@@ -1181,13 +1194,13 @@ const sanitizeObject = (obj: unknown): unknown => {
 };
 
 function computeFileName(data: ResumeData): string {
-  if (data.customFileName) return data.customFileName;
+  if (data.customFileName) return documentFileName(data.customFileName);
   const candidateName =
     data.candidateName ||
     data.personalInfo.name.replace(/\s+/g, "_").replace(/[^a-zA-Z0-9_]/g, "");
   return data.type === "resume"
-    ? `${candidateName}_CV.docx`
-    : `${candidateName}_Cover_Letter.docx`;
+    ? `${candidateName}_CV.pdf`
+    : `${candidateName}_Cover_Letter.pdf`;
 
 }
 
@@ -1195,7 +1208,7 @@ function computeFileName(data: ResumeData): string {
 // STRUCTURED CV REQUEST HANDLER
 // ============================================================
 
-async function handleStructuredCvRequest(body: StructuredCvRequest): Promise<Response> {
+async function handleStructuredCvRequest(body: StructuredCvRequest, letterStyle?: CoverLetterStyle): Promise<Response> {
   const { type, fileName, structuredCv, personalInfo, plainText } = body;
   console.log("[generate-pdf] StructuredCv request:", {
     type,
@@ -1209,8 +1222,9 @@ async function handleStructuredCvRequest(body: StructuredCvRequest): Promise<Res
       pInfo?.name || `${pInfo?.firstName || ""} ${pInfo?.lastName || ""}`.trim();
 
     let docxBytes: Uint8Array = new Uint8Array();
+    let letterPdf: Uint8Array | undefined;
     const baseName = (fileName || `${candidateName}_${type === "resume" ? "CV" : "Cover_Letter"}`).replace(/\.(pdf|docx)$/i, "");
-    const outFileName = `${baseName}.docx`;
+    const outFileName = `${baseName}.pdf`;
 
     if (type === "resume" && structuredCv) {
       const locationHeader = buildLocationHeaderFromStructuredCv(pInfo);
@@ -1235,12 +1249,15 @@ async function handleStructuredCvRequest(body: StructuredCvRequest): Promise<Res
         })),
         projects,
         education: (structuredCv.education || []).map((edu) => ({
-          degree: edu.degree, school: edu.school, dates: edu.dates, gpa: edu.gpa,
+          degree: edu.degree, school: edu.school, dates: yearOnlyText(edu.dates || ""), gpa: edu.gpa,
         })),
         skills: structuredCv.skills,
         certifications: structuredCv.certifications || [],
       };
       docxBytes = await buildResumeDocxBytes(norm);
+      const { pdfDoc, fonts } = await setupPdf(`${candidateName} CV`, candidateName);
+      renderResume(pdfDoc, fonts, norm);
+      letterPdf = await pdfDoc.save();
     } else if (type === "coverletter") {
       if (!pInfo || !plainText) {
         return new Response(
@@ -1258,14 +1275,18 @@ async function handleStructuredCvRequest(body: StructuredCvRequest): Promise<Res
         personalInfo: { name: candidateName, contact },
         jobTitle: "",
         paragraphs,
+        style: letterStyle,
       });
+      const { pdfDoc, fonts } = await setupPdf(`${candidateName} Cover Letter`, candidateName);
+      await renderCoverLetter(pdfDoc, fonts, { personalInfo: { name: candidateName, contact }, jobTitle: "", paragraphs, style: letterStyle });
+      letterPdf = await pdfDoc.save();
     }
 
     const base64Docx = bytesToBase64(docxBytes);
     console.log(`[generate-pdf] StructuredCv DOCX generated: ${outFileName}, size: ${docxBytes.length} bytes`);
 
     return new Response(
-      JSON.stringify({ success: true, pdf: base64Docx, docx: base64Docx, fileName: outFileName }),
+      JSON.stringify({ success: true, ...documentEnvelope(letterPdf ? bytesToBase64(letterPdf) : "", base64Docx, outFileName) }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
 
@@ -1293,7 +1314,7 @@ async function handleRawContentRequest(body: {
   firstName?: string;
   lastName?: string;
   summary?: string;
-}): Promise<Response> {
+}, letterStyle?: CoverLetterStyle): Promise<Response> {
   const {
     content,
     type: rawType = "cv",
@@ -1605,9 +1626,17 @@ async function handleRawContentRequest(body: {
         const jobs: Job[] = [];
 
         for (const line of section.content) {
+          const bulletLine = /^[-•*\u2022]/.test(line.trimStart());
+          // Company and location are separate fields even on a tabbed line.
+          const tabbed = line.split(/\t+/).map((part) => part.trim());
+          if (!bulletLine && tabbed.length > 1 && isLocation(tabbed[1])) {
+            if (currentJob?.bullets.length) jobs.push(currentJob);
+            currentJob = { company: tabbed[0], title: '', dates: '', location: tabbed[1], bullets: [] };
+            continue;
+          }
           // A location line belongs to the role above it, so it is kept rather
           // than discarded.
-          if (isLocation(line)) {
+          if (!bulletLine && isLocation(line)) {
             if (currentJob && !currentJob.location) currentJob.location = line.trim();
             continue;
           }
@@ -1615,7 +1644,7 @@ async function handleRawContentRequest(body: {
           // A bullet is a bullet whatever glyph it uses. Without "*" here, any
           // starred bullet containing a hyphen ("post-launch") was read as a
           // new job header and printed as a bold heading with no dates.
-          const isBulletLine = /^[-•*\u2022]/.test(line.trimStart());
+          const isBulletLine = bulletLine;
 
           // A role written on three lines (company / title / date range) put its
           // date line through the job-header split, so the exported CV showed
@@ -1726,25 +1755,39 @@ async function handleRawContentRequest(body: {
       }
 
       if (section.type.includes("EDUCATION")) {
+        // Each entry shows its graduation year only. A date on its own line,
+        // or at the end of the institution line ("University of Derby 2020"),
+        // becomes that entry's date; a study range becomes its last year.
         const edus: EducationEntry[] = [];
-        const content = section.content.filter((line) => {
-          const text = line.trim();
-          return !/^(?:class\s+of\s+)?(?:19|20)\d{2}(?:\s*[-–—]\s*(?:19|20)\d{2})?$/i.test(text) &&
-            !/^(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+(?:19|20)\d{2}(?:\s*[-–—]\s*(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+(?:19|20)\d{2})?$/i.test(text);
-        });
+        const DATE_ONLY = /^(?:class\s+of\s+)?(?:(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+)?(?:19|20)\d{2}(?:\s*(?:-|\u2013|\u2014|to)\s*(?:(?:(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+)?(?:19|20)\d{2}|Present|Current))?$/i;
+        const TRAILING_DATE = /\s+((?:(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+)?(?:19|20)\d{2}(?:\s*(?:-|\u2013|\u2014|to)\s*(?:(?:(?:January|February|March|April|May|June|July|August|September|October|November|December)\s+)?(?:19|20)\d{2}|Present|Current))?)\s*$/i;
+        const split = (line: string): { text: string; dates: string } => {
+          const m = TRAILING_DATE.exec(line);
+          return m ? { text: line.slice(0, m.index).replace(/[\s,|]+$/, ""), dates: yearOnlyText(m[1].replace(/^class\s+of\s+/i, "")) } : { text: line, dates: "" };
+        };
+        const content = section.content.map((line) => line.trim()).filter(Boolean);
         for (let i = 0; i < content.length; i++) {
           const line = content[i];
+          if (DATE_ONLY.test(line)) {
+            const last = edus[edus.length - 1];
+            if (last && !last.dates) last.dates = yearOnlyText(line.replace(/^class\s+of\s+/i, ""));
+            continue;
+          }
           if (line.includes("|")) {
             const parts = line.split("|").map((p) => p.trim());
+            const tail = split(parts.slice(1).join(" | "));
             edus.push({
               degree: parts[0] || "",
-              school: parts.slice(1).join(" | "),
-              dates: "",
+              school: tail.text,
+              dates: tail.dates,
             });
           } else {
-            const school = content[i + 1] && !content[i + 1].includes("|") ? content[i + 1] : "";
-            edus.push({ degree: line, school, dates: "" });
-            if (school) i++;
+            const head = split(line);
+            const nextLine = content[i + 1] || "";
+            const takesSchool = !!nextLine && !nextLine.includes("|") && !DATE_ONLY.test(nextLine);
+            const school = takesSchool ? split(nextLine) : { text: "", dates: "" };
+            edus.push({ degree: head.text, school: school.text, dates: school.dates || head.dates });
+            if (takesSchool) i++;
           }
         }
         norm.education = edus;
@@ -1790,6 +1833,14 @@ async function handleRawContentRequest(body: {
         const projs: ProjectEntry[] = [];
         let cur: ProjectEntry | null = null;
         for (const line of section.content) {
+          if (cur && /^\s*(?:code|live(?: demo)?|demo|repo|repository|source|url|link)\s*:/i.test(line) && /https?:\/\//i.test(line)) {
+            cur.links = [...(cur.links || []), ...line.split(/\s*\|\s*/).filter(Boolean)];
+            continue;
+          }
+          if (cur && !/^[-•*]/.test(line) && line.includes(',') && !cur.bullets.length) {
+            cur.technologies = line.split(/\s*,\s*/).filter(Boolean);
+            continue;
+          }
           if (line.startsWith("-") || line.startsWith("•") || line.startsWith("*")) {
             const body = line.replace(/^[-•*]\s*/, "").trim();
             // Link lines are kept as links rather than dropped as bullets, so
@@ -1816,9 +1867,13 @@ async function handleRawContentRequest(body: {
 
     // ---- Render ----
     let docxBytes: Uint8Array;
+    let letterPdf: Uint8Array | undefined;
     if (type === "cv") {
       if (jobTitle) norm.targetTitle = jobTitle;
       docxBytes = await buildResumeDocxBytes(norm);
+      const { pdfDoc, fonts } = await setupPdf(`${norm.personalInfo.name} CV`, norm.personalInfo.name);
+      renderResume(pdfDoc, fonts, norm);
+      letterPdf = await pdfDoc.save();
     } else {
       // The builder prints the letterhead, date, subject line, salutation and
       // sign-off itself. Any of those repeated inside the drafted text printed
@@ -1838,12 +1893,23 @@ async function handleRawContentRequest(body: {
         .split(/\n\s*\n/)
         .map((p) => p.trim())
         .filter((p) => p && !isFurniture(p));
+      const greeting = content.match(/^Dear[^\n]*$/im)?.[0];
+      const signOff = content.match(/^(?:sincerely|yours sincerely|yours faithfully|kind regards|best regards|regards)[^\n]*$/im)?.[0];
+      const headerLines = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      const headerRole = headerLines[1] && !headerLines[1].includes("@") && !headerLines[1].includes("|") && !/^Dear\b/i.test(headerLines[1]) ? headerLines[1] : "";
+      const letterRole = shortTitle(headerRole || jobTitle || "");
 
       docxBytes = await buildCoverLetterDocxBytes({
         personalInfo: norm.personalInfo,
-        jobTitle: jobTitle || "",
+        jobTitle: letterRole,
         paragraphs,
+        style: letterStyle,
+        greeting,
+        signOff,
       });
+      const { pdfDoc, fonts } = await setupPdf(`${norm.personalInfo.name} Cover Letter`, norm.personalInfo.name);
+      await renderCoverLetter(pdfDoc, fonts, { personalInfo: norm.personalInfo, jobTitle: letterRole, paragraphs, style: letterStyle, greeting, signOff });
+      letterPdf = await pdfDoc.save();
     }
 
     const base64Docx = bytesToBase64(docxBytes);
@@ -1860,10 +1926,9 @@ async function handleRawContentRequest(body: {
       else nameForFile = "Applicant";
       nameForFile = nameForFile.replace(/[^a-zA-Z0-9_]/g, "");
       finalFileName =
-        type === "cv" ? `${nameForFile}_CV.docx` : `${nameForFile}_Cover_Letter.docx`;
+        type === "cv" ? `${nameForFile}_${(jobTitle || "").replace(/[^a-zA-Z0-9]+/g, "_")}_CV.pdf` : `${nameForFile}_${(jobTitle || "").replace(/[^a-zA-Z0-9]+/g, "_")}_Cover_Letter.pdf`;
     } else {
-      finalFileName = finalFileName.replace(/\.pdf$/i, ".docx");
-      if (!/\.docx$/i.test(finalFileName)) finalFileName = `${finalFileName}.docx`;
+      finalFileName = documentFileName(finalFileName);
     }
 
     console.log(
@@ -1872,9 +1937,7 @@ async function handleRawContentRequest(body: {
 
     return new Response(
       JSON.stringify({
-        pdf: base64Docx,
-        docx: base64Docx,
-        fileName: finalFileName,
+        ...documentEnvelope(letterPdf ? bytesToBase64(letterPdf) : "", base64Docx, finalFileName),
         location: tailoredLocation || "",
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
@@ -2210,8 +2273,7 @@ async function buildResumeDocxBytes(data: NormalisedResume): Promise<Uint8Array>
 
 
   const doc = new DocxDocument({
-    creator: "QuantumHire",
-    title: `${data.personalInfo.name} - Resume`,
+    ...candidateDocumentProperties(data.personalInfo.name, "resume"),
     styles: { default: { document: { run: { font: DOCX_FONT, size: 21 } } } },
     sections: [{
       properties: {
@@ -2231,11 +2293,20 @@ async function buildCoverLetterDocxBytes(data: {
   personalInfo: { name: string; contact: ContactInfo };
   jobTitle: string;
   paragraphs: string[];
+  style?: CoverLetterStyle;
+  greeting?: string;
+  signOff?: string;
 }): Promise<Uint8Array> {
   const children: Paragraph[] = [];
-  // The letter already carries "Re: <role>" below the date, so the header stays
-  // name and contact only - printing the role twice looked like a template bug.
-  children.push(...docxHeader(data.personalInfo.name, data.personalInfo.contact));
+  const style = data.style || parseCoverLetterStyle(null);
+  const block = style.template === "block";
+  if (block) {
+    children.push(new Paragraph({ spacing: { after: 80 }, children: [TR({ text: data.personalInfo.name.toUpperCase(), font: DOCX_FONT, size: 44, bold: true, color: style.accent })] }));
+    for (const text of [data.jobTitle, data.personalInfo.contact.location, data.personalInfo.contact.phone, data.personalInfo.contact.email].filter(Boolean)) {
+      children.push(new Paragraph({ spacing: { after: 60 }, children: [TR({ text, font: DOCX_FONT, size: 21, color: DOCX_BODY })] }));
+    }
+    children.push(new Paragraph({ spacing: { after: 120 } }));
+  } else children.push(...docxHeader(data.personalInfo.name, data.personalInfo.contact));
 
   const today = new Date().toLocaleDateString("en-GB", { year: "numeric", month: "long", day: "numeric" });
   children.push(new Paragraph({
@@ -2243,7 +2314,7 @@ async function buildCoverLetterDocxBytes(data: {
     children: [TR({ text: today, font: DOCX_FONT, size: 21, color: DOCX_MUTED })],
   }));
 
-  if (data.jobTitle) {
+  if (data.jobTitle && !block) {
     children.push(new Paragraph({
       spacing: { after: 200 },
       children: [
@@ -2255,7 +2326,7 @@ async function buildCoverLetterDocxBytes(data: {
 
   children.push(new Paragraph({
     spacing: { after: 200 },
-    children: [TR({ text: "Dear Hiring Manager,", font: DOCX_FONT, size: 21, color: DOCX_BODY })],
+    children: [TR({ text: data.greeting || "Dear Hiring Manager,", font: DOCX_FONT, size: 21, color: DOCX_BODY })],
   }));
 
   for (const p of data.paragraphs) {
@@ -2268,17 +2339,29 @@ async function buildCoverLetterDocxBytes(data: {
     }));
   }
 
+  const closing = coverLetterClosingSpacing();
   children.push(new Paragraph({
-    spacing: { before: 200, after: 60 },
-    children: [TR({ text: "Sincerely,", font: DOCX_FONT, size: 21, color: DOCX_BODY })],
+    keepNext: true,
+    spacing: { before: 200, after: closing.blankLineTwips },
+    children: [TR({ text: data.signOff || "Sincerely,", font: DOCX_FONT, size: 21, color: DOCX_BODY })],
   }));
   children.push(new Paragraph({
+    keepNext: Boolean(style.signature),
+    spacing: { after: style.signature ? closing.signatureGapTwips : 0 },
     children: [TR({ text: data.personalInfo.name, font: DOCX_FONT, size: 21, bold: true, color: DOCX_NAVY })],
   }));
-
+  if (style.signature) {
+    const sig = style.signature;
+    const dimensions = signatureDimensions(sig);
+    const bytes = Uint8Array.from(atob(sig.png), (c) => c.charCodeAt(0));
+    children.push(new Paragraph({
+      alignment: sig.align === "right" ? AlignmentType.RIGHT : sig.align === "center" ? AlignmentType.CENTER : AlignmentType.LEFT,
+      spacing: { after: 60 },
+      children: [new ImageRun({ data: bytes, transformation: { width: dimensions.width * 96, height: dimensions.height * 96 } })],
+    }));
+  }
   const doc = new DocxDocument({
-    creator: "QuantumHire",
-    title: `${data.personalInfo.name} - Cover Letter`,
+    ...candidateDocumentProperties(data.personalInfo.name, "cover_letter"),
     styles: { default: { document: { run: { font: DOCX_FONT, size: 21 } } } },
     sections: [{
       properties: {

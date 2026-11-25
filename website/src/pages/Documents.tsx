@@ -9,17 +9,19 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { useApplications, type Application } from '@/hooks/useApplications';
 import { useProfile } from '@/hooks/useProfile';
 
-import { Copy, Download, Eye, FileText, Loader2, Search, RefreshCw } from 'lucide-react';
+import { ChevronDown, Copy, Download, Eye, FileText, Loader2, Search, RefreshCw } from 'lucide-react';
+import { groupDocumentsByJob } from '@/lib/documentGroups';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { refreshDocuments } from '@/lib/refreshDocuments';
+import { WhatChangedBox } from '@/components/documents/WhatChangedBox';
 import { toast } from 'sonner';
 import {
   documentSlug as slug,
   documentVersion,
-  downloadBase64Docx,
+  downloadBase64Document,
   downloadText,
-  generateDocx,
+  generateDocument,
   type DocKind,
 } from '@/lib/documentExport';
 
@@ -32,13 +34,15 @@ export default function Documents() {
   const [open, setOpen] = useState<Application | null>(null);
   const [exporting, setExporting] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [changes, setChanges] = useState<string[]>([]);
 
   const refresh = async () => {
     if (!open || !user || refreshing) return;
     setRefreshing(true);
     try {
-      const updated = await refreshDocuments(supabase, open.id, user.id);
+      const { whatChanged, ...updated } = await refreshDocuments(supabase, open.id, user.id);
       setOpen({ ...open, ...updated, job: open.job });
+      setChanges(whatChanged);
       setExported({});
       await fetchApplications();
       toast.success('CV and cover letter updated from your latest saved profile');
@@ -56,18 +60,19 @@ export default function Documents() {
   useEffect(() => {
     setExported({});
     setExporting(null);
+    setChanges([]);
   }, [open?.id]);
 
-  const docs = useMemo(() => {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+
+  // One entry per job: the newest version leads, earlier versions stay reachable.
+  const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return applications
-      .filter((a) => a.tailored_resume || a.tailored_cover_letter)
-      .filter((a) =>
-        !q
-          ? true
-          : `${a.job?.title ?? ''} ${a.job?.company ?? ''}`.toLowerCase().includes(q)
-      )
-      .sort((a, b) => (Date.parse(b.updated_at || '') || 0) - (Date.parse(a.updated_at || '') || 0));
+    return groupDocumentsByJob(applications).filter((g) =>
+      !q
+        ? true
+        : `${g.latest.job?.title ?? ''} ${g.latest.job?.company ?? ''}`.toLowerCase().includes(q)
+    );
   }, [applications, query]);
 
   return (
@@ -93,7 +98,7 @@ export default function Documents() {
           <div className="flex items-center gap-2 text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading documents
           </div>
-        ) : docs.length === 0 ? (
+        ) : groups.length === 0 ? (
           <Card>
             <CardContent className="flex flex-col items-start gap-3 py-10">
               <FileText className="h-6 w-6 text-muted-foreground" />
@@ -108,30 +113,65 @@ export default function Documents() {
           </Card>
         ) : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {docs.map((a) => (
-              <Card key={a.id} className="flex flex-col">
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-base leading-snug">
-                    {a.job?.title ?? 'Untitled role'}
-                  </CardTitle>
-                  <p className="text-sm text-muted-foreground">{a.job?.company ?? 'Unknown company'}</p>
-                </CardHeader>
-                <CardContent className="mt-auto space-y-3">
-                  <div className="flex flex-wrap gap-2">
-                    {a.tailored_resume && <Badge variant="secondary">CV</Badge>}
-                    {a.tailored_cover_letter && <Badge variant="secondary">Cover letter</Badge>}
-                    {a.updated_at && (
-                      <Badge variant="outline">
-                        {new Date(a.updated_at).toLocaleDateString('en-GB')}
-                      </Badge>
+            {groups.map((g) => {
+              const a = g.latest;
+              const isOpen = !!expanded[g.key];
+              return (
+                <Card key={g.key} className="flex flex-col">
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-base leading-snug">
+                      {a.job?.title ?? 'Untitled role'}
+                    </CardTitle>
+                    <p className="text-sm text-muted-foreground">{a.job?.company ?? 'Unknown company'}</p>
+                  </CardHeader>
+                  <CardContent className="mt-auto space-y-3">
+                    <div className="flex flex-wrap gap-2">
+                      {a.tailored_resume && <Badge variant="secondary">CV</Badge>}
+                      {a.tailored_cover_letter && <Badge variant="secondary">Cover letter</Badge>}
+                      <Badge variant="outline">{g.submitted ? 'Applied' : 'Prepared'}</Badge>
+                      {a.updated_at && (
+                        <Badge variant="outline">
+                          {new Date(a.updated_at).toLocaleDateString('en-GB')}
+                        </Badge>
+                      )}
+                    </div>
+                    <Button className="w-full" onClick={() => setOpen(a)}>
+                      <Eye className="mr-2 h-4 w-4" /> Review
+                    </Button>
+                    {g.earlier.length > 0 && (
+                      <div className="space-y-2">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="w-full justify-between"
+                          aria-expanded={isOpen}
+                          onClick={() => setExpanded((prev) => ({ ...prev, [g.key]: !isOpen }))}
+                        >
+                          {g.earlier.length} earlier {g.earlier.length === 1 ? 'version' : 'versions'}
+                          <ChevronDown className={`h-4 w-4 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                        </Button>
+                        {isOpen && (
+                          <ul className="space-y-1.5">
+                            {g.earlier.map((v) => (
+                              <li key={v.id} className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm">
+                                <span className="text-muted-foreground">
+                                  {v.updated_at ? new Date(v.updated_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Date not recorded'}
+                                  {' - '}
+                                  {[v.tailored_resume && 'CV', v.tailored_cover_letter && 'cover letter'].filter(Boolean).join(' and ')}
+                                </span>
+                                <Button variant="outline" size="sm" onClick={() => setOpen(v)}>
+                                  Open
+                                </Button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
                     )}
-                  </div>
-                  <Button className="w-full" onClick={() => setOpen(a)}>
-                    <Eye className="mr-2 h-4 w-4" /> Review
-                  </Button>
-                </CardContent>
-              </Card>
-            ))}
+                  </CardContent>
+                </Card>
+              );
+            })}
           </div>
         )}
       </div>
@@ -147,6 +187,7 @@ export default function Documents() {
             {refreshing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
             {refreshing ? 'Updating documents...' : 'Update from latest profile'}
           </Button>
+          <WhatChangedBox lines={changes} />
           <Tabs defaultValue="cv">
             <TabsList>
               <TabsTrigger value="cv">CV</TabsTrigger>
@@ -155,9 +196,7 @@ export default function Documents() {
             {(['cv', 'letter'] as const).map((kind) => {
               const text =
                 (kind === 'cv' ? open?.tailored_resume : open?.tailored_cover_letter) ?? '';
-              const base = `${slug(open?.job?.company ?? 'company')}-${
-                kind === 'cv' ? 'CV' : 'Cover-Letter'
-              }`;
+              const base = [profile?.first_name, profile?.last_name, open?.job?.title, kind === 'cv' ? 'CV' : 'Cover_Letter'].filter(Boolean).map((part) => slug(part ?? '').replace(/-/g, '_')).join('_');
               const docKind: DocKind = kind === 'cv' ? 'cv' : 'coverletter';
               const version = documentVersion(
                 text,
@@ -178,24 +217,27 @@ export default function Documents() {
                     >
                       <Copy className="mr-2 h-4 w-4" /> Copy
                     </Button>
-                    <Button
-                      disabled={!text || busy || refreshing}
+                    {(['pdf', 'docx'] as const).map((format) => <Button
+                      key={format}
+                      variant={format === 'pdf' ? 'default' : 'outline'}
+                      disabled={!text || !!exporting || refreshing}
                       onClick={async () => {
                         setExporting(`${open?.id}:${kind}`);
                         try {
-                          const out = await generateDocx({
+                          const out = await generateDocument({
                             text,
                             kind: docKind,
                             jobTitle: open?.job?.title,
                             company: open?.job?.company,
-                            fileName: `${base}.docx`,
+                            fileName: `${base}.${format}`,
+                            format,
                             firstName: profile?.first_name ?? '',
                             lastName: profile?.last_name ?? '',
                           });
 
-                          downloadBase64Docx(out.base64, out.fileName);
+                          downloadBase64Document(out.base64, out.fileName, format);
                           setExported((prev) => ({ ...prev, [`${open?.id}:${kind}`]: out.version }));
-                          toast.success('Word file downloaded');
+                          toast.success(`${format === 'pdf' ? 'PDF' : 'Word'} file downloaded`);
                         } catch (e) {
                           setExported((prev) => {
                             const next = { ...prev };
@@ -205,7 +247,7 @@ export default function Documents() {
                           toast.error(
                             e instanceof Error
                               ? e.message
-                              : 'The Word file could not be created. Nothing was downloaded.',
+                              : 'The file could not be created. Nothing was downloaded.',
                           );
                         } finally {
                           setExporting(null);
@@ -217,8 +259,8 @@ export default function Documents() {
                       ) : (
                         <Download className="mr-2 h-4 w-4" />
                       )}
-                      Download Word
-                    </Button>
+                      {format === 'pdf' ? 'Download PDF' : 'Download Word version'}
+                    </Button>)}
                     <Button
                       variant="outline"
                       disabled={!text || refreshing}

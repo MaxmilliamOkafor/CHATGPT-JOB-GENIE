@@ -1,3 +1,6 @@
+import { numericTokens, evidenceStem, isGoLanguageMention } from "../_shared/documentChecks.ts";
+import { termAppearsIn } from "../_shared/coverage.ts";
+import { classifyTerm } from "../_shared/evidence.ts";
 /**
  * Guards around the tailoring call: refuse non-job pages, protect ATS
  * keywords the candidate already has, check the cover letter answers the
@@ -44,6 +47,7 @@ export const BANNED_PHRASES = [
   "in today's fast-paced", "ever-evolving", "I am writing to express my interest",
   "I am excited to apply", "I believe I would be a great fit", "aligns with your goals",
   "I look forward to discussing how my skills", "Furthermore", "Moreover", "Additionally",
+  "harnessed", "harnessing", "garnered", "bolstered", "multifaceted", "holistic", "realm", "embarked", "cornerstone", "tapestry", "testament to", "underscores", "delve", "showcasing", "fostering", "notably", "subsequently", "thereby", "well-versed in", "adept at", "demonstrated ability to", "strong foundation in", "uniquely positioned", "it is worth noting", "this experience has taught me", "at the intersection of", "in an era of", "at the forefront of", "commitment to excellence", "renowned", "world-class", "industry-leading", "nestled", "in the heart of", "vibrant",
 ];
 
 export function humanWordingBlock(jobKeywords: string[]): string {
@@ -53,7 +57,17 @@ export function humanWordingBlock(jobKeywords: string[]): string {
 - Do not use these words or phrases: ${banned.map((b) => `"${b}"`).join(", ")}.
 - Use plain verbs such as led, used, built, ran, cut, improved.
 - No em dashes or en dashes used as pauses; a hyphen in a date range is fine.
-- A word above is never removed if it is one of the job's keywords.`;
+- A word above is never removed if it is one of the job's keywords.
+- No "not X, but Y" or "it is not X, it is Y" contrasts. State the point directly.
+- No closing line that only restates ("That is what I bring.") and no rows of short fragments ("No excuses. Just results.").
+- No lead-ins before the point ("Here's the thing", "At its core", "To be clear", "Let's be honest").
+- Every CV bullet ends on a result, a number or a concrete thing. Never end a bullet on a vague "-ing" phrase such as ", enabling growth" or ", highlighting my ability to deliver value".
+- Use "is" and "has", not "serves as" or "boasts".
+- In the cover letter, at most two "X, Y and Z" lists. Prefer one item or a pair.
+- Vary sentence length: never three sentences in a row of about the same length. No two paragraphs start with the same word.
+- Do not praise the employer ("renowned", "world-class", "commitment to excellence"). One plain fact about them, or nothing.
+- Never write "associated with"; say what you did.
+- No chatbot leftovers ("I hope this helps", "Here is your cover letter", "Let me know if you would like changes").`;
 }
 
 /** Em/en dashes: date ranges become a hyphen, pauses become a comma. */
@@ -74,7 +88,7 @@ function norm(s: string): string {
 }
 
 function stem(word: string): string {
-  return word.replace(/(?:ies)$/, "y").replace(/(?:es|s)$/, "");
+  return evidenceStem(word).replace(/(?:es)$/, "");
 }
 
 function stemPhrase(s: string): string {
@@ -87,6 +101,7 @@ function escapeRe(s: string): string {
 
 /** True when the phrase appears in text, case-insensitive, allowing simple word forms. */
 export function containsTerm(text: string, term: string): boolean {
+  if (term.trim().toLowerCase() === "go" && !isGoLanguageMention(text)) return false;
   const t = stemPhrase(term);
   if (!t) return false;
   const hay = " " + norm(text).split(/[^a-z0-9+#.]+/).map(stem).join(" ") + " ";
@@ -500,7 +515,7 @@ export function enforceLetterRightToWork(letter: string, statement: string, prot
 
 // Never tools, even when a job keyword or a skill.
 const NOT_A_TOOL = /^(audit(s|ing)?|security|compliance|fraud|identity verification|healthcare|leadership|risk|governance|privacy|data protection|communication|stakeholder management|management|strategy|operations|finance|accounting|testing|analytics|reporting|design|research|sales|marketing|customer service|support|training|mentoring|teamwork|problem solving|ownership|onboarding|regulation|regulatory|kyc|aml|fintech|saas|banking|payments|insurance|cybersecurity|information security|incident management|root cause analysis|project management|agile|scrum|data|engineering|software|cloud|devops|machine learning|ai)$/i;
-const KNOWN_TOOL = /^(go|golang|python|java|javascript|typescript|c|c\+\+|c#|\.net|ruby|rust|scala|kotlin|swift|php|r|sql|bash|perl|matlab|react|react native|angular|vue|next\.js|node\.js|node|express|django|flask|fastapi|spring|spring boot|rails|laravel|svelte|tailwind|pandas|numpy|pytorch|tensorflow|scikit-learn|spark|kafka|airflow|dbt|hadoop|snowflake|databricks|bigquery|redshift|postgresql|postgres|mysql|mongodb|redis|elasticsearch|dynamodb|cassandra|sqlite|oracle|aws|azure|gcp|google cloud|docker|kubernetes|terraform|ansible|jenkins|github actions|gitlab|git|linux|helm|prometheus|grafana|datadog|splunk|tableau|power bi|looker|excel|salesforce|hubspot|sap|servicenow|jira|confluence|figma|okta|workday|zendesk|stripe|shopify|graphql|rest|grpc)$/i;
+const KNOWN_TOOL = /^(go|golang|python|java|javascript|typescript|c|c\+\+|c#|\.net|ruby|rust|scala|kotlin|swift|php|r|sql|bash|perl|matlab|react|react native|angular|vue|next\.js|node\.js|node|express|django|flask|fastapi|spring|spring boot|rails|laravel|svelte|tailwind|pandas|numpy|pytorch|tensorflow|scikit-learn|spark|kafka|airflow|dbt|hadoop|snowflake|databricks|bigquery|redshift|postgresql|postgres|mysql|mongodb|redis|elasticsearch|dynamodb|cassandra|sqlite|oracle|aws|azure|gcp|google cloud|docker|kubernetes|terraform|ansible|jenkins|github actions|gitlab|git|linux|helm|prometheus|grafana|datadog|splunk|tableau|power bi|looker|excel|salesforce|hubspot|sap|servicenow|jira|confluence|figma|okta|workday|zendesk|stripe|shopify|graphql|rest|grpc|ios|macos|jquery)$/i;
 
 /** True for software, languages, frameworks, platforms and products; never audit, security, fraud and the like. */
 export function isToolName(term: string): boolean {
@@ -663,6 +678,28 @@ export function restoreRoleHeadings(resume: string, roles: OriginalRole[]): { te
 
 const BULLET_RE = /^(\s*)([•\-*▪·])\s+(.*)$/;
 
+/** Plain parallel-work wording, preserving the original object and verb tense. */
+export function plainParallelWording(text: string): string {
+  return String(text || "").replace(
+    /\bparalleli[sz](e|es|ed|ing)\s+((?:[\w'-]+\s+){0,3}(?:calls|requests|jobs|tasks|queries|tests|workloads|steps|builds|reads|writes|lookups|fetches|processes|stages))\b/gi,
+    (match, tense: string, object: string) => {
+      const verbs: Record<string, string> = { e: "run", es: "runs", ed: "ran", ing: "running" };
+      const verb = verbs[tense.toLowerCase()];
+      if (!verb) return match;
+      const cased = /^[A-Z]/.test(match) ? verb[0].toUpperCase() + verb.slice(1) : verb;
+      return `${cased} ${object} in parallel`;
+    },
+  );
+}
+
+/** Apply only to CV bullet lines, never headings, titles or skills. */
+export function plainCvBullets(resume: string): string {
+  return String(resume || "").split("\n").map((line) => {
+    const bullet = line.match(BULLET_RE);
+    return bullet ? `${bullet[1]}${bullet[2]} ${plainParallelWording(bullet[3])}` : line;
+  }).join("\n");
+}
+
 export function bulletLengthOk(len: number): boolean {
   return (len >= 60 && len <= 105) || (len >= 175 && len <= 210);
 }
@@ -710,7 +747,7 @@ export function acceptRewrite(original: string, rewritten: string, keywords: str
   if (r.length > String(original || "").trim().length) return false;
   const have = new Set(contentWords(original));
   if (contentWords(r).some((w) => !have.has(w))) return false;
-  if (!numbersIn(original).every((n) => r.includes(n))) return false;
+  if (!numericTokens(original).every((n) => numericTokens(r).includes(n))) return false;
   return keywords.filter((k) => containsTerm(original, k)).every((k) => containsTerm(r, k));
 }
 
@@ -928,11 +965,18 @@ export function stripSummaryFiller(resume: string): string {
 
 // Cover letter.
 
+export function stripInvisible(text: string): string {
+  return String(text || "")
+    .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u00AD]/g, "")
+    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, " ");
+}
+
 export const LETTER_BANNED = [
   "aligns with your mission", "I welcome the opportunity", "I am excited about the opportunity", "impactful", "actionable insights",
   "leverage", "utilize", "seamless", "robust", "significantly", "effectively", "showing my ability",
   "Also,", "Additionally,", "Furthermore,", "Alongside that,",
   "showing my capabilities", "showing effective", "I am excited", "passionate",
+  "Moreover", "Consequently", "In conclusion", "In summary",
 ];
 
 /** Removes the banned cover-letter phrases that a model may still write. */
@@ -949,7 +993,10 @@ export function stripLetterBanned(letter: string, protectText = ""): string {
     .replace(/\butili[sz](?:e|ed|es|ing)\b/gi, (m) => ({ e: "use", ed: "used", es: "uses", ing: "using" } as Record<string, string>)[m.toLowerCase().replace(/^utili[sz]/, "")] || "use")
     .replace(/\bactionable insights\b/gi, "insights")
     .replace(/\s*\b(impactful|seamless(?:ly)?|robust|significantly|effectively)\b/gi, "")
-    .replace(/(^|[.!?\u0002]\s+|\n)(?:also|additionally|furthermore|alongside that),\s+(\p{L})/giu, cap)
+    .replace(/(^|[.!?\u0002]\s+|\n)(?:also|additionally|furthermore|alongside that|moreover|in addition|consequently|thus|hence|therefore|overall|ultimately|in summary|to summarise|to summarize|to sum up|in essence|essentially|in conclusion),\s+(\p{L})/giu, cap)
+    .replace(/(^|[.!?\u0002]\s+|\n)(?:nevertheless|nonetheless),\s+/gi, "$1Still, ")
+    .replace(/(^|[.!?\u0002]\s+|\n)firstly,\s+/gi, "$1First, ")
+    .replace(/(^|[.!?\u0002]\s+|\n)secondly,\s+/gi, "$1Second, ")
     .replace(/\bpassionate about\b/gi, "focused on")
     .replace(/\bpassionate\b/gi, "committed")
     .replace(/[ \t]{2,}/g, " ")
@@ -1049,7 +1096,7 @@ ${sentences.map((x, i) => `${i + 1}. ${x}`).join("\n")}`;
 export function acceptLetterRewording(original: string, reworded: string, cvText: string): boolean {
   const r = String(reworded || "").trim();
   if (!r || r.split(/\s+/).length > 35) return false;
-  if (!numbersIn(original).every((n) => r.includes(n))) return false;
+  if (!numericTokens(original).every((n) => numericTokens(r).includes(n))) return false;
   const known = new Set([...contentWords(cvText), ...contentWords(original)]);
   return contentWords(r).every((w) => known.has(w));
 }
@@ -1103,4 +1150,356 @@ export function shapeCoverLetter(letter: string, bullets: string[], header: { na
     notes.push("restored name and contact header");
   }
   return { text: out.join("\n\n"), notes };
+}
+
+// ---------------------------------------------------------------------------
+// Final clean-up of the tailored CV and cover letter. No model call.
+
+const IRREGULAR_PAST: Record<string, string> = {
+  leading: "led", rebuilding: "rebuilt", building: "built", running: "ran", cutting: "cut",
+  making: "made", keeping: "kept", selling: "sold", growing: "grew", driving: "drove",
+  writing: "wrote", teaching: "taught", bringing: "brought", choosing: "chose", breaking: "broke",
+  taking: "took", holding: "held", setting: "set", meeting: "met", spending: "spent",
+  winning: "won", beginning: "began", speaking: "spoke", drawing: "drew", standing: "stood",
+};
+
+/** Past tense of an -ing verb: closing to closed, leading to led. */
+function pastTenseOf(ing: string): string {
+  const w = ing.toLowerCase();
+  if (IRREGULAR_PAST[w]) return IRREGULAR_PAST[w];
+  const root = w.slice(0, -3);
+  if (/(?:clos|replac|includ|migrat|integrat|leverag|us|optimis|optimiz|reduc)$/.test(root)) return `${root}ed`;
+  if (/([b-df-hj-np-tv-z])\1$/.test(root)) return `${root.slice(0, -1)}ed`;
+  return `${root}ed`;
+}
+
+/**
+ * Rule 1: a posting duty stitched in front of a real bullet comes off, only
+ * when the stitched part is followed by an -ing verb, which becomes its past
+ * tense. A mid-bullet ", wording findings effectively and " becomes " and ".
+ */
+export function unstitchBullet(text: string): string {
+  let t = String(text || "");
+  t = t.replace(/,\s*(?:communicating|wording)\s+findings\s+effectively\s+and\s*/gi, " and ");
+  const emptyBy = t.match(/^(?:Integrated|Leveraged|Used|Utilised|Implemented|Delivered|Built|Optimised|Optimized)\b[^,.;]*?\b(?:tools|technologies|solutions|capabilities|practices)\s+by\s+([a-z]+ing)\s+([\s\S]+)$/i);
+  const cross = t.match(/^Worked with (?:cross-functional )?teams[^.;]*?\b(?:solutions|tools|technologies|capabilities|practices),\s*([a-z]+ing)\s+([\s\S]+)$/i);
+  const workflows = t.match(/^Built and optimi[sz]ed[^.;]*workflows,\s*ensuring[^.;]*?by\s+([a-z]+ing)\s+([\s\S]+)$/i);
+  const match = emptyBy || cross || workflows;
+  if (match) {
+    const past = pastTenseOf(match[1]);
+    t = `${past.charAt(0).toUpperCase()}${past.slice(1)} ${match[2]}`;
+  }
+  return t.replace(/ {2,}/g, " ").trim();
+}
+
+// Plain prose words that are never added to a skills line.
+const NOT_A_SKILL_TOOL = /^(risk|analytics|excel|statistics|data|management|communication|leadership|reporting|analysis|governance|compliance|testing|design|research|support|training|strategy|operations|finance|security)$/i;
+
+/** Skills lines of the CV: label, items and line index. */
+function skillLines(lines: string[]): { range: [number, number]; entries: { index: number; label: string; items: string[] }[] } | null {
+  const range = sectionRange(lines, /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS)$/i);
+  if (!range) return null;
+  const entries: { index: number; label: string; items: string[] }[] = [];
+  for (let i = range[0] + 1; i < range[1]; i++) {
+    const m = lines[i].trim().match(/^([^:]{2,40}):\s*(.+)$/);
+    if (m) entries.push({ index: i, label: m[1].trim(), items: m[2].split(/\s*[,;|]\s*/).map((x) => x.trim()).filter(Boolean) });
+  }
+  return { range, entries };
+}
+
+// "Data Pipeline" and "Data Pipelines" are the same skill; a plain trailing-s
+// drop per word, never the shared stemmer's "es" rule ("pipelines" to "pipelin").
+const skillKey = (s: string) => String(s || "").toLowerCase().replace(/[^a-z0-9+#. ]/g, " ").split(/\s+/).filter(Boolean).map((w) => w.replace(/s$/, "")).join(" ");
+const sameSkill = (a: string, b: string) => skillKey(a) === skillKey(b);
+
+/** Tools named by the CV's own bullets and projects, never the bullet's opening verb. */
+function toolsNamedInCv(lines: string[], skillsRange: [number, number]): string[] {
+  const out: string[] = [];
+  const push = (t: string) => {
+    const c = String(t || "").replace(/[.,;]+$/, "").trim();
+    if (c.length >= 2 && c.length <= 40 && isToolName(c) && !NOT_A_SKILL_TOOL.test(c) && !out.some((x) => sameSkill(x, c))) out.push(c);
+  };
+  for (let i = 0; i < lines.length; i++) {
+    if (i >= skillsRange[0] && i < skillsRange[1]) continue;
+    const line = lines[i];
+    const bullet = line.match(BULLET_RE);
+    const toolLine = line.match(/^\s*(?:tools?|technologies|tech stack|stack|built with)\s*:\s*(.+)$/i);
+    if (toolLine) toolLine[1].split(/\s*[,;|]\s*/).forEach(push);
+    if (!bullet) continue;
+    const body = bullet[3];
+    const closing = body.match(/\(([^()]{2,80})\)\s*\.?\s*$/);
+    if (closing) closing[1].split(/\s*[,;|]\s*/).forEach(push);
+    // Capitalised tool names inside the sentence, never the opening verb.
+    const inner = body.replace(/^[\p{L}'-]+/u, "");
+    for (const m of inner.matchAll(/(?:^|[^[\]\w/#.])([A-Z][\w.#+]*(?:[ ][A-Z][\w.#+]*){0,2})/g)) push(m[1]);
+  }
+  return out;
+}
+
+/**
+ * Rule 2: tools the CV's own bullets and projects name join the matching
+ * skills line, when the CV already has that line. Never a new line, never a
+ * duplicate in any form.
+ */
+export function mergeNamedToolsIntoSkills(resume: string): string {
+  const lines = String(resume || "").split("\n");
+  const skills = skillLines(lines);
+  if (!skills || !skills.entries.length) return resume;
+  // "Data Pipeline (Data Pipelines)" becomes "Data Pipeline".
+  for (const e of skills.entries) {
+    const cleaned = e.items.map((it) => {
+      const m = it.match(/^(.+?)\s*\(([^()]+)\)$/);
+      return m && sameSkill(m[1], m[2]) ? m[1].trim() : it;
+    });
+    if (cleaned.join(", ") !== e.items.join(", ")) {
+      e.items = cleaned;
+      lines[e.index] = `${e.label}: ${cleaned.join(", ")}`;
+    }
+  }
+  const existing = skills.entries.flatMap((e) => e.items);
+  const has = (tool: string) => existing.some((x) =>
+    sameSkill(x, tool) || skillKey(tool).startsWith(`${skillKey(x)} `) || skillKey(x).startsWith(`${skillKey(tool)} `));
+  for (const tool of toolsNamedInCv(lines, skills.range)) {
+    if (has(tool)) continue;
+    const group = GROUP_TESTS.find(([, re]) => re.test(tool))?.[0] || null;
+    if (!group) continue;
+    const target = skills.entries.find((e) => labelGroup(e.label) === group);
+    if (!target) continue; // never create a new skills line
+    target.items.push(tool);
+    existing.push(tool);
+    lines[target.index] = `${target.label}: ${target.items.join(", ")}`;
+  }
+  return lines.join("\n");
+}
+
+const SKILL_MODIFIER = /^(?:major|advanced|senior|enterprise|strategic|end-to-end|modern|hands-on|applied|core)\s+/i;
+
+/**
+ * Rule 3: skills items that neither the profile nor the CV outside the
+ * skills section shows are dropped. Languages lines are never touched, and
+ * when more than 60% would go, nothing changes.
+ */
+/**
+ * Soft skills are never a tool claim, so they always stay ("soft and hard
+ * skills both stay"). The exact-word rule deleted a whole Professional line
+ * (Communication, Leadership, Collaboration, Decision Making) on 5 Nov.
+ */
+const SOFT_SKILL = /^(?:communication(?: skills)?|written communication|verbal communication|leadership|collaboration|cross[- ]functional collaboration|teamwork|team ?work|decision[- ]making|problem[- ]solving|critical thinking|innovation|creativity|adaptability|flexibility|time management|prioriti[sz]ation|stakeholder management|stakeholder engagement|attention to detail|mentoring|coaching|negotiation|presentation(?: skills)?|interpersonal skills|ownership|initiative|accountability|emotional intelligence|conflict resolution|relationship building|customer focus|organi[sz]ation(?:al skills)?)$/i;
+export const isSoftSkill = (term: string) => SOFT_SKILL.test(String(term || "").trim());
+
+export function dropUnbackedSkills(resume: string, profileText: string): string {
+  const lines = String(resume || "").split("\n");
+  const skills = skillLines(lines);
+  if (!skills || !skills.entries.length) return resume;
+  const outside = lines.filter((_, i) => i < skills.range[0] || i >= skills.range[1]).join("\n");
+  // Punctuation off, so a term before a full stop still matches.
+  const evidence = `${outside}\n${profileText || ""}`.replace(/[.,;:()]/g, " ");
+  // Work that shows a skill backs it: "Led the incident review" backs
+  // Leadership, HIPAA and ISO 27001 work backs Compliance. The shared
+  // evidence classifier decides, as everywhere else in tailoring.
+  const sources = [
+    { label: "profile", text: String(profileText || ""), kind: "achievement" as const },
+    { label: "cv", text: outside, kind: "achievement" as const },
+  ];
+  const demonstrated = (term: string) => classifyTerm(term, sources).tier !== "unsupported";
+  let total = 0;
+  let wouldDrop = 0;
+  const keep = new Map<number, string[]>();
+  for (const e of skills.entries) {
+    if (/^(languages?|spoken)\b/i.test(e.label)) { keep.set(e.index, e.items); continue; }
+    const kept: string[] = [];
+    for (const item of e.items) {
+      total++;
+      const bare = item.replace(SKILL_MODIFIER, "").trim();
+      if (containsTerm(evidence, bare) || containsTerm(evidence, item) || isSoftSkill(bare) || demonstrated(bare)) kept.push(item);
+      else wouldDrop++;
+    }
+    keep.set(e.index, kept);
+  }
+  if (!total || wouldDrop / total > 0.6) return resume;
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const e = skills.entries.find((x) => x.index === i);
+    if (!e) { out.push(lines[i]); continue; }
+    const kept = keep.get(i) || [];
+    if (kept.length) out.push(`${e.label}: ${kept.join(", ")}`);
+  }
+  return out.join("\n");
+}
+
+const ROLE_WORDS = new Set("data engineer engineering software developer development analyst analytics manager management designer design consultant consulting architect architecture scientist science lead senior junior product project program programme business systems system solutions solution cloud security network infrastructure support specialist administrator coordinator officer director head full stack front frontend back backend qa test testing devops ml ai etl bi reporting platform platforms analyst engineer scientist".split(" "));
+
+/**
+ * Rule 4: the headline under the name keeps the role and drops a trailing
+ * part that names a platform or tool the bullets, skills lines and profile
+ * never show. The summary is ignored for this check.
+ */
+export function trimHeadline(resume: string, profileText: string): string {
+  const lines = String(resume || "").split("\n");
+  if (lines.length < 2) return resume;
+  const hi = lines.findIndex((l, i) => i > 0 && i < 4 && l.trim() && !/@|https?:|www\.|\d{5,}/.test(l) && !/^[A-Z][A-Z &/]+$/.test(l.trim()));
+  if (hi < 1) return resume;
+  const headline = lines[hi].trim();
+  const summaryRange = sectionRange(lines, /^(PROFESSIONAL SUMMARY|SUMMARY|PROFILE)$/i);
+  const evidence = (lines.filter((_, i) => i !== hi && (!summaryRange || i < summaryRange[0] || i >= summaryRange[1])).join("\n") + `\n${profileText || ""}`).replace(/[.,;:()]/g, " ");
+  const words = headline.split(/\s+/);
+  for (let w = 1; w < words.length; w++) {
+    const word = words[w].replace(/^[(&]+|[),.&;:]+$/g, "");
+    if (!word || word.length < 3) continue;
+    if (ROLE_WORDS.has(word.toLowerCase())) continue;
+    if (!/^[A-Z]/.test(word)) continue;
+    // A role noun ("Accountant", "Controller", "Recruiter") is part of the
+    // title, never a platform: "Lead Accountant" stays whole (10 Nov).
+    if (!KNOWN_TOOL.test(word) && /(?:er|or|ant|ent|ist|ian|ive|ee|ect|ager|ead)s?$/i.test(word)) continue;
+    const rest = words.slice(w).join(" ").replace(/[(),.&;:]/g, " ");
+    if (containsTerm(evidence, word) || containsTerm(evidence, rest)) continue;
+    const kept = words.slice(0, w).join(" ").replace(/[\s|&,-]+$/, "").trim();
+    // Never a title cut to a bare rank word ("Lead", "Senior").
+    if (/^(?:lead|senior|junior|principal|staff|head|chief|associate|assistant|deputy|interim)$/i.test(kept)) return resume;
+    if (kept.length >= 3) { lines[hi] = kept.replace(/\s+(?:for|with|in|on)$/i, ""); return lines.join("\n"); }
+    return resume;
+  }
+  return resume;
+}
+
+/** Rule 5: the same letter header line twice is written once; URLs compare without https://, www. and a trailing slash. */
+export function dedupeLetterHeader(letter: string): string {
+  const lines = String(letter || "").split("\n");
+  const end = lines.findIndex((l) => /^\s*(dear|hello|hi|to whom|re\s*:)/i.test(l) || DATE_LINE.test(l));
+  const stop = end < 0 ? Math.min(lines.length, 10) : end;
+  const key = (s: string) => s.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/+$/, "").replace(/\s+/g, " ");
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (i > 0 && i < stop) {
+      const k = key(lines[i]);
+      if (k && seen.has(k)) continue;
+      if (k) seen.add(k);
+    }
+    out.push(lines[i]);
+  }
+  return out.join("\n");
+}
+
+/** Rule 6: "solutions of financial services" reads "solutions for financial services". */
+export function fixIndustryPhrasing(letter: string): string {
+  return String(letter || "").replace(/\b(solutions|services|products|platforms) of\b/gi, "$1 for");
+}
+
+const bulletWords = (s: string) => (s.toLowerCase().match(/[a-z0-9+#.]+/g) || []).map((w) => w.replace(/\.$/, ""));
+const firstVerb = (s: string) => (s.match(/^[a-z]+/i) || [""])[0].toLowerCase();
+const PAST_OPEN = /^(?:[a-z]+ed|built|rebuilt|led|ran|cut|made|wrote|drove|grew|set|took|held|won)\b/i;
+
+/** Restore a source line only for the narrowly specified damage patterns. */
+export function preserveProfileBullet(text: string, sources: string[], posting = "", keywords: string[] = []): string {
+  const words = bulletWords(text);
+  const source = sources.map((line) => ({ line, words: bulletWords(line) }))
+    .sort((a, b) => b.words.filter((w) => words.includes(w)).length / b.words.length - a.words.filter((w) => words.includes(w)).length / a.words.length)[0];
+  if (!source || !source.words.length || !words.length) return text;
+  const old = source.line, oldWords = source.words;
+  const laterVerbs = [...old.matchAll(/\b([a-z]+ing)\b/gi)].filter((m) => (m.index ?? 0) > 0).map((m) => pastTenseOf(m[1]));
+  const equivalent = (w: string) => oldWords.includes(w) || [...old.matchAll(/\b([a-z]+ing)\b/gi)].some((m) => pastTenseOf(m[1]) === w);
+  if (words.length < oldWords.length * 0.8 && firstVerb(text) !== firstVerb(old) && laterVerbs.includes(firstVerb(text)) && words.every(equivalent)) return old;
+  const added = words.filter((w) => !oldWords.includes(w));
+  if (oldWords.filter((w) => words.includes(w)).length / oldWords.length >= 0.85 && added.length >= 4 && added.filter((w) => bulletWords(posting).includes(w)).length / added.length >= 0.6) return old;
+  const sameNumbers = numericTokens(old).slice().sort().join("|") === numericTokens(text).slice().sort().join("|");
+  const newKeyword = keywords.some((k) => termAppearsIn(text, k) && !termAppearsIn(old, k));
+  // A genuinely shorter rewrite is retained; similar-length paraphrases are not.
+  if (sameNumbers && !newKeyword && words.length >= oldWords.length && words.length <= oldWords.length * 1.2 && words.filter((w) => oldWords.includes(w)).length / words.length >= 0.6) return old;
+  return text;
+}
+
+export function fixParallelPast(text: string): string {
+  if (!PAST_OPEN.test(text)) return text;
+  const match = text.match(/\band\s+([a-z]+ing)\b/i);
+  if (!match || match.index === undefined || /\b[a-z]+ing\b/i.test(text.slice(0, match.index))) return text;
+  return text.slice(0, match.index) + text.slice(match.index).replace(/^and\s+([a-z]+ing)\b/i, (_m, w: string) => `and ${pastTenseOf(w)}`);
+}
+
+/** Scrub named tool lists, without removing ordinary prose nouns. */
+export function removeUnrecordedBulletTools(text: string, profileText: string): string {
+  const backed = (t: string) => termAppearsIn(profileText, t);
+  const clean = (list: string) => list.split(/,\s*|\s+and\s+/).filter((t) => !isToolName(t.trim()) || backed(t.trim()));
+  const join = (items: string[]) => items.length <= 1 ? (items[0] || "") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+  let out = text.replace(/\(([^()]+)\)/g, (whole, inside: string) => {
+    if (!inside.split(/,\s*|\s+and\s+/).some((t) => isToolName(t.trim()))) return whole;
+    const items = clean(inside);
+    if (items.length === inside.split(/,\s*|\s+and\s+/).length) return whole;
+    const kept = join(items);
+    return kept ? `(${kept})` : "";
+  });
+  const tool = '(?:[A-Z][A-Za-z0-9.#+-]*[A-Za-z0-9+#]|[A-Z]|iOS|macOS|jQuery)(?: (?:Native|BI|Cloud|Actions))?';
+  const list = new RegExp(`(${tool}(?:,\\s*${tool})+(?:,?\\s+and\\s+${tool})?|${tool}\\s+and\\s+${tool})`, 'g');
+  out = out.replace(list, (whole: string) => {
+    const items = whole.split(/,\s*|\s+and\s+/);
+    if (!items.every((t) => isToolName(t.trim()))) return whole;
+    const kept = clean(whole);
+    return kept.length === items.length ? whole : join(kept);
+  });
+  return out.replace(/\s+([.,])/g, "$1").replace(/ {2,}/g, " ").trim();
+}
+
+export function moveDomainSkills(cv: string): string {
+  const lines = cv.split("\n"), skills = skillLines(lines);
+  if (!skills) return cv;
+  const domainTerms: string[] = [];
+  const outside = lines.filter((_, i) => i <= skills.range[0] || i >= skills.range[1]).join("\n");
+  for (const e of skills.entries) {
+    if (!/program|framework|cloud|data/i.test(e.label)) continue;
+    const kept = e.items.filter((item) => {
+      if (!/^(?:Front End|Back End|Full Stack|Web Development|Software Development)$/i.test(item)) return true;
+      if (!termAppearsIn(outside, item) && !skills.entries.some((other) => other.index !== e.index && !/program|framework|cloud|data/i.test(other.label) && other.items.some((x) => sameSkill(x, item)))) domainTerms.push(item);
+      return false;
+    });
+    lines[e.index] = kept.length ? `${e.label}: ${kept.join(", ")}` : "";
+  }
+  const unique = [...new Set(domainTerms)];
+  if (unique.length) {
+    const domain = skills.entries.find((e) => /^domain$/i.test(e.label));
+    if (domain) lines[domain.index] = `${domain.label}: ${[...domain.items, ...unique.filter((x) => !domain.items.some((y) => sameSkill(x, y)))].join(", ")}`;
+    else lines.splice(skills.range[1], 0, `Domain: ${unique.join(", ")}`);
+  }
+  return lines.join("\n");
+}
+
+/** Only contact headers are normalised, never body figures. */
+export function normaliseHeaderPhones(document: string): string {
+  const lines = document.split("\n");
+  const end = lines.findIndex((l) => /^(?:SUMMARY|PROFESSIONAL SUMMARY|PROFILE|PROFESSIONAL EXPERIENCE|Dear|Hello|Re:)/i.test(l.trim()));
+  return lines.map((l, i) => i < (end < 0 ? Math.min(lines.length, 10) : end)
+    ? l.replace(/\+(\d{1,3})\s+(?:\(0\)|0)(?=\d|\s*\d)\s*/g, (whole, code: string) => code === "39" ? whole : `+${code} `) : l).join("\n");
+}
+
+const TOOL_RELEASES: [string, number][] = [["FLUX Kontext", 2025], ["ChatGPT", 2022], ["GPT-4", 2023], ["Claude", 2023], ["LangChain", 2022], ["Llama", 2023]];
+export function toolChronologyNotes(experience: any[]): string[] {
+  const notes: string[] = [];
+  for (const role of experience || []) {
+    const date = String(role?.endDate || role?.end_date || "");
+    if (/present|current/i.test(date)) continue;
+    const end = date.match(/(?:19|20)\d{2}/);
+    if (!end) continue;
+    const text = entryText(role);
+    for (const [tool, year] of TOOL_RELEASES) if (Number(end[0]) < year && new RegExp(`(?<![A-Za-z0-9])${escapeRe(tool)}(?![A-Za-z0-9])`).test(text)) {
+      notes.push(`${tool} first came out in ${year}, but your ${role.company || role.employer || "previous"} role ended in ${end[0]}. Correct it in your profile.`);
+    }
+  }
+  return [...new Set(notes)];
+}
+
+/** Final checks after review, with source restoration before monetary exclusion. */
+export function polishTailoredDocuments(cv: string, letter: string, profileText: string, sources: string[] = [], posting = "", keywords: string[] = []): { cv: string; letter: string } {
+  let out = String(cv || "");
+  out = out.split("\n").map((line) => {
+    const m = line.match(BULLET_RE);
+    if (!m) return line;
+    const restored = preserveProfileBullet(m[3], sources, posting, keywords);
+    const bullet = preserveProfileBullet(unstitchBullet(restored), sources, posting, keywords);
+    return `${m[1]}${m[2]} ${removeUnrecordedBulletTools(fixParallelPast(bullet), profileText)}`;
+  }).join("\n");
+  out = moveDomainSkills(out);
+  out = mergeNamedToolsIntoSkills(out);
+  out = dropUnbackedSkills(out, profileText);
+  out = normaliseHeaderPhones(trimHeadline(out, profileText));
+  const fixedLetter = normaliseHeaderPhones(fixIndustryPhrasing(dedupeLetterHeader(letter || "")));
+  return { cv: stripDashes(out), letter: stripDashes(fixedLetter) };
 }

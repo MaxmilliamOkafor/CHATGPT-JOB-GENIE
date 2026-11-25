@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5"
+    PostgrestVersion: "14.1"
   }
   public: {
     Tables: {
@@ -305,6 +305,60 @@ export type Database = {
         }
         Relationships: []
       }
+      ett_postings: {
+        Row: {
+          company: string | null
+          country: string | null
+          first_seen_at: string
+          id: string
+          job_id: number
+          job_page: string | null
+          location: string | null
+          pay: string | null
+          posted_date: string | null
+          relocation: string | null
+          seniority: string | null
+          title: string | null
+          user_id: string
+          visa: string | null
+          workplace: string | null
+        }
+        Insert: {
+          company?: string | null
+          country?: string | null
+          first_seen_at?: string
+          id?: string
+          job_id: number
+          job_page?: string | null
+          location?: string | null
+          pay?: string | null
+          posted_date?: string | null
+          relocation?: string | null
+          seniority?: string | null
+          title?: string | null
+          user_id: string
+          visa?: string | null
+          workplace?: string | null
+        }
+        Update: {
+          company?: string | null
+          country?: string | null
+          first_seen_at?: string
+          id?: string
+          job_id?: number
+          job_page?: string | null
+          location?: string | null
+          pay?: string | null
+          posted_date?: string | null
+          relocation?: string | null
+          seniority?: string | null
+          title?: string | null
+          user_id?: string
+          visa?: string | null
+          workplace?: string | null
+        }
+        Relationships: []
+      }
       ingest_state: {
         Row: {
           job_name: string
@@ -450,7 +504,9 @@ export type Database = {
       }
       job_pool: {
         Row: {
+          city: string | null
           company: string
+          country_code: string | null
           dedupe_key: string | null
           department: string | null
           description: string | null
@@ -470,6 +526,7 @@ export type Database = {
           posted_at: string
           posted_at_known: boolean
           provider: string
+          remote_region: string | null
           requisition_id: string | null
           resolved_url: string | null
           risk_flags: string[]
@@ -483,7 +540,9 @@ export type Database = {
           workplace_type: string | null
         }
         Insert: {
+          city?: string | null
           company: string
+          country_code?: string | null
           dedupe_key?: string | null
           department?: string | null
           description?: string | null
@@ -503,6 +562,7 @@ export type Database = {
           posted_at?: string
           posted_at_known?: boolean
           provider: string
+          remote_region?: string | null
           requisition_id?: string | null
           resolved_url?: string | null
           risk_flags?: string[]
@@ -516,7 +576,9 @@ export type Database = {
           workplace_type?: string | null
         }
         Update: {
+          city?: string | null
           company?: string
+          country_code?: string | null
           dedupe_key?: string | null
           department?: string | null
           description?: string | null
@@ -536,6 +598,7 @@ export type Database = {
           posted_at?: string
           posted_at_known?: boolean
           provider?: string
+          remote_region?: string | null
           requisition_id?: string | null
           resolved_url?: string | null
           risk_flags?: string[]
@@ -828,6 +891,7 @@ export type Database = {
           city: string | null
           country: string | null
           cover_letter: string | null
+          cover_letter_style: Json | null
           created_at: string | null
           criminal_record: boolean | null
           current_salary: string | null
@@ -894,6 +958,7 @@ export type Database = {
           city?: string | null
           country?: string | null
           cover_letter?: string | null
+          cover_letter_style?: Json | null
           created_at?: string | null
           criminal_record?: boolean | null
           current_salary?: string | null
@@ -960,6 +1025,7 @@ export type Database = {
           city?: string | null
           country?: string | null
           cover_letter?: string | null
+          cover_letter_style?: Json | null
           created_at?: string | null
           criminal_record?: boolean | null
           current_salary?: string | null
@@ -1090,6 +1156,27 @@ export type Database = {
         }
         Relationships: []
       }
+      user_integration_keys: {
+        Row: {
+          api_key: string
+          provider: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          api_key: string
+          provider: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          api_key?: string
+          provider?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_memories: {
         Row: {
           answer: Json
@@ -1157,25 +1244,41 @@ export type Database = {
     }
     Functions: {
       job_pool_mark_canonical: { Args: never; Returns: number }
+      jp_add_job_source: {
+        Args: { p_company: string; p_provider: string; p_token: string }
+        Returns: undefined
+      }
+      jp_board_source: {
+        Args: { p_url: string }
+        Returns: {
+          provider: string
+          token: string
+        }[]
+      }
       jp_norm_location: { Args: { v: string }; Returns: string }
       jp_norm_text: { Args: { v: string }; Returns: string }
       jp_norm_title: { Args: { v: string }; Returns: string }
+      jp_phrase_query: { Args: { p_term: string }; Returns: unknown }
       jp_requisition_id: {
         Args: { p_external_id: string; p_url: string }
         Returns: string
       }
       jp_seniority: { Args: { v: string }; Returns: string }
+      prune_old_ett_postings: { Args: never; Returns: number }
       prune_old_job_postings: { Args: never; Returns: number }
       search_job_pool: {
         Args: {
           p_company?: string
+          p_country_code?: string
           p_employment?: string[]
           p_include_unverified?: boolean
           p_limit?: number
           p_location_terms?: string[]
           p_max_age_hours?: number
           p_offset?: number
+          p_remote_regions?: string[]
           p_require_known_date?: boolean
+          p_seen_after?: string
           p_seniority?: string[]
           p_skills?: string[]
           p_sort?: string
@@ -1183,7 +1286,9 @@ export type Database = {
           p_workplace?: string[]
         }
         Returns: {
+          city: string
           company: string
+          country_code: string
           department: string
           description: string
           duplicate_count: number
@@ -1196,16 +1301,19 @@ export type Database = {
           link_note: string
           link_status: string
           location: string
+          new_count: number
           posted_at: string
           posted_at_known: boolean
           provider: string
           relevance: number
+          remote_region: string
           requisition_id: string
           resolved_url: string
           risk_flags: string[]
           salary: string
           seniority: string
           title: string
+          title_match: boolean
           total_count: number
           url: string
           workplace_type: string

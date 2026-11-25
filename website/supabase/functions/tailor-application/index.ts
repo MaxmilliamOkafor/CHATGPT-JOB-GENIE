@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { HARD_LIMIT_MS, keepAliveBody, overBudget, remainingMs, wantsKeepAlive } from "../_shared/timeBudget.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { buildCandidateLocation } from "../_shared/location.ts";
 import {
@@ -11,6 +12,8 @@ import {
   applyProjectsSection,
   buildProjectsSection,
   evaluateRevision,
+  compareRevisionGaps,
+  requiredQualifications,
   measureCoverage,
   termAppearsIn,
   type RevisionRecord,
@@ -29,12 +32,28 @@ import {
   normaliseSkillsSection,
   placeSkillsInSection,
 } from "../_shared/skillsPlacement.ts";
-import { enforceSummaryShape, type SummaryContext } from "../_shared/summaryShape.ts";
+import { buildSummary, cleanCareerFocus, enforceSummaryShape, focusOpener, summaryRequirements, type SummaryContext } from "../_shared/summaryShape.ts";
+import { condenseEarlierRoles } from "../_shared/twoPages.ts";
+import { educationDisplayDate } from "../_shared/educationDates.ts";
 import { sanitiseDocument } from "../_shared/truthfulness.ts";
+import { removeMonetaryClaims, removeMonetaryClaimsFromPayload } from "../_shared/monetaryClaims.ts";
+import { keywordsAtWork } from "../_shared/keywordsAtWork.ts";
+import { hasSelfTalk, renameToPostingWords } from "../_shared/documentRules.ts";
+import { whatChanged } from "../_shared/whatChanged.ts";
+import { finalCvRules } from "./finalRules.ts";
+import { finalLetterRules } from "./letterRules.ts";
 import { enforceEducationSection } from "../_shared/resumeSections.ts";
-import { bodyWords, buildSlotLetter, profileBullets, profileTextOf, rightToWorkSentence } from "./letterSlots.ts";
-import { letterSignOff, letterToolList, protectedSentences, withProtected, applySignOff, dropSentences, employerToolSentences, enforceLetterRightToWork, findFragments, applyBulletRewrites, applyLetterDate, bulletLimits, bulletRewritePrompt, dropClaimSentences, enforceBulletCounts, shapeCoverLetter, findCopiedSentences, letterRewordPrompt, acceptLetterRewording, findBadBullets, formatSkillsSection, markContractRoles, stripLetterBanned, stripSummaryFiller, applyRightToWork, checkCoverLetter, coverLetterBlock, coverLetterShapeBlock, cvContentBlock, fixGreeting, humanWordingBlock, restoreRoleHeadings, rightToWorkStatement, wordCount, isNotAJobTitle, originalCvText, originalRoles, protectedKeywords, protectionBlock, restoreProtected, stripDashes } from "./guards.ts";
+import { finalLetterChecks, bodyWords, buildSlotLetter, isStandInCompany, profileBullets, profileTextOf, rightToWorkSentence, shortTitle } from "./letterSlots.ts";
+import { criteriaTerms, extractCriteria, isStepDown, profileYearsSpan, runScreenerPasses, secondPassNote, screenerSystemPrompt, screenerUserPrompt, ScreenerCriterion } from "./review.ts";
+import { letterSignOff, letterToolList, protectedSentences, withProtected, applySignOff, dropSentences, employerToolSentences, enforceLetterRightToWork, findFragments, applyBulletRewrites, applyLetterDate, bulletLimits, bulletRewritePrompt, dropClaimSentences, enforceBulletCounts, shapeCoverLetter, findCopiedSentences, letterRewordPrompt, acceptLetterRewording, findBadBullets, formatSkillsSection, markContractRoles, stripLetterBanned, stripSummaryFiller, applyRightToWork, checkCoverLetter, coverLetterBlock, coverLetterShapeBlock, cvContentBlock, fixGreeting, humanWordingBlock, restoreRoleHeadings, rightToWorkStatement, wordCount, isNotAJobTitle, originalCvText, originalRoles, protectedKeywords, protectionBlock, restoreProtected, stripDashes, stripInvisible } from "./guards.ts";
 import { chooseHeadline, enforceCoverLetterOriginality, isEmployerNameLine } from "../_shared/coverLetter.ts";
+import { plainCvBullets, polishTailoredDocuments } from "./guards.ts";
+import { stripNonRequirementSections } from "../_shared/postingRequirements.ts";
+import { filterJobKeywords, filterJobKeywordLists } from "../_shared/keywordChecks.ts";
+import { toolChronologyNotes } from "./guards.ts";
+import { jobCountry } from "./guards.ts";
+import { unwrapPageTitle } from "../_shared/postingLessons.ts";
+import { loadSavedProfile } from "./savedProfile.ts";
 
 
 
@@ -79,6 +98,7 @@ interface TailorRequest {
   company: string;
   description: string;
   requirements: string[];
+  requiredTerms: string[];
   location?: string;
   extractedCity?: string; // City extracted by extension for "[CITY] | open to relocation" CV format
   jobId?: string;
@@ -116,6 +136,9 @@ interface TailorRequest {
 
   includeReferral?: boolean;
   coverLetterTone?: "professional" | "enthusiastic" | "concise";
+  screenerCriteria: ScreenerCriterion[];
+  /** The one track the candidate wants next (extension Settings > Career focus); empty when not set. */
+  careerFocus: string;
 }
 
 async function verifyAuth(req: Request): Promise<{ userId: string; supabase: any }> {
@@ -317,11 +340,16 @@ function normaliseJobTitle(raw: string, company?: string): string {
 }
 
 function validateRequest(data: any): TailorRequest {
-  const company = validateString(data.company, MAX_STRING_SHORT, "company");
-  const jobTitle = normaliseJobTitle(validateString(data.jobTitle, MAX_STRING_SHORT, "jobTitle"), company);
+  // "Job Application for <role> at <Company>" (a page title) gives the role and the company.
+  const pageTitle = unwrapPageTitle(validateString(data.jobTitle, MAX_STRING_SHORT, "jobTitle"));
+  const company = validateString(data.company, MAX_STRING_SHORT, "company") || pageTitle.company;
+  const jobTitle = normaliseJobTitle(pageTitle.title, company);
 
   const description = validateString(data.description || "", MAX_STRING_LONG, "description");
   const requirements = validateStringArray(data.requirements || [], MAX_REQUIREMENTS, MAX_STRING_MEDIUM, "requirements");
+  const rawRequired = data.keywordCoverageTarget?.highPriority;
+  const validatedRequired = validateStringArray(rawRequired || [], 40, MAX_STRING_MEDIUM, "keywordCoverageTarget.highPriority");
+  const requiredTerms = [...new Map(validatedRequired.filter(Boolean).map((term) => [term.toLowerCase(), term])).values()];
   const location = data.location ? validateString(data.location, MAX_STRING_SHORT, "location") : undefined;
   const extractedCity = data.extractedCity
     ? validateString(data.extractedCity, MAX_STRING_SHORT, "extractedCity")
@@ -371,6 +399,17 @@ function validateRequest(data: any): TailorRequest {
     openingStory: profile.openingStory || profile.opening_story ? validateString(profile.openingStory || profile.opening_story, MAX_STRING_LONG, "openingStory") : "",
   };
 
+  // Optional AI-screener criteria from the extension; when absent the
+  // screener pass extracts criteria from the posting itself.
+  const screenerCriteria: ScreenerCriterion[] = (Array.isArray(data.screenerCriteria) ? data.screenerCriteria : [])
+    .slice(0, 12)
+    .map((c: any, i: number) => ({
+      requirement: validateString(c?.requirement || "", MAX_STRING_MEDIUM, `screenerCriteria[${i}].requirement`),
+      kind: (c?.kind === "must" ? "must" : "preferred") as "must" | "preferred",
+      adSays: validateString(c?.adSays || "", MAX_STRING_MEDIUM, `screenerCriteria[${i}].adSays`),
+    }))
+    .filter((c: ScreenerCriterion) => c.requirement);
+
   // Cover letter tone selection
   const validTones = ["professional", "enthusiastic", "concise"];
   const coverLetterTone = validTones.includes(data.coverLetterTone) ? data.coverLetterTone : "professional";
@@ -380,6 +419,7 @@ function validateRequest(data: any): TailorRequest {
     company,
     description,
     requirements,
+    requiredTerms,
     location,
     extractedCity,
     jobId,
@@ -387,6 +427,8 @@ function validateRequest(data: any): TailorRequest {
     userProfile,
     includeReferral: !!data.includeReferral,
     coverLetterTone: coverLetterTone as "professional" | "enthusiastic" | "concise",
+    screenerCriteria,
+    careerFocus: cleanCareerFocus(typeof data.careerFocus === "string" ? data.careerFocus : ""),
   };
 }
 
@@ -2180,10 +2222,23 @@ function buildStrategyBlock(strategy: AtsStrategy): string {
 
 
 
-serve(async (req) => {
+const handleTailor = async (req: Request): Promise<Response> => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: corsHeaders });
   }
+
+  // THE RUN'S TIME BUDGET (6 Nov): optional passes are skipped once the run
+  // is late, and each optional call is cut short before the platform's limit.
+  const tailorStartedAt = Date.now();
+  const budgetFetch = (limitMs: number, label: string, url: string, init: RequestInit): Promise<Response> => {
+    if (overBudget(tailorStartedAt, Date.now(), limitMs)) {
+      console.log(`[BUDGET] ${label} skipped at ${Math.round((Date.now() - tailorStartedAt) / 1000)}s`);
+      return Promise.reject(new Error(`${label} skipped: over the time budget`));
+    }
+    const cut = AbortSignal.timeout(remainingMs(tailorStartedAt, Date.now(), HARD_LIMIT_MS));
+    const signal = init.signal ? AbortSignal.any([init.signal, cut]) : cut;
+    return fetch(url, { ...init, signal });
+  };
 
   try {
     const { userId, supabase } = await verifyAuth(req);
@@ -2208,70 +2263,22 @@ serve(async (req) => {
       rawData.jobId = rawData.jobUrl;
     }
 
-    // If userProfile not provided, fetch from database
-    if (!rawData.userProfile || Object.keys(rawData.userProfile).length === 0) {
-      console.log(`[User ${userId}] Fetching profile from database...`);
-
-      const { data: profileData, error: profileError } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("user_id", userId)
-        .single();
-
-      if (profileError || !profileData) {
-        console.error("Failed to fetch user profile:", profileError);
-        return new Response(
-          JSON.stringify({
-            error: "Profile not found. Please complete your profile in settings.",
-          }),
-          {
-            status: 400,
-            headers: { ...corsHeaders, "Content-Type": "application/json" },
-          },
-        );
-      }
-
-      // Map database profile to expected userProfile format
-      // Canonical: use professional_experience (DB column), fallback to work_experience for legacy
-      const dbExperience = Array.isArray(profileData.professional_experience) ? profileData.professional_experience :
-                           Array.isArray(profileData.work_experience) ? profileData.work_experience : [];
-      
-      rawData.userProfile = {
-        firstName: profileData.first_name || "",
-        lastName: profileData.last_name || "",
-        email: profileData.email || "",
-        phone: profileData.phone || "",
-        linkedin: profileData.linkedin || "",
-        github: profileData.github || "",
-        portfolio: profileData.portfolio || "",
-        coverLetter: profileData.cover_letter || "",
-        professionalExperience: dbExperience,
-        education: profileData.education || [],
-        skills: profileData.skills || [],
-        certificationsHidden: Boolean(profileData.certifications_hidden),
-        certifications: profileData.certifications_hidden ? [] : profileData.certifications || [],
-        achievements: profileData.achievements || [],
-        atsStrategy: profileData.ats_strategy || "",
-        city: profileData.city || "",
-        country: profileData.country || "",
-        address: profileData.address || "",
-        state: profileData.state || "",
-        zipCode: profileData.zip_code || "",
-        relevantProjects: Array.isArray(profileData.relevant_projects) ? profileData.relevant_projects : [],
-        languages: Array.isArray(profileData.languages) ? profileData.languages : [],
-        citizenship: profileData.citizenship || "",
-        workAuthorizedCountries: Array.isArray(profileData.work_authorized_countries) ? profileData.work_authorized_countries : [],
-        noticePeriod: profileData.notice_period || "",
-      };
-
-      console.log(`[User ${userId}] Profile loaded: ${rawData.userProfile.firstName} ${rawData.userProfile.lastName}`);
+    // Always replace caller snapshots, even non-empty ones, with saved evidence.
+    try {
+      rawData.userProfile = await loadSavedProfile(supabase, userId);
+    } catch (error) {
+      return new Response(
+        JSON.stringify({ error: error instanceof Error ? error.message : "Your saved profile could not be loaded." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
     }
 
     const {
       jobTitle,
       company,
-      description,
+      description: originalDescription,
       requirements,
+      requiredTerms: unfilteredRequiredTerms,
       location,
       extractedCity,
       jobId,
@@ -2279,7 +2286,11 @@ serve(async (req) => {
       userProfile,
       includeReferral,
       coverLetterTone,
+      screenerCriteria,
+      careerFocus,
     } = validateRequest(rawData);
+    const description = stripNonRequirementSections(originalDescription).text;
+    const requiredTerms = filterJobKeywords(unfilteredRequiredTerms, originalDescription, company);
 
     // Validate that profile has required info
     if (!userProfile.firstName || !userProfile.lastName) {
@@ -2334,15 +2345,18 @@ serve(async (req) => {
     // evidence map. Requirements it names are merged into the keyword pool
     // so coverage is measured against what the posting actually asks for.
     const atsStrategy = parseAtsStrategy(userProfile.atsStrategy);
-    const mergedRequirements = Array.from(
+    atsStrategy.requirements = filterJobKeywords(atsStrategy.requirements, originalDescription, company);
+    const strategyTerms = new Set(filterJobKeywords(Object.keys(atsStrategy.evidence), originalDescription, company));
+    atsStrategy.evidence = Object.fromEntries(Object.entries(atsStrategy.evidence).filter(([term]) => strategyTerms.has(term)));
+    const mergedRequirements = filterJobKeywords(Array.from(
       new Set([...requirements, ...atsStrategy.requirements].map((r) => r.trim()).filter(Boolean)),
-    );
+    ), originalDescription, company);
     console.log(
       `[ATS strategy] requirements: ${atsStrategy.requirements.length}, evidence entries: ${Object.keys(atsStrategy.evidence).length}, target: ${atsStrategy.keywordCoverageTarget ?? "none"}`,
     );
 
     // Jobscan keyword extraction
-    const jdKeywords = extractJobscanKeywords(description, mergedRequirements);
+    const jdKeywords = filterJobKeywordLists(extractJobscanKeywords(description, mergedRequirements), originalDescription, company);
 
     // ONE FIXED REQUIREMENT LIST, built once here and never rebuilt.
     // Initial, per-revision and final coverage are only comparable when they
@@ -2350,7 +2364,7 @@ serve(async (req) => {
     // replaces the raw extraction immediately. Incidental employer names,
     // boilerplate and overlapping title phrases are dropped rather than being
     // counted as requirements the candidate has to satisfy.
-    const requirementList = buildRequirementList(jdKeywords.allKeywords, [company], jobTitle);
+    const requirementList = buildRequirementList(filterJobKeywords(jdKeywords.allKeywords, originalDescription, company), [company], jobTitle);
     console.log(
       `Extracted ${jdKeywords.allKeywords.length} keywords from JD; fixed requirement list has ${requirementList.terms.length} (dropped ${requirementList.removed.length}: ${requirementList.removed.slice(0, 12).join(", ")})`,
     );
@@ -2384,14 +2398,14 @@ serve(async (req) => {
     );
 
     // Categorise keywords by priority (JobOwl-inspired weighted system)
-    const weightedKeywords = categoriseKeywordsByPriority(
+    const weightedKeywords = filterJobKeywordLists(<any>categoriseKeywordsByPriority(
       jdKeywords.hardSkills,
       jdKeywords.tools,
       jdKeywords.softSkills,
       jdKeywords.titles,
       jdKeywords.certifications,
       description,
-    );
+    ), originalDescription, company);
     console.log(`Keyword priorities - High: ${weightedKeywords.high.length}, Medium: ${weightedKeywords.medium.length}, Low: ${weightedKeywords.low.length}`);
 
     const candidateName = `${userProfile.firstName} ${userProfile.lastName}`.trim();
@@ -2407,6 +2421,8 @@ serve(async (req) => {
     console.log(`Cover letter tone: ${coverLetterTone}`);
 
 const systemPrompt = `You are an elite ATS (Applicant Tracking System) optimisation specialist with deep expertise in how Jobscan, Greenhouse, Workday, and Lever score resumes. Your ONLY goal is to rewrite the provided CV to score 95% or higher on a Jobscan match report against the provided job description, while keeping every claim 100% truthful and grounded in the candidate's actual experience.
+
+MONETARY EXCLUSION: Never include monetary amounts, portfolio values or deal values in the CV or cover letter, even if the profile records them. Keep the work and non-monetary outcomes. This overrides instructions to preserve financial figures.
 
 CRITICAL LANGUAGE RULE - BRITISH ENGLISH ONLY:
 ALL output MUST use British English spelling. This is NON-NEGOTIABLE and applies to every word.
@@ -2664,7 +2680,7 @@ anywhere in the source CV. Every one came from the job description.
 - Missing keywords that cannot be honestly claimed are reported in
   KEYWORDS OMITTED. That is the correct outcome, not a failure.
 
-Rewrite TECHNICAL SKILLS as labelled group lines such as "Programming:", "Cloud & DevOps:" and "Data Engineering:". Use each label once, cap each line at ten items, use commas only, and never flatten the section into one comma list. Include only hard skills the candidate can legitimately claim; soft capabilities belong in experience bullets.
+Rewrite TECHNICAL SKILLS as labelled group lines such as "Programming:", "Cloud & DevOps:" and "Data Engineering:". Use each label once, cap each line at ten items, use commas only, and never flatten the section into one comma list. Include the hard skills the candidate can legitimately claim, and on a "Professional" line the soft skills the posting asks for that the candidate's experience shows. Soft skills also belong in the experience bullets that show them.
 
 RULE 3 - EXPERIENCE BULLETS: INJECT WEIGHTED TERMS (subject to Rule 0)
 For each role in work history:
@@ -2690,7 +2706,7 @@ If the JD uses "petabytes" and the CV says "10TB", rewrite to contextualise rela
 If the JD says "millions of users", reference the candidate's production scale in that language.
 
 RULE 5 - SOFT SKILLS: WEAVE INTO BULLETS (worth ~5 points)
-Do not just list soft skills. Weave them into experience bullets:
+List them on the Professional line and also weave them into experience bullets:
 - "growth mindset" → "...continuously improved pipeline performance through iterative feedback loops..."
 - "seeks feedback" → "...actively sought peer code reviews to..."
 - "explain technical concepts" → "...presented findings to VP-level stakeholders..."
@@ -2707,8 +2723,10 @@ The summary is read as a description of the PERSON, so it must be true and check
 
 <a job title the employment history actually contains> working across <two or three requirements from this posting that the EXPERIENCE section evidences>. <strongest outcome with its figure>; <second outcome with its figure>.
 
-Worked example: "Solutions Architect working across regulatory reporting, process improvement and stakeholder management. Rebuilt a credit risk reporting suite for a GBP 2.6bn portfolio; cut month-end close from nine working days to three."
-
+Worked example: "Solutions Architect working across regulatory reporting, process improvement and stakeholder management. Rebuilt a credit risk reporting suite; cut month-end close from nine working days to three."
+${careerFocus ? `
+CAREER FOCUS (the candidate's one track): "${careerFocus.replace(/[`$\\]/g, "")}". The first sentence presents the candidate on that track, backed by the experience that supports it; every other role is described as support for that track, never as a second identity. ${focusOpener(careerFocus, (userProfile.professionalExperience || []).map((e: any) => String(e?.title || "")).filter(Boolean)).startsWith("Focused on ") ? `The work history does not contain that title, so never write it as a title held: open with "${focusOpener(careerFocus, (userProfile.professionalExperience || []).map((e: any) => String(e?.title || "")).filter(Boolean))}".` : `The work history contains that title, so the summary may open with it.`} Never open the summary with "Background in". Choose the outcomes from the roles that back that track first.
+` : ""}
 NEVER IN THE SUMMARY:
 - A job title the candidate has not held. The headline under the name carries the target role; the summary must lead with the HELD title closest to the posting, never the posting's title itself.
 - Employer names (they are already in the employment block below).
@@ -2721,7 +2739,8 @@ NEVER IN THE SUMMARY:
 
 THE SCOPE CLAUSE: two or three requirements in the POSTING'S OWN WORDING, and only where a PROFESSIONAL EXPERIENCE bullet evidences them. A term appearing only in the skills list is a word on a page, not work done. If fewer than two qualify, write NO scope clause at all and let the outcomes carry the sentence. Never pad it - "working across audit" alone names a scope narrower than the job.
 
-THE OUTCOMES, ranked highest first: (1) a before and after ("from nine working days to three", "from six hours to under one"); (2) a magnitude (GBP 2.6bn, billions of requests daily, 47 services, 40,000 cases); (3) a percentage; (4) a plain count. Use TWO outcomes joined with a SEMICOLON, never as two separate sentences. Use the profile's figures exactly as written: never round, never drop a figure to shorten a sentence, never invent one. A spelled-out number is fine and often better ("nine working days to three" beats "9 to 3").
+THE OUTCOMES, ranked highest first: (1) a before and after ("from nine working days to three", "from six hours to under one"); (2) a magnitude ("billions of requests daily", "47 services", "24 analysts"); (3) a percentage; (4) a plain count. Use TWO outcomes joined with a SEMICOLON, never as two separate sentences. Use the profile's figures exactly as written: never round, never drop a figure to shorten a sentence, never invent one. A spelled-out number is fine and often better ("nine working days to three" beats "9 to 3").
+Use a figure only when it appears word for word in the candidate's profile. Never add a money amount, portfolio size or deal value the profile does not state.
 
 Every figure in the profile's bullets must survive verbatim into the bullets, because the summary is assembled from the strongest quantified bullet on the page.
 
@@ -2733,6 +2752,7 @@ SECTION ORDER AND HEADINGS: Output sections in exactly this order with these exa
 ROLE BLOCK SHAPE: Every role is exactly: company name alone on one line, job title alone on the next line, date range alone on the next line ("January 2023 - Present" format, plain hyphen, full month names), then the bullets. Never join company and city with a comma ("Meta, Dublin" is forbidden - the extension attaches locations from the profile itself). Never join company and title on one line.
 
 BULLET STYLE: Every bullet starts with a strong past-tense verb for ended roles and present tense only for the current role. Forbidden anywhere in bullets: "I", "we", "our", "responsible for", "tasked with", "duties included", "helped", "assisted with", "involved in", and passive voice ("was replaced by"). Keep every number from the profile's bullets (money, percentages, counts, timelines) exactly as written. Where the profile gives scope (team size, budget, users served), include it. Never append a tool or technology to a bullet unless that profile bullet already names it.
+Keep the candidate's own wording for what they did. Never replace a plain phrase with a technical verb or noun. Write 'running downstream calls in parallel', never 'parallelising downstream calls'. The same applies to productionising, operationalising, leveraging, utilising and spearheading: use the plain words the profile uses. Never add a quality the work does not show, such as 'showing familiarity with ...', 'demonstrated initiative and the ability to work independently by ...' or 'enhancing ... capabilities'.
 
 NAME THE PRACTICE THE BULLET ALREADY DESCRIBES: When the posting asks for a practice and one of the candidate's own bullets already describes exactly that practice, name the practice inside that bullet in natural English, changing nothing else. A bullet that provisions cloud environments with Terraform IS infrastructure as code, so it may read "Provisioned AWS environments as code with Terraform, ..." - the tool, the scope, the numbers and the outcome all stay exactly as recorded. The same applies to declarative pipelines, containerised deployment, automated testing, and other practices the bullet plainly performs. This is wording, never a new claim: never name a practice a bullet does not perform, never add a tool, never change a figure, and never rename the employer, the dates or the scope.
 
@@ -2742,12 +2762,13 @@ KEYWORD EXTRACTION AND CATEGORISATION: Before writing anything, read the job des
 
 KEYWORD PLACEMENT STRATEGY (this decides whether the CV wins): distribute the selected terms as follows.
 - PROFESSIONAL SUMMARY: no keywords at all (see RULE 7).
-- TECHNICAL SKILLS: hard skills only, 12 to 25 of them, grouped by label, using the posting's exact phrasing where the candidate genuinely has the skill ("Kubernetes" not "K8s" when the posting says Kubernetes). Never list a soft skill here: "leadership", "communication", "collaboration", "problem-solving", "adaptability", "stakeholder management" and similar are FORBIDDEN in TECHNICAL SKILLS.
-- PROFESSIONAL EXPERIENCE: the bulk of the impact. For each of the top 10 to 15 selected terms, at least one bullet in the relevant role must show that term in action. Hard skills are named explicitly in context with what they achieved. Soft skills are NEVER listed - they are demonstrated through the action and outcome of a bullet: leadership as "Led a team of four engineers to...", collaboration as "Partnered with product, design and data teams to...", communication as "Presented architecture proposals to senior leadership and non-technical stakeholders...", problem-solving as "Diagnosed and resolved a production incident affecting...".
+- TECHNICAL SKILLS: 12 to 25 legitimate hard skills, grouped by label, using the posting's exact phrasing where the candidate genuinely has the skill ("Kubernetes" not "K8s" when the posting says Kubernetes). Include posting-requested soft skills supported by experience on a Professional line, as well as in the experience bullets that show them.
+- PROFESSIONAL EXPERIENCE: the bulk of the impact. For each of the top 10 to 15 selected terms, at least one bullet in the relevant role must show that term in action. Hard skills are named explicitly in context with what they achieved. Soft skills are listed on the Professional line and also demonstrated through the action and outcome of a bullet: leadership as "Led a team of four engineers to...", collaboration as "Partnered with product, design and data teams to...", communication as "Presented architecture proposals to senior leadership and non-technical stakeholders...", problem-solving as "Diagnosed and resolved a production incident affecting...".
 - PROJECTS and CERTIFICATIONS: use them to reinforce two to four high-value posting terms that do not fit naturally into the experience section. Never create a SOFT SKILLS section anywhere.
 Loading the TECHNICAL SKILLS section with posting terms while leaving the experience bullets generic is a failure of this rule.
 
-BULLET FORMULA AND WEIGHTING: every bullet follows [strong action verb] + [hard or soft skill in context] + [what was built or changed] + [outcome], one to two lines, never a dense paragraph. Put the most important posting terms in the FIRST ONE OR TWO bullets of the most recent and most relevant role; weight keyword integration heavily towards that role and keep older, less relevant roles lighter. Vary how a term appears across bullets (design, implementation, optimisation, automation, leadership) instead of repeating the same phrase, while keeping the posting's core term intact. If a term fits naturally in only one role, leave it there rather than forcing it everywhere. Outcomes come only from the profile's own figures, kept exactly as written; where the profile records no figure, express impact qualitatively ("reduced manual effort", "improved reliability") and never invent a number.
+THE CV FITS TWO PAGES: the latest role keeps all its bullets; every other role keeps at most four; a role that ended more than five years ago or lasted under a year keeps at most three. Keep the bullets most related to this posting.
+BULLET FORMULA AND WEIGHTING: every bullet follows [strong action verb] + [hard or soft skill in context] + [what was built or changed] + [outcome], one to two lines, never a dense paragraph. The posting's term sits in the FIRST HALF of the bullet, where a recruiter's eye lands ("Designed AWS reference architectures for..."), never at the end of it. Put the most important posting terms in the FIRST ONE OR TWO bullets of the most recent and most relevant role; weight keyword integration heavily towards that role and keep older, less relevant roles lighter. Vary how a term appears across bullets (design, implementation, optimisation, automation, leadership) instead of repeating the same phrase, while keeping the posting's core term intact. If a term fits naturally in only one role, leave it there rather than forcing it everywhere. Outcomes come only from the profile's own figures, kept exactly as written; where the profile records no figure, express impact qualitatively ("reduced manual effort", "improved reliability") and never invent a number.
 
 PARTIAL EXPOSURE PHRASING: when the profile evidences only light exposure to a term the posting wants, phrase it accurately rather than dropping or inflating it - for example "Introduced Terraform to automate infrastructure for a pilot service". If the posting term has no basis in the profile at all, emphasise the closest truthful adjacent skill instead and say nothing about the missing one.
 
@@ -2768,7 +2789,7 @@ THE HEADLINE APPEARS ONCE: The line immediately after the candidate's name is th
 CERTIFICATIONS RULE: Omit the CERTIFICATIONS section entirely unless the profile's certifications switch is on - that is, unless the candidate profile supplies a non-empty CERTIFICATIONS list. Whether the job description mentions certification is irrelevant to this decision. When the section is included, list only certifications the profile actually records; never invent one.
 PROJECTS RULE: The CV MUST include a PROJECTS section listing the candidate's projects taken from the profile's relevant_projects array. For each project give the project name, its tech stack, one description line, and the live/code links VERBATIM as recorded in the profile - links are never rewritten, shortened or dropped. If the profile records no projects, omit the PROJECTS section entirely rather than inventing one.
 
-EDUCATION FORMAT: Each entry is degree plus recorded grade on one line ("MSc in Artificial Intelligence and Machine Learning, Distinction"), institution on the next line. NEVER print graduation years, study dates, date ranges or "Class of 20XX" in EDUCATION. Dates remain in profile data for application forms only. Employment dates are unchanged.
+EDUCATION FORMAT: Each entry is degree plus recorded grade on one line ("MSc in Artificial Intelligence and Machine Learning, Distinction"), then the institution followed by the GRADUATION YEAR ONLY on the next line ("University of Derby 2020"). Never a start date, a month, a study range or "Class of 20XX": a range beside full-time work reads as two full-time commitments at once, and the graduation year is what an ATS reads as the education date. A course still running shows "2025 - Present". The full dates stay in the profile for application forms. Employment dates are unchanged.
 
 GRADES ARE COPIED, NEVER DERIVED: A numeric grade (a GPA, a "3.8/4.0", a percentage) may appear ONLY if that exact figure is written in the profile's education record. Never convert a classification into a number: a Distinction is not "4.0", First Class Honours is not "3.7", and a 2:1 is not "3.3". If the record holds only a classification, write only the classification.
 
@@ -2889,6 +2910,118 @@ Keywords belong in the summary and the skills sections, OR inside a
 bullet where they describe what was actually done, integrated into the
 sentence's grammar. If a keyword cannot be integrated grammatically and
 truthfully, leave it out of the bullet.
+
+RULE 30 - THE DOCUMENT NEVER TALKS ABOUT ITSELF (hard ban, subject to RULE -1 and RULE 0)
+The CV and the cover letter never contain the words ATS, applicant tracking,
+keyword, keywords, keyword extraction, keyword injection, resume content,
+"optimised for" / "optimized for" (about the document), job description
+requirements, or any sentence about how the document was written or matched.
+Not in the summary, not in a bullet, not in a project line, not in Skills.
+"Skilled in keyword extraction and aligning resume content to ATS
+requirements" is an automatic failure.
+
+RULE 31 - KEYWORDS GO IN THE BULLET THAT SHOWS THE WORK (subject to RULE 0)
+For each required keyword, in this order:
+ 1. If a bullet already describes that same work under another name, use the
+    posting's name there: "monthly close reporting" becomes "month-end close
+    reporting".
+ 2. If a bullet describes work that is an instance of the requirement, put the
+    posting's word beside the candidate's own, once: "a four-week live test
+    (A/B testing)", "GitHub Actions (CI/CD) pipelines", "built in PyTorch (deep
+    learning)". Ordinary phrases in lower case; names and acronyms keep their
+    capitals.
+ 3. Otherwise the keyword goes in the Skills section only.
+At most one such addition per bullet and six per CV. Never a ", using X." or
+", leveraging X" tail (RULE 14 stays). Never put a keyword into a bullet whose
+work does not show it.
+
+RULE 32 - THE SKILLS SECTION READS LIKE A PERSON WROTE IT
+- Every added term sits on the line where its peers already are (Kubernetes
+  with the other infrastructure, Month-End Close with the other accounting
+  terms). Never a line called "Additional Skills" or "Core Competencies".
+- No line with a single item unless it is Languages or Soft Skills; a lone item
+  joins the line most of whose items are its kind. "Tools" and "Tools &
+  Platforms" are one line.
+- A tool named in a bullet appears in Skills under its full name ("GitHub
+  Actions", never "GitHub").
+- Never list a qualification the profile does not hold: ACA, ACCA, CPA, CIMA,
+  AAT, CGMA, CMA, CIA, CFA, CISSP, CISM, CKA, PMP, PRINCE2, or anything
+  "certified", "chartered" or "licensed". If the posting asks for one the
+  candidate lacks, it is left out of the CV entirely.
+
+RULE 33 - HEADLINE
+The line under the name is the role only, as a whole title ("Lead
+Accountant", "Senior Data Engineer"). Never cut a two-word title to its first
+word, and never add a platform or tool the experience does not show.
+
+RULE 34 - WHAT COUNTS AS A REQUIREMENT
+Never treat these as requirements or put them on the CV: the employer's own
+name, even when it is also a product ("New Relic is hiring a Lead Accountant"
+does not ask for New Relic) unless the posting separately asks for experience
+with it by name; "hiring" from "X is hiring"; "leadership" from "our
+leadership team"; "shipping" from "shipping models to production"; bare
+numbers and fragments ("6+", "FP" from "FP&A", "GAAP" when the posting says
+"US GAAP"); departments the role partners with ("Partner with FP&A, Tax and
+Treasury"). "SOX controls" on a finance posting is the requirement "SOX", not
+"SOX IT Controls". GDPR is legal boilerplate only when the sentence is about
+the applicant's own data; "experience with dbt and exposure to GDPR" is a
+requirement.
+
+RULE 35 - COVER LETTER
+- The opening names the employer: "I am applying for the <role> role at
+  <Company>." Never "I am writing to apply", never "the role" with no company.
+  If a paragraph about the company exists (it starts with the company's name),
+  it opens the letter, followed by "That is why I am applying for the <role>
+  role."
+- No list of more than three tools or skills in one sentence: keep the three
+  the posting asks for, topped up only from tools the CV shows. Never name a
+  tool the CV does not contain.
+- Every result carries the CV's own figure (38%, 2.1%, "from six hours to
+  under one"); never "improved performance", "a revenue lift" or "much
+  faster".
+- No sentence any candidate could have written ("bridged technical and
+  business stakeholders", "translated requirements into reliable delivery",
+  "proven track record", "passionate about", "fast-paced environment",
+  "results-driven").
+- "To your team" / "join your company" names the company.
+- No bracketed shorthand from the CV: not "(CI/CD)", "(A/B testing)" or
+  "(Python, Go and C++)".
+- "For the <role> role at <Company>, I would bring hands-on X and Y from that
+  work." appears at most once, and never when the paragraphs above already
+  name X and Y.
+- The proof paragraphs come before the closing ("Thank you for considering my
+  application..."), never after it.
+
+RULE 36 - LESSONS FROM A STRIPE APPLICATION IN DUBLIN (subject to RULE -1 and RULE 0)
+- A requirement is never a bullet's verb. "Ability to understand complex
+  technical ecosystems" never becomes "Understood complex technical ecosystems
+  by architecting...": the work leads ("Architected a UK retailer's
+  migration..."). Never open a bullet or a letter sentence with Understood,
+  Demonstrated, Showed, Showcased, Exhibited, Displayed or Possessed followed
+  by "by ...ing".
+- A bracketed word goes only where a phrase ends, never between an adjective
+  and its noun: not "cutting annual (operational efficiency) infrastructure
+  cost". After a tool's name it is fine: "GitHub Actions (CI/CD) pipelines".
+- A bare city name in a posting is the capital or major city people mean
+  (Dublin is Ireland, Paris is France, Sydney is Australia). Never write
+  "Relocating to <city>" or "happy to relocate to <city>" when that city is
+  where the candidate already lives, and never "US work authorised" for a job
+  outside the US.
+- "Job Application for" is never part of the role, the letter or a file name.
+- One entry per language in Languages ("German (advanced)", never "German
+  (advanced), German").
+- A product named like an ordinary word (Segment, Heap, Mode, Linear, Notion,
+  Close, Outreach, Gong) goes on the CV only when the saved profile shows the
+  candidate used it; in a posting it is usually the plain word.
+- Half-phrases from the posting are written the way a person lists the skill:
+  "Cross-functional Collaboration", not "Cross Functional"; "Analytical
+  Skills", not "Analytical Ability".
+- The letter's opening names only needs the posting states in words.
+  "Pre-sales" is not "sales". Two sentences in a row never both open
+  "At <employer>,".
+- When the posting asks for fluency in a language the CV lists, the letter
+  says so once, at the CV's level ("I speak German at an advanced level."),
+  before the closing line. The role's title "(German fluency)" does not count.
 
 RULE 15b - NO HEDGED OR APPROXIMATED NUMBERS (hard ban)
 A number that is hedged reads as a number that was guessed, which is worse
@@ -3152,7 +3285,7 @@ FIRST, RANK THE KEYWORDS. Three tiers, in this order:
   TIER 1  stated as required, or repeated three or more times in the JD
   TIER 2  repeated twice, or listed under responsibilities
   TIER 3  mentioned once, or listed as preferred/nice-to-have
-Tier 1 is what the CV must prove. Tier 3 is what the skills line catches.
+${requiredTerms.length ? `REQUIRED BY THIS AD (always Tier 1): ${requiredTerms.join(", ")}. Each one the profile supports must appear in an EXPERIENCE bullet of the role where that work happened, not only in the skills list. Workday shows the recruiter where in the work history each required qualification appears.\n` : ""}Tier 1 is what the CV must prove. Tier 3 is what the skills line catches.
 
 THEN PLACE THEM.
 
@@ -3278,10 +3411,11 @@ VIOLATION = INSTANT REJECTION. The summary describes qualifications ONLY.
 === END CRITICAL RULE ===
 
 ABSOLUTE RULES:
-1. PROFESSIONAL SUMMARY - REQUIRED SHAPE, two sentences, 150 to 220 characters total: "<a job title the employment history actually contains> working across <two or three requirements from this posting that the EXPERIENCE section evidences>. <strongest outcome with its figure>; <second outcome with its figure>." Example: "Solutions Architect working across regulatory reporting, process improvement and stakeholder management. Rebuilt a credit risk reporting suite for a GBP 2.6bn portfolio; cut month-end close from nine working days to three."
+1. PROFESSIONAL SUMMARY - REQUIRED SHAPE, two sentences, 150 to 220 characters total: "<a job title the employment history actually contains> working across <two or three requirements from this posting that the EXPERIENCE section evidences>. <strongest outcome with its figure>; <second outcome with its figure>." Example: "Solutions Architect working across regulatory reporting, process improvement and stakeholder management. Rebuilt a credit risk reporting suite; cut month-end close from nine working days to three."
+Use a figure only when it appears word for word in the candidate's profile. Never add a money amount, portfolio size or deal value the profile does not state.
 1a. NEVER IN THE SUMMARY: a title never held (lead with the HELD title closest to the posting, never the posting's own title - the headline under the name carries that), employer names, total years of experience, place names, any adjective describing the candidate (accomplished, seasoned, passionate, dynamic, results-driven, proven track record, strong background, operational excellence), any self-rating (expert, world-class, exceptional), first person, "seeking"/"looking for", or tools/technologies/skill runs. Scope terms must be in the posting's wording AND evidenced by an experience bullet, not the skills list; if fewer than two qualify, omit the scope clause entirely rather than pad it. Two outcomes joined by a SEMICOLON, never two sentences; figures exactly as the profile states them - never rounded, never dropped, never invented; prefer a before-and-after, then a magnitude, then a percentage, then a count.
 
-1b. KEYWORD PLACEMENT: posting keywords live in TECHNICAL SKILLS (hard skills only) and above all in PROFESSIONAL EXPERIENCE bullets, where each of the top 10-15 evidenced posting terms is shown in action. Soft skills (leadership, communication, collaboration, problem-solving, stakeholder management) are NEVER listed in TECHNICAL SKILLS and never given their own section - they are demonstrated inside bullets through action and outcome. Weight keyword integration towards the most recent, most relevant role and its first one or two bullets. Loading the skills section while leaving bullets generic is a failure.
+1b. KEYWORD PLACEMENT: posting keywords live in TECHNICAL SKILLS (hard skills plus evidenced posting-requested soft skills on Professional) and above all in PROFESSIONAL EXPERIENCE bullets, where each of the top 10-15 evidenced posting terms is shown in action. Soft skills (leadership, communication, collaboration, problem-solving, stakeholder management) supported by experience are listed on the Professional line and also demonstrated inside bullets through action and outcome. Weight keyword integration towards the most recent, most relevant role and its first one or two bullets. Loading the skills section while leaving bullets generic is a failure.
 2. SECTION ORDER AND HEADINGS: PROFESSIONAL SUMMARY, PROFESSIONAL EXPERIENCE, TECHNICAL SKILLS, PROJECTS, CERTIFICATIONS, EDUCATION. Each heading on its own line, never inline with content, never duplicated.
 3. ROLE BLOCK SHAPE: company alone on one line, title alone on the next, date range alone on the next ("January 2023 - Present", plain hyphen, full month names), then bullets. Never "Meta, Dublin". Never join company and title.
 4. BULLETS: past-tense verb for ended roles, present tense only for current role. Forbidden: "I", "we", "our", "responsible for", "tasked with", "duties included", "helped", "assisted with", "involved in", passive voice. Keep every number from the source. Never append a tool unless the source bullet already names it.
@@ -3293,7 +3427,7 @@ ABSOLUTE RULES:
 6c. TARGET TITLE FIDELITY: Use the target job title EXACTLY as supplied. Never append the company name, "Careers", a location, or any text from the page title to it. Scraped page titles such as "GTM Strategy/Operations Associate | Datadog Careers" are cleaned before they reach you, so the supplied title is already the whole title - never add to it and never quote page furniture in the CV headline or in the cover letter's Re: line.
 6c. THE HEADLINE APPEARS ONCE: The line immediately after the candidate's name is the target job title, on its own line, and it appears exactly once. Never write a second title line, and never repeat the title in the contact line beneath it.
 6c. CERTIFICATIONS RULE: Omit the CERTIFICATIONS section entirely unless the profile's certifications switch is on - that is, unless the candidate profile supplies a non-empty CERTIFICATIONS list. Whether the job description mentions certification is irrelevant to this decision. When the section is included, list only certifications the profile actually records; never invent one.
-7. EDUCATION FORMAT: degree plus recorded grade on one line, institution on the next. Never print education years, date ranges or "Class of 20XX". Keep education dates only in profile data for application forms. Employment dates remain unchanged.
+7. EDUCATION FORMAT: degree plus recorded grade on one line, then the institution and the graduation year only on the next ("University of Derby 2020"). Never a start date, a month or a study range; a course still running shows "2025 - Present". Full dates stay in the profile for application forms. Employment dates remain unchanged.
 8. OUTPUT HYGIENE: plain text only, no markdown, no asterisks, no bullet symbols other than "- " at bullet starts. No em dashes; use a plain hyphen.
 9. Location in CV header MUST be: "${smartLocation}" as the candidate location (NO "open to relocation" suffix, NO second location)
 10. Dates MUST use full month names with a plain hyphen separator, e.g. "January 2023 - Present", "April 2021 - July 2022" (never MM/YYYY, never an en dash)
@@ -3394,7 +3528,7 @@ ${JSON.stringify(userProfile.relevantProjects || [], null, 2)}
    - THE HEADLINE APPEARS ONCE: The line immediately after the candidate's name is the target job title, on its own line, and it appears exactly once. Never write a second title line, and never repeat the title in the contact line beneath it.
    - CERTIFICATIONS (only per the CERTIFICATIONS RULE below)
    - CERTIFICATIONS RULE: Omit the CERTIFICATIONS section entirely unless the profile's certifications switch is on - that is, unless the candidate profile supplies a non-empty CERTIFICATIONS list. Whether the job description mentions certification is irrelevant to this decision. When the section is included, list only certifications the profile actually records; never invent one.
-   - EDUCATION: each entry is degree plus recorded grade on one line and institution on the next. Never print graduation years, study dates, date ranges or "Class of 20XX". Dates remain saved for application forms. GRADES ARE COPIED, NEVER DERIVED: a numeric grade or GPA may appear only if that exact figure is written in the profile's education record; never convert a Distinction, First Class Honours or a 2:1 into a number.
+   - EDUCATION: each entry is degree plus recorded grade on one line, then the institution and the graduation year only on the next ("University of Derby 2020"). Never a start date, a month, a study range or "Class of 20XX"; a course still running shows "2025 - Present". Full dates remain saved for application forms. GRADES ARE COPIED, NEVER DERIVED: a numeric grade or GPA may appear only if that exact figure is written in the profile's education record; never convert a Distinction, First Class Honours or a 2:1 into a number.
    - NAME THE PRACTICE THE BULLET ALREADY DESCRIBES: when the posting asks for a practice that one of the candidate's own bullets already performs, name it in that bullet in natural English and change nothing else - a bullet provisioning cloud environments with Terraform may read "Provisioned AWS environments as code with Terraform", keeping the tool, scope, figures and outcome exactly as recorded. Never name a practice a bullet does not perform and never add a tool.
 
    OUTPUT HYGIENE: Plain text only - no markdown, no asterisks, no bullet symbols other than "- " at the start of bullet lines. No em dashes anywhere; use a plain hyphen. Section headings are exactly: PROFESSIONAL SUMMARY, PROFESSIONAL EXPERIENCE, TECHNICAL SKILLS, PROJECTS, CERTIFICATIONS, EDUCATION. Never write a heading inline with content. Never emit the same section twice.
@@ -3795,7 +3929,8 @@ ${
         // the tier is carried through so the revision prompt can say whether a
         // term is a recorded tool (belongs in the skills list or a bullet as a
         // named tool) or a capability the achievement already demonstrates
-        // (belongs inside that achievement's sentence, never asserted as a skill).
+        // (belongs inside that achievement's sentence; supported soft skills also
+        // belong on Professional).
         const requirementText = mergedRequirements.join(" \n ").toLowerCase();
         const assessed = before.missing.map((term) => {
           const v = evidenceOf(term);
@@ -3823,11 +3958,7 @@ ${
         }
         const gaps = assessed
           .filter((g): g is { term: string; tier: "explicit" | "demonstrated"; evidence: string } => Boolean(g.evidence))
-          .sort((a, b) => {
-            const aReq = requirementText.includes(a.term.toLowerCase()) ? 0 : 1;
-            const bReq = requirementText.includes(b.term.toLowerCase()) ? 0 : 1;
-            return aReq - bReq || a.term.localeCompare(b.term);
-          })
+          .sort((a, b) => compareRevisionGaps(a, b, requiredTerms, requirementText))
           .slice(0, 12);
 
 
@@ -3867,7 +3998,7 @@ ${
 
         let revisionText = "";
         try {
-          const revisionResponse = await fetch(apiConfig.endpoint, {
+          const revisionResponse = await budgetFetch(100_000, "coverage revision", apiConfig.endpoint, {
             method: "POST",
             headers: { Authorization: `Bearer ${userApiKey}`, "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -4568,10 +4699,12 @@ ${
       // candidate cannot defend in an interview is worse than a gap.
       // It uses evidenceOf, the same rule as the revision pass and the final
       // validator, so a term is never added here that validation would strip.
-      // Only EXPLICIT records may be added to the skills list: a capability
-      // demonstrated by an achievement belongs in that achievement's sentence,
-      // not asserted as a listed skill.
-      const singleWordMissing = actualMissing.filter((kw) => evidenceOf(kw).tier === "explicit");
+      // Named tools still require explicit records. Posting-requested soft
+      // capabilities demonstrated by experience also belong on Professional.
+      const singleWordMissing = actualMissing.filter((kw) => {
+        const tier = evidenceOf(kw).tier;
+        return tier === "explicit" || (isSoftCapability(kw) && tier === "demonstrated");
+      });
       const unevidencedSkipped = actualMissing.length - singleWordMissing.length;
       if (unevidencedSkipped > 0) {
         console.log(`[FORCE-INJECT] Skipped ${unevidencedSkipped} keywords with no evidence in the profile`);
@@ -4609,7 +4742,7 @@ ${
         // the template's position: after experience, before PROJECTS /
         // CERTIFICATIONS / EDUCATION.
         if (placement.skipped.some((s) => s.reason === "no skills section")) {
-          const eligible = toInjectSingles.filter((t) => !isSoftCapability(t));
+          const eligible = toInjectSingles;
           if (eligible.length) {
             const grouped = new Map<string, string[]>();
             for (const term of eligible) {
@@ -4717,11 +4850,13 @@ ${
       return !end || /present|current/i.test(end);
     }) || profileRoles[0];
     const summaryContext: SummaryContext = {
+      jobAppliedFor: true,
       heldTitles: profileRoles.map((r: any) => String(r?.title || "").trim()).filter(Boolean),
       currentTitle: String(currentRole?.title || "").trim(),
-      field: String(userProfile.field || userProfile.profession || userProfile.discipline || "").trim(),
+      field: String((userProfile as any).field || (userProfile as any).profession || (userProfile as any).discipline || "").trim(),
       targetTitle: jobTitle || "",
-      requirements: jdKeywords.allKeywords,
+      careerFocus,
+      requirements: summaryRequirements(jdKeywords.allKeywords, description),
       experienceBullets: experienceBulletsOf(result.tailoredResume || ""),
       outcomeBullets: profileRoles.flatMap((role: any) =>
         Array.isArray(role?.bullets)
@@ -4730,6 +4865,7 @@ ${
             ? role.description.split("\n").map((bullet: string) => bullet.trim()).filter(Boolean)
             : [],
       ),
+      outcomeRoles: profileRoles.map((role: any) => ({ title: String(role.title || ""), bullets: profileBullets([role]).map((b) => b.text) })),
       employers: profileRoles.map((r: any) => String(r?.company || "").trim()).filter(Boolean),
       places: [
         userProfile.city,
@@ -4768,7 +4904,7 @@ ${
       rebuilt: summaryDecision.rebuilt,
       violations: summaryDecision.violations,
       meaning:
-        "Two sentences, 150-220 characters: the candidate's field in its own words, two capabilities the experience evidences, then two figures joined with a semicolon. Never a job title, employer, place name or total years.",
+        "Two sentences, 150-220 characters: the candidate's field in its own words (or the career focus when one is set, as a title only when held), two capabilities the experience evidences, then two figures joined with a semicolon. Never a job title, employer, place name or total years.",
     };
 
     if (result.tailoredResume) {
@@ -4831,7 +4967,7 @@ ${
       if (bad.length) {
         console.log(`[BULLET LENGTH] ${bad.length} bullets out of range`);
         try {
-          const lenRes = await fetch(apiConfig.endpoint, {
+          const lenRes = await budgetFetch(85_000, "bullet length", apiConfig.endpoint, {
             method: "POST",
             headers: { Authorization: `Bearer ${userApiKey}`, "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -4860,6 +4996,8 @@ ${
       }
     }
 
+    if (result.tailoredResume) result.tailoredResume = removeMonetaryClaims(plainCvBullets(result.tailoredResume));
+
     // COVER LETTER FROM CHECKED SLOTS. The model writes short slots; code checks
     // each against the profile, the CV and the posting, then assembles the letter.
     let slotLetterBuilt = false;
@@ -4875,11 +5013,11 @@ ${
         description: String(description || ""),
         tools: letterToolList(userProfile.skills || [], jdKeywords.allKeywords),
         profileText: profileTextOf(userProfile),
-        requirements: topRequirements,
+        requirements: jdKeywords.allKeywords,
       };
       const askSlots = async (prompt: string): Promise<string | null> => {
         try {
-          const r = await fetch(apiConfig.endpoint, {
+          const r = await budgetFetch(105_000, "letter slots", apiConfig.endpoint, {
             method: "POST",
             headers: { Authorization: `Bearer ${userApiKey}`, "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -4906,7 +5044,7 @@ ${
         name: `${userProfile.firstName || ""} ${userProfile.lastName || ""}`.trim(),
         contact: [smartLocation, userProfile.phone, userProfile.email].filter(Boolean).join(" | "),
         greeting: "Dear Hiring Team,",
-        story, role: jobTitle, company,
+        story, role: shortTitle(jobTitle), company,
         rightToWork: rtwSentence,
         notice: userProfile.noticePeriod || "",
         signOff: letterSignOff(location || ""),
@@ -4923,11 +5061,12 @@ ${
 
     // COVER LETTER CHECK: employer named outside the greeting, 2 of 3 requirements. One retry at most.
     if (!slotLetterBuilt && result.tailoredCoverLetter) {
-      const firstFailed = checkCoverLetter(result.tailoredCoverLetter, company, topRequirements);
+      const selfTalkFail = (l: string) => hasSelfTalk(l) ? ["talks about the document itself (ATS, keywords or resume content); remove every such sentence"] : [];
+      const firstFailed = [...checkCoverLetter(result.tailoredCoverLetter, company, topRequirements), ...selfTalkFail(result.tailoredCoverLetter)];
       if (firstFailed.length) {
         console.log(`[COVER LETTER CHECK] Failed: ${firstFailed.join(" | ")}`);
         try {
-          const retryRes = await fetch(apiConfig.endpoint, {
+          const retryRes = await budgetFetch(95_000, "letter retry", apiConfig.endpoint, {
             method: "POST",
             headers: { Authorization: `Bearer ${userApiKey}`, "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -4950,7 +5089,7 @@ ${
               yearsContext,
             ).text;
             if (revised.length >= 100) {
-              const secondFailed = checkCoverLetter(revised, company, topRequirements);
+              const secondFailed = [...checkCoverLetter(revised, company, topRequirements), ...selfTalkFail(revised)];
               if (secondFailed.length < firstFailed.length) result.tailoredCoverLetter = revised;
               console.log(`[COVER LETTER CHECK] Retry failed checks: ${secondFailed.length}; kept ${secondFailed.length < firstFailed.length ? "retry" : "original"}`);
             }
@@ -4967,7 +5106,7 @@ ${
       const before = wordCount(result.tailoredCoverLetter);
       const currentFailed = checkCoverLetter(result.tailoredCoverLetter, company, topRequirements).length;
       try {
-        const shortRes = await fetch(apiConfig.endpoint, {
+        const shortRes = await budgetFetch(95_000, "letter shorten", apiConfig.endpoint, {
           method: "POST",
           headers: { Authorization: `Bearer ${userApiKey}`, "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -5012,7 +5151,7 @@ ${
         .filter((c, i, a) => a.indexOf(c) === i && !(story && story.includes(c)));
       if (copied.length) {
         try {
-          const rwRes = await fetch(apiConfig.endpoint, {
+          const rwRes = await budgetFetch(95_000, "letter reword", apiConfig.endpoint, {
             method: "POST",
             headers: { Authorization: `Bearer ${userApiKey}`, "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -5060,8 +5199,141 @@ ${
     }
     if (result.tailoredCoverLetter) result.tailoredCoverLetter = fixGreeting(result.tailoredCoverLetter, contactName || "");
     if (result.tailoredCoverLetter) result.tailoredCoverLetter = applyLetterDate(applySignOff(stripLetterBanned(result.tailoredCoverLetter, userProfile.openingStory || ""), location || ""), location || "");
-    if (result.tailoredResume) result.tailoredResume = stripDashes(result.tailoredResume);
-    if (result.tailoredCoverLetter) result.tailoredCoverLetter = withProtected(result.tailoredCoverLetter, userProfile.openingStory || "", stripDashes);
+    if (result.tailoredResume) result.tailoredResume = stripInvisible(stripDashes(result.tailoredResume));
+    if (result.tailoredCoverLetter) result.tailoredCoverLetter = stripInvisible(withProtected(result.tailoredCoverLetter, userProfile.openingStory || "", stripDashes));
+
+    // AI SCREENER + HIRING-MANAGER REVIEW. One extra call grades every
+    // requirement and suggests exact-text edits; code applies only grounded
+    // edits. A failure or timeout leaves both documents as they were and
+    // omits result.screener, so it can never fail a tailoring run.
+    if (result.tailoredResume || result.tailoredCoverLetter) {
+      const story = userProfile.openingStory || "";
+      const criteria = screenerCriteria.length ? screenerCriteria : extractCriteria(description, 10);
+      const stepDown = isStepDown(jobTitle, description, profileYearsSpan(userProfile));
+      const screened = await runScreenerPasses(
+        async (signal, cur, remaining) => {
+          const res = await budgetFetch(90_000, "screener", apiConfig.endpoint, {
+            method: "POST",
+            signal,
+            headers: { Authorization: `Bearer ${userApiKey}`, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: apiConfig.model,
+              max_tokens: apiConfig.maxTokens,
+              temperature: apiConfig.temperature,
+              messages: [
+                { role: "system", content: screenerSystemPrompt(jobTitle, company) },
+                { role: "user", content: screenerUserPrompt(description, criteria, cur.cv, cur.letter, JSON.stringify(userProfile), stepDown) + (remaining ? secondPassNote(remaining) : "") },
+              ],
+            }),
+          });
+          if (!res.ok) throw new Error(`screener call returned ${res.status}`);
+          const d = await res.json();
+          return String(d.choices?.[0]?.message?.content || "");
+        },
+        { cv: result.tailoredResume || "", letter: result.tailoredCoverLetter || "" },
+        {
+          profileText: `${profileTextOf(userProfile)}\n${JSON.stringify(userProfile)}`,
+          protectedTerms: [...new Set([...requiredTerms, ...jdKeywords.allKeywords])],
+          criteriaTerms: criteriaTerms(criteria),
+          jobTitle,
+          heldTitles: ((userProfile as any).workExperience || (userProfile as any).professionalExperience || []).map((e: any) => String(e?.title || "")).filter(Boolean),
+        },
+        (doc, text) => doc === "cv"
+          ? plainCvBullets(stripInvisible(stripDashes(text)))
+          : stripInvisible(withProtected(stripLetterBanned(text, story), story, stripDashes)),
+      );
+      if (screened.screener) {
+        result.tailoredResume = screened.cv;
+        result.tailoredCoverLetter = screened.letter;
+        result.review = { applied: screened.screener.applied, rejected: screened.screener.rejected, gaps: screened.screener.gaps };
+        result.screener = screened.screener;
+        const mustGrades = screened.screener.grades.filter((g) => g.kind === "must");
+        const metMust = mustGrades.filter((g) => g.status === "met").length;
+        console.log(`[AI SCREENER] ${metMust}/${mustGrades.length} must-haves met, applied ${screened.screener.applied}, rejected ${screened.screener.rejected.length}, gaps ${screened.screener.gaps.length}, passes ${screened.screener.passes}`);
+      }
+    }
+
+    // Last content gate: review edits, restored profile bullets and protected
+    // stories cannot bypass the monetary exclusion. Export repeats this gate.
+    result.tailoredResume = removeMonetaryClaims(result.tailoredResume || "");
+    result.tailoredCoverLetter = removeMonetaryClaims(result.tailoredCoverLetter || "");
+    if (result.resumeStructured) result.resumeStructured = removeMonetaryClaimsFromPayload(result.resumeStructured);
+
+    // Final clean-up rules, after every guard and before the documents are saved or returned.
+    const cvBeforeFinal = result.tailoredResume || "";
+    const polished = polishTailoredDocuments(
+      result.tailoredResume || "",
+      result.tailoredCoverLetter || "",
+      profileTextOf(userProfile),
+      profileBullets(userProfile.professionalExperience || []).map((b) => b.text),
+      description,
+      jdKeywords.allKeywords,
+    );
+    // The posting's MUST keywords inside a work bullet the saved profile
+    // backs, no keyword more than three times, and the projects that show
+    // what it asks for first. Monetary exclusion runs after it.
+    // Rule B.1: a bullet that names the same work another way uses the
+    // posting's name ("monthly close" becomes "month-end close").
+    const renamed = renameToPostingWords(polished.cv, jdKeywords.allKeywords);
+    if (renamed.renamed.length) console.log(`[KEYWORDS AT WORK] renamed to the posting's words: ${renamed.renamed.join(", ")}`);
+    // Two pages: the latest role keeps every bullet, other roles at most four,
+    // roles that ended over five years ago or lasted under a year at most three,
+    // dropping the bullets least related to the posting first. Before keyword
+    // placement, so the posting's terms land in bullets that stay.
+    const condensed = condenseEarlierRoles(renamed.cv, { asked: [...requiredTerms, ...jdKeywords.allKeywords] });
+    if (condensed.dropped.length) console.log(`[TWO PAGES] earlier roles condensed, ${condensed.dropped.length} bullet(s) left out`);
+    const atWork = keywordsAtWork(condensed.cv, {
+      must: requiredTerms,
+      asked: jdKeywords.allKeywords,
+      profileBullets: profileBullets(userProfile.professionalExperience || []).map((b) => b.text),
+    });
+    if (atWork.notes.length) console.log(`[KEYWORDS AT WORK] ${atWork.notes.join("; ")}`);
+    // Keyword limits, human skills lines, held qualifications only, and no
+    // sentence about the document itself (10 Nov extension brief).
+    const finalCv = finalCvRules(atWork.cv, {
+      savedRoles: userProfile.professionalExperience || [],
+      evidenceSources,
+      profileText: profileTextOf(userProfile),
+      profileBullets: profileBullets(userProfile.professionalExperience || []).map((b) => b.text),
+      posting: description,
+      homeCity: userProfile.city || "",
+      jobCountry: jobCountry(location || extractedCity || ""),
+    });
+    if (finalCv.notes.length) console.log(`[FINAL CV RULES] ${finalCv.notes.join("; ")}`);
+    result.tailoredResume = removeMonetaryClaims(finalCv.cv);
+    summaryContext.experienceBullets = experienceBulletsOf(result.tailoredResume);
+    const finalSummary = buildSummary(summaryContext);
+    const finalSummarySection = summarySectionOf(result.tailoredResume);
+    const summaryNeedsRebuild = finalCv.summaryChanged && !!finalSummary && !hasSelfTalk(finalSummary);
+    if (finalSummary && finalSummarySection && (summaryContext.jobAppliedFor || summaryNeedsRebuild || /consult|client|pre-sales|customer success/i.test(jobTitle))) {
+      const lines = result.tailoredResume.split("\n");
+      lines.splice(finalSummarySection.start + 1, finalSummarySection.end - finalSummarySection.start - 1, removeMonetaryClaims(finalSummary), "");
+      result.tailoredResume = lines.join("\n");
+      if (result.resumeStructured) result.resumeStructured.summary = removeMonetaryClaims(finalSummary);
+    }
+    const checkedLetter = finalLetterChecks(polished.letter, shortTitle(jobTitle), profileBullets(userProfile.professionalExperience || []).map((b) => b.text), result.tailoredResume);
+    const letterRules = finalLetterRules(checkedLetter, {
+      role: shortTitle(jobTitle),
+      company,
+      cv: result.tailoredResume || "",
+      postingTerms: jdKeywords.allKeywords,
+      standIn: isStandInCompany(company),
+      posting: description,
+      homeCity: userProfile.city || "",
+      jobCountry: jobCountry(location || extractedCity || ""),
+    });
+    if (letterRules.notes.length) console.log(`[FINAL LETTER RULES] ${letterRules.notes.join("; ")}`);
+    result.tailoredCoverLetter = removeMonetaryClaims(letterRules.letter);
+    result.whatChanged = whatChanged({
+      profileText: profileTextOf(userProfile),
+      cvBefore: cvBeforeFinal,
+      cvAfter: result.tailoredResume || "",
+      keywords: requirementList.terms,
+      posting: description,
+    });
+    const chronologyNotes = toolChronologyNotes(userProfile.professionalExperience || []);
+    result.reviewNotes = chronologyNotes;
+    if (chronologyNotes.length) result.review = { ...(result.review || { applied: 0, rejected: [], gaps: [] }), notes: chronologyNotes };
 
     result.truthfulness = {
       removedYearsClaims,
@@ -5084,6 +5356,7 @@ ${
     const finalText = `${result.tailoredResume || ""}`;
     const coverLetterOnlyCoverage = measureCoverage(result.tailoredCoverLetter || "", jdKeywords.allKeywords);
     const measured = measureCoverage(finalText, jdKeywords.allKeywords);
+    if (requiredTerms.length) result.requiredQualifications = requiredQualifications(finalText, requiredTerms);
 
     // TWO SEPARATE NUMBERS, NEVER BLENDED.
     //
@@ -5242,8 +5515,9 @@ ${
           .replace(/\s+/g, "_")
           .replace(/[^a-zA-Z0-9_]/g, "") || "Applicant";
 
-      const resumeFileName = `${candidateNameForFile}_CV.pdf`;
-      const coverFileName = `${candidateNameForFile}_Cover_Letter.pdf`;
+      const jobForFile = jobTitle.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_|_$/g, "");
+      const resumeFileName = `${candidateNameForFile}_${jobForFile}_CV.pdf`;
+      const coverFileName = `${candidateNameForFile}_${jobForFile}_Cover_Letter.pdf`;
 
       const extractProfessionalSummary = (raw: string, structuredSummary?: string): string => {
         // PRIORITY 1: Use structured summary from AI response if available (most reliable)
@@ -5339,57 +5613,16 @@ ${
           )
         : [];
 
+      // Export the checked text, not an earlier structured draft or saved bullets.
       const resumePayload = {
-        type: "resume",
-        candidateName: candidateNameForFile,
-        customFileName: resumeFileName,
-        personalInfo: {
-          name: candidateName,
-          email: userProfile.email,
-          phone: userProfile.phone,
-          location: smartLocation,
-          linkedin: userProfile.linkedin,
-          github: userProfile.github,
-          portfolio: userProfile.portfolio,
-        },
-        summary: extractProfessionalSummary(result.tailoredResume || "", result.resumeStructured?.summary),
-        coreCompetencies: Array.isArray(result.resumeStructured?.coreCompetencies) ? result.resumeStructured.coreCompetencies : [],
-        experience: (Array.isArray(userProfile.professionalExperience) ? userProfile.professionalExperience : []).map((exp: any) => ({
-          company: exp?.company || "",
-          title: exp?.title || "",
-          location:
-            exp?.location || exp?.role_location || exp?.city || exp?.job_location || exp?.work_location || exp?.based_in || "",
-          dates:
-            exp?.dates || formatDateRangeATS(exp?.startDate || exp?.start_date, exp?.endDate || exp?.end_date, "Present"),
-          // PRIORITY: Use 'bullets' array first (clean structured data), fallback to 'description'
-          bullets:
-            Array.isArray(exp?.bullets) && exp.bullets.length > 0
-              ? exp.bullets
-              : Array.isArray(exp?.description)
-                ? exp.description
-                : typeof exp?.description === "string"
-                  ? exp.description
-                      .split("\n")
-                      .map((b: string) => b.replace(/^[▪•\-*]\s*/, "").trim())
-                      .filter((b: string) => b)
-                  : [],
-        })),
-        education: (Array.isArray(userProfile.education) ? userProfile.education : []).map((edu: any) => ({
-          degree: edu?.degree || "",
-          school: edu?.school || edu?.institution || "",
-          dates: "",
-          gpa: edu?.gpa || "",
-        })),
-        skills: {
-          primary: primarySkills.map((s: any) => s?.name || s).filter(Boolean),
-          secondary: secondarySkills.map((s: any) => s?.name || s).filter(Boolean),
-        },
-        certifications: Array.isArray(userProfile.certifications) ? userProfile.certifications : [],
-        achievements: (Array.isArray(userProfile.achievements) ? userProfile.achievements : []).map((a: any) => ({
-          title: a?.title || "",
-          date: a?.date || "",
-          description: a?.description || "",
-        })),
+        type: "cv",
+        content: result.tailoredResume || "",
+        fileName: resumeFileName,
+        firstName: userProfile.firstName,
+        lastName: userProfile.lastName,
+        jobTitle,
+        company,
+        summary: extractProfessionalSummary(result.tailoredResume || ""),
       };
 
       // Clean the cover letter text - remove AI-generated headers/footers that duplicate our PDF formatting
@@ -5432,27 +5665,16 @@ ${
       });
 
       const coverPayload = {
-        type: "cover_letter",
-        candidateName: candidateNameForFile,
-        customFileName: coverFileName,
-        personalInfo: {
-          name: candidateName,
-          email: userProfile.email,
-          phone: userProfile.phone,
-          location: smartLocation,
-          linkedin: userProfile.linkedin,
-          github: userProfile.github,
-          portfolio: userProfile.portfolio,
-        },
-        coverLetter: {
-          recipientCompany: company || "",
-          jobTitle: jobTitle || "Position",
-          jobId: jobId || "",
-          paragraphs: paragraphs.length ? paragraphs : [coverText.trim()],
-        },
+        type: "coverletter",
+        content: result.tailoredCoverLetter || "",
+        fileName: coverFileName,
+        firstName: userProfile.firstName,
+        lastName: userProfile.lastName,
+        jobTitle,
+        company,
       };
 
-      const generatePdf = async (payload: any): Promise<{ pdf: string | null; fileName: string }> => {
+      const generatePdf = async (payload: any): Promise<{ pdf: string | null; fileName: string; docx?: string; docxFileName?: string }> => {
         const pdfRes = await fetch(`${supabaseUrl}/functions/v1/generate-pdf`, {
           method: "POST",
           headers: {
@@ -5466,7 +5688,7 @@ ${
         if (!pdfRes.ok) {
           const t = await pdfRes.text();
           console.error(`generate-pdf failed: ${pdfRes.status} ${t}`);
-          return { pdf: null, fileName: payload.customFileName || "document.pdf" };
+          return { pdf: null, fileName: payload.fileName || "document.pdf" };
         }
 
         // The generate-pdf function returns binary PDF data, not JSON
@@ -5475,7 +5697,7 @@ ${
         const contentDisposition = pdfRes.headers.get("content-disposition") || "";
 
         // Extract filename from Content-Disposition header
-        let fileName = payload.customFileName || "document.pdf";
+        let fileName = payload.fileName || "document.pdf";
         const filenameMatch = contentDisposition.match(/filename="?([^";\n]+)"?/);
         if (filenameMatch) {
           fileName = filenameMatch[1];
@@ -5500,11 +5722,11 @@ ${
           // Treating that as an unexpected type made every attachment report
           // "failed" even though the document had been generated correctly.
           const body = await pdfRes.json().catch(() => null);
-          const base64 = body?.docx || body?.pdf || null;
+          const base64 = typeof body?.pdf === "string" && body.pdf.startsWith("JVBER") ? body.pdf : null;
           if (base64) {
             if (body?.fileName) fileName = body.fileName;
             console.log(`Document generated successfully: ${fileName}, base64 length: ${base64.length}`);
-            return { pdf: base64, fileName };
+            return { pdf: base64, fileName, docx: body.docx, docxFileName: body.docxFileName };
           }
           console.error(`generate-pdf returned JSON without document bytes: ${JSON.stringify(body)?.slice(0, 200)}`);
           return { pdf: null, fileName };
@@ -5524,6 +5746,10 @@ ${
       result.coverLetterPdf = coverPdfResult.pdf;
       result.resumePdfFileName = resumePdfResult.fileName;
       result.coverLetterPdfFileName = coverPdfResult.fileName;
+      result.resumeDocx = resumePdfResult.docx || null;
+      result.coverLetterDocx = coverPdfResult.docx || null;
+      result.resumeDocxFileName = resumePdfResult.docxFileName;
+      result.coverLetterDocxFileName = coverPdfResult.docxFileName;
       
       // CRITICAL: Include the extracted summary in the result for extension fallback
       // This ensures the extension can pass it to generate-pdf if downloading separately
@@ -5559,4 +5785,28 @@ ${
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
+};
+
+// KEEP-ALIVE, WHEN ASKED FOR (?keepalive=1). The platform stops a request
+// that sends nothing for 150 seconds; a space every 15 seconds keeps it
+// open, and JSON readers skip leading spaces. An error then arrives in the
+// body with its status, so only callers that read it ask for this.
+serve(async (req) => {
+  if (req.method === "OPTIONS" || !wantsKeepAlive(req.url)) return handleTailor(req);
+  const enc = new TextEncoder();
+  const stream = new ReadableStream({
+    async start(controller) {
+      const tick = setInterval(() => { try { controller.enqueue(enc.encode(" ")); } catch { /* closed */ } }, 15_000);
+      try {
+        const res = await handleTailor(req);
+        controller.enqueue(enc.encode(keepAliveBody(res.ok, res.status, await res.text())));
+      } catch (e) {
+        controller.enqueue(enc.encode(keepAliveBody(false, 500, JSON.stringify({ error: e instanceof Error ? e.message : String(e) }))));
+      } finally {
+        clearInterval(tick);
+        controller.close();
+      }
+    },
+  });
+  return new Response(stream, { headers: { ...corsHeaders, "Content-Type": "application/json" } });
 });
