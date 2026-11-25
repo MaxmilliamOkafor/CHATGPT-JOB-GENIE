@@ -304,7 +304,7 @@
   const NAMES = [
     [/\bGitHub Action\b(?!s)/g, 'GitHub Actions'],
     [/\bGithub\b/g, 'GitHub'], [/\bGitlab\b/g, 'GitLab'], [/\bJavascript\b/g, 'JavaScript'], [/\bTypescript\b/g, 'TypeScript'],
-    [/\bPowerBI\b/g, 'Power BI'], [/\bPostgresql\b/gi, 'PostgreSQL'], [/\bMongodb\b/g, 'MongoDB'], [/\bPytorch\b/g, 'PyTorch'],
+    [/\bPowerBI\b/g, 'Power BI'], [/\bpower bi\b/gi, 'Power BI'], [/\bPostgresql\b/gi, 'PostgreSQL'], [/\bMongodb\b/g, 'MongoDB'], [/\bPytorch\b/g, 'PyTorch'],
     [/\bTensorflow\b/g, 'TensorFlow'], [/\bNode\.JS\b/g, 'Node.js'], [/\bFastApi\b/g, 'FastAPI'], [/\bLinkedin\b/g, 'LinkedIn'],
   ];
   const fixNames = (t) => NAMES.reduce((s, [re, to]) => s.replace(re, to), String(t || ''));
@@ -485,6 +485,150 @@
   const MID_PHRASE = (rest) => /^\s+[A-Za-z]/.test(rest)
     && !/^\s+(?:in|on|for|with|and|or|but|by|to|across|from|at|of|that|which|who|so|while|within|into|using|via|through|after|before|during|over|under|as|then|than|cutting|reducing|saving|leading)\b/i.test(rest);
 
+  // ── WHERE A POSTING'S WORD MAY GO BESIDE YOURS (25 Nov) ─────────────
+  // A Lumos CV read "Authored (Documentation) the Terraform modules" and
+  // "Replaced Jenkins with GitHub (version control) Actions": the word sat
+  // after the opening verb, and inside a product's name. An ATS checker
+  // marked the CV down for it. Never after the bullet's first word, never
+  // after a past-tense verb, never between two words of a name.
+  function GLOSS_FITS(body, at, hit) {
+    if (at === 0) return false;
+    if (/^[A-Za-z]+ed$/.test(hit) && !/^[A-Z]{2,}/.test(hit)) return false;
+    const rest = body.slice(at + hit.length);
+    if (/^[A-Z0-9]/.test(hit) && /^\s+[A-Z][\w.+#-]*/.test(rest) && !/^\s+(?:I|A)\b/.test(rest)) return false;
+    return true;
+  }
+
+  // ── THE SAME BULLET UNDER TWO ROLES (25 Nov) ────────────────────────
+  // Two Citi roles both read "Replaced a 40 tab Excel reporting pack..."
+  // and "Trained 24 analysts...", one with "reducing", the other
+  // "lowering". A recruiter reads a copied line as padding. The later copy
+  // goes (the first, more recent role keeps it), unless that would leave a
+  // role with no bullet at all.
+  const SIG_WORDS = (t) => new Set(String(t).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length >= 4 || /\d/.test(w)));
+  function sameAs(a, b) {
+    const A = SIG_WORDS(a), B = SIG_WORDS(b);
+    if (A.size < 5 || B.size < 5) return false;
+    let both = 0;
+    for (const w of A) if (B.has(w)) both++;
+    return both / Math.min(A.size, B.size) >= 0.75;
+  }
+  function experienceRoles(lines) {
+    const roles = [];
+    let inExp = false, cur = null, lastWasBullet = false;
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; cur = null; continue; }
+      if (isHeading(t)) { inExp = false; continue; }
+      if (!inExp || !t) continue;
+      if (BULLET.test(lines[i])) {
+        if (!cur) { cur = { bullets: [] }; roles.push(cur); }
+        cur.bullets.push(i); lastWasBullet = true;
+      } else {
+        if (lastWasBullet || !cur) { cur = { bullets: [] }; roles.push(cur); }
+        lastWasBullet = false;
+      }
+    }
+    return roles.filter((r) => r.bullets.length);
+  }
+  function noRepeatedBullets(lines, changes) {
+    const roles = experienceRoles(lines);
+    const drop = new Set();
+    const seen = [];
+    for (const r of roles) {
+      let left = r.bullets.length;
+      for (const i of r.bullets) {
+        const body = BULLET.exec(lines[i])[2];
+        if (left > 1 && seen.some((s) => sameAs(s, body))) { drop.add(i); left--; continue; }
+        seen.push(body);
+      }
+    }
+    if (!drop.size) return lines;
+    changes.push('repeated bullet');
+    return lines.filter((l, i) => !drop.has(i));
+  }
+
+  // ── ONE TENSE IN A ROLE (25 Nov) ─────────────────────────────────────
+  // "Deliver ranking model improvements" and "Hold primary on-call" sat
+  // among "Cut", "Rewrote" and "Rebuilt" in one role. Where most of a
+  // role's bullets open in the past tense, the rest follow.
+  const PRESENT_OPENER = { deliver: 'Delivered', manage: 'Managed', own: 'Owned', lead: 'Led', build: 'Built', run: 'Ran', hold: 'Held', design: 'Designed', develop: 'Developed', maintain: 'Maintained', support: 'Supported', drive: 'Drove', oversee: 'Oversaw', write: 'Wrote', partner: 'Partnered', mentor: 'Mentored', coordinate: 'Coordinated', create: 'Created', analyse: 'Analysed', analyze: 'Analyzed', automate: 'Automated', monitor: 'Monitored', review: 'Reviewed', handle: 'Handled', implement: 'Implemented', deploy: 'Deployed', operate: 'Operated', train: 'Trained', produce: 'Produced', provide: 'Provided', serve: 'Served', work: 'Worked', collaborate: 'Collaborated', ship: 'Shipped', architect: 'Architected', define: 'Defined', establish: 'Established', present: 'Presented', report: 'Reported', test: 'Tested', investigate: 'Investigated', resolve: 'Resolved' };
+  let PAST_FORMS = null;
+  function oneTenseInARole(lines, changes) {
+    const out = lines.slice();
+    let changed = false;
+    for (const r of experienceRoles(lines)) {
+      const first = r.bullets.map((i) => (/^([A-Za-z]+)/.exec(BULLET.exec(out[i])[2]) || [])[1] || '');
+      if (!PAST_FORMS) PAST_FORMS = new Set(Object.values(IRREGULAR_PAST).concat(Object.values(PRESENT_OPENER)).map((w) => w.toLowerCase()));
+      const past = first.filter((w) => /[a-z]ed$/i.test(w) || PAST_FORMS.has(w.toLowerCase())).length;
+      if (past * 2 < first.length) continue;
+      r.bullets.forEach((i, k) => {
+        const to = PRESENT_OPENER[first[k].toLowerCase()];
+        if (!to || !/^[A-Z]/.test(first[k])) return;
+        const m = BULLET.exec(out[i]);
+        out[i] = m[1] + to + m[2].slice(first[k].length);
+        changed = true;
+      });
+    }
+    if (changed) changes.push('tense');
+    return out;
+  }
+
+  // ── A SUMMARY ABOUT THE JOB APPLIED FOR (25 Nov) ────────────────────
+  // An IT Security Analyst CV's summary cited a credit-risk reporting
+  // suite, while the bullet about leading security architecture through an
+  // ISO 27001 pre-audit sat further down. An ATS checker read the CV as a
+  // data analyst's. Where the summary's achievement names none of what the
+  // posting asks for and a bullet of yours names several, that bullet's
+  // work becomes the achievement. Your own words; nothing new is claimed.
+  function summaryForTheJob(lines, asked, changes) {
+    const want = (asked || []).map((x) => String(x || '').trim()).filter((x) => x.length >= 2);
+    if (want.length < 3) return lines;
+    const at = lines.findIndex((l) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE|PERSONAL STATEMENT)$/i.test(l.trim()));
+    if (at === -1) return lines;
+    let end = at + 1;
+    while (end < lines.length && !isHeading(lines[end].trim())) end++;
+    while (end > at + 1 && !lines[end - 1].trim()) end--;   // the blank line before the next heading stays
+    const para = lines.slice(at + 1, end).join(' ').replace(/\s+/g, ' ').trim();
+    if (!para) return lines;
+    const T = root.KeywordTaxonomy;
+    const hits = (text) => want.filter((k) => {
+      if (new RegExp('(?:^|[^\\w+#])' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w+#])', 'i').test(text)) return true;
+      if (T && typeof T.appearsIn === 'function') { try { return T.appearsIn(text, k); } catch (e) {} }
+      return false;
+    }).length;
+    const sentences = para.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || [para];
+    if (sentences.length < 3) return lines;
+    // The opener and the "Bringing this experience..." close stay.
+    const closeAt = sentences.findIndex((s) => /^\s*Bringing this experience to\b/i.test(s));
+    const last = closeAt === -1 ? sentences.length : closeAt;
+    if (last < 2) return lines;
+    const middle = sentences.slice(1, last).join('').trim();
+    // The role's own words count most: "security" in "IT Security Analyst".
+    const role = closeAt === -1 ? '' : (/to the (.+?) role/i.exec(sentences[closeAt]) || [])[1] || '';
+    const roleWords = role.toLowerCase().split(/[^a-z0-9+#]+/).filter((w) => w.length >= 4 && !/^(?:senior|junior|lead|principal|staff|analyst|engineer|developer|manager|specialist|associate|officer|consultant|administrator|intern|graduate|head|director)$/.test(w));
+    const named = (w, text) => new RegExp('(?:^|[^a-z])' + w, 'i').test(text);
+    const score = (text) => hits(text) + 2 * roleWords.filter((w) => named(w, text)).length;
+    // Kept when it already speaks to the job as well as any bullet could.
+    // A summary that never names the role's field gives way to any bullet
+    // that does and says more; otherwise it needs a clear margin.
+    const offField = roleWords.length && !roleWords.some((w) => named(w, middle));
+    let best = null, bestHits = score(middle) + (offField ? 0 : 1);
+    for (const r of experienceRoles(lines)) {
+      for (const i of r.bullets) {
+        const raw = BULLET.exec(lines[i])[2];
+        const b = raw.replace(/\s*\([^)]*\)/g, '').trim();
+        if (b.length > 240) continue;
+        const n = score(raw);
+        if (n > bestHits) { best = b; bestHits = n; }
+      }
+    }
+    if (!best) return lines;
+    const rebuilt = [sentences[0].trim(), best.replace(/[.;,\s]*$/, '.')].concat(sentences.slice(last).map((s) => s.trim())).join(' ');
+    changes.push('summary for the job');
+    return lines.slice(0, at + 1).concat([rebuilt], lines.slice(end));
+  }
+
   // ── A REQUIREMENT IS NOT A VERB (12 Nov) ────────────────────────────
   // "Ability to understand complex technical ecosystems" in a Stripe ad
   // came back as "Understood complex technical ecosystems by architecting
@@ -551,7 +695,10 @@
     lines = educationYearOnly(lines, changes);
     lines = olderRolesCondensed(lines, o.asked, changes, o.today);
     lines = backedSkillsOnly(lines, o.profileText || '', changes, o.asked);
+    lines = noRepeatedBullets(lines, changes);
+    lines = oneTenseInARole(lines, changes);
     lines = postingWordBesideYours(lines, o.asked, changes);
+    lines = summaryForTheJob(lines, o.asked, changes);
     lines = toolsYouUsed(lines, changes);
     lines = skillLinesWithTheirPeers(lines, changes);
     lines = conceptsOutOfToolRows(lines, changes);
@@ -790,6 +937,7 @@
           if ((before.match(/\(/g) || []).length > (before.match(/\)/g) || []).length) continue;
           if (/^\s*\(/.test(m[2].slice(at + hit[2].length))) continue;
           if (/^[a-z]/.test(hit[2]) && MID_PHRASE(m[2].slice(at + hit[2].length))) continue;
+          if (!GLOSS_FITS(m[2], at, hit[2])) continue;
           const word = /^[A-Z][a-z]+(?: (?:and|[a-z]+))+$/.test(term) && /^[a-z]/.test(hit[2]) ? term.toLowerCase() : term;
           out[i] = m[1] + m[2].slice(0, at + hit[2].length) + ' (' + word + ')' + m[2].slice(at + hit[2].length);
           touched.add(i); added++; done = true;
@@ -825,7 +973,9 @@
     };
     // A phrase of ordinary words is written in lower case mid-sentence
     // ("month-end close"); a name or an acronym keeps its capitals.
-    const lower = (term) => (/ /.test(term) ? term.split(' ').map((w) => (/^[A-Z][a-z]+(?:-[A-Z][a-z]+)*$/.test(w) ? w.toLowerCase() : w)).join(' ') : term);
+    // "pipeline (Automation)": one ordinary noun is lower case too.
+    const lower = (term) => (/ /.test(term) ? term.split(' ').map((w) => (/^[A-Z][a-z]+(?:-[A-Z][a-z]+)*$/.test(w) ? w.toLowerCase() : w)).join(' ')
+      : /^[A-Z][a-z]+(?:tion|ment|ance|ence|ity|ing|ure|ics)$/.test(term) ? term.toLowerCase() : term);
     const anyGloss = new RegExp('\\((?:' + want.concat(INSTANCE_OF.map(([l]) => l)).map((x) => esc(x)).join('|') + ')\\)', 'i');
     for (const i of bullets) if (!touched.has(i) && anyGloss.test(out[i])) { touched.add(i); already++; }
     for (const term of want) {
@@ -871,6 +1021,7 @@
           if ((before.match(/\(/g) || []).length > (before.match(/\)/g) || []).length) continue;
           if (/^\s*\(/.test(m[2].slice(at + hit[2].length))) continue;
           if (/^[a-z]/.test(hit[2]) && MID_PHRASE(m[2].slice(at + hit[2].length))) continue;
+          if (!GLOSS_FITS(m[2], at, hit[2])) continue;
           out[i] = m[1] + m[2].slice(0, at + hit[2].length) + ' (' + lower(term) + ')' + m[2].slice(at + hit[2].length);
           touched.add(i); added++; done = true;
           break;

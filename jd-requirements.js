@@ -93,8 +93,8 @@
     [SECTION.PREFERRED, /nice to have|preferred|bonus|desirable|a plus|ideally|good to have|pluses/i],
     [SECTION.REQUIRED, /non[- ]negotiable|requirement|qualification|what you(?:'| a|'l| wi)?l*l? (?:need|bring|have)|what we(?:'| a)?re looking for|who you are|about you\b|skills|experience|we(?:'| a)?re looking for|must[- ]have|you have|your background|your profile|the ideal candidate|candidate profile|what you bring/i],
     [SECTION.RESPONSIBILITY, /responsibilit|what you(?:'| wi)?ll do|the role|the position|about the (?:role|position|job)|day to day|day-to-day|duties|your impact|what you will be doing|in this role|why this role exists|what you(?:'| wi)?ll own|what success looks like|position summary|job description|scope of|the opportunity|your mission/i],
-    [SECTION.BENEFITS, /benefit|perks?|what we offer|compensation|salary|the package|pay and|why (?:join|work)|rewards?|wellbeing|well-being|our offer|why you should apply|what.s in it for you/i],
-    [SECTION.COMPANY, /^about\b(?!\s+(?:the\s+)?(?:role|job|position|opportunity|team|work))|who we are\b(?!\s+looking)|our (?:story|values|mission|culture|team|purpose)|core values|company (?:overview|profile)|life at|meet the team/i],
+    [SECTION.BENEFITS, /benefit|perks?|what we offer|compensation|salary|the package|pay and|why (?:join|work)|rewards?|wellbeing|well-being|our offer|why you should apply|what.s in it for you|pay range|^pay$/i],
+    [SECTION.COMPANY, /^about\b(?!\s+(?:the\s+)?(?:role|job|position|opportunity|team|work))|who we are\b(?!\s+looking)|our (?:story|values|mission|culture|team|purpose)|core values|company (?:overview|profile)|life at|meet the team|^why (?!this\b|the\b|you\b|join\b|work\b)[A-Z][\w&.'-]*(?:\s[A-Z][\w&.'-]*)?\??:?$/i],
   ];
 
   // A section is often introduced by prose with no heading at all, and
@@ -474,6 +474,8 @@
 
   // ── SEGMENTATION ─────────────────────────────────────────────────────
 
+  const LEAD_IN = /^(?:we (?:have|offer|provide)|you(?:'ll| will)? (?:get|receive|enjoy)|(?:our )?(?:perks|benefits)(?: include)?|(?:this|these|which) includes?|including|plus|in addition|on top of that|and more)\s*:?$/i;
+
   function _isHeading(lines, i) {
     const l = String(lines[i] == null ? '' : lines[i]).trim();
     if (!l || l.length > 70) return false;
@@ -544,6 +546,10 @@
         const cls = classifyHeading(line);
         if (cls) {
           section = cls;
+        } else if (LEAD_IN.test(line.trim())) {
+          // "Benefits & Perks:" then "We have:" (Lumos, 25 Nov). A line
+          // that only introduces the list below is not a new section, and
+          // reading it as one sent HSA, FSA and T-Mobile to the CV's Skills.
         } else if (!COVERED.has(section)) {
           // AN UNRECOGNISED HEADING ENDS A SECTION THAT IS NOT THE JOB.
           //
@@ -742,7 +748,7 @@
         known.add(k);
         named.push(tool);
       }
-      return { st, named };
+      return { st, named, preamble };
     });
     _lastText = key;
     _lastScan = { statements, scanned };
@@ -1032,8 +1038,12 @@
     if (!tx || !String(jdText || '').trim()) return { kept: list.slice(), dropped: [] };
     const { statements, scanned } = _scan(jdText);
     const supported = new Map();
-    for (const { st, named } of scanned) {
+    for (const { st, named, preamble } of scanned) {
       if (!COVERED.has(st.section)) continue;
+      // The company's pitch before the first section ("take ownership of
+      // your work", "our joint venture with T-Mobile") states no
+      // requirement; unknown terms were already held to this.
+      if (preamble) continue;
       for (const label of named) {
         const resolved = resolve(label, st.text, named);
         if (!resolved) continue;
