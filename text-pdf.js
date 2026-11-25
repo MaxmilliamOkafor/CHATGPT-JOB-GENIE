@@ -147,13 +147,15 @@
     return head.concat(new Array(box.lines).fill(SIG_LINE), lines.slice(name + 1)).join('\n');
   }
 
-  function contentStream(lines, sig) {
+  function contentStream(lines, sig, boldFirst) {
     const parts = ['BT', '/F1 ' + SIZE + ' Tf', LEADING.toFixed(2) + ' TL',
       '1 0 0 1 ' + MARGIN.toFixed(2) + ' ' + (PAGE_H - MARGIN).toFixed(2) + ' Tm'];
     let first = -1, count = 0;
     lines.forEach((line, k) => {
       if (line === SIG_LINE) { if (first === -1) first = k; count++; parts.push('T*'); return; }
-      parts.push(line ? '(' + escapePdf(line) + ') Tj' : '');
+      // A letter opens with your name in bold, as its DOCX does.
+      if (boldFirst && k === 0 && line) parts.push('/F2 ' + SIZE + ' Tf', '(' + escapePdf(line) + ') Tj', '/F1 ' + SIZE + ' Tf');
+      else parts.push(line ? '(' + escapePdf(line) + ') Tj' : '');
       parts.push('T*');
     });
     parts.push('ET');
@@ -183,6 +185,12 @@
     const sig = opts && opts.signature && opts.signature.jpg ? opts.signature : null;
     const jpeg = sig ? base64Binary(sig.jpg) : '';
     const signing = !!(jpeg && /^\xff\xd8/.test(jpeg));
+    // A letter (it has a "Dear ..." line): the phone on its contact line
+    // is written as the CV writes it, and the name is set in bold.
+    const srcLines = source.split(/\r?\n/);
+    const dearAt = srcLines.findIndex((l) => /^\s*dear\b/i.test(l));
+    const letter = dearAt > 0;
+    if (letter) source = srcLines.map((l, i) => (i < dearAt && / \| /.test(l) ? contactLine(l) : l)).join('\n');
     if (signing) source = withSignatureLines(source, sig);
     const pages = paginate(source);
 
@@ -194,13 +202,14 @@
       + '] /Count ' + pages.length + ' >>');
     objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
     const sigId = 4 + pages.length * 2;
+    const boldId = sigId + (signing ? 1 : 0);
     pages.forEach((lines, i) => {
       const contentId = pageIds[i] + 1;
       const here = signing && lines.indexOf(SIG_LINE) !== -1;
       objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + PAGE_W + ' ' + PAGE_H
-        + '] /Resources << /Font << /F1 3 0 R >>' + (here ? ' /XObject << /Sig ' + sigId + ' 0 R >>' : '')
+        + '] /Resources << /Font << /F1 3 0 R' + (letter ? ' /F2 ' + boldId + ' 0 R' : '') + ' >>' + (here ? ' /XObject << /Sig ' + sigId + ' 0 R >>' : '')
         + ' >> /Contents ' + contentId + ' 0 R >>');
-      const stream = contentStream(lines, here ? sig : null);
+      const stream = contentStream(lines, here ? sig : null, letter && i === 0 && !!String(lines[0] || '').trim());
       objects.push('<< /Length ' + stream.length + ' >>\nstream\n' + stream + '\nendstream');
     });
     if (signing) {
@@ -209,6 +218,7 @@
         + ' /Height ' + Math.round(Number(sig.h) || 200) + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '
         + jpeg.length + ' >>\nstream\n' + jpeg + '\nendstream');
     }
+    if (letter) objects.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
 
     let pdf = '%PDF-1.4\n';
     const offsets = [];
@@ -249,6 +259,15 @@
   const HEAD = /^[A-Z][A-Z &/-]{3,}$/;
   const BULLET_LINE = /^\s*(?:[•●▪◦‣∙·]|-|\*)\s+(.*)$/;
   const DATEISH = /\b(?:19|20)\d{2}\b|\bpresent\b|\bcurrent\b/i;
+  // A line that is only a date, or a range of dates.
+  const DATE_ONLY = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?(?:19|20)\d{2}(?:\s*[-\u2013\u2014]+\s*(?:(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+)?(?:19|20)\d{2}|present|current|now))?$/i;
+  // The number on the contact line, written as the DOCX writes it
+  // ("+353 087 426 1508"), so both files carry one readable phone.
+  function contactLine(s) {
+    const D = global.DocxGenerator;
+    if (!D || typeof D.normalizePhone !== 'function') return s;
+    return String(s).split(/(\s+\|\s+)/).map((seg) => (/^\+?[\d\s().-]{7,}$/.test(seg.trim()) ? D.normalizePhone(seg) : seg)).join('');
+  }
 
   function wrapTo(text, maxW, size, bold) {
     const words = toWinAnsi(text).replace(/\s+$/, '').split(/ +/);
@@ -285,7 +304,7 @@
       if (headerLine === 0) { room(24); y -= 18; centred(toWinAnsi(raw), 18, 'F2'); y -= 6; }
       else if (headerLine === 1) { room(16); y -= 12; centred(toWinAnsi(raw), 11, 'F1'); y -= 3; }
       else {
-        for (const piece of wrapTo(raw, MAX_WIDTH, 9, false)) { room(12); y -= 11; centred(piece, 9, 'F1'); }
+        for (const piece of wrapTo(contactLine(raw), MAX_WIDTH, 9, false)) { room(12); y -= 11; centred(piece, 9, 'F1'); }
       }
       headerLine++;
     }
@@ -315,12 +334,76 @@
         y -= 1;
         continue;
       }
+      // A ROLE READS AS TWO LINES (25 Nov): the employer in bold with its
+      // place on the right, then the title in italics with its dates on
+      // the right. The CV text carries the dates on a line of their own;
+      // they join the title's line, as they do on a recruiter's own CV.
+      const inExp = /EXPERIENCE|EMPLOYMENT/.test(section);
+      const next = (lines[k + 1] || '').trim();
+      if (raw.indexOf('\t') === -1 && (inExp || /EDUCATION/.test(section)) && DATE_ONLY.test(next) && !DATE_ONLY.test(t)) {
+        const right = toWinAnsi(next);
+        const font = inExp ? 'F3' : 'F2';
+        room(LEADING + 3); y -= LEADING + (inExp ? 0 : 3);
+        const rw = wOf(right, SIZE, false);
+        const leftPieces = wrapTo(t, MAX_WIDTH - rw - 12, SIZE, font === 'F2');
+        textAt(MARGIN, SIZE, font, leftPieces[0] + '  ');
+        textAt(PAGE_W - MARGIN - rw, SIZE, 'F1', right);
+        for (const piece of leftPieces.slice(1)) { room(LEADING); y -= LEADING; textAt(MARGIN, SIZE, font, piece); }
+        k++;
+        continue;
+      }
+      if (/EDUCATION/.test(section) && raw.indexOf('\t') === -1) {
+        // The degree in bold with its year (above); the school beneath it
+        // plain. A year-only line already used is skipped.
+        const lead = !lines[k - 1] || !lines[k - 1].trim() || HEAD.test(lines[k - 1].trim()) || DATE_ONLY.test(lines[k - 1].trim());
+        const yearBelow = DATE_ONLY.test(next) || DATE_ONLY.test((lines[k + 2] || '').trim());
+        if (lead && yearBelow && DATE_ONLY.test((lines[k + 2] || '').trim()) && !DATE_ONLY.test(next)) {
+          // "MSc ..." / "Imperial College London" / "2021": the year moves up.
+          const year = toWinAnsi(lines[k + 2].trim());
+          room(LEADING + 3); y -= LEADING + 3;
+          const rw = wOf(year, SIZE, false);
+          const pieces = wrapTo(t, MAX_WIDTH - rw - 12, SIZE, true);
+          textAt(MARGIN, SIZE, 'F2', pieces[0] + '  ');
+          textAt(PAGE_W - MARGIN - rw, SIZE, 'F1', year);
+          for (const piece of pieces.slice(1)) { room(LEADING); y -= LEADING; textAt(MARGIN, SIZE, 'F2', piece); }
+          room(LEADING); y -= LEADING;
+          textAt(MARGIN, SIZE, 'F3', toWinAnsi(next));
+          k += 2;
+          continue;
+        }
+      }
+      if (/PROJECT/.test(section) && raw.indexOf('\t') === -1 && !/https?:\/\//.test(t)) {
+        // A project's name in bold, its stack beneath it in italics.
+        const prev = (lines[k - 1] || '').trim();
+        const isName = !prev || HEAD.test(prev) || BULLET_LINE.test(lines[k - 1] || '') || /https?:\/\//.test(prev);
+        const prevWasName = k > 0 && prev && !BULLET_LINE.test(lines[k - 1]) && !/https?:\/\//.test(prev) && !HEAD.test(prev)
+          && (() => { const pp = (lines[k - 2] || '').trim(); return !pp || HEAD.test(pp) || BULLET_LINE.test(lines[k - 2] || '') || /https?:\/\//.test(pp); })();
+        if (isName || prevWasName) {
+          const font = isName ? 'F2' : 'F3';
+          room(LEADING + (isName ? 3 : 0)); y -= LEADING + (isName ? 3 : 0);
+          for (const [n, piece] of wrapTo(t, MAX_WIDTH, SIZE, isName).entries()) {
+            if (n) { room(LEADING); y -= LEADING; }
+            textAt(MARGIN, SIZE, font, piece);
+          }
+          continue;
+        }
+      }
+      if (/https?:\/\//.test(t) && / \| /.test(t) && wOf(toWinAnsi(t), SIZE, false) > MAX_WIDTH) {
+        // Links break between links, never inside one.
+        for (const part of t.split(/\s+\|\s+/)) {
+          for (const piece of wrapTo(part, MAX_WIDTH, SIZE, false)) { room(LEADING); y -= LEADING; textAt(MARGIN, SIZE, 'F1', piece); }
+        }
+        continue;
+      }
       const tab = raw.indexOf('\t');
       if (tab !== -1) {
-        // "Employer<TAB>dates" in bold, "Title<TAB>place" in italics.
+        // "Employer<TAB>dates" or "Employer<TAB>place" in bold; a title
+        // with its dates in italics.
         const left = toWinAnsi(raw.slice(0, tab).trim());
         const right = toWinAnsi(raw.slice(tab + 1).trim());
-        const isEmployer = DATEISH.test(right) || /PROJECT/.test(section);
+        const prevT = (lines[k - 1] || '').trim();
+        const afterRole = BULLET_LINE.test(lines[k - 1] || '') || !prevT || HEAD.test(prevT);
+        const isEmployer = DATEISH.test(right) ? afterRole || !inExp : (inExp ? afterRole : true) || /PROJECT/.test(section);
         const font = isEmployer ? 'F2' : 'F3';
         room(LEADING + 3); y -= LEADING + (isEmployer ? 3 : 0);
         const rw = wOf(right, SIZE, false);

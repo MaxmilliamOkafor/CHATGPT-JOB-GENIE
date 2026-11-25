@@ -1543,7 +1543,7 @@ class ATSTailor {
         this._ownCvText = (typeof p.base_cv === 'string' && p.base_cv.length > 200) ? p.base_cv : profileText;
         if (g.cv) {
           const polished = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], asked, careerFocus: this._careerFocus || "", profileText: profileText.length > 200 ? profileText : '', usJob: usStyle, authorisedFor,
-            company: (this.currentJob && this.currentJob.company) || '' });
+            company: (this.currentJob && this.currentJob.company) || '', posting: jdText });
           if (!this._polishChanges) this._polishChanges = new Set();
           (polished.changes || []).forEach((t) => this._polishChanges.add(t));
           g.cv = polished.text;
@@ -1589,7 +1589,7 @@ class ATSTailor {
           // Their need, then your proof: the posting's requirement in front of
           // the work that shows it.
           if (CvPolish.openWithThem) g.coverLetter = CvPolish.openWithThem(g.coverLetter, { company: (this.currentJob && this.currentJob.company) || '' });
-          if (CvPolish.needThenProof) g.coverLetter = CvPolish.needThenProof(g.coverLetter, { asked, jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '' });
+          if (CvPolish.needThenProof) g.coverLetter = CvPolish.needThenProof(g.coverLetter, { asked, jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '', jobTitle: (this.currentJob && this.currentJob.title) || '' });
           // Where you are and when you can start, once, from the profile.
           if (CvPolish.availabilityLine) {
             const place = (typeof FlowLinkedIn !== 'undefined' && FlowLinkedIn.placeOf) ? FlowLinkedIn.placeOf(where) : { country: '' };
@@ -1598,6 +1598,9 @@ class ATSTailor {
           // Links to your work, when the posting asks applicants for them.
           if (CvPolish.linksWhenAsked) g.coverLetter = CvPolish.linksWhenAsked(g.coverLetter, { jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '',
             portfolio: p.portfolio_url || p.website || p.portfolio || '', github: p.github_url || p.github || '' });
+          // Read last: no fact told twice, each piece of work under the
+          // employer the CV gives it, and paragraphs a person can scan.
+          if (CvPolish.letterReadsOnce) g.coverLetter = CvPolish.letterReadsOnce(g.coverLetter, { cvText: g.cv || '', jobTitle: (this.currentJob && this.currentJob.title) || '' });
         }
       } catch (e) { console.warn('[ATS Tailor] polish failed (documents unchanged):', e && e.message); }
     }

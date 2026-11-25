@@ -589,7 +589,22 @@
       if (!e.isTrusted) return;
       const D = global.JGWorkdayDom;
       const opt = e.target && e.target.closest && e.target.closest('[role="option"],[data-automation-id="promptOption"],[data-automation-id="menuItem"]');
-      if (!D || !opt) return;
+      if (!opt) return;
+      // GREENHOUSE, LEVER, ASHBY: their "Select..." dropdowns are lists
+      // too. The option you click answers the question of the dropdown
+      // that is open (or, once it has closed, the one holding the focus).
+      if (!D || !(global.JGWorkday && global.JGWorkday.isWorkday && global.JGWorkday.isWorkday())) {
+        const core = C();
+        const box = document.querySelector('[role="combobox"][aria-expanded="true"], input[aria-expanded="true"], [aria-haspopup="listbox"][aria-expanded="true"]')
+          || (document.activeElement && /^(INPUT|BUTTON|DIV)$/.test(document.activeElement.tagName)
+            && (document.activeElement.getAttribute('role') === 'combobox' || document.activeElement.getAttribute('aria-haspopup') === 'listbox') ? document.activeElement : null);
+        if (!box || !core) return;
+        const q = norm(core.labelFor(box)).replace(/\s*[*＊]\s*$/, '');
+        const picked = norm(opt.textContent);
+        if (!q || !picked || q.length < 8 || picked.length > 300 || NEVER_SAVE.test(q)) return;
+        remember(q, picked);
+        return;
+      }
       const a = norm(opt.textContent);
       let field = null;
       const open = document.querySelector('[aria-expanded="true"][aria-haspopup="listbox"]');
