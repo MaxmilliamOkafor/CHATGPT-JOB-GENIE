@@ -14,7 +14,11 @@ const vm = require('vm');
 const DIR = path.join(__dirname, '..');
 const TextPdf = require(path.join(DIR, 'text-pdf.js'));
 let pdfParse = null;
-try { pdfParse = require('pdf-parse'); } catch (e) {}
+// pdf-parse 2 (the version CI installs) exports a PDFParse class, not a function.
+try {
+  const { PDFParse } = require('pdf-parse');
+  if (PDFParse) pdfParse = async (buf) => ({ text: (await new PDFParse({ data: new Uint8Array(buf) }).getText()).text });
+} catch (e) {}
 
 const CV = fs.readFileSync(path.join(__dirname, 'fixtures', 'lumos-it-security-cv.txt'), 'utf8')
   .replace('IT Security Analyst\n', 'IT Security Analyst\nDublin, Ireland  |  +353 87 000 0000  |  max@example.com\n');
