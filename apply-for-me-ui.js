@@ -206,8 +206,8 @@
     chain.addEventListener('change', () => chrome.storage.local.set({ jg_apply_after_tailor: chain.checked }));
 
     // The "I'm not a robot" box, ticked once just before Submit. Chrome
-    // asks you once for the debugger permission it needs, and shows its
-    // "started debugging this browser" bar for the moment of the click.
+    // shows its "started debugging this browser" bar for the moment of the
+    // click. Off until you turn it on.
     const capRow = el('label', 'setting-help');
     const cap = el('input');
     cap.type = 'checkbox'; cap.id = 'jgCaptchaTick';
@@ -215,20 +215,17 @@
     const capNote = el('p', 'setting-help');
     capNote.setAttribute('aria-live', 'polite');
     card.append(capRow, capNote);
-    try {
-      const on = (await chrome.storage.local.get(['jg_captcha_tick'])).jg_captcha_tick === true;
-      const granted = chrome.permissions ? await chrome.permissions.contains({ permissions: ['debugger'] }) : false;
-      cap.checked = on && granted;
-    } catch (e) { cap.checked = false; }
+    try { cap.checked = (await chrome.storage.local.get(['jg_captcha_tick'])).jg_captcha_tick === true; } catch (e) { cap.checked = false; }
     cap.addEventListener('change', async () => {
-      if (!cap.checked) { await chrome.storage.local.set({ jg_captcha_tick: false }); capNote.textContent = ''; return; }
-      let granted = false;
-      try { granted = await chrome.permissions.request({ permissions: ['debugger'] }); } catch (e) { granted = false; }
-      cap.checked = granted;
-      await chrome.storage.local.set({ jg_captcha_tick: granted });
-      capNote.textContent = granted
+      if (cap.checked && !chrome.debugger) {
+        cap.checked = false;
+        capNote.textContent = 'Reload Job Genie on chrome://extensions first: this version needs it for the click.';
+        return;
+      }
+      await chrome.storage.local.set({ jg_captcha_tick: cap.checked });
+      capNote.textContent = cap.checked
         ? 'On. Chrome shows a "started debugging this browser" bar for the moment of the click; that is this.'
-        : 'Not switched on: Chrome needs your permission for the click.';
+        : '';
     });
 
     // Gmail verification codes, read-only.

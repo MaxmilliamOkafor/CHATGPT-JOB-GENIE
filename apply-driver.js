@@ -94,15 +94,16 @@
   // site's frame, and the widget ignores a click made by a script, so the
   // click is made the way a mouse makes it, through Chrome's debugger,
   // attached for that one click and detached straight after. Only with
-  // the setting on and the debugger permission you granted for it. It
-  // ticks; it never answers a picture puzzle.
+  // the setting on. It
+  // ticks; it never answers a picture puzzle. Chrome does not allow the
+  // debugger permission to be optional, so it is in the manifest, and the
+  // switch in Settings (off until you turn it on) decides.
   const K_CAPTCHA = 'jg_captcha_tick';
   async function canTickCaptcha() {
     try {
-      if (!chrome.debugger || !chrome.permissions) return false;
+      if (!chrome.debugger) return false;
       const st = await chrome.storage.local.get([K_CAPTCHA]);
-      if (st[K_CAPTCHA] !== true) return false;
-      return await chrome.permissions.contains({ permissions: ['debugger'] });
+      return st[K_CAPTCHA] === true;
     } catch (e) { return false; }
   }
   /** Where a frame sits in the tab, for a box drawn inside it. */

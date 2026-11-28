@@ -6,23 +6,13 @@
 // clean form is submitted. With the setting off, nothing is clicked. A
 // picture puzzle is always left to you.
 //
-// The debugger permission is optional in the extension (you grant it once
-// in Settings); Chromium cannot answer that prompt here, so this test runs
-// a copy of the extension with the permission already granted.
-//
 //   NODE_PATH=<dir with playwright-core> node tests/e2e/captcha-box-is-ticked.e2e.cjs
 const { chromium } = require('playwright-core');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const SRC = path.resolve(__dirname, '..', '..');
-const EXT = fs.mkdtempSync(path.join(os.tmpdir(), 'jg-cap-ext-'));
-fs.cpSync(SRC, EXT, { recursive: true, filter: (p) => !/[\\/](?:\.git|node_modules|tests)(?:[\\/]|$)/.test(p.slice(SRC.length)) });
-const man = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8'));
-man.permissions = man.permissions.concat(['debugger']);
-delete man.optional_permissions;
-fs.writeFileSync(path.join(EXT, 'manifest.json'), JSON.stringify(man, null, 2));
+const EXT = path.resolve(__dirname, '..', '..');
 
 const HOST = 'careers.acme-test.com';
 const TOKEN = 'tok-' + 'x'.repeat(60);
@@ -99,7 +89,15 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? 'PASS 
   const offCount = await counts(off);
   check('...and the box is never clicked', offCount && offCount.clicks === 0, JSON.stringify(offCount));
 
-  await ext.evaluate(async () => { await chrome.storage.local.set({ jg_captcha_tick: true }); });
+  // The switch in Settings turns on, in the real popup (13 Nov: it would
+  // not, because Chrome refuses "debugger" as an optional permission).
+  await ext.waitForSelector('#jgCaptchaTick', { state: 'attached', timeout: 15000 });
+  // The Settings panel is not the one on screen here: the switch is clicked as you would click it there.
+  await ext.evaluate(() => document.getElementById('jgCaptchaTick').click());
+  await ext.waitForTimeout(400);
+  const sw2 = await ext.evaluate(async () => ({ box: document.getElementById('jgCaptchaTick').checked, saved: (await chrome.storage.local.get(['jg_captcha_tick'])).jg_captcha_tick, debuggerApi: !!chrome.debugger }));
+  check('the Settings switch turns on and stays on', sw2.box === true && sw2.saved === true, JSON.stringify(sw2));
+  check('...with Chrome\'s debugger available to the extension', sw2.debuggerApi === true, JSON.stringify(sw2));
 
   // 2. A picture puzzle on screen: left to you, never clicked.
   const pz = await ctx.newPage();
@@ -122,7 +120,6 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? 'PASS 
   check('...and the names were filled', new URL(on.url()).searchParams.get('first_name') === 'Jane' && new URL(on.url()).searchParams.get('email') === PROFILE.email, on.url());
 
   await ctx.close();
-  fs.rmSync(EXT, { recursive: true, force: true });
   const failed = results.filter((x) => !x).length;
   console.log(failed ? '\n' + failed + ' failed' : '\nall passed');
   process.exit(failed ? 1 : 0);

@@ -48,12 +48,15 @@ t('it is unticked before the CV goes in', /async function replace\(\{[^)]*\}\) \
 
 // ---- the robot box
 const man = JSON.parse(read('manifest.json'));
-t('the debugger permission is optional, never asked for at install', (man.optional_permissions || []).includes('debugger') && !(man.permissions || []).includes('debugger'), JSON.stringify(man.optional_permissions));
+// Chrome refuses "debugger" as an optional permission: listed there, it is
+// silently dropped and every request for it is refused (13 Nov: the switch
+// would not turn on). So it is a normal permission, and the switch decides.
+t('the debugger permission is a normal one, never optional', (man.permissions || []).includes('debugger') && !(man.optional_permissions || []).includes('debugger'), JSON.stringify(man.permissions));
 const ui = read('apply-for-me-ui.js');
 t('Settings has the switch, off until you turn it on', /cap\.id = 'jgCaptchaTick'/.test(ui) && /jg_captcha_tick === true/.test(ui), 'switch missing');
-t('...which asks Chrome for the permission when you turn it on', /chrome\.permissions\.request\(\{ permissions: \['debugger'\] \}\)/.test(ui), 'no request');
+t('...which turns on without asking Chrome for anything', !/permissions\.request/.test(ui) && /chrome\.storage\.local\.set\(\{ jg_captcha_tick: cap\.checked \}\)/.test(ui), 'still requests');
 const drv = read('apply-driver.js');
-t('the tick needs both the setting and the permission', /st\[K_CAPTCHA\] !== true\) return false/.test(drv) && /chrome\.permissions\.contains\(\{ permissions: \['debugger'\] \}\)/.test(drv), 'gate');
+t('the tick needs the switch on', /return st\[K_CAPTCHA\] === true;/.test(drv) && !/permissions\.contains/.test(drv), 'gate');
 t('...is only made when Job Genie is about to submit, at most twice a run, once a page',
   /tickCaptcha: tickOn && wantSubmit && !submitted && !before && captchaTicks < 2/.test(drv) && /captchaTried: captchaTried\.has\(p\.signature\)/.test(drv), 'limits');
 t('...and the debugger is detached straight after the click', /finally \{\s*try \{ await debuggerCall\(chrome\.debugger\.detach/.test(drv), 'detach');
