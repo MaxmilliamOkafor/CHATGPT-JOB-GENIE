@@ -38,7 +38,59 @@
       m = u.pathname.match(/^\/([^/]+)\/([0-9a-f-]{20,})/i);
       if (m) return { board: 'ashby', token: m[1], id: m[2] };
     }
+    // Workday draws its page with a script, so the job's own JSON is asked:
+    // /<locale>/<site>/job/<path> is /wday/cxs/<tenant>/<site>/job/<path>.
+    if (/\.myworkdayjobs\.com$/.test(h)) {
+      m = u.pathname.replace(/\/(?:apply|applyManually)\/?$/i, '').match(/^\/(?:[a-z]{2}-[A-Z]{2}\/)?([^/]+)\/job\/(.+)$/);
+      if (m) return { board: 'workday', api: 'https://' + h + '/wday/cxs/' + h.split('.')[0] + '/' + m[1] + '/job/' + m[2] };
+      return null;
+    }
+    if (h === 'apply.workable.com' && /^\/[^/]+\/j\/[A-Za-z0-9]+/.test(u.pathname)) return { board: 'workable', page: u.origin + u.pathname };
+    if (/\.bamboohr\.com$/.test(h) && h !== 'www.bamboohr.com') {
+      m = u.pathname.match(/^\/careers\/(\d+)/);
+      if (m) return { board: 'bamboohr', api: 'https://' + h + '/careers/' + m[1] + '/detail' };
+      return null;
+    }
+    if (h === 'recruiting.paylocity.com' && /^\/recruiting\/jobs\/(?:details|apply)\//i.test(u.pathname)) return { board: 'paylocity', page: u.origin + u.pathname };
     return null;
+  }
+
+  // CLOSED, BY THE SITE'S OWN SIGNAL (measured on real open and closed
+  // postings): Workday's job JSON answers 403 with errorCode S22; Workable
+  // redirects to apply.workable.com/oops; BambooHR's job JSON answers 404
+  // or sends you to the list of jobs; Paylocity redirects to JobNotFound.
+  // Anything else (a block, a 429, a timeout) is "unknown", never closed.
+  async function boardSignal(p, fetchImpl) {
+    const go = fetchImpl || ((u, json) => fetch(u, { headers: json ? { Accept: 'application/json' } : {}, credentials: 'omit', redirect: 'follow' }));
+    const finalUrl = (r, fallback) => { try { return new URL(r.url || fallback); } catch (e) { return null; } };
+    if (p.board === 'workday') {
+      const r = await go(p.api, true);
+      const body = await r.text().catch(() => '');
+      if (r.status === 200 && /jobPostingInfo/.test(body)) return { live: true, board: p.board };
+      let code = '';
+      try { code = String((JSON.parse(body) || {}).errorCode || ''); } catch (e) {}
+      return r.status === 403 && code === 'S22' ? { live: false, board: p.board, said: 'Workday says this job is no longer posted' } : { live: null };
+    }
+    if (p.board === 'workable') {
+      const r = await go(p.page);
+      const f = finalUrl(r, p.page);
+      if (f && f.hostname === 'apply.workable.com' && f.pathname.replace(/\/$/, '') === '/oops') return { live: false, board: p.board, said: 'Workable shows its "oops" page for this job' };
+      return { live: r.status === 200 ? true : null, board: p.board };
+    }
+    if (p.board === 'bamboohr') {
+      const r = await go(p.api, true);
+      const f = finalUrl(r, p.api);
+      if (r.status === 404 || (f && (f.hostname === 'www.bamboohr.com' || f.pathname.replace(/\/$/, '') === '/careers'))) return { live: false, board: p.board, said: 'BambooHR no longer lists this job' };
+      const body = r.status === 200 ? await r.text().catch(() => '') : '';
+      return { live: /"jobOpening"/.test(body) ? true : null, board: p.board };
+    }
+    if (p.board === 'paylocity') {
+      const r = await go(p.page);
+      const f = finalUrl(r, p.page);
+      if (f && /\/recruiting\/jobs\/jobnotfound/i.test(f.pathname)) return { live: false, board: p.board, said: 'Paylocity says "Job Not Found"' };
+      return { live: r.status === 200 ? true : null, board: p.board };
+    }
+    return { live: null };
   }
 
   const GH_TYPE = { input_text: 'text', textarea: 'textarea', input_file: 'file', multi_value_single_select: 'select',
@@ -106,8 +158,18 @@
   }
 
   async function check(url, fetchImpl, opts) {
-    const p = parse(url);
     const o = opts || {};
+    // Greenhouse sends a closed posting to its board with ?error=true.
+    try {
+      const u = new URL(String(url || ''));
+      if (/(^|\.)greenhouse\.io$/i.test(u.hostname) && u.searchParams.get('error') === 'true') return { live: false, board: 'greenhouse', said: 'Greenhouse sent this posting back to the job board' };
+    } catch (e) {}
+    const p = parse(url);
+    if (p && (p.board === 'workday' || p.board === 'workable' || p.board === 'bamboohr' || p.board === 'paylocity')) {
+      const said = closedWording(o.text);
+      if (said) return { live: false, board: p.board, said };
+      try { return await boardSignal(p, fetchImpl); } catch (e) { return { live: null }; }
+    }
     if (!p) {
       // Any other site: the page's own words. The text already read from
       // the tab when there is one, the page itself otherwise.
@@ -186,7 +248,9 @@
    */
   function locate(url, links) {
     const all = [url].concat(Array.isArray(links) ? links : []).filter(Boolean);
-    for (const l of all) { const p = parse(l); if (p) return p; }
+    // Only the boards that publish the full text; a Workday or Workable
+    // link is known to the closed check but has no feed here.
+    for (const l of all) { const p = parse(l); if (p && /^(?:greenhouse|lever|ashby)$/.test(p.board)) return p; }
     let jid = '';
     try { jid = new URL(String(url || '')).searchParams.get('gh_jid') || ''; } catch (e) {}
     if (/^\d+$/.test(jid)) {

@@ -921,7 +921,9 @@
       // National when the form carries the country code separately, or
       // it arrives twice and the field is rejected. See fillContainer.
       if (o.dialCodeBeside) return _nationalPhone(P.phone, o.dialCodeBeside, { afterCode: true });
-      return o.hasCountryCodeField ? _nationalPhone(P.phone, P.phoneCountryCode) : (P.phone || '');
+      const ph = o.hasCountryCodeField ? _nationalPhone(P.phone, P.phoneCountryCode) : (P.phone || '');
+      // Paylocity refuses a number with spaces ("Invalid phone number format").
+      return o.compactPhone ? String(ph).replace(/[\s().-]+/g, '') : ph;
     }
 
     // --- location ----------------------------------------------------
@@ -2430,6 +2432,7 @@
       } catch (e) {}
     }
     if (hasCountryCodeField) o.hasCountryCodeField = true;
+    try { if (/(^|\.)paylocity\.com$/i.test(location.hostname)) o.compactPhone = true; } catch (e) {}
 
     for (const el of controls) {
       if (o.shouldContinue && !o.shouldContinue()) break;

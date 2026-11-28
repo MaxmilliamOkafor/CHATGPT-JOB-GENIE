@@ -84,13 +84,24 @@
   const STRONG = new RegExp(PHRASES.join('|'), 'i');
   const TEXT = new RegExp(PHRASES.concat(WEAK).join('|'), 'i');
   // The address a site sends you to after Submit.
-  const URL_RE = /\/(?:thank-?you|thanks|confirmation|confirmed|application-(?:submitted|complete|success|received)|submitted|success|applied|danke|merci|bedankt|gracias)(?:[/?#.]|$)/i;
+  // Workday ends a sent application at /jobTasks/completed/application.
+  const URL_RE = /\/(?:thank-?you|thanks|confirmation|confirmed|application-(?:submitted|complete|success|received)|submitted|success|applied|danke|merci|bedankt|gracias|jobTasks\/completed\/application)(?:[/?#.]|$)/i;
+  // A Lever form can send you on to the employer's own site with the new
+  // application's id in the address: that is a received application,
+  // though the page there says nothing about it.
+  const QUERY_RE = /[?&]LeverAppId=[\w-]{6,}/i;
 
   function test(text) { return TEXT.test(String(text || '')); }
   function testStrong(text) { return STRONG.test(String(text || '')); }
-  function testUrl(url) { try { return URL_RE.test(new URL(String(url)).pathname); } catch (e) { return URL_RE.test(String(url || '')); } }
+  /** The address of a page that confirms a sent application (path or query). */
+  function testUrl(url) {
+    let u = null;
+    try { u = new URL(String(url)); } catch (e) {}
+    if (!u) return URL_RE.test(String(url || '')) || QUERY_RE.test(String(url || ''));
+    return URL_RE.test(u.pathname) || QUERY_RE.test(u.search);
+  }
 
-  const api = { PHRASES, WEAK, TEXT, STRONG, URL: URL_RE, SOURCE: TEXT.source, STRONG_SOURCE: STRONG.source, URL_SOURCE: URL_RE.source, test, testStrong, testUrl };
+  const api = { PHRASES, WEAK, TEXT, STRONG, URL: URL_RE, QUERY: QUERY_RE, SOURCE: TEXT.source, STRONG_SOURCE: STRONG.source, URL_SOURCE: URL_RE.source, test, testStrong, testUrl };
   root.ApplicationConfirmed = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

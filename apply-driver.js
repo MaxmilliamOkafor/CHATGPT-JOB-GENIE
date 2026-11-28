@@ -90,6 +90,54 @@
     return (r[0] && r[0].result) || { state: 'moved' };
   }
 
+  // TICKING THE "I'M NOT A ROBOT" BOX. A page cannot click inside another
+  // site's frame, and the widget ignores a click made by a script, so the
+  // click is made the way a mouse makes it, through Chrome's debugger,
+  // attached for that one click and detached straight after. Only with
+  // the setting on and the debugger permission you granted for it. It
+  // ticks; it never answers a picture puzzle.
+  const K_CAPTCHA = 'jg_captcha_tick';
+  async function canTickCaptcha() {
+    try {
+      if (!chrome.debugger || !chrome.permissions) return false;
+      const st = await chrome.storage.local.get([K_CAPTCHA]);
+      if (st[K_CAPTCHA] !== true) return false;
+      return await chrome.permissions.contains({ permissions: ['debugger'] });
+    } catch (e) { return false; }
+  }
+  /** Where a frame sits in the tab, for a box drawn inside it. */
+  async function frameOffset(tabId, frameId, frameUrl) {
+    if (!frameId) return { x: 0, y: 0 };
+    const r = await inFrames(tabId, (url) => {
+      const strip = (u) => String(u || '').split('#')[0];
+      const f = Array.from(document.querySelectorAll('iframe')).find((x) => strip(x.src) === strip(url));
+      if (!f) return null;
+      const b = f.getBoundingClientRect();
+      return { x: b.left + f.clientLeft, y: b.top + f.clientTop };
+    }, [frameUrl], [0]);
+    return (r[0] && r[0].result) || null;
+  }
+  function debuggerCall(fn, ...args) {
+    return new Promise((resolve, reject) => {
+      try { fn(...args, (res) => { const e = chrome.runtime.lastError; if (e) reject(new Error(e.message)); else resolve(res); }); } catch (e) { reject(e); }
+    });
+  }
+  async function trustedClick(tabId, x, y) {
+    const target = { tabId };
+    await debuggerCall(chrome.debugger.attach.bind(chrome.debugger), target, '1.3');
+    try {
+      const at = { x: Math.round(x), y: Math.round(y) };
+      const send = (type, extra) => debuggerCall(chrome.debugger.sendCommand.bind(chrome.debugger), target, 'Input.dispatchMouseEvent', Object.assign({ type }, at, extra || {}));
+      await send('mouseMoved');
+      await sleep(120 + Math.round(Math.random() * 120));
+      await send('mousePressed', { button: 'left', clickCount: 1 });
+      await sleep(60 + Math.round(Math.random() * 60));
+      await send('mouseReleased', { button: 'left', clickCount: 1 });
+    } finally {
+      try { await debuggerCall(chrome.debugger.detach.bind(chrome.debugger), target); } catch (e) {}
+    }
+  }
+
   /** Wait for the page to finish changing after a click. */
   async function settle(tabId) {
     await sleep(1500);
@@ -136,6 +184,9 @@
     let attached = null;
     let code = '';
     let lastSig = '', sameCount = 0;
+    const tickOn = await canTickCaptcha();
+    let captchaTicks = 0;
+    const captchaTried = new Set();
 
     for (let n = 0; n < MAX_STEPS; n++) {
       await inject(tabId);
@@ -187,6 +238,8 @@
         attached: attached ? { cv: !!(attached.cv && attached.cv.success), cover: !!(attached.cover && attached.cover.success) } : null,
         ghSchema: schema,
         docs: o.docs || null,
+        tickCaptcha: tickOn && wantSubmit && !submitted && !before && captchaTicks < 2,
+        captchaTried: captchaTried.has(p.signature),
       });
       steps.push({ kind: p.kind, state: r.state, did: r.did || r.label || '' });
       // The Workday engine uploads the documents itself.
@@ -194,6 +247,22 @@
       if (r.check && r.check.composed) wrote += r.check.composed.length;
 
       if (r.state === 'moved') { await settle(tabId); continue; }
+      if (r.state === 'captcha' && r.box) {
+        captchaTried.add(p.signature);
+        captchaTicks++;
+        say('Ticking the "I\'m not a robot" box...');
+        try {
+          const off = await frameOffset(tabId, best.frameId, r.frameUrl);
+          if (!off) throw new Error('the form is in a frame Job Genie could not place');
+          await trustedClick(tabId, r.box.x + off.x, r.box.y + off.y);
+          steps.push({ did: 'captcha-tick', ok: true, kind: r.box.kind });
+        } catch (e) {
+          steps.push({ did: 'captcha-tick', ok: false, why: String(e && e.message || e).slice(0, 120) });
+        }
+        await sleep(2500);
+        lastSig = '';
+        continue;
+      }
       if (r.state === 'submitting') { submitted = true; say('Submitting your application...'); await settle(tabId); continue; }
       if (r.state === 'confirmed') { lastSig = ''; continue; }
       if (r.state === 'opening') { say('Opening the application form...'); await settle(tabId); continue; }
@@ -280,7 +349,8 @@
         if (r.state === 'ready' && !wantSubmit) reason = describe(r);
         else if (r.state === 'ready') {
           const k = r.check || {};
-          const why = k.captcha ? 'there is a captcha only you can tick'
+          const why = r.puzzle ? 'the captcha asks for a picture puzzle, which only you can answer'
+            : k.captcha ? (captchaTicks ? 'the captcha box did not take the tick' : 'there is a captcha only you can tick')
             : !(attached && attached.cv) && p.upload && p.upload.cvEmpty ? 'your CV could not be confirmed as attached'
               : 'no Submit button Job Genie could safely press was found';
           reason = 'Filled and checked on the final page, but not submitted: ' + why + '. Review it and press Submit.';
@@ -308,5 +378,5 @@
     return bits.length ? bits.map(end).join(' ') : 'Some steps are left for you on the tab.';
   }
 
-  global.ApplyDriver = { run, describe, accountKey, postingCheck, ENGINE_FILES };
+  global.ApplyDriver = { run, describe, accountKey, postingCheck, ENGINE_FILES, canTickCaptcha, trustedClick };
 })(typeof window !== 'undefined' ? window : globalThis);

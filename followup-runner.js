@@ -91,7 +91,7 @@
   const CONFIRM_STRONG = AC ? AC.STRONG_SOURCE : CONFIRM_TEXT;
   const noHash = (u) => String(u || '').split('#')[0];
   // The path only: "success.acme.com" is a host, not a thank-you page.
-  const confirmUrl = (u) => { try { return CONFIRM_URL.test(new URL(String(u)).pathname); } catch (e) { return false; } };
+  const confirmUrl = (u) => { try { return AC && AC.testUrl ? AC.testUrl(String(u)) : CONFIRM_URL.test(new URL(String(u)).pathname); } catch (e) { return false; } };
   // The posting's own number in its address (Greenhouse 8822832002,
   // Workday R12345, a Lever or Ashby id), so a different job in the same
   // tab is told apart from the next step of this one's form. A page of

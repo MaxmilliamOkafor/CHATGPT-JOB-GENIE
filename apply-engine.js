@@ -232,9 +232,50 @@
       /verify (you|that you) are (a )?human|are you human|not a robot|checking your browser/.test(b)].filter(Boolean).length;
     return hits >= 2;
   }
+  // THE "I'M NOT A ROBOT" BOX. When the setting is on, Apply for me ticks
+  // the box once, as the last thing before Submit (a tick goes stale in a
+  // couple of minutes, and a second tick undoes the first). It never
+  // solves a picture puzzle: when one appears, the run stops for you.
+  const CAPTCHA_BOXES = [
+    { kind: 'recaptcha', sel: 'iframe[src*="recaptcha/api2/anchor"], iframe[src*="recaptcha/enterprise/anchor"]' },
+    { kind: 'hcaptcha', sel: 'iframe[src*="hcaptcha"][src*="frame=checkbox"], iframe[data-hcaptcha-widget-id][title*="checkbox" i]' },
+    { kind: 'turnstile', sel: '.cf-turnstile, iframe[src*="challenges.cloudflare.com"]' },
+  ];
+  /** A box ticked already: the widget wrote its token into the form. */
+  function captchaSolved() {
+    const tokens = deepAll('textarea[name="g-recaptcha-response"], textarea[name="h-captcha-response"], input[name="cf-turnstile-response"]', 10);
+    return tokens.length > 0 && tokens.some((el) => String(el.value || '').length > 20);
+  }
+  /** A picture puzzle is open: only you can answer it. */
+  function captchaPuzzle() {
+    for (const el of deepAll('iframe[src*="recaptcha/api2/bframe"], iframe[src*="recaptcha/enterprise/bframe"], iframe[src*="hcaptcha"][src*="frame=challenge"]', 10)) {
+      const r = el.getBoundingClientRect();
+      if (r.width >= 200 && r.height >= 200 && visible(el)) return true;
+    }
+    return false;
+  }
+  /** The centre of the tick box, in this frame's viewport pixels, or null. */
+  function captchaBox() {
+    if (captchaSolved() || captchaPuzzle()) return null;
+    for (const { kind, sel } of CAPTCHA_BOXES) {
+      for (const el of deepAll(sel, 10)) {
+        let r = el.getBoundingClientRect();
+        if (r.width < 60 || r.height < 40 || !visible(el)) continue;
+        try { el.scrollIntoView({ block: 'center', inline: 'nearest' }); r = el.getBoundingClientRect(); } catch (e) {}
+        // The box sits at the left of the widget, centred top to bottom
+        // (the compact reCAPTCHA keeps it near the top).
+        const y = kind === 'recaptcha' && r.height > 100 ? 30 : r.height / 2;
+        return { kind, x: Math.round(r.left + 28), y: Math.round(r.top + y), w: Math.round(r.width), h: Math.round(r.height) };
+      }
+    }
+    return null;
+  }
+
   // Only a captcha a person has to click. The invisible reCAPTCHA badge on
-  // nearly every form needs nothing and is ignored.
+  // nearly every form needs nothing and is ignored, and a box already
+  // ticked is done.
   function interactiveCaptcha() {
+    if (captchaSolved() && !captchaPuzzle()) return false;
     const sels = ['iframe[src*="recaptcha/api2/anchor"]', '.g-recaptcha[data-size="normal"]', 'iframe[src*="hcaptcha"]',
       '.cf-turnstile', 'iframe[src*="turnstile"]', 'iframe[src*="arkoselabs"]', 'iframe[src*="funcaptcha"]', '.geetest_holder'];
     for (const s of sels) {
@@ -332,8 +373,9 @@
   const ALREADY = /you('ve| have) already applied|already (submitted|applied) (an application|for this|to this)|application already (exists|submitted)/i;
   function confirmed() {
     const t = bodyText(5000);
-    const url = globalThis.ApplicationConfirmed ? globalThis.ApplicationConfirmed.URL : /\/(thank-?you|thanks|confirmation|success|submitted)\b/i;
-    return (CONFIRMED.test(t) || url.test(location.pathname)) && !findSubmit();
+    const AC = globalThis.ApplicationConfirmed;
+    const byUrl = AC && AC.testUrl ? AC.testUrl(location.href) : /\/(thank-?you|thanks|confirmation|success|submitted)\b/i.test(location.pathname);
+    return (CONFIRMED.test(t) || byUrl) && !findSubmit();
   }
 
   function classify() {
@@ -728,6 +770,30 @@
   }
 
   let attachedNow = null;
+  let afterSubmitNow = false;
+  // AFTER SUBMIT, THE BROWSER'S OWN WORD. A page that did not move after
+  // Submit often holds a field its own validation refuses ("Please fill
+  // out this field", "Please enter an email address") with no red text
+  // anywhere. Each is named with its label, so "fields need you" points
+  // at the exact field. Only after Submit: before it, an empty required
+  // field is :invalid too, and the required-field check already lists it.
+  function refusedByBrowser() {
+    const out = [];
+    for (const el of deepAll('input:invalid, select:invalid, textarea:invalid', 40)) {
+      const type = String(el.type || '').toLowerCase();
+      if (type === 'hidden') continue;
+      const own = el.labels && el.labels[0] ? norm(el.labels[0].textContent || '') : '';
+      const label = own || labelOf(el);
+      const msg = norm(el.validationMessage || '');
+      if (!label || !msg) continue;
+      // A bot trap is never named, and never filled.
+      if (C() && C().isTrapField && C().isTrapField(el, label)) continue;
+      if (/robots? only|leave (?:this )?(?:field )?blank|honey ?pot/i.test(label + ' ' + own + ' ' + (el.name || ''))) continue;
+      if (!visible(el) && !(el.labels && el.labels[0] && visible(el.labels[0]))) continue;
+      out.push(label.replace(/\s*[*\u2731]+\s*$/, '').slice(0, 80) + ' (' + msg.slice(0, 80) + ')');
+    }
+    return out;
+  }
   function checkPage(written) {
     const v = V();
     const rep = v && v.checkRequiredFields ? v.checkRequiredFields() : { missing: [] };
@@ -741,6 +807,7 @@
       const t = norm(e.textContent);
       if (t && t.length > 2 && t.length < 160 && visible(e) && /required|invalid|please|must|enter|select|error|missing/i.test(t)) errors.push(t);
     }
+    if (afterSubmitNow) { try { errors.push(...refusedByBrowser()); } catch (e) {} }
     const writtenLabels = new Set((written || []).map((w) => w.label));
     return {
       missing: Array.from(new Set(missing)).filter((l) => !writtenLabels.has(l.slice(0, 140))).slice(0, 12),
@@ -766,6 +833,7 @@
     // Apply for me is driving this tab: page autofill stands aside.
     global.__JG_DRIVER_AT = Date.now();
     attachedNow = o.attached || null;
+    afterSubmitNow = !!o.afterSubmit;
     const cookie = cookieButton();
     if (cookie) { realClick(cookie); await new Promise((r) => setTimeout(r, 400)); }
     const c = classify();
@@ -819,6 +887,13 @@
       const next = findNext();
       if (next) { setTimeout(() => realClick(next), 30); return { state: 'next', filled: f.filled, label: controlText(next).slice(0, 30) }; }
     }
+    // Everything else is done and only the robot box is left: tick it once,
+    // as the last thing, when that setting is on. A puzzle is yours.
+    if (!needs && !k.written.some((w) => w.required) && k.captcha && k.finalPage && o.tickCaptcha && !o.captchaTried) {
+      if (captchaPuzzle()) return { state: 'needs-you', filled: f.filled, check: k, puzzle: true, reason: 'The captcha is asking for a picture puzzle, which only you can answer. Solve it on the tab, then press Submit.' };
+      const box = captchaBox();
+      if (box) return { state: 'captcha', filled: f.filled, check: k, box, frameUrl: location.href };
+    }
     const clean = !needs && !k.written.some((w) => w.required) && !k.captcha && k.finalPage;
     const cvOk = !uploadState().any || (o.attached && o.attached.cv) || !uploadState().cvEmpty;
     // Press Submit only on a completely clean final page, once.
@@ -836,5 +911,5 @@
     return { state, filled: f.filled, check: k };
   }
 
-  global.JGApplyEngine = { __v: 1, probe, step, classify, isSubmitLabel, similarity, savedAnswerFor };
+  global.JGApplyEngine = { __v: 1, probe, step, classify, isSubmitLabel, similarity, savedAnswerFor, refusedByBrowser, captchaBox, captchaSolved, captchaPuzzle };
 })(typeof window !== 'undefined' ? window : globalThis);

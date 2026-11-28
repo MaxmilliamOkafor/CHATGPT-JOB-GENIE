@@ -69,7 +69,8 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
     P.parse('https://job-boards.greenhouse.io/spacex/jobs/8820957002#/').id === '8820957002'
       && P.parse('https://jobs.lever.co/acme/0f6c1c2e-1234-4b8f-9a55-1a2b3c4d5e6f/apply').board === 'lever'
       && P.parse('https://jobs.ashbyhq.com/ramp/9f8e7d6c-1234-4567-89ab-cdef01234567/application').board === 'ashby'
-      && P.parse('https://acme.wd3.myworkdayjobs.com/x/job/1') === null, 'parse');
+      && P.parse('https://acme.wd3.myworkdayjobs.com/x/job/1').board === 'workday'
+      && P.locate('https://acme.wd3.myworkdayjobs.com/x/job/1', ['https://job-boards.greenhouse.io/acme/jobs/5']).board === 'greenhouse', 'parse');
   const res = (status, body) => ({ status, ok: status >= 200 && status < 300, json: async () => body });
   t('a 404 from Greenhouse is closed', (await P.check('https://job-boards.greenhouse.io/acme/jobs/1', async () => res(404, {}))).live === false, 'not closed');
   t('a server error is unknown, never closed', (await P.check('https://job-boards.greenhouse.io/acme/jobs/1', async () => res(503, {}))).live === null, 'called closed');

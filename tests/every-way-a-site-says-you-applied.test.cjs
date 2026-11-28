@@ -37,6 +37,14 @@ const notYet = ['Apply for this job', 'Submit application', 'Your application wi
 for (const s of notYet) t('not read as applied: ' + s, !C.test(s));
 t('a thank-you address counts', C.testUrl('https://job-boards.greenhouse.io/acme/jobs/1/confirmation') && C.testUrl('https://acme.com/careers/thank-you'));
 t('a job address does not', !C.testUrl('https://job-boards.greenhouse.io/acme/jobs/8822832002'));
+// Two addresses a real send ends on that say nothing on the page itself.
+t('Workday\'s completed-application address counts', C.testUrl('https://acme.wd1.myworkdayjobs.com/en-US/External/jobTasks/completed/application'));
+t('...a Workday job or an unfinished task does not', !C.testUrl('https://acme.wd1.myworkdayjobs.com/en-US/External/job/London/Engineer_R123')
+  && !C.testUrl('https://acme.wd1.myworkdayjobs.com/en-US/External/jobTasks/inProgress'));
+t('Lever sending you on with LeverAppId counts', C.testUrl('https://www.acme.com/careers/applied-ok?LeverAppId=5f1c2d3e-aaaa-bbbb'));
+t('...a Lever job does not', !C.testUrl('https://jobs.lever.co/acme/5f1c2d3e-aaaa-bbbb-cccc-1234567890ab'));
+const eng = fs.readFileSync(path.join(DIR, 'apply-engine.js'), 'utf8');
+t('Apply for me and the follow-up read the whole address', /AC\.testUrl\(location\.href\)/.test(eng) && /AC\.testUrl\(String\(u\)\)/.test(fs.readFileSync(path.join(DIR, 'followup-runner.js'), 'utf8')));
 
 // The follow-up runner reads the job tab with this list.
 const run = fs.readFileSync(path.join(DIR, 'followup-runner.js'), 'utf8');

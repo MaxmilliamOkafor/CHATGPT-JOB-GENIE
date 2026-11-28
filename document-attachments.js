@@ -148,7 +148,26 @@
     return null;
   }
 
+  // "FILL OUT APPLICATION WITH MY RESUME" IS SWITCHED OFF FIRST. Paylocity
+  // ticks it by default: the upload then runs the site's own CV parser,
+  // which overwrites the email, mobile and address Job Genie fills from
+  // your profile. Unticked before the CV goes in; nothing else is touched.
+  const PARSE_TOGGLE = /fill (?:out )?(?:the |my )?application (?:with|from|using) (?:my |the )?(?:attached )?(?:resume|cv)/i;
+  function declineResumeParsing(doc) {
+    const boxes = Array.from(doc.querySelectorAll('#useAttachedResumeToFillOutApplication, input[type="checkbox"]'));
+    for (const box of boxes) {
+      if (box.type !== 'checkbox' || !box.checked) continue;
+      const label = (box.labels && box.labels[0] && box.labels[0].textContent) || box.getAttribute('aria-label') || '';
+      if (box.id !== 'useAttachedResumeToFillOutApplication' && !PARSE_TOGGLE.test(label)) continue;
+      box.click();
+      if (box.checked) { box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true })); }
+      return true;
+    }
+    return false;
+  }
+
   async function replace({ doc, file, alternatives, matches, kind, timeout = 2500 }) {
+    if (kind === 'cv') { try { declineResumeParsing(doc); } catch (e) {} }
     const find = () => Array.from(doc.querySelectorAll('input[type="file"]')).filter((el) => !isForeignUi(el)).filter(matches);
     let candidates = find();
     if (!candidates.length && (kind === 'cv' || kind === 'cover')) {
@@ -287,6 +306,6 @@
     }
     return last || { success: false, message: 'Upload did not confirm the new file. Check the employer form.' };
   }
-  global.JobGenieAttachments = { replace, isForeignUi, sameFile, fieldScope, accepts, removalControl, pickTarget, chooseFile };
+  global.JobGenieAttachments = { replace, declineResumeParsing, isForeignUi, sameFile, fieldScope, accepts, removalControl, pickTarget, chooseFile };
   if (typeof module !== 'undefined') module.exports = global.JobGenieAttachments;
 })(typeof window === 'undefined' ? globalThis : window);

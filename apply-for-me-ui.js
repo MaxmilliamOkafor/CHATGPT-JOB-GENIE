@@ -205,6 +205,32 @@
     try { chain.checked = (await chrome.storage.local.get(['jg_apply_after_tailor'])).jg_apply_after_tailor !== false; } catch (e) { chain.checked = true; }
     chain.addEventListener('change', () => chrome.storage.local.set({ jg_apply_after_tailor: chain.checked }));
 
+    // The "I'm not a robot" box, ticked once just before Submit. Chrome
+    // asks you once for the debugger permission it needs, and shows its
+    // "started debugging this browser" bar for the moment of the click.
+    const capRow = el('label', 'setting-help');
+    const cap = el('input');
+    cap.type = 'checkbox'; cap.id = 'jgCaptchaTick';
+    capRow.append(cap, ' Tick the "I\'m not a robot" box for me, just before Submit. A picture puzzle is always left to you.');
+    const capNote = el('p', 'setting-help');
+    capNote.setAttribute('aria-live', 'polite');
+    card.append(capRow, capNote);
+    try {
+      const on = (await chrome.storage.local.get(['jg_captcha_tick'])).jg_captcha_tick === true;
+      const granted = chrome.permissions ? await chrome.permissions.contains({ permissions: ['debugger'] }) : false;
+      cap.checked = on && granted;
+    } catch (e) { cap.checked = false; }
+    cap.addEventListener('change', async () => {
+      if (!cap.checked) { await chrome.storage.local.set({ jg_captcha_tick: false }); capNote.textContent = ''; return; }
+      let granted = false;
+      try { granted = await chrome.permissions.request({ permissions: ['debugger'] }); } catch (e) { granted = false; }
+      cap.checked = granted;
+      await chrome.storage.local.set({ jg_captcha_tick: granted });
+      capNote.textContent = granted
+        ? 'On. Chrome shows a "started debugging this browser" bar for the moment of the click; that is this.'
+        : 'Not switched on: Chrome needs your permission for the click.';
+    });
+
     // Gmail verification codes, read-only.
     card.appendChild(el('h3', 'jg-card-title', 'Verification codes from Gmail'));
     card.appendChild(el('p', 'setting-help', 'Some sites email a code after you create the account. Connect this and Apply for me reads that one email and carries on. It is also the backup for your follow-up: when a site\'s "Thank you for applying" was not seen on the page, the employer\'s confirmation email counts instead. Read-only: it cannot send, delete or change anything, and it only looks at recent mail from the site or employer you are applying to. Uses the Google client ID saved under Follow-up.'));
