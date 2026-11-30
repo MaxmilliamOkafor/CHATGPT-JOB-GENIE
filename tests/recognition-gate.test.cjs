@@ -52,11 +52,15 @@ const HOSTS = {
   comeet:'www.comeet.co', polymer:'jobs.polymer.co', linkedin:'www.linkedin.com',
   homerun:'acme.homerun.co', cats:'acme.catsone.com', careerpuck:'app.careerpuck.com', gem:'jobs.gem.com',
   join:'join.com', trakstar:'acme.hire.trakstar.com',
+  heyrecruit:'acme.heyrecruit.de', hibob:'acme.careers.hibob.com', hrmanager:'candidate.hr-manager.net', isolved:'acme.isolvedhire.com', jobylon:'emp.jobylon.com', manatal:'acme.careers-page.com', revolutpeople:'acme.people-jobs.com', softgarden:'acme.softgarden.io', talemetry:'apply.talemetry.com', teamdash:'acme.teamdash.com', traffit:'acme.traffit.com',
+  connexys:'acme.my.salesforce-sites.com/apex/cxsrec__cxsApply', careercockpit:'candidatecareercockpit-a3r1eyssyw.dispatcher.hana.ondemand.com',
 };
 for (const [id, host] of Object.entries(HOSTS)) {
   const label = (AP.list().find(p => p.id === id) || {}).label || id;
-  t(label + ' is recognised as an ATS', AP.detect(host, 'https://'+host+'/jobs/1') === id,
-    AP.detect(host, 'https://'+host+'/jobs/1') || '(not recognised)');
+  // An entry may carry its path (Connexys lives on /apex/ pages only).
+  const hn = host.split('/')[0], url = host.indexOf('/') !== -1 ? 'https://'+host : 'https://'+host+'/jobs/1';
+  t(label + ' is recognised as an ATS', AP.detect(hn, url) === id,
+    AP.detect(hn, url) || '(not recognised)');
 }
 t('every declared platform has a host that resolves back to it',
   AP.list().every(p => Object.prototype.hasOwnProperty.call(HOSTS, p.id)),
@@ -112,7 +116,9 @@ const srcPats=patternsFor('jd-contact-sources.js');
 
 for (const p of AP.list()) {
   for (const h of p.host) {
-    if (h.indexOf('/') !== -1) continue;
+    // A host shape ("candidatecareercockpit-*.dispatcher.hana.ondemand.com") or a
+    // path entry is checked by its own test (every-ats-likeremote-fills).
+    if (h.indexOf('/') !== -1 || h.indexOf('*') !== -1) continue;
     // A host entry with no dot-separated TLD can never label-match, so it
     // is dead weight pretending to be coverage.
     t(p.label+': "'+h+'" is a matchable host', /\.[a-z]{2,}$/i.test(h), 'no TLD - can never match');

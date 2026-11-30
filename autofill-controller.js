@@ -57,8 +57,25 @@
     'localhost',
   ];
 
+  // A GOOGLE FORM THAT IS A JOB APPLICATION. docs.google.com stays off
+  // limits, except a form whose own title or heading says it is one
+  // ("Job Application", "Apply for Data Analyst", "Internship 2027
+  // applicants"). A survey or a quiz never qualifies.
+  const JOB_FORM_WORDS = /\b(job|jobs|application|apply|applying|applicants?|candidates?|vacanc(?:y|ies)|r[eé]sum[eé]|curriculum vitae|cv|cover letter|recruitment|hiring|internships?|careers?)\b/i;
+  function _isGoogleJobForm() {
+    try {
+      if ((window.location.hostname || '') !== 'docs.google.com') return false;
+      if (!/^\/forms\/(?:u\/\d+\/)?d\//.test(window.location.pathname || '')) return false;
+      const head = (document.title || '') + ' ' + ((document.body && document.body.innerText) || '').slice(0, 600);
+      return JOB_FORM_WORDS.test(head);
+    } catch (e) {
+      return false;
+    }
+  }
+
   function _isDeniedHost() {
     try {
+      if (_isGoogleJobForm()) return false;
       const host = window.location.hostname || '';
       return DENYLIST_HOSTS.some((h) => host === h || host.endsWith('.' + h));
     } catch (e) {
@@ -87,6 +104,13 @@
     'zohorecruit.com', 'personio.com', 'personio.de', 'breezy.hr', 'metacareers.com',
     'eightfold.ai', 'phenom.com', 'avature.net', 'gr8people.com', 'job-boards.greenhouse.io',
     'rippling.com', 'ultipro.com', 'adp.com', 'dover.com', 'pinpointhq.com',
+    // The rest of the ATS LikeRemote fills (29 Nov).
+    'heyrecruit.de', 'careers.hibob.com', 'hr-manager.net', 'isolvedhire.com', 'jobylon.com',
+    'careers-page.com', 'people-jobs.com', 'revolutpeople.com', 'softgarden.io', 'talemetry.com',
+    'teamdash.com', 'traffit.com', 'myworkdaysite.com', 'myworkdayjobs-impl.com', 'oraclecloud.eu',
+    'comeet.co', 'comeet.com', 'jobs.gem.com', 'join.com', 'recruiting.paylocity.com', 'sapsf.com', 'sapsf.eu',
+    'zohorecruit.eu', 'zohorecruit.in', 'zohorecruit.com.au', 'zohorecruit.ca', 'zohorecruit.uk',
+    'zohorecruit.jp', 'zohorecruit.sa', 'zohorecruit.com.cn', 'icims.eu',
   ];
   // Application subdomains -- matched only as a leading label (jobs.X /
   // careers.X / apply.X), never mid-domain ("lifecareers.io" won't match).
@@ -148,7 +172,7 @@
   //   - careers/jobs subdomain      -> only with a real application form
   //   - any other (random) website  -> only with a real application form
   function _isEligibleNow() {
-    if (_isAtsDomain()) return true;
+    if (_isAtsDomain() || _isGoogleJobForm()) return true;
     return _hasApplicationSignals();
   }
 

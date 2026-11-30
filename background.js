@@ -1145,7 +1145,12 @@ const AUTOFILL_DENYLIST_HOSTS = [
 function _isAutofillBlockedUrl(url) {
   if (!url) return true;
   try {
-    const host = new URL(url).hostname;
+    const u = new URL(url);
+    const host = u.hostname;
+    // A Google Form may be a job application: the page script decides that
+    // from the form's own title (autofill-controller.js), so its forms are
+    // not refused here. The rest of docs.google.com stays blocked.
+    if (host === 'docs.google.com' && /^\/forms\/(?:u\/\d+\/)?d\//.test(u.pathname)) return false;
     return AUTOFILL_DENYLIST_HOSTS.some((h) => host === h || host.endsWith('.' + h));
   } catch (e) {
     return true;

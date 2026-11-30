@@ -3,7 +3,9 @@ const assert = require('node:assert/strict');
 const ats = require('../ats-platforms.js');
 for (const platform of ats.list()) {
   test(`${platform.label}: registered hosts resolve and fallback selectors exist`, () => {
-    for (const host of platform.host) {
+    for (const shape of platform.host) {
+      // A host shape ("candidatecareercockpit-*.dispatcher...") is tried with a real label in place of *.
+      const host = shape.replace(/\*/g, 'acme');
       const url = new URL(`https://${host}`);
       assert.equal(ats.detect(url.hostname, url.href), platform.id);
       if (!host.includes('/')) assert.equal(ats.detect(`not-${host}.invalid`, `https://not-${host}.invalid`), '');

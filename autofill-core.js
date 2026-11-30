@@ -2142,6 +2142,48 @@
     return el.value === best.value;
   }
 
+  // A SELECT DRAWN AS SOMETHING ELSE. chosen.js (softgarden, older
+  // JazzHR and many company sites) and select2 hide the real <select> and
+  // show their own box beside it. The real select is still what the form
+  // sends, so it is filled; the box beside it is then brought in line.
+  function _enhancedUi(sel) {
+    try {
+      for (let n = sel.nextElementSibling, i = 0; n && i < 2; n = n.nextElementSibling, i++) {
+        const c = String(n.className || '');
+        if (/\bchosen-container\b|\bselect2-container\b/.test(c)) {
+          const r = n.getBoundingClientRect();
+          return r.width > 0 || r.height > 0 ? n : null;
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+  // chosen.js opens on mousedown and takes a row on mouseup; each row
+  // carries data-option-array-index, the option's index in the select.
+  // select2 follows the select's own change event, already sent.
+  function _syncEnhancedUi(sel) {
+    const box = _enhancedUi(sel);
+    if (!box || !/\bchosen-container\b/.test(String(box.className || ''))) return;
+    try {
+      const opener = box.querySelector('.chosen-single, .chosen-choices') || box;
+      opener.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+      const row = box.querySelector('.chosen-results li[data-option-array-index="' + sel.selectedIndex + '"]');
+      if (row) {
+        row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+        row.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0 }));
+      }
+      // The box shows the answer even where chosen did not take the row.
+      const shown = box.querySelector('.chosen-single > span');
+      const opt = sel.options[sel.selectedIndex];
+      if (shown && opt && shown.textContent !== opt.textContent) shown.textContent = opt.textContent;
+      if (/\bchosen-with-drop\b/.test(String(box.className || ''))) box.classList.remove('chosen-with-drop', 'chosen-container-active');
+    } catch (e) {}
+  }
+  /** Options a person could pick (not the "Select..." line). */
+  function _realOptions(sel) {
+    return Array.prototype.filter.call(sel.options || [], (op) => op.value && !op.disabled).length;
+  }
+
   function fillRadioGroup(doc, name, value, question, profile) {
     if (!name) return false;
     const group = doc.querySelectorAll('input[type="radio"][name="' + escapeSelector(name) + '"]');
@@ -2381,6 +2423,7 @@
     // filled=0, which is success, not failure.
     let alreadySet = 0;
     let answerable = 0;
+    let lastSelectAt = 0;
 
     const controls = deepQueryAll(scope, 'input, select, textarea, [role="combobox"], [aria-haspopup="listbox"]');
 
@@ -2440,7 +2483,7 @@
         const type = (el.type || '').toLowerCase();
         const customDropdown = el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup') === 'listbox';
         if (['hidden', 'file', 'submit', 'reset', 'image', 'password'].includes(type) || (type === 'button' && !customDropdown)) continue;
-        if (!isVisible(el)) continue;
+        if (!isVisible(el) && !(el.tagName === 'SELECT' && !el.disabled && _enhancedUi(el))) continue;
         if (datePart.has(el)) continue;           // filled as one date below
 
         // Radios must resolve the GROUP question; their own label is just
@@ -2497,7 +2540,18 @@
         if (value) answerable++;
 
         if (el.tagName === 'SELECT') {
-          if (fillSelect(el, value, label, profile)) { filled++; if (!value) answerable++; }
+          // A LIST THAT FILLS AFTER ANOTHER CHOICE (the city once the
+          // country is set, as on TRAFFIT; a state after a country). Asked
+          // straight after, it is still empty: wait for its options.
+          if (!_realOptions(el) && lastSelectAt && Date.now() - lastSelectAt < 8000) {
+            const until = Date.now() + 2500;
+            while (!_realOptions(el) && Date.now() < until) await new Promise((r) => setTimeout(r, 150));
+          }
+          if (fillSelect(el, value, label, profile)) {
+            filled++; if (!value) answerable++;
+            lastSelectAt = Date.now();
+            _syncEnhancedUi(el);
+          }
         } else if (type === 'radio') {
           if (el.name && !seenRadio.has(el.name)) {
             seenRadio.add(el.name);

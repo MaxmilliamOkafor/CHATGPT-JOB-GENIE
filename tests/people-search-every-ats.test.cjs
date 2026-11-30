@@ -62,6 +62,11 @@ const HOST = {
   homerun: 'acme.homerun.co', cats: 'acme.catsone.com', careerpuck: 'app.careerpuck.com',
   gem: 'jobs.gem.com', join: 'join.com', trakstar: 'acme.hire.trakstar.com',
   linkedin: 'www.linkedin.com',
+  heyrecruit: 'acme.heyrecruit.de', hibob: 'acme.careers.hibob.com', hrmanager: 'candidate.hr-manager.net',
+  isolved: 'acme.isolvedhire.com', jobylon: 'emp.jobylon.com', manatal: 'acme.careers-page.com',
+  revolutpeople: 'acme.people-jobs.com', softgarden: 'acme.softgarden.io', talemetry: 'apply.talemetry.com',
+  teamdash: 'acme.teamdash.com', traffit: 'acme.traffit.com', connexys: 'acme.my.salesforce-sites.com',
+  careercockpit: 'candidatecareercockpit-a3r1eyssyw.dispatcher.hana.ondemand.com',
 };
 
 // The posting, written into each platform's OWN containers.
@@ -145,7 +150,8 @@ for (const id of ids) {
     'add one, or this platform is not really being checked'); continue; }
 
   // 1. the platform is identified from its own hostname
-  const detected = AP.detect(host, 'https://' + host + '/acme/job/12345');
+  // Connexys is only its /apex/ application pages.
+  const detected = AP.detect(host, 'https://' + host + (id === 'connexys' ? '/apex/cxsrec__cxsApply' : '/acme/job/12345'));
   const okDetect = detected === id;
 
   // 2. the three fields the search needs come off its own markup

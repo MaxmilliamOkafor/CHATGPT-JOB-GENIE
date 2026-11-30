@@ -104,7 +104,7 @@
       // myworkdaysite.com is Workday's OTHER tenant domain. Covering
       // only myworkdayjobs.com left half of Workday unsupported while
       // the platform read as done.
-      host: ['workday.com', 'myworkdayjobs.com', 'myworkdaysite.com'],
+      host: ['workday.com', 'myworkdayjobs.com', 'myworkdaysite.com', 'myworkdayjobs-impl.com'],
       // No plain h1: on a branded Workday site it is the banner ("Corpay Careers").
       title: ['h1[data-automation-id="jobPostingHeader"]', '[data-automation-id="jobPostingHeader"]'],
       company: ['[data-automation-id="jobPostingCompany"]', '[data-automation-id="company"]'],
@@ -437,7 +437,7 @@
     },
     zohorecruit: {
       label: 'Zoho Recruit',
-      host: ['zohorecruit.com'],
+      host: ['zohorecruit.com', 'zohorecruit.eu', 'zohorecruit.in', 'zohorecruit.com.au', 'zohorecruit.ca', 'zohorecruit.uk', 'zohorecruit.jp', 'zohorecruit.sa', 'zohorecruit.com.cn'],
       title: ['h1', '.job-title', '[class*="jobTitle"]'],
       company: ['[class*="company"]', 'header img'],
       location: ['[class*="location"]'],
@@ -467,7 +467,7 @@
     },
     oracle: {
       label: 'Oracle Recruiting',
-      host: ['oraclecloud.com', 'oracle.com'],
+      host: ['oraclecloud.com', 'oraclecloud.eu', 'oracle.com'],
       title: ['h1', '.job-title', '[data-bind*="title"]'],
       company: ['[class*="company"]', 'header img'],
       location: ['[class*="location"]', '.job-location'],
@@ -614,6 +614,140 @@
       apply: ['a[href*="apply"]', 'button[type="submit"]'],
       autofill: { mode: 'none', verified: true, note: 'Name, email, phone, resume (Choose file), two privacy Yes/No consents, expected salary, reCAPTCHA.' },
     },
+    // ---- The rest of the ATS LikeRemote fills (its v0.4.100 site list,
+    // 29 Nov). Read from the forms it targets; not yet watched live from
+    // here, so no autofill claim is made for them.
+    heyrecruit: {
+      label: 'HeyRecruit',
+      host: ['heyrecruit.de'],
+      title: ['h1', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="job-description" i]', '[class*="description" i]', 'main'],
+      apply: ['a[href*="bewerb" i]', 'a[href*="apply"]', 'button[type="submit"]'],
+    },
+    hibob: {
+      label: 'HiBob',
+      // [company].careers.hibob.com, an Angular app: lists open in a
+      // .cdk-overlay-pane at body level.
+      host: ['careers.hibob.com'],
+      title: ['h1', '[class*="job-title" i]', '[class*="position-name" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="job-description" i]', '[class*="description" i]', 'main'],
+      apply: ['button#apply-to-job-btn', 'a[href*="apply"]', 'button[type="submit"]'],
+    },
+    hrmanager: {
+      label: 'HR Manager',
+      host: ['hr-manager.net'],
+      title: ['h1', '.jobTitle', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="jobDescription"]', '[class*="description" i]', 'main'],
+      apply: ['a[href*="apply" i]', 'input[type="submit"]', 'button[type="submit"]'],
+    },
+    isolved: {
+      label: 'isolved Hire',
+      // [company].isolvedhire.com: form#apply, then contact info, screening
+      // and source steps; a returning applicant signs in with a code.
+      host: ['isolvedhire.com'],
+      title: ['h1', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['#job_description', '[class*="description" i]', 'main'],
+      apply: ['a[href*="apply"]', 'form#apply button[type="submit"]', 'button[type="submit"]'],
+    },
+    jobylon: {
+      label: 'Jobylon',
+      host: ['jobylon.com'],
+      title: ['h1', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="job-description" i]', '[class*="description" i]', 'main'],
+      apply: ['#submit-id-submit', 'a[href*="apply"]', 'button[type="submit"]'],
+    },
+    manatal: {
+      label: 'Manatal',
+      // [company].careers-page.com
+      host: ['careers-page.com'],
+      title: ['h1', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="job-description" i]', '[class*="description" i]', 'main'],
+      apply: ['button.btn-apply', '#submit-id-submit', 'a[href*="apply"]', 'button[type="submit"]'],
+    },
+    revolutpeople: {
+      label: 'Revolut People',
+      host: ['people-jobs.com', 'revolutpeople.com'],
+      title: ['h1', '[class*="title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      apply: ['a[href*="apply"]', 'form button[type="submit"]', 'form button'],
+    },
+    softgarden: {
+      label: 'softgarden',
+      // [company].softgarden.io: chosen.js lists over hidden selects.
+      host: ['softgarden.io'],
+      title: ['h1', '[class*="job-title" i]', '[class*="jobtitle" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="jobad" i]', '[class*="job-description" i]', '[class*="description" i]', 'main'],
+      apply: ['a[href*="apply" i]', 'a[href*="bewerb" i]', 'button[type="submit"]'],
+    },
+    talemetry: {
+      label: 'Talemetry',
+      // apply.talemetry.com: a step-by-step #apply-app with a "Next"
+      // worklet button. Jobvite's apply.app.jobvite.com is the same app and
+      // reads as Jobvite, which owns it.
+      host: ['talemetry.com'],
+      title: ['h1', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      apply: ['[id^="worklet_button_"]', 'button[type="submit"]'],
+    },
+    teamdash: {
+      label: 'Teamdash',
+      // Custom elements: select-element, multiselect-element, file-element.
+      host: ['teamdash.com'],
+      title: ['h1', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      apply: ['a[href*="apply"]', 'button[type="submit"]'],
+    },
+    traffit: {
+      label: 'TRAFFIT',
+      // Fields are named dynamic_form[...]; the city list loads after the
+      // country is chosen.
+      host: ['traffit.com'],
+      title: ['h1', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      apply: ['[name="dynamic_form[submit]"]', 'a[href*="apply"]', 'button[type="submit"]'],
+    },
+    connexys: {
+      label: 'Connexys (Bullhorn)',
+      // Salesforce Sites pages: only the /apex/ application pages.
+      host: ['*.my.salesforce-sites.com/apex/'],
+      title: ['h1', '[class*="title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      apply: ['a[href*="apply" i]', 'input[type="submit"]', 'button[type="submit"]'],
+    },
+    careercockpit: {
+      label: 'SAP Candidate Career Cockpit',
+      // SAP UI5 on candidatecareercockpit-<tenant>.dispatcher.hana.ondemand.com
+      host: ['candidatecareercockpit-*.dispatcher.hana.ondemand.com'],
+      title: ['h1', '.sapMTitle', '[class*="title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      apply: ['button[type="submit"]', '.sapMBtn'],
+    },
     linkedin: {
       label: 'LinkedIn',
       host: ['linkedin.com'],
@@ -646,8 +780,25 @@
    * exactly the shape of a phishing host -- and this answer is used to
    * decide whether to type a password into a page, so it has to be right.
    */
+  // A wildcard entry ("candidatecareercockpit-*.dispatcher.hana.ondemand.com",
+  // "*.my.salesforce-sites.com/apex/") names a host shape, and a path
+  // when it has one, on a whole-label boundary.
+  function _globMatches(hostname, href, frag) {
+    const esc = (s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+    const slash = frag.indexOf('/');
+    const hostPart = slash === -1 ? frag : frag.slice(0, slash);
+    const pathPart = slash === -1 ? '' : frag.slice(slash);
+    const re = new RegExp('^' + hostPart.split('*').map(esc).join('[a-z0-9-]+(?:\\.[a-z0-9-]+)*') + '$', 'i');
+    if (!re.test(hostname)) return false;
+    if (!pathPart) return true;
+    let path = '';
+    try { path = new URL(String(href)).pathname.toLowerCase(); } catch (e) { return false; }
+    return path.indexOf(pathPart.toLowerCase()) === 0;
+  }
+
   function _hostMatches(hostname, frag) {
     if (!hostname || !frag) return false;
+    if (frag.indexOf('*') !== -1) return false;     // a host shape: _globMatches
     // A path fragment (jobs.gusto.com style entries never have one, but
     // zoho.com/recruit does) is checked against the full URL by the caller.
     if (frag.indexOf('/') !== -1) return false;
@@ -659,6 +810,7 @@
     const u = String(href || '').toLowerCase();
     for (const key of Object.keys(PLATFORMS)) {
       for (const frag of PLATFORMS[key].host) {
+        if (frag.indexOf('*') !== -1) { if (_globMatches(h, u, frag)) return key; continue; }
         if (_hostMatches(h, frag)) return key;
         // Path-bearing entries identify a platform by URL prefix instead.
         if (frag.indexOf('/') !== -1 && u.indexOf('//' + frag) !== -1) return key;
