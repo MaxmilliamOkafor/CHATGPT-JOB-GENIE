@@ -163,10 +163,10 @@ t('a LinkedIn Easy Apply filler is registered at runtime',
 t('it is OPT-IN: unset means off, so nothing runs unasked',
   /linkedin_autofill_enabled\s*===\s*true/.test(backgroundJs),
   'the filler would register on linkedin.com without being switched on');
-// The audit log (audit-log.js) may come first, to record from the start;
-// the field intelligence still loads before the site filler.
+// The LazyApply link (lazyapply-sync.js) and the audit log (audit-log.js)
+// may come first; the field intelligence still loads before the site filler.
 t('it loads autofill-core.js first (field intelligence)',
-  /js:\s*\[(?:'audit-log\.js',\s*)?'autofill-core\.js'\]\.concat/.test(backgroundJs));
+  /js:\s*\[(?:'lazyapply-sync\.js',\s*)?(?:'audit-log\.js',\s*)?'autofill-core\.js'\]\.concat/.test(backgroundJs));
 t('it runs in every frame (embedded Easy Apply forms)',
   /registerLinkedInAutofill[\s\S]{0,300}LINKEDIN_MATCHES,\s*\n?\s*true/.test(backgroundJs),
   'iframe-wrapped employer forms would be missed');
