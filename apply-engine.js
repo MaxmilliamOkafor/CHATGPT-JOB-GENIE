@@ -830,6 +830,7 @@
   /** Look, then do one thing. */
   async function step(opts) {
     const o = opts || {};
+    if (global.JGLazy && global.JGLazy.running()) return { state: 'needs-you', reason: 'LazyApply is filling and submitting this application. Job Genie tailors and attaches your documents here.' };
     // Apply for me is driving this tab: page autofill stands aside.
     global.__JG_DRIVER_AT = Date.now();
     attachedNow = o.attached || null;

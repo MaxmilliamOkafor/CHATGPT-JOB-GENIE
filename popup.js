@@ -9410,6 +9410,7 @@ class ATSTailor {
     let tailorOk = false;
     this.audit('tailor', 'Tailoring started', { location: (this.currentJob && this.currentJob.location) || '' });
     this._tailoringInProgress = true;
+    this.tellLazyApply();
 
     // Find the recruiter NOW, as its own step.
     //
@@ -12568,6 +12569,31 @@ class ATSTailor {
     say('The form could not be filled here' + (r && r.reason ? ': ' + r.reason : '') + '. Your CV and cover letter are attached.', true);
     this.audit('autofill', 'Form not filled after tailoring', { url: tab.url, result: r }, 'warning');
     return { state: 'not-filled', driver: r };
+  }
+
+  // While this popup tailors and attaches, the job's page says so and
+  // LazyApply's Submit waits for the documents (lazyapply-sync.js). On a
+  // page LazyApply is not filling, nothing is marked.
+  tellLazyApply() {
+    const tabId = this._jobTabId;
+    if (!tabId || this._lazyBeat) return;
+    let quiet = 0;
+    const mark = (on) => {
+      try {
+        chrome.scripting.executeScript({ target: { tabId }, args: [on], func: (on) => {
+          window.__jgPopupBusy = on ? Date.now() : 0;
+          if (window.JGLazy) window.JGLazy.working(on);
+        } }).catch(() => {});
+      } catch (e) {}
+    };
+    mark(true);
+    this._lazyBeat = setInterval(() => {
+      const busy = this._tailoringInProgress || this._attachingDocuments;
+      quiet = busy ? 0 : quiet + 1;
+      if (quiet < 3) { mark(true); return; }
+      clearInterval(this._lazyBeat); this._lazyBeat = null;
+      mark(false);
+    }, 1500);
   }
 
   async attachBothDocuments() {

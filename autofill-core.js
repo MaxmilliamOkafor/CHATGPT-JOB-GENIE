@@ -2413,6 +2413,8 @@
   }
 
   async function fillContainer(root, profile, opts) {
+    // LazyApply is filling this page (lazyapply-sync.js): never two at once.
+    if (global.JGLazy && global.JGLazy.running()) return { filled: 0, alreadySet: 0, answerable: 0, lazyapply: true };
     const o = { ...(opts || {}) };
     const doc = (root && root.ownerDocument) || document;
     const scope = root || doc;
@@ -2721,7 +2723,18 @@
         chrome.storage.local.get(['ats_profile', 'ua_profile', 'jg_submitted'], (r) => {
           const stored = (r && r.ats_profile) || {};
           const here = _submittedHere(r && r.jg_submitted);
-          const done = (base) => resolve(Object.assign({}, base || {}, (r && r.ua_profile) || {}, here ? { _appliedHere: here } : {}));
+          // With LazyApply installed its answers win, so both tools answer alike.
+          const done = async (base) => {
+            const shared = global.JGLazy ? await global.JGLazy.answers() : {};
+            const own = Object.assign({}, base || {}, (r && r.ua_profile) || {});
+            const list = shared.work_authorized_countries;
+            if (list) {
+              const mine = own.work_authorized_countries;
+              shared.work_authorized_countries = Array.from(new Set([].concat(Array.isArray(mine) ? mine : [], list)));
+            }
+            if (shared.sponsorship_required) shared.sponsorship_required = /^(yes|true)$/i.test(shared.sponsorship_required);
+            resolve(Object.assign(own, shared, here ? { _appliedHere: here } : {}));
+          };
           if (stored.first_name || stored.firstName || stored.email) { done(stored); return; }
           // Nothing saved in this browser yet: the background loads it
           // from your account, so a form is never filled from nothing.

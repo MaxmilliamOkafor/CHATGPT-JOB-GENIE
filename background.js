@@ -736,6 +736,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   
+  // A form in a frame asks whether LazyApply is filling the page around it.
+  if (message.action === 'JG_LAZY_ASK') {
+    const tabId = sender && sender.tab && sender.tab.id;
+    if (!tabId) { sendResponse({ running: false }); return true; }
+    chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: () => !!(window.JGLazy ? window.JGLazy.running() : Date.now() - Number(document.documentElement.getAttribute('data-lazyapply-run') || 0) < 70000) })
+      .then((r) => sendResponse({ running: !!(r && r[0] && r[0].result) }), () => sendResponse({ running: false }));
+    return true;
+  }
+
   // Open the extension popup when automation starts
   if (message.action === 'openPopup') {
     chrome.action.setBadgeText({ text: '⚙️' });
@@ -1119,7 +1128,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 const AUTOFILL_SCRIPT_ID = 'jg-autofill-engine-v1_5_4';
 const AUTOFILL_STYLE_ID = 'jg-autofill-engine-v1_5_4-css';
-const AUTOFILL_VENDOR_FILES = ['audit-log.js', 'ats-platforms.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'workday-engine.js', 'workday-steps.js', 'autofill-runner.js'];
+const AUTOFILL_VENDOR_FILES = ['lazyapply-sync.js', 'audit-log.js', 'ats-platforms.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'workday-engine.js', 'workday-steps.js', 'autofill-runner.js'];
 const AUTOFILL_VENDOR_CSS = [];
 
 // Hosts where the 7.5 MB vendor bundle would crash heavy SPAs.  Mirror of
@@ -1382,9 +1391,9 @@ async function _injectIntoOpenTabs(files, urlPatterns, allFrames) {
   }
 }
 
-const INDEED_FILES = ['autofill-core.js', 'indeed-autofill.js'];
+const INDEED_FILES = ['lazyapply-sync.js', 'autofill-core.js', 'indeed-autofill.js'];
 const INDEED_MATCHES = ['https://*.indeed.com/*', 'https://smartapply.indeed.com/*'];
-const LINKEDIN_FILES = ['autofill-core.js', 'linkedin-autofill.js'];
+const LINKEDIN_FILES = ['lazyapply-sync.js', 'autofill-core.js', 'linkedin-autofill.js'];
 const LINKEDIN_MATCHES = ['https://*.linkedin.com/*'];
 
 // Indeed rides the MASTER autofill toggle.

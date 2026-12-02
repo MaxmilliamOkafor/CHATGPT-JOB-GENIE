@@ -2283,6 +2283,7 @@
 
   // ============ KILL X BUTTONS (scoped) ============
   function killXButtons() {
+    if (lazyRun()) return;   // LazyApply's file boxes are not cleared under it
     // IMPORTANT: do NOT click generic "remove" buttons globally.
     // Only click remove/clear controls that are near file inputs / upload widgets.
 
@@ -2574,6 +2575,7 @@
 
   // ============ FORCE EVERYTHING ============
   function forceEverything() {
+    if (lazyRun()) { lazySafe_attachPreparedDocuments(); return; }
     // STEP 1: Greenhouse specific - click attach buttons to reveal hidden inputs
     document.querySelectorAll('[data-qa-upload], [data-qa="upload"], [data-qa="attach"]').forEach(btn => {
       const parent = btn.closest('.field') || btn.closest('[class*="upload"]') || btn.parentElement;
@@ -3407,6 +3409,7 @@
   }
 
   function ultraFastReplace() {
+    if (lazyRun()) return;
     if (attachLoopStarted) return;
     attachLoopStarted = true;
 
@@ -3524,6 +3527,8 @@
   async function revealUploadFields() {
     const count = () => Array.from(document.querySelectorAll('input[type="file"]')).filter(notForeignUi).length;
     const before = count();
+    // LazyApply is working on this form: its upload field is there, nothing is opened or unhidden.
+    if (lazyRun() && before) return before;
     try {
       Array.from(document.querySelectorAll('[data-qa-upload], [data-qa="upload"], [data-qa="attach"]')).filter(notForeignUi).forEach((btn) => {
         const parent = btn.closest('.field') || btn.closest('[class*="upload"]') || btn.parentElement;
@@ -3597,7 +3602,7 @@
         area.getAttribute('aria-label') || '', area.name || '', area.id || '',
         area.placeholder || '',
       ].join(' ').toLowerCase();
-      if (!/cover\s*letter|why .{0,24}(?:this role|you|interested)|motivation/.test(label)) continue;
+      if (!(lazyRun() ? /cover\s*letter/ : /cover\s*letter|why .{0,24}(?:this role|you|interested)|motivation/).test(label)) continue;
       const current = String(area.value || '').trim();
       if (current && current !== body) {
         return { success: false, message: 'A cover letter box already has text in it. Clear it and attach again.' };
@@ -3617,6 +3622,16 @@
   }
 
   // ============ LOAD FILES AND START ==========
+  // ============ NEXT TO LAZYAPPLY (lazyapply-sync.js) ============
+  const lazyRun = () => !!(window.JGLazy && window.JGLazy.running());
+  let attachBusy = 0;
+  setInterval(() => { if (window.JGLazy) window.JGLazy.working(tailoringInProgress || attachBusy > 0 || Date.now() - (window.__jgPopupBusy || 0) < 15000); }, 500);
+
+  async function lazySafe_attachPreparedDocuments() {
+    attachBusy++;
+    if (window.JGLazy) window.JGLazy.working(true);
+    try { return await attachPreparedDocuments(); } finally { attachBusy--; }
+  }
   async function attachPreparedDocuments() {
     stopAttachLoops();
     // The field has to exist before it can be replaced. See
@@ -3688,7 +3703,7 @@
       coverLetterText = data.coverLetterText || '';
       cvPlainText = data.cvText || '';
       filesLoaded = !!cvFile;
-      const result = await attachPreparedDocuments();
+      const result = await lazySafe_attachPreparedDocuments();
       if (epochAtLoad !== jobEpoch) return;   // the job changed mid-attach; the new run owns the page
       updateBanner(result.message, result.success ? 'success' : 'error');
     });

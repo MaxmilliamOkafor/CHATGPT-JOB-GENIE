@@ -752,6 +752,7 @@
   }
 
   async function step(o) {
+    if (global.JGLazy && global.JGLazy.running()) return { state: 'needs-you', filled: 0, reason: 'LazyApply is filling this application.' };
     const d = D();
     await d.waitStable(600, 20000);
     const me = await profileFor(o || {});

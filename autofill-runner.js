@@ -47,6 +47,7 @@
     active = (async () => {
       await ready;
       if (!enabled) return { success: false, reason: 'autofill-disabled', filledCount: 0 };
+      if (window.JGLazy && window.JGLazy.running()) return { success: false, reason: 'lazyapply-filling', filledCount: 0 };
       // Apply for me is filling this tab right now: it is not filled twice.
       if (window.__JG_DRIVER_AT && Date.now() - window.__JG_DRIVER_AT < 60000) return { success: false, reason: 'apply-for-me-running', filledCount: 0 };
       // WORKDAY: its fields are buttons and search lists the general filler
@@ -70,7 +71,7 @@
       // "Have you worked here before?" against your history, not left blank.
       const profile = Object.assign({}, await core.loadProfile(), pageJobContext());
       if (!enabled) return { success: false, reason: 'autofill-disabled', filledCount: 0 };
-      const result = await core.fillContainer(document, profile, {shouldContinue: () => enabled});
+      const result = await core.fillContainer(document, profile, {shouldContinue: () => enabled && !(window.JGLazy && window.JGLazy.running())});
       const validation = window.ApplicationValidator?.checkRequiredFields();
       // What your profile could not answer is outlined and listed.
       if (enabled && validation && validation.missing && validation.missing.length) { try { window.JGFieldGuide?.show(); } catch (e) {} }
