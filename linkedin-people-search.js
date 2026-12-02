@@ -280,8 +280,16 @@
    * Returns [{ tier, why, titles, keywords, url }] -- empty without a
    * company, because an unscoped people search returns strangers.
    */
+  // "The Advocates - Driggs, Bills & Day" is searched as "The Advocates":
+  // a quoted phrase must appear whole, and people list the brand.
+  function brandName(name) {
+    const full = _clean(name);
+    const first = full.split(/\s+[-|\u2013\u2014]\s+|\s*\(/)[0].trim();
+    return first.length >= 3 ? first : full;
+  }
+
   function searchUrls(ctx) {
-    const company = _clean(ctx && ctx.company);
+    const company = brandName(ctx && ctx.company);
     if (!company) return [];
     const location = _clean(ctx && ctx.location);
     const out = [];
@@ -341,7 +349,57 @@
     return out;
   }
 
+  // ---- who to write to, best first --------------------------------------
+  //
+  // Everyone found for a role, from any source, ranked by who can move
+  // THIS application: the recruiter who owns the requisition, then the
+  // manager it reports into, then the talent team, then a senior peer.
+  // Within a tier, someone in the role's own city and discipline beats
+  // someone who is not, and a headline that says they have moved on
+  // ("ex-", "former", "previously") drops them to the bottom.
+  function rankPeople(people, ctx) {
+    const c = ctx || {};
+    const company = _clean(c.company).toLowerCase();
+    const city = _clean(String(c.location || '').split(/[,/]/)[0])
+      .replace(/^(remote|hybrid|onsite)\s*[-–]?\s*/i, '').toLowerCase();
+    const groups = targetTitles(c.title);
+    const field = fieldOf(c.title);
+    const fieldRe = (FIELDS.find(([f]) => f === field) || [null, null])[1];
+    const TIER_SCORE = { recruiter: 100, 'hiring-manager': 90, talent: 80, peer: 50 };
+    const tierOf = (title) => {
+      const t = String(title || '').toLowerCase();
+      for (const g of groups) {
+        if (g.titles.some((x) => t.indexOf(x.toLowerCase()) !== -1)) return g.tier;
+      }
+      if (/\b(recruit|talent acquisition|sourc(er|ing))/.test(t)) return 'talent';
+      if (/\b(head of|director|manager|lead)\b/.test(t)) return 'hiring-manager';
+      return '';
+    };
+    const seen = new Set();
+    const out = [];
+    for (const p of people || []) {
+      if (!p || !_clean(p.name)) continue;
+      const key = (p.profile || p.name).toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const title = _clean(p.title);
+      const t = title.toLowerCase();
+      // A name printed on the posting as the contact is the employer's own
+      // answer to this question, whatever the title.
+      const tier = p.source === 'posting' ? 'recruiter' : (p.tier || tierOf(title));
+      let score = (TIER_SCORE[tier] || 20) + (p.source === 'posting' ? 30 : 0)
+        + (p.source === 'poster' ? 20 : 0);
+      if (city && t.indexOf(city) !== -1) score += 6;
+      if (fieldRe && fieldRe.test(t)) score += 5;
+      if (company && t.indexOf(company) !== -1) score += 3;
+      if (/\b(ex[- ]|former|formerly|previously|retired|looking for|open to work)\b/.test(t)) score -= 60;
+      out.push(Object.assign({}, p, { tier: tier || 'other', score }));
+    }
+    return out.sort((a, b) => b.score - a.score);
+  }
+
   global.LinkedInPeopleSearch = {
+    rankPeople,
     fieldOf, disciplineOf, targetTitles, allTargetTitles, searchUrls, harvestPeopleResults,
     FIELDS, TARGETS, GENERIC_TALENT, FIELD_TO_DISCIPLINE,
   };

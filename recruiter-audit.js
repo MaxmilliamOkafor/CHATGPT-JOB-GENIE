@@ -54,6 +54,100 @@
   }
 
   // ===================================================================
+  // PADDING TACKED ONTO THE END OF A BULLET
+  // -------------------------------------------------------------------
+  // The same bullet shipped plain on one CV and padded on the next:
+  //
+  //   "...cutting the overnight run from six hours to under one so the
+  //    data is ready before the reporting team's deadline rather than
+  //    after it, ensuring end-to-end efficiency."
+  //   "...clearing the backlog of tickets raised by sales engineers due
+  //    to performance issues through effective communication."
+  //   "...consolidating three duplicated services behind one interface,
+  //    enhancing frontend performance."
+  //
+  // Each tail is a verb and an abstract noun, carries no number and no
+  // object a reader could check, and the last one claims something the
+  // work never did. A tail is only cut when EVERY word in it is from
+  // that abstract vocabulary: "ensuring production issues were detected
+  // by the platform" names a thing and is left alone. A posting keyword
+  // whose only mention was in a cut tail goes on the skills line, so
+  // coverage is never the price of the fix.
+  // ===================================================================
+  const _PAD_VERB = '(?:enhancing|ensuring|improving|driving|boosting|fostering|promoting|supporting|'
+    + 'optimi[sz]ing|demonstrating|showcasing|highlighting|reflecting|increasing|strengthening|'
+    + 'maximi[sz]ing|elevating|facilitating|contributing to|resulting in|leading to|delivering)';
+  const _PAD_ADJ = '(?:the|overall|improved|enhanced|increased|greater|better|significant|seamless|'
+    + 'optimal|team|end[- ]to[- ]end|operational|frontend|front[- ]end|backend|back[- ]end|system|'
+    + 'platform|business|cross[- ]team|cross[- ]functional|customer|organi[sz]ational|high|'
+    + 'stakeholder|user|overall|and)';
+  const _PAD_NOUN = '(?:efficiency|performance|communication|collaboration|quality|excellence|success|'
+    + 'scalability|reliability|alignment|growth|value|impact|outcomes?|results?|productivity|'
+    + 'innovation|satisfaction|effectiveness|experience|visibility|engagement|delivery|operations|'
+    + 'efficiencies|standards|agility|transparency|teamwork|trust)';
+  const _PAD_TAILS = [
+    new RegExp(',\\s*' + _PAD_VERB + '(?:\\s+' + _PAD_ADJ + '){0,3}\\s+' + _PAD_NOUN
+      + '(?:\\s+(?:and|&)\\s+' + _PAD_NOUN + ')?\\s*$', 'i'),
+    new RegExp('\\s+(?:through|via|with)\\s+(?:effective|strong|clear|excellent|proactive|close|'
+      + 'open|consistent|seamless)?\\s*(?:communication|collaboration|teamwork|stakeholder '
+      + '(?:engagement|management|communication)|cross[- ]functional collaboration)\\s*$', 'i'),
+  ];
+  function stripPaddingTails(cvText, jobKeywords) {
+    const text = String(cvText || '');
+    if (!text) return { text, cut: 0, samples: [] };
+    const lines = text.split('\n');
+    const samples = [];
+    let cut = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(/^(\s*(?:[-*•▪◦]|\d+\.)\s+)(.*?)(\.?)\s*$/);
+      if (!m) continue;
+      let body = m[2];
+      for (const re of _PAD_TAILS) {
+        const hit = body.match(re);
+        if (!hit || /\d/.test(hit[0])) continue;
+        const kept = body.slice(0, hit.index).replace(/[\s,;:]+$/, '');
+        // What is left has to be a bullet in its own right.
+        if (kept.split(/\s+/).length < 6) continue;
+        samples.push(hit[0].replace(/^[\s,]+/, ''));
+        body = kept;
+        cut++;
+      }
+      if (body !== m[2]) lines[i] = m[1] + body + '.';
+    }
+    if (!cut) return { text, cut: 0, samples: [] };
+    let out = lines.join('\n');
+
+    // A requirement whose only mention was in a cut tail.
+    const TX = (typeof window !== 'undefined' && window.KeywordTaxonomy)
+      || (typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy : null);
+    const has = (t, k) => (TX && typeof TX.appearsIn === 'function' ? TX.appearsIn(t, k)
+      : t.toLowerCase().indexOf(String(k).toLowerCase()) !== -1);
+    const lost = [];
+    for (const k of _flatKeywords(jobKeywords)) {
+      if (!k || lost.indexOf(k) !== -1) continue;
+      try { if (has(text, k) && !has(out, k)) lost.push(String(k)); } catch (e) {}
+    }
+    if (lost.length) {
+      const ol = out.split('\n');
+      let headAt = ol.findIndex((l) => _SKILLS_HEAD_RE.test(l.trim()));
+      if (headAt !== -1) {
+        let target = -1;
+        for (let j = headAt + 1; j < ol.length && ol[j].trim(); j++) {
+          if (/^\s*[A-Z][^:]{1,40}:\s*\S/.test(ol[j]) && !/^\s*Languages/i.test(ol[j])) {
+            target = j;
+            if (/core competenc|additional|domain expertise/i.test(ol[j])) break;
+          }
+        }
+        if (target !== -1) {
+          ol[target] = ol[target].replace(/\s*$/, '') + ', ' + lost.map(_titleCaseItem).join(', ');
+          out = ol.join('\n');
+        }
+      }
+    }
+    return { text: out, cut, samples: samples.slice(0, 5), kept: lost };
+  }
+
+  // ===================================================================
   // v2 — WEAK-VERB FLAG ("Responsible for", "Helped with", "Assisted")
   // -------------------------------------------------------------------
   // These verbs describe presence, not impact.  Recruiters discount any
@@ -61,26 +155,275 @@
   // because the right replacement requires real domain knowledge).
   // ===================================================================
 
+  // Longest first, so "assisted with" is reported rather than "assisted".
   const WEAK_BULLET_OPENERS = [
-    'responsible for', 'helped', 'helped with', 'helped to', 'assisted',
-    'assisted with', 'worked on', 'worked with', 'participated in',
-    'involved in', 'contributed to', 'in charge of', 'tasked with',
-    'duties included', 'role involved', 'responsibilities included',
+    'responsibilities included', 'responsible for', 'duties included', 'role involved',
+    'participated in', 'contributed to', 'helped with', 'helped to', 'assisted with',
+    'assisted in', 'involved in', 'in charge of', 'tasked with', 'worked on',
+    'worked with', 'supported', 'supporting', 'assisted', 'helped',
   ];
+  const _openerOf = (line) => {
+    const lower = String(line || '').trim().replace(/^([\-*•●▪]|\d+\.)\s+/, '').toLowerCase();
+    return WEAK_BULLET_OPENERS.find((o) => lower.startsWith(o + ' ') || lower === o) || '';
+  };
 
-  function weakVerbAudit(text) {
+  // ===================================================================
+  // WEAK VERBS THE TAILORING ADDED. "Supported the migration of 47
+  // services" where your own CV says "Led the migration ... 47 services":
+  // the tailoring weakened a claim you made, and a recruiter discounts
+  // the bullet. Your bullets are read from the original CV and the
+  // profile's experience. A bullet that clearly retells one of yours
+  // (half its words or more) gets your verb back, but only when the
+  // sentence still reads ("Supported the migration" -> "Led the
+  // migration"); otherwise it is flagged. A verb is never made stronger
+  // than the one you wrote.
+  // ===================================================================
+  const _OPENER_STOP = new Set('the a an and or of to in for with on at by from as into over our its their this that these those was were is are be been'.split(' '));
+  const _openerWords = (t) => new Set((String(t || '').toLowerCase().match(/[a-z0-9£$€%+#.]+/g) || [])
+    .map((w) => w.replace(/[.]+$/, '')).filter((w) => w.length > 2 && !_OPENER_STOP.has(w)));
+  function _originalBullets(originalCV, experience) {
+    const out = [];
+    for (const raw of String(originalCV || '').split('\n')) {
+      const m = /^\s*(?:[\-*•●▪]|\d+\.)\s+(.{12,})$/.exec(raw);
+      if (m) out.push(m[1].trim());
+    }
+    const walk = (v, depth) => {
+      if (depth > 4 || v == null) return;
+      if (typeof v === 'string') { for (const part of v.split(/\n+/)) { const t = part.replace(/^\s*(?:[\-*•●▪]|\d+\.)\s+/, '').trim(); if (t.length >= 12) out.push(t); } return; }
+      if (Array.isArray(v)) { v.forEach((x) => walk(x, depth + 1)); return; }
+      if (typeof v === 'object') for (const k of ['bullets', 'achievements', 'responsibilities', 'description', 'highlights', 'points']) if (k in v) walk(v[k], depth + 1);
+    };
+    walk(experience, 0);
+    return [...new Set(out)];
+  }
+  function _closestOriginal(line, originals) {
+    const mine = _openerWords(line);
+    if (mine.size < 4) return null;
+    let best = null, score = 0;
+    for (const o of originals) {
+      const theirs = _openerWords(o);
+      let same = 0;
+      for (const w of mine) if (theirs.has(w)) same++;
+      const r = same / Math.min(mine.size, theirs.size || 1);
+      if (r > score) { score = r; best = o; }
+    }
+    return score >= 0.5 ? best : null;
+  }
+  // ===================================================================
+  // A REWORD THAT ADDS NOTHING GOES BACK TO YOUR WORDS
+  // -------------------------------------------------------------------
+  // "Architected a UK retailer's migration ... to 47 AWS microservices on
+  // EKS, all delivered within 11 months and cut annual infrastructure
+  // cost" and "Reduced environment provisioning from a multi-week request
+  // to a single automated pipeline run and Helm charts the client still
+  // operates" (4 Nov): the same work, the same figures, no word from the
+  // posting gained, and the grammar lost on the way. A tailored bullet
+  // that is your profile bullet said again, with the same numbers and no
+  // posting keyword yours lacks, is your bullet. A reword that brought a
+  // posting keyword in, or cut yours shorter, stays as it is.
+  // ===================================================================
+  const _NUMS = (t) => [...new Set((String(t || '').match(/[£$€]?\d[\d.,]*\s*(?:%|[kmb]n?\b|x\b)?/gi) || []).map((n) => n.replace(/[.,]+$/, '').replace(/\s+/g, '').toLowerCase()))].sort().join('|');
+  function restoreYourWording(text, originals, jobKeywords) {
+    if (!text || !originals || !originals.length) return { text: text || '', restored: [] };
+    const TX = (typeof window !== 'undefined' && window.KeywordTaxonomy) || (typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy : null);
+    const has = (t, k) => (TX && TX.appearsIn ? TX.appearsIn(t, k) : _strict(t, k));
+    const kws = _flatKeywords(jobKeywords).map((k) => String((k && (k.keyword || k.term)) || k || '').trim()).filter(Boolean);
+    const used = new Set();
+    const restored = [];
+    let inExp = false;
+    const out = String(text).split('\n').map((raw) => {
+      const bare = raw.trim();
+      if (_EXP_HEAD.test(bare)) { inExp = true; return raw; }
+      if (_ANY_HEAD.test(bare)) { inExp = false; return raw; }
+      const m = /^(\s*(?:[\-*•●▪]|\d+\.)\s+)(.+)$/.exec(raw);
+      if (!inExp || !m) return raw;
+      const mine = _openerWords(m[2]);
+      if (mine.size < 5) return raw;
+      let best = null, score = 0;
+      for (const o of originals) {
+        if (used.has(o)) continue;
+        const theirs = _openerWords(o);
+        let same = 0;
+        for (const w of mine) if (theirs.has(w)) same++;
+        const r = Math.min(same / mine.size, same / (theirs.size || 1));
+        if (r > score) { score = r; best = o; }
+      }
+      if (!best || score < 0.6) return raw;
+      const norm = (x) => x.replace(/\s+/g, ' ').replace(/[.\s]+$/, '').trim().toLowerCase();
+      if (norm(best) === norm(m[2])) { used.add(best); return raw; }
+      if (_NUMS(best) !== _NUMS(m[2])) return raw;                    // a figure changed: not the same claim
+      // A cut is the tailoring's call (a shorter bullet for one page); a
+      // reword of about the same length is the case this is for.
+      if (m[2].length < best.length * 0.9) return raw;
+      if (kws.some((k) => has(m[2], k) && !has(best, k))) return raw;  // it brought a posting word in
+      used.add(best);
+      const mine2 = best.replace(/\s+$/, '');
+      restored.push({ from: m[2].slice(0, 80), to: mine2.slice(0, 80) });
+      return m[1] + (/[.!?]$/.test(mine2) ? mine2 : mine2 + '.');
+    });
+    return { text: restored.length ? out.join('\n') : String(text), restored };
+  }
+
+  // ===================================================================
+  // A TOOL THAT DID NOT EXIST YET
+  // -------------------------------------------------------------------
+  // "FLUX Kontext" on a role that ended in December 2022 (4 Nov): it came
+  // out in 2025. Anyone who knows the tool sees it, and doubts the rest.
+  // The year each tool first came out; a role that ended before it is
+  // flagged for you to correct in your profile. Nothing is rewritten:
+  // only you know what you actually used. Names that are also ordinary
+  // words (Cursor, Bun, Astro, Chroma) or older acronyms (MCP, a Microsoft
+  // certification long before 2024) are left out.
+  // ===================================================================
+  const _FIRST_YEAR = [
+    ['FLUX Kontext', 2025], ['FLUX.1', 2024], ['FLUX', 2024], ['Claude Code', 2025], ['Model Context Protocol', 2024],
+    ['GPT-4o', 2024], ['GPT-4', 2023], ['ChatGPT', 2022], ['GPT-3', 2020], ['Claude', 2023], ['Gemini', 2023], ['Llama 3', 2024], ['Llama 2', 2023], ['LLaMA', 2023],
+    ['Mistral', 2023], ['Mixtral', 2023], ['DeepSeek', 2023], ['Ollama', 2023], ['vLLM', 2023], ['LangGraph', 2024], ['LangChain', 2022], ['LlamaIndex', 2022],
+    ['CrewAI', 2023], ['AutoGen', 2023], ['DSPy', 2023], ['ChromaDB', 2022], ['Pinecone', 2021], ['Stable Diffusion', 2022], ['Midjourney', 2022],
+    ['DALL-E 3', 2023], ['DALL-E 2', 2022], ['Whisper', 2022], ['Sora', 2024], ['GitHub Copilot', 2021], ['Vercel AI SDK', 2023],
+    ['shadcn/ui', 2023], ['Next.js App Router', 2023], ['SvelteKit', 2022], ['Vite', 2020], ['Deno', 2020], ['Supabase', 2020], ['Polars', 2020],
+    ['DuckDB', 2019], ['Jetpack Compose', 2021], ['SwiftUI', 2019], ['visionOS', 2023], ['Apple Vision Pro', 2023], ['Microsoft Fabric', 2023], ['Copilot Studio', 2023],
+  ];
+  const _MONTH_IDX = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+  function toolsBeforeTheyExisted(cvText) {
+    const lines = String(cvText || '').split('\n');
+    const out = [];
+    let inExp = false, endYear = null, role = '';
+    for (const raw of lines) {
+      const bare = raw.trim();
+      if (_EXP_HEAD.test(bare)) { inExp = true; continue; }
+      if (_ANY_HEAD.test(bare)) { inExp = false; continue; }
+      if (!inExp || !bare) continue;
+      const d = /\b(?:([A-Za-z]{3})[a-z]*\.?\s+)?((?:19|20)\d{2})\s*[-\u2013\u2014]\s*(?:(present|current|now)|(?:[A-Za-z]{3}[a-z]*\.?\s+)?((?:19|20)\d{2}))/i.exec(bare);
+      if (d && !/^[-•*▪◦]/.test(bare)) {
+        endYear = d[3] ? null : Number(d[4]);
+        role = bare.split('\t')[0].replace(/\s+(?:[A-Za-z]{3,9}\.?\s+)?(?:19|20)\d{2}.*$/, '').trim();
+        continue;
+      }
+      if (!endYear || !/^[-•*▪◦]/.test(bare)) continue;
+      const taken = new Set();
+      for (const [tool, year] of _FIRST_YEAR) {
+        if (year <= endYear) continue;
+        // Case as the tool writes it: "whisper" or "claude" in prose is not the tool.
+        const re = new RegExp('(?<![\\w.+#-])' + _esc(tool) + '(?![\\w+#-])');
+        if (!re.test(bare) || [...taken].some((t) => t.indexOf(tool) !== -1)) continue;
+        taken.add(tool);
+        out.push({ tool, year, role, endYear, sample: bare.replace(/^[-•*▪◦]\s*/, '').slice(0, 90) });
+      }
+    }
+    return out;
+  }
+
+  // ===================================================================
+  // A BULLET CUT TO ITS TAIL, OR GLUED TO A POSTING DUTY
+  // -------------------------------------------------------------------
+  // Senior Solutions Consultant, 5 Nov. The tailoring returned, for your
+  // own bullets:
+  //   "Replaced four conflicting sources."   (from "...by rebuilding the
+  //       credit risk reporting suite in SQL and Python, replacing four
+  //       conflicting sources")
+  //   "Reported team's deadline."            (from "...before the
+  //       reporting team's deadline")
+  //   "Included a TensorFlow.js avatar..."   (from "Developed the
+  //       clinician dashboard..., including a TensorFlow.js avatar")
+  //   "Delivered assignments within scope according to budget and
+  //       schedule by architecting..."  and "Showed outstanding
+  //       organizational and time management skills by meeting..."
+  //       (the posting's words in front of your work)
+  // Either the work went and a trailing "-ing" word became the verb, or
+  // the posting's wording was put in front of it. Your bullet comes back.
+  // ===================================================================
+  const _stem = (w) => w.toLowerCase().replace(/(?:ing|ed|es|s|d)$/, '');
+  const _words = (t) => (String(t || '').toLowerCase().match(/[a-z][a-z0-9+#.'-]{2,}/g) || [])
+    .map((w) => w.replace(/[.']+$/, '').replace(/'s$/, '')).filter((w) => w.length > 2 && !_OPENER_STOP.has(w));
+  function repairCutAndStitchedBullets(text, originals, jdText) {
+    if (!text || !originals || !originals.length) return { text: text || '', repaired: [] };
+    const jd = new Set(_words(jdText).map(_stem));
+    const repaired = [];
+    const used = new Set();
+    let inExp = false;
+    const out = String(text).split('\n').map((raw) => {
+      const bare = raw.trim();
+      if (_EXP_HEAD.test(bare)) { inExp = true; return raw; }
+      if (_ANY_HEAD.test(bare)) { inExp = false; return raw; }
+      const m = /^(\s*(?:[\-*•●▪]|\d+\.)\s+)(.+)$/.exec(raw);
+      if (!inExp || !m) return raw;
+      const mine = _words(m[2]).map(_stem);
+      if (!mine.length) return raw;
+      let best = null, bestScore = 0;
+      for (const o of originals) {
+        const theirs = new Set(_words(o).map(_stem));
+        const inside = mine.filter((w) => theirs.has(w)).length / mine.length;
+        if (inside > bestScore) { bestScore = inside; best = o; }
+      }
+      if (!best) return raw;
+      const orig = _words(best).map(_stem);
+      const origSet = new Set(orig);
+      const kept = orig.filter((w) => mine.indexOf(w) !== -1).length / (orig.length || 1);
+      const first = (m[2].match(/^[A-Za-z]+/) || [''])[0];
+      const origFirst = (best.match(/^[A-Za-z]+/) || [''])[0];
+      let why = '';
+      // CUT TO ITS TAIL: every word of it is yours, most of yours is gone,
+      // and its verb is a later "-ing" word of yours made past tense.
+      if (bestScore >= 0.9 && kept < 0.8 && first && first.toLowerCase() !== origFirst.toLowerCase()
+        && !new RegExp('\\b' + origFirst + '\\b', 'i').test(m[2])) {
+        const tailVerb = new RegExp('\\b' + _stem(first) + '\\w*ing\\b', 'i').test(best.replace(/^\S+/, ''));
+        if (tailVerb) why = 'cut to its last clause';
+      }
+      // GLUED TO A POSTING DUTY: all your words are there, and what was
+      // added is the posting's own wording.
+      if (!why && kept >= 0.85) {
+        const added = mine.filter((w) => !origSet.has(w));
+        const fromJd = added.filter((w) => jd.has(w)).length;
+        if (added.length >= 4 && fromJd / added.length >= 0.6) why = 'posting wording added in front of your work';
+        else if (added.length >= 4 && /^(?:showed|demonstrated|displayed|exhibited|delivered|ensured|provided)\b/i.test(m[2]) && / by \w+ing\b/.test(m[2])) why = 'posting wording added in front of your work';
+      }
+      if (!why) return raw;
+      // Your bullet once, never twice on the page.
+      if (used.has(best) || String(text).indexOf(best.replace(/[.\s]+$/, '')) !== -1) return raw;
+      used.add(best);
+      const mineText = best.replace(/\s+$/, '');
+      repaired.push({ from: m[2].slice(0, 90), to: mineText.slice(0, 90), why });
+      return m[1] + (/[.!?]$/.test(mineText) ? mineText : mineText + '.');
+    });
+    return { text: repaired.length ? out.join('\n') : String(text), repaired };
+  }
+
+  const _STARTS_NOUN_PHRASE = /^(?:the|a|an|our|its|their|all|every|each|two|three|four|five|six|seven|eight|nine|ten|\d|[£$€]|[A-Z])/;
+  function restoreStrongOpeners(text, originals) {
+    if (!text || !originals || !originals.length) return { text: text || '', restored: [] };
+    const restored = [];
+    const out = String(text).split('\n').map((raw) => {
+      const m = /^(\s*(?:[\-*•●▪]|\d+\.)\s+)(.+)$/.exec(raw);
+      if (!m) return raw;
+      const opener = _openerOf(m[2]);
+      if (!opener) return raw;
+      const orig = _closestOriginal(m[2], originals);
+      if (!orig || _openerOf(orig)) return raw;            // yours was weak too, or no match
+      const verb = (orig.match(/^[A-Z][a-z]+(?:-[a-z]+)?/) || [''])[0];
+      if (!verb || !/(?:ed|led|built|ran|wrote|drove|cut|set|won|grew|made|took|shipped|oversaw|taught|sold|began|rebuilt|spent)$/i.test(verb)) return raw;
+      const rest = m[2].slice(opener.length).trim();
+      if (!_STARTS_NOUN_PHRASE.test(rest)) return raw;      // "Helped reduce..." stays for you to check
+      restored.push({ from: m[2].slice(0, 70), to: verb + ' ' + rest.slice(0, 60), original: orig.slice(0, 70) });
+      return m[1] + verb + ' ' + rest;
+    });
+    return { text: out.join('\n'), restored };
+  }
+
+  function weakVerbAudit(text, originals) {
     if (!text) return { weak: [] };
     const weak = [];
     const lines = text.split('\n');
     for (const raw of lines) {
-      const line = raw.trim().replace(/^([\-*•]|\d+\.)\s+/, '');
+      const line = raw.trim().replace(/^([\-*•●▪]|\d+\.)\s+/, '');
       if (!line) continue;
-      const lower = line.toLowerCase();
-      for (const opener of WEAK_BULLET_OPENERS) {
-        if (lower.startsWith(opener)) {
-          weak.push({ opener, sample: line.slice(0, 110) });
-          break;
-        }
+      const opener = _openerOf(line);
+      if (opener) {
+        // Added by the tailoring when your own version of the bullet did
+        // not open weakly (or has no counterpart at all).
+        const orig = originals && originals.length ? _closestOriginal(line, originals) : null;
+        const added = !!(originals && originals.length) && !(orig && _openerOf(orig));
+        weak.push({ opener, sample: line.slice(0, 110), added, original: orig ? orig.slice(0, 110) : '' });
       }
       if (weak.length >= 8) break;
     }
@@ -134,18 +477,359 @@
   // shortening risks losing important content.
   // ===================================================================
 
+  // A LETTER THAT BEGINS "ADDITIONALLY" LOST ITS FIRST PARAGRAPH.
+  //
+  // Measured on a real delivered .docx. The whole body was:
+  //
+  //   Dear Hiring Manager,
+  //   Additionally, I mentored two junior engineers, facilitating their
+  //   transition to permanent roles, ...
+  //
+  // "Additionally" refers back to something, and there is nothing behind
+  // it. The opening paragraph -- the one that says what the application
+  // is and why -- was never written or was cut, and every pass after
+  // that tidied the remains without noticing the hole. The letter went
+  // out at 85 words of body: four sentences, no opening, no argument.
+  //
+  // The connective is the tell, and it is cheap to look for. So is the
+  // length: a body this short is a fragment, whatever it says.
+  const _SALUTATION = /^\s*(?:dear|hello|hi|to whom)\b/i;
+  const _SIGNOFF = /^\s*(?:sincerely|kind regards|best regards|warm regards|regards|yours (?:sincerely|faithfully|truly)|best|thank you)\s*,?\s*$/i;
+  const _ORPHAN_CONNECTIVE = /^(?:additionally|furthermore|moreover|in addition|also|secondly|second|similarly|likewise|besides|what(?:'s| is) more|on top of that|as well)\b/i;
+
+  function coverLetterBody(coverText) {
+    const lines = String(coverText || '').split('\n');
+    let from = 0;
+    for (let i = 0; i < lines.length; i++) {
+      if (_SALUTATION.test(lines[i])) { from = i + 1; break; }
+    }
+    let to = lines.length;
+    for (let i = from; i < lines.length; i++) {
+      if (_SIGNOFF.test(lines[i])) { to = i; break; }
+    }
+    return lines.slice(from, to).filter((l) => l.trim());
+  }
+
   function coverLetterHealth(coverText) {
-    if (!coverText) return { wordCount: 0, tooLong: false, iCount: 0, youCount: 0, selfHeavy: false };
-    const wordCount = coverText.split(/\s+/).filter(Boolean).length;
-    const iCount = (coverText.match(/\bI\b/g) || []).length;
-    const youCount = (coverText.match(/\b(you|your|we|our)\b/gi) || []).length;
+    if (!coverText) {
+      return { wordCount: 0, tooLong: false, iCount: 0, youCount: 0, selfHeavy: false,
+        bodyWords: 0, tooShort: false, opensOnConnective: false, opening: '' };
+    }
+    const text = String(coverText);
+    const wordCount = text.split(/\s+/).filter(Boolean).length;
+    const iCount = (text.match(/\bI\b/g) || []).length;
+    const youCount = (text.match(/\b(you|your|we|our)\b/gi) || []).length;
+    const body = coverLetterBody(text);
+    const bodyWords = body.join(' ').split(/\s+/).filter(Boolean).length;
+    const opening = (body[0] || '').trim();
     return {
       wordCount,
       tooLong: wordCount > 350,
       iCount,
       youCount,
       selfHeavy: iCount > 0 && youCount > 0 && iCount / (iCount + youCount) > 0.65,
+      bodyWords,
+      // 120, not 150. The line being drawn is "structurally incomplete",
+      // not "could be longer": three tight paragraphs come to about 130
+      // words and are a whole letter, while the one that prompted this
+      // was 85 with no opening at all. A floor that flags a complete
+      // letter for being brief is a warning nobody thanks you for.
+      tooShort: bodyWords > 0 && bodyWords < 120,
+      opensOnConnective: !!opening && _ORPHAN_CONNECTIVE.test(opening),
+      opening: opening.slice(0, 120),
     };
+  }
+
+  // ===================================================================
+  // EVERY COVER LETTER IS CHECKED AFTER IT IS WRITTEN, AND FIXED
+  // -------------------------------------------------------------------
+  // Two letters from the same day:
+  //
+  //   "My recent work involved rebuilding a credit risk reporting suite
+  //    ..., achieving a significant reduction of the reporting cycle
+  //    from nine working days to three."
+  //
+  // On the CV that figure belongs to the Power BI replacement, and the
+  // next paragraph described Power BI anyway. A reader holding both
+  // documents sees one achievement twice, once with the wrong number.
+  // The same letters carried "resonates with my passion", "I believe my
+  // background ... will allow me" and "well-prepared to contribute", and
+  // the Engineering Manager one came to 120 words with nothing about the
+  // people he has led.
+  //
+  // Everything here is a repair, not a warning, and every word it adds
+  // is the candidate's own: a stock sentence is removed; a figure that
+  // belongs to another achievement, or to none, has its clause cut; a
+  // short body is brought up to length with the CV's own quantified
+  // bullets, people first on a management application.
+  // ===================================================================
+  const _CL_STOCK = [
+    /\bresonates? with\b/i,
+    /\bpassion(?:ate)? (?:for|about)\b/i,
+    /\bmy passion\b/i,
+    /\bI (?:am|feel) (?:well[- ]prepared|well[- ]positioned|well[- ]equipped|confident|excited|thrilled|eager|delighted)\b/i,
+    /\bwell[- ](?:prepared|positioned|equipped) to contribute\b/i,
+    /\bI believe (?:that )?(?:my|I)\b/i,
+    /\bI am confident (?:that )?(?:my|I)\b/i,
+    /\ba perfect (?:fit|match)\b/i,
+    /\bideal candidate\b/i,
+    // From a real Starlink letter: the sentences a recruiter skims past.
+    /\bstrong foundation\b/i,
+    /\baligns? (?:well|closely|perfectly|nicely|directly|strongly) with\b/i,
+    /\b(?:has|have) (?:equipped|prepared) me\b/i,
+    /\bequipped me with\b/i,
+    /\bwell[- ]suited\b/i,
+    /\buniquely (?:positioned|qualified)\b/i,
+    /\bmakes? me an? (?:ideal|strong|excellent|great|perfect) (?:fit|candidate)\b/i,
+    /\bI am (?:writing|excited) to (?:express|apply)\b/i,
+  ];
+  // A vague outcome tacked onto a real one: ", which significantly
+  // improved operational efficiency". The work is kept, the claim goes.
+  const _CL_TAIL = /,?\s*(?:which|that|thereby)\s+(?:significantly |greatly |substantially |dramatically |notably )?(?:improved|enhanced|increased|boosted|streamlined|optimi[sz]ed|elevated)\s+(?:the\s+)?(?:\w+\s+){0,2}(?:efficiency|performance|productivity|effectiveness|outcomes|operations|processes|quality|accuracy|visibility|collaboration)\s*(?=[.!?]\s*$)/i;
+  const _CL_NUM_WORD = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8,
+    nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, fifty: 50,
+    hundred: 100 };
+  const _CL_STOP = new Set(['about', 'after', 'again', 'their', 'there', 'these', 'those', 'which',
+    'while', 'where', 'would', 'could', 'should', 'being', 'having', 'other', 'every', 'within',
+    'across', 'using', 'rather', 'before', 'under', 'through', 'recent', 'previous', 'experience',
+    'involved', 'significant', 'reduction', 'improved', 'improvement', 'enhanced', 'working']);
+  const _clStems = (s) => (String(s).toLowerCase().match(/[a-z]{5,}/g) || [])
+    .filter((w) => !_CL_STOP.has(w)).map((w) => w.slice(0, 5));
+  // The figures in a piece of text, as the numbers they state.
+  const _clFigures = (s) => {
+    const out = [];
+    const txt = String(s);
+    const from = /\bfrom\s+(?:a\s+|an\s+)?([£$€]?\d[\d,.]*\w*|[a-z]+)\b[^.;]{0,40}?\bto\s+(?:under\s+|over\s+|just\s+|about\s+)?([£$€]?\d[\d,.]*\w*|[a-z]+)\b/gi;
+    let m;
+    while ((m = from.exec(txt))) {
+      const a = _clNumOf(m[1]), b = _clNumOf(m[2]);
+      if (a !== null && b !== null) out.push({ at: m.index, text: m[0], nums: [a, b] });
+    }
+    const dig = /[£$€]?\b\d[\d,]*(?:\.\d+)?\s?(?:bn|m|k|%)?/gi;
+    while ((m = dig.exec(txt))) {
+      const n = _clNumOf(m[0]);
+      if (n === null || (n >= 1900 && n <= 2100)) continue;
+      if (out.some((f) => m.index >= f.at && m.index < f.at + f.text.length)) continue;
+      out.push({ at: m.index, text: m[0], nums: [n] });
+    }
+    return out;
+  };
+  function _clNumOf(tok) {
+    const t = String(tok || '').toLowerCase().replace(/[£$€,\s]/g, '');
+    if (_CL_NUM_WORD[t] !== undefined) return _CL_NUM_WORD[t];
+    const m = t.match(/^(\d+(?:\.\d+)?)(bn|m|k|%)?/);
+    if (!m) return null;
+    return parseFloat(m[1]) * ({ bn: 1e9, m: 1e6, k: 1e3 }[m[2]] || 1);
+  }
+  const _clNumsIn = (s) => {
+    const set = new Set();
+    for (const f of _clFigures(s)) for (const n of f.nums) set.add(n);
+    for (const w of String(s).toLowerCase().match(/[a-z]+/g) || []) {
+      if (_CL_NUM_WORD[w] !== undefined) set.add(_CL_NUM_WORD[w]);
+    }
+    return set;
+  };
+
+  // Each CV bullet with the employer it sits under.
+  const _CL_JOB_TITLE = /\b(?:engineer|developer|analyst|manager|architect|scientist|designer|consultant|specialist|administrator|lead|director|officer|associate|intern|accountant|executive|coordinator|technician|advisor|adviser|owner|head|president|vp)\s*$/i;
+  function _clCvBullets(cvText) {
+    const out = [];
+    let inExp = false, company = '', expectHeader = true;
+    for (const raw of String(cvText || '').split('\n')) {
+      const l = raw.trim();
+      if (_EXP_HEAD.test(l)) { inExp = true; expectHeader = true; continue; }
+      if (_ANY_HEAD.test(l) && !/^[-•*]/.test(l)) { if (inExp) inExp = false; continue; }
+      if (!inExp || !l) continue;
+      if (/^[-•*▪◦]\s*\S/.test(l)) {
+        out.push({ text: l.replace(/^[-•*▪◦]\s*/, '').trim(), company });
+        expectHeader = true;
+        continue;
+      }
+      if (expectHeader) {
+        const name = l.split('\t')[0]
+          .replace(/\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{4}\b.*$/i, '')
+          .replace(/\b\d{4}\s*-\s*(?:\d{4}|present|current).*$/i, '')
+          .replace(/[\s,|]+$/, '').trim();
+        // "Solutions Architect" above "Accenture" (5 Nov: "At Solutions
+        // Architect, ..."): a job title is not the employer, so the line
+        // after it is.
+        if (_CL_JOB_TITLE.test(name)) { company = ''; continue; }
+        company = name;
+        expectHeader = false;
+      }
+    }
+    return out;
+  }
+
+  // On a full stop followed by a space, so "£2.6bn" is one figure and
+  // not the end of a sentence.
+  const _clSentences = (p) => String(p).split(/(?<=[.!?])\s+/).filter((x) => x.trim());
+
+  function repairCoverLetter(cvText, coverText, { jdTitle = '', jobKeywords = null } = {}) {
+    const text = String(coverText || '');
+    if (!text) return { text, fixes: [] };
+    const lines = text.split('\n');
+    let from = -1, to = lines.length;
+    for (let i = 0; i < lines.length; i++) if (_SALUTATION.test(lines[i])) { from = i + 1; break; }
+    if (from === -1) return { text, fixes: [] };
+    for (let i = from; i < lines.length; i++) if (_SIGNOFF.test(lines[i])) { to = i; break; }
+    const paras = lines.slice(from, to);
+    const fixes = [];
+
+    // 1. Stock sentences out. The closing paragraph keeps at least one
+    // sentence; any other paragraph that empties is removed.
+    const lastBody = (() => { for (let i = paras.length - 1; i >= 0; i--) if (paras[i].trim()) return i; return -1; })();
+    for (let i = 0; i < paras.length; i++) {
+      if (!paras[i].trim()) continue;
+      const sents = _clSentences(paras[i]).map((x) => {
+        const cut = x.replace(_CL_TAIL, '');
+        if (cut !== x) fixes.push({ kind: 'vague-outcome', text: x.trim() });
+        return cut;
+      });
+      const keep = sents.filter((x) => !_CL_STOCK.some((re) => re.test(x)));
+      if (keep.length === sents.length) {
+        const joined = keep.map((x) => x.trim()).join(' ');
+        if (joined !== paras[i].trim()) paras[i] = joined;
+        continue;
+      }
+      if (!keep.length && i === lastBody) continue;
+      for (const x of sents) if (keep.indexOf(x) === -1) fixes.push({ kind: 'stock-sentence', text: x.trim() });
+      paras[i] = keep.map((x) => x.trim()).join(' ');
+    }
+
+    // 2. Figures. Each one must be on the CV, and on the achievement the
+    // sentence is about.
+    const bullets = _clCvBullets(cvText);
+    if (bullets.length) {
+      const df = new Map();
+      for (const b of bullets) for (const st of new Set(_clStems(b.text))) df.set(st, (df.get(st) || 0) + 1);
+      const weigh = (a, b) => {
+        const B = new Set(_clStems(b));
+        let w = 0;
+        for (const st of new Set(_clStems(a))) if (B.has(st)) w += 1 / (df.get(st) || 1);
+        return w;
+      };
+      for (let i = 0; i < paras.length; i++) {
+        if (!paras[i].trim()) continue;
+        const sents = _clSentences(paras[i]);
+        let changed = false;
+        for (let k = 0; k < sents.length; k++) {
+          let sent = sents[k];
+          for (const fig of _clFigures(sent).sort((a, b) => b.at - a.at)) {
+            const owners = bullets.filter((b) => fig.nums.every((n) => _clNumsIn(b.text).has(n)));
+            // The sentence without the figure's own clause is what says
+            // which achievement it is about.
+            const clauseAt = (() => {
+              const head = sent.slice(0, fig.at);
+              let at = -1;
+              for (const mark of [', ', ' by ', ' achieving ', ' reducing ', ' cutting ', ' which ', ' and ']) {
+                const j = head.lastIndexOf(mark);
+                if (j > at) at = j;
+              }
+              return at;
+            })();
+            const about = clauseAt > 0 ? sent.slice(0, clauseAt) : sent.slice(0, fig.at);
+            let wrong = !owners.length;
+            if (!wrong) {
+              const own = Math.max(...owners.map((b) => weigh(about, b.text)));
+              const other = Math.max(0, ...bullets.filter((b) => owners.indexOf(b) === -1)
+                .map((b) => weigh(about, b.text)));
+              wrong = other >= 0.75 && other > own * 1.5;
+            }
+            if (!wrong) continue;
+            const end = fig.at + fig.text.length;
+            const tail = sent.slice(end).replace(/^[^,.;!?]*/, '');
+            const kept = clauseAt > 0 ? sent.slice(0, clauseAt).replace(/[\s,]+$/, '') + tail : '';
+            fixes.push({ kind: owners.length ? 'figure-on-wrong-achievement' : 'figure-not-on-cv',
+              figure: fig.text.trim() });
+            sent = kept.split(/\s+/).filter(Boolean).length >= 6
+              ? kept.replace(/\s*([.!?]*)\s*$/, '') + '.' : '';
+            if (!sent) break;
+          }
+          if (sent !== sents[k]) { sents[k] = sent; changed = true; }
+        }
+        if (changed) paras[i] = sents.map((x) => x.trim()).filter(Boolean).join(' ');
+      }
+    }
+
+    // 3. A short body is made whole with the CV's own work.
+    const words = () => paras.join(' ').split(/\s+/).filter(Boolean).length;
+    if (bullets.length && words() < 150) {
+      const letter = paras.join(' ');
+      const people = _PEOPLE_TITLE.test(String(jdTitle || ''));
+      const hasPeople = _PEOPLE_BULLET.test(letter);
+      const letterStems = new Set(_clStems(letter));
+      const df = new Map();
+      for (const b of bullets) for (const st of new Set(_clStems(b.text))) df.set(st, (df.get(st) || 0) + 1);
+      // Already told in the letter: two of its own distinctive words, or one
+      // of its figures, are there. One shared word ("client", "reducing")
+      // is a coincidence, and treating it as the same story left letters
+      // short with achievements unused.
+      const letterNums = _clNumsIn(letter);
+      const used = (b) => _clStems(b.text).filter((st) => (df.get(st) || 0) <= 1 && letterStems.has(st)).length >= 2
+        || [..._clNumsIn(b.text)].some((n) => n >= 10 && letterNums.has(n));
+      const asked = _flatKeywords(jobKeywords).map((k) => String(k || '').toLowerCase().trim())
+        .filter((k) => k.length > 2);
+      const pool = bullets
+        // Half a bullet ("across access control, credential rotation...")
+        // starts lower-case: it is not an achievement on its own.
+        .filter((b) => /^[A-Z]/.test(b.text) && b.company)
+        .filter((b) => b.text.split(/\s+/).length >= 8 && b.text.split(/\s+/).length <= 40)
+        .filter((b) => !used(b))
+        .map((b, idx) => ({ b, idx, score:
+          (people && !hasPeople && _PEOPLE_BULLET.test(b.text) ? 10 : 0)
+          // What the posting asked for outranks what is merely big.
+          + Math.min(2, asked.filter((k) => b.text.toLowerCase().indexOf(k) !== -1).length) * 3
+          + (_clNumsIn(b.text).size ? 4 : 0) + (/[£$€]\s?\d|\b\d+(?:\.\d+)?\s?(?:bn|m)\b/i.test(b.text) ? 2 : 0) }))
+        .sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
+      const added = [];
+      let lastCo = null;
+      let linkAt = 0;
+      for (const { b } of pool) {
+        // Two at most: a letter of CV lines read out is the thing a
+        // recruiter skips (4 and 5 Nov), and a short letter is not.
+        if (words() + added.join(' ').split(/\s+/).length >= 150 || added.length >= 2) break;
+        const first = b.text.split(/\s+/)[0];
+        const lead = /^[A-Z][a-z]+$/.test(first) ? first.toLowerCase() : first;
+        const body = lead + b.text.slice(first.length).replace(/\s*[.;]*\s*$/, '') + '.';
+        // "At Citigroup" once. A second opener naming the same employer
+        // reads as a list; "I also" carries it.
+        const named = b.company && new RegExp('\\bAt ' + b.company.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(paras.join(' ') + ' ' + added.join(' '));
+        // And not "I also" three times over: the connectors rotate.
+        const LINKS = ['I also ', 'Alongside that, I ', 'Separately, I ', 'In the same period, I '];
+        const at = b.company && b.company.split(/\s+/).length <= 6 && b.company !== lastCo && !named
+          ? 'At ' + b.company + ', I ' : LINKS[(linkAt++) % LINKS.length];
+        lastCo = b.company;
+        added.push(at + body);
+      }
+      if (added.length) {
+        // With the other proof, in the second paragraph, where a reader
+        // looks for it: not after the company paragraph near the end,
+        // which is where "I also acted as technical lead on five pre-sales
+        // bids" landed on a sales application. A letter too short to have
+        // one gets it before the closing paragraph.
+        const live = paras.map((p, i) => (p.trim() ? i : -1)).filter((i) => i !== -1);
+        if (live.length >= 3) paras[live[1]] = paras[live[1]].replace(/\s*$/, '') + ' ' + added.join(' ');
+        else {
+          const close = live.length ? live[live.length - 1] : paras.length;
+          paras.splice(close, 0, added.join(' '));
+        }
+        fixes.push({ kind: 'body-made-whole', added: added.length });
+      }
+    }
+
+    if (!fixes.length) return { text, fixes };
+    // Empty paragraphs go, and so does a connective left with nothing
+    // before it to connect to.
+    const body = paras.filter((p) => p.trim());
+    if (body.length && _ORPHAN_CONNECTIVE.test(body[0].trim())) {
+      body[0] = body[0].trim().replace(_ORPHAN_CONNECTIVE, '').replace(/^[\s,]+/, '');
+      body[0] = body[0].charAt(0).toUpperCase() + body[0].slice(1);
+    }
+    const blank = lines.slice(from, to).some((l) => !l.trim());
+    const joined = blank ? body.join('\n\n') : body.join('\n');
+    const out = lines.slice(0, from).concat(blank ? [''] : [], joined.split('\n'), blank ? [''] : [], lines.slice(to));
+    return { text: out.join('\n').replace(/\n{3,}/g, '\n\n'), fixes };
   }
 
   // ===================================================================
@@ -463,20 +1147,33 @@
     if (!cvText || !jdText) return { text: cvText || '', swaps: 0 };
     let out = cvText;
     let swaps = 0;
+    const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
     for (const group of SYNONYM_GROUPS) {
       const canonical = _findCanonicalForJd(jdText, group);
       if (!canonical) continue;
       // If the JD uses one specific variant, swap every other variant in
       // the CV to that exact string -- only when the CV actually contains
       // a variant (i.e. the candidate has the experience).
-      for (const variant of group) {
-        if (variant === canonical) continue;
-        // Word-boundary swap, case-insensitive.  We preserve the variant's
-        // surrounding whitespace so layout is unaffected.
-        const re = new RegExp(`\\b${variant.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
-        const before = out;
-        out = out.replace(re, canonical);
-        if (out !== before) swaps++;
+      //
+      // ONE PASS, LONGEST FIRST. Swapping variant by variant re-read the
+      // text already swapped: "GCP" became "Google Cloud Platform", then
+      // the "Google Cloud" inside it was swapped again, and the CV read
+      // "Google Cloud Platform Platform". One expression over every form,
+      // the posting's own included, reads each place once.
+      //
+      // NOT INSIDE ANOTHER NAME. "js " was matched with \b on both
+      // sides, so the ".js" of "TensorFlow.js avatar" was replaced and
+      // its trailing space eaten: "TensorFlow.Javascriptavatar" on a
+      // real CV. A form is only swapped where it stands alone: not after
+      // a letter, digit or dot (TensorFlow.js, Node.js), and not before
+      // one; the space around it is left where it was.
+      const forms = [...new Set(group.map((v) => v.trim()).concat(canonical.trim()))].sort((a, b) => b.length - a.length);
+      const re = new RegExp('(?<![\\w.])(?:' + forms.map(esc).join('|') + ')(?![\\w])(?!\\.\\w)', 'gi');
+      out = out.replace(re, (m) => { if (m !== canonical.trim()) swaps++; return canonical.trim(); });
+      // "Node" on its own, written as the runtime is (capital N), when the
+      // posting says Node.js. Never a Kubernetes node or a graph node.
+      if (/^node\.js$/i.test(canonical.trim())) {
+        out = out.replace(/(?<![\w.])Node(?![\w.])(?!\s+(?:pools?|clusters?|groups?|graphs?|types?|count|labels?|affinity))/g, () => { swaps++; return canonical.trim(); });
       }
     }
     return { text: out, swaps };
@@ -512,6 +1209,63 @@
     let i = 0;
     for (const ch of initials) if (ch === short[i]) i++;
     return i === short.length;
+  }
+
+  // ===================================================================
+  // THE DEGREE, IN THE WORDS THE AD USES FOR IT
+  // -------------------------------------------------------------------
+  // "Bachelor's degree required" is a filter on Optimatch, a box on
+  // HiredScore ("Relevant academic degree") and the word a recruiter
+  // types into a Boolean search. An LLM knows a BSc is a bachelor's; a
+  // keyword filter and a search for "bachelor" do not. Where the posting
+  // asks for that level of degree, an education line that opens with the
+  // abbreviation gains the full name before it: "BSc Computer Science"
+  // becomes "Bachelor of Science (BSc) in Computer Science". Only the
+  // education section, only a degree the CV already states.
+  // ===================================================================
+  const _DEGREES = [
+    { re: /^(B\.?\s?Sc\.?|BS)(?=\s|,|$)/, full: 'Bachelor of Science', level: 'bachelor' },
+    { re: /^(B\.?\s?A\.?)(?=\s|,|$)/, full: 'Bachelor of Arts', level: 'bachelor' },
+    { re: /^(B\.?\s?Eng\.?)(?=\s|,|$)/, full: 'Bachelor of Engineering', level: 'bachelor' },
+    { re: /^(BBA)(?=\s|,|$)/, full: 'Bachelor of Business Administration', level: 'bachelor' },
+    { re: /^(B\.?\s?Com\.?)(?=\s|,|$)/, full: 'Bachelor of Commerce', level: 'bachelor' },
+    { re: /^(LLB)(?=\s|,|$)/, full: 'Bachelor of Laws', level: 'bachelor' },
+    { re: /^(M\.?\s?Sc\.?|MS)(?=\s|,|$)/, full: 'Master of Science', level: 'master' },
+    { re: /^(M\.?\s?A\.?)(?=\s|,|$)/, full: 'Master of Arts', level: 'master' },
+    { re: /^(M\.?\s?Eng\.?)(?=\s|,|$)/, full: 'Master of Engineering', level: 'master' },
+    { re: /^(MBA)(?=\s|,|$)/, full: 'Master of Business Administration', level: 'master' },
+    { re: /^(Ph\.?\s?D\.?|DPhil)(?=\s|,|$)/, full: 'Doctor of Philosophy', level: 'doctorate' },
+  ];
+  const _LEVEL_ASKED = {
+    bachelor: /\bbachelor'?s?\b|\bundergraduate degree\b|\b(?:university|college|third[- ]level) degree\b/i,
+    master: /\bmaster'?s?\b|\bpostgraduate degree\b/i,
+    doctorate: /\bph\.?\s?d\b|\bdoctorate\b|\bdoctoral\b/i,
+  };
+  function degreeInAdWords(cvText, jdText) {
+    const text = String(cvText || '');
+    const jd = String(jdText || '');
+    if (!text || !jd) return { text, expanded: [] };
+    const lines = text.split('\n');
+    const expanded = [];
+    let inEdu = false;
+    for (let i = 0; i < lines.length; i++) {
+      const bare = lines[i].trim();
+      if (/^\s*EDUCATION(?:\s+(?:&|AND)\s+[A-Z ]+)?\s*:?\s*$/i.test(bare)) { inEdu = true; continue; }
+      if (inEdu && _ANY_HEAD.test(bare) && !/^\s*EDUCATION/i.test(bare)) { inEdu = false; continue; }
+      if (!inEdu || !bare) continue;
+      const lead = bare.replace(/^[-•*]\s*/, '');
+      for (const d of _DEGREES) {
+        const m = lead.match(d.re);
+        if (!m || !_LEVEL_ASKED[d.level].test(jd)) continue;
+        if (lead.toLowerCase().indexOf(d.full.toLowerCase()) !== -1) break;
+        const rest = lead.slice(m[0].length).replace(/^\s*(?:in\s+|,\s*)?/i, '');
+        const rebuilt = d.full + ' (' + m[1] + ')' + (rest ? ' in ' + rest : '');
+        lines[i] = lines[i].replace(lead, rebuilt);
+        expanded.push(m[1]);
+        break;
+      }
+    }
+    return { text: lines.join('\n'), expanded };
   }
 
   function pairJdAcronyms(cvText, jdText) {
@@ -763,6 +1517,18 @@
     t = t.replace(/[\s\-|,(]*\b(?:req(?:uisition)?\.?\s*(?:id|no\.?|#)?\s*)?[#]?\d{4,10}\)?\s*$/i, '');
     t = t.replace(/\s*[-|(]\s*(remote|hybrid|on-?site|full[- ]?time|part[- ]?time|contract|permanent|temporary|fte)\b[^)]*\)?\s*$/i, '');
     t = t.replace(/\s*[-|]\s*[A-Z][a-z]+(?:,\s*[A-Z]{2,})?\s*$/, '');
+    // WHAT A RECRUITER BOLTS ON IS NOT THE TITLE.
+    //
+    // "Starlink Global Operations Manager (Country Launch)" went into the
+    // summary as "...applying this experience to the Starlink Global
+    // Operations Manager (Country Launch) role", which reads as pasted
+    // from the advert, and the same for "(12 months)", "(m/f/d)",
+    // "[Hybrid]" and a star or emoji in front. The role is the words; a
+    // bracketed aside, symbols and decoration are dropped wherever the
+    // title is written. C++, C# and .NET keep their characters.
+    t = t.replace(/\s*[(\[{][^)\]}]*[)\]}]/g, ' ');
+    t = t.replace(/[^\p{L}\p{N}\s&/+#.,'’-]/gu, ' ');
+    t = t.replace(/\s+/g, ' ');
     t = t.replace(/[\s\-|,:]+$/, '').replace(/^[\s\-|,:]+/, '');
     return t.replace(/\s+/g, ' ').trim();
   }
@@ -1218,7 +1984,702 @@
   // candidate's own most recent title is used, which is always true.
   // Nothing is invented, and the slot is never left empty when a real
   // title exists to fill it.
-  function ensureHeadline(cvText, jdTitle) {
+  // ===================================================================
+  // A COVER LETTER THAT READS OUT THE CV IS A WASTED PAGE
+  // -------------------------------------------------------------------
+  // Measured on a real pair of documents, both substantive paragraphs of
+  // the letter were restatements of CV bullets:
+  //
+  //   55%  "I led the migration of a UK retail client's legacy
+  //         application to AWS microservices, delivering all 47 services
+  //         in 11 months"
+  //   vs   "Architected a UK retail client's migration from a legacy
+  //         application to AWS microservices on EKS, delivering all 47
+  //         services in 11 months"
+  //
+  // The recruiter reads the letter, then the CV, and gets the same two
+  // stories twice. The CV answers what the candidate has done. The
+  // letter is the only document that can say what they would do HERE,
+  // and spending it on repetition throws that away.
+  //
+  // This reports rather than rewrites. Rewriting a paragraph well needs
+  // the source material and a judgement about what the work involved,
+  // which is the writing model's job with the profile in hand. What was
+  // missing was anyone noticing.
+  const _CONTENT_WORD = /[a-z0-9][a-z0-9+#.-]{3,}/g;
+  const _LETTER_STOP = new Set(['that', 'this', 'with', 'from', 'have', 'been', 'were',
+    'which', 'their', 'there', 'would', 'could', 'about', 'into', 'your', 'they',
+    'them', 'then', 'than', 'when', 'what', 'where', 'while', 'also', 'more', 'most',
+    'over', 'under', 'across', 'through', 'role', 'team', 'work', 'working', 'experience']);
+
+  function _contentWords(s) {
+    const out = new Set();
+    for (const w of String(s || '').toLowerCase().match(_CONTENT_WORD) || []) {
+      if (!_LETTER_STOP.has(w)) out.add(w);
+    }
+    return out;
+  }
+
+  /**
+   * Cover-letter paragraphs that restate a CV bullet.
+   *
+   * Overlap is measured against the SMALLER of the two word sets, so a
+   * short paragraph lifted from a long bullet still scores high. Forty
+   * per cent is the line: below it two texts about the same job share
+   * ordinary vocabulary, above it they are the same sentence rewritten.
+   */
+  // ===================================================================
+  // THE REQUIRED QUALIFICATIONS, AS WORKDAY GRADES THEM
+  // -------------------------------------------------------------------
+  // HiredScore gives a B only when every basic (required) qualification
+  // is met, and its Fit & Gap view points the recruiter to where in the
+  // work history each one is shown. So: how many of the posting's
+  // required items the work history shows, and which sit only in the
+  // skills list or nowhere on the page.
+  // ===================================================================
+  function requiredQualifications(cvText, jobKeywords) {
+    const req = (jobKeywords && !Array.isArray(jobKeywords) && Array.isArray(jobKeywords.highPriority) ? jobKeywords.highPriority : [])
+      .map((k) => String((k && (k.keyword || k.term)) || k || '').trim()).filter((k) => k.length > 1);
+    if (!req.length) return null;
+    const TXr = (typeof window !== 'undefined' && window.KeywordTaxonomy) || (typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy : null);
+    const has = (t, k) => (TXr && TXr.appearsIn ? TXr.appearsIn(t, k) : String(t).toLowerCase().indexOf(String(k).toLowerCase()) !== -1);
+    const cv = String(cvText || '');
+    let inExp = false;
+    const work = [];
+    // The work history ends at the next SECTION, not at any line in
+    // capitals: "KPMG" or "ACME CORPORATION" on its own line is an employer.
+    const NEXT = /^\s*(?:(?:TECHNICAL|CORE|KEY|PROFESSIONAL)\s+)?(?:SKILLS?|COMPETENCIES|PROFICIENCIES|PROJECTS|CERTIFICATIONS?|LICEN[CS]ES|EDUCATION|LANGUAGES|AWARDS|ACHIEVEMENTS|PUBLICATIONS|VOLUNTEER(?:ING)?|INTERESTS|REFERENCES|TRAINING|COURSES|SUMMARY|PROFILE)(?:\s+(?:&|AND)\s+[A-Z ]+)?\s*:?\s*$/i;
+    for (const l of cv.split('\n')) {
+      if (_EXP_HEAD.test(l.trim())) { inExp = true; continue; }
+      if (NEXT.test(l.trim())) { inExp = false; continue; }
+      if (inExp) work.push(l);
+    }
+    const workText = work.join('\n');
+    const uniq = [...new Set(req)];
+    return {
+      total: uniq.length,
+      shown: uniq.filter((k) => has(workText, k)).length,
+      listedOnly: uniq.filter((k) => !has(workText, k) && has(cv, k)),
+      absent: uniq.filter((k) => !has(cv, k)),
+    };
+  }
+
+  // ===================================================================
+  // THE LETTER ANSWERS WHAT THE AD ASKS
+  // -------------------------------------------------------------------
+  // An ad that says "please quote reference HR-2291" gets a letter that
+  // quotes it. A job in another country, where the CV header already says
+  // "Relocating to London", gets one plain line saying so in the letter,
+  // so the first question a recruiter has about a foreign address is
+  // answered. A question the profile cannot answer (notice period, salary
+  // expectations) is named for you rather than guessed.
+  // ===================================================================
+  const _REF_ASK = /\b(?:quote|quoting|include|including|mention|cite|state|reference)\b[^.\n]{0,40}?\b(?:reference|ref\.?|job (?:id|code|number|ref)|vacancy (?:number|code|ref)|requisition(?: id| number)?)\s*(?:number|no\.?|code|id)?\s*[:#]?\s*([A-Z0-9][A-Z0-9_/-]{2,19})\b/i;
+  function letterAnswersTheAd(cvText, coverText, { jdText = '' } = {}) {
+    let out = String(coverText || '');
+    const added = [], asks = [];
+    if (!out.trim()) return { text: out, added, asks };
+    const body = coverLetterBody(out);
+    const bodyText = body.join(' ');
+    // The reference the ad asked to be quoted.
+    const ref = (String(jdText || '').match(_REF_ASK) || [])[1];
+    if (ref && /\d/.test(ref) && out.indexOf(ref) === -1) {
+      const lines = out.split('\n');
+      const re = lines.findIndex((l) => /^\s*Re:\s*\S/i.test(l));
+      if (re !== -1) { lines[re] = lines[re].replace(/\s*$/, '') + ', reference ' + ref; out = lines.join('\n'); added.push('reference ' + ref); }
+      else asks.push('the ad asks you to quote reference ' + ref);
+    }
+    // Moving for the job, as the CV header already says.
+    const reloc = (String(cvText || '').split('\n').slice(0, 6).join(' ').match(/Relocating to ([^|\n]+?)(?:\s*\||$)/) || [])[1];
+    // Never "relocate" to the city the header already lives in: a Dublin
+    // candidate once got "I am happy to relocate to Dublin".
+    const homeLine = (String(cvText || '').split('\n').slice(0, 6).find((l) => /Relocating to/.test(l)) || '');
+    const home = (homeLine.split(/\s*[|·•]\s*/)[0] || '').split(',')[0].trim().toLowerCase();
+    const relocCity = String(reloc || '').split(',')[0].trim().toLowerCase();
+    if (reloc && body.length && relocCity !== home && !/\brelocat|\bmov(?:e|ing) to\b/i.test(bodyText)) {
+      const city = reloc.split(',')[0].trim();
+      const last = body[body.length - 1];
+      const sents = last.trim().split(/(?<=[.!?])\s+/);
+      const at = sents.findIndex((x) => /\b(?:available|happy to talk|call|speak|discuss)\b/i.test(x));
+      const line = 'I am happy to relocate to ' + city + '.';
+      if (at === -1) sents.push(line); else sents.splice(at, 0, line);
+      out = out.replace(last, last.replace(last.trim(), sents.join(' ')));
+      added.push('relocation to ' + city);
+    }
+    // What the ad asks that the profile cannot answer.
+    const jd = String(jdText || '');
+    if (/\b(?:notice period|earliest (?:possible )?start(?:ing)? date|when (?:could|can) you start|availability to start)\b/i.test(jd)
+      && !/\b(?:notice|available (?:to start|from|immediately)|start(?:ing)? date|can start)\b/i.test(bodyText)) asks.push('your notice period or start date (add it to your profile and the letter states it)');
+    if (/\b(?:salary expectations?|expected salary|desired salary|compensation expectations?)\b/i.test(jd)) asks.push('your salary expectations (answer on the application form; the letter leaves them out)');
+    return { text: out, added, asks };
+  }
+
+  // ===================================================================
+  // YOUR JOB TITLES, AS YOU HELD THEM
+  // -------------------------------------------------------------------
+  // A model "improving" a CV upgrades titles: "AI Product Manager"
+  // becomes "Senior Product Manager", which a reference check or a
+  // LinkedIn glance disproves in seconds. Each role's title goes back to
+  // the profile's own, wherever its employer is found; an employment label
+  // the pipeline added ("(Contract)") and the place or dates beside it
+  // stay. Casing and Sr./Senior differences are not changes.
+  // ===================================================================
+  const _TITLE_ABBR = { sr: 'senior', snr: 'senior', jr: 'junior', jnr: 'junior', mgr: 'manager', eng: 'engineer', engr: 'engineer',
+    dev: 'developer', assoc: 'associate', asst: 'assistant', dir: 'director', vp: 'vice president', svp: 'senior vice president', '&': 'and' };
+  const _titleKey = (t) => String(t || '').toLowerCase()
+    .replace(/\((?:contract|contractor|part[\s-]?time|freelance|temporary|temp|fixed[\s-]?term|interim|internship|seasonal|secondment)[^)]*\)/g, ' ')
+    .replace(/&/g, ' and ').replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean)
+    .map((w) => _TITLE_ABBR[w] || w).join(' ');
+  function lockRoleTitles(cvText, experience) {
+    const roles = (Array.isArray(experience) ? experience : []).map((r) => ({
+      company: _eduNorm(r && (r.company || r.employer || r.organisation || r.organization || r.name) || ''),
+      title: String(r && (r.title || r.role || r.position || r.job_title || r.jobTitle) || '').replace(/\s+/g, ' ').trim(),
+      years: (JSON.stringify([r && (r.dates || r.date || r.start_date || r.startDate || r.start), r && (r.end_date || r.endDate || r.end)]).match(/(?:19|20)\d{2}/g) || []),
+    })).filter((r) => r.company.length >= 2 && r.title);
+    const text = String(cvText || '');
+    if (!roles.length || !text) return { text, restored: [] };
+    const lines = text.split('\n');
+    const restored = [];
+    let inExp = false;
+    for (let i = 0; i + 1 < lines.length; i++) {
+      if (_EXP_HEAD.test(lines[i])) { inExp = true; continue; }
+      if (_ANY_HEAD.test(lines[i])) { inExp = false; continue; }
+      if (!inExp || /^\s*[-•*▪◦]/.test(lines[i])) continue;
+      const coKey = _eduNorm(lines[i].split('\t')[0]);
+      if (coKey.length < 2) continue;
+      const here = roles.filter((r) => r.company === coKey || (coKey.length >= 3 && r.company.indexOf(coKey) !== -1) || coKey.indexOf(r.company) !== -1);
+      if (!here.length) continue;
+      const titleLine = lines[i + 1];
+      if (!titleLine || !titleLine.trim() || /^\s*[-•*▪◦]/.test(titleLine) || _ANY_HEAD.test(titleLine)) continue;
+      const tab = titleLine.indexOf('\t');
+      const shown = (tab === -1 ? titleLine : titleLine.slice(0, tab)).trim();
+      if (!shown || ROLE_DATE_RE.test(shown)) continue;
+      if (here.some((r) => _titleKey(r.title) === _titleKey(shown))) continue;
+      // Which of your roles there: by the years on these two lines when
+      // you held more than one.
+      let role = here.length === 1 ? here[0] : null;
+      if (!role) {
+        const ys = (lines[i] + ' ' + titleLine).match(/(?:19|20)\d{2}/g) || [];
+        const byYear = here.filter((r) => ys.length && r.years.length && r.years[0] === ys[0]);
+        if (byYear.length === 1) role = byYear[0];
+      }
+      if (!role) continue;
+      const label = (shown.match(/\((?:contract|contractor|part[\s-]?time|freelance|temporary|temp|fixed[\s-]?term|interim|internship|seasonal|secondment)[^)]*\)/i) || [''])[0];
+      const fixed = role.title + (label && !/\(/.test(role.title) ? ' ' + label : '');
+      lines[i + 1] = titleLine.replace(shown, fixed);
+      restored.push({ from: shown, to: fixed });
+      i++;
+    }
+    return { text: lines.join('\n'), restored };
+  }
+
+  // ===================================================================
+  // EVERY NUMBER IS ONE YOU GAVE
+  // -------------------------------------------------------------------
+  // "Cut costs by 40%" or "a team of 12" that your own CV never said is
+  // the claim an interviewer asks about first. Each figure in the CV's
+  // bullets and summary, and in the letter's body, must appear somewhere
+  // you wrote: your CV and profile, your stories, or the job ad itself
+  // (its reference number, "ISO 27001"). A CV bullet with a figure from
+  // nowhere goes back to your own bullet it came from; a letter sentence
+  // with one comes out when the paragraph keeps another sentence. One
+  // with no safe fix is named for you. Years, dates, phone numbers and
+  // version numbers ("Python 3") are not claims and are not checked.
+  // ===================================================================
+  const _NUM_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+    fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50, hundred: 100, thousand: 1000, million: 1e6, billion: 1e9 };
+  const _MONTH_RE = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+  function _figures(text) {
+    const t = String(text || '')
+      .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|https?:\/\/\S+|www\.\S+/gi, ' ')
+      .replace(new RegExp('\\b\\d{1,2}(?:st|nd|rd|th)?\\s+' + _MONTH_RE + '\\.?,?\\s+\\d{4}\\b|\\b' + _MONTH_RE + '\\.?\\s+\\d{1,2}(?:st|nd|rd|th)?,?\\s+\\d{4}\\b|\\b' + _MONTH_RE + '\\.?\\s+\\d{4}\\b', 'gi'), ' ')
+      .replace(/\+?\d[\d ()-]{8,}\d/g, ' ')                // phone numbers
+      .replace(/\b(?:19|20)\d{2}\b/g, ' ');                  // years
+    const out = [];
+    const re = /(?<![\w.])([£$€])?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\s?(%|k|m|mn|bn|b|x|\+|million|billion|thousand)?(?![\w])/gi;
+    let m;
+    while ((m = re.exec(t))) {
+      const before = t.slice(Math.max(0, m.index - 30), m.index);
+      const prev = (before.match(/([A-Za-z][\w+#.-]*)\s*$/) || [])[1] || '';
+      // Capitalised only because it opens the sentence ("Led 12 analysts").
+      const clause = before.split(/[.!?:;]\s+|\n/).pop().replace(/^\s*(?:[-*•▪◦]|\d+\.)\s+/, '');
+      const atStart = clause.trim().split(/\s+/).filter(Boolean).length <= 1;
+      // A version or a standard ("Python 3", "SOC 2", "Java 17").
+      if (!m[1] && !m[4] && /^[A-Z]/.test(prev) && !atStart && m[2].length <= 5 && !/^(?:Led|Managed|Mentored|Hired|Grew|Cut|Over|Across|Top|Saved|Built|Ran)$/.test(prev)) continue;
+      let v = Number(m[2].replace(/,/g, '') + (m[3] ? '.' + m[3] : ''));
+      const unit = String(m[4] || '').toLowerCase();
+      if (unit === 'k' || unit === 'thousand') v *= 1e3;
+      else if (unit === 'm' || unit === 'mn' || unit === 'million') v *= 1e6;
+      else if (unit === 'b' || unit === 'bn' || unit === 'billion') v *= 1e9;
+      if (!Number.isFinite(v)) continue;
+      // A plain count is only the same claim with the same thing counted:
+      // "12 analysts" is not "12 hours".
+      const bare = !m[1] && !m[4];
+      // Money and scale ("£2.6bn", "$400k", "3.2m") is the claim a
+      // recruiter doubts first.
+      const money = !!m[1] || /^(?:k|m|mn|bn|b|million|billion|thousand)$/.test(unit);
+      out.push({ text: m[0].trim(), value: v, raw: Number(m[2].replace(/,/g, '') + (m[3] ? '.' + m[3] : '')), bare, money, noun: bare ? _nounAfter(t.slice(re.lastIndex)) : '' });
+    }
+    return out;
+  }
+  const _NOUN_SKIP = new Set(['more', 'new', 'additional', 'extra', 'of', 'senior', 'junior', 'key', 'major', 'different', 'separate', 'other', 'full', 'time', 'full-time', 'part-time', 'small', 'large', 'distinct', 'internal', 'external', 'global', 'local', 'cross', 'functional', 'cross-functional']);
+  function _nounAfter(rest) {
+    const words = (String(rest || '').match(/^[\s-]+((?:[A-Za-z][\w-]*\s*){1,4})/) || ['', ''])[1].toLowerCase().split(/\s+/).filter(Boolean);
+    const w = words.find((x) => !_NOUN_SKIP.has(x)) || '';
+    return w.replace(/(?:es|s)$/, '');
+  }
+  function _allowedValues(sources) {
+    const vals = new Set();
+    const pairs = new Set();
+    // Each stored string on its own line, so a bullet's first word starts
+    // a line as it does on the CV ("Trained 24 analysts" is a count, not
+    // a version number after the end of the bullet before it).
+    const text = sources.filter(Boolean).map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n').replace(/\\n/g, '\n').replace(/"\s*[,:\[\]{}]\s*"/g, '"\n"');
+    for (const f of _figures(text)) { vals.add(f.value); vals.add(f.raw); if (f.noun) pairs.add(f.raw + '|' + f.noun); }
+    // A count written in words ("a team of four analysts") is the same
+    // claim as "4 analysts".
+    const wre = new RegExp('\\b(' + Object.keys(_NUM_WORDS).join('|') + ')\\b', 'gi');
+    let m;
+    while ((m = wre.exec(text))) {
+      const n = _NUM_WORDS[m[1].toLowerCase()];
+      vals.add(n);
+      const noun = _nounAfter(text.slice(wre.lastIndex));
+      if (noun) pairs.add(n + '|' + noun);
+    }
+    return { vals, pairs, text };
+  }
+  // THE AI NEVER SEES A MONEY FIGURE YOUR BULLETS DO NOT STATE. Your
+  // achievements and saved letter go to the tailoring with the bullets,
+  // and an old "£3.2m" there was copied into a new CV after you had taken
+  // it out of your bullets. Any sentence in those fields carrying an
+  // amount your work history does not state is left out of what is sent.
+  function workOnlyMoney(value, experience) {
+    const work = _allowedValues([experience]);
+    const ok = (f) => !f.money || work.vals.has(f.value) || work.vals.has(f.raw);
+    const scrub = (str) => String(str).split(/(?<=[.!?;])\s+/).filter((x) => _figures(x).every(ok)).join(' ');
+    const walk = (v) => (typeof v === 'string' ? scrub(v)
+      : Array.isArray(v) ? v.map(walk)
+      : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)])) : v);
+    return walk(value);
+  }
+
+  function inventedNumberAudit(cvText, coverText, { originalCV = '', sources = [], jdText = '', experience = null } = {}) {
+    const allowed = _allowedValues([originalCV, jdText, experience].concat(sources));
+    // A MONEY FIGURE ONLY FROM YOUR WORK HISTORY. You took "£2.6bn" and
+    // "£3.2m" out of your bullets and they came back: the old figures were
+    // still in other fields of the profile (a saved letter, achievements,
+    // the uploaded CV), and anything anywhere in the profile counted. An
+    // amount now has to be in your experience or project bullets.
+    const work = (experience && (!Array.isArray(experience) || experience.length)) || String(originalCV || '').trim()
+      ? _allowedValues([originalCV, experience]) : allowed;
+    const known = (f) => {
+      if (f.money && !(work.vals.has(f.value) || work.vals.has(f.raw))) return false;
+      if (!(allowed.vals.has(f.value) || allowed.vals.has(f.raw))) return false;
+      // "12 analysts" needs 12 of something called analysts somewhere you wrote.
+      if (f.bare && f.noun && f.raw > 1 && f.raw < 1000 && !allowed.pairs.has(f.raw + '|' + f.noun)) return false;
+      return true;
+    };
+    if (!String(originalCV || '').trim() && !sources.some(Boolean)) return { cvText, coverText, reverted: [], removed: [], flagged: [] };
+    const originals = _originalBullets(originalCV, experience);
+    const reverted = [], removed = [], flagged = [];
+    // CV: bullets and the summary.
+    let inSummary = false;
+    const lines = String(cvText || '').split('\n').map((raw) => {
+      const head = raw.trim();
+      if (_KNOWN_HEAD_RE.test(head.toUpperCase())) { inSummary = /SUMMARY|PROFILE/.test(head.toUpperCase()); return raw; }
+      const bullet = /^(\s*(?:[-*•●▪◦]|\d+\.)\s+)(.+)$/.exec(raw);
+      if (!bullet && !inSummary) return raw;
+      const body = bullet ? bullet[2] : raw;
+      const bad = _figures(body).filter((f) => !known(f));
+      if (!bad.length) return raw;
+      if (bullet) {
+        const orig = _closestOriginal(body, originals);
+        if (orig && _figures(orig).every(known)) { reverted.push({ from: body.slice(0, 80), to: orig.slice(0, 80), figures: bad.map((f) => f.text) }); return bullet[1] + orig; }
+      }
+      // A summary sentence carrying the figure goes, when others remain.
+      if (!bullet) {
+        const sents = raw.split(/(?<=[.!?])\s+/);
+        const keep = sents.filter((x) => !_figures(x).some((f) => !known(f)));
+        if (keep.length && keep.length < sents.length) { removed.push({ where: 'CV summary', sentence: sents.find((x) => !keep.includes(x)).slice(0, 90), figures: bad.map((f) => f.text) }); return keep.join(' '); }
+      }
+      flagged.push({ where: 'CV', line: body.slice(0, 90), figures: bad.map((f) => f.text) });
+      return raw;
+    });
+    // Letter: the body only, sentence by sentence.
+    const body = new Set(coverLetterBody(coverText).map((l) => l.trim()));
+    const letter = String(coverText || '').split('\n').map((raw) => {
+      if (!body.has(raw.trim())) return raw;
+      const sents = raw.trim().split(/(?<=[.!?])\s+(?=[A-Z])/);
+      const isBad = (x) => _figures(x).some((f) => !known(f));
+      if (!sents.some(isBad)) return raw;
+      const keep = sents.filter((x) => !isBad(x));
+      if (keep.length) {
+        for (const x of sents.filter(isBad)) removed.push({ where: 'cover letter', sentence: x.slice(0, 90), figures: _figures(x).filter((f) => !known(f)).map((f) => f.text) });
+        return raw.replace(raw.trim(), keep.join(' '));
+      }
+      flagged.push({ where: 'cover letter', line: raw.trim().slice(0, 90), figures: _figures(raw).filter((f) => !known(f)).map((f) => f.text) });
+      return raw;
+    });
+    return { cvText: lines.join('\n'), coverText: letter.join('\n'), reverted, removed, flagged };
+  }
+
+  // ===================================================================
+  // WRITING THAT READS AS GENERATED, WHERE NO SAFE FIX EXISTS
+  // -------------------------------------------------------------------
+  // plain-wording.js swaps what can be swapped without changing what was
+  // said. These are the shapes a model writes in that only a person can
+  // rewrite ("not just a job, a chance to grow", a closing one-liner,
+  // three sentences of the same length). They are named, with the line,
+  // so they can be fixed before sending. From Wikipedia's "Signs of AI
+  // writing" and the claude-resume-kit fingerprint list; none of the
+  // wording is theirs.
+  // ===================================================================
+  const _AIP_SHAPES = [
+    ['"not just X, but Y"', /\bnot (?:just|only|merely|simply) [^.!?\n]{1,80}?[,;]?\s*(?:but|it'?s|it is|they are|this is)\b|\b(?:it'?s|this is|that is) not (?:about )?[^.!?\n]{1,60}[,;]\s*(?:it'?s|but)\b/i],
+    ['a line that sounds deep instead of saying something', /\b(?:at its core|what really matters|the real question is|the heart of the matter|the deeper issue)\b/i],
+    ['answering an objection nobody raised', /\b(?:I'?m not saying|I am not saying|don'?t get me wrong|this is not to say|some might say|you might think)\b/i],
+    ['a row of short fragments', /(?:^|[.!?]\s+)(?:No|Just|Zero|Pure|Only|Real) [^.!?\n]{1,25}\.\s+(?:No|Just|Zero|Pure|Only|Real) [^.!?\n]{1,25}\./],
+    ['flattering the company', /\b(?:renowned|world[- ]class|industry[- ]leading|commitment to excellence|rich (?:culture|heritage|history)|nestled|in the heart of|esteemed|prestigious|vibrant|unparalleled|second to none|stunning|breathtaking)\b/i],
+    ['"associated with" instead of saying what you did', /\b(?:associated with|in association with|in connection with)\b/i],
+    ['unnamed experts', /\b(?:experts (?:agree|say|believe|argue)|studies (?:show|suggest)|research shows|industry reports (?:show|suggest))\b/i],
+    ['a stock phrase', /\b(?:demonstrated ability to|strong foundation in|this experience has taught me|at the intersection of|in an era of|at the forefront of|a testament to|deeply committed to|uniquely qualified)\b/i],
+  ];
+  const _AIP_WORDS = ['comprehensive', 'extensive', 'diverse', 'innovative', 'groundbreaking', 'tapestry', 'realm', 'paradigm',
+    'crucial', 'intricate', 'enduring', 'transformative', 'invaluable'];
+  const _aipSentences = (text) => String(text || '').split(/(?<=[.!?])\s+(?=[A-Z])/).map((x) => x.trim()).filter(Boolean);
+  const _aipWords = (x) => x.split(/\s+/).filter(Boolean).length;
+
+  function aiPatternAudit(cvText, coverText, jobKeywords) {
+    const found = [];
+    const add = (label, where, sample) => {
+      if (found.length < 12 && !found.some((f) => f.label === label && f.where === where)) found.push({ label, where, sample: String(sample || '').trim().slice(0, 90) });
+    };
+    const keep = _flatKeywords(jobKeywords).map((k) => String((k && (k.keyword || k.term)) || k || '').toLowerCase());
+    const body = coverLetterBody(coverText);
+    const cvLines = String(cvText || '').split('\n');
+    const bullets = cvLines.filter((l) => /^\s*(?:[-*•▪◦]|\d+\.)\s+/.test(l));
+    for (const [where, text] of [['letter', body.join('\n')], ['CV', cvLines.join('\n')]]) {
+      for (const [label, re] of _AIP_SHAPES) {
+        if (!re.test(text)) continue;
+        // The sentence it is in (a row of fragments spans two).
+        const hit = _aipSentences(text.replace(/\n+/g, ' ')).find((x) => re.test(x)) || (text.match(re) || [''])[0];
+        add(label, where, hit.replace(/^\s*(?:[-*•▪◦]|\d+\.)\s+/, ''));
+      }
+      const low = text.toLowerCase();
+      for (const w of _AIP_WORDS) {
+        if (keep.some((k) => k.includes(w))) continue;
+        const wre = new RegExp('\\b' + w + '\\b', 'i');
+        if (!wre.test(low)) continue;
+        add('a word models overuse ("' + w + '")', where, (_aipSentences(text.replace(/\n+/g, ' ')).find((x) => wre.test(x)) || '').replace(/^\s*(?:[-*•▪◦]|\d+\.)\s+/, ''));
+      }
+    }
+    // A CV bullet that ends on an "-ing" phrase with nothing in it a
+    // reader could check: the strongest single sign of a generated CV.
+    for (const b of bullets) {
+      const m = b.match(/,\s*((?:enabling|driving|supporting|helping|allowing|advancing|empowering|ensuring|improving|enhancing|contributing to|resulting in|leading to|making)\b[^,.;\d]{3,70})\.?\s*$/i);
+      if (m && !/\d/.test(m[1])) { add('a bullet ending on an "-ing" phrase with no result in it', 'CV', b.replace(/^\s*\S+\s+/, '')); break; }
+    }
+    // The letter, as a whole.
+    if (body.length) {
+      const sents = _aipSentences(body.join(' '));
+      const triads = sents.filter((x) => /\b[\w-]+(?: [\w-]+){0,2}, [\w-]+(?: [\w-]+){0,2},? and [\w-]+/.test(x));
+      if (triads.length > 2) add('more than two "X, Y and Z" lists', 'letter', triads[2]);
+      for (let i = 0; i + 2 < sents.length; i++) {
+        const n = [sents[i], sents[i + 1], sents[i + 2]].map(_aipWords);
+        if (Math.min(...n) >= 10 && Math.max(...n) - Math.min(...n) <= 2) { add('three sentences in a row of the same length', 'letter', sents[i]); break; }
+      }
+      // "I" opens plenty of human paragraphs; "My experience... My work..."
+      // is the tell, so "I" counts only with the word after it.
+      const firsts = body.map((l) => { const w = l.trim().toLowerCase().match(/^([a-z']+)(?:\s+([a-z']+))?/) || []; return w[1] === 'i' ? 'i ' + (w[2] || '') : (w[1] || ''); });
+      for (let i = 0; i + 1 < firsts.length; i++) {
+        if (firsts[i] && firsts[i] === firsts[i + 1] && body.length >= 3) { add('paragraphs that start the same way ("' + body[i].trim().split(/\s+/).slice(0, firsts[i].split(' ').length).join(' ') + '...")', 'letter', body[i + 1]); break; }
+      }
+      // A short closing line that only points back at what was said
+      // ("That is what I bring.", "This is why it matters.").
+      for (const l of body) {
+        const last = _aipSentences(l).pop() || '';
+        if (_aipWords(last) <= 8 && !/\d/.test(last) && /^(?:that|this|it|which|and that|so that)(?:'s|\s)/i.test(last)
+          && /\b(?:is|was|matters|shows|says|counts|means|bring|offer|do)\b/i.test(last)) { add('a short closing line that only restates', 'letter', last); break; }
+      }
+    }
+    return found;
+  }
+
+  function coverLetterRestatesCv(cvText, coverText, threshold) {
+    const limit = typeof threshold === 'number' ? threshold : 0.4;
+    const bullets = String(cvText || '').split('\n')
+      .filter((l) => /^\s*[\u2022\-*]/.test(l) && l.trim().split(/\s+/).length > 6);
+    const paras = String(coverText || '').split(/\n+/)
+      .filter((l) => l.trim().split(/\s+/).length > 12);
+    if (!bullets.length || !paras.length) return [];
+    const found = [];
+    for (const para of paras) {
+      const A = _contentWords(para);
+      if (A.size < 5) continue;
+      let best = null, bestScore = 0;
+      for (const bullet of bullets) {
+        const B = _contentWords(bullet);
+        if (!B.size) continue;
+        let shared = 0;
+        for (const w of A) if (B.has(w)) shared += 1;
+        const score = shared / Math.min(A.size, B.size);
+        if (score > bestScore) { bestScore = score; best = bullet.trim(); }
+      }
+      if (bestScore >= limit) {
+        found.push({ paragraph: para.trim(), bullet: best, overlap: Math.round(bestScore * 100) });
+      }
+    }
+    return found;
+  }
+
+  // ===================================================================
+  // THE HEADER IS FIVE LINES AND NONE OF THEM REPEATS
+  // -------------------------------------------------------------------
+  // A real CV went out reading
+  //
+  //   Maxmilliam Okafor
+  //   Grupo QuintoAndar
+  //   Grupo QuintoAndar
+  //   Dublin, IE (open to relocation) | +353 ... | Email: max@...
+  //   Dublin, Ireland | +353 ... | Email: max@...
+  //
+  // The employer's name where the role belongs, twice, above two contact
+  // lines. Several passes write into this block -- the model writes a
+  // headline, the extension inserts one, the location pass rewrites the
+  // contact line -- and each checked only the one line it cared about,
+  // so no pass ever saw the block as a whole.
+  //
+  // This is that missing pass. It looks only at the header, only
+  // removes, and leaves the first of anything it keeps.
+  function tidyHeader(cvText, jdCompany) {
+    const text = String(cvText || '');
+    if (!text) return { text, removed: [] };
+    const lines = text.split('\n');
+
+    let nameAt = -1;
+    for (let i = 0; i < lines.length; i += 1) {
+      if (lines[i].trim()) { nameAt = i; break; }
+    }
+    if (nameAt === -1) return { text, removed: [] };
+
+    // The header runs to the first section heading or the first blank
+    // line after real content, whichever comes first. Eight lines is a
+    // ceiling, not a target: no CV header is longer than that.
+    let end = nameAt + 1;
+    while (end < lines.length && end < nameAt + 9) {
+      const l = lines[end];
+      if (!l.trim()) break;
+      if (_ANY_HEAD.test(l)) break;
+      end += 1;
+    }
+    const block = lines.slice(nameAt, end);
+    if (block.length < 2) return { text, removed: [] };
+
+    const norm = (x) => String(x || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const company = norm(jdCompany);
+    const removed = [];
+    const kept = [];
+    const seen = new Set();
+    // Among contact lines, the fullest one wins: the location pass adds
+    // "(open to relocation)" to its copy, and dropping that copy would
+    // undo a correction another pass deliberately made.
+    // AN EMAIL ADDRESS, not "anything that looks contact-ish". A header
+    // legitimately carries a phone-and-email line AND a separate links
+    // line, and treating both as the same kind made the longer links
+    // line evict the phone number. Only lines bearing an address compete
+    // with each other, which is exactly the duplication seen live.
+    const isContact = (l) => l.indexOf('@') !== -1;
+    const contacts = block.filter(isContact);
+    const bestContact = contacts.slice().sort((a, b) => b.length - a.length)[0];
+    let contactKept = false;
+
+    for (let i = 0; i < block.length; i += 1) {
+      const line = block[i];
+      const key = norm(line);
+      if (i > 0 && key && seen.has(key)) { removed.push(line.trim()); continue; }
+      // The employer's name is not part of the candidate's header.
+      if (i > 0 && company && key === company) { removed.push(line.trim()); continue; }
+      if (i > 0 && isContact(line)) {
+        if (contactKept || line !== bestContact) { removed.push(line.trim()); continue; }
+        contactKept = true;
+      }
+      seen.add(key);
+      kept.push(line);
+    }
+    if (!removed.length) return { text, removed: [] };
+    return { text: lines.slice(0, nameAt).concat(kept, lines.slice(end)).join('\n'), removed };
+  }
+
+  /**
+   * THE TITLE IN THE HEADLINE IS NOT THE TITLE IN THE SUMMARY.
+   *
+   * A real scan of a delivered CV reported "The job title 'Customer
+   * Support Coach' was not found in your resume". It was found: line two
+   * of the text layer, literal selectable text, one clean hit. What the
+   * scanner means is narrower. It compares the posting's title against
+   * the titles it read out of the employment history, plus the summary,
+   * and a line standing on its own under the name parses as part of the
+   * name and contact block rather than as a position.
+   *
+   * So the title goes in the summary too, in the one form that does not
+   * claim a job that was never held. Only when the history does NOT
+   * already contain it: a candidate who has held the title is found
+   * through the employment block, and writing "candidate" over a genuine
+   * match sells it short.
+   */
+  function ensureTitleInSummary(cvText, jdTitle, jdCompany, jobText) {
+    // The old closing line, in the new words, so a saved CV that has it
+    // reads the same as a new one.
+    const text = String(cvText || '').replace(
+      /Interested in applying (?:this|my|these) (?:experience|skills?) to the (.+?) role(?:,\s*bringing \d+ years of relevant experience[^.]*)?\./gi,
+      (m0, t) => 'Bringing this experience to the ' + t + ' role.');
+    let title = normaliseJobTitle(jdTitle);
+    // "Senior Product Designer - CRO, London, UK role": the place is not
+    // part of the title.
+    try {
+      const CP = (typeof globalThis !== 'undefined' && globalThis.CvPolish)
+        || (typeof require === 'function' ? require('./cv-polish.js') : null);
+      if (CP && CP.cleanJobTitle && title) title = CP.cleanJobTitle(title) || title;
+    } catch (e) { /* keep the title as it is */ }
+    if (!text || !title) return { text, added: false };
+    const _same = (a, b) => {
+      const n = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const A = n(a), B = n(b);
+      return !!A && !!B && (A === B || A.indexOf(B) === 0 || B.indexOf(A) === 0);
+    };
+    if (_same(title, jdCompany)) return { text, added: false };
+
+    const lines = text.split('\n');
+
+    // The summary's extent.
+    let head = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (SUMMARY_HEADER_RE.test(lines[i].trim())) { head = i; break; }
+    }
+    if (head === -1) return { text, added: false };
+    let end = lines.length;
+    for (let i = head + 1; i < lines.length; i++) {
+      if (_ANY_HEAD.test(lines[i])) { end = i; break; }
+    }
+    let body = -1;
+    for (let i = head + 1; i < end; i++) {
+      if (lines[i].trim()) { body = i; break; }
+    }
+    if (body === -1) return { text, added: false };
+
+    // A SENIORITY WORD IS NOT A DIFFERENT PROFESSION.
+    //
+    // Without this, a Data Analyst applying for Senior Data Analyst got
+    // "Senior Data Analyst candidate with a background as a Software
+    // Engineer" bolted onto a summary that already opened "Data Analyst
+    // with five years in credit risk analytics" -- which is worse than
+    // the red X it was clearing, and led on the least relevant of his
+    // two real titles.
+    const _LEVEL = /^(?:senior|sr\.?|junior|jr\.?|lead|principal|staff|associate|assistant|deputy|chief|head of|entry[- ]level|graduate|trainee|intern)\s+/i;
+    const core = (s) => {
+      let out = String(s || '').trim();
+      for (let i = 0; i < 2 && _LEVEL.test(out); i++) out = out.replace(_LEVEL, '').trim();
+      return out;
+    };
+    const body14 = lines.slice(head + 1, end).join(' ').toLowerCase();
+    // Already said, in the summary itself, under this name or the same
+    // title without its level word.
+    // The level-stripped form is only usable as an "already said" test
+    // while it still names a profession. core("Principal Engineer") is
+    // "Engineer", which appears in most engineering summaries ever
+    // written, and matching on it silenced this pass on nearly every
+    // application. Two words or more, or the full title only.
+    const coreTitle = core(title);
+    const coreUsable = /\s/.test(coreTitle);
+    // As whole words: "software engineering" is not "Software Engineer".
+    const said = (w) => new RegExp('(?:^|[^a-z0-9])' + w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z0-9])').test(body14);
+    if (said(title) || (coreUsable && said(coreTitle))) {
+      return { text, added: false };
+    }
+
+    // The held titles, read the way ensureHeadline reads them, and the
+    // employers alongside them.
+    //
+    // A COMPANY NAME IS NOT A JOB TITLE, and a scrape hands one over
+    // often enough that ensureHeadline already refuses it. Comparing
+    // against jdCompany is not enough here: the caller does not always
+    // have one, and a CV whose history names Meta is all the evidence
+    // needed that "Meta" is not the role. Without this the summary
+    // opened "Meta candidate with a background as a Software Engineer."
+    let inExp = false;
+    const held = [];
+    const employers = [];
+    for (const l of lines) {
+      if (_EXP_HEAD.test(l)) { inExp = true; continue; }
+      if (_ANY_HEAD.test(l)) { inExp = false; continue; }
+      if (!inExp || !l.trim() || /^\s*[-•*]/.test(l)) continue;
+      if (ROLE_DATE_RE.test(l) || /\b(?:19|20)\d{2}\b/.test(l)) {
+        // "Meta January 2023 - Present", or "Meta | Engineer | 2023 -".
+        for (const part of l.split('|')) {
+          const name = part.replace(ROLE_DATE_RE, '')
+            .replace(/\b(?:19|20)\d{2}\b.*$/, '')
+            .replace(/[-–—,]+\s*$/, '').trim();
+          if (name && name.split(/\s+/).length <= 5) employers.push(name);
+        }
+        continue;
+      }
+      if (_TITLE_WORD.test(l) && l.trim().split(/\s+/).length <= 7) {
+        const clean = l.replace(/\s*\([^)]*\)\s*$/, '').trim();
+        if (clean && held.indexOf(clean) === -1) held.push(clean);
+      }
+    }
+    // Held it, under this name or a longer one ("Software Engineer II"
+    // answers a posting for "Software Engineer"). The history states it
+    // with dates, which is stronger than anything the summary could say.
+    // A title already held is still named: the owner wants the job title
+    // in the summary, where an ATS looks for it below the header.
+    if (employers.some((e) => _same(e, title))) return { text, added: false };
+    if (!held.length) return { text, added: false };
+
+    // AT THE END, NOT THE FRONT.
+    //
+    // A first version opened the summary with the title: "Customer
+    // Support Coach candidate with a background as a Software
+    // Engineer." Two passes downstream read the OPENING of a summary to
+    // decide what profession it announces, and both were right to.
+    // repairSummary took it for a claim to an unheld job and rebuilt the
+    // paragraph around it, producing "Meta candidate with a background
+    // as a Software Engineer" on a payroll application.
+    // summaryNamesAnotherProfession went permanently silent, because
+    // every summary now led with the target.
+    //
+    // A closing line leaves the opening saying what it said -- the real
+    // profession, which is what those two passes need to see -- and
+    // still puts the exact title in the summary.
+    //
+    // It claims nothing. Not the title, not a number of years, not a
+    // level. "Applying that experience to X" is true of anyone who
+    // pressed send.
+    let last = body;
+    for (let i = body; i < end; i++) if (lines[i].trim()) last = i;
+
+    // NO NUMBER OF YEARS. "Bringing 9 years of relevant experience" can
+    // read as overqualified, counts roles that are not relevant, and the
+    // dates in the experience section already say it. The owner asked for
+    // the plain line only.
+    const sentence = 'Bringing this experience to the ' + title + ' role.';
+    lines[last] = lines[last].replace(/\s+$/, '').replace(/([^.!?])$/, '$1.')
+      + ' ' + sentence;
+    return { text: lines.join('\n'), added: true, sentence };
+  }
+
+  // One title line restating another: the shorter is where the longer
+  // starts, and is at least three words, so "Engineer" never swallows
+  // "Engineering Manager, Payments".
+  function _sharesTitlePrefix(x, y) {
+    const A = String(x || '').trim().toLowerCase(), B = String(y || '').trim().toLowerCase();
+    if (!A || !B) return false;
+    const [short, long] = A.length <= B.length ? [A, B] : [B, A];
+    return short.split(/\s+/).length >= 3 && long.indexOf(short) === 0
+      && (long.length === short.length || /^[\s,(\-–|:]/.test(long.slice(short.length)));
+  }
+
+  function ensureHeadline(cvText, jdTitle, jdCompany) {
     const text = String(cvText || '');
     if (!text) return { text, added: false };
     const lines = text.split('\n');
@@ -1259,9 +2720,38 @@
     // every real title with its dates, and the posting's own words in
     // the first line the screener reads is worth more than the
     // distinction.
-    if (title) {
+    // A COMPANY NAME IS NOT A JOB TITLE.
+    //
+    // A real CV went out reading
+    //
+    //   Maxmilliam Okafor
+    //   Grupo QuintoAndar
+    //   Grupo QuintoAndar
+    //
+    // because the scrape of that posting produced the employer's name
+    // where the role should be, and this accepted whatever it was given.
+    // The first line a screener reads named their own company as the
+    // candidate's job title, twice.
+    //
+    // Comparing against the company is the precise test, and it costs
+    // nothing: a genuine title is never the employer's name. Falling
+    // through picks the closest held title instead, which is what the
+    // branch below already does when there is no posting title at all.
+    const _sameAsCompany = (a, b) => {
+      const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const A = norm(a), B = norm(b);
+      return !!A && !!B && (A === B || A.indexOf(B) === 0 || B.indexOf(A) === 0);
+    };
+    const titleIsCompany = _sameAsCompany(title, jdCompany);
+    if (titleIsCompany) {
+      try {
+        console.warn('[RecruiterAudit] The posting title scraped as the company name ('
+          + title + '); using a held title for the headline instead.');
+      } catch (e) { /* console is optional */ }
+    }
+    if (title && !titleIsCompany) {
       headline = title;
-    } else if (title && blob.indexOf(title.toLowerCase()) !== -1) {
+    } else if (title && !titleIsCompany && blob.indexOf(title.toLowerCase()) !== -1) {
       headline = title;
     } else {
       // ALL the held titles, then the one CLOSEST to the posting's
@@ -1287,7 +2777,8 @@
         }
       }
       if (held.length) {
-        const want = title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+        const want = (titleIsCompany ? '' : title)
+          .toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
         let best = held[0], bestScore = 0;
         for (const h of held) {
           const hw = h.toLowerCase().split(/[^a-z0-9]+/);
@@ -1299,16 +2790,88 @@
     }
     if (!headline) return { text, added: false };
 
+    // TWO WRITERS, TWO SPELLINGS, TWO LINES.
+    //
+    // A live CV went out reading
+    //
+    //   Maxmilliam Okafor
+    //   Manager, Payroll Operations - Sub Saharan
+    //   Manager, Payroll Operations
+    //
+    // because the tailoring model writes the target title on the line
+    // under the name (the prompt tells it to) AND the extension inserts
+    // its own copy above it. The two cleaned the scraped title
+    // differently, so neither recognised the other, and every check
+    // here only ever looked at ONE line -- nameAt + 1 -- so the second
+    // copy was never examined.
+    //
+    // The line after the headline is swept for a restatement of it: a
+    // short title-ish line that is a prefix of the headline, or that
+    // the headline is a prefix of. A contact line, a summary heading
+    // and an unrelated title are all left exactly where they are.
+    const _dropEcho = () => {
+      const settled = (lines[nameAt + 1] || '').trim().toLowerCase();
+      const after = (lines[nameAt + 2] || '').trim();
+      if (!settled || !after) return;
+      const a = after.toLowerCase();
+      if (after.indexOf('|') !== -1 || after.indexOf('@') !== -1) return;   // contact line
+      if (_ANY_HEAD.test(after)) return;                                    // a section heading
+      // Long posting titles run past eight words; a restatement of the
+      // line above is still one.
+      if (after.split(/\s+/).length > 8
+        && a !== settled && !_sharesTitlePrefix(a, settled)) return;
+      // NOT ONLY AN ECHO THAT LOOKS LIKE A TITLE.
+      //
+      // This required the repeated line to contain a word like
+      // "engineer" or "manager", so when the headline was a company name
+      // the duplicate underneath it was never examined and both shipped.
+      // An exact repeat of the line above is a duplicate whatever it
+      // says; the title-word test still guards the looser prefix match
+      // below, where a false positive would delete a real line.
+      // A LONG SHARED PREFIX IS A RESTATEMENT TOO. "Customer Advocacy &
+      // Customer Marketing Graduated Internship (12 months)" and the same
+      // title without "(12 months)" shipped one above the other, because
+      // "Internship" is not a title word. Three words matching from the
+      // start is not a coincidence a real line survives by.
+      const longPrefix = _sharesTitlePrefix(a, settled);
+      if (a !== settled && !_TITLE_WORD.test(after) && !longPrefix) return;
+      if (a === settled || settled.indexOf(a) === 0 || a.indexOf(settled) === 0) {
+        lines.splice(nameAt + 2, 1);
+      }
+    };
+
     // Already there, in any form? Adding a second one would read as a
     // stutter directly under the name.
     const next = (lines[nameAt + 1] || '').trim();
-    if (next && next.toLowerCase() === headline.toLowerCase()) return { text, added: false };
+    if (next && next.toLowerCase() === headline.toLowerCase()) {
+      _dropEcho();
+      return { text: lines.join('\n'), added: false };
+    }
     // A DIRTY COPY OF THE SAME HEADLINE IS A HEADLINE, NOT A CONTACT
     // LINE. The model writes the raw scraped title ("... | Datadog
     // Careers"); the branch below rejects any line containing a pipe as
     // contact details, so the clean headline was INSERTED above the
     // dirty one and the CV carried both. Same role, so replace.
-    if (next && headline && next.toLowerCase().indexOf(headline.toLowerCase()) === 0) {
+    // The same holds the other way round: the model's copy with the
+    // posting's "(12 months)" trimmed off is the same role, not a second
+    // line to keep underneath it.
+    if (next && headline && (next.toLowerCase().indexOf(headline.toLowerCase()) === 0
+      || (next.indexOf('|') === -1 && next.indexOf('@') === -1
+        && next.split(/\s+/).length <= 12 && _sharesTitlePrefix(next, headline)))) {
+      lines[nameAt + 1] = headline;
+      _dropEcho();
+      return { text: lines.join('\n'), added: false, replaced: true, headline, was: next };
+    }
+    // THE SLOT IS THE SLOT, TITLE WORD OR NOT. "Desktop Support" carries
+    // no word like Engineer or Manager, so the branch below did not see
+    // it as a headline and a second one went in above it: the CV read
+    // "IT Support Specialist / Desktop Support" under the name. A short
+    // line sitting between the name and the contact line is the line
+    // under the name, whatever words it uses.
+    const _afterNext = (lines[nameAt + 2] || '').trim();
+    const _contactBelow = /@|\||\+?\d[\d\s()-]{7,}|linkedin\.com|https?:\/\//i.test(_afterNext);
+    if (next && _contactBelow && !_TITLE_WORD.test(next) && next.indexOf('|') === -1 && next.indexOf('@') === -1
+      && !/\d/.test(next) && !_ANY_HEAD.test(next) && next.split(/\s+/).length <= 8) {
       lines[nameAt + 1] = headline;
       return { text: lines.join('\n'), added: false, replaced: true, headline, was: next };
     }
@@ -1349,11 +2912,13 @@
       // none, an existing line the history contains is left alone.
       if (!title && blob.indexOf(next.toLowerCase()) !== -1) return { text, added: false };
       lines[nameAt + 1] = headline;
+      _dropEcho();
       return { text: lines.join('\n'), added: false, replaced: true,
         headline, was: next };
     }
 
     lines.splice(nameAt + 1, 0, headline);
+    _dropEcho();
     return { text: lines.join('\n'), added: true, headline };
   }
 
@@ -1379,17 +2944,17 @@
   // than as aggressive targeting, which ends that application and any
   // future one at the same employer.
   //
-  // Relocation is a real and sayable thing. "Dublin, Ireland (open to
-  // relocation)" claims nothing untrue, keeps the candidate in the
-  // running for a role elsewhere, and reads as intent rather than as a
-  // residence. So the real location goes back on the page, and the
-  // willingness is stated in words.
+  // Relocation is a real and sayable thing. "Dublin, Ireland  |
+  // Relocating to London, United Kingdom" claims nothing untrue, keeps
+  // the candidate in the running for a role elsewhere, and reads as a
+  // plan rather than a residence. So the real location goes back on the
+  // page, and the move is stated in words beside it.
   //
   // Only ever the profile's own value. With no profile location to put
   // back this does nothing at all, because guessing is what produced
   // the problem.
   const _CONTACT_LINE = /[|·•]/;
-  function ensureTruthfulLocation(cvText, profileLocation, jobLocation) {
+  function ensureTruthfulLocation(cvText, profileLocation, jobLocation, citizenship, opts = {}) {
     const text = String(cvText || '');
     const real = String(profileLocation || '').replace(/\s+/g, ' ').trim();
     if (!text || !real) return { text, changed: false };
@@ -1405,7 +2970,12 @@
     }
     if (at === -1) return { text, changed: false };
 
-    const parts = lines[at].split(/\s*[|·•]\s*/).map((p) => p.trim()).filter(Boolean);
+    const before = lines[at].split(/\s*[|·•]\s*/).map((p) => p.trim()).filter(Boolean);
+    // A relocation segment from an earlier run is recomposed below, never
+    // kept, so a note written for last week's posting cannot survive
+    // into this one.
+    const RELOC_SEG = /^(relocating\b|open to relocat|willing to relocat)/i;
+    const parts = before.filter((p) => !RELOC_SEG.test(p));
     if (!parts.length) return { text, changed: false };
 
     // The location segment is the one that is not an email, a phone or a
@@ -1421,12 +2991,18 @@
     if (seg === -1) return { text, changed: false };
 
     const shown = parts[seg];
-    // Already the truth? A city match is enough: "Dublin, IE" and
-    // "Dublin, Ireland" are the same claim.
+    // A CORRECT CITY IS NOT THE END OF THE JOB.
+    //
+    // This returned here whenever the header already named the right
+    // city, which meant the relocation note could only ever appear on a
+    // run that was fixing a WRONG header. On a CV that already said
+    // "Dublin, Ireland" -- every run after the first -- a posting in
+    // Berlin got no note at all. The whole line is composed below and
+    // compared against what is there, so the only early exit is "what
+    // is there is already exactly right".
     const city = (s) => String(s).split(',')[0].trim().toLowerCase();
-    if (city(shown) === city(real)) return { text, changed: false };
 
-    // ── WHEN "(open to relocation)" IS WORTH SAYING ──────────────────
+    // ── WHEN A RELOCATION NOTE IS WORTH SAYING ───────────────────────
     //
     // It was appended whenever the posting's city differed from the
     // candidate's, which fired on two cases where it says nothing and
@@ -1447,24 +3023,128 @@
     // would not.
     const job = String(jobLocation || '').replace(/\s+/g, ' ').trim();
     const REMOTE = /\b(remote|anywhere|work from home|wfh|distributed|virtual)\b/i;
-    const countryOf = (v) => {
-      const bits = String(v).split(',').map((x) => x.trim()).filter(Boolean);
-      return (bits.length > 1 ? bits[bits.length - 1] : '').toLowerCase();
-    };
-    const ISO = { ie: 'ireland', gb: 'united kingdom', uk: 'united kingdom',
+    const ISO = { ie: 'ireland', gb: 'united kingdom', uk: 'united kingdom', england: 'united kingdom',
+      scotland: 'united kingdom', wales: 'united kingdom', 'northern ireland': 'united kingdom',
       us: 'united states', usa: 'united states', de: 'germany', fr: 'france',
       nl: 'netherlands', es: 'spain', it: 'italy', pt: 'portugal', br: 'brazil',
-      ca: 'canada', au: 'australia', in: 'india', sg: 'singapore', ch: 'switzerland' };
+      ca: 'canada', au: 'australia', in: 'india', sg: 'singapore', ch: 'switzerland',
+      be: 'belgium', at: 'austria', se: 'sweden', dk: 'denmark', fi: 'finland', no: 'norway',
+      pl: 'poland', lu: 'luxembourg', cz: 'czechia' };
     const norm = (c) => ISO[c] || c;
+    const COUNTRY_NAMES = new Set(Object.values(ISO).concat(['ireland', 'united kingdom', 'united states', 'germany', 'france',
+      'netherlands', 'spain', 'italy', 'portugal', 'belgium', 'austria', 'sweden', 'denmark', 'finland', 'norway', 'poland',
+      'switzerland', 'luxembourg', 'canada', 'australia', 'india', 'singapore', 'czechia', 'czech republic', 'greece', 'hungary', 'romania']));
+    const titleCase = (t) => String(t).toLowerCase().replace(/(^|[\s-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
+    // WHERE A POSTING IS, AS CITY AND COUNTRY.
+    //
+    // Sites write it many ways: "Berlin, Germany (Hybrid)", "Hybrid -
+    // London, England, United Kingdom; Manchester", and Workday's "UK -
+    // London" with the country first. That last one was read from its
+    // end ("IN" taken for India) and printed as it came: "Relocating to
+    // Uk - London, IN". A leading country code or name before a dash is
+    // now the country, and the city follows it.
+    const placeOf = (v) => {
+      let first = String(v).split(/\s*(?:;|\/|\bor\b)\s*/i)[0].replace(/\([^)]*\)/g, ' ')
+        .replace(/^\s*(hybrid|on[- ]?site|onsite|in[- ]office|office|remote)\s*[-–:,]?\s*/i, '').replace(/\s+/g, ' ').trim();
+      const lead = /^([A-Za-z][A-Za-z .]{1,30}?)\s+[-–]\s+(.+)$/.exec(first);
+      if (lead) {
+        const c = lead[1].trim().toLowerCase().replace(/\./g, '');
+        if (ISO[c] || COUNTRY_NAMES.has(c)) {
+          const city = lead[2].split(',')[0].trim();
+          return { city: /^[a-z\s-]+$|^[A-Z\s-]+$/.test(city) ? titleCase(city) : city, country: norm(c) };
+        }
+      }
+      const bits = first.split(',').map((x) => x.trim()).filter(Boolean);
+      const country = bits.length > 1 ? norm(bits[bits.length - 1].toLowerCase()) : '';
+      // "HQ - London", "Head Office - London": the office is not the city.
+      let city = bits[0] || '';
+      const office = /^(hq|head ?office|headquarters|main office|office|campus|site|location|base)\s+[-–]\s+(.+)$/i.exec(city);
+      if (office) city = office[2].trim();
+      return { city, country };
+    };
+    // "Berlin, Germany (Hybrid)" is in Germany, not "germany (hybrid)".
+    const countryOf = (v) => placeOf(v).country;
+    // Where an EU citizenship is an actual right to work. The UK is
+    // deliberately absent.
+    const _IN_EU = new Set(['ireland', 'germany', 'france', 'netherlands', 'spain',
+      'italy', 'portugal', 'belgium', 'austria', 'sweden', 'denmark', 'finland',
+      'poland', 'czechia', 'czech republic', 'greece', 'hungary', 'romania',
+      'bulgaria', 'croatia', 'slovakia', 'slovenia', 'estonia', 'latvia',
+      'lithuania', 'luxembourg', 'malta', 'cyprus']);
     const jobCountry = norm(countryOf(job));
     const realCountry = norm(countryOf(real));
     // Abroad only when BOTH countries are known and they differ. An
     // unknown country is not evidence of anything, so it says nothing.
     const abroad = !!job && !REMOTE.test(job)
       && !!jobCountry && !!realCountry && jobCountry !== realCountry;
-    parts[seg] = abroad ? real + ' (open to relocation)' : real;
-    lines[at] = parts.join('  |  ');
-    return { text: lines.join('\n'), changed: true, was: shown, now: parts[seg] };
+
+    // A REGION IS A PLACE TOO.
+    //
+    // "Europe", "EMEA" and "EU" name no country, so the test above said
+    // nothing and the header stayed silent -- on exactly the postings
+    // where a recruiter is choosing between candidates in several
+    // countries and wants to know who can start without a visa.
+    const REGION = /\b(europe|european|emea|eu[- ]wide|benelux|nordics|dach)\b/i;
+    const regional = !!job && !REMOTE.test(job) && !jobCountry && REGION.test(job);
+
+    // THE ADVANTAGE IS ONLY CLAIMED WHEN THE PROFILE STATES IT.
+    //
+    // "EU citizen" answers the question a European posting actually has
+    // -- can this person work here, and what does it cost us -- and it
+    // is worth more than a willingness to move. It is also a legal
+    // status, so it is never inferred from living in an EU country:
+    // residence is not citizenship, and a wrong claim here is a false
+    // statement on an application rather than an overreach.
+    const EU_CITIZEN = /\b(eu|european union)\s+citizen(ship)?\b/i;
+    const euCitizen = EU_CITIZEN.test(String(citizenship || ''));
+
+    // ── SAY WHERE, NOT "OPEN TO" ──────────────────────────────────────
+    //
+    // "(open to relocation)" read as a hedge: open to it is not doing it,
+    // and it sat inside the city, so the one line a recruiter reads first
+    // said two things at once. The header now states where the candidate
+    // lives, then, as its own segment, where they are going:
+    //
+    //   Dublin, Ireland  |  Relocating to London, United Kingdom  |  ...
+    //
+    // Only when the profile has not said no, and a date only when the
+    // profile gives one -- a start date is a commitment, never invented.
+    const willing = opts.willingToRelocate !== false
+      && !/^(no|false|n)$/i.test(String(opts.willingToRelocate || '').trim());
+    let reloc = '';
+    if ((abroad || regional) && willing) {
+      const REGION_NAME = { europe: 'Europe', european: 'Europe', 'eu-wide': 'Europe',
+        'eu wide': 'Europe', emea: 'EMEA', benelux: 'the Benelux', nordics: 'the Nordics', dach: 'DACH' };
+      let where;
+      if (regional) {
+        where = 'within ' + (REGION_NAME[(job.match(REGION) || [''])[0].toLowerCase()] || 'Europe');
+      } else {
+        // The first place the posting names, as city and country. "Hybrid
+        // - London, England, United Kingdom; Manchester" and "UK - London"
+        // both become "London, United Kingdom".
+        const pl = placeOf(job);
+        where = 'to ' + [pl.city, pl.country ? titleCase(pl.country) : ''].filter(Boolean).join(', ');
+      }
+      const date = String(opts.relocationDate || '').trim();
+      reloc = 'Relocating ' + where + (date ? ' from ' + date : '')
+        + (euCitizen && (regional || _IN_EU.has(jobCountry)) ? ' (EU citizen)' : '');
+    }
+
+    const next = parts.slice();
+    next[seg] = real;
+    if (reloc) next.splice(seg + 1, 0, reloc);
+    const want = reloc ? real + '  |  ' + reloc : real;
+    const was = [shown, ...before.filter((p) => RELOC_SEG.test(p))].join('  |  ');
+    if (next.join('  |  ') === before.join('  |  ')) return { text, changed: false };
+    lines[at] = next.join('  |  ');
+    return {
+      text: lines.join('\n'), changed: true, was, now: want,
+      // A header that named the wrong city is a correction; one that
+      // named the right city and gained a relocation note is not, and
+      // the report should not accuse the document of the first when it
+      // did the second.
+      corrected: city(shown) !== city(real),
+    };
   }
 
   // ===================================================================
@@ -1593,8 +3273,11 @@
   function _fits(cvText) {
     const G = (typeof window !== 'undefined' && window.DocxGenerator)
       || (typeof global !== 'undefined' && global.DocxGenerator);
+    // TWO PAGES AT FULL SIZE. The text is no longer shrunk to make one page
+    // (docx-generator.js), so a bullet is only spent when the CV would run
+    // past a second page; a CV with real experience on it keeps it.
     if (G && typeof G.measureCv === 'function') {
-      try { return !!G.measureCv(cvText).fitsOnePage; } catch (e) { return true; }
+      try { const m = G.measureCv(cvText); return !!m.fitsOnePage || !m.pageHeightTwips || m.heightTwips <= m.pageHeightTwips * 2; } catch (e) { return true; }
     }
     return true;
   }
@@ -2083,6 +3766,15 @@
     .replace(/\s*[–—]\s*/g, ' - ').replace(/\s*-\s*/g, ' - ')
     .replace(/\s{2,}/g, ' ').trim();
 
+  // The last year in a date or range: "Aug 2020 - Jun 2021" -> "2021".
+  // A course still running keeps what it says ("2024 - Present").
+  const _gradYear = (d) => {
+    const s = String(d || '');
+    if (/present|current|now|ongoing/i.test(s)) return '';
+    const ys = s.match(/\b(?:19|20)\d{2}\b/g);
+    return ys ? (/expected/i.test(s) ? 'Expected ' : '') + ys[ys.length - 1] : '';
+  };
+
   const _eduNorm = (s) => String(s || '').toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -2129,7 +3821,12 @@
       const next = (lines[at + 1] || '').trim();
       if (next && _HAS_YEAR.test(next) && next.split(/\s+/).length <= 6) continue;
 
-      inserts.push({ at, line: _prettyEduDate(dates) });
+      // THE GRADUATION YEAR ONLY (12 Nov). "August 2016 - July 2020" beside
+      // a job that started in 2017 reads as a timeline problem; "2020" is
+      // what a parser reads as the graduation date and all a recruiter
+      // needs. The application form's From/To fields are filled from the
+      // profile, not from the CV, so nothing is lost there.
+      inserts.push({ at, line: _gradYear(dates) || _prettyEduDate(dates) });
     }
     if (!inserts.length) return { text, added: 0 };
 
@@ -2318,31 +4015,44 @@
     return { text: out.join('\n'), cleaned };
   }
 
+  // "(Contract)" STAYS AFTER THE JOB TITLE.
+  //
+  // It used to be moved off the title into a bullet of its own, "- Contract.",
+  // so the title field held the title alone. On the page that bullet read
+  // as a broken line, the first thing under a role, and the owner asked for
+  // "AI Product Manager (Contract)" instead: a parser still reads the title
+  // (the parenthetical is a common shape), and a short role reads as a
+  // contract at a glance rather than as job hopping. So this now does the
+  // reverse: a lone employment-type bullet goes back after the title.
+  const _EMP_BULLET = /^\s*[-•*]\s*(contract|contractor|part[\s-]?time|freelance|temporary|temp|fixed[\s-]?term|interim|internship|seasonal|maternity cover|parental cover|secondment)(?:\s*,\s*[a-z\s-]+)*\.?\s*$/i;
+  function withEmploymentType(titleLine, label) {
+    const tag = ' (' + label.charAt(0).toUpperCase() + label.slice(1).replace(/\.*$/, '') + ')';
+    if (/\((?:contract|contractor|part[\s-]?time|freelance|temporary|temp|fixed[\s-]?term|interim|internship|seasonal|secondment)[^)]*\)/i.test(titleLine)) return titleLine;
+    const tab = titleLine.indexOf('\t');
+    return tab === -1 ? titleLine.replace(/\s*$/, '') + tag : titleLine.slice(0, tab).replace(/\s*$/, '') + tag + titleLine.slice(tab);
+  }
   function moveEmploymentType(cvText) {
     if (!cvText || typeof cvText !== 'string') return { text: cvText || '', moved: 0 };
     const lines = cvText.split('\n');
-    const out = [];
     let inExp = false, moved = 0;
     for (let i = 0; i < lines.length; i++) {
-      const line = lines[i];
-      const bare = line.trim();
-      if (_EXP_HEAD.test(bare)) { inExp = true; out.push(line); continue; }
-      if (inExp && _ANY_HEAD.test(bare) && !_EXP_HEAD.test(bare)) { inExp = false; out.push(line); continue; }
-
-      const m = (inExp && bare && !/^\s*[-*•]/.test(line)) ? line.match(_EMP_TYPE) : null;
-      if (!m) { out.push(line); continue; }
-
-      out.push(line.replace(_EMP_TYPE, ''));
-      // The date line, when there is one, must stay immediately under the
-      // title: that adjacency is how a parser binds a date to a role.
-      const next = lines[i + 1];
-      if (next && ROLE_DATE_RE.test(next.trim())) { out.push(next); i++; }
-      const label = m[1].replace(/\s+/g, ' ').trim();
-      out.push('- ' + label.charAt(0).toUpperCase() + label.slice(1) + '.');
+      const bare = lines[i].trim();
+      if (_EXP_HEAD.test(bare)) { inExp = true; continue; }
+      if (inExp && _ANY_HEAD.test(bare) && !_EXP_HEAD.test(bare)) { inExp = false; continue; }
+      const m = inExp ? _EMP_BULLET.exec(lines[i]) : null;
+      if (!m) continue;
+      // The title is the nearest non-bullet, non-date line above.
+      let t = i - 1;
+      while (t >= 0 && (!lines[t].trim() || ROLE_DATE_RE.test(lines[t].trim()))) t--;
+      if (t < 0 || /^\s*[-•*]/.test(lines[t])) continue;
+      lines[t] = withEmploymentType(lines[t], m[1].replace(/\s+/g, ' '));
+      lines.splice(i, 1);
+      i--;
       moved++;
     }
-    return { text: out.join('\n'), moved };
+    return { text: lines.join('\n'), moved };
   }
+
 
   /**
    * THE EMPLOYMENT TYPE NOW ARRIVES IN ITS OWN FIELD.
@@ -2772,6 +4482,188 @@
     return Object.assign({ text: lines.join('\n') }, stats);
   }
 
+  // ===================================================================
+  // A TOOL THE POSTING LISTS GOES INTO THE BULLET THAT LISTS ITS PEERS
+  // -------------------------------------------------------------------
+  // The posting asks for "Prometheus, Grafana, Loki, Tempo or
+  // Pyroscope". The CV already says "Established monitoring and alerting
+  // in Prometheus, Grafana and Datadog". Loki and Tempo went into the
+  // skills section only, so the one bullet where a reader and a keyword
+  // search both look for them did not carry them.
+  //
+  // The posting itself says which tools are peers: the ones it lists
+  // together. A missing tool is added INTO an existing list in a bullet
+  // that already names one of those peers, before its last item, so the
+  // sentence is unchanged apart from the list: "Prometheus, Grafana,
+  // Loki, Tempo and Datadog". Nothing is tacked onto the end of a bullet,
+  // no bullet gains more than two, and a tool with no peer in any bullet
+  // is left to the skills section, which the coverage pass guarantees.
+  // ===================================================================
+  const _TOOL_ITEM = /^(?:[A-Z][\w.+#-]*|[a-z]+[A-Z][\w.+#-]*|\d[\w.+#-]*)(?:\s+(?:[A-Z][\w.+#-]*|\d[\w.+#-]*)){0,2}$/;
+  function _esc(x) { return String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  function _strict(text, term) {
+    return new RegExp('(?<![\\p{L}\\p{N}_+#])' + _esc(term).replace(/\s+/g, '[\\s-]+')
+      + '(?![\\p{L}\\p{N}_+#])', 'iu').test(String(text || ''));
+  }
+  // The tools a posting lists alongside this one.
+  function _jdPeers(term, jdText) {
+    const out = [];
+    for (const clause of String(jdText || '').split(/[.;:!?\n]|\s[-–]\s|\(|\)/)) {
+      if (!_strict(clause, term)) continue;
+      for (const raw of clause.split(/\s*(?:,|\/|\bor\b|\band\b|&)\s*/)) {
+        const words = raw.trim().split(/\s+/);
+        const run = [];
+        for (let i = words.length - 1; i >= 0; i--) {         // the item ends the chunk
+          if (/^(?:[A-Z][\w.+#-]*|[a-z]+[A-Z][\w.+#-]*)$/.test(words[i])) run.unshift(words[i]); else break;
+        }
+        const item = run.slice(-3).join(' ');
+        if (item && item.toLowerCase() !== String(term).toLowerCase() && out.indexOf(item) === -1) out.push(item);
+      }
+    }
+    return out;
+  }
+  // The list in this bullet that contains `peer`, as [start, end) offsets.
+  function _listAround(bullet, peer) {
+    const m = new RegExp('(?<![\\p{L}\\p{N}_+#])' + _esc(peer) + '(?![\\p{L}\\p{N}_+#])', 'u').exec(bullet);
+    if (!m) return null;
+    const ITEM = '(?:[A-Z][\\w.+#-]*|[a-z]+[A-Z][\\w.+#-]*)(?:\\s(?:[A-Z][\\w.+#-]*|\\d[\\w.+#-]*)){0,2}';
+    const SEP = '(?:,\\s+|\\s+and\\s+|\\s+or\\s+|,\\s+and\\s+)';
+    let start = m.index, end = m.index + m[0].length;
+    for (;;) {
+      const left = new RegExp('(' + ITEM + ')' + SEP + '$', 'u').exec(bullet.slice(0, start));
+      if (!left) break;
+      start = left.index;
+    }
+    for (;;) {
+      const right = new RegExp('^' + SEP + '(' + ITEM + ')', 'u').exec(bullet.slice(end));
+      if (!right) break;
+      end += right[0].length;
+    }
+    const text = bullet.slice(start, end);
+    const items = text.split(/,\s+and\s+|,\s+|\s+and\s+|\s+or\s+/).map((x) => x.trim()).filter(Boolean);
+    // A lone tool ("Go based deployment tooling") is not a list to join.
+    return items.length >= 2 ? { start, end, items } : null;
+  }
+  // ONLY A TOOL YOUR PROFILE SHOWS GOES INTO A BULLET. A bullet's tool
+  // list is a claim about that piece of work: "(Python, Node.js, iOS and
+  // C++)" on a back-end bullet and "React Native" on a web tool came from
+  // the posting, not from you (4 Nov). opts.evidence is your saved profile
+  // and uploaded CV; a posting tool they never name is not written into
+  // your work. Without it nothing is woven, rather than guessing.
+  function weaveToolsIntoBullets(cvText, jobKeywords, jdText, opts) {
+    const text = String(cvText || '');
+    if (!text || !jdText) return { text, woven: [] };
+    const evidence = String((opts && opts.evidence) || '');
+    if (!evidence.trim()) return { text, woven: [] };
+    const TX = (typeof window !== 'undefined' && window.KeywordTaxonomy)
+      || (typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy : null);
+    const has = (t, k) => (TX && TX.appearsIn ? TX.appearsIn(t, k) : _strict(t, k));
+    const lines = text.split('\n');
+    // The experience bullets, where a tool is a claim about named work.
+    const bulletAt = [];
+    let inExp = false;
+    for (let i = 0; i < lines.length; i++) {
+      const bare = lines[i].trim();
+      if (_EXP_HEAD.test(bare)) { inExp = true; continue; }
+      if (_ANY_HEAD.test(bare)) { inExp = false; continue; }
+      if (inExp && /^[-•*▪◦]\s*\S/.test(bare)) bulletAt.push(i);
+    }
+    if (!bulletAt.length) return { text, woven: [] };
+    const expText = () => bulletAt.map((i) => lines[i]).join('\n');
+    const added = new Map();       // line index -> count
+    const woven = [];
+    // REQUIRED FIRST. Workday's HiredScore grades on the posting's basic
+    // (required) qualifications and shows the recruiter where in the work
+    // history each one is evidenced; a bullet takes at most two additions,
+    // so the required ones get those places before the preferred ones.
+    const required = (jobKeywords && !Array.isArray(jobKeywords) && Array.isArray(jobKeywords.highPriority)) ? jobKeywords.highPriority : [];
+    const order = [...new Set(required.concat(_flatKeywords(jobKeywords)).map((k) => String((k && (k.keyword || k.term)) || k || '').trim()).filter(Boolean))];
+    for (const kw of order) {
+      const term = String(kw || '').trim();
+      if (!term || !_TOOL_ITEM.test(term) || term.length > 30) continue;
+      // A word in capitals longer than an acronym ("MANAGE", from a
+      // shouted heading) is never a tool to write into a sentence.
+      if (/^[A-Z]{6,}$/.test(term)) continue;
+      if (has(expText(), term)) continue;              // already in a bullet
+      if (!has(evidence, term)) continue;              // you never named it
+      const cat = TX && TX.categoryOf ? TX.categoryOf(term) : null;
+      if (cat === 'Soft Skills' || cat === 'Domain Expertise') continue;
+      const peers = _jdPeers(term, jdText);
+      if (!peers.length) continue;
+      let best = null;
+      for (const i of bulletAt) {
+        if ((added.get(i) || 0) >= 2 || lines[i].length > 320) continue;
+        for (const peer of peers) {
+          const list = _listAround(lines[i], peer);
+          if (!list) continue;
+          const score = list.items.filter((it) => peers.some((p) => p.toLowerCase() === it.toLowerCase())).length;
+          if (!best || score > best.score) best = { i, list, score };
+          break;
+        }
+      }
+      if (!best) continue;
+      const { i, list } = best;
+      const items = list.items.slice();
+      // Before the last item, so the sentence's own "and X" still closes it.
+      items.splice(items.length - 1, 0, term);
+      const joined = items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
+      lines[i] = lines[i].slice(0, list.start) + joined + lines[i].slice(list.end);
+      added.set(i, (added.get(i) || 0) + 1);
+      woven.push({ keyword: term, line: lines[i].trim() });
+    }
+    return { text: woven.length ? lines.join('\n') : text, woven };
+  }
+
+  // ===================================================================
+  // ON A MANAGEMENT APPLICATION, EACH ROLE OPENS WITH THE PEOPLE
+  // -------------------------------------------------------------------
+  // An Engineering Manager, Observability CV carried "Mentored two junior
+  // engineers and an intern" as the fourth bullet at Meta and "Chaired
+  // the architecture review board ... mentored four consultants" as the
+  // last at Accenture. The reader of a management CV looks for the
+  // people first, and stopped reading each role before reaching them.
+  //
+  // Narrow on purpose, because the order of a role's bullets is the
+  // owner's own layout and is restored as such. Only on a people-
+  // management title; only ONE bullet per role moves, the first people
+  // bullet in the profile's order, to the top of that same role; never
+  // across roles; a role already opening with one is left as it is.
+  // ===================================================================
+  const _PEOPLE_TITLE = /\b(engineering manager|manager,?\s+(?:software\s+)?engineering|(?:head|director|vp|vice president)\s+(?:of\s+)?(?:engineering|technology|data|platform|analytics|infrastructure|software)|team lead(?:er)?|tech(?:nical)? lead manager|people manager|development manager|delivery manager|(?:engineering|data|analytics|platform) lead|cto|chief technology officer|chief data officer)\b/i;
+  const _PEOPLE_BULLET = /\b(mentor\w*|coach(?:ed|ing|es)?|line[- ]manag\w*|direct reports?|hired|hiring|trained \d+|trained (?:a |the )?(?:team|engineers|analysts|staff)|team of \w+|managed (?:a |the )?(?:team|engineers|analysts|staff|squad)|led (?:a |the )?(?:team|squad|group) of|chaired|performance reviews?|onboarded)\b/i;
+  function leadWithLeadership(cvText, jdTitle) {
+    const text = String(cvText || '');
+    if (!text || !_PEOPLE_TITLE.test(String(jdTitle || ''))) return { text, moved: 0 };
+    const lines = text.split('\n');
+    const BUL = /^\s*[-•*]\s*\S/;
+    let inExp = false, moved = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const bare = lines[i].trim();
+      if (_EXP_HEAD.test(bare)) { inExp = true; continue; }
+      if (_ANY_HEAD.test(bare)) { inExp = false; continue; }
+      if (!inExp || !BUL.test(lines[i])) continue;
+      // One role's bullets: the unbroken run starting here.
+      let j = i;
+      while (j + 1 < lines.length && BUL.test(lines[j + 1])) j++;
+      const run = lines.slice(i, j + 1);
+      if (run.length >= 2 && !_PEOPLE_BULLET.test(run[0])) {
+        const at = run.findIndex((l) => _PEOPLE_BULLET.test(l));
+        if (at > 0) {
+          const [b] = run.splice(at, 1);
+          run.unshift(b);
+          // The marker belongs to the position, not the sentence.
+          const mk = (l) => (l.match(/^(\s*[-•*]\s*)/) || ['', ''])[1];
+          const strip = (l) => l.replace(/^\s*[-•*]\s*/, '');
+          const markers = lines.slice(i, j + 1).map(mk);
+          run.forEach((l, k) => { lines[i + k] = markers[k] + strip(l); });
+          moved++;
+        }
+      }
+      i = j;
+    }
+    return { text: moved ? lines.join('\n') : text, moved };
+  }
+
   function attachEmploymentTypes(cvText, experience) {
     const text = String(cvText || '');
     if (!text || !Array.isArray(experience) || !experience.length) {
@@ -2826,10 +4718,9 @@
         const first = raw.split(',')[0].trim().toLowerCase();
         if (first && already.indexOf(first) !== -1) break;
 
-        const label = raw.charAt(0).toUpperCase() + raw.slice(1);
-        lines.splice(at, 0, '- ' + label.replace(/\.*$/, '') + '.');
+        // After the job title, as "(Contract)" (see moveEmploymentType).
+        lines[i + 1] = withEmploymentType(lines[i + 1], raw.split(',')[0].trim());
         attached++;
-        i = at;                       // resume past what was inserted
         break;
       }
     }
@@ -3086,6 +4977,18 @@
     if (at === -1) return null;
     const opening = String(lines[at + 1] || '').split(/\s+/).slice(0, 14).join(' ');
     if (!opening) return null;
+    // A SUMMARY THAT LEADS WITH THE TARGET IS NOT MIS-POSITIONED.
+    //
+    // This check is about what the first line ANNOUNCES. An opening of
+    // "Reinsurance Analyst candidate with a background as a Software
+    // Engineer" announces the right profession and then says, truthfully,
+    // where the candidate is coming from. Matching the first profession
+    // anywhere in fourteen words read that as a Software Engineer
+    // opening and told the owner to fix a sentence that was already
+    // doing the thing this exists to ask for.
+    if (new RegExp('^\\s*' + title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(opening)) {
+      return null;
+    }
     const m = opening.match(_PROFESSIONS);
     if (!m) return null;
     const claimed = m[0];
@@ -3115,6 +5018,681 @@
     }
     if (!better) return null;                   // nothing closer to suggest
     return { claimed, title, better };
+  }
+
+
+  // ===================================================================
+  // A SUMMARY THAT IS TRUE, SPECIFIC, AND ABOUT THIS APPLICATION
+  // -------------------------------------------------------------------
+  // A generated CV opened:
+  //
+  //   "Manager of Payroll Operations with a strong background in team
+  //    leadership and operational excellence, ensuring compliance and
+  //    accuracy in payroll delivery across multi-country environments."
+  //
+  // Two separate faults in twenty-eight words.
+  //
+  // IT IS NOT TRUE. The employment block underneath reads Software
+  // Engineer, AI Product Manager, Solutions Architect, Data Analyst.
+  // The candidate has never managed payroll operations. Every resume
+  // parser reads the first line of a summary as a claim about the
+  // person, and a recruiter who reads both sees someone describing a
+  // job they have not held.
+  //
+  // AND IT SAYS NOTHING. "Strong background", "operational excellence",
+  // "ensuring compliance and accuracy" -- no employer, no number, no
+  // year, nothing a screener can check or remember. It is the shape of
+  // a summary with the content removed, and it reads as generated,
+  // which is its own penalty.
+  //
+  // So the summary is judged on both, and rebuilt from FACTS when it
+  // fails either: the titles the history contains, the years it spans,
+  // the employers in it, the requirements of this posting the CV
+  // genuinely satisfies, and the strongest quantified thing the
+  // candidate has actually done. Nothing in the rebuilt sentence comes
+  // from anywhere but the document it is summarising.
+  // ===================================================================
+
+  // A profession named in an opening clause, e.g. "Manager of Payroll
+  // Operations with...", "Accomplished Software Engineer who...".
+  function _openingProfession(sentence) {
+    const opening = String(sentence || '').split(/\s+/).slice(0, 14).join(' ');
+    const known = opening.match(_PROFESSIONS);
+    if (known) return known[0];
+    // A CLOSED LIST CANNOT CATCH THE TITLE THAT WAS ACTUALLY INVENTED.
+    //
+    // _PROFESSIONS names twenty-odd disciplines, and the fabrication
+    // that prompted all of this -- "Manager of Payroll Operations" --
+    // is in none of them. So the check that exists to catch an unheld
+    // title did not fire on the clearest example of one, and it was
+    // only the separate "says nothing checkable" test that caught the
+    // sentence at all. Give the same summary one figure and it would
+    // have shipped.
+    //
+    // The generic reading takes whatever sits before the first "with",
+    // "working", "who" or comma, provided it contains a title noun --
+    // the same detector used to read titles out of the employment
+    // block, so both halves of the comparison are found the same way.
+    const head = opening.split(/\s+(?:with|working|who|that|bringing|delivering|specialis|specializ)/i)[0]
+      .replace(/[,.;:].*$/, '')
+      .replace(/^(?:an?|the|accomplished|experienced|seasoned|senior|highly|proven|results[- ]driven|dynamic|motivated)\s+/i, '')
+      .trim();
+    if (!head || head.split(/\s+/).length > 6) return '';
+    return _TITLE_WORD.test(head) ? head : '';
+  }
+
+
+  // ── A SUMMARY THAT IS TRUE, CHECKABLE, AND STILL NOT ENGLISH ────────
+  //
+  // The two tests in repairSummary judge CONTENT: does it claim a
+  // profession the history does not hold, and does it say anything a
+  // screener can check. A sentence can pass both and still be
+  // unreadable, and one did, on a live application:
+  //
+  //   "AI Product Manager working across compliance and end-to-end.
+  //    Impression reporting, cutting the overnight run from six hours
+  //    to under one hour; replaced a 40-tab Excel reporting pack with
+  //    a Power BI and Tableau suite."
+  //
+  // Every fact in it is true and it carries three figures, so neither
+  // test fired. It is still the first thing a recruiter reads, and
+  // "working across compliance and end-to-end" has no object while
+  // "Impression reporting, cutting the overnight run" has no verb.
+  //
+  // The checks below are deliberately narrow, because the accepted CV
+  // voice IS elliptical. "Software engineer with nine years across
+  // three employers." has no finite verb and is correct. "Trained 24
+  // analysts in SQL and Power BI." has no subject and is correct. Only
+  // these three shapes are faults.
+
+  // A modifier standing where a noun is required: "across compliance
+  // and end-to-end", "with day-to-day". Closed and dull on purpose --
+  // these are the words this generator actually reaches for.
+  const _DANGLING_MODIFIER = /\b(?:and|across|with|in|on|for|through|of)\s+(?:the\s+)?(?:end[-\s]?to[-\s]?end|day[-\s]?to[-\s]?day|cross[-\s]?functional|best[-\s]?in[-\s]?class|hands[-\s]?on|fast[-\s]?paced|high[-\s]?level|full[-\s]?stack|end[-\s]?user)\s*(?=[.,;:]|$)/i;
+
+  // Verbs a CV summary actually uses in a finite form. A clause with a
+  // gerund and none of these has no verb at all.
+  //
+  // The present-tense entries are -s FORMS ONLY. "Run", "lead", "build",
+  // "hold", "cover" and "drive" are all ordinary nouns, and accepting
+  // the bare form meant "cutting the overnight run" contained a verb:
+  // the verbless test then passed the exact sentence it was written
+  // for. A bare present-tense verb needs a plural subject, which this
+  // elliptical voice almost never has.
+  const _FINITE_VERB = /\b(?:is|are|was|were|has|have|had|will|would|can|could|does|do|did|brings|holds|leads|runs|owns|builds|delivers|manages|supports|drives|spans|covers|combines|specialises|specializes|built|led|ran|delivered|rebuilt|replaced|trained|automated|reduced|raised|designed|developed|managed|owned|established|authored|chaired|mentored|integrated|defined|collected|redesigned|architected|acted|held|rewrote|shipped|launched|migrated|introduced|negotiated|resolved|improved|created|produced|maintained|coordinated|oversaw)\b/i;
+
+  /**
+   * A clause whose only verb is a participle: "Impression reporting,
+   * cutting the overnight run from six hours to under one hour".
+   *
+   * Requires the noun-phrase-then-participle shape AND the absence of
+   * any finite verb, so an ordinary sentence that merely contains a
+   * gerund is untouched.
+   */
+  function _isVerbless(clause) {
+    const s = String(clause || '').trim();
+    if (!s) return false;
+    if (_FINITE_VERB.test(s)) return false;
+    return /^[A-Z][A-Za-z]*(?:\s+[A-Za-z]+){0,4},\s+\w+ing\b/.test(s);
+  }
+
+  /**
+   * Is this summary ungrammatical in one of the ways that recur?
+   *
+   * Clauses are split on semicolons as well as sentence ends, because
+   * the fault in the reported summary was the half BEFORE the
+   * semicolon: "Impression reporting, cutting the overnight run ...;
+   * replaced a 40-tab Excel pack". The second half is a fine CV clause
+   * and carried a finite verb, which hid the fragment in front of it.
+   *
+   * A semicolon is NOT itself a fault. "Cut the month-end close from
+   * nine working days to three; rebuilt the credit risk suite" is
+   * parallel ellipsis, which is how a strong summary is written, and is
+   * exactly what the rebuilder below composes on purpose.
+   */
+  function summaryReadsBroken(sentence) {
+    const s = String(sentence || '').trim();
+    if (!s) return '';
+    if (_DANGLING_MODIFIER.test(s)) return 'dangling';
+    for (const clause of s.split(/(?<=[.!?])\s+|;\s+/)) {
+      if (_isVerbless(clause)) return 'verbless';
+    }
+    return '';
+  }
+
+  const _MONTHS_RE = '(?:January|February|March|April|May|June|July|August|September'
+    + '|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)';
+  const _STARTS_WITH_DATE = new RegExp('^\\s*(?:' + _MONTHS_RE + '\\b|\\d{1,2}[/-]|(?:19|20)\\d{2}\\b)', 'i');
+  const _DATE_START = new RegExp('\\s+(?:' + _MONTHS_RE + '\\b|\\d{2}/|(?:19|20)\\d{2}\\b)', 'i');
+  const _MONTH_ONLY = new RegExp('^\\s*' + _MONTHS_RE + '\\s*$', 'i');
+  const _SPELLED_NUMBER = /\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|hundred|thousand|million|billion)\b/i;
+
+  /** Titles, employers and the span the experience block actually states. */
+  function _historyFacts(cvText) {
+    const lines = String(cvText || '').split('\n');
+    const titles = [], companies = [], years = [], achievements = [];
+    // Which role each achievement sits under, 0 for the most recent, and
+    // that role's title: the summary prefers recent work in a related role.
+    const roleOf = new Map();
+    let role = -1, roleTitle = '';
+    let inExp = false, ongoing = false, pending = '';
+    for (const raw of lines) {
+      const l = raw.trim();
+      if (_EXP_HEAD.test(l)) { inExp = true; continue; }
+      if (_ANY_HEAD.test(l)) { inExp = false; continue; }
+      if (!inExp || !l) continue;
+      if (/^[-•*]/.test(l)) {
+        // A NUMBER SPELLED OUT IS STILL A NUMBER. "Cut the month-end
+        // cycle from nine working days to three" is the strongest
+        // sentence on some CVs and carries no digit at all, so a
+        // digits-only test threw it away before it could be considered.
+        if (/\d/.test(l) || _SPELLED_NUMBER.test(l)) {
+          const a = l.replace(/^[-•*]\s*/, '').trim();
+          achievements.push(a);
+          if (!roleOf.has(a)) roleOf.set(a, { role: Math.max(0, role), title: roleTitle });
+        }
+        continue;
+      }
+      const found = l.match(/\b(19|20)\d{2}\b/g);
+      if (found) {
+        role++;
+        roleTitle = _TITLE_WORD.test(l.split(_DATE_START)[0]) ? l.split(_DATE_START)[0].replace(/[\s|,]+$/, '').trim() : '';
+        for (const y of found) years.push(parseInt(y, 10));
+        if (/present|current/i.test(l)) ongoing = true;
+        // "Meta January 2023 - Present" -- the employer is whatever sits
+        // in front of the first month or year. A line that STARTS with
+        // one is a bare date line and names no employer: taking the
+        // text before the date there produced companies called "August"
+        // and "January", which then appeared in the summary as places
+        // this person had worked.
+        if (_STARTS_WITH_DATE.test(l)) {
+          if (pending && !_MONTH_ONLY.test(pending) && companies.indexOf(pending) === -1) {
+            companies.push(pending);
+          }
+          pending = '';
+          continue;
+        }
+        const company = l.split(_DATE_START)[0].replace(/\s*[|,]\s*$/, '').trim();
+        if (company && !_MONTH_ONLY.test(company)
+          && company.split(/\s+/).length <= 5 && companies.indexOf(company) === -1) {
+          companies.push(company);
+        }
+        pending = '';
+        continue;
+      }
+      if (_TITLE_WORD.test(l) && l.split(/\s+/).length <= 7) {
+        // "Software Engineer\tDublin, Ireland": the place after the tab is not the title.
+        const clean = l.split('\t')[0].replace(/\s*\([^)]*\)\s*$/, '').trim();
+        if (clean && titles.indexOf(clean) === -1) titles.push(clean);
+        if (!roleTitle) roleTitle = clean.split('\t')[0].trim();
+        continue;
+      }
+      // A plain line inside the experience block, before a date line:
+      // the layout where the employer sits on its own row. Held until
+      // the date line confirms it, so a stray sentence is not banked.
+      if (l.split(/\s+/).length <= 5) pending = l.replace(/\s*[|,]\s*$/, '').trim();
+    }
+    let span = 0;
+    if (years.length) {
+      const from = Math.min.apply(null, years);
+      const to = ongoing ? new Date().getFullYear() : Math.max.apply(null, years);
+      span = Math.max(0, to - from);
+    }
+    return { titles, companies, years: span, achievements, roleOf };
+  }
+
+  function _spellNumber(n) {
+    const words = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven',
+      'eight', 'nine', 'ten', 'eleven', 'twelve'];
+    return words[n] || String(n);
+  }
+
+  /**
+   * Judge the summary, and rebuild it from the document's own facts
+   * when it is untrue or empty. Returns the unchanged text otherwise.
+   */
+  function repairSummary(cvText, opts) {
+    const o = opts || {};
+    const text = String(cvText || '');
+    const lines = text.split('\n');
+    const at = lines.findIndex((l) => SUMMARY_HEADER_RE.test(l.trim()));
+    if (at === -1) return { text, rebuilt: false };
+    const current = String(lines[at + 1] || '').trim();
+    if (!current || _ANY_HEAD.test(current)) return { text, rebuilt: false };
+
+    const facts = _historyFacts(text);
+    if (!facts.titles.length) return { text, rebuilt: false };
+
+    const wordsOf = (s) => String(s).toLowerCase().split(/[^a-z]+/).filter((w) => w.length > 3);
+    const held = facts.titles;
+    const heldBlob = held.join(' | ').toLowerCase();
+
+    // (a) Does the opening claim a profession the history does not contain?
+    const claimed = _openingProfession(current);
+    let untrue = '';
+    if (claimed) {
+      const cw = wordsOf(claimed);
+      const contained = cw.length > 0 && cw.every((w) => heldBlob.indexOf(w) !== -1);
+      if (!contained) untrue = claimed;
+    }
+
+    // (b) Does it say anything a screener can check? A figure. Adjectives
+    // are not substance.
+    //
+    // TWO THINGS THIS TEST USED TO GET WRONG, BOTH OF WHICH WOULD NOW
+    // DESTROY A GOOD SUMMARY RATHER THAN A BAD ONE.
+    //
+    // It counted an EMPLOYER NAME as substance. That was written before
+    // employer names were understood as a prestige signal to keep OUT
+    // of the summary, so the test was rewarding the very thing the
+    // rebuild removes -- and a correctly written summary, carrying no
+    // employer, looked hollow for exactly the reason it was right.
+    //
+    // And it demanded a DIGIT. "Cut the month-end close from nine
+    // working days to three" is the strongest sentence on the page and
+    // contains no numeral at all. With the tailoring service now
+    // enforcing this same shape before it responds, a spelled-out
+    // figure is what a conforming summary will often carry -- so a
+    // digits-only test would have this pass tearing down good server
+    // output and rebuilding it from scratch, every time.
+    const hollow = !/\d/.test(current) && !_SPELLED_NUMBER.test(current);
+
+    // (c) Is it English? True and checkable is not the same as readable,
+    // and the summary that prompted this was both and neither.
+    const broken = summaryReadsBroken(current);
+
+    if (!untrue && !hollow && !broken) return { text, rebuilt: false };
+
+    // ---- rebuild, from this document and nothing else ---------------
+    // THE OVERLAP HAS TO BE ON A WORD THAT MEANS SOMETHING.
+    //
+    // A payroll posting is "Manager, Payroll Operations", and the only
+    // held title sharing a word with it was "AI Product Manager" --
+    // matched on "manager", which half the job titles in the world
+    // contain. The summary then opened by calling an engineer an AI
+    // product manager on a payroll application, and paired it with an
+    // achievement from a different role entirely.
+    //
+    // A rank word is not evidence of a match. With none left to match
+    // on, the lead stays the CURRENT role, which is the conventional
+    // choice and the one a reader expects.
+    const GENERIC_TITLE_WORD = new Set(['manager', 'senior', 'junior', 'lead', 'principal',
+      'staff', 'head', 'chief', 'director', 'officer', 'specialist', 'associate',
+      'assistant', 'executive', 'consultant', 'analyst', 'engineer', 'coordinator',
+      'administrator', 'supervisor', 'team', 'global', 'group', 'deputy']);
+    const target = normaliseJobTitle(o.jdTitle || '');
+    const targetWords = wordsOf(target).filter((w) => !GENERIC_TITLE_WORD.has(w));
+    const overlap = (s) => wordsOf(s).filter((w) => targetWords.indexOf(w) !== -1).length;
+    let lead = held[0];
+    let best = 0;
+    for (const h of held) {
+      const score = overlap(h);
+      if (score > best) { best = score; lead = h; }
+    }
+
+    // ── WHAT THE SUMMARY DELIBERATELY LEAVES OUT ──────────────────────
+    //
+    // A first version of this built "Software Engineer with nine years
+    // across Meta, SolimHealth and Accenture." Everything in it was
+    // true and three of its four ingredients were bias levers.
+    //
+    //   EMPLOYER NAMES are a prestige signal. Meta triggers a halo,
+    //   SolimHealth means nothing to anyone, and putting them in the
+    //   first line invites a judgement about where someone has worked
+    //   before any judgement about what they did. They are already in
+    //   the employment block two inches below, so nothing is lost by
+    //   leaving them out of the sentence that frames everything.
+    //
+    //   TOTAL YEARS is an age proxy, and age is among the most
+    //   documented biases in hiring. It is also redundant: the dates
+    //   are on the page.
+    //
+    //   PLACE NAMES carry nationality and relocation assumptions.
+    //
+    // The mechanism underneath all three is the same. Bias operates on
+    // AMBIGUITY -- wherever a reader has to infer, they infer from what
+    // they already believe. A summary that hands over verifiable work
+    // leaves less room to fill in. So this one carries the discipline,
+    // the scope of the work, and outcomes with numbers on them, and it
+    // carries no adjective about the person at all: no "accomplished",
+    // no "strong background", no "results-driven". Those are where a
+    // reader's priors do the writing.
+    const parts = [];
+    let opener = lead;
+
+    // THE SKILLS LINE IS NOT EVIDENCE OF DOING THE WORK.
+    //
+    // A first version tested the whole document, so "payroll" -- which
+    // the coverage pass had just written into the skills section --
+    // came back as something this candidate "covers", and the rebuilt
+    // summary reintroduced exactly the claim it had been written to
+    // remove. A term earns a place in the summary only if the
+    // EXPERIENCE does it: the roles, the employers and the bullets. The
+    // skills section is a list of words; the experience is the work.
+    // Excluding everything except the experience block was not enough:
+    // the HEADLINE under the name carries the posting's title, so
+    // "payroll" was still found -- in the line whose whole purpose is
+    // to name the job being applied for. Only the experience counts.
+    const evidence = (() => {
+      const src = text.split('\n');
+      const out = [];
+      let inExp = false;
+      for (const raw of src) {
+        const l = raw.trim();
+        if (_EXP_HEAD.test(l)) { inExp = true; continue; }
+        if (_ANY_HEAD.test(l)) { inExp = false; continue; }
+        if (inExp) out.push(raw);
+      }
+      return out.join('\n');
+    })();
+
+    // The posting's own requirements that this CV genuinely satisfies,
+    // in the posting's words. Never a requirement it does not.
+    const asked = (o.jobKeywords && (o.jobKeywords.all || o.jobKeywords)) || [];
+    const TX = (typeof global !== 'undefined' && global.KeywordTaxonomy)
+      || (typeof window !== 'undefined' && window.KeywordTaxonomy) || null;
+    const covered = [];
+    for (const term of (Array.isArray(asked) ? asked : [])) {
+      const label = TX && TX.canonical ? TX.canonical(term) : String(term);
+      if (covered.length >= 3) break;
+      if (!label || covered.indexOf(label) !== -1) continue;
+      // "Working across Communication, Grafana and Prometheus" lists a
+      // trait as if it were a system. The scope clause names what the
+      // work was done ON; soft skills belong to the bullets that show
+      // them, not to this list.
+      if (_SOFT_VOCAB.test(String(label).trim())) continue;
+      const present = TX && TX.appearsIn ? TX.appearsIn(evidence, term)
+        : evidence.toLowerCase().indexOf(String(term).toLowerCase()) !== -1;
+      // The label's own casing: "SQL" and "Power BI" are not "sql" and
+      // "power bi", and a summary that lower-cases them looks careless
+      // in the line that is supposed to look most deliberate.
+      if (present) covered.push(label);
+    }
+    // The opener is assembled at the end, once the outcomes are known:
+    // see below.
+
+    // WHAT HAPPENED, WITH THE NUMBER ON IT.
+    //
+    // Two outcomes rather than one where the space allows, because a
+    // single figure reads as the one good thing and a pair reads as a
+    // pattern. Preferred by magnitude -- a bullet carrying a currency
+    // amount, a percentage or a multi-digit count says more than one
+    // that happens to contain a 3.
+    // RELEVANCE OUTRANKS SIZE.
+    //
+    // Scoring on the figure alone put "Trained 24 analysts across the
+    // London and Belfast offices in SQL and Power BI" on a Staff
+    // Software Engineer application -- true, quantified, and about a
+    // different job. A summary whose two halves are about different
+    // disciplines reads as assembled, which is what it is. A bullet
+    // that touches something the POSTING asked for is worth more than a
+    // bigger number about something it did not.
+    const relevance = (cut) => {
+      // Scored on the whole bullet: trimming "...by rebuilding the PySpark
+      // and Presto pipeline" off the sentence took "pipeline" out of the
+      // count, and the result lost to one about another discipline.
+      const stem = String(cut || '').replace(/[\s.;,]+$/, '');
+      const a = (facts.achievements || []).find((x) => stem && x.indexOf(stem) === 0) || cut;
+      let hits = 0;
+      for (const term of (Array.isArray(asked) ? asked : [])) {
+        const present = TX && TX.appearsIn ? TX.appearsIn(a, term)
+          : a.toLowerCase().indexOf(String(term).toLowerCase()) !== -1;
+        if (present) hits++;
+      }
+      return Math.min(hits, 2) * 4;
+    };
+    // A LONG BULLET STILL HAS A GOOD FIRST CLAUSE IN IT.
+    //
+    // Only two of this CV's seven quantified bullets were short enough
+    // to use, so the choice was made from a pool of two and relevance
+    // could not win. A bullet is written to be read whole on its own
+    // line; its opening clause is the claim, and the rest is the
+    // supporting detail the employment block already carries.
+    // Clause boundaries, in the order a sentence actually breaks at. A
+    // comma is the cleanest, but plenty of strong bullets carry their
+    // supporting detail after "by", "which" or "replacing" with no
+    // punctuation at all -- and a bullet that cannot be cut is a bullet
+    // that loses its place to a shorter, weaker one.
+    const _CUTS = [', ', '; ', ' by ', ' which ', ' that ', ' replacing ', ' while ', ' after '];
+    const shorten = (a, limit) => {
+      const max = limit || 170;
+      if (a.length <= max) return a;
+      const head = a.slice(0, max);
+      let cut = -1;
+      for (const mark of _CUTS) {
+        const at = head.lastIndexOf(mark);
+        if (at > cut) cut = at;
+      }
+      if (cut < 45) return '';
+      // " by replacing a manual rebuild" cuts at " replacing ", which
+      // leaves the sentence ending on "by". Any function word left
+      // dangling at the cut goes with it.
+      return head.slice(0, cut)
+        .replace(/[\s,;:-]+$/, '')
+        .replace(/\s+(?:by|which|that|while|after|and|with|for|to|in|on|of|from|a|an|the)$/i, '')
+        .trim();
+    };
+    // A TIGHT VERSION OF EACH, FOR WHEN TWO HAVE TO FIT.
+    //
+    // Two outcomes read as a pattern and one reads as an anecdote, but
+    // two full-length bullets do not fit two rendered lines. So each
+    // outcome also has a first-clause form: the claim without the
+    // supporting detail the employment block already carries. The pair
+    // is preferred whenever the tight forms fit, because the second
+    // figure is worth more than the first one's trailing clause.
+    const tight = (a) => {
+      // The FIRST clause boundary, searched across the whole sentence
+      // rather than inside the first ninety characters. A bullet whose
+      // opening claim runs to ninety-nine characters -- "...for a GBP
+      // 2.6bn consumer lending portfolio" -- had no boundary in the
+      // window, so it kept its full length, could not fit beside a
+      // second outcome, and lost its place to a shorter sentence
+      // carrying a far smaller number. The magnitude is the thing worth
+      // keeping; the trailing clause is not.
+      let at = -1;
+      for (const mark of _CUTS) {
+        const found = a.indexOf(mark);
+        if (found >= 45 && found <= 110 && (at === -1 || found < at)) at = found;
+      }
+      if (at !== -1) {
+        return a.slice(0, at).replace(/[\s,;:-]+$/, '')
+          .replace(/\s+(?:by|which|that|while|after|and|with|for|to|in|on|of|from|a|an|the)$/i, '')
+          .trim();
+      }
+      const cut = shorten(a, 92);
+      return (cut && cut.length >= 45) ? cut : a;
+    };
+    // RECENT WORK IN A RELATED ROLE FIRST (5 Nov). A Full Stack Engineer
+    // summary led with "moved four delivery teams to daily deployment" and
+    // "replaced a 40-tab Excel pack with Power BI" (an architect's and an
+    // analyst's results) over the current engineering role. The posting's
+    // terms still count most; then the role's fit to the target title,
+    // then how recent it is, then the figures.
+    const FAMILY = [/engineer|developer|programmer|sre|devops/, /architect/, /analyst|scientist/, /product|program|project/, /design/, /sales|account|business development/, /consult/, /market/, /recruit|talent|people|hr\b/];
+    const familyOf = (t) => FAMILY.findIndex((re) => re.test(String(t || '').toLowerCase()));
+    const targetFamily = familyOf(o.jdTitle || '');
+    const roleInfo = (a) => {
+      const m = facts.roleOf && facts.roleOf.get ? facts.roleOf : null;
+      if (!m) return null;
+      for (const [full, info] of m) if (full === a || full.indexOf(a) === 0) return info;
+      return null;
+    };
+    const placeWeight = (a) => {
+      const info = roleInfo(a);
+      if (!info) return 0;
+      // Tie-breakers: never enough to outrank a requirement or a figure.
+      const fit = targetFamily !== -1 && familyOf(info.title) === targetFamily ? 1 : 0;
+      return (fit + Math.max(0, 2 - info.role) * 0.5) / 100;
+    };
+    const weigh = (a) => placeWeight(a) + (
+        // SCALE IS THE DIFFERENTIATOR.
+        //
+        // Everyone applying has done things. What separates a shortlist
+        // from a pile is the SIZE of what somebody operated on -- a
+        // GBP 2.6bn portfolio, billions of requests a day, 47 services,
+        // 24 analysts. A screener remembers a magnitude; they do not
+        // remember "improved efficiency". So a bullet carrying scale
+        // outranks one carrying a bare two-digit count, and a bullet
+        // carrying a DELTA -- from nine days to three -- outranks both,
+        // because it states the before as well as the after.
+      relevance(a)
+        + (/\bfrom\b[^.]{0,40}\bto\b/i.test(a)
+          && (/\d/.test(a) || _SPELLED_NUMBER.test(a)) ? 4 : 0)
+        + (/[£$€]\s?\d|\b\d+(?:\.\d+)?\s?(?:bn|billion|m\b|million|k\b)/i.test(a) ? 3 : 0)
+        + (/\b(?:billions|millions|thousands)\b/i.test(a) ? 3 : 0)
+        + (/\d+\s?%/.test(a) ? 2 : 0)
+        + (/\b\d{2,}\b/.test(a) ? 1 : 0)
+    );
+    const scored = facts.achievements
+      // NOT .map(shorten): map passes the INDEX as the second argument,
+      // which arrived as the character limit and truncated every bullet
+      // to nothing.
+      .map((a) => shorten(a))
+      .filter((a) => a && a.length >= 40 && a.length <= 170
+        && (/\d/.test(a) || _SPELLED_NUMBER.test(a)))
+      .map((a) => ({ text: a, weight: weigh(a) }))
+      .sort((a, b) => (b.weight - a.weight) || (a.text.length - b.text.length));
+    // A PAIR BEATS ONE LONG ONE.
+    //
+    // Greedily taking the highest-weighted bullet first filled the
+    // budget with a single 168-character sentence and left no room for
+    // a second. Two outcomes read as a pattern; one reads as the one
+    // good thing that happened. So the best-scoring COMBINATION that
+    // fits is chosen, rather than the best-scoring first item.
+    // Reserve exactly what the opening line will take. Where the
+    // posting's requirements supply the scope the sentence is already
+    // known; only the fallback path below is unknown at this point, and
+    // it is bounded by the same shape.
+    const openerLen = covered.length >= 2
+      ? (lead + ' working across ' + covered.slice(0, 3).join(', ')).length + 6
+      : lead.length + 46;
+    const budget = 215 - openerLen;
+    const top = scored.slice(0, 8);
+    const lower = (a) => a.charAt(0).toLowerCase() + a.slice(1);
+    // TWO OUTCOMES, ONE SENTENCE.
+    //
+    // Written as two full stops the pair reads as bullets that escaped
+    // into the summary. Joined with a semicolon it reads as one claim
+    // with two pieces of evidence, which is how a strong summary is
+    // actually written -- and it costs three characters instead of two
+    // sentence openings.
+    const join = (picks) => picks.length === 2
+      ? tight(picks[0].text).replace(/\s*\.\s*$/, '') + '; '
+        + lower(tight(picks[1].text).replace(/\s*\.\s*$/, '')) + '.'
+      : picks[0].text.replace(/\s*\.\s*$/, '') + '.';
+    // Different work, not the same story twice. Two bullets that share
+    // most of their words are one outcome told twice, and the second
+    // spends the budget for nothing.
+    const distinct = (a, b) => {
+      const wa = new Set(String(a).toLowerCase().match(/[a-z]{5,}/g) || []);
+      const wb = String(b).toLowerCase().match(/[a-z]{5,}/g) || [];
+      const shared = wb.filter((w) => wa.has(w)).length;
+      return shared < Math.max(2, Math.min(wa.size, wb.length) * 0.5);
+    };
+    let bestPick = null, bestScore = -1;
+    for (let i = 0; i < top.length; i++) {
+      // Full first; the tight form when the full will not fit. Without
+      // this a 168-character bullet carrying "GBP 2.6bn" lost outright
+      // to a 65-character one about twelve dashboards, purely on length.
+      const full = join([top[i]]);
+      if (full.length + 1 <= budget && top[i].weight > bestScore) {
+        bestPick = [top[i]]; bestScore = top[i].weight;
+      } else {
+        const cut = { text: tight(top[i].text), weight: weigh(tight(top[i].text)) };
+        if (join([cut]).length + 1 <= budget && cut.weight > bestScore) {
+          bestPick = [cut]; bestScore = cut.weight;
+        }
+      }
+      for (let j = 0; j < top.length; j++) {
+        if (j === i || !distinct(top[i].text, top[j].text)) continue;
+        // A second outcome about nothing the posting asks for, beside one
+        // that is, reads as assembled: "moved four delivery teams...;
+        // replaced a 40-tab Excel pack" on a Full Stack Engineer CV (5 Nov).
+        if (top.some((x) => relevance(x.text) > 0) && (relevance(top[i].text) === 0 || relevance(top[j].text) === 0)) continue;
+        const pair = join([top[i], top[j]]);
+        // SCORED ON WHAT IS ACTUALLY EMITTED. The pair is written in
+        // its tight form, and tightening can cut the very figure the
+        // bullet was chosen for -- so a pair was once picked on the
+        // strength of a "£2.6bn" that the trimmed sentence no longer
+        // contained. Both halves are weighed as they will appear.
+        const score = weigh(tight(top[i].text)) + weigh(tight(top[j].text)) + 1;
+        if (pair.length + 1 <= budget && score > bestScore) {
+          bestPick = [top[i], top[j]]; bestScore = score;
+        }
+      }
+    }
+    // ── THE OPENING LINE IS THE ONE THAT DECIDES ─────────────────────
+    //
+    // A screener gives a summary a few seconds. "AI Product Manager."
+    // on its own is a category label -- it says what to file this under
+    // and gives no reason to read the next line, which is the
+    // definition of a summary that gets skimmed past.
+    //
+    // Where the posting's own requirements are evidenced by the
+    // experience, those are the scope: they are what this reader is
+    // looking for, in their words, and they are true. Where NONE are --
+    // which is what happens on a role outside the candidate's field --
+    // the scope is taken from the outcomes themselves rather than left
+    // blank, so the line still says what this person works on.
+    // WHERE THE POSTING'S REQUIREMENTS ARE NOT EVIDENCED, SAY NOTHING.
+    //
+    // A version of this filled the gap by lifting noun phrases out of
+    // the chosen bullets, and produced "AI Product Manager working
+    // across Audit, PySpark and Presto pipeline and behind impression
+    // reporting." Every fragment came from the CV and the sentence was
+    // gibberish -- worse than the bare title it was written to improve,
+    // and exactly the kind of line a reader stops at for the wrong
+    // reason. A scope clause is only written when the posting's own
+    // requirements supply it; otherwise the outcomes carry the sentence
+    // on their own, which they do perfectly well.
+    const scope = covered.slice(0, 3);
+    if (scope.length >= 2) {
+      opener += ' working across ' + scope.slice(0, -1).join(', ')
+        + ' and ' + scope[scope.length - 1];
+    }
+    // One term reads worse than none -- "AI Product Manager working in
+    // audit" names a scope narrower than the job and invites the
+    // question of what else there is. Two or more reads as a remit.
+    parts.push(opener.replace(/\s+/g, ' ').trim() + '.');
+    if (bestPick) parts.push(join(bestPick));
+
+    const rebuilt = parts.join(' ').replace(/\s+/g, ' ').trim();
+
+    // NEVER REPLACE A SENTENCE WITH A WORSE ONE.
+    //
+    // A false claim has to go whatever replaces it. But "says nothing
+    // checkable" is a quality judgement, and on a CV with one employer
+    // and no quantified bullet the rebuild came out at forty-two
+    // characters -- shorter and thinner than the sentence it was
+    // deleting. So the hollow path has to earn the swap: the
+    // replacement must be a real summary, and must actually carry the
+    // substance the original was missing.
+    // This holds for the untrue path too. A false opening has to go --
+    // but swapping "Experienced Software Engineer..." for a
+    // forty-two-character line naming one employer and no achievement
+    // trades one bad summary for another, and the CV is no better off.
+    // Where the document cannot supply a stronger sentence, the
+    // separate summary-names-another-profession warning names the
+    // closer true title and leaves the writing to its author.
+    // "from six hours to under one" is a quantified outcome with no
+    // digit in it. Requiring a numeral here threw away a perfectly good
+    // rebuild and left the empty sentence standing.
+    const substantial = rebuilt.length >= 100
+      && (/\d/.test(rebuilt) || _SPELLED_NUMBER.test(rebuilt));
+    if (!substantial) return { text, rebuilt: false, couldNotImprove: true };
+    // And the replacement has to be English itself. A rebuild that
+    // trips the same reading tests is not an improvement on a sentence
+    // that trips them, however true its facts are.
+    if (summaryReadsBroken(rebuilt)) {
+      return { text, rebuilt: false, couldNotImprove: true };
+    }
+
+    lines[at + 1] = rebuilt;
+    return {
+      text: lines.join('\n'), rebuilt: true,
+      reason: untrue ? 'untrue' : (broken || 'hollow'),
+      claimed: untrue, was: current, now: rebuilt,
+    };
   }
 
   function scoreSevenFilters({ cvText, jdText, jdTitle, jobKeywords, warnings }) {
@@ -3424,6 +6002,21 @@
     let summary = summaryLines.join(' ').trim();
     let removedSentences = 0;
 
+    // THE CLOSING LINE IS KEPT WHATEVER ELSE IS CUT. "Interested in applying
+    // this experience to the X role." is the one sentence carrying the
+    // posting's title; when the model had already written it, nothing
+    // re-added it, and the two-line cap cut it as the last sentence.
+    // It is set aside, the rest is cut to what remains of the budget,
+    // and it goes back on the end.
+    let closing = '';
+    const CLOSE_RE = /\s*(?:Interested in applying this experience|Bringing this experience) to the [^.]*?\brole\b[^.]*\.\s*$/;
+    const cm = CLOSE_RE.exec(summary);
+    if (cm) {
+      closing = cm[0].trim();
+      summary = summary.slice(0, cm.index).trim();
+      maxChars = Math.max(120, maxChars - closing.length - 1);
+    }
+
     // Strip "looking to / seeking / open to" sentences first.
     const before = summary;
     summary = summary.replace(LOOKING_SENTENCE_RE, '').replace(/\s{2,}/g, ' ').trim();
@@ -3486,6 +6079,7 @@
       clamped = true;
     }
 
+    if (closing) summary = (summary ? summary.replace(/([^.!?])$/, '$1.') + ' ' : '') + closing;
     const newLines = [...lines.slice(0, headerIdx + 1), summary, ...lines.slice(endIdx)];
     return { text: newLines.join('\n'), clamped, removedSentences };
   }
@@ -3691,6 +6285,92 @@
     'YYYY-MM': /\b\d{4}-(0[1-9]|1[0-2])\b/g,
     'MM-YYYY': /\b(0[1-9]|1[0-2])-\d{4}\b/g,
   };
+
+  // THE SAME WORD, NOT FIVE TIMES. Measured on seven real tailored CVs:
+  // "cutting" four times, "rather than" four, "authored" four, "daily"
+  // five, "Led" opening three bullets. Enhancv's checker flags exactly
+  // this, and a recruiter reading the page notices it before anything
+  // else. From the third use on, a style word gets a plain synonym, in
+  // rotation. Never a word the posting uses (that is a keyword), never a
+  // number, never outside the bullets.
+  const _VARY = {
+    cutting: ['reducing', 'lowering'], cut: ['reduced', 'lowered'], cuts: ['reduces', 'lowers'],
+    reduced: ['cut', 'lowered'], reducing: ['cutting', 'lowering'],
+    'rather than': ['instead of'],
+    authored: ['wrote', 'drafted'], authoring: ['writing', 'drafting'],
+    every: ['each'], daily: ['each day'],
+    led: ['headed', 'directed'], leading: ['heading', 'directing'],
+    built: ['developed', 'created'], building: ['developing', 'creating'],
+    managed: ['oversaw', 'ran'], managing: ['overseeing', 'running'],
+    developed: ['built', 'created'], created: ['built', 'produced'],
+    delivered: ['shipped', 'completed'], delivering: ['shipping', 'completing'],
+    increased: ['raised', 'grew'], increasing: ['raising', 'growing'],
+    implemented: ['introduced', 'rolled out'], ensured: ['made sure'],
+    collaborated: ['worked', 'partnered'], partnered: ['worked', 'collaborated'],
+  };
+  function varyRepetition(cvText, jdText, jobKeywords) {
+    const text = String(cvText || '');
+    if (!text) return { text, varied: [] };
+    const jd = String(jdText || '').toLowerCase() + ' ' + _flatKeywords(jobKeywords).join(' ').toLowerCase();
+    const inJd = (w) => new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/(?:ing|ed|s)$/, '') + '(?:e|ing|ed|s|es)?\\b').test(jd);
+    const lines = text.split('\n');
+    const isBullet = (l) => /^\s*[-•*]\s*\S/.test(l);
+    const varied = [];
+    for (const word of Object.keys(_VARY).sort((a, b) => b.length - a.length)) {
+      if (inJd(word)) continue;
+      const re = new RegExp('\\b' + word.replace(/ /g, '\\s+') + '\\b', 'gi');
+      let seen = 0, n = 0;
+      for (let i = 0; i < lines.length; i++) {
+        if (!isBullet(lines[i])) continue;
+        lines[i] = lines[i].replace(re, (m, at, whole) => {
+          const after = whole.slice(at + m.length);
+          // "daily" before a noun is an adjective ("the daily feed"), and
+          // "every" before a number is a rate ("every two weeks"): neither
+          // has a synonym that fits, so both are left as written.
+          if (word === 'daily' && !/^\s*(?:[,.;)]|$|by\b|across\b|for\b|in\b|at\b|and\b)/.test(after)) return m;
+          if (word === 'every' && /^\s*(?:\d|one|two|three|four|five|six|seven|eight|nine|ten|twelve|other|few|single)\b/i.test(after)) return m;
+          seen++;
+          if (seen <= 2) return m;
+          const alts = _VARY[word].filter((a) => !inJd(a));
+          if (!alts.length) return m;
+          const alt = alts[n++ % alts.length];
+          varied.push(word + ' -> ' + alt);
+          // Keep the case the word had: a bullet opener stays capitalised.
+          return /^[A-Z]/.test(m) ? alt.charAt(0).toUpperCase() + alt.slice(1) : alt;
+        });
+      }
+    }
+    return { text: lines.join('\n'), varied };
+  }
+
+  // ONE DATE FORMAT, WRITTEN OUT. Greenhouse reads start and end dates out
+  // of the employment history, and a CV that says "01/2023" on one role
+  // and "March 2019" on the next is the kind of mix those parsers misread.
+  // Where formats are mixed, every date on a role or education line (not
+  // inside a bullet, where "2010-12" may be a range of years) becomes
+  // "January 2023". The dates themselves never change, only how they are
+  // written.
+  const _MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function unifyDateFormats(text) {
+    const src = String(text || '');
+    if (!src || dateFormatAudit(src).consistent && !/\b(?:Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s+\d{4}\b/.test(src)) return { text: src, changed: 0 };
+    let changed = 0;
+    const full = (m) => { const n = parseInt(m, 10); return n >= 1 && n <= 12 ? _MONTHS[n - 1] : null; };
+    const out = src.split('\n').map((line) => {
+      if (/^\s*[-•*]/.test(line) || line.trim().length > 120 || !/\b(?:19|20)\d{2}\b/.test(line)) return line;
+      return line
+        .replace(/\b(0?[1-9]|1[0-2])\/((?:19|20)\d{2})\b/g, (all, m, y) => { const f = full(m); if (!f) return all; changed++; return f + ' ' + y; })
+        .replace(/\b((?:19|20)\d{2})-(0[1-9]|1[0-2])\b(?!-\d)/g, (all, y, m) => { changed++; return full(m) + ' ' + y; })
+        .replace(/\b(0[1-9]|1[0-2])-((?:19|20)\d{2})\b/g, (all, m, y) => { changed++; return full(m) + ' ' + y; })
+        .replace(/\b(Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)\.?(?=\s+(?:19|20)\d{2}\b)/g, (all, a) => {
+          const f = _MONTHS.find((x) => x.toLowerCase().startsWith(a.toLowerCase().slice(0, 3)));
+          if (!f || f === a) return all;
+          changed++;
+          return f;
+        });
+    });
+    return { text: out.join('\n'), changed };
+  }
 
   function dateFormatAudit(text) {
     if (!text) return { consistent: true, formats: [] };
@@ -4450,6 +7130,10 @@
   // in this system, holding exactly the blend of process and people
   // skills the relocation below would tear apart.
   const _SOFT_LABEL_RE = /^(soft skills?|interpersonal|personal skills?)$/i;
+  // The line that holds terms the taxonomy has no category for. "Additional
+  // Skills" is the older name and still appears on CVs this has already
+  // written, so both are recognised.
+  const _BUCKET_LABEL_RE = /^(additional skills?|core competenc(?:y|ies)|other skills?)$/i;
   const _MAX_PER_GROUP = 10;
   // What a soft skill actually is. Anything else under a soft-skills
   // label is a tool, a process or a domain -- real keywords that belong
@@ -4504,7 +7188,40 @@
       .trim();
   }
 
-  function sanitiseSkillsSection(cvText) {
+  // A REQUIREMENT THE POSTING ASKED FOR IS NEVER TRIMMED FOR LENGTH.
+  //
+  // This runs AFTER the coverage pass has written the posting's terms
+  // onto the skills lines, and it replaces the CV. So the ten-per-group
+  // readability cap was deleting keywords that had just been added for
+  // this application, from the document that actually gets sent, after
+  // the gauge had already measured the version that still had them.
+  // Same shape as every other silent-loss bug here: the number described
+  // a file that no longer existed.
+  //
+  // The cap still governs everything else, which is what keeps a skills
+  // line readable. It simply cannot cost this application a keyword.
+  function sanitiseSkillsSection(cvText, jobKeywords) {
+    const _protected = (() => {
+      const set = new Set();
+      try {
+        const TX = (typeof window !== 'undefined' && window.KeywordTaxonomy)
+          || (typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy : null);
+        for (const k of _flatKeywords(jobKeywords)) {
+          if (!k) continue;
+          set.add(_skillKey(k));
+          if (TX && typeof TX.keyOf === 'function') set.add('k:' + TX.keyOf(k));
+        }
+      } catch (e) {}
+      return set;
+    })();
+    const _isAsked = (item) => {
+      if (_protected.has(_skillKey(item))) return true;
+      try {
+        const TX = (typeof window !== 'undefined' && window.KeywordTaxonomy)
+          || (typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy : null);
+        return !!(TX && typeof TX.keyOf === 'function' && _protected.has('k:' + TX.keyOf(item)));
+      } catch (e) { return false; }
+    };
     const text = String(cvText || '');
     if (!text) return { text, dropped: 0, moved: 0, samples: [] };
     const lines = text.split('\n');
@@ -4566,7 +7283,9 @@
           moved++;
           continue;
         }
-        if (kept.length >= _MAX_PER_GROUP) { dropped++; samples.push(item0); continue; }
+        if (kept.length >= _MAX_PER_GROUP && !_isAsked(item)) {
+          dropped++; samples.push(item0); continue;
+        }
         seen.add(key);
         kept.push(item);
       }
@@ -4586,29 +7305,217 @@
       const own = groups.find((g) => _RELOCATED_LABEL.toLowerCase() === g.label.trim().toLowerCase());
       if (own && lines[own.at]) {
         lines[own.at] = lines[own.at].replace(/\s*$/, '') + ', '
-          + relocated.slice(0, _MAX_PER_GROUP).join(', ');
+          + relocated.slice(0, Math.max(_MAX_PER_GROUP,
+            relocated.filter(_isAsked).length)).join(', ');
       } else {
         lines[lastAt] = (lines[lastAt] === null ? '' : lines[lastAt] + '\n')
-          + indent + _RELOCATED_LABEL + ': ' + relocated.slice(0, _MAX_PER_GROUP).join(', ');
+          + indent + _RELOCATED_LABEL + ': ' + relocated.slice(0, Math.max(_MAX_PER_GROUP,
+            relocated.filter(_isAsked).length)).join(', ');
       }
     }
+    // ── A LABEL OVER ONE WORD IS NOT A GROUP ────────────────────────
+    //
+    // A real CV shipped:
+    //
+    //   Soft Skills: Empathy
+    //
+    // One word under a heading of its own. Every line above it carried
+    // four to ten members, so the eye stops there, and what it finds is
+    // a box somebody ticked. On a coaching posting, where the whole
+    // question is judgement about people, that line argues against the
+    // candidate more effectively than its absence would.
+    //
+    // Narrow on purpose. "Programming: Python" is an ordinary line and
+    // is left alone. This merges a BEHAVIOURAL singleton only, and only
+    // into another line of the same kind, because the alternative --
+    // folding it into whichever line comes next -- files Empathy under
+    // Cloud & DevOps.
+    {
+      const current = [];
+      for (let i = head + 1; i < end; i++) {
+        if (lines[i] === null) continue;
+        for (const part of String(lines[i]).split('\n')) {
+          const m = part.match(/^(\s*)([A-Za-z][A-Za-z &/+.]{1,40}?)(\s*:\s*)(\S.*)$/);
+          if (m) current.push({ at: i, raw: part, indent: m[1], label: m[2], sep: m[3], items: m[4] });
+        }
+      }
+      const kindOf = (label) => (_SOFT_LABEL_RE.test(label.trim()) ? 'soft'
+        : (_BUCKET_LABEL_RE.test(label.trim()) ? 'bucket' : ''));
+      const countOf = (items) => items.split(/,\s*/).map((s) => s.trim()).filter(Boolean).length;
+      for (const g of current) {
+        if (countOf(g.items) !== 1) continue;
+        if (!kindOf(g.label)) continue;
+        // The bucket first: a behavioural term the table had no category
+        // for is already sitting there, so that is where its peer goes.
+        const target = current.find((o) => o !== g && lines[o.at] !== null
+          && kindOf(o.label) === 'bucket')
+          || current.find((o) => o !== g && lines[o.at] !== null
+            && kindOf(o.label) === 'soft');
+        if (!target) continue;
+        const item = g.items.trim().replace(/[.;,]+$/, '');
+        const merged = target.indent + target.label + target.sep
+          + target.items.replace(/\s*,\s*$/, '').trimEnd() + ', ' + item;
+        lines[target.at] = String(lines[target.at]).split('\n')
+          .map((p) => (p === target.raw ? merged : p)).join('\n');
+        target.items = target.items.replace(/\s*,\s*$/, '').trimEnd() + ', ' + item;
+        target.raw = merged;
+        const rest = String(lines[g.at]).split('\n').filter((p) => p !== g.raw);
+        lines[g.at] = rest.length ? rest.join('\n') : null;
+        moved++;
+      }
+    }
+
     return {
       text: lines.filter((l) => l !== null).join('\n'),
       dropped, moved, samples: samples.slice(0, 6),
     };
   }
 
+  // ===================================================================
+  // EVERY ITEM UNDER A HEADING IT BELONGS TO, AND NO HEADING OF ONE
+  // -------------------------------------------------------------------
+  // Two CVs from the same day shipped:
+  //
+  //   Communication: Excel
+  //   Specialised Technology: Digital Twins
+  //   Frontend: Accessibility
+  //   Tools & Platforms: Salesforce
+  //   Project Management: Technical Leadership, ..., Frontend, Innovation
+  //   Core Competencies: ..., Mimir, Loki, Tempo, Pyroscope, ...
+  //
+  // A spreadsheet filed as a way of talking, four lines of one word
+  // each, and four observability tools filed as competencies. Every
+  // keyword is real and wanted; only where it sits is wrong. So nothing
+  // here is removed. Items are MOVED, and only to a line that already
+  // exists, and a one-item heading is folded into the nearest line of
+  // its kind. "Programming: Python" is left alone: it is a normal line
+  // and there is nowhere better for it.
+  // ===================================================================
+  // Tools the taxonomy has no category for, by what they are.
+  const _TOOL_EXTRA = /^(excel|microsoft excel|powerpoint|microsoft powerpoint|word|microsoft word|outlook|microsoft office|office 365|microsoft 365|google (drive|workspace|sheets|docs|slides)|gdrive|g suite|mimir|loki|tempo|pyroscope|jaeger|zipkin|thanos|cortex|victoriametrics|kibana|logstash|elasticsearch|splunk|datadog|new relic|dynatrace|pagerduty|opsgenie|sentry|honeycomb|grafana|prometheus|opentelemetry|tableau|power bi|looker|looker studio|qlik|metabase|zendesk|intercom|gainsight|hubspot|freshdesk|jira|confluence|notion|slack|asana|trello|monday\.com|miro|figma|canva)$/i;
+  // Not Analytics & Reporting: it holds KPI and Cohort Analysis beside
+  // Tableau, and a KPI is not a tool. Its tools are named above instead.
+  const _TOOLISH_CATS = new Set(['Tools & Platforms', 'Developer Tooling']);
+  const _SOFTISH_HEAD = /^(communication|soft skills?|interpersonal|personal skills?)$/i;
+  function regroupSkills(cvText) {
+    const text = String(cvText || '');
+    if (!text) return { text, moved: 0 };
+    const TX = (typeof window !== 'undefined' && window.KeywordTaxonomy)
+      || (typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy : null);
+    const catOf = (item) => {
+      try { return (TX && typeof TX.categoryOf === 'function' && TX.categoryOf(item)) || null; }
+      catch (e) { return null; }
+    };
+    const isTool = (item) => _TOOL_EXTRA.test(item.trim()) || _TOOLISH_CATS.has(catOf(item));
+    const isSoft = (item) => _SOFT_VOCAB.test(item.trim()) || catOf(item) === 'Soft Skills';
+
+    const lines = text.split('\n');
+    let head = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (_SKILLS_HEAD_RE.test(lines[i].trim())) { head = i; break; }
+    }
+    if (head === -1) return { text, moved: 0 };
+    let end = lines.length;
+    for (let i = head + 1; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (!t) { end = i; break; }
+      if (t === t.toUpperCase() && /^[A-Z][A-Z &/]{2,}$/.test(t)) { end = i; break; }
+    }
+    const groups = [];
+    for (let i = head + 1; i < end; i++) {
+      const m = lines[i].match(/^(\s*)([A-Za-z][A-Za-z &/+.]{1,40}?)(\s*:\s*)(\S.*)$/);
+      if (!m) continue;
+      const label = m[2].trim();
+      if (/^Languages\s*(?:&|and)\s*Citizenship$|^Citizenship$|^Languages$/i.test(label)) continue;
+      groups.push({ at: i, indent: m[1], label, sep: m[3],
+        items: m[4].split(/,\s*/).map((x) => x.trim().replace(/[.;]+$/, '')).filter(Boolean) });
+    }
+    if (groups.length < 2) return { text, moved: 0 };
+
+    const live = () => groups.filter((g) => g.items.length);
+    const byLabel = (re, not) => live().find((g) => g !== not && re.test(g.label));
+    const toolsLine = (not) => byLabel(/\btools?\b/i, not);
+    const softLine = (not) => byLabel(_SOFTISH_HEAD, not) || byLabel(/^soft skills?$/i, not);
+    const bucketLine = (not) => byLabel(_BUCKET_LABEL_RE, not) || byLabel(/^domain expertise$/i, not);
+    const catLine = (cat, not) => cat && live().find((g) => g !== not
+      && g.label.toLowerCase() === cat.toLowerCase());
+    const CATS = new Set(TX && TX.CATEGORIES ? Object.keys(TX.CATEGORIES).map((c) => c.toLowerCase()) : []);
+    let moved = 0;
+    const move = (from, item, to) => {
+      from.items = from.items.filter((x) => x !== item);
+      if (!to.items.some((x) => _skillKey(x) === _skillKey(item))) to.items.push(item);
+      moved++;
+    };
+
+    // 1. An item under the wrong heading, where its own heading exists.
+    for (const g of groups) {
+      const softHead = _SOFTISH_HEAD.test(g.label);
+      const catHead = CATS.has(g.label.toLowerCase());
+      if (!softHead && !catHead && !_BUCKET_LABEL_RE.test(g.label)
+        && !/^project management$/i.test(g.label)) continue;
+      for (const item of g.items.slice()) {
+        if (softHead && isSoft(item)) continue;
+        const cat = catOf(item);
+        let to = null;
+        if (cat && cat.toLowerCase() !== g.label.toLowerCase()) to = catLine(cat, g);
+        // "OpenTelemetry" under Cloud & DevOps is fine where it is; only a
+        // tool under a people or catch-all heading is sent to the tools.
+        if (!to && isTool(item) && !catHead) to = toolsLine(g);
+        // A spreadsheet under "Communication" has to go somewhere even
+        // with no tools line to take it.
+        if (!to && softHead && !isSoft(item)) to = bucketLine(g);
+        if (to) move(g, item, to);
+      }
+    }
+
+    // 2. A heading over one item joins the nearest line of its kind.
+    for (const g of groups) {
+      if (g.items.length !== 1) continue;
+      if (/^programming$/i.test(g.label)) continue;
+      const item = g.items[0];
+      const to = catLine(catOf(item), g)
+        || (isTool(item) && toolsLine(g))
+        || (isSoft(item) && softLine(g))
+        || bucketLine(g)
+        || (isSoft(item) ? null : live().find((o) => o !== g && o.items.length > 1
+          && !_SOFTISH_HEAD.test(o.label) && !/^programming$/i.test(o.label)));
+      if (to) move(g, item, to);
+    }
+
+    if (!moved) return { text, moved: 0 };
+    for (const g of groups) {
+      lines[g.at] = g.items.length ? g.indent + g.label + g.sep + g.items.join(', ') : null;
+    }
+    return { text: lines.filter((l) => l !== null).join('\n'), moved };
+  }
+
   function _normaliseLanguages(languages) {
     let list = [];
     if (Array.isArray(languages)) list = languages;
     else if (typeof languages === 'string' && languages.trim()) list = languages.split(/[,;]+/);
+    // "NATIVE" IS A STATEMENT ABOUT WHERE SOMEONE IS FROM.
+    //
+    // A real CV shipped "English (native), French (native), Spanish
+    // (advanced), German (advanced)". Two claims of native fluency name
+    // the candidate's origin before a reader reaches the first bullet,
+    // in a skills section, where it buys nothing: what an employer needs
+    // to know is whether the person can work in the language, and
+    // "fluent" says that without saying anything else.
+    //
+    // The level is kept. Only this one word is replaced, and only where
+    // it is the whole level, so "near-native" is left as written.
+    const _NATIVE = /^(native|native speaker|mother tongue|first language|c2)$/i;
+    const level = (v) => (_NATIVE.test(v.trim()) ? 'fluent' : v.toLowerCase());
     return list.map((l) => {
       if (l && typeof l === 'object') {
         const name = String(l.language || l.name || '').trim();
-        const level = String(l.proficiency || l.level || '').trim();
-        return name ? (level ? name + ' (' + level.toLowerCase() + ')' : name) : '';
+        const lvl = String(l.proficiency || l.level || '').trim();
+        return name ? (lvl ? name + ' (' + level(lvl) + ')' : name) : '';
       }
-      return String(l || '').trim();
+      // A plain string arrives already formatted, "French (native)".
+      return String(l || '').trim()
+        .replace(/\(\s*([^)]+)\s*\)\s*$/, (m, inner) => (_NATIVE.test(inner.trim())
+          ? '(fluent)' : m));
     }).filter(Boolean).slice(0, 6);
   }
 
@@ -4625,6 +7532,17 @@
     }
     const langs = _normaliseLanguages(languages);
     const lines = text.split('\n');
+
+    // Whatever branch below runs, and whether or not the line is
+    // rewritten at all, no language on this page is declared native.
+    // _normaliseLanguages handles the copy this pass composes; a line
+    // already on the CV, from an earlier run or from the writing model,
+    // never reaches it.
+    for (let i = 0; i < lines.length; i++) {
+      if (!/^\s*Languages\s*(?:&|and)?\s*(?:Citizenship)?\s*:/i.test(lines[i])) continue;
+      lines[i] = lines[i].replace(/\(\s*(native speakers?|native|mother tongue|first language)\s*\)/gi,
+        '(fluent)');
+    }
 
     // The skills section's extent, line-based (see the injector: a
     // regex lookahead under /i cannot find the end of a section).
@@ -5539,6 +8457,9 @@
     jdCompany = '',
     candidateName = '',
     originalCV = '',
+    // Anything else the candidate wrote that a figure may come from:
+    // their stories, their profile as a whole.
+    numberSources = null,
     jobKeywords = null,
     relevantProjects = null,
     education = null,
@@ -5556,6 +8477,10 @@
     // The posting's location, used only to decide whether the relocation
     // note is worth adding. Never printed as the candidate's own.
     jdLocation = '',
+    // The profile's own relocation answers. Explicitly "no" keeps the
+    // relocation segment off the header; a date is printed only if set.
+    willingToRelocate = undefined,
+    relocationDate = '',
     flags = {},
   } = {}) {
     const t0 = Date.now();
@@ -5571,6 +8496,7 @@
       // v2
       fillerWords: flags.fillerWords !== false,
       weakVerbs: flags.weakVerbs !== false,
+      leadershipFirst: flags.leadershipFirst !== false,
       actionVerbs: flags.actionVerbs !== false,
       coverHealth: flags.coverHealth !== false,
       // v3
@@ -5904,9 +8830,25 @@
     // the real most-recent title is readable as its own line.
     if (outCV) {
       try {
-        const hl = ensureHeadline(outCV, jdTitle);
+        const hl = ensureHeadline(outCV, jdTitle, jdCompany);
+        // The header as a whole, after every pass that writes into it.
+        const tidied = tidyHeader(hl && hl.text ? hl.text : outCV, jdCompany);
+        if (tidied.removed.length) {
+          hl.text = tidied.text;
+          report.fixes.push('Header: removed ' + tidied.removed.length
+            + ' repeated line(s) (' + tidied.removed.join(', ') + ')');
+        }
+        // THE TEXT COMES BACK WHETHER OR NOT A HEADLINE WAS ADDED.
+        //
+        // This used to take hl.text only inside the `added` and
+        // `replaced` branches, so any other repair the pass made was
+        // computed and then thrown away -- which is how a CV kept
+        // BOTH "Manager, Payroll Operations - Sub Saharan" and
+        // "Manager, Payroll Operations" after the duplicate had
+        // already been removed. Every early return carries the
+        // original text unchanged, so this is safe on all of them.
+        outCV = hl.text || outCV;
         if (hl.added) {
-          outCV = hl.text;
           // Same correction as the replace path below: this line is the
           // role being APPLIED for, so a message promising "only ever a
           // title your history contains" describes the old rule.
@@ -5915,7 +8857,6 @@
             + 'reads, and the one a search indexes. Every real title stays stated '
             + 'with its dates in the employment block below.');
         } else if (hl.replaced) {
-          outCV = hl.text;
           // THE MESSAGE HAS TO MATCH WHAT THE CODE DOES.
           //
           // This said the opposite: "X is a title your history does not
@@ -5952,14 +8893,24 @@
     // and it is one flag to disable rather than a code change.
     if (outCV && profileLocation && f.truthfulLocation) {
       try {
-        const loc = ensureTruthfulLocation(outCV, profileLocation, jdLocation);
+        const loc = ensureTruthfulLocation(outCV, profileLocation, jdLocation, citizenship,
+          { willingToRelocate, relocationDate });
         if (loc.changed) {
           outCV = loc.text;
-          report.fixes.push('Header location corrected from "' + loc.was + '" to "'
-            + loc.now + '" -- it is read as where you live, and it sat beside '
-            + 'your own phone number saying otherwise.');
+          // A wrong city corrected and a relocation note added are two
+          // different events. Reporting the second as the first accuses
+          // the document of a fault it did not have.
+          report.fixes.push(loc.corrected
+            ? 'Header location corrected from "' + loc.was + '" to "' + loc.now
+              + '" -- it is read as where you live, and it sat beside your own '
+              + 'phone number saying otherwise.'
+            : 'Header now reads "' + loc.now + '". The posting is in another '
+              + 'country, where a recruiter\'s first question about a foreign '
+              + 'address is whether you would actually move, and saying nothing '
+              + 'invites the assumption that you would not.');
           report.warnings.push({
-            kind: 'header-claimed-the-jobs-location',
+            kind: loc.corrected ? 'header-claimed-the-jobs-location'
+              : 'header-states-relocation',
             was: loc.was,
             now: loc.now,
             note: 'The CV header said "' + loc.was + '", which is the posting\'s '
@@ -6022,14 +8973,28 @@
       }
     }
 
+    // On a people-management application, each role's first people
+    // bullet leads it. After the restore, which puts the profile's own
+    // order back, and before the employment type is written into the
+    // first bullet.
+    if (outCV && f.leadershipFirst) {
+      try {
+        const lw = leadWithLeadership(outCV, jdTitle);
+        if (lw.moved) {
+          outCV = lw.text;
+          report.fixes.push('Opened ' + lw.moved + ' role(s) with the bullet about the people you '
+            + 'led, mentored or trained, since this is a management application');
+        }
+      } catch (e) {}
+    }
+
     // Employment type out of the job title and into the description.
     if (outCV) {
       const emp = moveEmploymentType(outCV);
       outCV = emp.text;
       if (emp.moved) {
-        report.fixes.push('Moved the employment type out of ' + emp.moved
-          + ' job title(s) and into the role description, so the title field '
-          + 'a recruiter searches on is the title alone');
+        report.fixes.push('Put the employment type back after ' + emp.moved
+          + ' job title(s), as "(Contract)", instead of a bullet of its own');
       }
     }
 
@@ -6041,9 +9006,8 @@
       const et = attachEmploymentTypes(outCV, Array.isArray(experience) ? experience : []);
       if (et.attached) {
         outCV = et.text;
-        report.fixes.push('Stated the employment type on ' + et.attached
-          + ' role(s) from your profile, in the description rather than the '
-          + 'title field, so a contract or part-time role is not read as permanent');
+        report.fixes.push('Stated the employment type after ' + et.attached
+          + ' job title(s) from your profile, so a contract or part-time role is not read as permanent');
       }
     }
 
@@ -6163,7 +9127,7 @@
       // Last in the section: the labels are settled, so a group can be
       // judged by the label it will actually print with.
       try {
-        const ss = sanitiseSkillsSection(outCV);
+        const ss = sanitiseSkillsSection(outCV, jobKeywords);
         if (ss.dropped || ss.moved) {
           outCV = ss.text;
           const parts = [];
@@ -6185,7 +9149,7 @@
         const r = restoreEducationDates(outCV, education);
         if (r.added) {
           outCV = r.text;
-          report.fixes.push('education: graduation date restored on ' + r.added
+          report.fixes.push('education: graduation year restored on ' + r.added
             + ' entr' + (r.added === 1 ? 'y' : 'ies')
             + ' (enterprise ATS education blocks require From/To years)');
         }
@@ -6228,6 +9192,15 @@
           report.fixes.push('Paired ' + p.paired.length + ' acronym(s) with the full term the '
             + 'posting itself uses (' + p.paired.slice(0, 3).join(', ')
             + ') so both the ATS dictionary and a human search match');
+        }
+      } catch (e) {}
+    }
+    if (f.acronymPairing && jdText && outCV) {
+      try {
+        const d = degreeInAdWords(outCV, jdText);
+        if (d.expanded.length) {
+          outCV = d.text;
+          report.fixes.push('Wrote ' + d.expanded.join(', ') + ' out in full, as the posting asks for that degree level, so a degree filter and a search for it both find it');
         }
       } catch (e) {}
     }
@@ -6290,6 +9263,18 @@
       }
     }
 
+    // Padding tails on CV bullets: ", ensuring end-to-end efficiency".
+    if (f.fillerWords && outCV) {
+      try {
+        const pad = stripPaddingTails(outCV, jobKeywords);
+        if (pad.cut) {
+          outCV = pad.text;
+          report.fixes.push('Cut ' + pad.cut + ' padding tail(s) from bullets ('
+            + pad.samples.slice(0, 3).map((x) => '"' + x + '"').join(', ') + ')');
+        }
+      } catch (e) {}
+    }
+
     // v10: safe weak-opener auto-fix BEFORE the warning pass, so only the
     // genuinely ambiguous cases (no known gerund) still warn.
     if (f.weakOpenerFix && outCV) {
@@ -6300,11 +9285,43 @@
       }
     }
 
-    // v2: weak-verb opener flag (warning only -- replacement requires domain knowledge)
+    // v2: weak-verb opener flag. Your own verb comes back where the
+    // tailoring weakened it and the sentence still reads; the rest are
+    // flagged, those the tailoring added apart from those in your CV.
     if (f.weakVerbs) {
-      const w = weakVerbAudit(outCV);
-      if (w.weak.length > 0) {
-        report.warnings.push({ kind: 'weak-bullet-openers', count: w.weak.length, samples: w.weak.slice(0, 3) });
+      const originals = _originalBullets(originalCV, experience);
+      const r = restoreStrongOpeners(outCV, originals);
+      if (r.restored.length) {
+        outCV = r.text;
+        report.fixes.push('weak verbs: ' + r.restored.length + ' bullet(s) given back your own verb ('
+          + r.restored.map((x) => '"' + x.to.split(' ')[0] + '"').join(', ') + ')');
+      }
+      const w = weakVerbAudit(outCV, originals);
+      const added = w.weak.filter((x) => x.added);
+      const yours = w.weak.filter((x) => !x.added);
+      if (added.length) report.warnings.push({ kind: 'weak-verbs-added', count: added.length, samples: added.slice(0, 3) });
+      if (yours.length) report.warnings.push({ kind: 'weak-bullet-openers', count: yours.length, samples: yours.slice(0, 3), inProfile: originals.length > 0 });
+    }
+
+    // A tool named on a role that ended before the tool existed.
+    if (outCV) {
+      const early = toolsBeforeTheyExisted(outCV);
+      if (early.length) report.warnings.push({ kind: 'tool-before-it-existed', count: early.length, samples: early.slice(0, 3) });
+    }
+
+    // Your own wording back where the reword added nothing (above).
+    if (outCV && experience) {
+      const mine = _originalBullets('', experience);
+      const cut = repairCutAndStitchedBullets(outCV, mine, jdText);
+      if (cut.repaired.length) {
+        outCV = cut.text;
+        report.fixes.push('your bullets: ' + cut.repaired.length + ' given back as you wrote them ('
+          + [...new Set(cut.repaired.map((x) => x.why))].join('; ') + ')');
+      }
+      const r = restoreYourWording(outCV, mine, jobKeywords);
+      if (r.restored.length) {
+        outCV = r.text;
+        report.fixes.push('your wording: ' + r.restored.length + ' bullet(s) the tailoring reworded without adding anything, given back as you wrote them');
       }
     }
 
@@ -6369,7 +9386,7 @@
             note: 'Not one bullet carries a number for scale: team size, budget, '
               + 'headcount, how many systems or stakeholders. That is the '
               + 'difference between "led the migration" and "led the migration of '
-              + '47 services for a GBP 2.6bn portfolio", and on a senior '
+              + '47 services in 11 months", and on a senior '
               + 'application it is usually a profile with the numbers left out '
               + 'rather than a career without them.',
           });
@@ -6389,6 +9406,30 @@
       }
     }
 
+    // Every letter checked after it is written: stock sentences out,
+    // figures only on the achievement they belong to, and a short body
+    // made whole with the CV's own work. Before the health check, so
+    // that reports on the letter that is sent.
+    if (f.coverHealth && outCL) {
+      try {
+        const fixed = repairCoverLetter(outCV || cvText || '', outCL, { jdTitle, jobKeywords });
+        if (fixed.fixes.length) {
+          outCL = fixed.text;
+          const by = (k) => fixed.fixes.filter((x) => x.kind === k);
+          const parts = [];
+          if (by('stock-sentence').length) parts.push('removed ' + by('stock-sentence').length + ' stock sentence(s)');
+          if (by('figure-on-wrong-achievement').length) parts.push('cut ' + by('figure-on-wrong-achievement').length
+            + ' figure(s) attached to the wrong achievement ('
+            + by('figure-on-wrong-achievement').map((x) => '"' + x.figure + '"').join(', ') + ')');
+          if (by('figure-not-on-cv').length) parts.push('cut ' + by('figure-not-on-cv').length
+            + ' figure(s) that are not on your CV');
+          if (by('body-made-whole').length) parts.push('added ' + by('body-made-whole')[0].added
+            + ' achievement(s) from your CV to bring the body to length');
+          report.fixes.push('Cover letter: ' + parts.join('; '));
+        }
+      } catch (e) {}
+    }
+
     // v2: cover letter length + pronoun balance
     if (f.coverHealth && outCL) {
       const h = coverLetterHealth(outCL);
@@ -6397,6 +9438,25 @@
       }
       if (h.selfHeavy) {
         report.warnings.push({ kind: 'cover-letter-self-heavy', iCount: h.iCount, youCount: h.youCount });
+      }
+      // The two that mean the letter is incomplete rather than imperfect.
+      // Raised as critical because a missing opening paragraph is not
+      // something a reader forgives, and it is invisible to every other
+      // pass: each one tidied the remains without noticing the hole.
+      if (h.opensOnConnective) {
+        report.warnings.push({
+          kind: 'cover-letter-opening-lost', severity: 'critical', opening: h.opening,
+          note: 'The body starts with a connective, so it refers back to an opening '
+            + 'paragraph that is not there. Regenerate the letter before sending it.',
+        });
+      }
+      if (h.tooShort) {
+        report.warnings.push({
+          kind: 'cover-letter-too-short', severity: 'critical',
+          bodyWords: h.bodyWords, target: 150,
+          note: h.bodyWords + ' words of body. There is no room in that for an opening, '
+            + 'a proof point and a close, so one of the three is missing.',
+        });
       }
     }
 
@@ -6421,7 +9481,65 @@
     // "looking to..." sentences)
     if (f.summaryClamp && outCV) {
       try {
-        const c = clampSummary(outCV, { maxChars: 220 });
+        // BEFORE the clamp, so a rebuilt summary is cut to two lines
+        // like any other -- and after the role headers are repaired, so
+        // the held titles and employers are readable as their own lines.
+        const sr = repairSummary(outCV, { jdTitle, jobKeywords });
+        if (sr.rebuilt) {
+          outCV = sr.text;
+          report.fixes.push(sr.reason === 'untrue'
+            ? 'Rewrote the professional summary: it opened "' + sr.claimed
+              + '", which is not a role your employment block contains. It now '
+              + 'leads with the closest title you have actually held and states '
+              + 'the years, the employers and one thing you did with a number on it.'
+            : 'Rewrote the professional summary: it carried nothing a screener can '
+              + 'check -- no scope, no number, only adjectives. It now states the '
+              + 'discipline, the remit and what actually happened with the figures '
+              + 'attached, all taken from the CV itself. Employer names, total years '
+              + 'and place names are left out on purpose: they are the levers a '
+              + 'reader judges on before reading the work, and they are already in '
+              + 'the employment block below.');
+          report.warnings.push({
+            kind: 'summary-rebuilt-from-facts', severity: 'info',
+            was: sr.was, now: sr.now, reason: sr.reason,
+            note: 'Read it before you send: it is assembled from your own history, '
+              + 'and a sentence you write yourself will always beat one assembled.',
+          });
+        }
+        // THE TARGET ROLE, NAMED IN THE SUMMARY.
+        //
+        // Here and not with the headline, which is where this was first
+        // wired. repairSummary runs below that point, read the sentence
+        // this adds as the summary claiming a title the employment block
+        // does not contain, and rebuilt the whole paragraph around a
+        // company name: "Meta candidate with a background as a Software
+        // Engineer". Correct behaviour from a check that had no way to
+        // tell a claim from a candidacy, and the wrong place to have
+        // written.
+        //
+        // THE TARGET ROLE, NAMED AT THE END OF THE SUMMARY.
+        //
+        // After repairSummary, so it is not read as a claim and rebuilt.
+        // Before the clamp, so the paragraph is still cut to the two
+        // lines a recruiter reads -- and the clamp's budget is reduced
+        // by what the closing line costs, so the sentence carrying the
+        // title is not the one the clamp throws away.
+        // The owner wants it: an ATS reads the job title from the summary
+        // below the header, so the closing line names the role.
+        const st = ensureTitleInSummary(outCV, jdTitle, jdCompany, jdText);
+        if (!st.added) outCV = st.text;
+        const c = clampSummary(st.added ? st.text : outCV, {
+          maxChars: 220 + (st.added ? st.sentence.length + 1 : 0),
+        });
+        // THE TEXT COMES BACK WHETHER OR NOT THE CLAMP DID ANYTHING.
+        // Taking c.text only inside this branch threw away the closing
+        // line on every summary short enough not to need clamping,
+        // which is most of them.
+        if (st.added) {
+          outCV = c.text;
+          report.fixes.push('Summary: named the target role at the end ("'
+            + st.sentence + '"), which claims no title and no number of years');
+        }
         if (c.clamped || c.removedSentences > 0) {
           outCV = c.text;
           const parts = [];
@@ -6445,8 +9563,26 @@
       }
     }
 
+    // The same style word used again and again across the bullets.
+    if (outCV) {
+      try {
+        const v = varyRepetition(outCV, jdText, jobKeywords);
+        if (v.varied.length) {
+          outCV = v.text;
+          report.fixes.push('repetition: ' + v.varied.length + ' repeated word(s) varied (' + v.varied.slice(0, 3).join(', ') + ')');
+        }
+      } catch (e) {}
+    }
+
     // v4: mixed date formats confuse ATS experience-duration extraction
     if (f.dateFormats && outCV) {
+      try {
+        const u = unifyDateFormats(outCV);
+        if (u.changed) {
+          outCV = u.text;
+          report.fixes.push('dates: ' + u.changed + ' written as "January 2023" so every role uses one format');
+        }
+      } catch (e) {}
       const d = dateFormatAudit(outCV);
       if (!d.consistent) {
         report.warnings.push({
@@ -6677,6 +9813,15 @@
             + 'recruiter scanning it can jump to the group the posting asked for');
         }
       } catch (e) {}
+      // After the grouping, which can itself leave a heading of one.
+      try {
+        const rg = regroupSkills(outCV);
+        if (rg.moved) {
+          outCV = rg.text;
+          report.fixes.push('Skills section: moved ' + rg.moved + ' item(s) under the heading '
+            + 'they belong to and folded one-item headings into their nearest line');
+        }
+      } catch (e) {}
     }
 
     // ONE PAGE, LAST.
@@ -6704,7 +9849,7 @@
               + 'across the longest roles (never below two per role, never the sole '
               + 'mention of a keyword)');
           }
-          report.fixes.push('Fitted to one page: ' + spent.join('; '));
+          report.fixes.push('Fitted to two pages: ' + spent.join('; '));
         }
         report.onePage = fitted.fits;
         // NOTHING WAS CUT, BECAUSE CUTTING WOULD NOT HAVE WORKED.
@@ -6789,6 +9934,65 @@
       }
     } catch (e) {}
 
+    // THE LETTER IS THE ONE DOCUMENT THAT CAN SAY SOMETHING NEW.
+    try {
+      const echoes = coverLetterRestatesCv(outCV, outCL);
+      if (echoes.length) {
+        report.warnings.push({
+          kind: 'cover-letter-restates-cv',
+          count: echoes.length,
+          samples: echoes.map((e) => e.overlap + '% "' + e.paragraph.slice(0, 60) + '"'),
+          note: echoes.length + ' paragraph(s) of the cover letter restate a CV bullet ('
+            + echoes.map((e) => e.overlap + '%').join(', ') + '). The recruiter reads both, '
+            + 'so this spends the one document that can say what you would do HERE on '
+            + 'repeating what the CV already says.',
+        });
+      }
+    } catch (e) {}
+
+    // The letter answers what the ad asks.
+    try {
+      const ans = letterAnswersTheAd(outCV, outCL, { jdText });
+      outCL = ans.text;
+      if (ans.added.length) report.fixes.push('cover letter: ' + ans.added.join(', ') + ' added, as the ad asks');
+      if (ans.asks.length) report.warnings.push({ kind: 'ad-asks', samples: ans.asks });
+    } catch (e) {}
+
+    // Your job titles, as you held them.
+    try {
+      const lock = lockRoleTitles(outCV, experience);
+      if (lock.restored.length) {
+        outCV = lock.text;
+        report.fixes.push('job titles: ' + lock.restored.map((r) => '"' + r.from + '" back to your "' + r.to + '"').join('; '));
+      }
+    } catch (e) {}
+
+    // The posting's required qualifications, as Workday grades them.
+    try {
+      const rq = requiredQualifications(outCV, jobKeywords);
+      if (rq) {
+        report.required = rq;
+        if (rq.listedOnly.length || rq.absent.length) report.warnings.push(Object.assign({ kind: 'required-qualifications' }, rq));
+      }
+    } catch (e) {}
+
+    // Every figure is one you gave.
+    try {
+      const nums = inventedNumberAudit(outCV, outCL, { originalCV, sources: numberSources || [], jdText: [jdText, jdTitle].join('\n'), experience });
+      outCV = nums.cvText; outCL = nums.coverText;
+      if (nums.reverted.length) report.fixes.push('numbers: ' + nums.reverted.length + ' bullet(s) with a figure your CV never gave went back to your own wording ('
+        + nums.reverted.map((r) => r.figures.join(', ')).join('; ') + ')');
+      if (nums.removed.length) report.fixes.push('numbers: ' + nums.removed.length + ' sentence(s) with a figure from nowhere came out ('
+        + nums.removed.map((r) => r.where + ': ' + r.figures.join(', ')).join('; ') + ')');
+      if (nums.flagged.length) report.warnings.push({ kind: 'invented-numbers', count: nums.flagged.length, samples: nums.flagged });
+    } catch (e) {}
+
+    // Writing that reads as generated and has no safe automatic fix.
+    try {
+      const shapes = aiPatternAudit(outCV, outCL, jobKeywords);
+      if (shapes.length) report.warnings.push({ kind: 'ai-patterns', count: shapes.length, samples: shapes });
+    } catch (e) {}
+
     report.timingMs = Date.now() - t0;
     return { cvText: outCV, coverLetterText: outCL, report };
   }
@@ -6802,20 +10006,26 @@
     quantificationAudit,
     mirrorJdVocabulary,
     pairJdAcronyms,
+    degreeInAdWords,
+    unifyDateFormats,
+    varyRepetition,
     stripJsonEnvelope,
     ensureExperienceHeading,
     repairRoleHeaders,
     stripCertificationsSection,
-    ensureCitizenshipLine,
+    ensureCitizenshipLine, ensureTruthfulLocation, ensureHeadline,
     normaliseSkillLabels,
-    sanitiseSkillsSection,
-    echoJobTitle, normaliseJobTitle, scrubRawTitle, scoreSevenFilters, summaryNamesAnotherProfession, sortExperienceByStartDate,
+    sanitiseSkillsSection, regroupSkills, stripPaddingTails, leadWithLeadership, repairCoverLetter,
+    weaveToolsIntoBullets,
+    ensureTitleInSummary, restoreStrongOpeners, restoreYourWording, repairCutAndStitchedBullets, toolsBeforeTheyExisted, weakVerbAudit, _originalBullets,
+    moveEmploymentType,
+    restoreEducationDates, echoJobTitle, normaliseJobTitle, tidyHeader, coverLetterRestatesCv, aiPatternAudit, inventedNumberAudit, workOnlyMoney, lockRoleTitles, letterAnswersTheAd, requiredQualifications, scrubRawTitle, repairSummary, _historyFacts, scoreSevenFilters, summaryNamesAnotherProfession, summaryReadsBroken, sortExperienceByStartDate,
     firstSixSecondsCheck,
     // v2
     stripFillers,
     weakVerbAudit,
     actionVerbAudit,
-    coverLetterHealth,
+    coverLetterHealth, coverLetterBody,
     // v3
     honestyAudit,
     clampSummary,

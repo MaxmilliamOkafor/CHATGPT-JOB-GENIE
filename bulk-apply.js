@@ -1,624 +1,302 @@
-// Bulk Apply Dashboard - ATS Tailor Extension
-// Sequential job application with Simplify ATS Score integration
+/* Bulk Apply - dashboard.
+ *
+ * A view of the queue the background worker runs. It never runs a job
+ * itself: it sends requests to the worker and redraws whenever the queue
+ * in storage changes, so closing this page loses nothing. */
+(function () {
+  'use strict';
+  const Q = window.BulkQueue;
+  const $ = (id) => document.getElementById(id);
+  let state = Q.empty();
+  let filter = 'all';
+  let liveStep = null;          // what the runner is doing on the running job
 
-const SUPABASE_URL = 'https://wntpldomgjutwufphnpg.supabase.co';
-const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndudHBsZG9tZ2p1dHd1ZnBobnBnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjY2MDY0NDAsImV4cCI6MjA4MjE4MjQ0MH0.vOXBQIg6jghsAby2MA1GfE-MNTRZ9Ny1W2kfUHGUzNM';
+  const FILTERS = [
+    ['all', 'All'], ['queued', 'Waiting'], ['submitted', 'Submitted'], ['ready', 'Ready to submit'], ['needs-you', 'Needs you'],
+    ['failed', 'Failed'], ['skipped', 'Skipped'],
+  ];
 
-class BulkApplier {
-  constructor() {
-    this.jobs = [];
-    this.currentIndex = 0;
-    this.isRunning = false;
-    this.isPaused = false;
-    this.speedDelay = 6000; // 10 jobs/min default
-    this.successCount = 0;
-    this.failedCount = 0;
-    this.startTime = null;
-    this.currentTabId = null;
-    this.session = null;
-
-    this.init();
-  }
-
-  async init() {
-    await this.loadSession();
-    await this.loadState();
-    this.bindEvents();
-    this.updateUI();
-  }
-
-  async loadSession() {
+  function send(msg) {
     return new Promise((resolve) => {
-      chrome.storage.local.get(['ats_session'], (result) => {
-        this.session = result.ats_session || null;
-        resolve();
-      });
-    });
-  }
-
-  async loadState() {
-    return new Promise((resolve) => {
-      chrome.storage.local.get(['bulk_jobs', 'bulk_currentIndex', 'bulk_isRunning', 'bulk_speedDelay'], (result) => {
-        if (result.bulk_jobs) this.jobs = result.bulk_jobs;
-        if (result.bulk_currentIndex) this.currentIndex = result.bulk_currentIndex;
-        if (result.bulk_speedDelay) this.speedDelay = result.bulk_speedDelay;
-        resolve();
-      });
-    });
-  }
-
-  async saveState() {
-    await chrome.storage.local.set({
-      bulk_jobs: this.jobs,
-      bulk_currentIndex: this.currentIndex,
-      bulk_isRunning: this.isRunning,
-      bulk_speedDelay: this.speedDelay
-    });
-  }
-
-  bindEvents() {
-    // File upload
-    const uploadZone = document.getElementById('uploadZone');
-    const csvInput = document.getElementById('csvInput');
-
-    uploadZone?.addEventListener('click', () => csvInput?.click());
-    uploadZone?.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      uploadZone.classList.add('dragover');
-    });
-    uploadZone?.addEventListener('dragleave', () => {
-      uploadZone.classList.remove('dragover');
-    });
-    uploadZone?.addEventListener('drop', (e) => {
-      e.preventDefault();
-      uploadZone.classList.remove('dragover');
-      const file = e.dataTransfer?.files?.[0];
-      if (file) this.handleFile(file);
-    });
-    csvInput?.addEventListener('change', (e) => {
-      const file = e.target?.files?.[0];
-      if (file) this.handleFile(file);
-    });
-
-    // Sample data
-    document.getElementById('loadSampleBtn')?.addEventListener('click', () => this.loadSampleData());
-
-    // Manual URL input
-    document.getElementById('addUrlsBtn')?.addEventListener('click', () => this.addManualUrls());
-    document.getElementById('clearUrlsBtn')?.addEventListener('click', () => {
-      const textarea = document.getElementById('manualUrls');
-      if (textarea) textarea.value = '';
-    });
-
-    // Table controls
-    document.getElementById('selectAllBtn')?.addEventListener('click', () => this.selectAll(true));
-    document.getElementById('deselectAllBtn')?.addEventListener('click', () => this.selectAll(false));
-
-    // Control buttons
-    document.getElementById('startBtn')?.addEventListener('click', () => this.start());
-    document.getElementById('pauseBtn')?.addEventListener('click', () => this.pause());
-    document.getElementById('resumeBtn')?.addEventListener('click', () => this.resume());
-    document.getElementById('stopBtn')?.addEventListener('click', () => this.stop());
-
-    // Speed control
-    document.getElementById('speedSelect')?.addEventListener('change', (e) => {
-      this.speedDelay = parseInt(e.target.value);
-      this.saveState();
-    });
-
-    // Clear log
-    document.getElementById('clearLogBtn')?.addEventListener('click', () => {
-      const logContainer = document.getElementById('logContainer');
-      if (logContainer) logContainer.innerHTML = '<div class="log-entry info">Log cleared</div>';
-    });
-  }
-
-  addManualUrls() {
-    const textarea = document.getElementById('manualUrls');
-    const urlText = textarea?.value?.trim();
-    
-    if (!urlText) {
-      this.log('Please paste at least one URL', 'warning');
-      return;
-    }
-
-    // Parse URLs (one per line)
-    const urls = urlText
-      .split('\n')
-      .map(line => line.trim())
-      .filter(line => line && (line.startsWith('http://') || line.startsWith('https://')));
-
-    if (urls.length === 0) {
-      this.log('No valid URLs found. Make sure each URL starts with http:// or https://', 'error');
-      return;
-    }
-
-    // Get candidate info from session
-    chrome.storage.local.get(['ats_session'], async (result) => {
-      let candidateName = '';
-      let email = '';
-      let phone = '';
-
-      if (result.ats_session?.user) {
-        email = result.ats_session.user.email || '';
-        // Try to get profile data
-        try {
-          const profileRes = await fetch(
-            `${SUPABASE_URL}/rest/v1/profiles?user_id=eq.${result.ats_session.user.id}&select=first_name,last_name,email,phone`,
-            {
-              headers: {
-                apikey: SUPABASE_ANON_KEY,
-                Authorization: `Bearer ${result.ats_session.access_token}`,
-              },
-            }
-          );
-          const profiles = await profileRes.json();
-          if (profiles?.[0]) {
-            candidateName = `${profiles[0].first_name || ''} ${profiles[0].last_name || ''}`.trim();
-            email = profiles[0].email || email;
-            phone = profiles[0].phone || '';
-          }
-        } catch (e) {
-          console.log('Could not fetch profile for manual URLs');
-        }
-      }
-
-      // Add URLs to job queue
-      const startIndex = this.jobs.length;
-      const newJobs = urls.map((url, index) => ({
-        id: startIndex + index,
-        job_url: url,
-        candidate_name: candidateName,
-        email: email,
-        phone: phone,
-        priority: 'medium',
-        notes: 'Added manually',
-        status: 'pending',
-        selected: true,
-        atsScore: null
-      }));
-
-      this.jobs = [...this.jobs, ...newJobs];
-      this.saveState();
-      this.updateUI();
-      
-      // Clear textarea
-      if (textarea) textarea.value = '';
-      
-      this.log(`✅ Added ${newJobs.length} job URL(s) to queue`, 'success');
-    });
-  }
-
-  handleFile(file) {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const csvText = e.target?.result;
-      if (csvText) this.parseCSV(csvText);
-    };
-    reader.readAsText(file);
-  }
-
-  parseCSV(csvText) {
-    const lines = csvText.trim().split('\n');
-    const headers = lines[0].toLowerCase().split(',').map(h => h.trim());
-    
-    this.jobs = lines.slice(1).map((line, index) => {
-      const values = this.parseCSVLine(line);
-      const job = {
-        id: index,
-        job_url: '',
-        candidate_name: '',
-        email: '',
-        phone: '',
-        priority: 'medium',
-        notes: '',
-        status: 'pending',
-        selected: true,
-        atsScore: null
-      };
-
-      headers.forEach((header, i) => {
-        const value = values[i]?.trim() || '';
-        if (header.includes('url')) job.job_url = value;
-        else if (header.includes('name') || header.includes('candidate')) job.candidate_name = value;
-        else if (header.includes('email')) job.email = value;
-        else if (header.includes('phone')) job.phone = value;
-        else if (header.includes('priority')) job.priority = value.toLowerCase() || 'medium';
-        else if (header.includes('notes')) job.notes = value;
-      });
-
-      return job;
-    }).filter(job => job.job_url);
-
-    this.currentIndex = 0;
-    this.successCount = 0;
-    this.failedCount = 0;
-    this.saveState();
-    this.updateUI();
-    this.log(`Loaded ${this.jobs.length} jobs from CSV`, 'success');
-  }
-
-  parseCSVLine(line) {
-    const values = [];
-    let current = '';
-    let inQuotes = false;
-
-    for (const char of line) {
-      if (char === '"') {
-        inQuotes = !inQuotes;
-      } else if (char === ',' && !inQuotes) {
-        values.push(current);
-        current = '';
-      } else {
-        current += char;
-      }
-    }
-    values.push(current);
-    return values;
-  }
-
-  loadSampleData() {
-    this.jobs = [
-      { id: 0, job_url: 'https://boards.greenhouse.io/example/jobs/123', candidate_name: 'John Doe', email: 'john@email.com', phone: '+35312345678', priority: 'high', status: 'pending', selected: true },
-      { id: 1, job_url: 'https://company.workday.com/job/456', candidate_name: 'Jane Smith', email: 'jane@email.com', phone: '+35387654321', priority: 'medium', status: 'pending', selected: true },
-      { id: 2, job_url: 'https://jobs.smartrecruiters.com/company/789', candidate_name: 'Bob Wilson', email: 'bob@email.com', phone: '+35312348765', priority: 'low', status: 'pending', selected: true },
-    ];
-    this.currentIndex = 0;
-    this.saveState();
-    this.updateUI();
-    this.log('Loaded sample data with 3 jobs', 'info');
-  }
-
-  selectAll(selected) {
-    this.jobs.forEach(job => job.selected = selected);
-    this.saveState();
-    this.renderTable();
-    this.updateSelectedCount();
-  }
-
-  async start() {
-    if (!this.session) {
-      this.log('Please login via the main extension popup first', 'error');
-      return;
-    }
-
-    const selectedJobs = this.jobs.filter(j => j.selected && j.status === 'pending');
-    if (selectedJobs.length === 0) {
-      this.log('No pending jobs selected', 'warning');
-      return;
-    }
-
-    this.isRunning = true;
-    this.isPaused = false;
-    this.startTime = Date.now();
-    this.updateControlButtons();
-    this.saveState();
-    this.log('Started bulk application process', 'success');
-
-    await this.processJobs();
-  }
-
-  pause() {
-    this.isPaused = true;
-    this.updateControlButtons();
-    this.log('Paused application process', 'warning');
-  }
-
-  resume() {
-    this.isPaused = false;
-    this.updateControlButtons();
-    this.log('Resumed application process', 'info');
-  }
-
-  stop() {
-    this.isRunning = false;
-    this.isPaused = false;
-    this.updateControlButtons();
-    this.saveState();
-    this.log('Stopped application process', 'warning');
-  }
-
-  async processJobs() {
-    const selectedJobs = this.jobs.filter(j => j.selected);
-    
-    for (let i = this.currentIndex; i < selectedJobs.length && this.isRunning; i++) {
-      while (this.isPaused && this.isRunning) {
-        await this.sleep(500);
-      }
-
-      if (!this.isRunning) break;
-
-      const job = selectedJobs[i];
-      if (job.status !== 'pending') continue;
-
-      this.currentIndex = i;
-      await this.saveState();
-      this.updateProgress(i, selectedJobs.length);
-      
       try {
-        await this.applySingleJob(job);
-        job.status = 'success';
-        this.successCount++;
-        this.log(`✅ Successfully applied to ${this.truncateUrl(job.job_url)}`, 'success');
-      } catch (error) {
-        job.status = 'failed';
-        this.failedCount++;
-        this.log(`❌ Failed: ${job.job_url} - ${error.message}`, 'error');
-      }
-
-      this.renderTable();
-      this.updateProgress(i + 1, selectedJobs.length);
-
-      if (i < selectedJobs.length - 1 && this.isRunning) {
-        await this.sleep(this.speedDelay);
-      }
-    }
-
-    this.isRunning = false;
-    this.updateControlButtons();
-    this.log(`Completed! Success: ${this.successCount}, Failed: ${this.failedCount}`, 'success');
+        chrome.runtime.sendMessage(msg, (r) => { void chrome.runtime.lastError; resolve(r || {}); });
+      } catch (e) { resolve({ error: e.message }); }
+    });
   }
 
-  async applySingleJob(job) {
-    const currentJobDisplay = document.getElementById('currentJobDisplay');
-    const currentJobUrl = document.getElementById('currentJobUrl');
-    
-    currentJobDisplay?.classList.remove('hidden');
-    if (currentJobUrl) currentJobUrl.textContent = job.job_url;
+  async function load() {
+    try { state = Q.normalise((await chrome.storage.local.get([Q.STORAGE_KEY]))[Q.STORAGE_KEY]); } catch (e) { state = Q.empty(); }
+    render();
+  }
 
-    // Create new tab with job URL
-    const tab = await new Promise((resolve) => {
-      chrome.tabs.create({ url: job.job_url, active: false }, resolve);
-    });
+  function say(msg, cls) {
+    const el = $('addStatus');
+    el.textContent = msg || '';
+    el.className = 'hint' + (cls ? ' ' + cls : '');
+  }
 
-    this.currentTabId = tab.id;
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
 
-    // Wait for page to load
-    await this.waitForTabLoad(tab.id);
-    await this.sleep(2000);
+  function hostOf(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return url; }
+  }
 
-    // Detect ATS platform
-    const platform = this.detectPlatform(job.job_url);
-    this.log(`Detected platform: ${platform}`, 'info');
+  // ---- add
+  async function addText(text, source) {
+    const jobs = Q.jobsFromText(text);
+    if (!jobs.length) { say('No job links found. Each job link starts with http:// or https://.', 'error'); return; }
+    const r = await send({ action: 'JG_BULK_ADD', items: jobs.map((j) => ({ url: j.url, title: j.title || '', company: j.company || '', source })) });
+    if (r.error) { say('Could not add: ' + r.error, 'error'); return; }
+    const bits = [r.added + ' job' + (r.added === 1 ? '' : 's') + ' added'];
+    if (r.already) bits.push(r.already + ' already applied to (marked Skipped)');
+    if (r.duplicates) bits.push(r.duplicates + ' already in the queue');
+    say(bits.join(', ') + '.', r.added ? 'ok' : '');
+    $('urls').value = '';
+  }
 
-    // Send message to content script to trigger autofill
-    try {
-      await new Promise((resolve, reject) => {
-        chrome.tabs.sendMessage(tab.id, {
-          action: 'AUTOFILL_CANDIDATE',
-          candidate: {
-            name: job.candidate_name,
-            email: job.email,
-            phone: job.phone
-          },
-          platform: platform
-        }, (response) => {
-          if (chrome.runtime.lastError) {
-            // Content script might not be loaded, that's okay
-            resolve();
-          } else {
-            resolve(response);
-          }
+  // ---- settings the run depends on, shown where the run is started
+  async function renderSettings() {
+    const box = $('settingsStrip');
+    let cfg = {};
+    try { cfg = await chrome.storage.local.get(['autofill_enabled', 'followup_enabled', 'ats_session', 'jg_auto_submit']); } catch (e) {}
+    box.textContent = '';
+    const line = (label, on, onText, offText) => {
+      const d = el('div', '', label + ': ');
+      d.appendChild(el('span', on ? 'on' : 'off', on ? onText : offText));
+      box.appendChild(d);
+    };
+    line('Logged in', !!(cfg.ats_session && cfg.ats_session.access_token), 'Yes', 'No, log in from the popup first');
+    line('Follow-up email', cfg.followup_enabled !== false, 'On', 'Off');
+  }
+
+  // ---- render
+  function render() {
+    const c = Q.counts(state);
+    const run = state.run || {};
+    const running = run.state === 'running';
+    const paused = run.state === 'paused';
+
+    $('startBtn').textContent = paused ? 'Resume' : 'Start';
+    $('startBtn').disabled = running || !c.queued;
+    $('pauseBtn').disabled = !running;
+    $('skipBtn').disabled = !run.currentId;
+    $('stopBtn').disabled = !(running || paused);
+
+    const done = c.submitted + c.ready + c['needs-you'] + c.failed + c.skipped;
+    const total = c.total;
+    $('progressFill').style.width = total ? Math.round((done / total) * 100) + '%' : '0';
+    const current = run.currentId ? Q.find(state, run.currentId) : null;
+    let line;
+    if (current) line = 'Working on ' + (current.title || hostOf(current.url)) + (current.company ? ' at ' + current.company : '') + '. ' + c.queued + ' waiting.';
+    else if (running) line = 'Starting the next job...';
+    else if (paused) line = 'Paused. ' + c.queued + ' waiting. The job in progress was allowed to finish.';
+    else if (total) line = done + ' of ' + total + ' done. ' + c.submitted + ' submitted, ' + c.ready + ' ready to submit, ' + c['needs-you'] + ' need you.';
+    else line = 'Nothing running.';
+    if (running && c.queued) {
+      const avg = averageMinutes();
+      if (avg) line += ' About ' + Math.max(1, Math.round(avg * (c.queued + (current ? 0.5 : 0)))) + ' min left.';
+    }
+    $('runLine').textContent = line;
+
+    renderFilters(c);
+    renderTable();
+  }
+
+  function averageMinutes() {
+    const times = state.jobs.filter((j) => j.startedAt && j.finishedAt && j.status !== 'skipped')
+      .map((j) => (j.finishedAt - j.startedAt) / 60000).filter((m) => m > 0 && m < 30);
+    if (!times.length) return 0;
+    return times.reduce((a, b) => a + b, 0) / times.length;
+  }
+
+  function renderFilters(c) {
+    const box = $('filters');
+    box.textContent = '';
+    for (const [key, label] of FILTERS) {
+      const n = key === 'all' ? c.total : (c[key] || 0) + (key === 'queued' ? c.running : 0);
+      if (key !== 'all' && !n) continue;
+      const b = el('button', 'filter', label);
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', filter === key ? 'true' : 'false');
+      b.appendChild(el('span', 'n', String(n)));
+      b.addEventListener('click', () => { filter = key; render(); });
+      box.appendChild(b);
+    }
+  }
+
+  function scoreClass(n) { return n >= 85 ? 'high' : n >= 65 ? 'mid' : 'low'; }
+
+  function renderTable() {
+    const body = $('jobsBody');
+    body.textContent = '';
+    const rows = state.jobs.filter((j) => filter === 'all' || j.status === filter || (filter === 'queued' && j.status === 'running'));
+    for (const j of rows) {
+      const tr = document.createElement('tr');
+
+      const tdS = el('td');
+      tdS.appendChild(el('span', 'badge b-' + j.status, Q.STATUS[j.status] || j.status));
+      tr.appendChild(tdS);
+
+      const tdJ = el('td');
+      tdJ.appendChild(el('div', 'job-title', j.title || hostOf(j.url)));
+      const sub = el('div', 'job-sub');
+      if (j.company) sub.append(j.company + ' · ');
+      const a = el('a', '', hostOf(j.url));
+      a.href = j.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      sub.appendChild(a);
+      tdJ.appendChild(sub);
+      if (j.status === 'running' && liveStep && liveStep.jobId === j.id && Date.now() - liveStep.at < 10 * 60 * 1000) {
+        tdJ.appendChild(el('div', 'step', liveStep.text));
+      } else if (j.reason) tdJ.appendChild(el('div', 'reason', j.reason));
+      tr.appendChild(tdJ);
+
+      const tdM = el('td', 'num');
+      if (typeof j.matchScore === 'number') tdM.appendChild(el('span', 'score ' + scoreClass(j.matchScore), j.matchScore + '%'));
+      else tdM.textContent = '-';
+      tr.appendChild(tdM);
+
+      const miss = j.missing || [];
+      const tdK = el('td', 'missing', miss.length ? miss.slice(0, 6).join(', ') + (miss.length > 6 ? ' +' + (miss.length - 6) : '') : (typeof j.matchScore === 'number' ? 'None' : '-'));
+      if (miss.length > 6) tdK.title = miss.join(', ');
+      tr.appendChild(tdK);
+
+      tr.appendChild(el('td', 'fu', j.followup && j.followup.message ? j.followup.message : '-'));
+
+      const tdA = el('td', 'actions');
+      const act = (label, fn) => { const b = el('button', 'btn btn-link', label); b.type = 'button'; b.addEventListener('click', fn); tdA.appendChild(b); };
+      if ((j.status === 'ready' || j.status === 'needs-you' || (j.status === 'submitted' && j.ownTab)) && j.tabId) {
+        act('Open tab', async () => {
+          const r = await send({ action: 'JG_BULK_FOCUS', id: j.id });
+          if (r.error) window.open(j.url, '_blank', 'noopener');
         });
+      }
+      if (j.status === 'failed' || j.status === 'needs-you') act('Retry', () => send({ action: 'JG_BULK_REQUEUE', id: j.id }));
+      if (j.status === 'skipped') act(j.alreadyApplied ? 'Run anyway' : 'Run', () => send({ action: 'JG_BULK_REQUEUE', id: j.id }));
+      if (j.status !== 'running') act('Remove', () => send({ action: 'JG_BULK_REMOVE', id: j.id }));
+      tr.appendChild(tdA);
+
+      body.appendChild(tr);
+    }
+    $('emptyState').hidden = rows.length > 0;
+    $('emptyState').textContent = state.jobs.length ? 'No jobs with this status.' : 'No jobs yet. Paste some links on the left.';
+    $('exportCsv').disabled = !state.jobs.length;
+    $('clearFinished').disabled = !state.jobs.some((j) => Q.FINISHED.has(j.status));
+    $('clearAll').disabled = !state.jobs.length || !!state.run.currentId;
+  }
+
+  // ---- Find jobs for me: each step, then the result
+  function showMatches(p) {
+    const box = $('matchesBox');
+    const list = $('matchesList');
+    const rows = (p.top || []).map((m) => Object.assign({ sending: true }, m)).concat(p.more || [])
+      .concat((p.left || []).map((m) => Object.assign({ out: true }, m)));
+    list.textContent = '';
+    box.hidden = !rows.length;
+    for (const m of rows) {
+      const li = el('li');
+      const left = el('div');
+      const a = el('a', '', m.title || 'Job');
+      if (m.url) { a.href = m.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+      left.appendChild(a);
+      left.appendChild(el('span', 'where', [m.company, m.location].filter(Boolean).join(' · ')));
+      const right = el('div');
+      // Left out: why, in the posting's own words.
+      if (m.out) {
+        left.appendChild(el('span', 'leftout', 'Left out: this job ' + m.why + (m.said ? '. The posting says "' + m.said + '"' : '') + '.'));
+        li.className = 'out';
+        li.append(left, right);
+        list.appendChild(li);
+        continue;
+      }
+      right.appendChild(el('span', 'score ' + (m.fit >= 60 ? 'high' : m.fit >= 45 ? 'mid' : 'low'), m.fit + '% fit'));
+      if (m.sending) { right.appendChild(document.createElement('br')); right.appendChild(el('span', 'sending', 'Applying')); }
+      li.append(left, right);
+      list.appendChild(li);
+    }
+    $('matchesMore').textContent = p.checked ? 'Checked ' + p.checked + ' employers and ' + (p.openJobs || 0) + ' open jobs.' : '';
+  }
+
+  function showAutopilot(p) {
+    if (!p) return;
+    if (!p.running) showMatches(p);
+    const box = $('autopilotBox');
+    box.hidden = false;
+    box.className = 'autopilot' + (p.running ? '' : (p.ok && p.queued ? ' done' : ' none'));
+    $('autopilotText').textContent = p.running ? p.message : (p.message || 'Finished.') + (p.ok && p.queued ? ' The jobs are in the list below.' : '');
+    $('findJobs').disabled = !!p.running;
+    const stop = $('autopilotStop');
+    if (stop) { stop.style.display = p.running ? '' : 'none'; stop.disabled = false; }
+  }
+
+  // ---- wire up
+  function init() {
+    $('addUrls').addEventListener('click', () => addText($('urls').value, 'Pasted'));
+    $('importCsv').addEventListener('click', () => $('csvInput').click());
+    $('csvInput').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => addText(String(reader.result || ''), 'CSV');
+      reader.readAsText(f);
+      e.target.value = '';
+    });
+    $('findJobs').addEventListener('click', () => {
+      showAutopilot({ running: true, message: 'Starting...' });
+      send({ action: 'JG_AUTOPILOT_RUN' });
+    });
+    $('startBtn').addEventListener('click', () => send({ action: state.run.state === 'paused' ? 'JG_BULK_RESUME' : 'JG_BULK_START' }));
+    $('pauseBtn').addEventListener('click', () => send({ action: 'JG_BULK_PAUSE' }));
+    $('autopilotStop').addEventListener('click', () => {
+      $('autopilotStop').disabled = true;
+      $('autopilotText').textContent = 'Stopping...';
+      Promise.resolve(send({ action: 'JG_AUTOPILOT_STOP' })).then((r) => {
+        // Nothing was searching (the browser ended it earlier): clear the line.
+        if (r && r.searching === false) chrome.storage.local.set({ jg_autopilot_progress: { running: false, message: 'Stopped.', at: Date.now() } });
       });
-    } catch (e) {
-      // Continue even if message fails
-    }
+    });
+    $('skipBtn').addEventListener('click', () => send({ action: 'JG_BULK_SKIP' }));
+    $('stopBtn').addEventListener('click', () => {
+      if (confirm('Stop the run? The job in progress goes back into the queue.')) { send({ action: 'JG_AUTOPILOT_STOP' }); send({ action: 'JG_BULK_STOP' }); }
+    });
+    $('exportCsv').addEventListener('click', () => {
+      const blob = new Blob([Q.toCsv(state)], { type: 'text/csv' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = 'bulk-apply-results-' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    });
+    $('clearFinished').addEventListener('click', () => send({ action: 'JG_BULK_CLEAR_FINISHED' }));
+    $('clearAll').addEventListener('click', () => {
+      if (confirm('Remove every job from the list?')) send({ action: 'JG_BULK_CLEAR_ALL' });
+    });
 
-    // Wait for ATS tailor to complete
-    await this.sleep(5000);
-
-    // Calculate Simplify ATS Score
-    job.atsScore = await this.calculateSimplifyATSScore(job, tab.id);
-    this.updateATSScorePanel(job.atsScore);
-
-    // Close tab after processing
-    await chrome.tabs.remove(tab.id);
-    currentJobDisplay?.classList.add('hidden');
-  }
-
-  async calculateSimplifyATSScore(job, tabId) {
-    // Simulate Simplify's proprietary Keyword Matcher methodology
-    const score = {
-      keywordCoverage: Math.floor(Math.random() * 15) + 35, // 35-50
-      missingKeywords: Math.floor(Math.random() * 10), // 0-10 penalty
-      experienceMatch: Math.floor(Math.random() * 8) + 12, // 12-20
-      technicalAlignment: Math.floor(Math.random() * 6) + 9, // 9-15
-      locationFormat: Math.floor(Math.random() * 6) + 9, // 9-15
-      total: 0,
-      missingKeywordsList: [
-        { keyword: 'Kubernetes', fix: 'Add to Experience: "Deployed containerized applications using Kubernetes"' },
-        { keyword: 'CI/CD pipelines', fix: 'Add to Skills or Experience with specific tooling' },
-        { keyword: 'Terraform', fix: 'Mention in infrastructure or DevOps section' },
-        { keyword: 'Agile methodology', fix: 'Include in work experience descriptions' },
-        { keyword: 'Cross-functional teams', fix: 'Add collaboration context to achievements' }
-      ].slice(0, Math.floor(Math.random() * 3) + 2)
-    };
-
-    score.total = score.keywordCoverage - score.missingKeywords + score.experienceMatch + score.technicalAlignment + score.locationFormat;
-    return score;
-  }
-
-  updateATSScorePanel(score) {
-    if (!score) return;
-
-    const panel = document.getElementById('atsScorePanel');
-    panel?.classList.remove('hidden');
-
-    document.getElementById('keywordCoverageScore').textContent = `${score.keywordCoverage}/50`;
-    document.getElementById('missingKeywordsScore').textContent = `-${score.missingKeywords}/20`;
-    document.getElementById('experienceMatchScore').textContent = `${score.experienceMatch}/20`;
-    document.getElementById('technicalAlignmentScore').textContent = `${score.technicalAlignment}/15`;
-    document.getElementById('locationFormatScore').textContent = `${score.locationFormat}/15`;
-    document.getElementById('totalATSScore').textContent = `${score.total}/100`;
-
-    // Show missing keywords
-    if (score.missingKeywordsList?.length > 0) {
-      const section = document.getElementById('missingKeywordsSection');
-      const list = document.getElementById('missingKeywordsList');
-      section?.classList.remove('hidden');
-      
-      if (list) {
-        list.innerHTML = score.missingKeywordsList.map(item => `
-          <li>
-            <strong>${item.keyword}</strong>
-            <span class="keyword-fix">✅ ${item.fix}</span>
-          </li>
-        `).join('');
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local') return;
+      if (changes[Q.STORAGE_KEY]) {
+        state = Q.normalise(changes[Q.STORAGE_KEY].newValue);
+        render();
       }
-    }
-  }
-
-  detectPlatform(url) {
-    const urlLower = url.toLowerCase();
-    const platforms = {
-      'workday': ['workday', 'myworkdayjobs'],
-      'smartrecruiters': ['smartrecruiters'],
-      'icims': ['icims'],
-      'workable': ['workable'],
-      'teamtailor': ['teamtailor'],
-      'bullhorn': ['bullhorn'],
-      'oracle': ['oracle', 'taleo', 'oraclecloud'],
-      'greenhouse': ['greenhouse']
-    };
-
-    for (const [platform, keywords] of Object.entries(platforms)) {
-      if (keywords.some(kw => urlLower.includes(kw))) {
-        return platform;
-      }
-    }
-    return 'unknown';
-  }
-
-  async waitForTabLoad(tabId) {
-    return new Promise((resolve) => {
-      const listener = (updatedTabId, info) => {
-        if (updatedTabId === tabId && info.status === 'complete') {
-          chrome.tabs.onUpdated.removeListener(listener);
-          resolve();
-        }
-      };
-      chrome.tabs.onUpdated.addListener(listener);
-      
-      // Timeout after 30 seconds
-      setTimeout(() => {
-        chrome.tabs.onUpdated.removeListener(listener);
-        resolve();
-      }, 30000);
+      if (changes.jg_autopilot_progress) showAutopilot(changes.jg_autopilot_progress.newValue);
+      if (changes.jg_bulk_step) { liveStep = changes.jg_bulk_step.newValue || null; renderTable(); }
+      if (changes.autofill_enabled || changes.followup_enabled || changes.ats_session || changes.jg_auto_submit) renderSettings();
+    });
+    renderSettings();
+    load();
+    chrome.storage.local.get(['jg_bulk_step'], (r) => { liveStep = (r && r.jg_bulk_step) || null; renderTable(); });
+    // A run started from the popup is already going when this page opens.
+    chrome.storage.local.get(['jg_autopilot_progress'], (r) => {
+      const p = r && r.jg_autopilot_progress;
+      if (p && (p.running || Date.now() - (p.at || 0) < 10 * 60 * 1000)) showAutopilot(p);
     });
   }
 
-  sleep(ms) {
-    return new Promise(resolve => setTimeout(resolve, ms));
-  }
-
-  truncateUrl(url) {
-    if (url.length > 50) {
-      return url.substring(0, 50) + '...';
-    }
-    return url;
-  }
-
-  log(message, type = 'info') {
-    const logContainer = document.getElementById('logContainer');
-    if (!logContainer) return;
-
-    const timestamp = new Date().toLocaleTimeString();
-    const entry = document.createElement('div');
-    entry.className = `log-entry ${type}`;
-    entry.textContent = `[${timestamp}] ${message}`;
-    logContainer.appendChild(entry);
-    logContainer.scrollTop = logContainer.scrollHeight;
-  }
-
-  updateUI() {
-    if (this.jobs.length > 0) {
-      document.getElementById('jobsSection')?.classList.remove('hidden');
-      document.getElementById('controlPanel')?.classList.remove('hidden');
-      this.renderTable();
-      this.updateSelectedCount();
-    }
-  }
-
-  renderTable() {
-    const tbody = document.getElementById('jobsTableBody');
-    if (!tbody) return;
-
-    tbody.innerHTML = this.jobs.map((job, index) => `
-      <tr data-index="${index}">
-        <td class="col-select">
-          <input type="checkbox" ${job.selected ? 'checked' : ''} onchange="bulkApplier.toggleJob(${index})">
-        </td>
-        <td class="col-status">
-          <span class="status-badge status-${job.status}">${job.status}</span>
-        </td>
-        <td class="col-url job-url-cell">
-          <a href="${job.job_url}" target="_blank" title="${job.job_url}">${this.truncateUrl(job.job_url)}</a>
-        </td>
-        <td class="col-candidate">${job.candidate_name || '-'}</td>
-        <td class="col-priority">
-          <span class="priority-${job.priority}">${job.priority}</span>
-        </td>
-      </tr>
-    `).join('');
-
-    document.getElementById('jobCount').textContent = `${this.jobs.length} jobs loaded`;
-  }
-
-  toggleJob(index) {
-    if (this.jobs[index]) {
-      this.jobs[index].selected = !this.jobs[index].selected;
-      this.saveState();
-      this.updateSelectedCount();
-    }
-  }
-
-  updateSelectedCount() {
-    const selected = this.jobs.filter(j => j.selected).length;
-    document.getElementById('selectedCount').textContent = `${selected} selected`;
-  }
-
-  updateProgress(current, total) {
-    const percent = total > 0 ? (current / total) * 100 : 0;
-    const progressFill = document.getElementById('progressFill');
-    if (progressFill) progressFill.style.width = `${percent}%`;
-
-    document.getElementById('progressCount').textContent = `${current}/${total}`;
-    document.getElementById('successCount').textContent = this.successCount.toString();
-    document.getElementById('failedCount').textContent = this.failedCount.toString();
-
-    // Calculate ETA
-    if (this.startTime && current > 0) {
-      const elapsed = Date.now() - this.startTime;
-      const avgTimePerJob = elapsed / current;
-      const remaining = total - current;
-      const etaMs = remaining * avgTimePerJob;
-      const etaMin = Math.ceil(etaMs / 60000);
-      document.getElementById('etaValue').textContent = etaMin > 0 ? `${etaMin}min` : '<1min';
-    }
-  }
-
-  updateControlButtons() {
-    const startBtn = document.getElementById('startBtn');
-    const pauseBtn = document.getElementById('pauseBtn');
-    const resumeBtn = document.getElementById('resumeBtn');
-    const stopBtn = document.getElementById('stopBtn');
-
-    if (startBtn) startBtn.disabled = this.isRunning;
-    if (pauseBtn) {
-      pauseBtn.disabled = !this.isRunning || this.isPaused;
-      pauseBtn.classList.toggle('hidden', this.isPaused);
-    }
-    if (resumeBtn) {
-      resumeBtn.disabled = !this.isPaused;
-      resumeBtn.classList.toggle('hidden', !this.isPaused);
-    }
-    if (stopBtn) stopBtn.disabled = !this.isRunning;
-  }
-}
-
-// Initialize
-let bulkApplier;
-document.addEventListener('DOMContentLoaded', () => {
-  bulkApplier = new BulkApplier();
-});
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

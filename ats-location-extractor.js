@@ -283,22 +283,8 @@
         } catch (e) {
           if (CONFIG.DEBUG) console.log('[ATS Location] world-cities-raw.json not found, trying fallback');
         }
-        
-        // Method 2: Try the ALL CITY AND COUNTRY ISO2 CODE.txt file
-        if (!cityData) {
-          try {
-            const response = await fetch(chrome.runtime.getURL('ALL CITY AND COUNTRY ISO2 CODE.txt'));
-            if (response.ok) {
-              const text = await response.text();
-              cityData = JSON.parse(text);
-              if (CONFIG.DEBUG) console.log('[ATS Location] Loaded from ALL CITY AND COUNTRY ISO2 CODE.txt');
-            }
-          } catch (e) {
-            if (CONFIG.DEBUG) console.log('[ATS Location] ALL CITY AND COUNTRY ISO2 CODE.txt not found');
-          }
-        }
-        
-        // Method 3: Use inline fallback data (major cities only)
+
+        // Method 2: Use inline fallback data (major cities only)
         if (!cityData) {
           cityData = getFallbackCityData();
           if (CONFIG.DEBUG) console.log('[ATS Location] Using fallback city data');
@@ -329,6 +315,26 @@
    * Parse city database into efficient lookup structure
    * @param {Array} cities - Array of city objects
    */
+  // Which country a bare city name means, when several share it.
+  const _CAPITALS = {
+    dublin: 'IE', london: 'GB', paris: 'FR', berlin: 'DE', madrid: 'ES', rome: 'IT', amsterdam: 'NL', lisbon: 'PT',
+    brussels: 'BE', vienna: 'AT', bern: 'CH', stockholm: 'SE', oslo: 'NO', copenhagen: 'DK', helsinki: 'FI',
+    warsaw: 'PL', prague: 'CZ', athens: 'GR', budapest: 'HU', bucharest: 'RO', sofia: 'BG', zagreb: 'HR',
+    luxembourg: 'LU', valletta: 'MT', reykjavik: 'IS', tallinn: 'EE', riga: 'LV', vilnius: 'LT', ottawa: 'CA',
+    canberra: 'AU', wellington: 'NZ', washington: 'US', tokyo: 'JP', singapore: 'SG', 'abu dhabi': 'AE',
+    'new delhi': 'IN', 'mexico city': 'MX', 'buenos aires': 'AR', santiago: 'CL', lima: 'PE', bogota: 'CO',
+  };
+  // Larger job markets first: where a posting naming only the city is
+  // most likely to be.
+  const _MARKET = ['GB', 'IE', 'FR', 'DE', 'ES', 'IT', 'NL', 'PT', 'BE', 'CH', 'AT', 'SE', 'DK', 'NO', 'FI', 'PL', 'CZ',
+    'AU', 'US', 'CA', 'NZ', 'SG', 'IN', 'AE', 'JP', 'BR', 'MX'];
+  function _preferCity(name, next, current) {
+    const cap = _CAPITALS[name];
+    if (cap) return next === cap;
+    const r = (c) => { const i = _MARKET.indexOf(c); return i < 0 ? 999 : i; };
+    return r(next) < r(current);
+  }
+
   function parseCityDatabase(cities) {
     cityDatabase.clear();
     
@@ -341,7 +347,15 @@
       if (!cityName || !countryCode) continue;
       
       const lowerName = cityName.toLowerCase();
-      
+
+      // ONE NAME, SEVERAL CITIES (12 Nov). The last entry used to win, so
+      // a bare "Dublin" was Dublin, California, "Paris" was in the US and
+      // "Sydney" in Canada: a Stripe job in Dublin got "Relocating to
+      // Dublin, US" and "US work authorised" on a Dublin candidate's CV.
+      // A capital keeps its name; otherwise the bigger job market does.
+      const had = cityDatabase.get(lowerName);
+      if (had && !_preferCity(lowerName, countryCode, had.country)) continue;
+
       // Store with lowercase key for fast lookup
       cityDatabase.set(lowerName, {
         city: cityName,
