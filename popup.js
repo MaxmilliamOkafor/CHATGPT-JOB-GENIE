@@ -3039,10 +3039,10 @@ class ATSTailor {
     const out = document.getElementById('autofillRunResult');
     const say = (msg, color) => { if (out) { out.textContent = msg; out.style.color = color || ''; } };
     const cfg = site === 'linkedin'
-      ? { host: 'linkedin.com', files: ['autofill-core.js', 'linkedin-autofill.js'],
+      ? { host: 'linkedin.com', files: ['lazyapply-sync.js', 'autofill-core.js', 'linkedin-autofill.js'],
           fn: '__JG_LINKEDIN_FILL_NOW__', key: 'linkedin_autofill_enabled',
           label: 'LinkedIn Easy Apply', hint: 'No Easy Apply dialog found on this page. Open one first.' }
-      : { host: 'indeed.com', files: ['autofill-core.js', 'indeed-autofill.js'],
+      : { host: 'indeed.com', files: ['lazyapply-sync.js', 'autofill-core.js', 'indeed-autofill.js'],
           fn: '__JG_INDEED_FILL_NOW__', key: 'autofill_enabled',
           label: 'Indeed', hint: 'No Indeed application form found on this page. Open one first.' };
 

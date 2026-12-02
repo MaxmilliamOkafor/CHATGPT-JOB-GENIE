@@ -1339,7 +1339,7 @@ const LINKEDIN_SCRIPT_ID = 'jg-linkedin-autofill';
 async function _registerSiteFiller(id, files, matches, allFrames) {
   const scriptDef = {
     id,
-    js: ['audit-log.js', 'autofill-core.js'].concat(files),
+    js: ['lazyapply-sync.js', 'audit-log.js', 'autofill-core.js'].concat(files.filter((f) => f !== 'lazyapply-sync.js' && f !== 'autofill-core.js')),
     matches,
     runAt: 'document_idle',
     allFrames: !!allFrames,
