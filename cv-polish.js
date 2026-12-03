@@ -1596,6 +1596,12 @@
    *  clause that makes the claim ("..., supporting UAT and release work")
    *  comes off. A claim in the main clause is reported, never rewritten. */
   function withoutClaim(text, a) {
+    // A skills row's label ("Delivery: ") is kept aside so its first item is seen.
+    const label = /^(\s*[^:]{1,40}:\s*)(.*)$/.exec(String(text));
+    if (label && !/[.!?]\s/.test(label[1]) && a.claim.test(label[2])) {
+      const rest = withoutClaim(label[2], a);
+      return rest ? label[1] + rest : '';
+    }
     let s = String(text);
     const parts = s.split(/(\s*,\s*|\s+and\s+|\s*;\s*)/);
     for (let i = 0; i < parts.length; i += 2) {
@@ -1621,8 +1627,8 @@
       let out = l;
       for (const a of bad) out = withoutClaim(out, a);
       if (out !== l) changes.push('adjacent claim: ' + bad.map((a) => a.name).join(', '));
-      return out;
-    });
+      return out || null;            // a skills row left with nothing goes
+    }).filter((l) => l !== null);
   }
 
   // ── A BULLET ENDS AS A SENTENCE (3 Dec) ──────────────────────────────

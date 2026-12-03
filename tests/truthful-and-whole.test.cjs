@@ -40,6 +40,9 @@ const out = C.polishCv(CV, { profileText: PROFILE }).text;
 t('the summary loses the unproved Scrum Master', /Agile delivery, Jira and stakeholder management/.test(out) && !/Scrum Master/.test(out), out.split('\n')[5]);
 t('a bullet loses the trailing UAT clause, keeping its work', /- Built dashboards for six QA teams\.$/m.test(out), out);
 t('the skills row loses UAT', /Delivery: Jira, Confluence/.test(out), out);
+const rows = C.polishCv(['TECHNICAL SKILLS', 'Delivery: UAT, Jira, Confluence', 'Testing: UAT', 'Data: SQL', '', 'EDUCATION', 'MSc'].join('\n'), { profileText: PROFILE }).text;
+t('a skills row keeps its label when its first item goes', /Delivery: Jira, Confluence/.test(rows), rows);
+t('...and a row left with nothing goes', !/Testing:/.test(rows) && /Data: SQL/.test(rows), rows);
 t('a bullet with nothing unproved is untouched', /- Built pipelines into Snowflake for the reporting team\./.test(out));
 
 // ---- 2. a bullet ends as a sentence
