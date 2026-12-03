@@ -1671,7 +1671,7 @@ class ATSTailor {
         // paragraphs, built only from the bullets this CV states.
         if (typeof AiApplyFormat !== 'undefined') {
           const job = this.currentJob || {};
-          try { if (g.cv) g.cv = AiApplyFormat.summary(g.cv, {}).text; } catch (e) { console.warn('[ATS Tailor] AI Apply summary skipped:', e && e.message); }
+          try { if (g.cv) g.cv = AiApplyFormat.summary(g.cv, { jobDescription: job.description || job.jdText || '' }).text; } catch (e) { console.warn('[ATS Tailor] AI Apply summary skipped:', e && e.message); }
           try {
             if (g.coverLetter && g.cv) {
               const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');

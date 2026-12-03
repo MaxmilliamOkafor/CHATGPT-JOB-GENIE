@@ -529,6 +529,22 @@
     const companies = Array.from(new Set(roles.map((r) => r.company))).slice(0, 4);
     const list = (a) => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0];
     let out = sentences.slice();
+    // Any other short or label-like opener ("Background in IT security.")
+    // becomes AI Apply's: who, how long, across what, where. "What" is the
+    // CV's own skills the posting asks for, then the old opener's areas.
+    const weak = !lead && (/^\s*(background|experience|expertise|focus|specialis[ez]d?|career)\b/i.test(sentences[0] || '') || (sentences[0] || '').split(/\s+/).length < 7);
+    if (weak && roles.length) {
+      const jd = String(x.jobDescription || '').toLowerCase();
+      const skillSec = cv.sections.find((q) => /SKILL/.test(q.title));
+      const skills = skillSec ? skillSec.lines.filter((l) => !/^\s*languages?\b/i.test(l)).map((l) => l.replace(/^[^:]*:\s*/, '')).join(',').split(',').map((a) => a.trim()).filter((a) => a && a.length < 30 && !/\(|fluent|native|advanced/i.test(a)) : [];
+      const hit = [];
+      skills.forEach((k) => { const kl = k.toLowerCase(); if (jd && kl.length > 1 && new RegExp('(^|[^a-z])' + kl.replace(/[.+*?^$()[\]{}|\\]/g, '\\$&') + '([^a-z]|$)').test(jd) && !hit.some((h) => h.toLowerCase() === kl)) hit.push(k); });
+      const fromOld = ((/\b(?:background|experience|expertise) in\s+(.+?)\.?$/i.exec(sentences[0] || '') || [])[1] || '').trim();
+      const areas = (fromOld ? [fromOld] : []).concat(hit).slice(0, 3);
+      const t0 = String(roles[0].role || 'Software Engineer');
+      const who = t0.charAt(0) + t0.slice(1).toLowerCase().replace(/\b(ai|ml|aws|it|qa|ui|ux)\b/g, (m) => m.toUpperCase());
+      out[0] = who + (years >= 2 ? ' with ' + years + '+ years of experience' : '') + (areas.length ? ' across ' + list(areas) : '') + (companies.length ? ', at ' + list(companies) : '') + '.';
+    }
     if (lead) {
       const who = lead[1].charAt(0) + lead[1].slice(1).toLowerCase();
       const areas = lead[2].split(/\s*,\s*|\s+and\s+/).map((a) => a.trim().split(' ').map((w) => /^[A-Z0-9]{2,}$|[a-z][A-Z]|\d/.test(w) ? w : w.toLowerCase()).join(' ')).filter(Boolean);

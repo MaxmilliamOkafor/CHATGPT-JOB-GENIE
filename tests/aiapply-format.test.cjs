@@ -79,5 +79,13 @@ t('the popup PDFs use AI Apply\'s template first', (P.match(/this\._aiApplyPdf\(
 t('the form uploads use it too', /AiApplyFormat\.buildLetter\(text, \{\}\) : AiApplyFormat\.buildCv\(text\)/.test(C));
 t('the letter and summary are rebuilt last, after every Job Genie pass', P.indexOf('AiApplyFormat.letter(') > P.indexOf('CvPolish.letterReadsOnce(g.coverLetter'));
 
+// A label-like opener the model sometimes returns gets AI Apply's opener too.
+{
+  const weakCv = CV.replace(/PROFESSIONAL SUMMARY\n[^\n]+/, 'PROFESSIONAL SUMMARY\nBackground in IT security. Led the security architecture for a regulated client.');
+  const s2 = A.summary(weakCv, { jobDescription: 'We need AWS and incident response skills.' }).text;
+  t('a "Background in X." opener becomes who, years and where', /Software engineer with \d+\+ years of experience across IT security/.test(s2), s2.slice(0, 400));
+  t('...and never carries a skills-group label', !/across[^.]*\b(Frameworks|Programming|Cloud & DevOps)\b/.test(s2), s2.slice(0, 400));
+}
+
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);
