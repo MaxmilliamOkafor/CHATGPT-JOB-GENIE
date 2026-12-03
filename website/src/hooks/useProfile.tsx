@@ -19,6 +19,9 @@ export interface Profile {
   zip_code: string | null;
   country: string | null;
   citizenship: string | null;
+  needs_accommodation?: boolean | null;
+  willing_to_travel?: boolean | null;
+  how_heard?: string | null;
   linkedin: string | null;
   github: string | null;
   portfolio: string | null;

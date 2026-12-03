@@ -991,13 +991,6 @@ const Profile = () => {
               <div className="flex items-center justify-between p-3 border rounded-lg">
                 <div className="flex items-center gap-2">
                   <CheckCircle className="h-4 w-4 text-green-500" />
-                  <span>Willing to travel?</span>
-                </div>
-                <Badge variant="secondary">Yes</Badge>
-              </div>
-              <div className="flex items-center justify-between p-3 border rounded-lg">
-                <div className="flex items-center gap-2">
-                  <CheckCircle className="h-4 w-4 text-green-500" />
                   <span>Remote work capable?</span>
                 </div>
                 <Badge variant="secondary">Yes</Badge>
@@ -1039,8 +1032,75 @@ const Profile = () => {
               </div>
             </div>
 
+            {/* Further application answers read by the extension */}
+            <div className="mt-4 grid gap-4 md:grid-cols-2">
+              <div className="p-3 border rounded-lg">
+                <Label>Citizenship</Label>
+                {editMode ? (
+                  <Select
+                    value={localProfile.citizenship || ''}
+                    onValueChange={(v) => updateLocalField('citizenship', v)}
+                  >
+                    <SelectTrigger className="mt-1">
+                      <SelectValue placeholder="Select country" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {WORK_AUTH_OPTIONS.map((c) => (
+                        <SelectItem key={c.code} value={c.name}>{c.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input value={localProfile.citizenship || ''} readOnly className="mt-1" />
+                )}
+                <p className="text-xs text-muted-foreground mt-1">
+                  Answers 'citizen of' and right-to-work questions. Add the countries you can work in without sponsorship under Work authorisation.
+                </p>
+              </div>
+              <div className="p-3 border rounded-lg">
+                <Label htmlFor="how-heard">How did you hear about us</Label>
+                <Input
+                  id="how-heard"
+                  value={localProfile.how_heard || ''}
+                  onChange={(e) => updateLocalField('how_heard' as any, e.target.value)}
+                  placeholder="Company careers site"
+                  readOnly={!editMode}
+                  className="mt-1"
+                />
+                <p className="text-xs text-muted-foreground mt-1">
+                  Used when a form asks how you heard about the job.
+                </p>
+              </div>
+              <div className="p-3 border rounded-lg">
+                <div className="flex items-center justify-between">
+                  <span>Needs accommodation?</span>
+                  <Switch
+                    aria-label="Needs accommodation"
+                    checked={localProfile.needs_accommodation ?? false}
+                    onCheckedChange={(v) => updateLocalField('needs_accommodation' as any, v)}
+                    disabled={!editMode}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Answers 'do you need a reasonable accommodation or adjustment'. Default No.
+                </p>
+              </div>
+              <div className="p-3 border rounded-lg">
+                <div className="flex items-center justify-between">
+                  <span>Willing to travel?</span>
+                  <Switch
+                    aria-label="Willing to travel"
+                    checked={localProfile.willing_to_travel ?? false}
+                    onCheckedChange={(v) => updateLocalField('willing_to_travel' as any, v)}
+                    disabled={!editMode}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground mt-1">
+                  Answers 'are you willing to travel for work'.
+                </p>
+              </div>
+            </div>
 
-            
             {/* Gender */}
             <div className="mt-4">
               <Label>Gender (EEO)</Label>

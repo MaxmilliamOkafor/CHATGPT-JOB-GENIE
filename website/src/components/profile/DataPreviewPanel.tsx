@@ -33,6 +33,9 @@ export function DataPreviewPanel({ profile }: DataPreviewPanelProps) {
     work_authorized_country_names: workAuthCountryNames(profile?.work_authorized_countries),
     languages: profile?.languages || [],
     citizenship: profile?.citizenship || '',
+    needs_accommodation: profile?.needs_accommodation ?? false,
+    willing_to_travel: profile?.willing_to_travel ?? null,
+    how_heard: profile?.how_heard || '',
   };
 
   const json = JSON.stringify(payload, null, 2);

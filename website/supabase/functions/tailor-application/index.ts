@@ -38,6 +38,7 @@ import { educationDisplayDate } from "../_shared/educationDates.ts";
 import { sanitiseDocument } from "../_shared/truthfulness.ts";
 import { removeMonetaryClaims, removeMonetaryClaimsFromPayload } from "../_shared/monetaryClaims.ts";
 import { keywordsAtWork } from "../_shared/keywordsAtWork.ts";
+import { noAdjacentClaimsInCv, noCutOffBullets } from "../_shared/truthfulClaims.ts";
 import { hasSelfTalk, renameToPostingWords } from "../_shared/documentRules.ts";
 import { whatChanged } from "../_shared/whatChanged.ts";
 import { finalCvRules } from "./finalRules.ts";
@@ -5306,7 +5307,12 @@ ${
     console.log(`[BULLET PARITY] bullets_restored: ${parity.restored}, reverted ${parity.reverted}, replaced ${parity.replaced}; ${parity.counts.map((c) => `${c.role} ${c.source}/${c.output}`).join(", ")}`);
     const skillsTidy = tidySkills(parity.cv, `${profileTextOf(userProfile)}\n${JSON.stringify(userProfile.skills || [])}`);
     if (skillsTidy.dropped.length) console.log(`[SKILLS] left out: ${skillsTidy.dropped.join(", ")}`);
-    result.tailoredResume = removeMonetaryClaims(tidyHeader(skillsTidy.cv));
+    // 3 Dec: bullets end as sentences, and a related skill is never claimed
+    // as the real one (Scrum Master, UAT, backlog ownership...).
+    const whole = noCutOffBullets(skillsTidy.cv);
+    const truthful = noAdjacentClaimsInCv(whole.cv, profileTextOf(userProfile));
+    if (whole.notes.length || truthful.notes.length) console.log(`[TRUTHFUL AND WHOLE] ${[...whole.notes, ...truthful.notes].join("; ")}`);
+    result.tailoredResume = removeMonetaryClaims(tidyHeader(truthful.cv));
     summaryContext.experienceBullets = experienceBulletsOf(result.tailoredResume);
     const finalSummary = buildSummary(summaryContext);
     const finalSummarySection = summarySectionOf(result.tailoredResume);
@@ -5327,6 +5333,8 @@ ${
       posting: description,
       homeCity: userProfile.city || "",
       jobCountry: jobCountry(location || extractedCity || ""),
+      candidateName,
+      profileText: profileTextOf(userProfile),
     });
     if (letterRules.notes.length) console.log(`[FINAL LETTER RULES] ${letterRules.notes.join("; ")}`);
     const letterTidy = letterParity(tidyHeader(letterRules.letter), { roles: userProfile.professionalExperience || [], jobTitle: shortTitle(jobTitle), company });

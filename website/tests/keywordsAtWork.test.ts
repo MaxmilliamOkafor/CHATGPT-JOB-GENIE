@@ -74,6 +74,6 @@ describe('the posting\'s keywords at work, not just listed', () => {
     expect(at).toBeGreaterThan(src.indexOf('renameToPostingWords(polished.cv'));
     expect(at).toBeGreaterThan(src.indexOf('polishTailoredDocuments('));
     expect(src.indexOf('renameToPostingWords(polished.cv')).toBeGreaterThan(src.indexOf('polishTailoredDocuments('));
-    expect(src.indexOf('removeMonetaryClaims(tidyHeader(skillsTidy.cv))')).toBeGreaterThan(at);
+    expect(src.indexOf('removeMonetaryClaims(tidyHeader(truthful.cv))')).toBeGreaterThan(at);
   });
 });

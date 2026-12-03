@@ -8,6 +8,7 @@
 import { isToolName, wordCount } from "./guards.ts";
 import { termAppearsIn } from "../_shared/coverage.ts";
 import { hasSelfTalk } from "../_shared/documentRules.ts";
+import { GAP_ADMISSION, inOwnVoice, unbackedAdjacent } from "../_shared/truthfulClaims.ts";
 import { dropPageTitleWrapper, languageTheAdAsks, letterGraftOut, needsFromTheAd, noForeignUsAuthorisation, noHomeRelocation, noRepeatedOpeners } from "../_shared/postingLessons.ts";
 
 const FLOOR = 150;
@@ -44,6 +45,10 @@ export interface LetterRuleContext {
   homeCity?: string;
   /** The job's country from jobCountry(); never US authorisation outside the US. */
   jobCountry?: string | null;
+  /** The candidate's full name: the letter says "I", never this name in the third person. */
+  candidateName?: string;
+  /** The saved profile: an adjacent skill (Scrum Master, UAT...) is claimed only where it is named. */
+  profileText?: string;
 }
 
 function bodyRange(lines: string[]): [number, number] | null {
@@ -119,6 +124,22 @@ export function finalLetterRules(letter: string, ctx: LetterRuleContext): { lett
     });
     if (kept.length) paras[i] = kept.join(" ");
   }
+
+  // 3 Dec: the candidate's own voice, no gap pointed at, and no related skill
+  // claimed as the real one. Truth comes before the word floor; a paragraph
+  // left empty goes.
+  paras = paras.map((p) => {
+    const voiced = inOwnVoice(p, ctx.candidateName || "");
+    if (voiced !== p) notes.push("letter put in the first person");
+    const sents = splitSentences(voiced);
+    const kept = sents.filter((s) => {
+      if (GAP_ADMISSION.test(s)) { notes.push(`removed, points at a gap: ${s}`); return false; }
+      const bad = unbackedAdjacent(s, ctx.profileText || "");
+      if (bad.length) { notes.push(`removed, ${bad.map((a) => a.name).join(", ")} not in the profile: ${s}`); return false; }
+      return true;
+    });
+    return kept.length === sents.length ? voiced : kept.join(" ");
+  }).filter(Boolean);
 
   // "For the X role at Y, I would bring hands-on A and B from that work." once at most,
   // and never when the paragraphs above already name A and B.
