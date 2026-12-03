@@ -1945,7 +1945,10 @@
       const isLetter = /^\s*dear\b/im.test(text);
       // A CV is laid out as its DOCX is (TextPdf.buildCv); a letter keeps
       // its plain page and signature.
-      const pdf = !isLetter && typeof TextPdf.buildCv === 'function'
+      // AI Apply's template first (Max, 3 Dec), the plain builder if it fails.
+      let aa = '';
+      try { if (typeof AiApplyFormat !== 'undefined') aa = isLetter ? AiApplyFormat.buildLetter(text, {}) : AiApplyFormat.buildCv(text); } catch (e) { aa = ''; }
+      const pdf = aa ? aa : !isLetter && typeof TextPdf.buildCv === 'function'
         ? TextPdf.buildCv(text)
         : TextPdf.build(text, isLetter && style && style.signature ? { signature: style.signature } : {});
       if (!pdf) return null;

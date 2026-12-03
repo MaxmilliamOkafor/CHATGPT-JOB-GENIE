@@ -1336,6 +1336,17 @@ class ATSTailor {
   // The PDF, from the same text as the DOCX: the CV laid out as its DOCX
   // is (TextPdf.buildCv), the letter signed as its DOCX is.
   // The PDF of the current CV or letter as { b64, name, binary }, or null.
+  /** AI Apply's CV and letter template (Times, slate navy), or '' to fall back. */
+  _aiApplyPdf(kind, text) {
+    if (typeof AiApplyFormat === 'undefined' || !text) return '';
+    try {
+      if (kind === 'cv') return AiApplyFormat.buildCv(text);
+      const p = this._cachedProfile || this.profileInfo || {};
+      const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
+      return AiApplyFormat.buildLetter(text, { name, email: p.email || '', phone: p.phone || '' });
+    } catch (e) { console.warn('[ATS Tailor] AI Apply PDF failed, plain PDF used:', e && e.message); return ''; }
+  }
+
   _pdfOf(type) {
     const isCover = type === 'cover';
     const g = this.generatedDocuments || {};
@@ -1346,9 +1357,9 @@ class ATSTailor {
       if (isCover) {
         let style = null;
         try { style = typeof DocxGenerator !== 'undefined' && DocxGenerator.getLetterStyle ? DocxGenerator.getLetterStyle() : null; } catch (e) {}
-        pdf = TextPdf.build(sourceText, style && style.signature ? { signature: style.signature } : {});
+        pdf = this._aiApplyPdf('cover', sourceText) || TextPdf.build(sourceText, style && style.signature ? { signature: style.signature } : {});
       } else {
-        pdf = TextPdf.buildCv(sourceText);
+        pdf = this._aiApplyPdf('cv', sourceText) || TextPdf.buildCv(sourceText);
       }
     } catch (e) { pdf = ''; }
     if (!pdf) return null;
@@ -1373,9 +1384,9 @@ class ATSTailor {
       if (isCover) {
         let style = null;
         try { style = typeof DocxGenerator !== 'undefined' && DocxGenerator.getLetterStyle ? DocxGenerator.getLetterStyle() : null; } catch (e) {}
-        pdf = TextPdf.build(sourceText, style && style.signature ? { signature: style.signature } : {});
+        pdf = this._aiApplyPdf('cover', sourceText) || TextPdf.build(sourceText, style && style.signature ? { signature: style.signature } : {});
       } else {
-        pdf = TextPdf.buildCv(sourceText);
+        pdf = this._aiApplyPdf('cv', sourceText) || TextPdf.buildCv(sourceText);
       }
     } catch (e) { pdf = ''; }
     if (!pdf) {
@@ -1655,11 +1666,28 @@ class ATSTailor {
           // employer the CV gives it, and paragraphs a person can scan.
           if (CvPolish.letterReadsOnce) g.coverLetter = CvPolish.letterReadsOnce(g.coverLetter, { cvText: g.cv || '', jobTitle: (this.currentJob && this.currentJob.title) || '' });
         }
+        // AI APPLY'S FORMAT, LAST (Max, 3 Dec): the summary says who, how long
+        // and where; the letter is "Dear <Company> team," and AI Apply's four
+        // paragraphs, built only from the bullets this CV states.
+        if (typeof AiApplyFormat !== 'undefined') {
+          const job = this.currentJob || {};
+          try { if (g.cv) g.cv = AiApplyFormat.summary(g.cv, {}).text; } catch (e) { console.warn('[ATS Tailor] AI Apply summary skipped:', e && e.message); }
+          try {
+            if (g.coverLetter && g.cv) {
+              const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
+              const r = AiApplyFormat.letter(g.coverLetter, { cv: g.cv, jobTitle: job.title || '', company: job.company || '',
+                jobDescription: job.description || job.jdText || '', contactName: job.contactName || '', name });
+              if (r.rebuilt) g.coverLetter = r.text;
+            }
+          } catch (e) { console.warn('[ATS Tailor] AI Apply letter skipped:', e && e.message); }
+        }
       } catch (e) { console.warn('[ATS Tailor] polish failed (documents unchanged):', e && e.message); }
     }
     for (const key of ['cv', 'coverLetter']) {
       let text = DocxGenerator.normalizeText(this.generatedDocuments[key] || '');
-      const phone = String((this._cachedProfile || this.profileInfo || {}).phone || '').trim();
+      let phone = String((this._cachedProfile || this.profileInfo || {}).phone || '').trim();
+      // "+353 08 742 61508" in the profile is dialled +353 87 426 1508.
+      if (phone && typeof AiApplyFormat !== 'undefined') phone = AiApplyFormat.phone(phone);
       if (phone) {
         let header = true;
         text = text.split('\n').map(line => {
@@ -2815,7 +2843,7 @@ class ATSTailor {
       if (typeof TextPdf !== 'undefined' && TextPdf.build) {
         let style = null;
         try { style = DocxGenerator.getLetterStyle ? DocxGenerator.getLetterStyle() : null; } catch (e) {}
-        const pdf = TextPdf.build(text, style && style.signature ? { signature: style.signature } : {});
+        const pdf = this._aiApplyPdf('cover', text) || TextPdf.build(text, style && style.signature ? { signature: style.signature } : {});
         if (pdf) return { filename: baseName + '.pdf', base64: btoa(pdf) };
       }
       const r = DocxGenerator.fromCoverLetterText(text, { name: baseName, filename: baseName + '.docx' });

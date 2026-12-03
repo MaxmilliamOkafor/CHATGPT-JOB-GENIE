@@ -1,0 +1,552 @@
+// AI Apply's CV and cover letter, as Job Genie sends them (Max, 3 Dec 2026).
+//
+// Measured from the PDFs AI Apply generated for Max (the ones that got him
+// interviews):
+//   CV: Times, one dark slate-navy (#2E3D50) for every word, the name
+//   centred and large, the contact items on one centred line, section
+//   headings in bold capitals with a navy rule under them and a light grey
+//   line between sections, "Role | Company" in bold with the dates bold and
+//   right-aligned as "MM/YYYY to Present", round bullets with a hanging
+//   indent, Education as "Degree | School", Languages as a bold grid.
+//   Letter: the name large in navy blue, "P:" and "E:" in grey, a light
+//   rule, the date, then "Dear <Company> team,", justified dark grey text,
+//   "I would welcome the opportunity to discuss how I can contribute.",
+//   "Sincerely," and the name.
+// Kept from Job Genie: every word is real text in the standard fonts, one
+// line at a time in reading order (no icons, no columns an ATS could scramble,
+// the contact separators are drawn, not typed), skills keep their groups so
+// the CV stays short, the phone is written once and correctly, and the letter
+// is rebuilt only from bullets the CV itself states.
+(function (global) {
+  'use strict';
+
+  const TR = [250,333,408,500,500,833,778,180,333,333,500,564,250,333,250,278,500,500,500,500,500,500,500,500,500,500,278,278,564,564,564,444,921,722,667,667,722,611,556,722,722,333,389,722,611,889,722,722,556,722,667,556,611,722,722,944,722,722,611,333,278,333,469,500,333,444,500,444,500,444,333,500,500,278,278,500,278,778,500,500,500,500,333,389,278,500,500,722,500,500,444,480,200,480,541,0,500,444,333,500,444,1000,500,500,333,1000,556,333,889,444,611,444,444,333,333,444,444,350,500,1000,333,980,389,333,722,444,444,722,250,333,500,500,500,500,200,500,333,760,276,500,564,333,760,333,400,564,300,300,333,500,453,250,333,300,310,500,750,750,750,444,722,722,722,722,722,722,889,667,611,611,611,611,333,333,333,333,722,722,722,722,722,722,722,564,722,722,722,722,722,722,556,500,444,444,444,444,444,444,667,444,444,444,444,444,278,278,278,278,500,500,500,500,500,500,500,564,500,500,500,500,500,500,500,500];
+  const TB = [250,333,555,500,500,1000,833,278,333,333,500,570,250,333,250,278,500,500,500,500,500,500,500,500,500,500,333,333,570,570,570,500,930,722,667,722,722,667,611,778,778,389,500,778,667,944,722,778,611,778,722,556,667,722,722,1000,722,722,667,333,278,333,581,500,333,500,556,444,556,444,333,500,556,278,333,556,278,833,556,500,556,556,444,389,333,556,500,722,500,500,444,394,220,394,520,0,500,500,333,500,500,1000,500,500,333,1000,556,333,1000,500,667,500,500,333,333,500,500,350,500,1000,333,1000,389,333,722,500,444,722,250,333,500,500,500,500,220,500,333,747,300,500,570,333,747,333,400,570,300,300,333,556,540,250,333,300,330,500,750,750,750,500,722,722,722,722,722,722,1000,722,667,667,667,667,389,389,389,389,722,722,778,778,778,778,778,570,778,722,722,722,722,722,611,556,500,500,500,500,500,500,722,444,444,444,444,444,278,278,278,278,500,556,500,500,500,500,500,570,500,556,556,556,556,500,556,500];
+
+  const W = 595.92, H = 841.92;
+  const NAVY = '0.180 0.239 0.314';        // #2E3D50
+  const BLUE = '0.102 0.239 0.400';        // #1A3D66, the letter's name
+  const GREY = '0.333 0.333 0.333';        // #555555
+  const DARK = '0.200 0.200 0.200';        // #333333
+  const LIGHT = '0.914 0.918 0.929';       // #E9EAED
+
+  const FOLD = { '‘': "'", '’': "'", '“': '"', '”': '"', '‐': '-', '‑': '-', '‒': '-', '–': '-', '—': '-', '―': '-', '−': '-', '…': '...', ' ': ' ', '→': '->', 'ﬁ': 'fi', 'ﬂ': 'fl', '™': '(TM)' };
+  function ansi(text) {
+    let out = '';
+    for (const ch of String(text == null ? '' : text)) {
+      if (FOLD[ch] !== undefined) { out += FOLD[ch]; continue; }
+      const c = ch.codePointAt(0);
+      if (c === 9) { out += ' '; continue; }
+      if (c < 32) continue;
+      if (c <= 126 || (c >= 160 && c <= 255)) { out += ch; continue; }
+      if (c === 0x2022) { out += '\x95'; continue; }
+      if (c === 0x20AC) { out += '\x80'; continue; }
+      const plain = ch.normalize('NFD').replace(/[̀-ͯ]/g, '');
+      out += plain && plain.codePointAt(0) <= 255 ? plain : '';
+    }
+    return out;
+  }
+  function width(text, size, bold) {
+    const t = bold ? TB : TR;
+    let w = 0;
+    for (const ch of String(text)) { const c = ch.charCodeAt(0); w += c >= 32 && c <= 255 ? t[c - 32] : 500; }
+    return w / 1000 * size;
+  }
+  const esc = (s) => String(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+  function wrapWords(text, maxW, size, bold) {
+    const words = ansi(text).trim().split(/\s+/).filter(Boolean);
+    const out = []; let cur = '';
+    for (const w of words) {
+      const cand = cur ? cur + ' ' + w : w;
+      if (!cur || width(cand, size, bold) <= maxW) { cur = cand; continue; }
+      out.push(cur); cur = w;
+    }
+    if (cur) out.push(cur);
+    return out.length ? out : [''];
+  }
+
+  // ---- phone: written once, the way it is dialled -------------------------
+  function phone(raw) {
+    const s = String(raw || '').trim();
+    let d = s.replace(/[^\d+]/g, '');
+    if (!/^\+?\d{7,15}$/.test(d)) return s;
+    if (d.startsWith('00')) d = '+' + d.slice(2);
+    if (/^\+?353/.test(d)) {
+      let rest = d.replace(/^\+?353/, '').replace(/^0+/, '');
+      if (rest.length === 9) return '+353 ' + rest.slice(0, 2) + ' ' + rest.slice(2, 5) + ' ' + rest.slice(5);
+      return '+353 ' + rest;
+    }
+    if (/^\+?44/.test(d)) {
+      const rest = d.replace(/^\+?44/, '').replace(/^0+/, '');
+      if (rest.length === 10) return '+44 ' + rest.slice(0, 4) + ' ' + rest.slice(4);
+      return '+44 ' + rest;
+    }
+    return s;
+  }
+  const PHONE_RE = /\+?\d[\d\s().-]{6,}\d/;
+
+  // ---- parse the plain-text CV Job Genie writes ---------------------------
+  const HEAD = /^[A-Z][A-Z &/-]{3,}$/;
+  const BULLET = /^\s*(?:[•●▪◦‣∙·]|-|\*)\s+(.*)$/;
+  const MON = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', sept: '09', oct: '10', nov: '11', dec: '12' };
+  const DATE_RANGE = /^(?:(?:[A-Za-z]{3,9}\.?\s+)?(?:19|20)\d{2}|\d{1,2}\/(?:19|20)\d{2})(?:\s*(?:-|–|—|to)\s*(?:(?:[A-Za-z]{3,9}\.?\s+)?(?:19|20)\d{2}|\d{1,2}\/(?:19|20)\d{2}|present|current|now))?$/i;
+  function mmyyyy(part) {
+    const p = part.trim();
+    if (/^(present|current|now)$/i.test(p)) return 'Present';
+    const m = /^([A-Za-z]{3,9})\.?\s+((?:19|20)\d{2})$/.exec(p);
+    if (m && MON[m[1].slice(0, 4).toLowerCase()] ) return MON[m[1].slice(0, 4).toLowerCase()] + '/' + m[2];
+    if (m && MON[m[1].slice(0, 3).toLowerCase()]) return MON[m[1].slice(0, 3).toLowerCase()] + '/' + m[2];
+    return p;
+  }
+  function dates(line) {
+    const parts = String(line).split(/\s*(?:\s-\s|–|—|\sto\s)\s*/i);
+    return parts.map(mmyyyy).join(' to ');
+  }
+
+  function parseCv(text) {
+    const lines = String(text || '').replace(/\r/g, '').split('\n');
+    const cv = { name: '', headline: '', contact: [], sections: [] };
+    let i = 0;
+    while (i < lines.length && !lines[i].trim()) i++;
+    cv.name = (lines[i++] || '').trim();
+    const head = [];
+    while (i < lines.length && lines[i].trim() && !HEAD.test(lines[i].trim())) head.push(lines[i++].trim());
+    head.forEach((l, n) => {
+      const segs = l.split(/\s+\|\s+/).map((s) => s.trim()).filter(Boolean);
+      const looksContact = segs.length > 1 || /@|\+?\d{6,}|linkedin|github|https?:|\.\w{2,}\//i.test(l);
+      if (n === 0 && !looksContact) { cv.headline = l; return; }
+      segs.forEach((s) => cv.contact.push(s));
+    });
+    let cur = null;
+    for (; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (HEAD.test(t)) { cur = { title: t, lines: [] }; cv.sections.push(cur); continue; }
+      if (cur) cur.lines.push(lines[i].replace(/\s+$/, ''));
+    }
+    return cv;
+  }
+
+  // Blocks of a section: runs of lines separated by blank lines.
+  function blocks(lines) {
+    const out = []; let b = [];
+    for (const l of lines) { if (!l.trim()) { if (b.length) out.push(b); b = []; } else b.push(l); }
+    if (b.length) out.push(b);
+    return out;
+  }
+
+  // An experience block -> { role, company, location, when, bullets }
+  function roleOf(block) {
+    const head = [], bullets = [];
+    for (const l of block) {
+      const m = BULLET.exec(l);
+      if (m) bullets.push(m[1].trim());
+      else if (bullets.length) bullets[bullets.length - 1] += ' ' + l.trim();
+      else head.push(l.trim());
+    }
+    let when = '', company = '', role = '', location = '';
+    const rest = [];
+    head.forEach((h) => {
+      const [a, b] = h.split('\t');
+      const dm = /(?:\s+\|\s+|\t|\s{2,})((?:[A-Za-z]{3,9}\.?\s+)?(?:19|20)\d{2}.*)$/.exec(h);
+      if (DATE_RANGE.test(h)) { when = h; return; }
+      if (dm && DATE_RANGE.test(dm[1].trim())) { when = dm[1].trim(); h = h.slice(0, dm.index).trim(); }
+      if (b !== undefined && !DATE_RANGE.test(b.trim())) { rest.push(a.trim()); location = b.trim(); return; }
+      rest.push(h);
+    });
+    if (rest.length === 1 && / \| /.test(rest[0])) [role, company] = rest[0].split(/\s+\|\s+/);
+    else if (rest.length === 1 && / at /.test(rest[0])) [role, company] = rest[0].split(/\s+at\s+/);
+    else if (rest.length >= 2) { company = rest[0]; role = rest[1]; }
+    else role = rest[0] || '';
+    return { role: (role || '').trim(), company: (company || '').trim(), location, when: when ? dates(when) : '', bullets };
+  }
+
+  // ---- PDF writer ----------------------------------------------------------
+  function pdfDoc(pages, fonts) {
+    const objs = [];
+    const add = (s) => { objs.push(s); return objs.length; };
+    const catalog = add(''); const pagesObj = add('');
+    const fontIds = fonts.map((f) => add('<< /Type /Font /Subtype /Type1 /BaseFont /' + f + ' /Encoding /WinAnsiEncoding >>'));
+    const res = '<< /Font << ' + fonts.map((f, n) => '/F' + (n + 1) + ' ' + fontIds[n] + ' 0 R').join(' ') + ' >> >>';
+    const kids = [];
+    pages.forEach((ops) => {
+      const stream = ops.join('\n');
+      const c = add('<< /Length ' + stream.length + ' >>\nstream\n' + stream + '\nendstream');
+      kids.push(add('<< /Type /Page /Parent ' + pagesObj + ' 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources ' + res + ' /Contents ' + c + ' 0 R >>'));
+    });
+    objs[catalog - 1] = '<< /Type /Catalog /Pages ' + pagesObj + ' 0 R >>';
+    objs[pagesObj - 1] = '<< /Type /Pages /Kids [' + kids.map((k) => k + ' 0 R').join(' ') + '] /Count ' + kids.length + ' >>';
+    let out = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n';
+    const offs = [];
+    objs.forEach((o, n) => { offs.push(out.length); out += (n + 1) + ' 0 obj\n' + o + '\nendobj\n'; });
+    const xref = out.length;
+    out += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n' + offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+    out += 'trailer\n<< /Size ' + (objs.length + 1) + ' /Root ' + catalog + ' 0 R >>\nstartxref\n' + xref + '\n%%EOF';
+    return out;
+  }
+
+  // A page cursor working from the top, in points.
+  function canvas(top, bottom) {
+    const pages = [[]];
+    const c = { y: top, pages };
+    const ops = () => pages[pages.length - 1];
+    c.need = (h) => { if (c.y + h > H - bottom) { pages.push([]); c.y = top; return true; } return false; };
+    c.text = (x, s, size, font, colour, wordSpace) => {
+      if (!s) return;
+      ops().push('BT ' + colour + ' rg /F' + font + ' ' + size + ' Tf ' + (wordSpace || 0).toFixed(3) + ' Tw ' + x.toFixed(2) + ' ' + (H - c.y).toFixed(2) + ' Td (' + esc(s) + ') Tj ET');
+    };
+    c.rect = (x, yTop, w, h, colour) => ops().push(colour + ' rg ' + x.toFixed(2) + ' ' + (H - yTop - h).toFixed(2) + ' ' + w.toFixed(2) + ' ' + h.toFixed(2) + ' re f');
+    c.dot = (x, yTop, r, colour) => {
+      const k = 0.5523 * r, cy = H - yTop;
+      ops().push(colour + ' rg ' + (x + r).toFixed(2) + ' ' + cy.toFixed(2) + ' m ' +
+        [[x + r, cy + k, x + k, cy + r, x, cy + r], [x - k, cy + r, x - r, cy + k, x - r, cy], [x - r, cy - k, x - k, cy - r, x, cy - r], [x + k, cy - r, x + r, cy - k, x + r, cy]]
+          .map((a) => a.map((v) => v.toFixed(2)).join(' ') + ' c').join(' ') + ' f');
+    };
+    return c;
+  }
+
+  // ---- the CV --------------------------------------------------------------
+  function buildCv(text) {
+    const cv = parseCv(text);
+    const L = 15, R = W - 15, TW = R - L;
+    const c = canvas(28, 18);
+    const BODY = 10.5, LEAD = 15;
+    // Name
+    const name = ansi(cv.name);
+    c.y = 36;
+    c.text((W - width(name, 22.5, true)) / 2, name, 22.5, 2, NAVY);
+    // Contact items, centred, separated by small drawn dots (no typed glyphs)
+    const items = [];
+    cv.contact.forEach((s) => {
+      let v = s.replace(/^https?:\/\/(?:www\.)?/i, '').replace(/\/$/, '');
+      if (PHONE_RE.test(v) && !/@|\//.test(v)) v = phone(v);
+      if (v) items.push(ansi(v));
+    });
+    if (cv.headline) items.splice(Math.min(3, items.length), 0, ansi(cv.headline));
+    const GAP = 18;
+    const rowW = (r) => r.reduce((a, s) => a + width(s, 9, false), 0) + GAP * (r.length - 1);
+    let rows = [items];
+    for (let n = 2; n <= 4 && rowW(items) > TW; n++) {
+      const per = Math.ceil(items.length / n);
+      rows = [];
+      for (let k = 0; k < items.length; k += per) rows.push(items.slice(k, k + per));
+      if (rows.every((r) => rowW(r) <= TW)) break;
+    }
+    c.y = 54;
+    rows.forEach((r) => {
+      const w = r.reduce((a, s) => a + width(s, 9, false), 0) + GAP * (r.length - 1);
+      let x = (W - w) / 2;
+      r.forEach((s, n) => {
+        c.text(x, s, 9, 1, NAVY);
+        if (/@/.test(s)) c.rect(x, c.y + 1.2, width(s, 9, false), 0.5, NAVY);
+        x += width(s, 9, false);
+        if (n < r.length - 1) { c.dot(x + GAP / 2, c.y - 3, 1.1, NAVY); x += GAP; }
+      });
+      c.y += 12;
+    });
+    let firstSection = true;
+    const heading = (title) => {
+      c.need(70);
+      const lineY = firstSection ? Math.max(72, c.y + 6) : c.y + 2;
+      if (lineY !== c.y + 2 || c.y > 40) c.rect(L, lineY, TW, 0.75, LIGHT);
+      c.y = lineY + 23;
+      c.text(L, ansi(title), 13.5, 2, NAVY);
+      c.rect(L, c.y + 5, TW, 0.75, NAVY);
+      c.y += 23;
+      firstSection = false;
+    };
+    const para = (s, x, bold, size) => {
+      const lines = wrapWords(s, R - x, size || BODY, bold);
+      lines.forEach((ln) => { c.need(LEAD); c.text(x, ln, size || BODY, bold ? 2 : 1, NAVY); c.y += LEAD; });
+    };
+    const bullet = (s) => {
+      const lines = wrapWords(s, R - 45, BODY, false);
+      c.need(LEAD * Math.min(lines.length, 2));
+      c.dot(36, c.y - 3.4, 1.6, NAVY);
+      lines.forEach((ln, n) => { if (n) c.need(LEAD); c.text(45, ln, BODY, 1, NAVY); c.y += LEAD; });
+      c.y += 3.5;
+    };
+    const roleLine = (left, right) => {
+      c.need(LEAD + 22);
+      const rw = right ? width(right, BODY, true) : 0;
+      const lines = wrapWords(left, TW - rw - 14, BODY, true);
+      lines.forEach((ln, n) => { c.text(L, ln, BODY, 2, NAVY); if (!n && right) c.text(R - rw, right, BODY, 2, NAVY); c.y += LEAD; });
+    };
+    const grid = (list) => {
+      const cols = list.length === 4 ? 4 : 3;
+      const colW = TW / cols;
+      for (let n = 0; n < list.length; n += cols) {
+        c.need(LEAD);
+        list.slice(n, n + cols).forEach((s, k) => c.text(L + k * colW, ansi(s).slice(0, 60), BODY, 2, NAVY));
+        c.y += LEAD + 5;
+      }
+    };
+
+    let languages = [];
+    const order = [];
+    cv.sections.forEach((s) => order.push(s));
+    order.forEach((sec) => {
+      const t = sec.title.toUpperCase();
+      const body = sec.lines;
+      if (/SUMMARY|PROFILE|OBJECTIVE/.test(t)) {
+        heading('SUMMARY');
+        blocks(body).forEach((b) => { para(b.join(' '), L); c.y += 3; });
+        c.y += 4;
+      } else if (/EXPERIENCE|EMPLOYMENT|WORK HISTORY/.test(t)) {
+        heading('EXPERIENCE');
+        blocks(body).forEach((b, n) => {
+          const r = roleOf(b);
+          const left = [r.role, r.company].filter(Boolean).join(' | ');
+          if (n) c.y += 8;
+          roleLine(left, r.when);
+          c.y += 9;
+          r.bullets.forEach(bullet);
+        });
+        c.y += 4;
+      } else if (/SKILL|COMPETENC|TECHNOLOG/.test(t)) {
+        const groups = [];
+        body.filter((l) => l.trim()).forEach((l) => {
+          const m = /^\s*([A-Z][\w &/+().-]{1,40}):\s*(.+)$/.exec(l);
+          if (m && /^(spoken\s+)?languages?\b|^languages\s*&|citizenship/i.test(m[1])) {
+            languages = m[2].split(/\s*,\s*/).map((x) => x.replace(/\s+-\s+.*$/, '').trim()).filter(Boolean);
+            const cit = /-\s*(EU Citizen|[A-Z][\w ]+Citizen)\s*$/.exec(m[2]);
+            if (cit) languages.push(cit[1]);
+            return;
+          }
+          groups.push(m ? [m[1], m[2]] : ['', l.trim()]);
+        });
+        if (!groups.length) return;
+        heading('SKILLS');
+        groups.forEach(([label, list]) => {
+          const lab = label ? ansi(label) + ': ' : '';
+          const lw = width(lab, BODY, true);
+          const words = wrapWords(list, TW - lw, BODY, false);
+          // first line after the label, the rest under the items
+          words.forEach((ln, n) => { c.need(LEAD); if (!n && lab) c.text(L, lab, BODY, 2, NAVY); c.text(L + lw, ln, BODY, 1, NAVY); c.y += LEAD; });
+          c.y += 3;
+        });
+        c.y += 4;
+        if (languages.length) { heading('LANGUAGES'); grid(languages); c.y += 2; languages = []; }
+      } else if (/LANGUAGE/.test(t)) {
+        const list = body.join(',').split(/\s*[,|]\s*/).map((x) => x.trim()).filter(Boolean);
+        if (list.length) { heading('LANGUAGES'); grid(list); c.y += 2; }
+      } else if (/EDUCATION/.test(t)) {
+        heading('EDUCATION');
+        blocks(body).forEach((b, n) => {
+          const ls = b.map((x) => x.trim());
+          const year = ls.find((x) => DATE_RANGE.test(x)) || '';
+          const rest = ls.filter((x) => x !== year);
+          const left = rest.length >= 2 && !/ \| /.test(rest[0]) ? rest[0] + ' | ' + rest[1] : rest[0] || '';
+          if (n) c.y += 7;
+          roleLine(left, year ? dates(year) : '');
+          rest.slice(rest.length >= 2 && !/ \| /.test(rest[0]) ? 2 : 1).forEach((x) => { c.y += 4; para(x, L); });
+        });
+        c.y += 6;
+      } else if (/CERTIF/.test(t)) {
+        const list = body.map((l) => l.replace(BULLET, '$1').trim()).filter(Boolean);
+        if (!list.length) return;
+        heading('CERTIFICATES');
+        list.forEach((x) => { para(x, L, true); c.y += 5; });
+        c.y += 2;
+      } else if (/PROJECT/.test(t)) {
+        heading('TECHNICAL PROJECTS');
+        blocks(body).forEach((b, n) => {
+          if (n) c.y += 6;
+          b.forEach((l, k) => {
+            const m = BULLET.exec(l);
+            if (m) { bullet(m[1]); c.y -= 3.5; return; }
+            const v = l.trim().replace(/https?:\/\/(?:www\.)?/gi, '').replace(/\/(\s|$)/g, '$1');
+            para(v, /^(live|demo|code|repo|link)/i.test(v) ? 45 : L, k === 0);
+          });
+        });
+        c.y += 6;
+      } else {
+        heading(t);
+        body.filter((l) => l.trim()).forEach((l) => { const m = BULLET.exec(l); if (m) bullet(m[1]); else para(l.trim(), L); });
+        c.y += 4;
+      }
+    });
+    return pdfDoc(c.pages, ['Times-Roman', 'Times-Bold']);
+  }
+
+  // ---- the letter ----------------------------------------------------------
+  const SIGNOFF = /^\s*(?:sincerely|kind regards|best regards|warm regards|regards|best wishes|yours\s+(?:sincerely|faithfully|truly))\s*,?\s*$/i;
+  function longDate(d) {
+    const M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    return M[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear();
+  }
+  function buildLetter(text, opts) {
+    const o = opts || {};
+    const raw = String(text || '').replace(/\r/g, '').split('\n');
+    const dear = raw.findIndex((l) => /^\s*dear\b/i.test(l));
+    const head = dear > 0 ? raw.slice(0, dear) : [];
+    const body = dear >= 0 ? raw.slice(dear) : raw;
+    const name = ansi(o.name || (head.find((l) => l.trim()) || '').trim());
+    const joined = head.join(' | ');
+    const email = o.email || ((/[\w.+-]+@[\w-]+\.[\w.]+/.exec(joined) || [])[0] || '');
+    const tel = phone(o.phone || ((PHONE_RE.exec(joined.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '')) || [])[0] || ''));
+    const L = 28.35, R = W - 28.35, TW = R - L, SIZE = 11, LEAD = 16;
+    const c = canvas(40, 40);
+    c.y = 48; c.text(L, name, 24, 2, BLUE);
+    c.y = 76;
+    if (tel) { c.text(L, 'P:', SIZE, 2, GREY); c.text(L + width('P: ', SIZE, true), ansi(tel), SIZE, 1, GREY); }
+    c.y = 94;
+    if (email) { c.text(L, 'E:', SIZE, 2, GREY); c.text(L + width('E: ', SIZE, true), ansi(email), SIZE, 1, GREY); }
+    c.rect(L, 112, TW, 0.6, '0.867 0.867 0.867');
+    c.y = 146;
+    c.text(L, longDate(o.date || new Date()), SIZE, 1, GREY);
+    c.y += 30;
+    // Paragraphs: runs of lines; the sign-off and the name are not justified.
+    const paras = []; let p = [];
+    body.forEach((l) => { if (!l.trim()) { if (p.length) paras.push(p); p = []; } else p.push(l.trim()); });
+    if (p.length) paras.push(p);
+    paras.forEach((pp, n) => {
+      const isSign = SIGNOFF.test(pp[0]);
+      const isShort = pp.length > 1 || /^dear\b/i.test(pp[0]) || isSign;
+      if (isShort) {
+        pp.forEach((ln) => { c.need(LEAD); c.text(L, ansi(ln), SIZE, 1, DARK); c.y += LEAD; });
+        if (isSign && tel && !pp.some((x) => phone(x) === tel)) { c.text(L, ansi(tel), SIZE, 1, DARK); c.y += LEAD; }
+      } else {
+        const lines = wrapWords(pp[0], TW, SIZE, false);
+        lines.forEach((ln, k) => {
+          c.need(LEAD);
+          const gaps = (ln.match(/ /g) || []).length;
+          const ws = k < lines.length - 1 && gaps ? (TW - width(ln, SIZE, false)) / gaps : 0;
+          c.text(L, ln, SIZE, 1, DARK, ws > 6 ? 0 : ws);
+          c.y += LEAD;
+        });
+      }
+      c.y += 10;
+    });
+    return pdfDoc(c.pages, ['Times-Roman', 'Times-Bold']);
+  }
+
+  // ---- the letter's words, in AI Apply's structure --------------------------
+  const STOP = new Set('a an and are as at be by for from has have in into is it its of on or our the their this to was we will with you your who what which that than then they them these those role team work across about over within using more most can all any each per not only also such well very must should would could may might able including include strong experience years year help join build skills'.split(' '));
+  const SALES = /\b(pre-?sales|bids?|sales quota|quota|account executive|business development|selling)\b/i;
+  function words(s) { return String(s || '').toLowerCase().match(/[a-z][a-z0-9+#.-]{2,}/g) || []; }
+  function sentence(bullet) {
+    let b = String(bullet).trim().replace(/\.+$/, '');
+    if (!/^[A-Z]{2}/.test(b)) b = b.charAt(0).toLowerCase() + b.slice(1);
+    return b;
+  }
+  function needsOf(letter, jd, title) {
+    const m = /\basks for ([^.]+?),? and I have done (?:it|both)\./i.exec(letter || '');
+    if (m) return m[1].trim();
+    return '';
+  }
+  /** Rebuilds the letter in AI Apply's format from the CV's own bullets. */
+  function letter(oldLetter, ctx) {
+    const x = ctx || {};
+    const cv = parseCv(x.cv || '');
+    const exp = cv.sections.find((s) => /EXPERIENCE|EMPLOYMENT/.test(s.title));
+    const roles = exp ? blocks(exp.lines).map(roleOf).filter((r) => r.company && r.bullets.length) : [];
+    if (!roles.length) return { text: oldLetter, rebuilt: false };
+    const title = (x.jobTitle || cv.headline || '').trim();
+    const company = (x.company || '').trim();
+    const jdWords = words(x.jobDescription);
+    const freq = {}; jdWords.forEach((w) => { if (!STOP.has(w)) freq[w] = (freq[w] || 0) + 1; });
+    const titleWords = new Set(words(title).filter((w) => !STOP.has(w)));
+    const salesRole = SALES.test(title);
+    // Two-word phrases of the posting ("incident response", "access control")
+    // count most: one shared word ("detection") can be a different job.
+    const bi = new Set();
+    for (let n = 0; n < jdWords.length - 1; n++) if (!STOP.has(jdWords[n]) && !STOP.has(jdWords[n + 1])) bi.add(jdWords[n] + ' ' + jdWords[n + 1]);
+    const score = (b) => {
+      let s = 0; const seen = new Set();
+      const bw = words(b);
+      bw.forEach((w) => { if (seen.has(w) || STOP.has(w)) return; seen.add(w); s += Math.min(freq[w] || 0, 3) + (titleWords.has(w) ? 6 : 0); });
+      for (let n = 0; n < bw.length - 1; n++) if (bi.has(bw[n] + ' ' + bw[n + 1])) s += 6;
+      if (!salesRole && SALES.test(b)) s -= 25;
+      if (/\d/.test(b)) s += 2;
+      return s;
+    };
+    const ranked = roles.map((r, idx) => ({ r, idx, bs: r.bullets.map((b) => ({ b, s: score(b) })).sort((a, b) => b.s - a.s) }));
+    const current = ranked[0];
+    const others = ranked.slice(1).sort((a, b) => (b.bs[0] ? b.bs[0].s : 0) - (a.bs[0] ? a.bs[0].s : 0)).slice(0, 2);
+    // What the job centres on: the opener's needs, else the posting's most
+    // frequent terms the CV also shows.
+    let need = needsOf(oldLetter);
+    const cvText = String(x.cv || '').toLowerCase();
+    if (!need) {
+      const backed = Object.keys(freq).filter((w) => w.length > 3 && cvText.includes(w)).sort((a, b) => freq[b] - freq[a]).slice(0, 3);
+      need = backed.length ? backed.slice(0, -1).join(', ') + (backed.length > 1 ? ' and ' : '') + backed[backed.length - 1] : '';
+    }
+    const at = company ? ' at ' + company : '';
+    const greet = x.contactName ? 'Dear ' + String(x.contactName).trim().split(/\s+/)[0] + ',' : 'Dear ' + (company ? company + ' team' : 'Hiring Manager') + ',';
+    const p1 = 'I am applying for the ' + (title || 'advertised') + ' role' + at + ' because ' +
+      (need ? 'it centres on ' + need + ', and that is work I have already done and owned.' : 'it matches the work I do best.');
+    const cb = current.bs.filter((z, n) => n === 0 || z.s >= 5).slice(0, 2).map((z) => sentence(z.b));
+    const presentRole = /present|current/i.test(current.r.when || '');
+    let p2 = (presentRole ? 'In my current role at ' : 'At ') + current.r.company + ', I ' + cb[0] + '.';
+    if (cb[1]) p2 += ' I also ' + cb[1] + '.';
+    if (company && need) p2 += ' That is the same ' + need + ' work ' + company + ' is hiring for.';
+    // Earlier roles: the strongest bullet, then the next one that still
+    // matches the posting (same employer reads "I also", another one "At X").
+    const pool = [];
+    ranked.slice(1).forEach((z) => z.bs.forEach((q) => pool.push({ company: z.r.company, b: q.b, s: q.s })));
+    pool.sort((a, b) => b.s - a.s);
+    const picks = pool.filter((q, n) => n === 0 || q.s >= 6).slice(0, 2);
+    const p3 = picks.map((q, n) => n === 0 ? 'Previously, at ' + q.company + ', I ' + sentence(q.b) + '.'
+      : q.company === picks[0].company ? 'I also ' + sentence(q.b) + '.' : 'At ' + q.company + ', I ' + sentence(q.b) + '.').join(' ');
+    const skillSec = cv.sections.find((s) => /SKILL/.test(s.title));
+    const skillList = skillSec ? skillSec.lines.filter((l) => !/^\s*(spoken\s+)?languages?\b|citizenship/i.test(l)).map((l) => l.replace(/^\s*[^:]{1,40}:\s*/, '')).join(',').split(/\s*,\s*/).map((s) => s.trim()).filter((s) => s && s.length < 30 && !/language|citizen/i.test(s)) : [];
+    const topSkills = skillList.filter((s) => freq[s.toLowerCase()] || words(s).some((w) => (freq[w] || 0) > 1)).slice(0, 3);
+    const p4 = topSkills.length
+      ? 'With hands-on experience in ' + (topSkills.length > 1 ? topSkills.slice(0, -1).join(', ') + ' and ' + topSkills[topSkills.length - 1] : topSkills[0]) + ', I would bring ' + (company || 'your team') + ' someone who has already done this work and can contribute from the first weeks.'
+      : 'I would bring ' + (company || 'your team') + ' hands-on experience in the areas this role depends on, and I can contribute from the first weeks.';
+    const right = /([^.]*\b(?:right to work|work authori[sz]|visa sponsorship|EU citizen)[^.]*\.)/i.exec(oldLetter || '');
+    const paras = [greet, p1, p2, p3, p4];
+    if (right) paras.push(right[1].trim());
+    paras.push('I would welcome the opportunity to discuss how I can contribute.');
+    paras.push('Sincerely,\n' + (x.name || cv.name || 'Maxmilliam Okafor'));
+    // The header the letter came with (name, contact, date) stays on top:
+    // the PDF reads its name, phone and email from it.
+    const lines0 = String(oldLetter || '').replace(/\r/g, '').split('\n');
+    const d0 = lines0.findIndex((l) => /^\s*dear\b/i.test(l));
+    const head = d0 > 0 ? lines0.slice(0, d0).join('\n').replace(/\s+$/, '') + '\n\n' : '';
+    return { text: head + paras.filter(Boolean).join('\n\n'), rebuilt: true };
+  }
+
+  // ---- the summary, AI Apply's way: who, how long, where, then the proof ----
+  function yearsOf(roles, now) {
+    let first = null;
+    roles.forEach((r) => { const m = /(\d{2})\/((?:19|20)\d{2})/.exec(r.when || '') || /((?:19|20)\d{2})/.exec(r.when || ''); if (!m) return; const y = m[2] ? +m[2] + (+m[1] - 1) / 12 : +m[1]; if (first === null || y < first) first = y; });
+    if (first === null) return 0;
+    const d = now || new Date();
+    return Math.floor(d.getFullYear() + d.getMonth() / 12 - first);
+  }
+  function summary(cvText, ctx) {
+    const x = ctx || {};
+    const cv = parseCv(cvText);
+    const sec = cv.sections.find((q) => /SUMMARY|PROFILE/.test(q.title));
+    const exp = cv.sections.find((q) => /EXPERIENCE|EMPLOYMENT/.test(q.title));
+    if (!sec || !exp) return { text: cvText, changed: false };
+    const roles = blocks(exp.lines).map(roleOf).filter((r) => r.company);
+    const old = sec.lines.join(' ').replace(/\s+/g, ' ').trim();
+    const sentences = old.match(/[^.!?]+(?:\.(?=\s|$)|[!?])+/g) || [old];
+    const lead = /^(.+?)\s+working across\s+(.+?)\.?$/i.exec((sentences[0] || '').trim());
+    const years = yearsOf(roles, x.now);
+    const companies = Array.from(new Set(roles.map((r) => r.company))).slice(0, 4);
+    const list = (a) => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0];
+    let out = sentences.slice();
+    if (lead) {
+      const who = lead[1].charAt(0) + lead[1].slice(1).toLowerCase();
+      const areas = lead[2].split(/\s*,\s*|\s+and\s+/).map((a) => a.trim().split(' ').map((w) => /^[A-Z0-9]{2,}$|[a-z][A-Z]|\d/.test(w) ? w : w.toLowerCase()).join(' ')).filter(Boolean);
+      out[0] = who + (years >= 2 ? ' with ' + years + '+ years of experience' : '') + ' across ' + list(areas) + (companies.length ? ', at ' + list(companies) : '') + '.';
+    }
+    // "Bringing this experience to the X role." talks about the CV, not the work.
+    out = out.filter((q) => !/^\s*(?:now\s+)?bringing (?:this|that|my) experience\b/i.test(q) && !/\b(?:this|the) (?:cv|resume)\b/i.test(q));
+    const text = out.map((q) => q.trim()).join(' ');
+    if (text === old) return { text: cvText, changed: false };
+    const lines = String(cvText).split('\n');
+    const start = lines.findIndex((l) => l.trim() === sec.title);
+    let end = start + 1;
+    while (end < lines.length && !/^[A-Z][A-Z &/-]{3,}$/.test(lines[end].trim())) end++;
+    const rebuilt = lines.slice(0, start + 1).concat([text, ''], lines.slice(end));
+    return { text: rebuilt.join('\n'), changed: true };
+  }
+
+  const api = { summary, buildCv, buildLetter, letter, parseCv, roleOf, phone, dates, width };
+  global.AiApplyFormat = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

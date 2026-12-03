@@ -415,6 +415,7 @@
         "docx-generator.js",
         "document-sync.js",
         "text-pdf.js",
+        "aiapply-format.js",
         "workday-handlers.js",
         "autofill-controller.js",
         "document-attachments.js",
