@@ -178,7 +178,8 @@ console.log('\nAND NOTHING IS INVENTED');
 console.log('\nAND THE EXTRACTOR LOADS BEFORE THE STRATEGY THAT USES IT');
 {
   const man = JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json'), 'utf8'));
-  const js = man.content_scripts[0].js;
+  // The page bundle, wherever it sits: another group (a coordinator) may load first.
+  const js = (man.content_scripts.find((c) => (c.js || []).includes('content.js')) || man.content_scripts[0]).js;
   const a = js.indexOf('jd-skill-extractor.js');
   const b = js.indexOf('universal-keyword-strategy.js');
   t('  both are content scripts', a > -1 && b > -1, 'a=' + a + ' b=' + b);
