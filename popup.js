@@ -6949,6 +6949,46 @@ class ATSTailor {
         this.setStatus('This is a results list. Open a job posting.', 'error');
         return false;
       }
+      // LEVER, ASHBY AND RIPPLING APPLY PAGES (3 Dec, live on Lever /
+      // Jobgether). The form page carries the title but no description, so
+      // it never read as a posting: the popup said "No job detected" while
+      // Apply for me said "Tailor first", and neither could go on. The
+      // posting is the same address without /apply (/application on
+      // Ashby); its description is read from there, on the same site.
+      if (fresh && !listedHost && !ATSTailor.looksLikePosting(fresh, tab.url)
+          && /(?:^|\.)(?:lever\.co|ashbyhq\.com|rippling\.com|rippling-ats\.com)$/i.test(url.hostname)
+          && /\/(?:apply|application)\/?$/i.test(url.pathname)) {
+        try {
+          const postingUrl = url.origin + url.pathname.replace(/\/(?:apply|application)\/?$/i, '') + url.search;
+          const got = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            args: [postingUrl],
+            func: async (u) => {
+              try {
+                const res = await fetch(u, { credentials: 'same-origin' });
+                if (!res.ok) return null;
+                const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+                doc.querySelectorAll('script:not([type="application/ld+json"]), style, noscript, form, nav, footer').forEach((n) => n.remove());
+                let ld = '';
+                for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
+                  try { const j = JSON.parse(s.textContent || '{}'); const one = Array.isArray(j) ? j.find((x) => x && x['@type'] === 'JobPosting') : j; if (one && one.description) { const d = new DOMParser().parseFromString(String(one.description), 'text/html'); ld = (d.body && d.body.innerText || d.body.textContent || '').trim(); } } catch (e) {}
+                }
+                const main = doc.querySelector('.posting-page, .content, main, [class*="job-description" i], [class*="posting" i]') || doc.body;
+                const text = ld || ((main && (main.innerText || main.textContent)) || '').replace(/\n{3,}/g, '\n\n').trim();
+                return text.slice(0, 20000);
+              } catch (e) { return null; }
+            },
+          });
+          const desc = got && got[0] && got[0].result;
+          if (desc && desc.length > 150) {
+            fresh.description = desc;
+          }
+          // Lever's tab title is "<Company> - <Role>": the role alone is the title.
+          const co = String(fresh.company || '').trim();
+          const tt = String(fresh.title || '').trim();
+          if (co && tt.toLowerCase().indexOf(co.toLowerCase() + ' - ') === 0) fresh.title = tt.slice(co.length + 3).trim();
+        } catch (e) {}
+      }
       if (!listedHost && !ATSTailor.looksLikePosting(fresh, tab.url)) {
         this.currentJob = null;
         this.updateJobDisplay();
@@ -13652,6 +13692,14 @@ function extractJobInfoFromPageInjected() {
         '.jobs-box__html-content',
         '.description__text');
       result.companySource = 'selector';
+    }
+    // --- Lever (3 Dec, live: the tab title "Jobgether - Staff Security
+    // Engineer" became the CV headline). The role is the posting headline;
+    // the posting page and the /apply page both carry it. ---
+    else if (!result.title && /(?:^|\.)lever\.co$/i.test(host)) {
+      result.title = getText('.posting-headline h2', '.posting-header h2', '[data-qa="posting-name"]', 'h2');
+      result.location = result.location || getText('.posting-categories .location', '.posting-category.location', '.sort-by-location');
+      result.description = result.description || getText('[data-qa="job-description"]', '.posting-page .content .section-wrapper', '.posting-page .content');
     }
     // --- Greenhouse ---
     else if (!result.title && host.includes('greenhouse')) {
