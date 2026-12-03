@@ -921,7 +921,8 @@
       // National when the form carries the country code separately, or
       // it arrives twice and the field is rejected. See fillContainer.
       if (o.dialCodeBeside) return _nationalPhone(P.phone, o.dialCodeBeside, { afterCode: true });
-      const ph = o.hasCountryCodeField ? _nationalPhone(P.phone, P.phoneCountryCode) : (P.phone || '');
+      const full = _dropTrunkZero(P.phone || '', P.phoneCountryCode || P.phone_country_code);
+      const ph = o.hasCountryCodeField ? _nationalPhone(full, P.phoneCountryCode) : full;
       // Paylocity refuses a number with spaces ("Invalid phone number format").
       return o.compactPhone ? String(ph).replace(/[\s().-]+/g, '') : ph;
     }
@@ -1710,6 +1711,29 @@
    * The remaining digits are never altered: only the prefix is removed,
    * and a number that does not start with a code is returned untouched.
    */
+  // THE TRUNK 0 IS NEVER DIALLED AFTER A COUNTRY CODE (3 Dec). A profile
+  // saved as "+3530874261508" went into Greenhouse's phone box whole when
+  // no dial-code picker was spotted beside it: an Irish number with a 0
+  // after +353 does not connect. The 0 comes off ("+353874261508"), with
+  // the number's own grouping kept. Italy, San Marino and the Vatican
+  // keep their 0; a code we cannot tell apart is left as it is.
+  const TRUNK_ZERO_CODES = ['353', '44', '49', '33', '31', '32', '41', '43', '46', '358', '61', '64', '27', '234', '233', '254', '91', '81', '82', '62', '63', '66', '90', '380', '351', '420', '36', '40', '972', '20', '92', '880', '84', '60', '86'];
+  function _dropTrunkZero(phone, countryCode) {
+    const raw = String(phone == null ? '' : phone).trim().replace(/^00\s*/, '+');
+    if (raw.charAt(0) !== '+') return String(phone == null ? '' : phone).trim();
+    const digits = raw.replace(/\D/g, '');
+    const stored = String(countryCode || '').replace(/\D/g, '');
+    const cc = (stored && digits.indexOf(stored) === 0) ? stored
+      : TRUNK_ZERO_CODES.filter((c) => digits.indexOf(c) === 0).sort((a, b) => b.length - a.length)[0] || '';
+    if (!cc || /^(?:39|378|379)$/.test(cc)) return raw;
+    // Walk past the code's digits, then drop one 0 (and a "(0)") if it follows.
+    let seen = 0, i = 1;
+    while (i < raw.length && seen < cc.length) { if (/\d/.test(raw.charAt(i))) seen++; i++; }
+    const rest = raw.slice(i);
+    const cut = rest.replace(/^(\s*)\(?0\)?(?=\s*\d)/, '$1');
+    return cut === rest ? raw : (raw.slice(0, i) + cut).replace(/\s{2,}/g, ' ');
+  }
+
   function _nationalPhone(phone, countryCode, opts) {
     const raw = String(phone == null ? '' : phone).trim();
     // BESIDE A DIAL-CODE PICKER, THE NUMBER AFTER THE CODE (5 Nov). A form
@@ -2316,8 +2340,22 @@
         // reports nothing is judged on what the control now shows: a
         // click that put the value into the box IS the selection, and
         // demanding aria-selected as well threw those away.
-        const shown = isInput ? el.value : el.textContent;
         const picked = (chosen.textContent || '').replace(/\s+/g, ' ').trim();
+        // THE SEARCH TEXT IS NOT THE ANSWER (3 Dec). On Greenhouse's
+        // "Are you authorised to work in Ireland?" (Tigera, live) the "Yes"
+        // chip was chosen and the "Yes" typed to search stayed in the box
+        // beside it, with "No options" open. Once the widget shows the
+        // choice outside its input, the leftover search text is cleared.
+        try {
+          if (isInput && typed && String(el.value || '').trim() && picked) {
+            const cont = typeof el.closest === 'function' ? el.closest('[class*="value-container" i], [class*="control" i], [class*="multi" i]') : null;
+            if (cont && _lower(cont.textContent || '').includes(_lower(picked).slice(0, 20))) {
+              setValue(el, '');
+              el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            }
+          }
+        } catch (e) {}
+        const shown = isInput ? (el.value || ((typeof el.closest === 'function' && el.closest('[class*="value-container" i], [class*="control" i]')) || {}).textContent || '') : el.textContent;
         if (chosen.getAttribute('aria-selected') === 'true'
           || el.getAttribute('aria-expanded') === 'false'
           || optionMatches(shown, value) || optionStartsWith(shown, value)
@@ -2378,17 +2416,35 @@
    * combobox reading "+<1 to 4 digits>", or an intl-tel-input style flag
    * container. Text inside the phone box itself does not count.
    */
+  // The picker's closed list of every country ("Afghanistan +93" first)
+  // is not its value: read on Greenhouse (3 Dec) before a country was
+  // chosen, it made +93 this number's code.
+  function _inPickerList(x) {
+    try { return !!(x.closest && x.closest('[role="listbox"], [role="option"], [role="dialog"], .iti__dropdown-content, .iti__country-list')); } catch (e) { return false; }
+  }
+
+  // An element's text without the closed list of countries inside it: the
+  // picker's wrapper holds both its shown value and that list.
+  function _ownText(x) {
+    try {
+      if (!x.querySelector || !x.querySelector('[role="listbox"], [role="option"], [role="dialog"], .iti__dropdown-content, .iti__country-list')) return x.textContent || '';
+      const c = x.cloneNode(true);
+      c.querySelectorAll('[role="listbox"], [role="option"], [role="dialog"], .iti__dropdown-content, .iti__country-list').forEach((n) => n.remove());
+      return c.textContent || '';
+    } catch (e) { return x.textContent || ''; }
+  }
+
   function _dialCodeBeside(el) {
     try {
       let box = el.parentElement;
       for (let up = 0; box && up < 6; up++, box = box.parentElement) {
         const others = Array.from(box.querySelectorAll('select, button, [role="combobox"], [aria-haspopup="listbox"], .iti__selected-dial-code, .selected-dial-code, .PhoneInputCountry, .flag-dropdown, [class*="ountry"], [class*="dial"], [class*="Dial"], input'))
-          .filter((x) => x !== el && !x.contains(el));
+          .filter((x) => x !== el && !x.contains(el) && !_inPickerList(x));
         for (const x of others) {
           let t = '';
           if (x.tagName === 'SELECT') t = (x.options && x.selectedIndex >= 0 && x.options[x.selectedIndex]) ? (x.options[x.selectedIndex].text + ' ' + x.value) : x.value;
           else if (x.tagName === 'INPUT') { if (x.type === 'hidden' || /phone|tel/i.test(x.type + ' ' + (x.name || ''))) continue; t = x.value; }
-          else t = x.textContent || x.getAttribute('aria-label') || x.getAttribute('title') || '';
+          else t = _ownText(x) || x.getAttribute('aria-label') || x.getAttribute('title') || '';
           const m = String(t || '').match(/(?:^|[^\d+])\+\s?(\d{1,4})(?!\d)/) || String(t || '').trim().match(/^\+?(\d{1,4})$/);
           if (m && x.tagName !== 'INPUT') return '+' + m[1];
           if (m && x.tagName === 'INPUT' && /^\s*\+\d{1,4}\s*$/.test(t)) return '+' + m[1];
@@ -2401,6 +2457,7 @@
           const walker = doc.createTreeWalker(box, 4 /* NodeFilter.SHOW_TEXT */);
           for (let n = walker.nextNode(); n; n = walker.nextNode()) {
             if (el.contains(n)) continue;
+            if (n.parentElement && _inPickerList(n.parentElement)) continue;
             const m = /^\s*(?:[A-Z]{2}\s+)?\+\s?(\d{1,4})\s*$/.exec(n.nodeValue || '');
             if (m) return '+' + m[1];
           }
@@ -2427,7 +2484,24 @@
     let answerable = 0;
     let lastSelectAt = 0;
 
-    const controls = deepQueryAll(scope, 'input, select, textarea, [role="combobox"], [aria-haspopup="listbox"]');
+    // PHONE LAST (3 Dec). Greenhouse's form (Tigera, live) checks the phone
+    // against its Country picker: typed while Country was still empty, the
+    // number was flagged "Phone is required" and Country "Select a
+    // country", and both flags stayed after Country was set. Filled after
+    // every other control, the country and its dial code are already in
+    // place, and the number goes in after the code, as a person types it.
+    const isPhoneBox = (el) => {
+      try {
+        if (String(el.type || '').toLowerCase() === 'tel') return true;
+        if (el.tagName !== 'INPUT') return false;
+        return /phone|mobile|cell|telephone/i.test(String(el.id || '') + ' ' + String(el.name || '') + ' ' + String(el.getAttribute('autocomplete') || ''));
+      } catch (e) { return false; }
+    };
+    const controls = (() => {
+      const all = deepQueryAll(scope, 'input, select, textarea, [role="combobox"], [aria-haspopup="listbox"]');
+      const list = Array.prototype.slice.call(all);
+      return list.filter((el) => !isPhoneBox(el)).concat(list.filter(isPhoneBox));
+    })();
 
     // DOES THIS FORM ASK FOR THE COUNTRY CODE SEPARATELY?
     //
@@ -2799,7 +2873,7 @@
     isVisible, optionMatches, optionStartsWith, soleMatch, escapeSelector, DEFAULTS, _isDecline,
     // Exported so the boundary between "motivation" and "claim", and the
     // length clamp, can be asserted directly rather than through a DOM.
-    _isMotivationQuestion, _clampToMaxLength, _nationalPhone, _dialCodeBeside,
+    _isMotivationQuestion, _clampToMaxLength, _nationalPhone, _dropTrunkZero, _dialCodeBeside,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.AutofillCore;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));

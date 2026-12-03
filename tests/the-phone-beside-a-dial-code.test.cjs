@@ -38,9 +38,18 @@ test('beside a +353 picker the phone box gets the number after the code', async 
   assert.equal(doc.getElementById('phone').value, '874261508');
 });
 
-test('with no picker the whole number is written, as before', async () => {
+test('with no picker the whole number is written, without the trunk 0 (3 Dec)', async () => {
   const doc = await fill(PLAIN, ME);
-  assert.equal(doc.getElementById('phone').value, '+353 087 426 1508');
+  assert.equal(doc.getElementById('phone').value, '+353 87 426 1508');
+});
+
+test('the trunk 0 after a country code is dropped; Italy keeps it; national numbers untouched', () => {
+  assert.equal(core._dropTrunkZero('+3530874261508'), '+353874261508');
+  assert.equal(core._dropTrunkZero('+353 08 742 61508'), '+353 8 742 61508');
+  assert.equal(core._dropTrunkZero('+44 (0)7700 900123'), '+44 7700 900123');
+  assert.equal(core._dropTrunkZero('+39 06 1234 5678'), '+39 06 1234 5678');
+  assert.equal(core._dropTrunkZero('0874261508'), '0874261508');
+  assert.equal(core._dropTrunkZero('+1 202 555 0100'), '+1 202 555 0100');
 });
 
 test('the national number, for any country', () => {
@@ -82,4 +91,21 @@ test('a stock letter line or a CV header left by another tool is replaced; your 
   assert.equal(doc.getElementById('heard').value, 'LinkedIn');
   assert.ok(!/MAXMILLIAM OKAFOR, MSC/.test(doc.getElementById('why').value), doc.getElementById('why').value);
   assert.equal(doc.getElementById('mine').value, 'Max');
+});
+
+// Greenhouse, Tigera (live, 3 Dec): the picker is intl-tel-input inside
+// the phone group, and its closed list of every country sits in the same
+// wrapper as the selected flag. Its text began "Afghanistan+93", which
+// was read as this number's code, so "+353 08 742 61508" went in whole.
+const ITI = `<div class="phone-input__phone"><div class="input-wrapper"><label for="phone">Phone<span>*</span></label>
+  <div class="iti"><div class="iti__country-container">
+    <button type="button" class="iti__selected-country" aria-label="Change country, selected Ireland (+353)" title="Ireland"><div class="iti__flag iti__ie"></div></button>
+    <div class="iti__dropdown-content iti__hide" role="dialog"><input type="search" class="iti__search-input">
+      <ul class="iti__country-list" role="listbox"><li class="iti__country" role="option"><span>Afghanistan</span><span class="iti__dial-code">+93</span></li>
+      <li class="iti__country" role="option"><span>Ireland</span><span class="iti__dial-code">+353</span></li></ul></div></div>
+  <input id="phone" type="tel" class="iti__tel-input"></div></div></div>`;
+
+test('the closed country list beside the phone is not read as its code (Greenhouse iti)', async () => {
+  const doc = await fill(ITI, { first_name: 'Maxmilliam', phone: '+353 08 742 61508' });
+  assert.equal(doc.getElementById('phone').value, '874261508');
 });

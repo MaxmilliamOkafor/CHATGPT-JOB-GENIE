@@ -158,7 +158,7 @@ JOB KEYWORDS (posting's own words): ${JSON.stringify(jobKeywords)}
 PROTECTED KEYWORDS (already in the candidate's original CV): ${JSON.stringify(protectedList)}
 - Keep every protected keyword in the CV, word for word as the posting writes it. This rule overrides every rule below.
 - Keep every job, employer, job title and date, and the education and certifications sections. Never remove a role.
-- In each role, keep the bullets that mention a job keyword or show a measurable result. Remove bullets that have nothing to do with this job. Keep at least 3 bullets for the most recent role and at least 2 for each other role.
+- In each role, keep EVERY bullet. Move the bullets that mention a job keyword or show a measurable result to the top of that role and reword them in the posting's terms; never remove one.
 - In the skills section, keep every skill that is a job keyword. Remove skills that have nothing to do with this job, unless they are protected keywords.
 - Never add a skill, tool, certification or claim that is not in the original CV.
 - Keep the CV to at most 2 pages. No em dashes.`;
@@ -424,7 +424,7 @@ export function cvContentBlock(top3: string[]): string {
 TOP 3 REQUIREMENTS (posting's own words): ${JSON.stringify(top3)}
 - Every bullet leads with the result, then how: "Cut vendor review time by 30% by moving assessments into ServiceNow", not "Responsible for vendor assessments". Use only numbers that are in the original CV; never invent one.
 - BULLET LENGTH: each experience and project bullet is either one full line of 85 to 105 characters, or two full lines of 175 to 210 characters. Never 106 to 174 characters and never over 210.
-- BULLETS PER ROLE: the two most recent roles get 4 to 5 bullets, older roles 2 to 3, roles that ended more than 10 years ago 1 to 2. Keep their title, employer and dates.
+- BULLETS PER ROLE: every role keeps EVERY bullet the original CV gives it - reorder them so the ones matching this job come first and reword them in the posting's terms, but never drop, merge or add one. Keep their title, employer and dates.
 - HEADLINE UNDER THE NAME: the target job title only when the candidate has held that title or one level below it; otherwise the most recent title and field, for example "Software Engineer | AI and Data Platforms". Never a VP, Director, Head or Chief title the candidate has not held.
 - PROFESSIONAL SUMMARY: at most 2 lines. Start with what the candidate does (role and field), then the two strongest results with numbers from the CV that match the job's top requirements. Never write "Interested in applying this experience to"; never open with years of experience or adjectives.
 - SKILLS: labelled lines, one per group, in this order and only groups with items: "Programming: ...", "Frameworks: ...", "Cloud & DevOps: ...", "Data & ML: ...", "Risk & Compliance: ...", "Professional: ...", "Languages: ...". Spoken languages only on the Languages line. Never citizenship, visa or right-to-work wording (it is in the header). Skills, tools and methods only: never job titles, groups of people (for example "Industrial Designers") or company values. Keep every job keyword the CV supports.
@@ -783,11 +783,13 @@ function endYear(e: any): number | null {
 
 /** Allowed bullet range for each role, in profile order (most recent first). */
 export function bulletLimits(experience: any[], now = new Date()): { min: number; max: number }[] {
+  // AI Apply structure: every role keeps every bullet the candidate wrote for it
+  // (reordered and reworded, never cut). A role with no source bullets is not limited.
+  void now; void endYear;
   const list = Array.isArray(experience) ? experience : [];
-  return list.map((e, i) => {
-    const end = endYear(e);
-    if (end !== null && now.getFullYear() - end > 10) return { min: 1, max: 2 };
-    return i < 2 ? { min: 4, max: 5 } : { min: 2, max: 3 };
+  return list.map((e) => {
+    const n = originalRoles([e])[0]?.bullets.length || 0;
+    return n ? { min: n, max: n } : { min: 0, max: 99 };
   });
 }
 

@@ -705,6 +705,39 @@
   const LETTER_GRAFT = /\b(I(?: also)?) (?:understood|demonstrated|showed|showcased|exhibited|displayed|proved)\b[^,;.]{0,90}?\bby ([a-z]{3,}ing)\b/g;
   const letterGraftOut = (l) => strayGloss(l).replace(LETTER_GRAFT, (m0, who, ger) => who + ' ' + graftPast(ger).toLowerCase());
 
+  // KEYWORD TAGS ARE NOT PART OF A BULLET (3 Dec). Saved bullets carried
+  // trailing tags such as "...in parallel (MLOps) (distributed systems at
+  // scale, model serving, latency p99, throughput)." and tailoring copied
+  // them onto every CV: a recruiter reads a bracketed run of buzzwords as
+  // padding. A bracket at the END of a bullet naming concepts is cut; a
+  // tool list, an abbreviation of the words before it ("Google Cloud (GCP)") and
+  // anything with a number in it stay.
+  function isAbbrevOf(inner, before) {
+    const a = String(inner || '').replace(/[^A-Za-z]/g, '');
+    if (!/^[A-Z][A-Za-z]{1,7}$/.test(String(inner || '').trim()) || a.length < 2) return false;
+    const words = String(before || '').split(/[\s/-]+/).filter(Boolean).slice(-a.length - 2);
+    const initials = words.map((w) => w.charAt(0).toUpperCase()).join('');
+    return initials.indexOf(a.toUpperCase()) !== -1;
+  }
+  function dropTrailingTags(text) {
+    let t = String(text || '');
+    for (let k = 0; k < 4; k++) {
+      const m = /^(.*\S)\s*\(([^()]{1,160})\)\s*(\.?)\s*$/.exec(t);
+      if (!m) break;
+      const inner = m[2].trim();
+      const items = inner.split(/\s*[,;]\s*/).filter(Boolean);
+      // A tag run names concepts ("model serving", "prompt engineering"),
+      // not the tools the work used: "(Prometheus, Grafana, Datadog)" and
+      // "(Airflow, SQL Server)" are the bullet's own tools and stay. Once
+      // one tag run is cut, a lone term left in brackets before it goes too.
+      const concept = items.some((x) => /^[a-z]/.test(x) && /\s/.test(x));
+      const tagLike = items.length && (concept || k > 0) && items.every((x) => x.split(/\s+/).length <= 5) && !/(?:^|[\s(,;])\d|%|£|\$|€/.test(inner)
+        && !/\b(?:i|we|was|were|is|are|which|that|then|when)\b/i.test(inner);
+      if (!tagLike || (items.length === 1 && isAbbrevOf(inner, m[1]))) break;
+      t = m[1].replace(/[,;:]\s*$/, '') + (m[3] || (/[.!?]$/.test(m[1]) ? '' : '.'));
+    }
+    return t.replace(/\.\.$/, '.');
+  }
   function polishCv(text, opts) {
     const o = opts || {};
     const changes = [];
@@ -722,7 +755,7 @@
       if (!m) return l.replace(OLD_CLOSE, (m0, title) => ' Bringing this experience to the ' + (cleanJobTitle(title) || title) + ' role.');
       // ", ...through effective communication" bolts a keyword onto real work.
       const plain = claimPadding(m[2].replace(/,?\s+through effective (?:communication|collaboration|stakeholder management)(?: of [^,.]*)?(?=[,.]|$)/i, ''));
-      const t = tightenBullet(cutPadding(dropUnnamedTools(noGraftedAbility(plain), o.profileText || '', o.keep)), o.keep);
+      const t = tightenBullet(cutPadding(dropUnnamedTools(noGraftedAbility(dropTrailingTags(plain)), o.profileText || '', o.keep)), o.keep);
       if (t !== m[2]) changes.push('bullet');
       return m[1] + t;
     });
@@ -3470,7 +3503,7 @@
     return lines.join('\n');
   }
 
-  const api = { polishCv, polishLetter, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
