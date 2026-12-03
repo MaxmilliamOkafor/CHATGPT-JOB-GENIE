@@ -1560,6 +1560,13 @@ class ATSTailor {
             asked = asked.filter((t) => !(alt.has(String(t).toLowerCase()) && !profileHas(t)));
           }
         } catch (e) {}
+        // ONLY TERMS YOUR PROFILE BACKS ARE WORKED IN (3 Dec, Paddle): Okta,
+        // SentinelOne, SOC 2 and "roleOur" went on the skills line because
+        // the posting named them. The rest stay in the gauge as gaps.
+        if (CvPolish.backedByProfile && profileText.length > 200) {
+          const co = (this.currentJob && this.currentJob.company) || '';
+          asked = asked.filter((t) => CvPolish.backedByProfile(t, profileText, co));
+        }
         // Your own CV, the "before" the What changed list compares against.
         this._ownCvText = (typeof p.base_cv === 'string' && p.base_cv.length > 200) ? p.base_cv : profileText;
         if (g.cv) {
@@ -1602,6 +1609,20 @@ class ATSTailor {
             try { g.cv = CvPolish.yourToolsStay(g.cv, { experience: exp, baseCv: typeof p.base_cv === 'string' ? p.base_cv : '', asked }); } catch (e) {}
           }
           try { g.cv = CvPolish.skillsARecruiterReads(g.cv, { profileText: profileText.length > 200 ? profileText : '' }); } catch (e) {}
+        }
+        // THE LAST WORD BEFORE THE FILE IS BUILT (3 Dec): a rewrite that lost
+        // one of your figures goes back to your wording, the bullets that
+        // answer the ad lead each role, no tag runs on a bullet's tail, and
+        // no skill your profile does not back, whatever an earlier pass added.
+        if (g.cv && CvPolish.onlyBackedSkills) {
+          try {
+            const own = exp.flatMap((e) => (e && Array.isArray(e.bullets) ? e.bullets : []));
+            if (CvPolish.keepYourFacts) g.cv = CvPolish.keepYourFacts(g.cv, own).text;
+            if (CvPolish.bulletsForTheJob) g.cv = CvPolish.bulletsForTheJob(g.cv, { asked, jobDescription: jdText, jobTitle: (this.currentJob && this.currentJob.title) || '' }).text;
+            if (CvPolish.noTagTails) g.cv = CvPolish.noTagTails(g.cv);
+            const ob = CvPolish.onlyBackedSkills(g.cv, { profileText: profileText.length > 200 ? profileText : '', company: (this.currentJob && this.currentJob.company) || '' });
+            if (ob.dropped.length) { g.cv = ob.text; console.log('[ATS Tailor] skills your profile does not back, left off:', ob.dropped.join(', ')); }
+          } catch (e) { console.warn('[ATS Tailor] final CV pass skipped:', e && e.message); }
         }
         if (g.coverLetter) {
           const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
@@ -1700,6 +1721,18 @@ class ATSTailor {
       }
     } catch (e) {
       console.warn('[ATS Tailor] Cover DOCX build failed:', e?.message);
+    }
+    // PDF IS WHAT IS SENT (3 Dec, Max). The PDFs are rebuilt here from the
+    // very text the DOCX was just built from. The ones made earlier in the
+    // run came from a draft: the Paddle cover letter PDF was a three-line
+    // letter while its DOCX had four paragraphs.
+    for (const kind of ['cv', 'cover']) {
+      try {
+        const pdf = this._pdfOf(kind);
+        if (!pdf) continue;
+        if (kind === 'cv') { this.generatedDocuments.cvPdf = pdf.b64; this.generatedDocuments.cvFileName = pdf.name; }
+        else { this.generatedDocuments.coverPdf = pdf.b64; this.generatedDocuments.coverFileName = pdf.name; }
+      } catch (e) { console.warn('[ATS Tailor] PDF build failed:', e && e.message); }
     }
     // The website's Documents page shows the text these files were built from.
     if (typeof DocumentSync !== 'undefined' && this.currentJob) {
@@ -2778,6 +2811,13 @@ class ATSTailor {
       if (!GENERIC.test(g.coverLetter)) return null;
       const text = g.coverLetter.replace(GENERIC, '$1Dear ' + first.charAt(0).toUpperCase() + first.slice(1) + ',');
       const baseName = String(g.coverDocxFileName || g.coverFileName || 'Cover_Letter').replace(/\.(pdf|docx|txt)$/i, '');
+      // As a PDF (3 Dec, Max), signed as the letter is; Word only if no PDF.
+      if (typeof TextPdf !== 'undefined' && TextPdf.build) {
+        let style = null;
+        try { style = DocxGenerator.getLetterStyle ? DocxGenerator.getLetterStyle() : null; } catch (e) {}
+        const pdf = TextPdf.build(text, style && style.signature ? { signature: style.signature } : {});
+        if (pdf) return { filename: baseName + '.pdf', base64: btoa(pdf) };
+      }
       const r = DocxGenerator.fromCoverLetterText(text, { name: baseName, filename: baseName + '.docx' });
       return r && r.success && r.base64 ? { filename: r.filename || baseName + '.docx', base64: r.base64 } : null;
     } catch (e) { return null; }
@@ -2900,14 +2940,13 @@ class ATSTailor {
     const g = this.generatedDocuments || {};
     const safe = (n, fallback) => String(n || fallback).replace(/[\r\n"]/g, '').trim() || fallback;
 
-    // DOCX FIRST. attach_format is hard-pinned to docx in the tailor
-    // pipeline, so cvDocx/coverDocx are the fields that are actually
-    // populated; cvPdf/coverPdf are frequently empty. Reading only the PDF
-    // fields silently produced zero attachments -- the email went out with
-    // nothing on it and said so to nobody.
+    // Both fields are read: an email with nothing attached must never go
+    // out because one format was missing.
+    // PDF FIRST (3 Dec, Max): the PDF built from the final text, the
+    // DOCX only when no PDF could be built.
     const pick = (docx, docxName, pdf, pdfName, fallbackBase) => {
-      if (docx) return { filename: safe(docxName, fallbackBase + '.docx'), base64: docx };
       if (pdf) return { filename: safe(pdfName, fallbackBase + '.pdf'), base64: pdf };
+      if (docx) return { filename: safe(docxName, fallbackBase + '.docx'), base64: docx };
       return null;
     };
 
@@ -6967,14 +7006,20 @@ class ATSTailor {
               try {
                 const res = await fetch(u, { credentials: 'same-origin' });
                 if (!res.ok) return null;
-                const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+                // A parsed page is never laid out, so innerText is textContent
+                // there and "The role" + "Our InfoSec team" read "roleOur",
+                // which became a CV skill (Ashby/Paddle, 3 Dec). Every block
+                // ends in a line break before the text is read.
+                const blocks = (h) => String(h || '').replace(/<(?:br|hr)\b[^>]*>/gi, '\n').replace(/<\/(?:p|div|li|ul|ol|h[1-6]|section|article|tr|td|th|blockquote|pre|dd|dt)>/gi, '$&\n').replace(/<li\b[^>]*>/gi, '$&- ');
+                const asText = (h) => { const d = new DOMParser().parseFromString(blocks(h), 'text/html'); return (d.body ? d.body.textContent : '').replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim(); };
+                const doc = new DOMParser().parseFromString(blocks(await res.text()), 'text/html');
                 doc.querySelectorAll('script:not([type="application/ld+json"]), style, noscript, form, nav, footer').forEach((n) => n.remove());
                 let ld = '';
                 for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
-                  try { const j = JSON.parse(s.textContent || '{}'); const one = Array.isArray(j) ? j.find((x) => x && x['@type'] === 'JobPosting') : j; if (one && one.description) { const d = new DOMParser().parseFromString(String(one.description), 'text/html'); ld = (d.body && d.body.innerText || d.body.textContent || '').trim(); } } catch (e) {}
+                  try { const j = JSON.parse(s.textContent || '{}'); const one = Array.isArray(j) ? j.find((x) => x && x['@type'] === 'JobPosting') : j; if (one && one.description) { ld = asText(String(one.description)); } } catch (e) {}
                 }
                 const main = doc.querySelector('.posting-page, .content, main, [class*="job-description" i], [class*="posting" i]') || doc.body;
-                const text = ld || ((main && (main.innerText || main.textContent)) || '').replace(/\n{3,}/g, '\n\n').trim();
+                const text = ld || ((main && main.textContent) || '').replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
                 return text.slice(0, 20000);
               } catch (e) { return null; }
             },
@@ -10720,9 +10765,9 @@ class ATSTailor {
         coverLetterText: this.generatedDocuments.coverLetter || '',
         coverDocx: this.generatedDocuments.coverDocx || null,
         coverDocxFileName: this.generatedDocuments.coverDocxFileName || null,
-        // Hard-pinned to DOCX (the user-facing format selector was
-        // removed; DOCX everywhere is the new product behaviour).
-        attach_format: 'docx',
+        // PDF is what goes to employers (3 Dec, Max); the DOCX is kept
+        // only for a field that refuses a PDF.
+        attach_format: 'pdf',
       });
       console.log('[ATS Tailor] Stored CV+cover DOCX in chrome.storage (DOCX-only attach)');
       
@@ -11269,7 +11314,7 @@ class ATSTailor {
         action: 'JG_SET_ATTACH_PAYLOAD',
         // The job these files were made for: the page refuses them if it now shows another (13 Nov).
         jobUrl: (this.currentJob && this.currentJob.url) || '',
-        format: 'docx',
+        format: 'pdf',
         // CV
         cvDocx: this.generatedDocuments.cvDocx || null,
         cvDocxFileName: this.generatedDocuments.cvDocxFileName || null,
@@ -12425,8 +12470,8 @@ class ATSTailor {
       // DOCX is what gets attached; the PDFs are dropped when DOCX exists,
       // to keep the handoff small.
       const g = Object.assign({}, this.generatedDocuments || {});
-      if (g.cvDocx) delete g.cvPdf;
-      if (g.coverDocx) delete g.coverPdf;
+      if (g.cvPdf) delete g.cvDocx;
+      if (g.coverPdf) delete g.coverDocx;
       const to = document.getElementById('followupTo');
       const typedTo = to && to.value.trim() && to.dataset.autofilled !== '1' ? to.value.trim() : '';
       const all = (await chrome.storage.local.get([KEY]))[KEY] || {};
@@ -12715,7 +12760,7 @@ class ATSTailor {
           try { armed = !!(await chrome.runtime.sendMessage({ action: 'JG_PENDING_ATTACH', tabId: tab.id, url: this._jobTabUrl || tab.url || '', docs: waiting }) || {}).armed; } catch (e) {}
         }
         this.audit('attach', 'Attach: CV ' + (cv?.success ? 'attached' : 'not attached') + ', cover letter ' + (cover?.success ? 'attached' : 'not attached') + (armed ? ' (waiting for the field: ' + Object.keys(waiting).join(', ') + ')' : ''),
-          { cv: cv && (cv.success ? cv.fileName || g.cvDocxFileName : cv.message), cover: cover && (cover.success ? g.coverDocxFileName : cover.message), site: tab.url ? new URL(tab.url).hostname : '' },
+          { cv: cv && (cv.success ? cv.fileName || g.cvFileName || g.cvDocxFileName : cv.message), cover: cover && (cover.success ? cover.fileName || g.coverFileName || g.coverDocxFileName : cover.message), site: tab.url ? new URL(tab.url).hostname : '' },
           success ? 'success' : (armed ? 'warning' : 'error'));
         // For the follow-up: whether your CV reached the form in this tab.
         this._lastAttach = { tabId: tab.id, cv: !!cv?.success, cover: !!cover?.success, waiting: armed ? Object.keys(waiting) : [], at: Date.now() };

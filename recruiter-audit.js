@@ -770,6 +770,8 @@
         || [..._clNumsIn(b.text)].some((n) => n >= 10 && letterNums.has(n));
       const asked = _flatKeywords(jobKeywords).map((k) => String(k || '').toLowerCase().trim())
         .filter((k) => k.length > 2);
+      const titleWords = String(jdTitle || '').toLowerCase().split(/[^a-z]+/)
+        .filter((w) => w.length > 3 && !/^(?:staff|senior|junior|principal|lead|engineer|manager|head|director|intern|associate|specialist|analyst|developer)$/.test(w));
       const pool = bullets
         // Half a bullet ("across access control, credential rotation...")
         // starts lower-case: it is not an achievement on its own.
@@ -779,8 +781,14 @@
         .map((b, idx) => ({ b, idx, score:
           (people && !hasPeople && _PEOPLE_BULLET.test(b.text) ? 10 : 0)
           // What the posting asked for outranks what is merely big.
-          + Math.min(2, asked.filter((k) => b.text.toLowerCase().indexOf(k) !== -1).length) * 3
-          + (_clNumsIn(b.text).size ? 4 : 0) + (/[£$€]\s?\d|\b\d+(?:\.\d+)?\s?(?:bn|m)\b/i.test(b.text) ? 2 : 0) }))
+          // (3 Dec, Paddle) "Technical lead on five pre-sales bids" won a
+          // Staff Security Engineer letter on its number alone, over the
+          // ISO 27001 security architecture. The job title's own words and
+          // the posting's terms now decide; a figure only breaks ties.
+          + Math.min(3, asked.filter((k) => b.text.toLowerCase().indexOf(k) !== -1).length) * 4
+          + (titleWords.some((w) => new RegExp('(?:^|[^a-z])' + w, 'i').test(b.text)) ? 8 : 0)
+          - (!people && /\b(?:pre-?sales|sales|bids?|roadmap)\b/i.test(b.text) && !/\b(?:sales|account|business development)\b/i.test(String(jdTitle || '')) ? 6 : 0)
+          + (_clNumsIn(b.text).size ? 2 : 0) + (/[£$€]\s?\d|\b\d+(?:\.\d+)?\s?(?:bn|m)\b/i.test(b.text) ? 2 : 0) }))
         .sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
       const added = [];
       let lastCo = null;
