@@ -48,7 +48,7 @@ const HOSTS = {
   breezy:'acme.breezy.hr', dover:'app.dover.io',
   pinpoint:'acme.pinpointhq.com', zohorecruit:'acme.zohorecruit.com', occupop:'acme.occupop.com',
   bullhorn:'acme.bullhornstaffing.com', oracle:'acme.oraclecloud.com', dayforce:'acme.dayforcehcm.com',
-  freshteam:'acme.freshteam.com', gusto:'jobs.gusto.com', paylocity:'recruiting.paylocity.com',
+  freshteam:'acme.freshteam.com', careerplug:'acme.careerplug.com', amazon:'www.amazon.jobs', meta:'www.metacareers.com', gusto:'jobs.gusto.com', paylocity:'recruiting.paylocity.com',
   comeet:'www.comeet.co', polymer:'jobs.polymer.co', linkedin:'www.linkedin.com',
   homerun:'acme.homerun.co', cats:'acme.catsone.com', careerpuck:'app.careerpuck.com', gem:'jobs.gem.com',
   join:'join.com', trakstar:'acme.hire.trakstar.com',

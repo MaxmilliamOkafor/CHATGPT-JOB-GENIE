@@ -17,6 +17,8 @@
     "debugger"
   ],
   "host_permissions": [
+    "https://*.careerplug.com/*",
+    "https://*.amazon.jobs/*",
     "<all_urls>",
     "https://*.accenture.com/*",
     "https://*.adobe.com/*",
@@ -191,7 +193,7 @@
     "https://api.hunter.io/*",
     "https://explore.jobs.netflix.net/*",
     "https://wntpldomgjutwufphnpg.supabase.co/*",
-    "https://www.metacareers.com/*"
+    "https://*.metacareers.com/*"
   ],
   "action": {
     "default_popup": "popup.html",
@@ -309,7 +311,7 @@
         "https://*.dover.com/*",
         "https://*.pinpointhq.com/*",
         "https://*.zohorecruit.com/*",
-        "https://www.metacareers.com/*",
+        "https://*.metacareers.com/*",
         "https://explore.jobs.netflix.net/*",
         "https://*.occupop.com/*",
         "https://*.myworkdaysite.com/*",
@@ -361,10 +363,13 @@
         "https://*.zohorecruit.sa/*",
         "https://*.zohorecruit.com.cn/*",
         "https://*.myworkdayjobs-impl.com/*",
-        "https://*.oraclecloud.eu/*"
+        "https://*.oraclecloud.eu/*",
+        "https://*.careerplug.com/*",
+        "https://*.amazon.jobs/*"
       ],
       "js": [
-        "lazyapply-sync.js", "audit-log.js",
+        "lazyapply-sync.js",
+        "audit-log.js",
         "ats-platforms.js",
         "jd-context.js",
         "debug-logger.js",
@@ -434,7 +439,8 @@
         "<all_urls>"
       ],
       "js": [
-        "lazyapply-sync.js", "autofill-controller.js"
+        "lazyapply-sync.js",
+        "autofill-controller.js"
       ],
       "run_at": "document_end",
       "all_frames": false

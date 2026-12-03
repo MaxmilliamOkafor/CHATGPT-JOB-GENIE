@@ -486,8 +486,46 @@
       // Posting/Apply/<id>, and matching only the first meant the
       // application page carried no requisition id to tie it back to the
       // posting it came from.
-      jobId: /dayforcehcm\.com\/.*?\/Posting\/(?:View|Apply|Detail)\/(\d+)/i,
+      // Posting/View|Apply/<id> on old tenants, .../CANDIDATEPORTAL/jobs/<id> on
+      // the new candidate portal (the links AI Apply applies on, Dec 2026).
+      jobId: /dayforcehcm\.com\/.*?\/(?:Posting\/(?:View|Apply|Detail)|jobs)\/(\d+)/i,
       apply: ['a[href*="Apply"]', 'button[type="submit"]'],
+    },
+    careerplug: {
+      label: 'CareerPlug',
+      // [company].careerplug.com/jobs/<id> and /jobs/<id>/apps/new: one Rails
+      // form, app[applicant_attributes][...], two file fields (CV, cover
+      // letter), a reCAPTCHA on Submit (AI Apply applies here, Dec 2026).
+      host: ['careerplug.com'],
+      title: ['h1', '.job-title', '[class*="job-title" i]'],
+      company: ['.company-name', '[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['.job-description', '[class*="description" i]', 'main'],
+      jobId: /careerplug\.com\/jobs\/(\d+)/i,
+      apply: ['a[href*="/apps/new"]', 'input[type="submit"][name="commit"]', 'button[type="submit"]'],
+    },
+    amazon: {
+      label: 'Amazon Jobs',
+      // www.amazon.jobs/en/jobs/<id>; applying moves to account.amazon.jobs
+      // behind Amazon's own sign-in, which Max does himself.
+      host: ['amazon.jobs'],
+      title: ['h1.title', 'h1'],
+      company: ['meta[property="og:site_name"]'],
+      location: ['.location-icon + *', '[class*="location" i]'],
+      description: ['#job-detail-body', '.section.description', '[class*="description" i]', 'main'],
+      jobId: /amazon\.jobs\/(?:[a-z-]+\/)?jobs\/(\d+)/i,
+      apply: ['a#apply-button', 'a[href*="/applicant/jobs/"]', 'a[href*="apply" i]'],
+    },
+    meta: {
+      label: 'Meta Careers',
+      // www.metacareers.com/profile/job_details/<id> and /jobs/<id>.
+      host: ['metacareers.com'],
+      title: ['h1', '[class*="title" i]'],
+      company: ['meta[property="og:site_name"]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      jobId: /metacareers\.com\/(?:profile\/job_details|jobs|v2\/jobs)\/(\d+)/i,
+      apply: ['a[href*="apply" i]', 'button[type="submit"]'],
     },
     freshteam: {
       label: 'Freshteam',

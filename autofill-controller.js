@@ -111,6 +111,8 @@
     'comeet.co', 'comeet.com', 'jobs.gem.com', 'join.com', 'recruiting.paylocity.com', 'sapsf.com', 'sapsf.eu',
     'zohorecruit.eu', 'zohorecruit.in', 'zohorecruit.com.au', 'zohorecruit.ca', 'zohorecruit.uk',
     'zohorecruit.jp', 'zohorecruit.sa', 'zohorecruit.com.cn', 'icims.eu',
+    // The rest of the ATS AI Apply applies on (3 Dec 2026).
+    'careerplug.com', 'dayforcehcm.com', 'amazon.jobs',
   ];
   // Application subdomains -- matched only as a leading label (jobs.X /
   // careers.X / apply.X), never mid-domain ("lifecareers.io" won't match).

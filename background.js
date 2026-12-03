@@ -1252,6 +1252,8 @@ async function registerAutofillContentScripts() {
     'https://*.zohorecruit.com/*',
     'https://*.personio.com/*',
     'https://*.metacareers.com/*',
+    'https://*.careerplug.com/*',
+    'https://*.amazon.jobs/*',
     'https://*.netflix.net/*',
     // career sub-paths on major employers
     'https://*.google.com/about/careers/*',
