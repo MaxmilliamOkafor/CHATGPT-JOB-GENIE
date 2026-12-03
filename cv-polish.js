@@ -741,6 +741,8 @@
         }
       }
     }
+    lines = noCutOffBullets(lines, changes);
+    lines = noAdjacentClaims(lines, o.profileText || '', changes);
     lines = educationYearOnly(lines, changes);
     // olderRolesCondensed no longer runs (25 Nov): every bullet is kept,
     // as the server's RULE 11b says. Tailoring rewrites a bullet; it
@@ -1565,6 +1567,142 @@
    * it (opts.usStyle for the US), with no "Date:" label, and LinkedIn in
    * the header when it was left out (opts.linkedin).
    */
+
+  // ── A RELATED SKILL IS NOT THE SAME SKILL (3 Dec) ────────────────────
+  //
+  // Quality assurance is not User Acceptance Testing, Agile is not being
+  // a Scrum Master, Jira is not owning a backlog, data validation is not
+  // running test cases, and meeting stakeholders is not executive
+  // leadership. A posting that asks for one of these tempts a rewrite to
+  // claim it from the related work. Each is kept only when your own
+  // profile names it; otherwise it comes out of the CV and the letter.
+  const ADJACENT = [
+    { name: 'Scrum Master', claim: /\bscrum master\b/i, proof: /\bscrum master\b/i },
+    { name: 'Product Owner', claim: /\bproduct owner\b/i, proof: /\bproduct owner\b/i },
+    { name: 'UAT', claim: /\b(?:UAT|user acceptance testing)\b/i, proof: /\b(?:UAT|user acceptance test)/i },
+    { name: 'test cases', claim: /\btest (?:cases?|plans?|scripts?)\b/i, proof: /\btest (?:cases?|plans?|scripts?)\b/i },
+    { name: 'backlog ownership', claim: /\b(?:own(?:ed|ing)? (?:(?:the|a|our|product|team) ){0,2}backlogs?|backlog (?:ownership|owner|management|refinement|grooming)|(?:managed|prioriti[sz]ed|refined|groomed) (?:(?:the|a|our|product|team) ){0,2}backlogs?)\b/i, proof: /\bbacklog\b/i },
+    { name: 'Scrum ceremonies', claim: /\b(?:scrum|agile) ceremonies\b|\bsprint (?:planning|reviews?|retrospectives?)\b/i, proof: /\b(?:ceremon|sprint|stand-?ups?|retrospective)/i },
+    { name: 'executive leadership', claim: /\bexecutive leadership\b|\bC-suite\b|\bC-level\b/i, proof: /\bexecutive|\bC-suite\b|\bC-level\b|\bCTO\b|\bCEO\b|\bCFO\b/i },
+    { name: 'people management', claim: /\bline[- ]manag(?:ed|ing|er)\b|\bdirect reports\b/i, proof: /\bline[- ]manag|\bdirect reports\b|\bmanaged (?:a )?team of\b/i },
+  ];
+  /** The adjacent terms in text that your profile does not name. */
+  function unbackedAdjacent(text, evidence) {
+    const t = String(text || ''), e = String(evidence || '');
+    if (!e) return [];
+    return ADJACENT.filter((a) => a.claim.test(t) && !a.proof.test(e));
+  }
+  /** A comma or "and" list item that is only the claim comes out; a trailing
+   *  clause that makes the claim ("..., supporting UAT and release work")
+   *  comes off. A claim in the main clause is reported, never rewritten. */
+  function withoutClaim(text, a) {
+    let s = String(text);
+    const parts = s.split(/(\s*,\s*|\s+and\s+|\s*;\s*)/);
+    for (let i = 0; i < parts.length; i += 2) {
+      const bare = parts[i].replace(/[.()]+$/g, '').replace(/^[(]/, '').trim();
+      if (bare && a.claim.test(bare) && bare.replace(a.claim, '').replace(/\b(?:and|or|the|of|in|for|formal|end-to-end)\b/gi, '').trim().length < 3) {
+        const before = i > 0 ? parts[i - 1] : '';
+        parts.splice(i > 0 ? i - 1 : i, i > 0 ? 2 : 2);
+        if (i === 0 && parts.length) parts[0] = parts[0].replace(/^\s*(?:,|and|;)\s*/, '');
+        void before;
+        s = parts.join('').replace(/\s*,\s*(?=[.)]|$)/, '').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim();
+        return s;
+      }
+    }
+    const comma = s.search(/,\s+(?:supporting|including|covering|through|via|with|while|and|alongside|plus)\b[^,]*$/i);
+    if (comma > 0 && a.claim.test(s.slice(comma))) return s.slice(0, comma).replace(/[,;\s]+$/, '') + (/[.!?]$/.test(s) ? '.' : '');
+    return s;
+  }
+  function noAdjacentClaims(lines, evidence, changes) {
+    if (!evidence || String(evidence).length < 200) return lines;
+    return lines.map((l) => {
+      const bad = unbackedAdjacent(l, evidence);
+      if (!bad.length || /^\s*[A-Z][A-Z &/]{3,}\s*$/.test(l)) return l;
+      let out = l;
+      for (const a of bad) out = withoutClaim(out, a);
+      if (out !== l) changes.push('adjacent claim: ' + bad.map((a) => a.name).join(', '));
+      return out;
+    });
+  }
+
+  // ── A BULLET ENDS AS A SENTENCE (3 Dec) ──────────────────────────────
+  //
+  // "automating the workflow by" and "to the appropriate queues and":
+  // a bullet cut off mid-phrase reads as broken to a recruiter and as a
+  // fragment to an ATS. The dangling words come off and the bullet ends
+  // on what it said. An empty bullet goes.
+  const DANGLING_END = /(?:[\s,;:]+(?:by|from|to|of|with|and|or|the|a|an|for|in|on|at|as|via|using|including|such as|while|through|into|across|within|that|which|whose|plus|but))+[\s,;:]*$/i;
+  function noCutOffBullets(lines, changes) {
+    const out = [];
+    for (const l of lines) {
+      const m = BULLET.exec(l);
+      if (!m && /^\s*(?:[•●▪◦‣∙·]|-|\*)\s*$/.test(l)) { changes.push('empty bullet'); continue; }
+      if (!m) { out.push(l); continue; }
+      const body = m[2].replace(/\s+$/, '');
+      if (!body) { changes.push('empty bullet'); continue; }
+      if (!/[.!?)]$/.test(body) && DANGLING_END.test(body)) {
+        const cut = body.replace(DANGLING_END, '').replace(/[,;:\s]+$/, '');
+        if (cut.split(/\s+/).length >= 4) { out.push(m[1] + cut + '.'); changes.push('cut-off bullet'); continue; }
+      }
+      out.push(l);
+    }
+    return out;
+  }
+
+  // ── THE LETTER IS IN YOUR VOICE, AND NEVER POINTS AT A GAP (3 Dec) ───
+  //
+  // "Maxmilliam can help improve backlog clarity" is the letter talking
+  // about you; it is "I can help". "My current clearance status is not
+  // listed on my resume" volunteers a missing requirement and sends the
+  // reader to look for it: the sentence goes.
+  const GAP_ADMISSION = new RegExp([
+    '\\b(?:is|are|was|were)\\s+not\\s+(?:yet\\s+)?(?:listed|shown|included|mentioned|stated|reflected|detailed|captured)\\s+(?:on|in)\\s+my\\s+(?:resume|r[ée]sum[ée]|cv)\\b',
+    '\\bmy\\s+(?:resume|r[ée]sum[ée]|cv)\\s+(?:does\\s+not|doesn\'t|did\\s+not|may\\s+not)\\s+(?:show|list|mention|include|reflect|state)\\b',
+    '\\b(?:although|while|though)\\s+(?:it\\s+is\\s+|this\\s+is\\s+)?not\\s+(?:on|in)\\s+my\\s+(?:resume|r[ée]sum[ée]|cv)\\b',
+    '\\bI\\s+(?:do\\s+not|don\'t)\\s+(?:yet\\s+|currently\\s+)?(?:hold|have|possess)\\s+(?:the\\s+|a\\s+|an\\s+|any\\s+)?[^.]{0,40}(?:clearance|certification|certificate|licen[cs]e|degree)\\b',
+    '\\b(?:lack|lacking)\\s+(?:formal\\s+|direct\\s+)?(?:experience|certification|clearance)\\b',
+  ].join('|'), 'i');
+  function rawSentences(p) { return String(p).match(/[^.!?]+(?:[.!?]+|$)\s*/g) || [String(p)]; }
+  function letterOwnVoice(lines, o, changes) {
+    const name = String((o && o.name) || '').trim();
+    const first = name.split(/\s+/)[0] || '';
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return lines;
+    let close = lines.length;
+    for (let i = lines.length - 1; i > dear; i--) {
+      if (/^\s*(?:kind|best|warm)?\s*regards\b|^\s*(?:yours\s+)?sincerely\b|^\s*thank you,?\s*$|^\s*best,?\s*$/i.test(lines[i])) { close = i; break; }
+    }
+    const VERB = { can: 'I can', will: 'I will', would: 'I would', could: 'I could', has: 'I have', is: 'I am', was: 'I was', brings: 'I bring', offers: 'I offer', looks: 'I look', welcomes: 'I welcome', believes: 'I believe' };
+    const who = first ? '(?:' + esc(name) + '|' + esc(first) + ')' : '';
+    const third = who ? new RegExp('(^|[.!?]\\s+)' + who + '\\s+(' + Object.keys(VERB).join('|') + ')\\b', 'g') : null;
+    const poss = who ? new RegExp('(^|[.!?]\\s+|\\s)' + who + '\'s\\b', 'g') : null;
+    return lines.map((l, i) => {
+      if (i <= dear || i >= close || !l.trim()) return l;
+      let out = l;
+      if (third) out = out.replace(third, (m, lead, verb) => lead + VERB[verb.toLowerCase()]);
+      if (poss) out = out.replace(poss, (m, lead) => lead + (/^$|[.!?]\s+$/.test(lead) ? 'My' : 'my'));
+      const kept = rawSentences(out).filter((s) => !GAP_ADMISSION.test(s));
+      if (kept.length !== rawSentences(out).length) changes.push('gap admission');
+      out = kept.join('').replace(/\s+$/, '');
+      if (out !== l && out === l.replace(/\s+$/, '')) return l;
+      if (out !== l) changes.push('own voice');
+      return out;
+    }).filter((l, i, all) => !(i > dear && i < close && !l.trim() && all[i - 1] !== undefined && !all[i - 1].trim()));
+  }
+  /** A letter sentence that claims an adjacent skill your profile does not name goes. */
+  function letterNoAdjacentClaims(lines, evidence, changes) {
+    if (!evidence || String(evidence).length < 200) return lines;
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    return lines.map((l, i) => {
+      if (i <= dear || !l.trim()) return l;
+      const sents = rawSentences(l);
+      const kept = sents.filter((s) => !unbackedAdjacent(s, evidence).length);
+      if (kept.length === sents.length) return l;
+      changes.push('adjacent claim in letter');
+      return kept.join('').replace(/\s+$/, '');
+    });
+  }
+
   function polishLetter(text, opts) {
     const o = opts || {};
     let lines = String(text || '').split('\n');
@@ -1635,6 +1773,9 @@
       lines = lines.map((l) => l.replace(re, ''));
     }
     lines = languageTheAdAsks(noRepeatedOpeners(lines), o);
+    const said = [];
+    lines = letterOwnVoice(lines, o, said);
+    lines = letterNoAdjacentClaims(lines, o.profileText || o.cvText || '', said);
     return letterVoice(fixNames(lines.join('\n')), o);
   }
 
@@ -3323,7 +3464,7 @@
     return lines.join('\n');
   }
 
-  const api = { polishCv, polishLetter, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { polishCv, polishLetter, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

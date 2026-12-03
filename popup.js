@@ -1609,6 +1609,7 @@ class ATSTailor {
           g.coverLetter = CvPolish.polishLetter(g.coverLetter, { usStyle, name, location: loc, email: p.email || '', phone: p.phone || '',
             linkedin: p.linkedin_url || p.linkedin || '', portfolio: p.portfolio_url || p.website || p.portfolio || '',
             company: (this.currentJob && this.currentJob.company) || '', jobTitle: (this.currentJob && this.currentJob.title) || '', cvText: g.cv || '', jobLocation: where, authorisedFor,
+            profileText: profileText.length > 200 ? profileText : '',
             jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '' });
           if (this._openingStory && typeof LetterStory !== 'undefined') {
             g.coverLetter = LetterStory.applyOpening(g.coverLetter, this._openingStory, {
@@ -6191,6 +6192,8 @@ class ATSTailor {
     
     // Update gauge
     this.updateMatchGauge(matchScore, matchedKeywords.length, totalKeywords);
+    // The fit line is extra: it can never stop the panel or the tailoring.
+    if (typeof this.showJobFit === 'function') { try { this.showJobFit(canonical); } catch (e) {} }
     if (typeof this.renderTailorChanges === 'function') this.renderTailorChanges(canonical?.all?.length ? canonical.all : [...matchedKeywords, ...missingKeywords]);
     
     // Build keywords object if not present
@@ -6269,6 +6272,34 @@ class ATSTailor {
   // which lives in memory and is gone when the popup is reopened -- so
   // the SAME document scored differently on a refresh. Both are gone:
   // the denominator is the requirement list, nothing else.
+  // HOW WELL THE JOB FITS, HONESTLY (3 Dec). Measured on the posting's
+  // must-have requirements only, against the finished CV, which only ever
+  // carries what your profile backs. Under 40% of them is a low fit: the
+  // line says so and names what is missing, rather than letting the
+  // overall keyword score flatter it.
+  jobFit(cvText, must) {
+    const list = (Array.isArray(must) ? must : []).filter(Boolean);
+    if (list.length < 3) return null;
+    const r = this.calculateMatchScore(cvText || '', { all: list });
+    const hit = (r.matchedKeywords || []).length, total = hit + (r.missingKeywords || []).length;
+    if (!total) return null;
+    const pct = Math.round(100 * hit / total);
+    const level = pct >= 80 ? 'Strong' : pct >= 60 ? 'Moderate' : pct >= 40 ? 'Partial' : 'Low';
+    return { pct, level, hit, total, missing: (r.missingKeywords || []).slice(0, 3) };
+  }
+
+  showJobFit(canonical) {
+    const el = document.getElementById('jobFitLine');
+    if (!el) return;
+    let fit = null;
+    try { fit = this._coverageFinal === false ? null : this.jobFit(this.generatedDocuments.cv || '', canonical && canonical.highPriority); } catch (e) { fit = null; }
+    el.classList.toggle('hidden', !fit);
+    if (!fit) { el.textContent = ''; return; }
+    const gaps = fit.missing.length ? ' Not on your CV: ' + fit.missing.join(', ') + '.' : '';
+    el.textContent = fit.level + ' fit: ' + fit.hit + ' of ' + fit.total + ' must-haves.' + gaps
+      + (fit.level === 'Low' ? ' Consider skipping, or apply with a letter that addresses the gaps.' : '');
+  }
+
   updateMatchGauge(score, matched, total) {
     const count = Math.max(0, Math.floor(Number(total) || 0));
     const hits = Math.min(count, Math.max(0, Math.floor(Number(matched) || 0)));
