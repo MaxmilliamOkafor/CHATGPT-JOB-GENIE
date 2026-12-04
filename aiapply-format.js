@@ -422,7 +422,9 @@
 
   // ---- the letter's words, in AI Apply's structure --------------------------
   const STOP = new Set('a an and are as at be by for from has have in into is it its of on or our the their this to was we will with you your who what which that than then they them these those role team work across about over within using more most can all any each per not only also such well very must should would could may might able including include strong experience years year help join build skills'.split(' '));
-  const SALES = /\b(pre-?sales|bids?|sales quota|quota|account executive|business development|selling)\b/i;
+  // "bid" only as sales work ("won bids", "bids worth"): "advertiser bid
+  // history" in a ranking-model bullet is data, not selling (Fin ML, 4 Dec).
+  const SALES = /\b(pre-?sales|(?:won|win|winning|wrote|writing|led|leading|submitted|supported) (?:\w+ ){0,2}bids?|bids? (?:for|to win|worth|team|process)|tenders?|sales quota|quota|account executive|business development|selling)\b/i;
   function words(s) { return String(s || '').toLowerCase().match(/[a-z][a-z0-9+#.-]{2,}/g) || []; }
   function sentence(bullet) {
     let b = String(bullet).trim().replace(/\.+$/, '');
@@ -444,16 +446,26 @@
   function lowerLabel(l) {
     return String(l).split(' ').map((w) => /^[A-Z0-9]{2,}|[a-z][A-Z]|\d|^[A-Z][a-z]*[A-Z]/.test(w) ? w : (/^(AWS|Azure|Python|Java|Go|Kubernetes|Terraform|Docker|Linux|Spark|Kafka|SQL|React)$/.test(w) ? w : w.toLowerCase())).join(' ');
   }
-  function jdNeeds(jd, cvText) {
+  // Words a posting repeats that are not what the work is: "Policy",
+  // "Delivery", "Roadmap", "Hiring" (Fin PM and ML postings, 4 Dec 2026).
+  const GENERIC = /^(?:policy|policies|delivery|delivering|roadmap|hiring|innovation|prototypes?|documentation|leadership|strategic planning|performance management|controls?|scalability|operational excellence|trade-?offs|software development|software engineering|customer success|customer support|help desk|collaboration|communication|architecture|ip|dri|bias for action|empathy|storytelling|cross[- ]functional|payments|full stack|salesforce|crm|b2b|saas|excel|microsoft excel|powerpoint|microsoft office|word|jira|confluence)$/i;
+  function jdNeeds(jd, cvText, title) {
     const J = global.JDRequirements, TX = global.KeywordTaxonomy;
     if (!J || typeof J.extract !== 'function' || !jd) return '';
     let reqs = [];
     try { reqs = J.extract(String(jd)).requirements || []; } catch (e) { return ''; }
     const order = { responsibility: 0, required: 1, unknown: 2, preferred: 3 };
     const backed = (l) => { try { return TX && typeof TX.appearsIn === 'function' ? TX.appearsIn(cvText, l) : String(cvText).toLowerCase().includes(String(l).toLowerCase()); } catch (e) { return false; } };
-    const pick = reqs.filter((r) => r && r.label && r.section in order && r.label.length > 1 && hardSkill(r.label) && backed(r.label))
+    const base = (r) => r && r.label && r.section in order && r.label.length > 1 && !GENERIC.test(r.label) && hardSkill(r.label) && backed(r.label);
+    // "AI", "security", "reliability" from a company blurb only lead when the
+    // title is about them, or when nothing else the posting asks for is shown.
+    const blurb = (r) => (/^(?:reliability|security)$/i.test(r.label) && !new RegExp(r.label, 'i').test(String(title || '')))
+      || (/^(?:ai|artificial intelligence|llms?)$/i.test(r.label) && !/\b(?:ai|ml|machine learning|llm|nlp|data scien|applied scien)/i.test(String(title || '')));
+    let cands = reqs.filter((r) => base(r) && !blurb(r));
+    if (!cands.length) cands = reqs.filter(base);
+    const pick = cands
       .sort((a, b) => (order[a.section] - order[b.section]) || ((b.mentions || 0) - (a.mentions || 0)))
-      .slice(0, 3).map((r) => lowerLabel(r.label));
+      .slice(0, 3).map((r) => lowerLabel(r.label)).map((l) => (l === 'LLM' ? 'LLMs' : l));
     if (!pick.length) return '';
     return pick.length > 1 ? pick.slice(0, -1).join(', ') + ' and ' + pick[pick.length - 1] : pick[0];
   }
@@ -485,7 +497,9 @@
     { role: /\bsecurity|infosec|soc\b|threat|vulnerab/i, proof: /on-?call|incident|security|vulnerab|access control|encryption|iso 27001|audit|threat|siem|segmentation|credential/i },
     { role: /\b(?:sre|reliability|platform|devops|infrastructure)\b/i, proof: /on-?call|incident|reliab|monitor|alert|kubernetes|terraform|deploy|ci\/cd/i },
     { role: /\bdata (?:engineer|platform)|analytics engineer/i, proof: /pipeline|spark|airflow|warehouse|sql|dbt|etl/i },
-    { role: /\b(?:machine learning|ml|ai)\b.*engineer|data scientist/i, proof: /model|pytorch|tensorflow|ranking|training|inference|llm/i },
+    { role: /\b(?:machine learning|ml|ai|nlp)\b|data scien|applied scien/i, proof: /model|pytorch|tensorflow|ranking|training|inference|llm|natural language|speech|nltk/i },
+    { role: /product (?:manager|owner|lead)/i, proof: /roadmap|requirements|acceptance criteria|shipped|launch|clinician|customer|stakeholder/i },
+    { role: /architect/i, proof: /architect|migration|microservices|eks|aws|client|ci\/cd|deployment/i },
   ];
   /** Rebuilds the letter in AI Apply's format from the CV's own bullets. */
   function letter(oldLetter, ctx) {
@@ -514,7 +528,10 @@
       // letter led with "I mentor two junior engineers" for a security role
       // while the on-call and incident-response bullet sat unused.
       if (!LEAD_ROLE.test(title) && PEOPLE.test(b)) s -= 12;
-      DOMAIN.forEach((d) => { if (d.role.test(title + ' ' + String(x.jobDescription || '').slice(0, 3000)) && d.proof.test(b)) s += 8; });
+      // The title says what the job is; the posting's company blurb ("AI",
+      // "security") only decides when the title names no domain (Fin, 4 Dec).
+      DOMAIN.filter((d) => d.role.test(title)).concat(DOMAIN.some((d) => d.role.test(title)) ? [] : DOMAIN.filter((d) => d.role.test(String(x.jobDescription || '').slice(0, 3000))))
+        .forEach((d) => { if (d.proof.test(b)) s += 8; });
       if (/\d/.test(b)) s += 2;
       return s;
     };
@@ -524,11 +541,11 @@
     // What the job centres on: the opener's needs, else the posting's most
     // frequent terms the CV also shows.
     const cvText = String(x.cv || '').toLowerCase();
-    let need = jdNeeds(x.jobDescription, x.cv || '') || needsOf(oldLetter);
+    let need = jdNeeds(x.jobDescription, x.cv || '', x.jobTitle) || needsOf(oldLetter);
     const at = company ? ' at ' + company : '';
     const greet = x.contactName ? 'Dear ' + String(x.contactName).trim().split(/\s+/)[0] + ',' : 'Dear ' + (company ? company + ' team' : 'Hiring Manager') + ',';
     const p1 = 'I am applying for the ' + (title || 'advertised') + ' role' + at + ' because ' +
-      (need ? 'it centres on ' + need + ', and that is work I have already done and owned.' : 'it matches the work I do best.');
+      (need ? 'it centres on ' + need + ', the work I have been doing in my recent roles.' : 'it matches the work I do best.');
     const cb = current.bs.filter((z, n) => n === 0 || z.s >= 5).slice(0, 2).map((z) => sentence(z.b));
     const presentRole = /present|current/i.test(current.r.when || '');
     let p2 = (presentRole ? 'In my current role at ' : 'At ') + current.r.company + ', I ' + cb[0] + '.';
@@ -544,11 +561,13 @@
     const skillSec = cv.sections.find((s) => /SKILL/.test(s.title));
     const skillList = skillSec ? skillSec.lines.filter((l) => !/^\s*(spoken\s+)?languages?\b|citizenship/i.test(l)).map((l) => l.replace(/^\s*[^:]{1,40}:\s*/, '')).join(',').split(/\s*,\s*/).map((s) => s.trim()).filter((s) => s && s.length < 30 && !/language|citizen/i.test(s)) : [];
     const topSkills = skillList.filter(hardSkill).filter((t) => !PRACTICE.test(t)).filter((s) => freq[s.toLowerCase()] || words(s).some((w) => (freq[w] || 0) > 1)).slice(0, 3);
-    const p4 = topSkills.length
-      ? 'With hands-on experience in ' + (topSkills.length > 1 ? topSkills.slice(0, -1).join(', ') + ' and ' + topSkills[topSkills.length - 1] : topSkills[0]) + ', I would bring ' + (company || 'your team') + ' someone who has already done this work and can contribute from the first weeks.'
-      : 'I would bring ' + (company || 'your team') + ' hands-on experience in the areas this role depends on, and I can contribute from the first weeks.';
+    // "Vulnerability Management" mid-sentence is a practice, not a name.
+    const said = topSkills.map((t) => (/\s/.test(t) && !/[A-Z]{2}/.test(t) ? t.toLowerCase() : t));
+    const p4 = said.length
+      ? 'With hands-on experience in ' + (said.length > 1 ? said.slice(0, -1).join(', ') + ' and ' + said[said.length - 1] : said[0]) + ', I can take on this work at ' + (company || 'your team') + ' from the start.'
+      : '';
     const right = /([^.]*\b(?:right to work|work authori[sz]|visa sponsorship|EU citizen)[^.]*\.)/i.exec(oldLetter || '');
-    const paras = [greet, p1, p2, p3, p4];
+    const paras = [greet, p1, p2, p3, p4].filter(Boolean);
     if (right) paras.push(right[1].trim());
     paras.push('I would welcome the opportunity to discuss how I can contribute.');
     paras.push('Sincerely,\n' + (x.name || cv.name || 'Maxmilliam Okafor'));

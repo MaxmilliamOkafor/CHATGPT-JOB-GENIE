@@ -1834,6 +1834,24 @@
     return lines;
   }
 
+  // COMPOUND WORDS KEEP THEIR HYPHEN (4 Dec 2026). The website strips
+  // dashes, and with them "four-week live test", "role-based access",
+  // "anti-money laundering" and "month-end" lost the hyphen a reader expects.
+  const NUM = '(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty)';
+  const UNIT_RE = new RegExp('\\b(' + NUM + ') (week|month|year|day|hour|minute|tab|person|step|stage|page|quarter|team)(?= [a-z])', 'gi');
+  function compoundHyphens(line) {
+    return String(line || '')
+      .replace(UNIT_RE, '$1-$2')
+      .replace(/\b(role|rule|risk|cloud|data|event|cost|Go|Python|evidence|value|team|account) based\b/g, '$1-based')
+      .replace(/\banti money laundering\b/gi, (m) => m.replace(/^(anti) money/i, '$1-money'))
+      .replace(/\b(month|year|quarter|week) end\b(?= [a-z])/gi, '$1-end')
+      .replace(/\b(ticker|enterprise|production|entry|senior|board|user|line) level\b(?= [a-z])/gi, '$1-level')
+      .replace(/\bcross team\b/gi, 'cross-team').replace(/\bcross functional\b/gi, 'cross-functional')
+      .replace(/\bend to end\b/gi, 'end-to-end').replace(/\bright sizing\b/gi, 'right-sizing')
+      .replace(/\breal time (?=[a-z])/gi, 'real-time ').replace(/\bon call\b/gi, 'on-call')
+      .replace(/\bsame day\b(?=[.,])/g, 'the same day');
+  }
+
   function recruiterFinish(text, opts) {
     let lines = String(text || '').split('\n');
     if (opts && opts.experience) { try { lines = restoreEmptyRoles(lines, opts.experience); } catch (e) {} }
@@ -1844,8 +1862,33 @@
       if (h !== -1 && lines[h + 1]) {
         lines[h + 1] = scopeThatReads(lines[h + 1])
           .replace(/,\s+(?:covering|including|such as|spanning)\s+[^,.]{2,40}\.\s*$/i, '.');
+        // A summary sentence that is one of the bullets below, word for
+        // word, says it twice: it becomes what the bullets add up to.
+        const bl = lines.map((l) => BULLET.exec(l)).filter(Boolean).map((m) => m[2]);
+        const sents = lines[h + 1].split(/(?<=\.)\s+/);
+        if (sents.length > 1) {
+          const ev = bl.join(' ').toLowerCase();
+          const T = String((opts && opts.jobTitle) || '');
+          const DOM = /secur|infosec|vulnerab|threat/i.test(T) ? ['incident response', 'access control', 'ISO 27001', 'encryption', 'network segmentation', 'audit logging']
+            : /\b(?:sre|reliability|platform|devops|infrastructure)\b/i.test(T) ? ['incident response', 'on-call', 'Kubernetes', 'Terraform', 'monitoring']
+            : /\b(?:machine learning|ml|nlp|data scien|applied scien)/i.test(T) ? ['PyTorch', 'TensorFlow', 'natural language processing', 'NLTK', 'ranking model']
+            : /data (?:engineer|platform)|analytics engineer/i.test(T) ? ['PySpark', 'Presto', 'SQL', 'data warehouse', 'pipeline']
+            : /product (?:manager|owner|lead)/i.test(T) ? ['product roadmap', 'requirements', 'acceptance criteria', 'stakeholder management']
+            : /architect/i.test(T) ? ['AWS', 'EKS', 'microservices', 'GitHub Actions', 'security architecture']
+            : [];
+          const GEN = /^(?:policy|policies|delivery|delivering|roadmap|hiring|innovation|prototypes?|documentation|leadership|strategic planning|performance management|controls?|scalability|operational excellence|trade-?offs|software development|software engineering|customer success|customer support|help desk|collaboration|communication|architecture|reliability|security|ai|ip|dri|rest|payments|full stack|b2b|saas)$/i;
+          const PRACT = /^(?:monitoring|automation|scripting|testing|documentation|communication|prioriti[sz]ation)$/i;
+          const terms = [...new Set(DOM.filter((d) => ev.indexOf(d.toLowerCase()) !== -1).concat([].concat((opts && opts.keep) || []).filter((k) => k && k.length > 2 && !GEN.test(String(k).trim()) && ev.indexOf(String(k).toLowerCase()) !== -1)
+            .map((k) => (!PRACT.test(k) && (/^[A-Z0-9/+#.-]{2,}$/.test(k) || /[A-Z].*[A-Z]/.test(k.replace(/^\w/, '')) || knownTool(k)) ? k : k.toLowerCase()))))].slice(0, 4);
+          const out = sents.map((x, n) => {
+            if (!n || !bl.some((b) => { const head = x.replace(/\.$/, '').toLowerCase(); return head.length > 30 && b.toLowerCase().indexOf(head) === 0; })) return x;
+            return terms.length >= 2 ? 'Hands-on experience in ' + terms.slice(0, -1).join(', ') + ' and ' + terms[terms.length - 1] + '.' : '';
+          }).filter(Boolean);
+          lines[h + 1] = out.join(' ');
+        }
       }
     }
+    lines = lines.map((l) => (BULLET.test(l) || /^(?:[A-Z][a-z]+ )?[A-Z][a-z]+ with \d/.test(l) ? compoundHyphens(l) : l));
     const drop = new Set();
     const roles = experienceRoles(lines);
     const body = (i) => BULLET.exec(lines[i])[2];
@@ -1995,6 +2038,16 @@
         const m = /^(AWS|Azure|GCP|Google Cloud)\s+\S/.exec(x);
         return !(m && all.indexOf(m[1].toLowerCase()) !== -1 && !/^(?:aws|azure|gcp)\s+(?:security|iam|lambda|eks|ecs|s3|ec2|devops)\b/i.test(x));
       });
+    });
+    const bulletsText = lines.filter((l) => BULLET.test(l)).join(' ').toLowerCase();
+    rows.forEach((r) => {
+      if (fixed(r)) return;
+      r.items = r.items.map((x) => {
+        const m = /^(.+?)\s*\(([A-Z][A-Z/&]{1,6})\)$/.exec(x.trim());
+        if (!m) return x;
+        const initials = m[1].split(/[\s-]+/).filter((w) => !/^(?:and|of|&|the|for)$/i.test(w)).map((w) => w[0].toUpperCase()).join('');
+        return initials === m[2].replace(/[/&]/g, '') ? m[2] : x;
+      }).filter((x) => !(/^(?:monitoring|automation|scripting|testing|documentation)$/i.test(x.trim()) && r.items.length > 3 && bulletsText.indexOf(x.trim().toLowerCase()) !== -1));
     });
     const osRow = rows.find((r) => /operating systems?/i.test(r.label));
     const osItems = [...new Set(os.map((x) => x.charAt(0).toUpperCase() + x.slice(1)))];
