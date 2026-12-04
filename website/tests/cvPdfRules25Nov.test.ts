@@ -3,8 +3,10 @@ import { formatContactPhone } from "../supabase/functions/_shared/contactPhone";
 import { isFurniture } from "../supabase/functions/_shared/evidence";
 import { buildMemoryPayload, isSecretAnswer, matchAnswer, mergeAnswers } from "../src/lib/screeningAnswers";
 
-test("Irish phone reads +353 087 426 1508", () => {
-  for (const raw of ["+353 08 742 61508", "+3530874261508", "+353 87 426 1508"]) expect(formatContactPhone(raw)).toBe("+353 087 426 1508");
+test("Irish phone drops a stray trunk zero at output time", () => {
+  expect(formatContactPhone("+353 08 742 61508")).toBe("+353 87 426 1508");
+  expect(formatContactPhone("+3530874261508")).toBe("+353 87 426 1508");
+  expect(formatContactPhone("+353 87 426 1508")).toBe("+353 87 426 1508");
 });
 test("perks are never keywords", () => {
   for (const t of ["FSA", "HSA", "EAP", "Employee Assistance Program", "ESPP", "tuition reimbursement"]) expect(isFurniture(t)).toBe(true);

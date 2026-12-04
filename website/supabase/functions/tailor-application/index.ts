@@ -46,8 +46,8 @@ import { finalLetterRules } from "./letterRules.ts";
 import { enforceEducationSection } from "../_shared/resumeSections.ts";
 import { finalLetterChecks, bodyWords, buildSlotLetter, isStandInCompany, profileBullets, profileTextOf, rightToWorkSentence, shortTitle } from "./letterSlots.ts";
 import { criteriaTerms, extractCriteria, isStepDown, profileYearsSpan, runScreenerPasses, secondPassNote, screenerSystemPrompt, screenerUserPrompt, ScreenerCriterion } from "./review.ts";
-import { letterSignOff, letterToolList, protectedSentences, withProtected, applySignOff, dropSentences, employerToolSentences, enforceLetterRightToWork, findFragments, applyBulletRewrites, applyLetterDate, bulletLimits, bulletRewritePrompt, dropClaimSentences, enforceBulletCounts, shapeCoverLetter, findCopiedSentences, letterRewordPrompt, acceptLetterRewording, findBadBullets, formatSkillsSection, markContractRoles, stripLetterBanned, stripSummaryFiller, applyRightToWork, checkCoverLetter, coverLetterBlock, coverLetterShapeBlock, cvContentBlock, fixGreeting, humanWordingBlock, restoreRoleHeadings, rightToWorkStatement, wordCount, isNotAJobTitle, originalCvText, originalRoles, protectedKeywords, protectionBlock, restoreProtected, stripDashes, stripInvisible } from "./guards.ts";
-import { chooseHeadline, enforceCoverLetterOriginality, isEmployerNameLine } from "../_shared/coverLetter.ts";
+import { letterSignOff, letterToolList, protectedSentences, withProtected, applySignOff, dropSentences, employerToolSentences, enforceLetterRightToWork, findFragments, applyBulletRewrites, applyLetterDate, bulletLimits, bulletRewritePrompt, dropClaimSentences, enforceBulletCounts, shapeCoverLetter, findCopiedSentences, letterRewordPrompt, acceptLetterRewording, findBadBullets, formatSkillsSection, markContractRoles, stripLetterBanned, stripSummaryFiller, applyRightToWork, checkCoverLetter, coverLetterBlock, coverLetterShapeBlock, cvContentBlock, fixGreeting, humanWordingBlock, restoreRoleHeadings, rightToWorkStatement, letterRightToWorkSentence, wordCount, isNotAJobTitle, originalCvText, originalRoles, protectedKeywords, protectionBlock, restoreProtected, stripDashes, stripInvisible } from "./guards.ts";
+import { buildEvidenceLetter, chooseHeadline, enforceCoverLetterOriginality, isEmployerNameLine } from "../_shared/coverLetter.ts";
 import { plainCvBullets, polishTailoredDocuments } from "./guards.ts";
 import { stripNonRequirementSections } from "../_shared/postingRequirements.ts";
 import { filterJobKeywords, filterJobKeywordLists } from "../_shared/keywordChecks.ts";
@@ -127,6 +127,7 @@ interface TailorRequest {
     citizenship?: string;
     workAuthorizedCountries?: string[];
     noticePeriod?: string;
+    excludedKeywords?: unknown[];
     openingStory?: string;
     city?: string;
     country?: string;
@@ -397,6 +398,7 @@ function validateRequest(data: any): TailorRequest {
     citizenship: profile.citizenship ? validateString(profile.citizenship, MAX_STRING_SHORT, "citizenship") : "",
     workAuthorizedCountries: validateStringArray(profile.workAuthorizedCountries || profile.work_authorized_countries || [], MAX_ARRAY_SIZE, MAX_STRING_SHORT, "workAuthorizedCountries"),
     noticePeriod: profile.noticePeriod || profile.notice_period ? validateString(profile.noticePeriod || profile.notice_period, MAX_STRING_SHORT, "noticePeriod") : "",
+    excludedKeywords: Array.isArray(profile.excludedKeywords) ? profile.excludedKeywords : [],
     openingStory: profile.openingStory || profile.opening_story ? validateString(profile.openingStory || profile.opening_story, MAX_STRING_LONG, "openingStory") : "",
   };
 
@@ -2291,7 +2293,7 @@ const handleTailor = async (req: Request): Promise<Response> => {
       careerFocus,
     } = validateRequest(rawData);
     const description = stripNonRequirementSections(originalDescription).text;
-    const requiredTerms = filterJobKeywords(unfilteredRequiredTerms, originalDescription, company);
+    const requiredTerms = filterJobKeywords(unfilteredRequiredTerms, originalDescription, company, userProfile.excludedKeywords);
 
     // Validate that profile has required info
     if (!userProfile.firstName || !userProfile.lastName) {
@@ -2346,18 +2348,18 @@ const handleTailor = async (req: Request): Promise<Response> => {
     // evidence map. Requirements it names are merged into the keyword pool
     // so coverage is measured against what the posting actually asks for.
     const atsStrategy = parseAtsStrategy(userProfile.atsStrategy);
-    atsStrategy.requirements = filterJobKeywords(atsStrategy.requirements, originalDescription, company);
-    const strategyTerms = new Set(filterJobKeywords(Object.keys(atsStrategy.evidence), originalDescription, company));
+    atsStrategy.requirements = filterJobKeywords(atsStrategy.requirements, originalDescription, company, userProfile.excludedKeywords);
+    const strategyTerms = new Set(filterJobKeywords(Object.keys(atsStrategy.evidence), originalDescription, company, userProfile.excludedKeywords));
     atsStrategy.evidence = Object.fromEntries(Object.entries(atsStrategy.evidence).filter(([term]) => strategyTerms.has(term)));
     const mergedRequirements = filterJobKeywords(Array.from(
       new Set([...requirements, ...atsStrategy.requirements].map((r) => r.trim()).filter(Boolean)),
-    ), originalDescription, company);
+    ), originalDescription, company, userProfile.excludedKeywords);
     console.log(
       `[ATS strategy] requirements: ${atsStrategy.requirements.length}, evidence entries: ${Object.keys(atsStrategy.evidence).length}, target: ${atsStrategy.keywordCoverageTarget ?? "none"}`,
     );
 
     // Jobscan keyword extraction
-    const jdKeywords = filterJobKeywordLists(extractJobscanKeywords(description, mergedRequirements), originalDescription, company);
+    const jdKeywords = filterJobKeywordLists(extractJobscanKeywords(description, mergedRequirements), originalDescription, company, userProfile.excludedKeywords);
 
     // ONE FIXED REQUIREMENT LIST, built once here and never rebuilt.
     // Initial, per-revision and final coverage are only comparable when they
@@ -2365,7 +2367,7 @@ const handleTailor = async (req: Request): Promise<Response> => {
     // replaces the raw extraction immediately. Incidental employer names,
     // boilerplate and overlapping title phrases are dropped rather than being
     // counted as requirements the candidate has to satisfy.
-    const requirementList = buildRequirementList(filterJobKeywords(jdKeywords.allKeywords, originalDescription, company), [company], jobTitle);
+    const requirementList = buildRequirementList(filterJobKeywords(jdKeywords.allKeywords, originalDescription, company, userProfile.excludedKeywords), [company], jobTitle);
     console.log(
       `Extracted ${jdKeywords.allKeywords.length} keywords from JD; fixed requirement list has ${requirementList.terms.length} (dropped ${requirementList.removed.length}: ${requirementList.removed.slice(0, 12).join(", ")})`,
     );
@@ -2406,7 +2408,7 @@ const handleTailor = async (req: Request): Promise<Response> => {
       jdKeywords.titles,
       jdKeywords.certifications,
       description,
-    ), originalDescription, company);
+    ), originalDescription, company, userProfile.excludedKeywords);
     console.log(`Keyword priorities - High: ${weightedKeywords.high.length}, Medium: ${weightedKeywords.medium.length}, Low: ${weightedKeywords.low.length}`);
 
     const candidateName = `${userProfile.firstName} ${userProfile.lastName}`.trim();
@@ -4867,6 +4869,11 @@ ${
             : [],
       ),
       outcomeRoles: profileRoles.map((role: any) => ({ title: String(role.title || ""), bullets: profileBullets([role]).map((b) => b.text) })),
+      roleDates: profileRoles.map((role: any) => ({
+        startDate: String(role?.startDate || role?.start_date || ""),
+        endDate: String(role?.endDate || role?.end_date || role?.dates || ""),
+        dates: String(role?.dates || ""),
+      })),
       employers: profileRoles.map((r: any) => String(r?.company || "").trim()).filter(Boolean),
       places: [
         userProfile.city,
@@ -4905,7 +4912,7 @@ ${
       rebuilt: summaryDecision.rebuilt,
       violations: summaryDecision.violations,
       meaning:
-        "Two sentences, 150-220 characters: the candidate's field in its own words (or the career focus when one is set, as a title only when held), two capabilities the experience evidences, then two figures joined with a semicolon. Never a job title, employer, place name or total years.",
+        "For an application, a weak opener is rebuilt from a held role, years calculated from saved role dates, two or three evidenced posting skills and the candidate's employers, followed by one achievement from the final CV. No unheld title or invented figure is used.",
     };
 
     if (result.tailoredResume) {
@@ -5339,7 +5346,17 @@ ${
     if (letterRules.notes.length) console.log(`[FINAL LETTER RULES] ${letterRules.notes.join("; ")}`);
     const letterTidy = letterParity(tidyHeader(letterRules.letter), { roles: userProfile.professionalExperience || [], jobTitle: shortTitle(jobTitle), company });
     if (letterTidy.notes.length) console.log(`[LETTER PARITY] ${letterTidy.notes.join("; ")}`);
-    result.tailoredCoverLetter = removeMonetaryClaims(letterTidy.letter);
+    const evidenceLetter = buildEvidenceLetter({
+      role: shortTitle(jobTitle),
+      company,
+      candidateName,
+      posting: originalDescription,
+      requirements: topRequirements.length >= 2 ? topRequirements : jdKeywords.allKeywords.slice(0, 3),
+      roles: userProfile.professionalExperience || [],
+      profileText: profileTextOf(userProfile),
+      rightToWork: letterRightToWorkSentence(userProfile.citizenship || "", userProfile.workAuthorizedCountries || [], location || ""),
+    });
+    result.tailoredCoverLetter = removeMonetaryClaims(evidenceLetter || letterTidy.letter);
     result.whatChanged = whatChanged({
       profileText: profileTextOf(userProfile),
       cvBefore: cvBeforeFinal,
@@ -5686,6 +5703,8 @@ ${
         fileName: coverFileName,
         firstName: userProfile.firstName,
         lastName: userProfile.lastName,
+        email: userProfile.email,
+        phone: userProfile.phone,
         jobTitle,
         company,
       };

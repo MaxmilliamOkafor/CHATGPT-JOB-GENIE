@@ -22,7 +22,7 @@ import { DataPreviewPanel } from '@/components/profile/DataPreviewPanel';
 import {
   User, Briefcase, GraduationCap, Award, Download, Save, Plus, X,
   Shield, CheckCircle, Globe, FileText, Languages, Key,
-  Loader2, Activity, Zap, AlertTriangle, Upload, FolderDown, FolderGit2, GripVertical
+  Loader2, Activity, Zap, AlertTriangle, Upload, FolderDown, FolderGit2, GripVertical, Lightbulb
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -619,6 +619,7 @@ const Profile = () => {
                   </Label>
                   <Switch
                     id="openai-toggle"
+                    aria-label="OpenAI enabled"
                     checked={localProfile.openai_enabled ?? true}
                     onCheckedChange={(checked) => {
                       updateLocalField('openai_enabled', checked);
@@ -697,6 +698,7 @@ const Profile = () => {
                   </Label>
                   <Switch
                     id="kimi-toggle"
+                    aria-label="Kimi K2 enabled"
                     checked={localProfile.kimi_enabled ?? true}
                     onCheckedChange={(checked) => {
                       updateLocalField('kimi_enabled', checked);
@@ -928,7 +930,8 @@ const Profile = () => {
               </div>
               <div className="flex items-center justify-between p-3 border rounded-lg">
                 <span>Willing to relocate?</span>
-                <Switch 
+                <Switch
+                  aria-label="Willing to relocate"
                   checked={localProfile.willing_to_relocate ?? true}
                   onCheckedChange={(v) => updateLocalField('willing_to_relocate', v)}
                   disabled={!editMode}
@@ -936,7 +939,8 @@ const Profile = () => {
               </div>
               <div className="flex items-center justify-between p-3 border rounded-lg">
                 <span>Requires visa sponsorship?</span>
-                <Switch 
+                <Switch
+                  aria-label="Requires visa sponsorship"
                   checked={localProfile.visa_required ?? false}
                   onCheckedChange={(v) => updateLocalField('visa_required', v)}
                   disabled={!editMode}
@@ -944,7 +948,8 @@ const Profile = () => {
               </div>
               <div className="flex items-center justify-between p-3 border rounded-lg">
                 <span>Veteran status?</span>
-                <Switch 
+                <Switch
+                  aria-label="Veteran status"
                   checked={localProfile.veteran_status ?? false}
                   onCheckedChange={(v) => updateLocalField('veteran_status', v)}
                   disabled={!editMode}
@@ -952,7 +957,8 @@ const Profile = () => {
               </div>
               <div className="flex items-center justify-between p-3 border rounded-lg">
                 <span>Have a disability?</span>
-                <Switch 
+                <Switch
+                  aria-label="Have a disability"
                   checked={localProfile.disability ?? false}
                   onCheckedChange={(v) => updateLocalField('disability', v)}
                   disabled={!editMode}
@@ -960,7 +966,8 @@ const Profile = () => {
               </div>
               <div className="flex items-center justify-between p-3 border rounded-lg">
                 <span>Security clearance?</span>
-                <Switch 
+                <Switch
+                  aria-label="Security clearance"
                   checked={localProfile.security_clearance ?? true}
                   onCheckedChange={(v) => updateLocalField('security_clearance', v)}
                   disabled={!editMode}
@@ -968,7 +975,8 @@ const Profile = () => {
               </div>
               <div className="flex items-center justify-between p-3 border rounded-lg">
                 <span>Driving license?</span>
-                <Switch 
+                <Switch
+                  aria-label="Driving licence"
                   checked={localProfile.driving_license ?? true}
                   onCheckedChange={(v) => updateLocalField('driving_license', v)}
                   disabled={!editMode}
@@ -1128,7 +1136,8 @@ const Profile = () => {
             {/* Hispanic/Latino */}
             <div className="flex items-center justify-between p-3 border rounded-lg mt-4">
               <span>Are you Hispanic/Latino?</span>
-              <Switch 
+              <Switch
+                aria-label="Hispanic or Latino"
                 checked={localProfile.hispanic_latino ?? false}
                 onCheckedChange={(v) => updateLocalField('hispanic_latino', v)}
                 disabled={!editMode}
@@ -2134,8 +2143,9 @@ const Profile = () => {
                             <p className="text-xs text-muted-foreground">Complete - both links present.</p>
                           );
                         })()}
-                        <p className="text-sm text-muted-foreground italic">
-                          💡 Include dates in your role above for better CV generation
+                        <p className="flex items-start gap-2 text-sm italic text-muted-foreground">
+                          <Lightbulb className="mt-0.5 h-4 w-4 shrink-0" />
+                          Include dates in your role above for better CV generation
                         </p>
                         
                         {/* Bullet Points / Achievements Section */}

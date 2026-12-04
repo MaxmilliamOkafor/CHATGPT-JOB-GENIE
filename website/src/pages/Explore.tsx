@@ -1149,6 +1149,7 @@ const ExplorePage = () => {
                   {filters.location.trim() && hasNearbyAreas(filters.location) && (
                     <label className="mt-4 flex items-start gap-2.5 text-sm text-muted-foreground">
                       <Switch
+                        aria-label="Include nearby commuting areas"
                         checked={filters.includeNearby}
                         onCheckedChange={(v) => setFilters((f) => ({ ...f, includeNearby: v }))}
                       />
@@ -1187,6 +1188,7 @@ const ExplorePage = () => {
                   </div>
                   <label className="mt-4 flex items-start gap-2.5 text-sm">
                     <Switch
+                      aria-label="Include vacancies whose link we have not checked yet"
                       checked={filters.includeUnverified}
                       onCheckedChange={(v) => setFilters((f) => ({ ...f, includeUnverified: v }))}
                     />
@@ -1195,7 +1197,7 @@ const ExplorePage = () => {
                     </span>
                   </label>
                   <label className="mt-4 flex items-start gap-2.5 text-sm">
-                    <Switch checked={spread} onCheckedChange={setSpread} />
+                    <Switch aria-label="Spread results across employers" checked={spread} onCheckedChange={setSpread} />
                     <span>
                       Spread results across employers
                       <span className="mt-0.5 block text-muted-foreground">

@@ -1,23 +1,37 @@
 /** Job sites whose posting links the queue accepts, matched on the hostname. */
 export const SUPPORTED_JOB_SITE_DOMAINS = [
   'greenhouse.io',
-  'lever.co',
+  'ashbyhq.com',
   'workday.com',
   'myworkdayjobs.com',
-  'ashbyhq.com',
-  'smartrecruiters.com',
-  'icims.com',
-  'jobvite.com',
-  'linkedin.com',
   'workable.com',
-  // UKG / UltiPro
+  'teamtailor.com',
+  'smartrecruiters.com',
+  'bamboohr.com',
+  'applytojob.com',
+  'jazzhr.com',
+  'successfactors.com',
+  'successfactors.eu',
+  'breezy.hr',
+  'recruitee.com',
+  'oraclecloud.com',
+  'dayforcehcm.com',
+  'dayforce.com',
+  'careerplug.com',
+  'lever.co',
+  'paylocity.com',
+  'manatal.com',
   'ultipro.com',
   'ukg.net',
-  // Phenom (employer career sites built on Phenom)
+  'adp.com',
+  'icims.com',
+  'amazon.jobs',
+  'metacareers.com',
+  // Existing accepted sites retained for saved queues.
+  'jobvite.com',
+  'linkedin.com',
   'phenompeople.com',
-  // Eightfold
   'eightfold.ai',
-  // ClearCompany
   'clearcompany.com',
   'hrmdirect.com',
 ];
@@ -25,7 +39,7 @@ export const SUPPORTED_JOB_SITE_DOMAINS = [
 export function isSupportedJobUrl(url: string): boolean {
   try {
     const host = new URL(url).hostname.toLowerCase();
-    return SUPPORTED_JOB_SITE_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`) || host.includes(d));
+    return SUPPORTED_JOB_SITE_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
   } catch {
     return false;
   }

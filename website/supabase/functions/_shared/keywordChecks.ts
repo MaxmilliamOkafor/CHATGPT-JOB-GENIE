@@ -52,6 +52,70 @@ const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wholeTerm = (term: string, flags = 'i') => new RegExp(`(?<![\\w&/+#])${escRe(term)}(?![\\w&/+#])`, flags);
 const normName = (s: string) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
+const HEADING_PARTS = new Set('role do you your our team about skills skill requirements requirement experience benefits benefit what who how why summary details responsibilities responsibility qualifications qualification overview description company position work working join perks offer offers'.split(' '));
+const SENTENCE_STARTERS = new Set('lead our you your we the a an at in on for with by to from do what who how why role team about skills requirements experience benefits summary details'.split(' '));
+const REAL_CAMEL_CASE = new Set(['grpc', 'mongodb', 'opentelemetry', 'pgadmin', 'macos', 'sentinelone', 'typescript', 'javascript', 'nodejs', 'github', 'gitlab', 'powerbi', 'powershell']);
+
+/** Scraped headings glued to the next sentence are not requirements. Real tool casing is retained. */
+export function isScrapeFusedKeyword(raw: string): boolean {
+  const term = String(raw || '').trim();
+  if (!term || REAL_CAMEL_CASE.has(term.toLowerCase()) || /[\s/&+#.-]/.test(term)) return false;
+  const match = /^([a-z]+)([A-Z][A-Za-z0-9]*)$/.exec(term) || /^([A-Z][a-z]+)([A-Z][a-z0-9]*)$/.exec(term);
+  if (!match) return false;
+  const left = match[1].toLowerCase();
+  const right = match[2].toLowerCase();
+  return HEADING_PARTS.has(left) || SENTENCE_STARTERS.has(right);
+}
+
+/** Employer-specific collective nouns such as "Paddlers" are people, not skills. */
+export function isEmployerGroupName(raw: string, posting: string, company = ''): boolean {
+  const term = String(raw || '').trim();
+  if (!/^[A-Z][A-Za-z]+(?:s|ers|ians|ites|ists)$/.test(term)) return false;
+  const stems = new Set<string>();
+  const add = (value: string) => { if (value.length > 2) stems.add(value); };
+  add(term.slice(0, -1));
+  if (term.endsWith('ers')) add(term.slice(0, -2));
+  if (term.endsWith('ians') || term.endsWith('ites') || term.endsWith('ists')) {
+    add(term.slice(0, -3));
+    add(`${term.slice(0, -3)}e`);
+  }
+  const employer = String(company || '').trim();
+  if (employer && normName(term).startsWith(`${normName(employer)} `)) add(employer);
+  for (const stem of stems) {
+    if (!/^[A-Z]/.test(stem)) continue;
+    const named = new RegExp(`(?<![A-Za-z0-9])${escRe(stem)}(?![A-Za-z0-9])`).test(String(posting || ''));
+    if (named || (employer && normName(stem) === normName(employer))) return true;
+  }
+  return false;
+}
+
+function hasMakeToolContext(posting: string): boolean {
+  const text = String(posting || '');
+  if (/\bmake\.com\b|\bMakefile\b|\bGNU\s+make\b/i.test(text)) return true;
+  return /\bmake\b[\s\S]{0,60}\b(?:Zapier|n8n|Workato)\b|\b(?:Zapier|n8n|Workato)\b[\s\S]{0,60}\bmake\b/i.test(text);
+}
+
+function hasHiringContext(posting: string): boolean {
+  return /\bhiring\s+(?:managers?|process|team|experience)\b|\brecruiting\b|\btalent\s+acquisition\b/i.test(String(posting || ''));
+}
+
+const exclusionKey = (value: unknown) => String(value || '').trim().toLowerCase().replace(/[\s_]+/g, '-').replace(/-+/g, '-');
+
+/** Applies the user's stored excluded_keywords entries and their covered wordings. */
+export function applyExcludedKeywords(terms: string[], rawExclusions: unknown): string[] {
+  if (!Array.isArray(rawExclusions) || !rawExclusions.length) return terms;
+  const excluded = new Set<string>();
+  for (const raw of rawExclusions) {
+    if (!raw || typeof raw !== 'object') continue;
+    const entry = raw as Record<string, unknown>;
+    for (const value of [entry.id, entry.term, ...(Array.isArray(entry.covers) ? entry.covers : [])]) {
+      const key = exclusionKey(value);
+      if (key) excluded.add(key);
+    }
+  }
+  return terms.filter((term) => !excluded.has(exclusionKey(term)));
+}
+
 // Phrases where a skill-shaped word is not asked of the candidate (10 Nov):
 // "X is hiring", "our leadership team", "shipping models to production", and
 // the departments a role partners with ("Partner with FP&A, Tax and Treasury").
@@ -108,14 +172,18 @@ export function canonicalRequirement(term: string, posting: string): string {
   return t;
 }
 
-export function filterJobKeywords(terms: string[], posting: string, company = ''): string[] {
+export function filterJobKeywords(terms: string[], posting: string, company = '', excludedKeywords: unknown = []): string[] {
   const requirementText = stripNonRequirementSections(posting).text;
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const raw of terms || []) {
+  for (const raw of applyExcludedKeywords(terms || [], excludedKeywords)) {
     const term = canonicalRequirement(String(raw || ''), posting);
     if (!term) continue;
     if (excludedKeyword(term)) continue;
+    if (isScrapeFusedKeyword(term)) continue;
+    if (isEmployerGroupName(term, requirementText, company)) continue;
+    if (/^make$/i.test(term) && !hasMakeToolContext(requirementText)) continue;
+    if (/^hiring$/i.test(term) && !hasHiringContext(requirementText)) continue;
     if (wholeTerm(term).test(posting) && !wholeTerm(term).test(requirementText)) continue;
     const partnerPitch = new RegExp(`\\b(?:joint venture|partnership|partner(?:ed)?)\\s+(?:with|of)\\s+${escRe(term)}(?![\\w-])`, 'i');
     if (partnerPitch.test(requirementText) && !wholeTerm(term).test(requirementText.replace(partnerPitch, ' '))) continue;
@@ -134,6 +202,14 @@ export function filterJobKeywords(terms: string[], posting: string, company = ''
 }
 
 /** Filter each extracted category before it can feed a prompt or score. */
-export function filterJobKeywordLists<T extends Record<string, string[]>>(lists: T, posting: string, company = ''): T {
-  return Object.fromEntries(Object.entries(lists).map(([key, terms]) => [key, filterJobKeywords(terms, posting, company)])) as T;
+export function filterJobKeywordLists<T extends Record<string, string[]>>(lists: T, posting: string, company = '', excludedKeywords: unknown = []): T {
+  return Object.fromEntries(Object.entries(lists).map(([key, terms]) => [key, filterJobKeywords(terms, posting, company, excludedKeywords)])) as T;
+}
+
+/** Standards are ATS requirements too; only prose-like secondary buckets stay fallback-only. */
+export function combinedExtractedKeywords(keywords: Record<string, string[]>): string[] {
+  const primary = ['priority_keywords', 'required_skills', 'preferred_skills', 'tools_and_platforms', 'soft_skills', 'industry_keywords'];
+  const combined = primary.flatMap((key) => keywords[key] || []);
+  if (combined.length) return combined;
+  return ['experience_requirements', 'education_requirements', 'key_responsibilities'].flatMap((key) => keywords[key] || []);
 }

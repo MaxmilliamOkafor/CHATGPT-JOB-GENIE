@@ -35,5 +35,6 @@ export async function loadSavedProfile(client: any, userId: string) {
     citizenship: profile.citizenship || "",
     workAuthorizedCountries: Array.isArray(profile.work_authorized_countries) ? profile.work_authorized_countries : [],
     noticePeriod: profile.notice_period || "",
+    excludedKeywords: Array.isArray(profile.excluded_keywords) ? profile.excluded_keywords : [],
   };
 }

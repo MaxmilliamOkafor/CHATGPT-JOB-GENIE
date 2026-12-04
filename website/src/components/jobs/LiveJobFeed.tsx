@@ -484,7 +484,7 @@ export function LiveJobFeed({ onJobSelect, onApply, className }: LiveJobFeedProp
             <CardContent className="p-8 text-center">
               <Briefcase className="w-10 h-10 mx-auto mb-3 text-muted-foreground/50" />
               <p className="text-muted-foreground">No jobs found</p>
-              <p className="text-xs text-muted-foreground/70 mt-1">
+              <p className="mt-1 text-xs text-muted-foreground">
                 Try adjusting your filters or check back later
               </p>
             </CardContent>

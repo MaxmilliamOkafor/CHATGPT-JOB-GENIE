@@ -23,7 +23,7 @@ const features = [
   },
   {
     icon: Target,
-    title: 'Keyword Matching Without Fabrication',
+    title: 'Keywords',
     description:
       'We weave relevant terms into your experience only where they truthfully fit. No invented employers, no fake metrics.',
   },

@@ -1,5 +1,5 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
-import { filterJobKeywords } from "../_shared/keywordChecks.ts";
+import { combinedExtractedKeywords, filterJobKeywords } from "../_shared/keywordChecks.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
@@ -100,6 +100,7 @@ Do NOT over-filter: reliability, availability, automation, scalability, observab
 ONE ENTRY PER REQUIREMENT, NOT ONE PER PHRASING. "payroll", "global payroll" and "payroll management" are one requirement - return the canonical form ("payroll") once. Same for "Linux systems"/"Linux", "AI"/"AI building", and "performance management"/"feedback"/"team performance". Collapse synonyms and qualifier variants. Collapsing duplicate PHRASINGS is required; dropping a DISTINCT requirement because the posting mentioned it once is forbidden.
 
 RETURN THE POSTING'S OWN STRING. If the posting says "Postgres", return "Postgres", not "PostgreSQL"; "K8s" stays "K8s". A literal keyword screen searches for the string the posting wrote.
+Never return scrape-fused headings such as roleOur, doLead or ExperienceAt, or employer-specific collective names such as Paddlers. Real camel-case tools such as gRPC, MongoDB, OpenTelemetry, pgAdmin, macOS and SentinelOne stay. Make counts only for make.com, Makefile, GNU make or alongside Zapier/n8n/Workato. Hiring counts only for actual hiring-manager, hiring-process, recruiting or talent-acquisition work.
 NEVER CHANGE THE CASE OF AN ACRONYM. Return exactly: AI, ML, NLP, LLM, SQL, HTML, CSS, JSON, XML, YAML, AWS, GCP, EKS, ECS, RDS, SRE, SLO, SLA, ETL, ELT, KPI, QA, UX, CI/CD, REST, SAP, HRIS, AML, KYC, GTM, OKR, P&L, STR, SOP, ADP, PHP, C, C#, C++, R, JS, TS, IT. "IT" must never be written "it", and P&L, C# and C++ keep their punctuation.
 
 NEVER RETURN A SENTENCE OR CLAUSE LIFTED FROM THE POSTING. The test is "is this a sentence or a clause", NOT "does it contain an article or a pronoun". If the string is a recognised NAME for a skill, tool, regulation or methodology, KEEP IT whatever words it contains: Infrastructure as Code, Software as a Service, Know Your Customer, A/B Testing, Managing a Team. If it reads as a fragment lifted out of a paragraph ("experience with a modern stack", "you will be working with", "experience at a competitor", "worked at a startup", "Kubernetes is a plus", "SaaS experience preferred"), return the SKILL inside it or nothing: "building for internal users" -> "Internal Tools"; "Kubernetes is a plus" -> "Kubernetes"; "SaaS experience preferred" -> "SaaS"; "experience at a competitor" -> nothing. Strip "is a plus", "preferred", "desirable", "preferably", "ideally", "nice to have" wrappers.
@@ -186,6 +187,13 @@ serve(async (req) => {
 
   try {
     const { userId, supabase } = await verifyAuth(req);
+    const { data: exclusionProfile, error: exclusionError } = await supabase
+      .from("profiles")
+      .select("excluded_keywords")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (exclusionError) throw new Error("Your excluded keywords could not be loaded.");
+    const excludedKeywords = exclusionProfile?.excluded_keywords || [];
     const { jobDescription, jobTitle, company } = await req.json() as ExtractRequest;
 
     if (!jobDescription || jobDescription.length < 50) {
@@ -398,18 +406,14 @@ serve(async (req) => {
     for (const key of [...PRIMARY, ...SECONDARY]) {
       const raw = Array.isArray(keywords[key]) ? keywords[key] : [];
       rawTotal += raw.length;
-      keywords[key] = filterJobKeywords(clean(raw), jobDescription, company);
+      keywords[key] = filterJobKeywords(clean(raw), jobDescription, company, excludedKeywords);
     }
 
-    // Build categorized output for the extension UI. The secondary buckets are
-    // a fallback, never a merge: a responsibility on a keyword chip reads as a
-    // miss, so they are read only when every skill bucket came back empty.
-    let allKeywords = PRIMARY.flatMap((k) => keywords[k] || []);
-    if (allKeywords.length === 0) {
-      allKeywords = SECONDARY.flatMap((k) => keywords[k] || []);
-      if (allKeywords.length > 0) {
-        console.log(`[User ${userId}] Primary buckets empty; recovered ${allKeywords.length} from ${SECONDARY.join(", ")}`);
-      }
+    // Skills, tools and industry standards all belong in the ATS list. Prose-
+    // like responsibilities remain a fallback when those buckets are empty.
+    const allKeywords = combinedExtractedKeywords(keywords);
+    if (allKeywords.length > 0 && !PRIMARY.some((key) => (keywords[key] || []).length) && !(keywords.industry_keywords || []).length) {
+      console.log(`[User ${userId}] Primary buckets empty; recovered ${allKeywords.length} from ${SECONDARY.join(", ")}`);
     }
 
     // Duplicate phrasings collapse, but a distinct requirement is never cut for

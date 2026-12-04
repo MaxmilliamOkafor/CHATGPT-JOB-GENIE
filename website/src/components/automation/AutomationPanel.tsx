@@ -223,13 +223,13 @@ export function AutomationPanel({ jobs, profile, onJobApplied }: AutomationPanel
       setLastChanges({ label: `${job.title} at ${job.company}`, lines: whatChangedLines(data.whatChanged) });
 
       // Show detailed status
-      const attachmentStatus = resumeOk && coverLetterOk 
-        ? '✓ CV & Cover Letter ready' 
-        : resumeOk 
-          ? '✓ CV ready, ⚠️ Cover letter issue'
+      const attachmentStatus = resumeOk && coverLetterOk
+        ? 'CV and cover letter ready'
+        : resumeOk
+          ? 'CV ready; cover letter issue'
           : coverLetterOk
-            ? '⚠️ CV issue, ✓ Cover letter ready'
-            : '⚠️ Attachment issues';
+            ? 'CV issue; cover letter ready'
+            : 'Attachment issues';
 
       addLog({
         jobTitle: job.title,

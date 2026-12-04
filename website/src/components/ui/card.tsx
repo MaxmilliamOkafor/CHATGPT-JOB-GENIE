@@ -2,9 +2,25 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(({ className, ...props }, ref) => (
-  <div ref={ref} className={cn("rounded-lg border bg-card text-card-foreground shadow-sm", className)} {...props} />
-));
+const CardDepth = React.createContext(false);
+
+const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(({ className, ...props }, ref) => {
+  const nested = React.useContext(CardDepth);
+  return (
+    <CardDepth.Provider value>
+      <div
+        ref={ref}
+        className={cn(
+          nested
+            ? "rounded-none border-0 border-t bg-transparent text-card-foreground shadow-none"
+            : "rounded-lg border bg-card text-card-foreground shadow-sm",
+          className,
+        )}
+        {...props}
+      />
+    </CardDepth.Provider>
+  );
+});
 Card.displayName = "Card";
 
 const CardHeader = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(

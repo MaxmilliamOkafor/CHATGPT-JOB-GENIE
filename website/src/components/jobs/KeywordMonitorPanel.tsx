@@ -141,11 +141,13 @@ export function KeywordMonitorPanel({ monitors, onUpdate }: KeywordMonitorPanelP
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <Switch 
+                  <Switch
+                    aria-label={`Auto-apply for ${monitor.keywords.concat(monitor.roles).join(', ') || 'this monitor'}`}
                     checked={monitor.autoApply}
                     onCheckedChange={() => toggleAutoApply(monitor.id)}
                   />
-                  <Switch 
+                  <Switch
+                    aria-label={`Enable ${monitor.keywords.concat(monitor.roles).join(', ') || 'this monitor'}`}
                     checked={monitor.enabled}
                     onCheckedChange={() => toggleMonitor(monitor.id)}
                   />

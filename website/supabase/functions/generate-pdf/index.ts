@@ -1,4 +1,6 @@
 import { formatContactPhone } from "../_shared/contactPhone.ts";
+import { renderAtsResume } from "./cvPdfTemplate.ts";
+import { renderAtsCoverLetter } from "./coverLetterPdfTemplate.ts";
 import { documentEnvelope, documentFileName } from "./fileDelivery.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { sanitizeText, candidateDocumentProperties, createCandidatePdf } from "./documentIntegrity.ts";
@@ -77,6 +79,7 @@ interface ResumeData {
     secondary?: string[];
   };
   certifications?: string[];
+  languages?: string[];
   achievements?: Array<{
     title: string;
     date: string;
@@ -103,13 +106,25 @@ const normaliseSkillGroups = (groups: Array<{ label: string; items: string[] }>)
     for (const raw of Array.isArray(group?.items) ? group.items : []) {
       const item = String(raw || "").trim();
       const itemKey = item.toLowerCase().replace(/\s*\(.*\)$/, "").trim();
-      if (!item || seenItems.has(itemKey) || current.items.length >= 10) continue;
+      if (!item || seenItems.has(itemKey)) continue;
       current.items.push(item);
       seenItems.add(itemKey);
     }
     byLabel.set(key, current);
   }
   return [...byLabel.values()].filter((group) => group.items.length > 0);
+};
+
+const normaliseLanguages = (raw: unknown): string[] => {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((item) => {
+    if (typeof item === "string") return item.trim();
+    if (!item || typeof item !== "object") return "";
+    const value = item as Record<string, unknown>;
+    const name = String(value.name || value.language || "").trim();
+    const level = String(value.level || value.proficiency || value.fluency || "").trim();
+    return name && level ? `${name} (${level})` : name || level;
+  }).filter(Boolean);
 };
 
 const shortTitle = (title: string): string => {
@@ -720,8 +735,9 @@ interface NormalisedResume {
   skills?: { primary?: string[]; secondary?: string[] };
   /** The role applied for, printed once directly under the name. */
   targetTitle?: string;
-  /** Labelled skill groups exactly as written, one rendered line each. */
+  /** Labelled skill groups exactly as written, rendered in the profile's groups. */
   skillGroups?: Array<{ label: string; items: string[] }>;
+  languages?: string[];
 
   certifications: string[];
   achievements?: Array<{ title: string; date: string; description: string }>;
@@ -933,6 +949,7 @@ interface StructuredCv {
   education?: StructuredCvEducation[];
   skills?: { primary?: string[]; secondary?: string[] };
   certifications?: string[];
+  languages?: string[];
 }
 
 interface StructuredCvRequest {
@@ -941,6 +958,7 @@ interface StructuredCvRequest {
   structuredCv: StructuredCv;
   personalInfo?: StructuredCvPersonalInfo;
   plainText?: string;
+  company?: string;
 }
 
 // ============================================================
@@ -952,9 +970,9 @@ async function setupPdf(
   author: string,
 ): Promise<{ pdfDoc: PDFDocument; fonts: Fonts }> {
   const pdfDoc = await createCandidatePdf(PDFDocument, title, author);
-  const regular = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const bold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-  const italic = await pdfDoc.embedFont(StandardFonts.HelveticaOblique);
+  const regular = await pdfDoc.embedFont(StandardFonts.TimesRoman);
+  const bold = await pdfDoc.embedFont(StandardFonts.TimesRomanBold);
+  const italic = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic);
   return { pdfDoc, fonts: { regular, bold, italic } };
 }
 
@@ -1040,10 +1058,11 @@ serve(async (req) => {
         })),
         skills: sanitizedData.skills,
         certifications: sanitizedData.certifications || [],
+        languages: normaliseLanguages(sanitizedData.languages),
         achievements: sanitizedData.achievements,
       };
       docxBytes = await buildResumeDocxBytes(norm);
-      renderResume(pdfDoc, fonts, norm);
+      renderAtsResume(pdfDoc, fonts, norm);
       letterPdf = await pdfDoc.save();
     } else if (sanitizedData.type === "cover_letter" && sanitizedData.coverLetter) {
       const contact: ContactInfo = {
@@ -1060,7 +1079,7 @@ serve(async (req) => {
         paragraphs: sanitizedData.coverLetter.paragraphs || [],
         style: letterStyle,
       });
-      await renderCoverLetter(pdfDoc, fonts, { personalInfo: { name: sanitizedData.personalInfo.name, contact }, jobTitle: sanitizedData.coverLetter.jobTitle, paragraphs: sanitizedData.coverLetter.paragraphs || [], style: letterStyle });
+      renderAtsCoverLetter(pdfDoc, fonts, { personalInfo: { name: sanitizedData.personalInfo.name, contact }, paragraphs: sanitizedData.coverLetter.paragraphs || [], company: sanitizedData.coverLetter.recipientCompany });
       letterPdf = await pdfDoc.save();
     } else {
       docxBytes = new Uint8Array();
@@ -1177,9 +1196,10 @@ function profileToResumeData(profile: Record<string, unknown>): ResumeData {
     projects,
     education,
     skills,
+    languages: normaliseLanguages(profile.languages),
     certifications: profile.certifications_hidden || !Array.isArray(profile.certifications)
       ? []
-      : (profile.certifications as string[]).slice(0, 6),
+      : (profile.certifications as string[]),
   };
 }
 
@@ -1237,8 +1257,8 @@ async function handleStructuredCvRequest(body: StructuredCvRequest, letterStyle?
       const projects = (structuredCv.projects || structuredCv.relevantProjects || []).map((p) => ({
         name: p.name, role: p.role, technologies: p.technologies,
         bullets: p.bullets && p.bullets.length
-          ? p.bullets.slice(0, 6)
-          : p.description ? p.description.split("\n").filter(Boolean).slice(0, 4) : [],
+          ? p.bullets
+          : p.description ? p.description.split("\n").filter(Boolean) : [],
       }));
       const norm: NormalisedResume = {
         personalInfo: { name: candidateName, contact },
@@ -1246,7 +1266,7 @@ async function handleStructuredCvRequest(body: StructuredCvRequest, letterStyle?
         coreCompetencies: structuredCv.coreCompetencies,
         experience: (structuredCv.experience || []).map((e) => ({
           company: e.company, title: e.title, dates: e.dates, location: e.location,
-          bullets: (e.bullets || []).slice(0, 6),
+          bullets: e.bullets || [],
         })),
         projects,
         education: (structuredCv.education || []).map((edu) => ({
@@ -1254,10 +1274,11 @@ async function handleStructuredCvRequest(body: StructuredCvRequest, letterStyle?
         })),
         skills: structuredCv.skills,
         certifications: structuredCv.certifications || [],
+        languages: normaliseLanguages(structuredCv.languages),
       };
       docxBytes = await buildResumeDocxBytes(norm);
       const { pdfDoc, fonts } = await setupPdf(`${candidateName} CV`, candidateName);
-      renderResume(pdfDoc, fonts, norm);
+      renderAtsResume(pdfDoc, fonts, norm);
       letterPdf = await pdfDoc.save();
     } else if (type === "coverletter") {
       if (!pInfo || !plainText) {
@@ -1279,7 +1300,7 @@ async function handleStructuredCvRequest(body: StructuredCvRequest, letterStyle?
         style: letterStyle,
       });
       const { pdfDoc, fonts } = await setupPdf(`${candidateName} Cover Letter`, candidateName);
-      await renderCoverLetter(pdfDoc, fonts, { personalInfo: { name: candidateName, contact }, jobTitle: "", paragraphs, style: letterStyle });
+      renderAtsCoverLetter(pdfDoc, fonts, { personalInfo: { name: candidateName, contact }, paragraphs, company: body.company });
       letterPdf = await pdfDoc.save();
     }
 
@@ -1311,9 +1332,12 @@ async function handleRawContentRequest(body: {
   tailoredLocation?: string;
   jobTitle?: string;
   company?: string;
+  greeting?: string;
   fileName?: string;
   firstName?: string;
   lastName?: string;
+  email?: string;
+  phone?: string;
   summary?: string;
 }, letterStyle?: CoverLetterStyle): Promise<Response> {
   const {
@@ -1321,6 +1345,7 @@ async function handleRawContentRequest(body: {
     type: rawType = "cv",
     tailoredLocation,
     jobTitle,
+    company,
     fileName,
     firstName,
     lastName,
@@ -1370,8 +1395,11 @@ async function handleRawContentRequest(body: {
       "TECHNICAL PROFICIENCIES",
       "TECHNICAL PROFICIENCY",
       "CERTIFICATIONS",
+      "CERTIFICATES",
       "ACHIEVEMENTS",
+      "LANGUAGES",
       "PROJECTS",
+      "TECHNICAL PROJECTS",
       "RELEVANT PROJECTS",
       "SELECTED PROJECTS",
     ];
@@ -1431,6 +1459,7 @@ async function handleRawContentRequest(body: {
           sectionType = "WORK EXPERIENCE";
         }
         if (sectionType.includes("PROJECTS")) sectionType = "PROJECTS";
+        if (sectionType === "CERTIFICATES") sectionType = "CERTIFICATIONS";
         if (sectionType.includes("PROFICIENC") || sectionType.includes("SKILLS")) {
           sectionType = "SKILLS";
         }
@@ -1542,8 +1571,8 @@ async function handleRawContentRequest(body: {
         name: displayName,
         contact: {
           location: contactLoc,
-          phone: contactPhone,
-          email: contactEmail,
+          phone: contactPhone || body.phone || "",
+          email: contactEmail || body.email || "",
           linkedin: liUrl,
           github: ghUrl,
           portfolio: portUrl,
@@ -1553,6 +1582,7 @@ async function handleRawContentRequest(body: {
       projects: [],
       education: [],
       certifications: [],
+      languages: [],
     };
 
     // Helpers for experience parsing (preserved logic)
@@ -1823,7 +1853,12 @@ async function handleRawContentRequest(body: {
         continue;
       }
 
-      if (section.type.includes("CERTIFICATIONS")) {
+      if (section.type === "LANGUAGES") {
+        norm.languages = section.content.flatMap((line) => line.split(/[,|]/)).map((item) => item.replace(/^[-•*]\s*/, "").trim()).filter(Boolean);
+        continue;
+      }
+
+      if (section.type.includes("CERTIFICATIONS") || section.type === "CERTIFICATES") {
         norm.certifications = section.content
           .map((l) => l.replace(/^[-•*]\s*/, "").trim())
           .filter(Boolean);
@@ -1873,7 +1908,7 @@ async function handleRawContentRequest(body: {
       if (jobTitle) norm.targetTitle = jobTitle;
       docxBytes = await buildResumeDocxBytes(norm);
       const { pdfDoc, fonts } = await setupPdf(`${norm.personalInfo.name} CV`, norm.personalInfo.name);
-      renderResume(pdfDoc, fonts, norm);
+      renderAtsResume(pdfDoc, fonts, norm);
       letterPdf = await pdfDoc.save();
     } else {
       // The builder prints the letterhead, date, subject line, salutation and
@@ -1909,7 +1944,7 @@ async function handleRawContentRequest(body: {
         signOff,
       });
       const { pdfDoc, fonts } = await setupPdf(`${norm.personalInfo.name} Cover Letter`, norm.personalInfo.name);
-      await renderCoverLetter(pdfDoc, fonts, { personalInfo: norm.personalInfo, jobTitle: letterRole, paragraphs, style: letterStyle, greeting, signOff });
+      renderAtsCoverLetter(pdfDoc, fonts, { personalInfo: norm.personalInfo, paragraphs, company, greeting });
       letterPdf = await pdfDoc.save();
     }
 

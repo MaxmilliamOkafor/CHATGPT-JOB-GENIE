@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { useProfile } from '@/hooks/useProfile';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
-import { Zap, Activity, TrendingUp, AlertTriangle } from 'lucide-react';
+import { Zap, Activity, TrendingUp, AlertTriangle, Bot, Moon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 interface UsageStats {
@@ -91,13 +91,13 @@ export function AIProviderStatus() {
       name: 'OpenAI',
       model: 'GPT-4o-mini',
       color: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/30',
-      icon: '🤖'
+      icon: <Bot className="h-5 w-5 text-primary" />
     },
     kimi: {
       name: 'Kimi K2',
       model: 'moonshot-v1',
       color: 'bg-blue-500/10 text-blue-600 border-blue-500/30',
-      icon: '🌙'
+      icon: <Moon className="h-5 w-5 text-primary" />
     }
   };
 

@@ -48,6 +48,10 @@ export interface SummaryContext {
   /** Original profile bullets, preferred for outcome prose and verbatim figures. */
   outcomeBullets?: string[];
   outcomeRoles?: { title: string; bullets: string[] }[];
+  /** Employment dates used only to calculate the summary's evidenced year span. */
+  roleDates?: Array<{ startDate?: string; endDate?: string; start_date?: string; end_date?: string; dates?: string }>;
+  /** Optional deterministic date for tests and document regeneration. */
+  asOf?: string;
   /** Employer names, so they can never appear. */
   employers?: string[];
   /** Place names (city, country, role locations), so they can never appear. */
@@ -603,12 +607,12 @@ export function findViolations(summary: string, ctx: SummaryContext): string[] {
   if (!ctx.jobAppliedFor && text.length > MAX_LEN) problems.push(`over ${MAX_LEN} characters`);
   if (!ctx.jobAppliedFor && text.length < MIN_LEN) problems.push(`under ${MIN_LEN} characters`);
   if (FIRST_PERSON.test(text)) problems.push("first person");
-  if (YEARS_OF_EXPERIENCE.test(text)) problems.push("total years of experience");
+  if (!ctx.jobAppliedFor && YEARS_OF_EXPERIENCE.test(text)) problems.push("total years of experience");
 
   for (const phrase of BANNED_PHRASES) {
     if (hasWord(text, phrase)) problems.push(`banned phrase: ${phrase}`);
   }
-  for (const employer of ctx.employers || []) {
+  if (!ctx.jobAppliedFor) for (const employer of ctx.employers || []) {
     if (employer && employer.length > 2 && hasWord(text, employer)) problems.push(`employer name: ${employer}`);
   }
   for (const place of ctx.places || []) {
@@ -622,7 +626,10 @@ export function findViolations(summary: string, ctx: SummaryContext): string[] {
   const firstSentence = sentencesAll[0] || "";
   const focus = ctx.jobAppliedFor ? "" : cleanCareerFocus(ctx.careerFocus);
   const focusHeld = focus ? heldFocusTitle(focus, ctx.heldTitles) : "";
-  if (focus) {
+  if (ctx.jobAppliedFor) {
+    // The application summary may name a held role, evidenced years and the
+    // candidate's own employers. Its exact deterministic shape is checked below.
+  } else if (focus) {
     // With a career focus the first sentence presents that track; "Background
     // in ..." describes a second identity and is never the opener.
     if (/^background in\b/i.test(text)) problems.push("opens with \"Background in\" despite a career focus");
@@ -630,18 +637,18 @@ export function findViolations(summary: string, ctx: SummaryContext): string[] {
     if (opener && !text.toLowerCase().startsWith(opener.toLowerCase())) problems.push("does not open with the career focus");
   } else if (!/^background in\s+\S/i.test(text)) problems.push("does not open with the field");
   const held = ctx.heldTitles.filter(Boolean);
-  for (const title of held) {
+  if (!ctx.jobAppliedFor) for (const title of held) {
     if (focusHeld && title.toLowerCase() === focusHeld.toLowerCase()) continue;
     if (title.length > 2 && hasWord(firstSentence, title)) problems.push(`job title claimed: ${title}`);
   }
   // A focus title never held is never printed as a title.
   if (focus && !focusHeld && hasWord(text, focus)) problems.push(`career focus claimed as a title: ${focus}`);
   const targetIsHeldFocus = !!focusHeld && focusHeld.toLowerCase() === (ctx.targetTitle || "").trim().toLowerCase();
-  if (!targetIsHeldFocus && ctx.targetTitle && ctx.targetTitle.trim().length > 2 && hasWord(text, ctx.targetTitle)) {
+  if (!ctx.jobAppliedFor && !targetIsHeldFocus && ctx.targetTitle && ctx.targetTitle.trim().length > 2 && hasWord(text, ctx.targetTitle)) {
     problems.push("states the posting's title");
   }
   // A comma-separated run of short noun phrases is a skills list, not a summary.
-  if (/(?:[A-Za-z0-9+#.\-]+(?:\s+[A-Za-z0-9+#.\-]+)?,\s+){2,}/.test(firstSentence)) {
+  if (!ctx.jobAppliedFor && /(?:[A-Za-z0-9+#.\-]+(?:\s+[A-Za-z0-9+#.\-]+)?,\s+){2,}/.test(firstSentence)) {
     problems.push("comma-separated skill run");
   }
 
@@ -745,6 +752,58 @@ export function buildSummary(ctx: SummaryContext): string {
   return attempts[attempts.length - 1];
 }
 
+const MONTH_NUMBER: Record<string, number> = {
+  jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3,
+  may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7,
+  sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11,
+};
+
+function datePoint(raw: unknown): number | null {
+  const text = String(raw || "").trim();
+  if (!text || /present|current/i.test(text)) return null;
+  let match = /(?:^|\D)((?:19|20)\d{2})[-\/](\d{1,2})(?:\D|$)/.exec(text);
+  if (match) return Date.UTC(Number(match[1]), Number(match[2]) - 1, 1);
+  match = /(?:^|\D)(\d{1,2})[-\/]((?:19|20)\d{2})(?:\D|$)/.exec(text);
+  if (match) return Date.UTC(Number(match[2]), Number(match[1]) - 1, 1);
+  const month = /(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+((?:19|20)\d{2})/i.exec(text);
+  if (month) return Date.UTC(Number(month[2]), MONTH_NUMBER[month[1].toLowerCase()], 1);
+  const year = /(?:^|\D)((?:19|20)\d{2})(?:\D|$)/.exec(text);
+  return year ? Date.UTC(Number(year[1]), 0, 1) : null;
+}
+
+/** Complete years spanned by the CV's own dates; no profile total is inferred. */
+export function yearsFromRoleDates(roles: SummaryContext["roleDates"] = [], asOf?: string): number | null {
+  const starts: number[] = [];
+  const ends: number[] = [];
+  let hasCurrentRole = false;
+  const fallbackEnd = datePoint(asOf) ?? Date.now();
+  for (const role of roles || []) {
+    const range = String(role?.dates || "");
+    const rangeStart = range.split(/\s+(?:to|-)\s+/i)[0];
+    const rangeEnd = range.split(/\s+(?:to|-)\s+/i)[1];
+    const start = datePoint(role?.startDate || role?.start_date || rangeStart);
+    const rawEnd = role?.endDate || role?.end_date || rangeEnd || "";
+    const current = /present|current/i.test(String(rawEnd)) || !String(rawEnd).trim();
+    const end = current ? fallbackEnd : datePoint(rawEnd);
+    if (current) hasCurrentRole = true;
+    if (start !== null) starts.push(start);
+    if (end !== null) ends.push(end);
+  }
+  if (!starts.length || !ends.length) return null;
+  const start = Math.min(...starts);
+  const end = Math.max(...ends, ...(hasCurrentRole ? [fallbackEnd] : []));
+  if (end <= start) return null;
+  return Math.max(0, Math.floor((end - start) / (365.2425 * 24 * 60 * 60 * 1000)));
+}
+
+function applicationOpener(ctx: SummaryContext, strengths: string[]): string {
+  const role = pickHeldTitle(ctx.heldTitles, ctx.targetTitle, ctx.currentTitle);
+  const years = yearsFromRoleDates(ctx.roleDates, ctx.asOf);
+  const employers = [...new Set((ctx.employers || []).map((e) => e.trim()).filter(Boolean))];
+  if (!role || years === null || strengths.length < 2 || !employers.length) return "";
+  return `${role} with ${years}+ years of experience across ${joinScope(strengths)}, at ${joinScope(employers)}.`;
+}
+
 /** Field fit wins over scale and recency; no achievement is taken from a removed bullet. */
 export function buildJobSummary(ctx: SummaryContext): string {
   const fieldPatterns: Array<{ title: RegExp; evidence: RegExp; field: string }> = [
@@ -764,12 +823,17 @@ export function buildJobSummary(ctx: SummaryContext): string {
     .sort((a, b) => b.fieldFit - a.fieldFit || b.requirements - a.requirements || a.index - b.index);
   if (!field || !ranked.length) return "";
   const relevant = target ? ranked.filter((b) => b.fieldFit).map((b) => b.bullet) : ranked.map((b) => b.bullet);
-  const rankedTerms = ctx.requirements.map((term, index) => ({ term, index, fit: relevant.filter((b) => evidencePhraseAppears(b, term)).length }))
+  const rankedTerms = ctx.requirements.map((term, index) => ({ term, index, fit: bullets.filter((b) => evidencePhraseAppears(b, term)).length }))
     .sort((a, b) => b.fit - a.fit || a.index - b.index).map((t) => t.term);
-  const strengths = evidencedRequirements(rankedTerms, relevant, 2).map(canonicalToolNames);
-  const lead = strengths.length === 2
+  // The achievement stays field-specific, but the opener may use evidenced
+  // posting skills from the whole CV. Restricting both to the achievement's
+  // field discarded real AWS/Terraform evidence on a security application.
+  const strengths = evidencedRequirements(rankedTerms, bullets, 3).map(canonicalToolNames);
+  const openerStrengths = strengths.map((strength) => ctx.requirements.find((term) => term.toLowerCase() === strength.toLowerCase()) || strength);
+  const opener = applicationOpener(ctx, openerStrengths);
+  const lead = opener || (strengths.length >= 2
     ? `Background in ${field}, with strengths in ${strengths[0]} and ${strengths[1]}.`
-    : `Background in ${field}.`;
+    : `Background in ${field}.`);
   // Keep the entire CV achievement, including its context and exact figures.
   return `${lead} ${canonicalToolNames(ranked[0].bullet).replace(/[.]+$/, "")}.`;
 }

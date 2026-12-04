@@ -21,7 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { toast } from 'sonner';
-import { Upload, FileText, Trash2, Loader2, Download, Sparkles } from 'lucide-react';
+import { Upload, FileText, Trash2, Loader2, Download, Sparkles, AlertTriangle } from 'lucide-react';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -394,8 +394,9 @@ export function CVUpload({ cvFileName, cvFilePath, cvUploadedAt, onUploadComplet
                 </div>
               </div>
               {!lastParseDebug.readableText && (
-                <p className="text-xs text-amber-600 dark:text-amber-400">
-                  ⚠️ PDF text layer may be image-based. Try uploading a DOCX or a PDF with selectable text.
+                <p className="flex items-start gap-2 text-xs text-warning">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  PDF text layer may be image-based. Try uploading a DOCX or a PDF with selectable text.
                 </p>
               )}
             </div>
