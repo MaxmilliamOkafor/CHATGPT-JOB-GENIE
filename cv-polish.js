@@ -1775,6 +1775,109 @@
     });
   }
 
+
+  // ── WHAT A RECRUITER NOTICES FIRST (4 Dec 2026, Virtu review) ─────────
+  // 1. "Demonstrated strong understanding of threat and vulnerability
+  //    management ... through security event and incident management
+  //    experience": a bullet of yours retold in the posting's words and
+  //    added beside the original. A cliché bullet that repeats another
+  //    bullet of the same role goes.
+  // 2. Citi's Junior Analyst role repeated three Data Analyst bullets word
+  //    for word. A copy goes; the role, its title and dates stay.
+  // 3. "Professional: Security Automation, IDS/IPS, SIEM, Windows": tools on
+  //    the soft-skills line move to a technical line.
+  // 4. "SIEM (SIEM Systems)": a bracket that only repeats the word goes.
+  const CLICHE_OPEN = /^(?:demonstrated|showcased|exhibited|displayed|possess(?:ed|es)?|proven|leveraged)\s+(?:a\s+)?(?:strong|solid|deep|thorough|excellent|proven|good|sound)?\s*(?:understanding|knowledge|ability|expertise|experience|proficiency|track record|command)\b/i;
+  function recruiterFinish(text) {
+    let lines = String(text || '').split('\n');
+    const drop = new Set();
+    const roles = experienceRoles(lines);
+    const body = (i) => BULLET.exec(lines[i])[2];
+    const overlap = (a, b) => {
+      const A = SIG_WORDS(a), B = SIG_WORDS(b);
+      if (!A.size || !B.size) return 0;
+      let n = 0; for (const w of A) if (B.has(w)) n++;
+      return n >= 3 ? n / Math.min(A.size, B.size) : 0;
+    };
+    for (const r of roles) {
+      for (const i of r.bullets) {
+        if (!CLICHE_OPEN.test(body(i).trim())) continue;
+        if (r.bullets.some((j) => j !== i && !drop.has(j) && overlap(body(i), body(j)) >= 0.2)) drop.add(i);
+      }
+    }
+    const seen = [];
+    for (const r of roles) {
+      for (const i of r.bullets) {
+        if (drop.has(i)) continue;
+        const b = body(i).replace(/(\d)[\s-]+(?=[a-z])/gi, '$1 ');
+        if (seen.some((x) => sameAs(x, b))) { drop.add(i); continue; }
+        seen.push(b);
+      }
+    }
+    lines = lines.filter((l, i) => !drop.has(i));
+    // Skills rows.
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at !== -1) {
+      let end = at + 1;
+      while (end < lines.length && !SECTION_HEAD.test(lines[end].trim())) end++;
+      const rowRe = /^(\s*([^:]{1,40}):\s*)(.*)$/;
+      const plain = (x) => x.replace(/\s*\(([^)]*)\)\s*$/, (m0, inner) => {
+        const head = x.replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
+        const inn = inner.trim().toLowerCase().replace(/\s+(?:systems?|tools?|skills?|platforms?|solutions?)$/, '');
+        return inn === head || inn === head + 's' ? '' : m0;
+      }).trim();
+      const moved = [];
+      let profRow = -1, techRow = -1;
+      for (let i = at + 1; i < end; i++) {
+        const m = rowRe.exec(lines[i]);
+        if (!m) continue;
+        let items = m[3].split(/\s*,\s*/).filter(Boolean).map(plain);
+        if (/^(?:professional|soft skills|interpersonal)$/i.test(m[2].trim())) {
+          profRow = i;
+          const soft = (x) => SOFT_SKILL_ITEM.test(x) || SOFT_SKILL.test(x) || /^(?:self[- ]motivat\w*|prioriti[sz]ation|communication|organi[sz]ation|mentor(?:ing|ship)|coaching|influencing|ownership|curiosity|analytical(?: skills)?|escalation management)$/i.test(x);
+          moved.push(...items.filter((x) => !soft(x)));
+          items = items.filter(soft);
+        } else if (/security|devops|cloud|tools|domain|technical|core competencies/i.test(m[2]) && techRow === -1) techRow = i;
+        lines[i] = m[1] + items.join(', ');
+      }
+      if (moved.length) {
+        const sec = moved.filter((x) => /secur|siem|ids|ips|edr|soc|vulnerab|threat|firewall|iam|identity|zero trust|pci|iso 27001|nist|grc|compliance|penetration|encryption/i.test(x));
+        const rest = moved.filter((x) => sec.indexOf(x) === -1);
+        const addRow = (label, xs) => {
+          if (!xs.length) return;
+          const hit = lines.findIndex((l, i) => i > at && i < end && new RegExp('^\\s*' + label + ':', 'i').test(l));
+          if (hit !== -1) { lines[hit] = lines[hit].replace(/\s*$/, '') + ', ' + xs.join(', '); return; }
+          lines.splice(profRow !== -1 ? profRow : end, 0, label + ': ' + xs.join(', ')); end++; if (profRow !== -1) profRow++;
+        };
+        addRow('Security', sec);
+        addRow('Technical', rest);
+      }
+      lines = lines.filter((l, i) => !(i > at && i < end && /^\s*[^:]{1,40}:\s*$/.test(l)));
+    }
+    return lines.join('\n');
+  }
+
+  // The letter's proof, in the candidate's voice: a sentence carrying the
+  // same cliché is told with the CV bullet it was retold from.
+  function letterFinish(letter, cvText) {
+    const bullets = String(cvText || '').split('\n').map((l) => BULLET.exec(l)).filter(Boolean).map((m) => m[2].trim());
+    let out = String(letter || '').replace(/(^|\n)([^\n]*?\bI\s+)((?:demonstrated|showcased|exhibited|displayed)\s+(?:a\s+)?(?:strong|solid|deep|thorough|excellent|proven)?\s*(?:understanding|knowledge|expertise|ability)[^.\n]*\.)/gi, (m0, nl, lead, claim) => {
+      const A = SIG_WORDS(claim);
+      let best = '', score = 0;
+      for (const b of bullets) {
+        if (CLICHE_OPEN.test(b)) continue;
+        const B = SIG_WORDS(b); let n = 0; for (const w of A) if (B.has(w)) n++;
+        if (n > score) { score = n; best = b; }
+      }
+      if (score < 2) return m0;
+      return nl + lead + best.charAt(0).toLowerCase() + best.slice(1).replace(/\.?$/, '.');
+    });
+    // "experience in Python, PowerShell and Monitoring": a practice is not a name.
+    out = out.replace(/(experience (?:in|with) )([^.\n]+?)(,? I would| and can|\.)/g, (m0, a, list, tail) =>
+      a + list.replace(/\b(Monitoring|Automation|Scripting|Security|Delivery|Execution|Communication|Leadership|Collaboration)\b/g, (w) => w.toLowerCase()) + tail);
+    return out;
+  }
+
   function polishLetter(text, opts) {
     const o = opts || {};
     let lines = String(text || '').split('\n');
@@ -3737,7 +3840,7 @@
     }).join('\n');
   }
 
-  const api = { keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
