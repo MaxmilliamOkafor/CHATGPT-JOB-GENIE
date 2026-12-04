@@ -2282,6 +2282,47 @@
     return Array.prototype.filter.call(sel.options || [], (op) => op.value && !op.disabled).length;
   }
 
+  function _isLeverLocation(el) {
+    return !!(el && el.tagName === 'INPUT' && (el.getAttribute('data-qa') === 'location-input' || el.id === 'location-input')
+      && el.ownerDocument.querySelector('.dropdown-results'));
+  }
+  const _ISO3 = { ireland: 'IRL', 'united kingdom': 'GBR', uk: 'GBR', 'united states': 'USA', usa: 'USA', germany: 'DEU', france: 'FRA', spain: 'ESP', netherlands: 'NLD', canada: 'CAN', india: 'IND', nigeria: 'NGA', portugal: 'PRT', poland: 'POL', italy: 'ITA' };
+  async function _leverLocation(el, profile) {
+    const P = (profile && profile.profile) || profile || {};
+    const city = String(P.city || '').trim();
+    const country = String(_country(P) || P.country || '').trim();
+    if (!city) return false;
+    const doc = el.ownerDocument;
+    const d = Object.getOwnPropertyDescriptor(global.HTMLInputElement.prototype, 'value');
+    try { el.focus(); } catch (e) {}
+    let v = '';
+    for (const ch of city) {
+      el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: ch }));
+      el.dispatchEvent(new KeyboardEvent('keypress', { bubbles: true, key: ch }));
+      v += ch; if (d && d.set) d.set.call(el, v); else el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: ch }));
+      await new Promise((r) => setTimeout(r, 70));
+    }
+    const until = Date.now() + 5000;
+    let opts = [];
+    while (Date.now() < until) {
+      opts = Array.from(doc.querySelectorAll('.dropdown-results .dropdown-location, .dropdown-results > *')).filter((o) => _clean(o.textContent));
+      if (opts.length) break;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    if (!opts.length) return false;
+    const iso = _ISO3[country.toLowerCase()] || '';
+    const low = (o) => _clean(o.textContent).toLowerCase();
+    const pick = opts.find((o) => low(o).startsWith(city.toLowerCase()) && ((iso && new RegExp('\\b' + iso.toLowerCase() + '$').test(low(o))) || (country && low(o).includes(country.toLowerCase()))))
+      || opts.find((o) => (iso && new RegExp('\\b' + iso.toLowerCase() + '$').test(low(o))) || (country && low(o).includes(country.toLowerCase())));
+    if (!pick) return false;
+    pick.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    pick.click();
+    await new Promise((r) => setTimeout(r, 250));
+    return !!String(el.value || '').trim();
+  }
+
   function fillRadioGroup(doc, name, value, question, profile) {
     if (!name) return false;
     const group = doc.querySelectorAll('input[type="radio"][name="' + escapeSelector(name) + '"]');
@@ -2739,6 +2780,12 @@
           if (await fillCustomDropdown(el, value, Object.assign({}, o, { question: label, profile }))) { filled++; if (!value) answerable++; }
         } else {
           if (!value) continue;
+          // LEVER'S LOCATION SEARCHES ON KEYSTROKES (Jobgether, 4 Dec 2026):
+          // the value set in one go showed nothing, and the box read empty.
+          if (_isLeverLocation(el) && !String(el.value || '').trim()) {
+            if (await _leverLocation(el, profile)) filled++;
+            continue;
+          }
           // A phone box beside a "+353" picker that already holds
           // "+3530874261508" (browser autofill or another tool, 5 Nov) has
           // the code twice. That value is put right; anything else typed
