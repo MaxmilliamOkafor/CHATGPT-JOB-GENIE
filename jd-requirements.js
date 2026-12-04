@@ -379,6 +379,40 @@
   ].join('|') + ')(?:\\s+(?:state|city|county|area|region|office))?$', 'i');
   function isPlace(term) { return _PLACE.test(String(term || '').trim()); }
 
+
+  // TWO WORDS GLUED BY THE SCRAPE ARE NOT A PRODUCT NAME. A page that
+  // drops the break between a heading and its text gives "The roleOur
+  // InfoSec team" and "What you'll doLead our incident response", and the
+  // internal-capitals rule (gRPC, PowerPoint) read roleOur and doLead as
+  // tools; both reached the keyword panel on a real Paddle posting
+  // (4 Dec 2026). The left half is an ordinary English word ending a
+  // heading, or the right half an ordinary word starting a sentence.
+  const _GLUE_LEFT = /^(?:role|do|you|us|we|our|team|offer|bring|need|about|have|expect|apply|process|skills|requirements|responsibilities|qualifications|experience|opportunity|overview|description|perks|benefits|position|company|mission|culture|looking|are|is|be|will|for|plus|bonus|day|job|work|values|join|who|what|how|why|here|there|today|now|more|summary|details)$/;
+  const _GLUE_RIGHT = /^(?:Our|We|You|Your|The|This|These|In|As|At|Join|About|Lead|Build|Help|Use|Improve|Own|Drive|Work|Design|Develop|Manage|Support|Partner|Have|Bring|Are|Is|Can|Will|What|Who|How|Why|Key|Main|Responsibilities|Requirements|Qualifications|Benefits|Skills|Experience|If|At|For|With|And|Plus|Bonus|Must|Nice|Ideally|Preferred|Desired)$/;
+  function _isGluedWords(term) {
+    const m = /^([a-z]{2,})([A-Z][a-z]+)$/.exec(String(term || '').trim());
+    return !!m && (_GLUE_LEFT.test(m[1]) || _GLUE_RIGHT.test(m[2]));
+  }
+  // THE COMPANY'S NAME FOR ITS OWN PEOPLE IS NOT A SKILL. "Our global
+  // team of Paddlers", "Stripes", "Googlers": a word built on a name the
+  // posting uses for the employer ("defend Paddle") is the employer.
+  function _isEmployerWord(term, jdText) {
+    const w = String(term || '').trim();
+    if (!/^[A-Z][a-z]{4,}$/.test(w)) return false;
+    const tx = TX();
+    if (tx && typeof tx.keyOf === 'function' && /^g:/.test(String(tx.keyOf(w) || ''))) return false;
+    const text = String(jdText || '');
+    for (const suf of ['ians', 'ites', 'ists', 'ers', 'rs', 's']) {
+      if (!w.endsWith(suf)) continue;
+      const stem = w.slice(0, -suf.length);
+      if (stem.length < 4) continue;
+      // The stem is used on its own as a name, mid-sentence: "defend Paddle".
+      if (new RegExp('[a-z,]\\s' + stem + 'e?\\b').test(text)) return true;
+    }
+    return false;
+  }
+  let _employerText = '';
+
   function namedTools(statement, header) {
     const text = String(statement || '');
     const out = [];
@@ -390,6 +424,7 @@
       if (_NOT_A_TOOL.has(low) || v.split(' ').every((w) => _NOT_A_TOOL.has(w.toLowerCase()))) return;
       if (header && header.has(low)) return;
       if (isPlace(v)) return;
+      if (_isGluedWords(v) || _isEmployerWord(v, _employerText)) return;
       if (/^\d+$/.test(v)) return;
       // "6+" from "with 6+ years of experience": no letter, no tool.
       if (!/[A-Za-z]/.test(v)) return;
@@ -680,6 +715,7 @@
     const key = String(jdText == null ? '' : jdText);
     if (_lastText === key && _lastScan) return _lastScan;
     const tx = TX();
+    _employerText = key;
     const statements = segment(key);
     // The posting's own header -- title, company, location -- names the
     // employer, and "Stripe" or "Celonis" is not a skill to put on a CV.
@@ -1062,6 +1098,14 @@
       if (!term) continue;
       if (VAGUE.test(term)) {
         dropped.push({ term, reason: 'a personality adjective, not a capability' });
+        continue;
+      }
+      if (_isGluedWords(term)) {
+        dropped.push({ term, reason: 'two words the page ran together' });
+        continue;
+      }
+      if (_isEmployerWord(term, jdText)) {
+        dropped.push({ term, reason: "the employer's name for its own people" });
         continue;
       }
       if (CONDITION.test(term)) {
