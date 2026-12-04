@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="popup.css">
   <link rel="stylesheet" href="popup-readability.css">
   <link rel="stylesheet" href="popup-tabs.css">
+  <link rel="stylesheet" href="popup-polish.css">
 </head>
 <body>
   <div class="container">
@@ -16,7 +17,7 @@
         <img src="icons/icon48.png" alt="Job Genie" class="logo-icon">
         <div class="logo-text">
           <h1>Job Genie</h1>
-          <span class="tagline">Your application workspace</span>
+          <span class="tagline"></span>
         </div>
       </div>
       <div class="header-controls">
@@ -526,10 +527,9 @@
             <div class="fu-card">
               <div class="fu-card-title">The right person through LeadOcean <span class="fu-hint">optional</span></div>
               <p class="fu-note" style="margin-top:0;">
-                For each application, finds the recruiter for that role at the employer, with their
-                LinkedIn profile and checked work email. Your follow-up email goes to them, and Flow sends
-                its LinkedIn note to that same person. A usual job spends ten to twenty-five search
-                records and one or two email records.
+                Finds the recruiter for each role, with their LinkedIn profile and a checked work email.
+                Your follow-up email and Flow's LinkedIn note both go to that person. About 10 to 25 search
+                records and 1 to 2 email records per job.
               </p>
               <div class="fu-field">
                 <label class="fu-label" for="leadOceanEnabledLabel">On</label>
@@ -553,11 +553,9 @@
             <div class="fu-card">
               <div class="fu-card-title">LinkedIn through Flow <span class="fu-hint">optional</span></div>
               <p class="fu-note" style="margin-top:0;">
-                Flow finds the recruiter for each job on LinkedIn and emails them when the posting gives
-                no address (Flow first, Apollo only if Flow has no email). Once the site confirms your
-                application, it sends them one connection request
-                with a note (or a message if you are connected). It sends from the LinkedIn account you
-                connected in Flow, at Flow's pace and limits. One note per job, one per person ever.
+                Once the job site confirms your application, sends the recruiter one LinkedIn connection
+                request with a note (a message if you are already connected), from the account you linked in
+                Flow, at Flow's pace. One note per job, and never twice to the same person.
               </p>
               <div class="fu-field">
                 <label class="fu-label" for="flowEnabledLabel">On</label>
@@ -678,7 +676,7 @@
           <div class="job-header-actions">
             <span id="companyIndicator" class="company-indicator hidden" title="Company detection source">🏢</span>
             <button id="editJobTitle" class="btn-icon btn-edit hidden" title="Edit job title" aria-label="Edit job title">✏️</button>
-            <button id="refreshJob" class="btn-icon" title="Refresh" aria-label="Refresh job detection">🔄</button>
+            <button id="refreshJob" class="btn-icon" title="Refresh" aria-label="Refresh job detection">↻</button>
           </div>
         </div>
         <div class="job-title-row">
@@ -1379,5 +1377,6 @@
   <script src="popup.js"></script>
   <script src="popup-navigation.js"></script>
   <script src="apply-for-me-ui.js"></script>
+  <script src="popup-polish.js"></script>
 </body>
 </html>

@@ -2921,7 +2921,12 @@ class ATSTailor {
       const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
       const here = norm(this.currentJob && this.currentJob.title);
       if (here && o.job && norm(o.job) !== here) { line.classList.add('hidden'); return; }
-      text.textContent = '✉️ Follow-up' + (o.job ? ' (' + o.job + ')' : '') + ', ' + new Date(o.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ': ' + o.message;
+      // No job open: the last job's note is in the Follow-up tab, not here.
+      if (!here) { line.classList.add('hidden'); return; }
+      // One sentence in view; the whole note on hover and in the Follow-up tab.
+      const first = (String(o.message).match(/^[^.!?]+[.!?]/) || [String(o.message)])[0];
+      text.textContent = 'Follow-up, ' + new Date(o.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ': ' + first;
+      line.title = o.message;
       line.classList.remove('hidden');
       // No button to press (6 Nov): the email sends by itself once your CV
       // is attached and the tab closes, moves on, or 30 minutes pass.
@@ -6662,7 +6667,7 @@ class ATSTailor {
         return `<span class="keyword-chip ${state}" role="button" tabindex="0" `
           + `title="${where}. Click to exclude it from this and future tailoring.">`
           + `<span class="chip-text">${escapedKw}</span>`
-          + `<span class="chip-icon">${isMatched ? '✓' : '✗'}</span></span>`;
+          + `<span class="chip-icon" aria-hidden="true">${isMatched ? '✓' : '✗'}</span></span>`;
       }).join('');
       
       // Single DOM update
@@ -6816,7 +6821,7 @@ class ATSTailor {
     const statusText = indicator?.querySelector('.status-text');
     
     if (indicator) {
-      indicator.classList.remove('ready', 'error', 'working', 'success');
+      indicator.classList.remove('ready', 'error', 'working', 'success', 'idle');
       indicator.classList.add(type);
     }
     if (statusText) statusText.textContent = text;
@@ -6970,7 +6975,7 @@ class ATSTailor {
       ) {
         this.currentJob = null;
         this.updateJobDisplay();
-        this.setStatus('Navigate to a job page', 'error');
+        this.setStatus('No job here', 'idle');
         return false;
       }
 
@@ -6986,7 +6991,7 @@ class ATSTailor {
       if (ATSTailor.neverAJobHost(url.hostname)) {
         this.currentJob = null;
         this.updateJobDisplay();
-        this.setStatus('Navigate to a job page', 'error');
+        this.setStatus('No job here', 'idle');
         return false;
       }
 
@@ -7298,6 +7303,7 @@ class ATSTailor {
       }
       if (locationEl) locationEl.textContent = this.currentJob.location || '';
       if (noJobBadge) noJobBadge.classList.add('hidden');
+      try { ['documentsCard', 'aiMatchAnalysis'].forEach((id) => document.getElementById(id)?.removeAttribute('data-stale')); document.body.classList.remove('jg-no-job'); } catch (e) {}
       
       // Show company detection indicator
       if (companyIndicator && this.currentJob.companySource) {
@@ -7318,8 +7324,11 @@ class ATSTailor {
       if (titleEl) titleEl.textContent = 'No job detected';
       if (companyEl) companyEl.textContent = 'Navigate to a job posting';
       if (locationEl) locationEl.textContent = '';
-      if (noJobBadge) noJobBadge.classList.remove('hidden');
+      // Said once, in the title: no red badge for an ordinary empty state.
+      if (noJobBadge) noJobBadge.classList.add('hidden');
       if (companyIndicator) companyIndicator.classList.add('hidden');
+      // Results still on screen belong to the last job tailored: say so.
+      try { ['documentsCard', 'aiMatchAnalysis'].forEach((id) => document.getElementById(id)?.setAttribute('data-stale', 'From your last tailored job')); document.body.classList.add('jg-no-job'); } catch (e) {}
       if (editBtn) editBtn.classList.add('hidden');
     }
     this.updateHistoryUI();
@@ -14509,7 +14518,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const el = document.querySelector('.tagline');
       const v = chrome.runtime.getManifest().version;
-      if (el && v && !/\bv\d/.test(el.textContent)) el.textContent = el.textContent.trim() + ' · v' + v;
+      if (el && v && !/\bv\d/.test(el.textContent)) { const base = el.textContent.trim(); el.textContent = (base ? base + ' · ' : '') + 'v' + v; el.title = 'Job Genie v' + v; }
     } catch (e) {}
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();
