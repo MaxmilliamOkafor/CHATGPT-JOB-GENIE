@@ -53,10 +53,14 @@ console.log('\nAND THE SECONDARY GROUP IS A FALLBACK, NOT A MERGE');
   // a skill, and a chip for it can only ever read as a miss. They are
   // read only when the real skill buckets came back empty, which is the
   // case that used to 422.
-  t('  primary is tried first', /let allKeywords = PRIMARY\.flatMap/.test(src),
+  // Since 4 Dec 2026 the rule lives in _shared/keywordChecks.ts
+  // (combinedExtractedKeywords), with industry standards counted as skills.
+  const shared = fs.readFileSync(path.join(DIR, 'website', 'supabase', 'functions', '_shared', 'keywordChecks.ts'), 'utf8');
+  const fn = (shared.match(/export function combinedExtractedKeywords[\s\S]*?\n\}/) || [''])[0];
+  t('  primary is tried first', /combinedExtractedKeywords\(keywords\)/.test(src) && /const combined = primary\.flatMap/.test(fn),
     'the buckets are being merged unconditionally');
   t('  ...and secondary only when it is empty',
-    /if \(allKeywords\.length === 0\) \{[\s\S]{0,120}SECONDARY\.flatMap/.test(src),
+    /if \(combined\.length\) return combined;[\s\S]{0,40}return \[[^\]]*key_responsibilities/.test(fn) && !/'key_responsibilities'[^\n]*\];\s*\n\s*const combined/.test(fn),
     'responsibilities would become skills on every posting');
   t('  ...and the recovery is logged',
     /Primary buckets empty; recovered/.test(src), 'a silent change of source');
