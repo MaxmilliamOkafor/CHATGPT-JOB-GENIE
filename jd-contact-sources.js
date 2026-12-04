@@ -41,7 +41,8 @@
     try {
       for (const a of doc.querySelectorAll('a[href^="mailto:"]')) {
         const raw = a.getAttribute('href') || '';
-        const addr = _clean(raw.slice(7).split('?')[0]);
+        let addr;
+        try { addr = _clean(decodeURIComponent(raw.slice(7).split('?')[0])); } catch (e) { continue; }
         if (!addr || addr.indexOf('@') === -1) continue;
         const ctx = _clean((a.textContent || '') + ' ' + _clean(a.parentElement && a.parentElement.textContent).slice(0, 160));
         out.push({ email: addr, context: ctx, source: 'mailto' });
@@ -207,7 +208,7 @@
   // currentJob.description, which on some ATS is a truncated summary. This
   // reads the rendered posting, so an address in the body is found whether
   // or not the description captured it.
-  const TEXT_EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}/g;
+  const TEXT_EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(?:[a-z]{2,24}|[A-Z]{2,24}|[A-Z][a-z]{1,23})(?![a-z])/g;
 
   // Prose that runs into an address without a space -- "…@example.com.For
   // questions" -- makes the domain absorb the next word, and the result is
@@ -298,6 +299,9 @@
             catch (e) {}
           }
           text = _clean(clone.textContent);
+          // "jobs [at] acme [dot] com" is an address the employer published.
+          const RV = (typeof EmailReveal !== 'undefined' ? EmailReveal : (typeof global !== 'undefined' && global.EmailReveal) || null);
+          if (RV) text = RV.revealText(text);
         } catch (e) { text = _clean(root.textContent); }
         if (!text) continue;
 
@@ -352,7 +356,9 @@
       .concat(fromMailtoLinks(d))       // explicitly made clickable
       .concat(ld.emails)                // declared as the application contact
       .concat(meta.emails)
-      .concat(fromPageText(d));         // typed into the posting body
+      .concat(fromPageText(d))          // typed into the posting body
+      // Cloudflare-protected: shown to people, "[email protected]" in the HTML.
+      .concat((() => { const RV = (typeof EmailReveal !== 'undefined' ? EmailReveal : (typeof global !== 'undefined' && global.EmailReveal) || null); return RV ? RV.fromDocument(d) : []; })());
 
     // De-duplicate, keeping the earliest (highest-intent) source.
     const seen = new Set();

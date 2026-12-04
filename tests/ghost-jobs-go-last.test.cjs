@@ -1,0 +1,31 @@
+// A posting reposted for weeks, open for months, or a talent pool is
+// ranked after the real openings (never hidden).
+let PASS = 0, FAIL = 0;
+const t = (name, ok, info) => { if (ok) PASS++; else { FAIL++; console.log('FAIL', name, info === undefined ? '' : JSON.stringify(info)); } };
+const fs = require('fs');
+const path = require('path');
+const G = require('../ghost-jobs.js');
+const DAY = 86400000, T0 = Date.parse('2026-08-01');
+const job = (url) => ({ title: 'Risk Analyst', company: 'Acme', url });
+let h = {};
+h = G.record(h, [job('https://boards.greenhouse.io/acme/jobs/1')], T0);
+t('seen once: a real opening', G.why(job('x'), h, T0 + 2 * DAY) === '');
+h = G.record(h, [job('https://boards.greenhouse.io/acme/jobs/2')], T0 + 10 * DAY);
+h = G.record(h, [job('https://boards.greenhouse.io/acme/jobs/3?gh_src=x')], T0 + 25 * DAY);
+t('reposted three times in three weeks', /reposted 3 times in 25 days/.test(G.why(job('x'), h, T0 + 25 * DAY)), G.why(job('x'), h, T0 + 25 * DAY));
+let h2 = G.record({}, [job('https://a/1')], T0);
+h2 = G.record(h2, [job('https://a/1')], T0 + 61 * DAY);
+t('open for two months', /open for 61 days/.test(G.why(job('https://a/1'), h2, T0 + 61 * DAY)));
+t('a talent pool', /talent pool/.test(G.why({ title: 'General Application - Engineering', company: 'Acme' }, {}, T0)));
+t('posted long ago', /two months/.test(G.why({ title: 'Analyst', company: 'Acme', postedAt: '2026-05-01' }, {}, T0)));
+t('another employer\'s same title is separate', G.why({ title: 'Risk Analyst', company: 'Beta' }, h, T0 + 25 * DAY) === '');
+let big = {};
+big = G.record(big, [job('https://a/1')], T0);
+big = G.record(big, [], T0 + 200 * DAY);
+t('forgotten after half a year unseen', Object.keys(big).length === 0);
+const ap = fs.readFileSync(path.join(__dirname, '..', 'autopilot.js'), 'utf8');
+t('Autopilot ranks them after the real openings', /const order = \(x\) => \(x\.ghost \? 2 : 0\) \+ \(x\.soon \? 0 : 1\);/.test(ap) && /\.sort\(\(a, b\) => order\(a\[0\]\) - order\(b\[0\]\) \|\| a\[1\] - b\[1\]\)/.test(ap));
+t('...and says why on the queue', /probably not a live opening/.test(ap));
+t('loaded in the worker before Autopilot', (() => { const bg = fs.readFileSync(path.join(__dirname, '..', 'background.js'), 'utf8'); return bg.indexOf("importScripts('ghost-jobs.js')") !== -1 && bg.indexOf("importScripts('ghost-jobs.js')") < bg.indexOf("'autopilot.js'"); })());
+console.log(`\n${PASS} passed, ${FAIL} failed`);
+process.exit(FAIL ? 1 : 0);

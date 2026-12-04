@@ -1,0 +1,3477 @@
+/**
+ * Job Genie - The last pass over the CV and cover letter, for the reader
+ *
+ * A recruiter decides in seconds whether to keep reading, and the page
+ * gives them reasons to stop before the words do:
+ *
+ *   A BULLET THAT ENDS IN TWO WORDS. "...serving billions of / requests
+ *   daily." leaves a line of white space, and a page of them reads as
+ *   thin, padded and unfinished. Each bullet now ends on a full line or
+ *   on one line: wording that says nothing ("in order to", "on a daily
+ *   basis", "successfully") is cut, the least first, only as far as the
+ *   bullet needs and never touching a job keyword or a number. A bullet
+ *   no cut can fix is left as it was rather than lose a fact.
+ *
+ *   A WALL OF SKILLS. Forty comma-separated items in one paragraph, with
+ *   spoken languages and "EU Citizen" in among them, is skipped by a
+ *   reader and looks keyword-stuffed. It becomes labelled lines
+ *   (Programming, Cloud & DevOps, Data & ML ...), every word kept, so an
+ *   ATS still matches each one and a person finds theirs at a glance.
+ *   The right to work is said in the header, so it leaves this list.
+ *
+ *   A TOOL NAME WRITTEN WRONG ("GitHub Action") reads as not knowing it.
+ *
+ *   THE LETTER'S DATE written the American way ("October 5, 2026") and
+ *   labelled "Date:" on a letter from Dublin, and a letter header with
+ *   no LinkedIn when the CV has one.
+ *
+ * Measured with the same widths as the DOCX (Calibri, 10.5pt body, A4).
+ *
+ * globalThis.CvPolish / module.exports
+ */
+(function (root) {
+  'use strict';
+
+  // Calibri widths per 1000 em (as docx-generator.js).
+  const CALIBRI = { ' ': 226, a: 479, b: 525, c: 423, d: 525, e: 498, f: 305, g: 471, h: 525, i: 229, j: 239, k: 455, l: 229, m: 799,
+    n: 525, o: 527, p: 525, q: 525, r: 349, s: 391, t: 335, u: 525, v: 452, w: 715, x: 433, y: 453, z: 395,
+    A: 579, B: 544, C: 533, D: 615, E: 488, F: 459, G: 631, H: 623, I: 252, J: 319, K: 520, L: 420, M: 855, N: 646, O: 662,
+    P: 517, Q: 673, R: 543, S: 459, T: 487, U: 642, V: 567, W: 890, X: 519, Y: 487, Z: 468,
+    '0': 507, '1': 507, '2': 507, '3': 507, '4': 507, '5': 507, '6': 507, '7': 507, '8': 507, '9': 507,
+    '.': 252, ',': 250, ':': 268, ';': 268, '-': 306, '/': 386, '@': 899, '+': 498, '(': 303, ')': 303, '|': 460, '%': 715,
+    '£': 507, '$': 507, '€': 507, '&': 682, "'": 221, '’': 250, '"': 401 };
+  const BODY_PT = 10.5;
+  // A4 less the 900-twip margins, less the bullet's 360-twip indent.
+  const BULLET_WIDTH_PT = ((11906 - 1800) - 360) / 20 * 0.97;
+  const SHORT_TAIL = 0.4;   // a last line under 40% full is a short tail
+
+  function widthPt(text, pt) {
+    let w = 0;
+    for (const ch of String(text || '')) w += CALIBRI[ch] || 520;
+    return w * (pt || BODY_PT) / 1000;
+  }
+
+  /** Lines a bullet takes, and how full its last line is (0..1). */
+  function layout(text, maxPt, pt) {
+    const max = maxPt || BULLET_WIDTH_PT;
+    const words = String(text || '').split(/\s+/).filter(Boolean);
+    const space = widthPt(' ', pt);
+    let lines = 1, cur = 0;
+    for (const w of words) {
+      const ww = widthPt(w, pt);
+      if (cur && cur + space + ww > max) { lines++; cur = ww; } else cur += (cur ? space : 0) + ww;
+    }
+    return { lines, tail: cur / max };
+  }
+  const shortTail = (text) => { const l = layout(text); return l.lines > 1 && l.tail < SHORT_TAIL; };
+
+  // Words that carry nothing, cut least-first. Each is a whole phrase, so
+  // what is left still reads as a sentence.
+  const CUTS = [
+    [/\bin order to\b/gi, 'to'],
+    [/\bso that\b/gi, 'so'],
+    [/\bon an? (daily|weekly|monthly|quarterly) basis\b/gi, '$1'],
+    [/\bon an annual basis\b/gi, 'annually'],
+    [/\bprior to\b/gi, 'before'],
+    [/\bwith the aim of\b/gi, 'to'],
+    [/\ba number of\b/gi, 'several'],
+    [/\bapproximately\b/gi, 'about'],
+    [/\butili[sz]ing\b/gi, 'using'],
+    [/\butili[sz]ed\b/gi, 'used'],
+    [/\butili[sz]e\b/gi, 'use'],
+    [/,? which enabled\b/gi, ', enabling'],
+    [/,? which allowed\b/gi, ', allowing'],
+    [/\bas well as\b/gi, 'and'],
+    [/\b(?:successfully|effectively|efficiently) (?=[a-z])/gi, ''],
+    [/\s+(?:entirely|completely|altogether)(?=\s*[.;]?\s*$)/i, ''],
+    [/\bthe team now uses\b/gi, 'the team uses'],
+    [/\bthat the\b/gi, 'the'],
+  ];
+
+  /**
+   * A bullet that ends in a short tail, tightened until it does not, with
+   * no keyword lost. Returns the original when nothing helps.
+   */
+  function tightenBullet(text, keep) {
+    const original = String(text || '');
+    if (!shortTail(original)) return original;
+    const keepLc = (keep || []).map((k) => String(k).toLowerCase()).filter(Boolean);
+    const kept = (t) => keepLc.every((k) => original.toLowerCase().indexOf(k) === -1 || t.toLowerCase().indexOf(k) !== -1);
+    const numbers = (t) => (t.match(/\d[\d.,]*/g) || []).join('|');
+    let cur = original;
+    for (const [re, to] of CUTS) {
+      const next = cur.replace(re, to).replace(/\s{2,}/g, ' ').replace(/\s+([,.;])/g, '$1').trim();
+      if (next === cur || !kept(next) || numbers(next) !== numbers(original)) continue;
+      cur = next;
+      if (!shortTail(cur)) return cur.charAt(0).toUpperCase() + cur.slice(1);
+    }
+    return original;
+  }
+
+  // ---- skills in labelled lines ------------------------------------------
+  const GROUPS = [
+    ['Programming', /^(python|java|javascript|typescript|c\+\+|c#|go|golang|rust|ruby|php|scala|kotlin|swift|r|sql|t-sql|pl\/sql|bash|shell|powershell|html|css|matlab|vba|\.net|asp\.net|vb\.net)$/i],
+    ['Frameworks', /\b(react|node(?:\.js)?|next\.js|angular|vue|django|flask|fastapi|spring|graphql|rest(?:ful)?(?: apis?)?|\.net|express|front[- ]?end|back[- ]?end|full[- ]?stack)\b/i],
+    ['Cloud & DevOps', /\b(aws|azure|gcp|google cloud|kubernetes|docker|terraform|ansible|helm|jenkins|github actions|gitlab ci|ci\/cd|argo ?cd|linux|serverless|cloudformation|devops|sre|prometheus|grafana|datadog|microservices|git|gitops|github|gitlab|version control|continuous integration|continuous delivery|shell scripting|infrastructure as code|platform engineering|observability)\b/i],
+    ['Data & ML', /\b(spark|pyspark|presto|trino|sql server|postgres(?:ql)?|mysql|mongodb|airflow|kafka|etl|elt|data pipelines?|dbt|snowflake|databricks|bigquery|redshift|hadoop|pandas|numpy|pytorch|tensorflow|scikit|keras|machine learning|deep learning|ml|ai|llms?|rag|nlp|computer vision|power bi|tableau|looker|excel|statistics|analytics|data modelling|data modeling|mlflow)\b/i],
+    ['Risk & Compliance', /\b(iso ?27001|iso ?42001|soc ?2|gdpr|nist|risk|compliance|grc|audit|aml|kyc|dora|nis2|sox|pci|hipaa|(?<!version )controls?|governance|privacy)\b/i],
+  ];
+  const SPOKEN = /^(english|irish|french|spanish|german|italian|portuguese|dutch|polish|mandarin|chinese|cantonese|japanese|korean|arabic|hindi|russian|turkish|swedish|danish|norwegian|finnish|greek|romanian|hungarian|czech|ukrainian|yoruba|igbo|hausa)\b/i;
+  const RTW = /\b(citizen|citizenship|sponsorship|right to work|work permit|visa)\b/i;
+  const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL PROFICIENCIES|CORE COMPETENCIES)$/;
+  const isHeading = (t) => /^[A-Z][A-Z &/-]{3,}$/.test(t);
+  const ROLE_TITLE_HEAD = /\b(?:engineer|developer|analyst|manager|architect|scientist|designer|consultant|specialist|administrator|lead|director|officer|associate|intern|accountant|executive|coordinator|technician|advisor|adviser|owner|head|president|vp)\b\s*$/i;
+
+  function groupSkills(items) {
+    const out = new Map();
+    const add = (g, x) => { if (!out.has(g)) out.set(g, []); if (!out.get(g).some((y) => y.toLowerCase() === x.toLowerCase())) out.get(g).push(x); };
+    for (let raw of items) {
+      // "German (advanced) - EU Citizen": the right to work leaves, the
+      // language stays.
+      const bits = raw.split(/\s+[-–]\s+/).map((x) => x.trim()).filter(Boolean);
+      for (const x of bits) {
+        if (RTW.test(x)) continue;
+        if (SPOKEN.test(x)) { add('Languages', x); continue; }
+        const g = GROUPS.find(([, re]) => re.test(x));
+        add(g ? g[0] : 'Professional', x);
+      }
+    }
+    // A label over one item reads as a gap: frameworks join programming,
+    // anything else joins the professional line.
+    for (const [g, xs] of [...out]) {
+      if (xs.length > 1 || g === 'Languages' || g === 'Professional' || g === 'Programming') continue;
+      const into = g === 'Frameworks' ? 'Programming' : 'Professional';
+      out.delete(g);
+      for (const x of xs) add(into, x);
+    }
+    const order = ['Programming', 'Frameworks', 'Cloud & DevOps', 'Data & ML', 'Risk & Compliance', 'Professional', 'Languages'];
+    return order.filter((g) => out.has(g)).map((g) => g + ': ' + out.get(g).join(', '));
+  }
+
+  /** The skills section as labelled lines, when it is one long list. */
+  function labelSkills(lines) {
+    const out = lines.slice();
+    for (let i = 0; i < out.length; i++) {
+      if (!SKILLS_HEAD.test(out[i].trim().toUpperCase())) continue;
+      let j = i + 1;
+      while (j < out.length && !out[j].trim()) j++;
+      const body = [];
+      let k = j;
+      for (; k < out.length && out[k].trim() && !isHeading(out[k].trim()); k++) body.push(out[k].trim());
+      // Already in labelled lines: left as it is.
+      if (!body.length || body.some((b) => /^[A-Z][\w &/+-]{1,30}:\s/.test(b))) continue;
+      const items = body.join(', ').split(/\s*[,;•|]\s*/).map((x) => x.trim()).filter(Boolean);
+      if (items.length < 8) continue;
+      const grouped = groupSkills(items);
+      if (!grouped.length) continue;
+      out.splice(j, k - j, ...grouped);
+      i = j + grouped.length;
+    }
+    return out;
+  }
+
+  // SKILLS ALREADY IN LABELLED LINES, TIDIED. A requirement added late
+  // lands on the last line ("Professional: .NET, Ad Tech, CA, ...").
+  // A language, framework, cloud or data tool there moves to its own
+  // line when the CV has one, and a two-letter code that names no skill
+  // ("CA" from "San Francisco, CA") comes off. Nothing else changes.
+  const SHORT_SKILLS = new Set(['ai', 'ml', 'bi', 'qa', 'ux', 'ui', 'go', 'r', 'c', 'pr', 'hr', 'it', 'ar', 'vr', 'ci', 'cd', '3d', '5g', 'c#', 'f#', 'os', 'db', 'ba', 'pm', 'gis', 'erp', 'crm']);
+  function tidyLabelledSkills(lines) {
+    const out = lines.slice();
+    const at = out.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return out;
+    const rows = [];
+    for (let k = at + 1; k < out.length && !isHeading(out[k].trim()); k++) {
+      const m = /^(\s*)([A-Z][\w &/+-]{1,30}):\s*(.*)$/.exec(out[k]);
+      if (m) rows.push({ k, indent: m[1], label: m[2].trim(), items: m[3].split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean) });
+    }
+    if (!rows.length) return out;
+    const byLabel = new Map(rows.map((r) => [r.label, r]));
+    let changed = false;
+    for (const r of rows) {
+      if (r.label === 'Languages') {
+        // "German (advanced), German": one entry per language, the one
+        // that gives the level kept (12 Nov).
+        const seen = new Map();
+        for (const x of r.items) {
+          const bare = x.replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
+          if (!seen.has(bare) || (/\(/.test(x) && !/\(/.test(seen.get(bare)))) seen.set(bare, x);
+        }
+        const one = [...seen.values()];
+        if (one.length !== r.items.length) { r.items = one; changed = true; }
+        continue;
+      }
+      const keep = [];
+      for (const x0 of r.items) {
+        // Half a phrase lifted from the ad ("Cross Functional", "Analytical
+        // Ability") is written the way a person lists the skill.
+        const x = SKILL_FRAGMENT[x0.toLowerCase()] || x0;
+        if (x !== x0) changed = true;
+        if (x !== x0 && r.items.concat(keep).some((y) => y !== x0 && y.toLowerCase() === x.toLowerCase())) continue;
+        const bare = x.replace(/\s*\([^)]*\)\s*$/, '').trim();
+        if (/^[A-Za-z0-9#]{1,2}$/.test(bare) && !SHORT_SKILLS.has(bare.toLowerCase())) { changed = true; continue; }
+        if (r.label === 'Professional' || /competenc|additional|other/i.test(r.label)) {
+          const g = GROUPS.find(([, re]) => re.test(bare));
+          const target = g && (byLabel.get(g[0]) || (g[0] === 'Frameworks' ? byLabel.get('Programming') : null));
+          if (target && target !== r) {
+            if (!target.items.some((y) => y.toLowerCase() === x.toLowerCase())) target.items.push(x);
+            changed = true;
+            continue;
+          }
+        }
+        keep.push(x);
+      }
+      r.items = keep;
+    }
+    // A LONG PROFESSIONAL LINE, AS A PERSON WOULD WRITE IT. Every
+    // requirement and soft skill stays; what goes is what says nothing
+    // twice: "CRM" beside "Salesforce CRM" (the word is still on the
+    // page for the screen to find), "Providing Application Support"
+    // beside "Application Support", a bare "Mindset". A line still over
+    // a dozen is split in two, the domain and tools first, then the
+    // professional skills, so it does not read as one keyword dump.
+    const others = rows.filter((r) => r.label !== 'Languages');
+    for (const r of others) {
+      if (!PRO_LABEL.test(r.label)) continue;
+      const merged = mergeSkillItems(r.items, others.filter((x) => x !== r));
+      if (merged.join('|') !== r.items.join('|')) { r.items = merged; changed = true; }
+    }
+    const pro = rows.find((r) => r.label === 'Professional');
+    if (pro && pro.items.length > SPLIT_AT) {
+      const soft = pro.items.filter((x) => SOFT.test(x));
+      const hard = pro.items.filter((x) => !SOFT.test(x));
+      if (soft.length >= 3 && hard.length >= 3) {
+        const label = TOOLISH.test(hard.join(', ')) ? 'Domain & Tools' : 'Domain';
+        const have = rows.find((r) => r.label === label);
+        if (have) have.items = have.items.concat(hard.filter((x) => !have.items.some((y) => y.toLowerCase() === x.toLowerCase())));
+        else pro.before = { label, items: hard };
+        pro.items = soft;
+        changed = true;
+      }
+    }
+    // A LINE OF ONE ("Risk & Compliance: HIPAA", "Professional: Training")
+    // reads as a gap: its item joins the Professional line, or the line
+    // before when that is the one alone.
+    const live = rows.filter((r) => r.items.length);
+    const alone = live.filter((r) => r.items.length === 1 && r.label !== 'Languages' && r.label !== 'Programming' && !r.before);
+    const proRow = live.find((r) => r.label === 'Professional');
+    if (live.length >= 3 && alone.length && proRow && (proRow.items.length > 1 || alone.length >= 2)) {
+      for (const r of alone) {
+        if (r === proRow) continue;
+        if (!proRow.items.some((y) => y.toLowerCase() === r.items[0].toLowerCase())) proRow.items.push(r.items[0]);
+        r.items = [];
+        changed = true;
+      }
+    }
+    if (!changed) return out;
+    for (const r of rows.slice().reverse()) {
+      const line = r.items.length ? [r.indent + r.label + ': ' + r.items.join(', ')] : [];
+      if (r.before) line.unshift(r.indent + r.before.label + ': ' + r.before.items.join(', '));
+      out.splice(r.k, 1, ...line);
+    }
+    return out;
+  }
+
+  const PRO_LABEL = /^(?:professional|soft skills?|core competenc\w*|competenc\w*|additional(?: skills)?|other(?: skills)?|key skills)$/i;
+  const SPLIT_AT = 12;
+  const SOFT = /\b(?:problem[- ]solving|attention to detail|detail[- ]oriented|time management|prioriti[sz]\w*|multi[- ]?tasking|organi[sz]ation(?:al)?(?: skills)?|communication|collaborat\w*|teamwork|team ?player|leadership|ownership|accountab\w*|adaptab\w*|flexib\w*|commercial awareness|business acumen|interpersonal|mindset|initiative|critical thinking|analytical thinking|decision[- ]making|empathy|negotiat\w*|presentation|public speaking|innovat\w*|creativ\w*|customer[- ](?:focus\w*|centric\w*|obsess\w*)|relationship building|mentor\w*|coaching|resilien\w*|emotional intelligence|work ethic|self[- ]motivat\w*|proactiv\w*|learning agility|stakeholder management|conflict resolution|influenc\w*|judg(?:e)?ment|reliab\w*|integrity|curiosity|patience)\b/i;
+  const TOOLISH = /\b(?:salesforce|crm|jira|confluence|servicenow|zendesk|freshdesk|intercom|hubspot|sap|oracle|workday|netsuite|excel|tableau|power bi|looker|sql|service desk|slack|notion|figma|asana|trello|monday|gainsight|totango|marketo|quickbooks|xero)\b/i;
+  const FILLER = /^(?:mindset|skills?|awareness|ability|abilities|attitude|approach|experience|knowledge|expertise|proficiency|competenc(?:e|y|ies)|capabilit(?:y|ies))$/i;
+  const LEAD_VERB = /^(?:providing|delivering|ensuring|offering|demonstrating|maintaining|having|being|strong|excellent|good|proven|solid|effective)\s+(?=\S)/i;
+  const foldSkill = (x) => String(x || '').toLowerCase().replace(/&/g, ' and ').replace(/\([^)]*\)/g, ' ').replace(/[^a-z0-9+#]+/g, ' ').trim();
+
+  /** One line's items with the ones that say nothing new taken out. */
+  function mergeSkillItems(items, otherRows) {
+    const cleaned = [];
+    for (const raw of items) {
+      let x = String(raw).trim();
+      if (LEAD_VERB.test(x)) { x = x.replace(LEAD_VERB, ''); x = x.charAt(0).toUpperCase() + x.slice(1); }
+      if (!x || FILLER.test(foldSkill(x))) continue;
+      const f = foldSkill(x);
+      if (cleaned.some((y) => { const g = foldSkill(y); return g === f || g === f + 's' || g + 's' === f; })) continue;
+      cleaned.push(x);
+    }
+    const elsewhere = [].concat(...(otherRows || []).map((r) => r.items)).map(foldSkill);
+    const inside = (a, b) => a !== b && (' ' + b + ' ').indexOf(' ' + a + ' ') !== -1;
+    return cleaned.filter((x) => {
+      const f = foldSkill(x);
+      if (!f) return false;
+      return !cleaned.some((y) => inside(f, foldSkill(y))) && !elsewhere.some((g) => inside(f, g) || g === f);
+    });
+  }
+
+  // Tool names as their makers write them.
+  const NAMES = [
+    [/\bGitHub Action\b(?!s)/g, 'GitHub Actions'],
+    [/\bGithub\b/g, 'GitHub'], [/\bGitlab\b/g, 'GitLab'], [/\bJavascript\b/g, 'JavaScript'], [/\bTypescript\b/g, 'TypeScript'],
+    [/\bPowerBI\b/g, 'Power BI'], [/\bpower bi\b/gi, 'Power BI'], [/\bPostgresql\b/gi, 'PostgreSQL'], [/\bMongodb\b/g, 'MongoDB'], [/\bPytorch\b/g, 'PyTorch'],
+    [/\bTensorflow\b/g, 'TensorFlow'], [/\bNode\.JS\b/g, 'Node.js'], [/\bFastApi\b/g, 'FastAPI'], [/\bLinkedin\b/g, 'LinkedIn'],
+  ];
+  const fixNames = (t) => NAMES.reduce((s, [re, to]) => s.replace(re, to), String(t || ''));
+
+  const BULLET = /^(\s*(?:[•●▪◦‣∙·]|-|\*)\s+)(.*)$/;
+
+  // ---- the posting's own names, cleaned --------------------------------
+  // A careers page titled "Careers at Eucalyptus" gave the letter "the
+  // Senior Product Designer position at Careers at Eucalyptus"; a title
+  // scraped with its place gave "Senior Product Designer - CRO, London, UK"
+  // under the name.
+  function cleanEmployerName(v) {
+    return String(v || '').replace(/^\s*(?:careers?|jobs?|work|working|life|join us)\s+(?:at|@|with)\s+/i, '')
+      .replace(/^\s*join\s+(?=[A-Z])/, '')
+      .replace(/\s*(?:[-|–:]\s*)?(?:careers?|jobs?|job board|careers page|hiring)\s*$/i, '')
+      // "NextRoll Inc." is "NextRoll" in a sentence: the legal suffix gave
+      // the letter "at NextRoll Inc.." and "NextRoll Inc. Sells the ...".
+      .replace(/,?\s+(?:Inc\.?|Incorporated|LLC|L\.L\.C\.|Ltd\.?|Limited|plc|PLC|GmbH|S\.A\.?|B\.V\.?|Corp\.?|Corporation|Pty\.? Ltd\.?)\s*$/i, '').trim();
+  }
+  const PLACE_END = /(?:\s*[,|–-]\s*(?:[Rr]emote|[Hh]ybrid|[Oo]n[- ]?[Ss]ite|[Ii]n[- ][Oo]ffice))+\s*$|\s*,\s*[A-Z][\w .'-]{1,40}(?:,\s*(?:UK|U\.K\.|US|USA|[A-Z]{2}|United Kingdom|United States|Ireland|England|Scotland|Wales|Germany|France|Netherlands|Spain|Italy|Portugal|Belgium|Switzerland|Sweden|Denmark|Norway|Finland|Poland|Austria|Canada|Australia|India|Singapore))\s*$/;
+  function cleanJobTitle(v, location) {
+    let t = String(v || '').trim();
+    const loc = String(location || '').toLowerCase();
+    // ", London, UK" first, then ", London" when London is where the job is.
+    for (let i = 0; i < 3 && PLACE_END.test(t); i++) t = t.replace(PLACE_END, '').trim();
+    const m = /^(.*\S)(?:\s*[,|]\s*|\s+[-–]\s+)([A-Z][\w .'-]{1,40})$/.exec(t);
+    if (m && loc && loc.indexOf(m[2].toLowerCase()) !== -1) t = m[1];
+    return t;
+  }
+
+  // The header block: one headline under the name. A second one ("Software
+  // Engineer | Go and AI", written by another pass) is dropped; it held
+  // "|" and was taken for the contact line, which broke the header.
+  const CONTACTISH = (t) => /@|https?:\/\/|www\.|\+?\d[\d\s().-]{6,}/.test(t)
+    || /\b[\w-]+\.(?:com|io|dev|app|me|net|org|ai|co)\b/i.test(t);
+  // THE HEADER TEXT AS THE DOCX SHOWS IT. The preview and Copy show the
+  // text, and it still read "Email: ..." and "EU citizen, no visa
+  // sponsorship needed" after the DOCX header had been shortened.
+  const SHORT_RTW = [
+    [/^\s*(?:irish|british) citizen,? (?:with )?full right to work in the uk and ireland\b.*$/i, 'UK & Ireland work authorised'],
+    [/^\s*(?:eu|european union|eea) citizen\b.*$/i, 'EU work authorised'],
+  ];
+  // A US job, and the profile says you can work there: "US work
+  // authorised", as short as "EU work authorised".
+  const US_RTW = 'US work authorised';
+  const RTW_SEG = /^\s*(?:(?:irish|british|eu|european union|eea|[a-z]+) citizen\b.*(?:sponsorship|right to work|authori[sz]ed).*|(?:uk & ireland|eu|us) work authorised|uk & irish work rights|no sponsorship needed|authori[sz]ed to work in the (?:us|usa|united states)\b.*)$/i;
+  function tidyContactLine(line, o) {
+    if (!CONTACTISH(line) || !/[|·]/.test(line)) return line;
+    const opts = o || {};
+    const segs = line.split(/\s*[|·]\s*/).map((x) => x.trim()).filter(Boolean).map((x) => {
+      const lab = /^(?:e-?mail|phone|mobile|tel|linkedin|github|portfolio|website)\s*:\s*(.+)$/i.exec(x);
+      if (lab) x = lab[1].trim();
+      if (opts.usJob && opts.usAuthorised && RTW_SEG.test(x)) return US_RTW;
+      const r = SHORT_RTW.find(([re]) => re.test(x));
+      return r ? r[1] : x;
+    });
+    return segs.join('  |  ');
+  }
+
+  function oneHeadline(lines, o) {
+    const first = lines.findIndex((l) => l.trim());
+    if (first < 0) return lines;
+    const out = lines.slice(0, first + 1);
+    let headlines = 0, i = first + 1;
+    for (; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (!t) { out.push(lines[i]); continue; }
+      if (/^[A-Z][A-Z &/-]{3,}$/.test(t)) break;       // first section heading
+      if (CONTACTISH(t)) { out.push(tidyContactLine(lines[i], o)); continue; }
+      headlines++;
+      if (headlines === 1) out.push(lines[i].replace(PLACE_END, '').replace(PLACE_END, '').trimEnd());
+      // any further headline line is dropped
+    }
+    return out.concat(lines.slice(i));
+  }
+
+  // "..., enhancing overall system efficiency and user experience." A
+  // clause bolted on to fill a line, with no number and only vague words,
+  // says nothing the bullet did not; it is cut.
+  const VAGUE = /\b(overall|efficiency|experience|decision making|ownership|accessibility|reliability|effectively|seamless|robust|impactful|value|quality|engagement|collaboration|communication|teams?|performance|productivity|best practices?)\b/i;
+  function cutPadding(text) {
+    // ", enhancing ..." and "... and enhancing ..." at the end alike.
+    const m = /^(.*?\S)(?:,\s+|\s+and\s+)((?:enhancing|improving|ensuring|boosting|driving|fostering|supporting|covering|strengthening|demonstrating|showcasing)\b[^,.;]*)\.?\s*$/i.exec(text);
+    if (!m || /\d/.test(m[2]) || !VAGUE.test(m[2]) || m[1].length < 50) return text;
+    return m[1].replace(/[,;]\s*$/, '') + '.';
+  }
+  // A lone "Contract." bullet goes back after the job title above it, as
+  // "(Contract)": a bullet of one word reads as a broken line.
+  const EMP_BULLET = /^\s*(?:[•●▪◦‣∙·]|-|\*)\s*(contract|contractor|part[\s-]?time|freelance|temporary|fixed[\s-]?term|interim|internship|secondment)\.?\s*$/i;
+  const ROLE_DATE = /\b(?:19|20)\d{2}\b|\bpresent\b/i;
+  function employmentTypeOnTitle(lines) {
+    const out = lines.slice();
+    for (let i = 0; i < out.length; i++) {
+      const m = EMP_BULLET.exec(out[i]);
+      if (!m) continue;
+      let t = i - 1;
+      while (t >= 0 && !out[t].trim()) t--;
+      if (t < 0 || BULLET.test(out[t])) continue;
+      // The title line, not the company-and-dates line.
+      if (ROLE_DATE.test(out[t]) && t > 0 && !ROLE_DATE.test(out[t - 1])) { /* title above dates */ }
+      const label = m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase();
+      if (!/\((?:contract|part|freelance|temporary|fixed|interim|intern|secondment)/i.test(out[t])) {
+        const tab = out[t].indexOf('\t');
+        out[t] = tab === -1 ? out[t].replace(/\s*$/, '') + ' (' + label + ')' : out[t].slice(0, tab).replace(/\s*$/, '') + ' (' + label + ')' + out[t].slice(tab);
+      }
+      out.splice(i, 1);
+      i--;
+    }
+    return out;
+  }
+  // A WORD THAT IS NO TOOL. "React, TypeScript, Java, Frontend and
+  // GraphQL", "Python, js and PyTorch": a fragment like "js" or "Frontend"
+  // in a list of tools reads as a slip and is taken out. A tool in a
+  // bullet's list is a claim about that work, so one your profile never
+  // names goes too, even when the posting asks for it: "(Python, Node.js,
+  // iOS and C++)" on a back-end bullet, "React Native" on a web tool
+  // (4 Nov). The posting's word was never yours to claim there. With no
+  // profile to check against, only the fragments go.
+  const NOT_A_TOOL = /^(?:js|ts|ui|ux|api|apis|frontend|backend|front[- ]end|back[- ]end|fullstack|full[- ]stack|coding|programming|software|development|technology|tools?)$/i;
+  function dropUnnamedTools(text, corpus, jobWords) {
+    const has = (w) => !corpus || new RegExp('(^|[^a-z0-9+#.])' + w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z0-9+#])', 'i').test(corpus);
+    // A full stop belongs to a name only with a letter after it ("Node.js"):
+    // "GraphQL. The old tool..." is a name and the next sentence.
+    // "iOS", "macOS" and "jQuery" start lower-case and are names too.
+    const ITEM = '(?:[A-Z](?:[\\w+#-]|\\.(?=\\w))*(?:\\s[A-Z](?:[\\w+#-]|\\.(?=\\w))*)?|[a-z]+[A-Z][\\w+#-]*|js|ts|[a-z][\\w-]*\\.js)';
+    const LIST = new RegExp('\\b(' + ITEM + '(?:,\\s+' + ITEM + ')+,?\\s+and\\s+' + ITEM + ')(?![\\w+#-]|\\.\\w)', 'g');
+    return String(text).replace(LIST, (list, _l, at, whole) => {
+      // Places, offices and teams are facts, not tools.
+      if (/\b(?:across|between|from|to)\s*$/i.test(whole.slice(0, at)) || /^\s*(?:offices?|markets?|countries|regions?|cities|sites?|teams?|hubs?)\b/i.test(whole.slice(at + list.length))) return list;
+      const items = list.split(/,\s+|,?\s+and\s+/).map((x) => x.trim()).filter(Boolean);
+      if (items.length < 3) return list;
+      const keep = items.filter((x) => /^(?:apis?|ui|ux)$/i.test(x) || (!NOT_A_TOOL.test(x) && has(x)));
+      // Most of the list must be known tools, or it is not a list of tools.
+      if (keep.length === items.length || keep.length < 2 || keep.length * 2 < items.length) return list;
+      return keep.length === 2 ? keep[0] + ' and ' + keep[1] : keep.slice(0, -1).join(', ') + ' and ' + keep[keep.length - 1];
+    });
+  }
+  // AN INTERNATIONAL NUMBER WITHOUT ITS TRUNK ZERO: "+353 087 426 1508"
+  // is "+353 87 426 1508", "+44 (0)20" is "+44 20"; Italy (+39) keeps its
+  // 0. NOT APPLIED to the CV or letter: the DOCX writes the trunk zero on
+  // purpose (docx-generator.js normalizePhoneToken), because ATS parsers
+  // read "+353 087 426 1508" as a phone and miss "+353 87 426 1508". Kept
+  // for any place that needs the dialling form.
+  function fixPhones(text) {
+    return String(text || '').replace(/(^|[^\w+])\+(\d{1,3})(\s*\(0\)\s*|[\s.-]+0[\s.-]*)(?=\d)/g, (m0, pre, cc, sp) => (
+      /^(?:39|378|379)$/.test(cc) ? m0 : pre + '+' + cc + ' '));
+  }
+  const ARTICLES = [[/\b(an?) (LLMs|APIs|SDKs|GPUs|KPIs)\b/g, (m0, a, w) => a + ' ' + w.slice(0, -1)]];
+  const fixArticles = (t) => ARTICLES.reduce((s, [re, to]) => s.replace(re, to), t);
+
+  // The old closing line, in the new words: "Interested in applying this
+  // experience to the X role, bringing 9 years of relevant experience that
+  // meets the position's stated experience requirement." reads as a
+  // template. The role stays named (an ATS looks for it there).
+  const OLD_CLOSE = /\s*Interested in applying (?:this|my|these) (?:experience|skills?) to the (.+?) role(?:,\s*bringing \d+ years of relevant experience[^.]*)?\./gi;
+
+  /**
+   * The CV, polished. opts.keep: the job's keywords (never cut).
+   * Returns { text, changes: [what changed] }.
+   */
+  const WORD_NAMED_TOOL = /^(?:segment|heap|mode|linear|monday|notion|front|basecamp|loom|pitch|close|gong|outreach|clay)$/i;
+  const SKILL_FRAGMENT = {
+    'cross functional': 'Cross-functional Collaboration',
+    'cross-functional': 'Cross-functional Collaboration',
+    'analytical ability': 'Analytical Skills',
+    'analytical abilities': 'Analytical Skills',
+    'communication ability': 'Communication',
+    'problem solving ability': 'Problem Solving',
+  };
+
+  // ── NEVER INSIDE A NOUN PHRASE (12 Nov) ─────────────────────────────
+  // "cutting annual (operational efficiency) infrastructure cost": the
+  // posting's word was dropped between an adjective and its noun. After an
+  // ordinary lower-case word, a word in brackets goes only where the phrase
+  // ends: before punctuation, the end, or a joining word such as "in",
+  // "for" or "and". After a tool's name it reads as meant: "GitHub Actions
+  // (CI/CD) pipelines".
+  const MID_PHRASE = (rest) => /^\s+[A-Za-z]/.test(rest)
+    && !/^\s+(?:in|on|for|with|and|or|but|by|to|across|from|at|of|that|which|who|so|while|within|into|using|via|through|after|before|during|over|under|as|then|than|cutting|reducing|saving|leading)\b/i.test(rest);
+
+  // ── WHERE A POSTING'S WORD MAY GO BESIDE YOURS (25 Nov) ─────────────
+  // A Lumos CV read "Authored (Documentation) the Terraform modules" and
+  // "Replaced Jenkins with GitHub (version control) Actions": the word sat
+  // after the opening verb, and inside a product's name. An ATS checker
+  // marked the CV down for it. Never after the bullet's first word, never
+  // after a past-tense verb, never between two words of a name.
+  function GLOSS_FITS(body, at, hit) {
+    if (at === 0) return false;
+    // Never beside a bracket already there: "(MLOps) (distributed
+    // systems at scale, ...)" stacked two (Terzo CV, 25 Nov).
+    if (/^\s*\(/.test(body.slice(at + hit.length)) || /\)\s*$/.test(body.slice(0, at))) return false;
+    if (/^[A-Za-z]+ed$/.test(hit) && !/^[A-Z]{2,}/.test(hit)) return false;
+    const rest = body.slice(at + hit.length);
+    if (/^[A-Z0-9]/.test(hit) && /^\s+[A-Z][\w.+#-]*/.test(rest) && !/^\s+(?:I|A)\b/.test(rest)) return false;
+    return true;
+  }
+
+  // ── THE SAME BULLET UNDER TWO ROLES (25 Nov) ────────────────────────
+  // Two Citi roles both read "Replaced a 40 tab Excel reporting pack..."
+  // and "Trained 24 analysts...", one with "reducing", the other
+  // "lowering". A recruiter reads a copied line as padding. The later copy
+  // goes (the first, more recent role keeps it), unless that would leave a
+  // role with no bullet at all.
+  const SIG_WORDS = (t) => new Set(String(t).toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length >= 4 || /\d/.test(w)));
+  function sameAs(a, b) {
+    const A = SIG_WORDS(a), B = SIG_WORDS(b);
+    if (A.size < 5 || B.size < 5) return false;
+    let both = 0;
+    for (const w of A) if (B.has(w)) both++;
+    return both / Math.min(A.size, B.size) >= 0.75;
+  }
+  function experienceRoles(lines) {
+    const roles = [];
+    let inExp = false, cur = null, lastWasBullet = false;
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; cur = null; continue; }
+      if (isHeading(t)) { inExp = false; continue; }
+      if (!inExp || !t) continue;
+      if (BULLET.test(lines[i])) {
+        if (!cur) { cur = { bullets: [] }; roles.push(cur); }
+        cur.bullets.push(i); lastWasBullet = true;
+      } else {
+        if (lastWasBullet || !cur) { cur = { bullets: [] }; roles.push(cur); }
+        lastWasBullet = false;
+      }
+    }
+    return roles.filter((r) => r.bullets.length);
+  }
+  // A ROLE WHOSE ONLY BULLET IS A COPY (Lumos PDF, 25 Nov): Citi's Junior
+  // Analyst role carried the Data Analyst role's "Replaced a 40 tab Excel
+  // reporting pack" word for word, so one piece of work was claimed twice.
+  // Its own bullet comes back from your profile when the profile has one
+  // the CV does not already use; otherwise the copy goes and the role
+  // stands on its title and dates.
+  function ownBulletFromProfile(lines, r, profileText, used) {
+    if (!profileText) return '';
+    let s = r.bullets[0] - 1;
+    while (s >= 0 && lines[s].trim() && !BULLET.test(lines[s]) && !isHeading(lines[s].trim())) s--;
+    const head = lines.slice(s + 1, r.bullets[0]).map((l) => l.split('\t')[0].trim()).filter((l) => l.length >= 4 && !/\d{4}/.test(l));
+    const title = head.find((l) => !/^(?:january|february|march|april|may|june|july|august|september|october|november|december)\b/i.test(l) && l !== head[0]) || head[0];
+    if (!title) return '';
+    const P = String(profileText).split('\n');
+    const core = title.replace(/\s*\([^)]*\)\s*$/, '').trim().toLowerCase();
+    for (let k = 0; k < P.length; k++) {
+      if (BULLET.test(P[k]) || P[k].toLowerCase().indexOf(core) === -1) continue;
+      for (let j = k + 1; j < P.length && j < k + 30; j++) {
+        if (!P[j].trim()) continue;
+        const m = BULLET.exec(P[j]);
+        if (!m) { if (j > k + 3) break; continue; }
+        if (!used.some((u) => sameAs(u, m[2]))) return m[2].trim();
+      }
+    }
+    // The profile's saved experience is JSON (the popup passes it that
+    // way): the role's own entry runs from its title to the next "}",
+    // and its bullets are the sentences quoted inside it.
+    const flat = String(profileText);
+    let from = flat.toLowerCase().indexOf(core);
+    while (from !== -1) {
+      const close = flat.indexOf('}', from);
+      const entry = flat.slice(from, close === -1 ? from + 3000 : close);
+      const said = entry.match(/"((?:[^"\\]|\\.){40,500})"/g) || [];
+      for (const q of said) {
+        const s = JSON.parse(q).replace(/^\s*(?:[•●▪◦‣∙·]|-|\*)\s+/, '').trim();
+        if (/^[A-Z][a-z]+/.test(s) && /\s/.test(s) && !used.some((u) => sameAs(u, s))) return s;
+      }
+      from = flat.toLowerCase().indexOf(core, from + core.length);
+    }
+    return '';
+  }
+  function noRepeatedBullets(lines, changes, profileText) {
+    const roles = experienceRoles(lines);
+    // A copy is swapped for that role's own bullet from your profile; with
+    // none found it stays. A bullet is never deleted (25 Nov).
+    const swap = new Map();
+    const seen = [];
+    const all = roles.flatMap((r) => r.bullets.map((i) => BULLET.exec(lines[i])[2]));
+    for (const r of roles) {
+      for (const i of r.bullets) {
+        const body = BULLET.exec(lines[i])[2];
+        if (seen.some((s) => sameAs(s, body))) {
+          const own = ownBulletFromProfile(lines, r, profileText, all.concat(seen, [...swap.values()]));
+          if (own) { swap.set(i, own); seen.push(own); continue; }
+        }
+        seen.push(body);
+      }
+    }
+    if (!swap.size) return lines;
+    changes.push('repeated bullet');
+    return lines.map((l, i) => (swap.has(i) ? BULLET.exec(l)[1] + swap.get(i) : l));
+  }
+
+  // ── ONE TENSE IN A ROLE (25 Nov) ─────────────────────────────────────
+  // "Deliver ranking model improvements" and "Hold primary on-call" sat
+  // among "Cut", "Rewrote" and "Rebuilt" in one role. Where most of a
+  // role's bullets open in the past tense, the rest follow.
+  const PRESENT_OPENER = { deliver: 'Delivered', manage: 'Managed', own: 'Owned', lead: 'Led', build: 'Built', run: 'Ran', hold: 'Held', design: 'Designed', develop: 'Developed', maintain: 'Maintained', support: 'Supported', drive: 'Drove', oversee: 'Oversaw', write: 'Wrote', partner: 'Partnered', mentor: 'Mentored', coordinate: 'Coordinated', create: 'Created', analyse: 'Analysed', analyze: 'Analyzed', automate: 'Automated', monitor: 'Monitored', review: 'Reviewed', handle: 'Handled', implement: 'Implemented', deploy: 'Deployed', operate: 'Operated', train: 'Trained', produce: 'Produced', provide: 'Provided', serve: 'Served', work: 'Worked', collaborate: 'Collaborated', ship: 'Shipped', architect: 'Architected', define: 'Defined', establish: 'Established', present: 'Presented', report: 'Reported', test: 'Tested', investigate: 'Investigated', resolve: 'Resolved' };
+  let PAST_FORMS = null;
+  function oneTenseInARole(lines, changes) {
+    const out = lines.slice();
+    let changed = false;
+    for (const r of experienceRoles(lines)) {
+      const first = r.bullets.map((i) => (/^([A-Za-z]+)/.exec(BULLET.exec(out[i])[2]) || [])[1] || '');
+      if (!PAST_FORMS) PAST_FORMS = new Set(Object.values(IRREGULAR_PAST).concat(Object.values(PRESENT_OPENER)).map((w) => w.toLowerCase()));
+      const past = first.filter((w) => /[a-z]ed$/i.test(w) || PAST_FORMS.has(w.toLowerCase())).length;
+      if (past * 2 < first.length) continue;
+      r.bullets.forEach((i, k) => {
+        const to = PRESENT_OPENER[first[k].toLowerCase()];
+        if (!to || !/^[A-Z]/.test(first[k])) return;
+        const m = BULLET.exec(out[i]);
+        out[i] = m[1] + to + m[2].slice(first[k].length);
+        changed = true;
+      });
+    }
+    if (changed) changes.push('tense');
+    return out;
+  }
+
+  // ── A SUMMARY ABOUT THE JOB APPLIED FOR (25 Nov) ────────────────────
+  // An IT Security Analyst CV's summary cited a credit-risk reporting
+  // suite, while the bullet about leading security architecture through an
+  // ISO 27001 pre-audit sat further down. An ATS checker read the CV as a
+  // data analyst's. Where the summary's achievement names none of what the
+  // posting asks for and a bullet of yours names several, that bullet's
+  // work becomes the achievement. Your own words; nothing new is claimed.
+  function summaryForTheJob(lines, asked, changes) {
+    const want = (asked || []).map((x) => String(x || '').trim()).filter((x) => x.length >= 2);
+    if (want.length < 3) return lines;
+    const at = lines.findIndex((l) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE|PERSONAL STATEMENT)$/i.test(l.trim()));
+    if (at === -1) return lines;
+    let end = at + 1;
+    while (end < lines.length && !isHeading(lines[end].trim())) end++;
+    while (end > at + 1 && !lines[end - 1].trim()) end--;   // the blank line before the next heading stays
+    const para = lines.slice(at + 1, end).join(' ').replace(/\s+/g, ' ').trim();
+    if (!para) return lines;
+    const T = root.KeywordTaxonomy;
+    const hits = (text) => want.filter((k) => {
+      if (new RegExp('(?:^|[^\\w+#])' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w+#])', 'i').test(text)) return true;
+      if (T && typeof T.appearsIn === 'function') { try { return T.appearsIn(text, k); } catch (e) {} }
+      return false;
+    }).length;
+    const sentences = para.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || [para];
+    if (sentences.length < 3) return lines;
+    // The opener and the "Bringing this experience..." close stay.
+    const closeAt = sentences.findIndex((s) => /^\s*Bringing this experience to\b/i.test(s));
+    const last = closeAt === -1 ? sentences.length : closeAt;
+    if (last < 2) return lines;
+    const middle = sentences.slice(1, last).join('').trim();
+    // The role's own words count most: "security" in "IT Security Analyst".
+    const role = closeAt === -1 ? '' : (/to the (.+?) role/i.exec(sentences[closeAt]) || [])[1] || '';
+    const roleWords = role.toLowerCase().split(/[^a-z0-9+#]+/).filter((w) => w.length >= 4 && !/^(?:senior|junior|lead|principal|staff|analyst|engineer|developer|manager|specialist|associate|officer|consultant|administrator|intern|graduate|head|director)$/.test(w));
+    const named = (w, text) => new RegExp('(?:^|[^a-z])' + w, 'i').test(text);
+    const score = (text) => hits(text) + 2 * roleWords.filter((w) => named(w, text)).length;
+    // Kept when it already speaks to the job as well as any bullet could.
+    // A summary that never names the role's field gives way to any bullet
+    // that does and says more; otherwise it needs a clear margin.
+    const offField = roleWords.length && !roleWords.some((w) => named(w, middle));
+    let best = null, bestHits = score(middle) + (offField ? 0 : 1);
+    for (const r of experienceRoles(lines)) {
+      for (const i of r.bullets) {
+        const raw = BULLET.exec(lines[i])[2];
+        const b = raw.replace(/\s*\([^)]*\)/g, '').trim();
+        if (b.length > 240) continue;
+        const n = score(raw);
+        if (n > bestHits) { best = b; bestHits = n; }
+      }
+    }
+    if (!best) return lines;
+    const rebuilt = [sentences[0].trim(), best.replace(/[.;,\s]*$/, '.')].concat(sentences.slice(last).map((s) => s.trim())).join(' ');
+    changes.push('summary for the job');
+    return lines.slice(0, at + 1).concat([rebuilt], lines.slice(end));
+  }
+
+  // ── A REQUIREMENT IS NOT A VERB (12 Nov) ────────────────────────────
+  // "Ability to understand complex technical ecosystems" in a Stripe ad
+  // came back as "Understood complex technical ecosystems by architecting
+  // a UK retailer's migration...": the posting's line grafted on as the
+  // bullet's opening, with the real work demoted to a "by ...ing" clause.
+  // The graft goes; the work leads, in the past tense.
+  const IRREGULAR_PAST = { lead: 'Led', build: 'Built', run: 'Ran', write: 'Wrote', drive: 'Drove', make: 'Made', take: 'Took', set: 'Set', cut: 'Cut', put: 'Put', bring: 'Brought', buy: 'Bought', sell: 'Sold', teach: 'Taught', win: 'Won', grow: 'Grew', hold: 'Held', keep: 'Kept', send: 'Sent', spend: 'Spent', meet: 'Met', find: 'Found', give: 'Gave', begin: 'Began', choose: 'Chose', deal: 'Dealt', shape: 'Shaped', rewrite: 'Rewrote', rebuild: 'Rebuilt', oversee: 'Oversaw', undertake: 'Undertook' };
+  const GRAFT = /^(?:Understood|Demonstrated|Showed|Showcased|Exhibited|Displayed|Possessed|Proved|Evidenced|Applied (?:an? |my )?(?:ability|understanding|knowledge)|Leveraged (?:an? |my )?(?:ability|understanding|knowledge|expertise))\b[^,;.]{0,90}?\bby ([a-z]{3,}ing)\b\s*/;
+  function graftPast(gerund) {
+    const stem = gerund.replace(/ing$/, '');
+    for (const base of [stem, stem + 'e', stem.replace(/(.)\1$/, '$1')]) if (IRREGULAR_PAST[base]) return IRREGULAR_PAST[base];
+    return stem.charAt(0).toUpperCase() + stem.slice(1) + (/e$/.test(stem) ? 'd' : 'ed');
+  }
+  // A lower-case gloss left inside a noun phrase by an earlier run
+  // ("annual (operational efficiency) infrastructure cost") comes out.
+  const strayGloss = (s) => String(s || '').replace(/(^|[^\w-])([a-z][a-z-]*) \(([a-z][a-z /-]{3,40})\)(?=( [A-Za-z][\s\S]*)$)/g, (m0, pre, w, g, rest) => (MID_PHRASE(rest) ? pre + w : m0));
+  function noGraftedAbility(body) {
+    body = strayGloss(body);
+    const m = GRAFT.exec(String(body || ''));
+    if (!m) return body;
+    return graftPast(m[1]) + ' ' + body.slice(m[0].length);
+  }
+  // The same graft inside a letter sentence: "I also understood complex
+  // technical ecosystems by architecting..." -> "I also architected...".
+  const LETTER_GRAFT = /\b(I(?: also)?) (?:understood|demonstrated|showed|showcased|exhibited|displayed|proved)\b[^,;.]{0,90}?\bby ([a-z]{3,}ing)\b/g;
+  const letterGraftOut = (l) => strayGloss(l).replace(LETTER_GRAFT, (m0, who, ger) => who + ' ' + graftPast(ger).toLowerCase());
+
+  function polishCv(text, opts) {
+    const o = opts || {};
+    const changes = [];
+    let lines = String(text || '').split('\n');
+    const before = lines.join('\n');
+    // A US job where the profile says you can work in the US.
+    let usAuthorised = false;
+    if (o.usJob && typeof o.authorisedFor === 'function') {
+      try { usAuthorised = o.authorisedFor('Are you authorised to work in the United States?') === 'Yes'; } catch (e) {}
+    }
+    lines = employmentTypeOnTitle(oneHeadline(lines, { usJob: !!o.usJob, usAuthorised }));
+    if (lines.join('\n') !== before) changes.push('headline');
+    lines = lines.map((l) => {
+      const m = BULLET.exec(l);
+      if (!m) return l.replace(OLD_CLOSE, (m0, title) => ' Bringing this experience to the ' + (cleanJobTitle(title) || title) + ' role.');
+      // ", ...through effective communication" bolts a keyword onto real work.
+      const plain = claimPadding(m[2].replace(/,?\s+through effective (?:communication|collaboration|stakeholder management)(?: of [^,.]*)?(?=[,.]|$)/i, ''));
+      const t = tightenBullet(cutPadding(dropUnnamedTools(noGraftedAbility(plain), o.profileText || '', o.keep)), o.keep);
+      if (t !== m[2]) changes.push('bullet');
+      return m[1] + t;
+    });
+    // The employer's own name is not one of your skills ("Domain & Tools:
+    // New Relic, ..." on a CV for New Relic), unless your profile names it.
+    const employer = cleanEmployerName(o.company || '');
+    if (employer && !(o.profileText && new RegExp('\\b' + esc(employer) + '\\b', 'i').test(o.profileText))) {
+      const skillsAt = lines.findIndex((l) => /^\s*(?:TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|CORE COMPETENCIES)\s*$/i.test(l));
+      if (skillsAt !== -1) {
+        for (let i = skillsAt + 1; i < lines.length && !/^[A-Z][A-Z &/]{3,}$/.test(lines[i].trim()); i++) {
+          const m = /^(\s*[^:]{1,40}:\s*)(.*)$/.exec(lines[i]);
+          if (!m) continue;
+          // "DataKind At DataKind" (5 Nov): any item naming the employer.
+          const items = m[2].split(/\s*,\s*/).filter((x) => x && !new RegExp('(?:^|[^\\w])' + esc(employer) + '(?![\\w])', 'i').test(x));
+          if (items.join(', ') !== m[2]) { lines[i] = items.length ? m[1] + items.join(', ') : ''; changes.push('employer not a skill'); }
+        }
+      }
+    }
+    lines = noCutOffBullets(lines, changes);
+    lines = noAdjacentClaims(lines, o.profileText || '', changes);
+    lines = educationYearOnly(lines, changes);
+    // olderRolesCondensed no longer runs (25 Nov): every bullet is kept,
+    // as the server's RULE 11b says. Tailoring rewrites a bullet; it
+    // never takes one away.
+    lines = noPerksInSkills(lines, o.posting || "", o.profileText || "", changes);
+    lines = backedSkillsOnly(lines, o.profileText || '', changes, o.asked);
+    lines = noRepeatedBullets(lines, changes, o.profileText || "");
+    lines = oneTenseInARole(lines, changes);
+    lines = postingWordBesideYours(lines, o.asked, changes);
+    lines = summaryForTheJob(lines, o.asked, changes);
+    lines = toolsYouUsed(lines, changes);
+    lines = skillLinesWithTheirPeers(lines, changes);
+    lines = conceptsOutOfToolRows(lines, changes);
+    lines = headlineYouCanBack(lines, o.profileText || '', changes);
+    lines = skillsAPersonWrites(lines, changes);
+    const labelled = skillsForTheFocus(tidyLabelledSkills(labelSkills(lines)), o.careerFocus, changes);
+    if (labelled.join('\n') !== lines.join('\n')) changes.push('skills');
+    let out = labelled.join('\n');
+    const named = fixArticles(fixNames(out));
+    if (named !== out) changes.push('names');
+    out = named;
+    return { text: out, changes, changed: out !== before };
+  }
+
+  // ── ONLY SKILLS YOU CAN SHOW ──────────────────────────────────────────
+  // The AlphaSense CV (2 Nov) listed Intune, Equipment Lifecycle and Device
+  // Management under Domain: the posting's words, named nowhere in the
+  // profile or the work above. An ATS scores them; the recruiter asks about
+  // them and finds nothing. A skill stays when the profile records it or the
+  // CV's own experience shows it ("Major Incident Management" stands on an
+  // incident-management bullet). Spoken languages are left alone, and when
+  // most of the list would go the profile is too thin to judge by.
+  // ── A PERK IS NOT A SKILL (Lumos PDF, 25 Nov) ────────────────────────
+  // "FSA, HSA, T-Mobile" and "Core Competencies: Employee Assistance
+  // Program (EAP)" reached the Skills section of an IT Security CV: the
+  // posting's benefits list (health accounts, the EAP, a phone discount)
+  // read as keywords. A benefit never goes on a CV, asked for or not; and a
+  // word the posting uses only in its benefits, company blurb or legal
+  // text (T-Mobile, a parent company) goes too, unless your CV or profile
+  // shows it. Any skills line left empty comes off.
+  const PERK = /^(?:fsas?|hsas?|eap|employee assistance program(?: \(eap\))?|health savings accounts?(?: \(hsas?\))?|flexible spending accounts?(?: \(fsas?\))?|401\s*\(?k\)?(?: plan)?|403\s*\(?b\)?|pto|paid time off|paid holidays|dental|vision|health insurance|life insurance|disability insurance|wellness(?: program)?|tuition (?:reimbursement|assistance)|parental leave|maternity leave|paternity leave|stock options|espp|rsus?|referral bonus(?:es)?|commuter benefits?|gym (?:membership|attendance)|bonus options?|employee discounts?|discounts?)$/i;
+  const NOT_THE_JOB = new Set(['company', 'benefits', 'legal', 'application', 'working-conditions']);
+  function noPerksInSkills(lines, posting, profileText, changes) {
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return lines;
+    let end = at + 1;
+    while (end < lines.length && !/^[A-Z][A-Z &/]{3,}$/.test(lines[end].trim())) end++;
+    const evidence = lines.slice(0, at).concat(lines.slice(end)).join('\n') + '\n' + (profileText || '');
+    const has = (text, term) => new RegExp('(?:^|[^\\w+#])' + esc(term) + '(?![\\w+#])', 'i').test(text);
+    let segs = null;
+    const J = root.JDRequirements;
+    if (posting && J && typeof J.segment === 'function') { try { segs = J.segment(posting); } catch (e) { segs = null; } }
+    const onlyOutsideTheJob = (term) => {
+      if (!segs || !segs.length) return false;
+      const where = segs.filter((s) => has(s.text, term));
+      return where.length > 0 && where.every((s) => NOT_THE_JOB.has(s.section));
+    };
+    const out = lines.slice();
+    let changed = false;
+    for (let i = at + 1; i < end; i++) {
+      const m = /^(\s*[^:]{1,40}:\s*)(.*)$/.exec(out[i]);
+      if (!m || /languages?|spoken/i.test(m[1])) continue;
+      const items = m[2].split(/\s*,\s*/).filter(Boolean);
+      const kept = items.filter((item) => {
+        const term = item.trim();
+        const bare = term.replace(/\s*\([^)]*\)\s*$/, '').trim();
+        if (PERK.test(term) || PERK.test(bare)) return false;
+        if (has(evidence, bare)) return true;
+        return !onlyOutsideTheJob(bare);
+      });
+      if (kept.length !== items.length) { out[i] = kept.length ? m[1] + kept.join(', ') : ''; changed = true; }
+    }
+    if (!changed) return lines;
+    changes.push('perk not a skill');
+    return out.filter((l, i) => !(i > at && i < end && l === '' && lines[i] !== ''));
+  }
+
+  // ── YOUR TOOLS STAY IN YOUR BULLETS (Terzo CV, 25 Nov) ───────────────
+  // The rewrite turned "AWS microservices on EKS" into "AWS (cloud
+  // infrastructure) microservices", "service-level objectives" into
+  // "formal reliability targets", and left out the Jenkins to GitHub
+  // Actions and ArgoCD bullet on a job asking for CI/CD. An ATS checker
+  // then read Kubernetes, CI/CD and SLO as "in skills, absent from the
+  // work". Two rules, from your own saved bullets only:
+  //   1. A rewritten bullet that lost a tool your own bullet named goes
+  //      back to your own words (the rewrite rule the tailoring is given:
+  //      "keep the candidate's original sentence unchanged instead").
+  //   2. A bullet of yours the rewrite left out comes back under its role
+  //      (one per role, roles under five bullets) when it shows something
+  //      the posting asks for that nothing else in the experience shows.
+  // Nothing is invented: every word comes from your profile.
+  function profileBullets(opts) {
+    const out = [];
+    const push = (employer, body) => {
+      const s = String(body || '').replace(/^\s*(?:[•●▪◦‣∙·]|-|\*)\s+/, '').trim();
+      if (employer && s.length >= 30 && /\s/.test(s)) out.push({ employer: String(employer).trim(), body: s });
+    };
+    for (const job of [].concat(opts.experience || [])) {
+      if (!job || typeof job !== 'object') continue;
+      const employer = job.company || job.employer || job.organisation || job.organization || job.company_name || '';
+      for (const key of ['bullets', 'achievements', 'responsibilities', 'highlights', 'description', 'details', 'accomplishments']) {
+        const v = job[key];
+        if (Array.isArray(v)) v.forEach((x) => push(employer, typeof x === 'string' ? x : (x && (x.text || x.description)) || ''));
+        else if (typeof v === 'string') v.split(/\n|(?:^|\s)•\s/).forEach((x) => push(employer, x));
+      }
+    }
+    if (opts.baseCv) for (const b of cvBulletEmployers(opts.baseCv)) push(b.employer, b.body);
+    return out;
+  }
+  const sameEmployer = (a, b) => { const x = String(a).toLowerCase().trim(), y = String(b).toLowerCase().trim(); return !!x && !!y && (x === y || x.indexOf(y) === 0 || y.indexOf(x) === 0); };
+  function toolsIn(text) {
+    const T = root.KeywordTaxonomy;
+    if (!T || typeof T.sweep !== 'function') return [];
+    try {
+      return T.sweep(text).map((x) => x.label).filter((l) => !VAGUE_SKILL.test(l) && (() => { try { return TOOL_KIND.has(T.categoryOf(l)); } catch (e) { return false; } })());
+    } catch (e) { return []; }
+  }
+  function yourToolsStay(text, opts) {
+    const o = opts || {};
+    const mine = profileBullets(o);
+    if (!mine.length) return text;
+    const T = root.KeywordTaxonomy;
+    const shows = (hay, term) => (T && typeof T.appearsIn === 'function' ? (() => { try { return T.appearsIn(hay, term); } catch (e) { return false; } })() : new RegExp('(?:^|[^\\w])' + esc(term) + '(?![\\w])', 'i').test(hay));
+    const lines = String(text || '').split('\n');
+    // Each experience bullet, with its role's employer and last line.
+    const roles = [];
+    let inExp = false, employer = '', prevBullet = true, cur = null;
+    lines.forEach((raw, i) => {
+      const t = raw.trim();
+      if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; prevBullet = true; return; }
+      if (isHeading(t)) { inExp = false; return; }
+      if (!inExp || !t) return;
+      const b = BULLET.exec(raw);
+      if (b) { if (cur) cur.bullets.push(i); prevBullet = true; return; }
+      if (prevBullet) { employer = t.split('\t')[0].trim(); cur = { employer, bullets: [], head: i }; roles.push(cur); }
+      cur.last = i;
+      prevBullet = false;
+    });
+    const share1 = (a, b) => { const A = [...SIG_WORDS(a)]; const B = SIG_WORDS(b); return A.length ? A.filter((w) => B.has(w)).length / A.length : 0; };
+    const share = (a, b) => Math.max(share1(a, b), share1(b, a));
+    // The word itself: the taxonomy files on-call with incident response,
+    // and a rewrite that kept only the second still lost the first.
+    const literal = (hay, term) => new RegExp('(?:^|[^\\w-])' + esc(term) + '(?![\\w-])', 'i').test(hay);
+    const implied = (hay, term) => shows(hay, term) || (T && typeof T.impliedIn === 'function' && (() => { try { return T.impliedIn(hay, term); } catch (e) { return false; } })());
+    const asked = (o.asked || []).map((x) => String(x || '').trim()).filter((x) => x.length > 1);
+    const out = lines.slice();
+    const used = new Set();
+    let changed = false;
+    // 1. A rewrite that lost your tool.
+    for (const r of roles) {
+      for (const i of r.bullets) {
+        const m = BULLET.exec(out[i]);
+        let best = null, score = 0;
+        mine.forEach((s, k) => { if (!sameEmployer(s.employer, r.employer)) return; const sc = share(s.body, m[2]); if (sc > score) { score = sc; best = k; } });
+        if (best === null || score < 0.5) continue;
+        used.add(best);
+        // A tool you named, or a word the posting asks for (on-call), that
+        // your bullet had and the rewrite lost.
+        const lost = toolsIn(mine[best].body).filter((tool) => !shows(m[2], tool))
+          .concat(asked.filter((term) => literal(mine[best].body, term) && !literal(m[2], term)));
+        if (lost.length) { out[i] = m[1] + mine[best].body; changed = true; }
+      }
+    }
+    // 2. EVERY BULLET IS KEPT (25 Nov, server RULE 11b): "i never asked to
+    // remove bullets". Where a role came back with fewer bullets than your
+    // profile gives it, the ones the rewrite left out come back, in your
+    // order. Only as many as are missing, so a rewrite that changed a
+    // bullet's words past recognition is never doubled.
+    const adds = [];
+    for (const r of roles) {
+      const own = [];
+      mine.forEach((s, k) => { if (sameEmployer(s.employer, r.employer) && !own.some((j) => share(mine[j].body, s.body) >= 0.8)) own.push(k); });
+      let missing = own.length - r.bullets.length;
+      if (missing <= 0) continue;
+      const matched = (k) => r.bullets.some((i) => share(mine[k].body, BULLET.exec(out[i])[2]) >= 0.5);
+      const lead = r.bullets.length ? BULLET.exec(out[r.bullets[0]])[1] : '• ';
+      own.forEach((k, n) => {
+        if (missing <= 0 || used.has(k) || matched(k)) return;
+        // After the bullet that holds your previous one, else the role's end.
+        let at = r.bullets.length ? r.bullets[r.bullets.length - 1] : r.last;
+        for (let p = n - 1; p >= 0; p--) {
+          const hit = r.bullets.find((i) => share(mine[own[p]].body, BULLET.exec(out[i])[2]) >= 0.5);
+          if (hit !== undefined) { at = hit; break; }
+        }
+        used.add(k); missing--;
+        adds.push({ at, seq: adds.length, line: lead + mine[k].body });
+      });
+    }
+    adds.sort((a, b) => b.at - a.at || b.seq - a.seq).forEach((a) => { out.splice(a.at + 1, 0, a.line); changed = true; });
+    return changed ? out.join('\n') : text;
+  }
+
+  // ── THE SKILLS SECTION, READ LAST (Terzo CV, 25 Nov) ─────────────────
+  // "Domain: SLO, Containerisation, ..., Security, Architecture, Policy,
+  // Ray, Tradeoffs, Automation" and a lower-case "observability": words
+  // from the posting's prose ("Privacy Policy", "technical tradeoffs") and
+  // a tool (Ray) nothing in the CV or profile shows. This runs after the
+  // keyword top-up, so nothing puts them back:
+  //   - a lone word that names no skill a recruiter could ask about goes;
+  //   - a named tool goes unless the CV's work or your profile shows it
+  //     (a practice the posting asks for, like SLOs, stays);
+  //   - a lower-case item gets its capital ("Observability").
+  const VAGUE_SKILL = /^(?:security|architecture|policy|policies|tradeoffs?|trade-offs?|automation|ai|technology|innovation|strategy|quality|scale|scalability|performance|reliability|efficiency|operations|delivery|execution|impact|growth|excellence|best practices|systems?|platforms?|infrastructure|engineering|development|solutions?|processes?|tools?|tooling|data)$/i;
+  const TOOL_KIND = new Set(['Programming Languages', 'Programming', 'Frameworks', 'Cloud & DevOps', 'Machine Learning', 'Data Engineering', 'Databases', 'Distributed Systems', 'Security Tools', 'Tools']);
+  function skillsARecruiterReads(text, opts) {
+    const o = opts || {};
+    const lines = String(text || '').split('\n');
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return text;
+    let end = at + 1;
+    while (end < lines.length && !/^[A-Z][A-Z &/]{3,}$/.test(lines[end].trim())) end++;
+    const evidence = lines.slice(0, at).concat(lines.slice(end)).join('\n') + '\n' + (o.profileText || '');
+    const thin = String(o.profileText || '').length < 200;
+    const T = root.KeywordTaxonomy;
+    const shown = (term) => {
+      if (T && typeof T.appearsIn === 'function') { try { if (T.appearsIn(evidence, term)) return true; } catch (e) {} }
+      return new RegExp('(?:^|[^\\w+#])' + esc(term) + '(?![\\w+#])', 'i').test(evidence);
+    };
+    // A product name: one capitalised word or a CamelCase name, in a tool
+    // category. An acronym (SLO, CDC) is a practice as often as a product.
+    const namedTool = (term) => /^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*$/.test(term) && !SOFT_SKILL_ITEM.test(term)
+      && !/(?:i[sz]ation|ing|ity|ment|ance|ence|ics|ism|ture|ure|ops)$/i.test(term)
+      && T && typeof T.categoryOf === 'function' && (() => { try { return TOOL_KIND.has(T.categoryOf(term)); } catch (e) { return false; } })();
+    const out = lines.slice();
+    let changed = false;
+    for (let i = at + 1; i < end; i++) {
+      const m = /^(\s*[^:]{1,40}:\s*)(.*)$/.exec(out[i]);
+      if (!m || /languages?|spoken/i.test(m[1])) continue;
+      const items = m[2].split(/\s*,\s*/).filter(Boolean);
+      const kept = items.filter((item) => {
+        const term = item.trim().replace(/\s*\([^)]*\)\s*$/, '');
+        if (VAGUE_SKILL.test(term)) return false;
+        if (!thin && namedTool(term) && !shown(term)) return false;
+        return true;
+      }).map((item) => (/^[a-z][a-z]/.test(item) && !/[A-Z]/.test(item) ? item.charAt(0).toUpperCase() + item.slice(1) : item));
+      if (kept.join(', ') !== items.join(', ')) { out[i] = kept.length ? m[1] + kept.join(', ') : ''; changed = true; }
+    }
+    if (!changed) return text;
+    return out.filter((l, i) => !(i > at && i < end && l === '' && lines[i] !== '')).join('\n');
+  }
+
+  const SECTION_HEAD = /^[A-Z][A-Z &/]{3,}$/;
+  const SOFT_SKILL_ITEM = /^(?:communication(?: skills)?|written communication|verbal communication|leadership|collaboration|cross[- ]functional collaboration|teamwork|team ?work|decision[- ]making|problem[- ]solving|critical thinking|innovation|creativity|adaptability|flexibility|time management|prioriti[sz]ation|stakeholder management|stakeholder engagement|attention to detail|mentoring|coaching|negotiation|presentation(?: skills)?|interpersonal skills|ownership|initiative|accountability|emotional intelligence|conflict resolution|relationship building|customer focus|organi[sz]ation(?:al skills)?)$/i;
+  const MODIFIER = /^(?:major|advanced|senior|enterprise|strategic|end[- ]to[- ]end|modern|effective|hands[- ]on|applied|core)\s+/i;
+  // A certification, licence or clearance is a fact about you, not a
+  // skill: "CompTIA Security+" on a Skills line reads as holding it (5 Nov).
+  // One the profile does not name never goes on the CV.
+  const CREDENTIAL = /(?:^|[^\w])(?:CompTIA\b|Security\+|Network\+|A\+(?![\w+])|CISSP|CISM|CISA|CCSP|CEH\b|OSCP|CCNA|CCNP|CCIE|PMP\b|PRINCE2|CSM\b|CSPO|CPA\b|ACCA|ACA\b|AAT\b|CGMA|CMA\b|CIA\b|CIMA\b|CFA\b|FRM\b|GIAC|ITIL\s*(?:v?\d|Foundation|Expert)|Six Sigma (?:Green|Black) Belt|\w*\s*certifi(?:ed|cations?|cates?)\b|licen[cs]ed\b|\blicen[cs]e\b|security clearance|chartered\b)/i;
+  function backedSkillsOnly(lines, profileText, changes, asked) {
+    if (!profileText) return lines;
+    // A term the posting asks for stays: the skills section is where a
+    // requirement is a statement about you, and taking it off is what left
+    // the gauge under 100% (5 Nov). What the posting never asked for and
+    // nothing shows still goes.
+    const askedSet = new Set((asked || []).map((k) => String(k || '').toLowerCase().trim()).filter(Boolean));
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return lines;
+    let end = at + 1;
+    while (end < lines.length && !SECTION_HEAD.test(lines[end].trim())) end++;
+    const evidence = lines.slice(0, at).concat(lines.slice(end)).join('\n') + '\n' + profileText;
+    const T = root.KeywordTaxonomy;
+    const shown = (term) => {
+      if (T && typeof T.appearsIn === 'function') { try { return T.appearsIn(evidence, term); } catch (e) {} }
+      return new RegExp('(?:^|[^\\w+#])' + esc(term) + '(?![\\w+#])', 'i').test(evidence);
+    };
+    // SOFT SKILLS STAY, AND WORK THAT SHOWS A SKILL BACKS IT. The rule
+    // took only the exact word as proof, so "Led the incident review" did
+    // not back Leadership, HIPAA and ISO 27001 did not back Compliance,
+    // and a whole Professional line (Communication, Leadership,
+    // Collaboration, Decision Making) went: 16% coverage on 5 Nov. A soft
+    // skill is never a tool claim, and a skill the work implies is backed;
+    // a tool the profile never names (Intune) still goes.
+    const implied = (term) => { if (T && typeof T.impliedIn === 'function') { try { return T.impliedIn(evidence, term); } catch (e) {} } return false; };
+    const soft = (term) => SOFT_SKILL_ITEM.test(term)
+      || (T && typeof T.categoryOf === 'function' && (() => { try { return T.categoryOf(term) === 'Soft Skills'; } catch (e) { return false; } })());
+    const backed = (item) => {
+      const term = item.replace(/\s*\([^)]*\)\s*$/, '').trim();
+      if (!term) return true;
+      if (CREDENTIAL.test(term) && !shown(term)) return false;
+      // A product named like an ordinary word ("Segment", "Heap") is the
+      // posting's verb or noun far more often than the tool: Stripe's
+      // "segment" put a data tool on the CV nobody had used (12 Nov).
+      if (WORD_NAMED_TOOL.test(term) && !shown(term)) return false;
+      if (askedSet.has(term.toLowerCase()) || askedSet.has(item.trim().toLowerCase())) return true;
+      if (T && typeof T.keyOf === 'function' && askedSet.size) {
+        try { const key = T.keyOf(term); if ([...askedSet].some((a) => T.keyOf(a) === key)) return true; } catch (e) {}
+      }
+      if (shown(term) || shown(item.trim()) || soft(term) || implied(term)) return true;
+      const plain = term.replace(MODIFIER, '');
+      return plain !== term && plain.split(/\s+/).length >= 2 && shown(plain);
+    };
+    const out = lines.slice();
+    let total = 0, dropped = 0;
+    for (let i = at + 1; i < end; i++) {
+      const m = /^(\s*[^:]{1,40}:\s*)(.*)$/.exec(out[i]);
+      if (!m || /languages?|spoken/i.test(m[1])) continue;
+      const items = m[2].split(/\s*,\s*/).filter(Boolean);
+      const kept = items.filter(backed);
+      total += items.length; dropped += items.length - kept.length;
+      out[i] = kept.length ? m[1] + kept.join(', ') : '';
+    }
+    if (!dropped || dropped > total * 0.6) return lines;
+    changes.push('unbacked skill');
+    return out.filter((l, i) => !(i > at && i < end && l === '' && lines[i] !== ''));
+  }
+
+  // ── SKILLS A PERSON WOULD WRITE ───────────────────────────────────────
+  // The GitLab CV (6 Nov) had a 29-item "Professional" line holding "June
+  // 2025", "Programming", "Information Technology" and "IP" beside Okta,
+  // Jamf Pro, macOS and Windows. Two fixes, for any posting: an item that
+  // is a date or a word that names no skill comes off, and identity,
+  // endpoint and workspace tools sitting on a catch-all line move to a
+  // "Security & IT" line of their own when there are three or more.
+  const NOT_A_SKILL = /^(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{4}|(?:19|20)\d{2}|q[1-4]\s+\d{4}|programming|information|information technology|technology|technologies|ip|tools?|skills?|software|systems?|experience|knowledge|various|etc\.?)$/i;
+  const SECURITY_IT = /^(?:okta|ldap|active directory|office 365|microsoft 365|office 365 \(microsoft 365\)|exchange online|exchange|sharepoint|teams administration|group polic(?:y|ies)|iis|dns|dhcp|tcp\/ip|networking(?: concepts)?|server hardening|service desk|help ?desk|it support|windows server|azure ad(?: connect)?|intune|vpn|firewalls?|backup|disaster recovery|azure ad|entra id|sso|single sign-on|saml|scim|oauth|jamf(?: pro)?|fleetdm|intune|kandji|mdm|mobile device management|endpoint management|endpoint security|device management|google workspace|g suite|microsoft 365|office 365|windows|macos|ios|android|chromeos|devsecops|identity and access management|iam|zero trust|siem|edr|xdr|crowdstrike|sentinelone|vulnerability management|patch management|telemetry|1password|yubikey|mfa|multi-factor authentication)$/i;
+  function skillsAPersonWrites(lines, changes) {
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return lines;
+    let end = at + 1;
+    while (end < lines.length && !isHeading(lines[end].trim())) end++;
+    const out = lines.slice();
+    const rows = [];
+    for (let k = at + 1; k < end; k++) {
+      const m = /^(\s*)([A-Z][\w &/+-]{1,30}):\s*(.*)$/.exec(out[k]);
+      if (m) rows.push({ k, head: m[1] + m[2] + ': ', label: m[2].trim(), items: m[3].split(/\s*,\s*/).filter(Boolean) });
+    }
+    if (!rows.length) return lines;
+    let changed = false;
+    for (const r of rows) {
+      if (/^languages?$/i.test(r.label)) continue;
+      const kept = r.items.filter((x) => !NOT_A_SKILL.test(x.trim()));
+      if (kept.length !== r.items.length) { r.items = kept; changed = true; }
+    }
+    // "Version Control" under Risk & Compliance: a tool on the wrong line
+    // goes to the line its group has, when the CV has one.
+    for (const r of rows) {
+      if (!/^risk/i.test(r.label)) continue;
+      const risk = GROUPS.find(([g]) => g === 'Risk & Compliance')[1];
+      for (const x of r.items.slice()) {
+        if (risk.test(x)) continue;
+        const g = GROUPS.find(([, re]) => re.test(x));
+        const to = g && rows.find((y) => y.label === g[0]);
+        if (to && to !== r) { r.items = r.items.filter((y) => y !== x); if (!to.items.includes(x)) to.items.push(x); changed = true; }
+      }
+    }
+    const catchAll = rows.filter((r) => /^(?:professional|domain|core competencies|additional(?: skills)?|other|key skills|competencies)$/i.test(r.label));
+    const moving = [];
+    for (const r of catchAll) for (const x of r.items) if (SECURITY_IT.test(x.trim())) moving.push(x);
+    let sec = rows.find((r) => /^security(?: & it)?$/i.test(r.label));
+    if (moving.length >= 3 || (sec && moving.length)) {
+      for (const r of catchAll) r.items = r.items.filter((x) => moving.indexOf(x) === -1);
+      if (sec) { for (const x of moving) if (!sec.items.some((y) => y.toLowerCase() === x.toLowerCase())) sec.items.push(x); }
+      else {
+        const after = rows.find((r) => /cloud|devops/i.test(r.label)) || rows.find((r) => !catchAll.includes(r)) || rows[0];
+        sec = { k: after.k + 0.5, head: 'Security & IT: ', label: 'Security & IT', items: [...new Set(moving)], fresh: true };
+        rows.push(sec);
+      }
+      changed = true;
+    }
+    // Languages close the section: a skills line under them reads as an
+    // afterthought ("Security & IT" below Languages, 6 Nov).
+    const langRow = rows.find((r) => /^languages?$/i.test(r.label));
+    const lastRowK = Math.max(...rows.map((r) => r.k));
+    if (langRow && rows.some((r) => r !== langRow && r.k > langRow.k && r.items.length)) {
+      const others = rows.filter((r) => r !== langRow).sort((a, b) => a.k - b.k);
+      const slots = rows.map((r) => r.k).filter((k) => Number.isInteger(k)).sort((a, b) => a - b);
+      // Re-seat the rows in order, Languages in the last slot.
+      const order = others.filter((r) => Number.isInteger(r.k)).concat([langRow]);
+      const fresh = rows.filter((r) => !Number.isInteger(r.k));
+      order.forEach((r, i) => { r.k = slots[i]; });
+      fresh.forEach((r) => { if (r.k > langRow.k) r.k = slots[slots.length - 2] + 0.5; });
+      void lastRowK;
+      changed = true;
+    }
+    if (!changed) return lines;
+    changes.push('skills a person writes');
+    const result = [];
+    for (let i = 0; i < out.length; i++) {
+      const r = rows.find((x) => x.k === i);
+      if (r) { if (r.items.length) result.push(r.head + r.items.join(', ')); }
+      else result.push(out[i]);
+      const extra = rows.find((x) => x.fresh && x.k === i + 0.5);
+      if (extra && extra.items.length) result.push(extra.head + extra.items.join(', '));
+    }
+    return result;
+  }
+
+  // ── THE POSTING'S WORD BESIDE YOUR OWN ────────────────────────────────
+  // The IT Operations & Security Lead CV (5 Nov) listed Kubernetes and
+  // Identity and Access Management in Skills only, while its bullets said
+  // "47 AWS microservices on EKS" and "across access control": the same
+  // work in other words. A requirement no bullet names gets the posting's
+  // word beside your own, once, in the first bullet whose prose shows it:
+  // "on EKS (Kubernetes)". Only where your term IS the posting's (EKS is
+  // Kubernetes), never a guess, at most one per bullet and four per CV.
+  const INSTANCE_OF = [
+    ['Kubernetes', ['EKS', 'AKS', 'GKE', 'OpenShift']],
+    ['Apache Spark', ['PySpark', 'Spark SQL']],
+    ['Spark', ['PySpark', 'Spark SQL']],
+    ['Identity and Access Management', ['role-based access control', 'access control', 'Okta', 'Azure AD', 'Entra ID', 'single sign-on']],
+    ['IAM', ['role-based access control', 'access control', 'Okta', 'Azure AD', 'Entra ID', 'single sign-on']],
+    ['Access Management', ['role-based access control', 'access control']],
+    ['Infrastructure as Code', ['Terraform', 'CloudFormation', 'Pulumi']],
+    ['CI/CD', ['GitHub Actions', 'GitLab CI', 'CircleCI', 'ArgoCD', 'Jenkins']],
+    ['Incident Response', ['incident review', 'on-call', 'postmortem', 'post-mortem']],
+    ['Observability', ['Prometheus', 'Grafana', 'Datadog', 'OpenTelemetry']],
+    ['Machine Learning', ['PyTorch', 'TensorFlow', 'scikit-learn', 'XGBoost']],
+    ['Containerization', ['Docker']],
+    ['Microservices', ['microservice']],
+  ];
+  function postingWordBesideYours(lines, asked, changes) {
+    const want = (asked || []).map((x) => String(x || '').trim()).filter(Boolean);
+    if (!want.length) return lines;
+    const out = lines.slice();
+    const bullets = [];
+    let inExp = false;
+    for (let i = 0; i < out.length; i++) {
+      const t = out[i].trim();
+      if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; continue; }
+      if (isHeading(t)) { inExp = false; continue; }
+      if (inExp && BULLET.test(out[i])) bullets.push(i);
+    }
+    if (!bullets.length) return lines;
+    const touched = new Set();
+    let added = 0;
+    // THE LIMITS HOLD ACROSS RUNS. This pass runs again on every preview
+    // and download. It forgot the word it had already put in a bullet, so
+    // the second run gave the same bullet another ("GitHub Actions (CI/CD)
+    // pipelines and Prometheus (observability)") and the file downloaded
+    // was not the one previewed (9 Nov). A bullet that already carries one
+    // of these words counts as done, and counts toward the four.
+    let already = 0;
+    const GLOSS = new RegExp('\\((?:' + INSTANCE_OF.map(([label]) => esc(label)).join('|') + ')\\)', 'i');
+    for (const i of bullets) if (GLOSS.test(out[i])) { touched.add(i); already++; }
+    for (const term of want) {
+      if (added + already >= 4) break;
+      const entry = INSTANCE_OF.find(([label]) => label.toLowerCase() === term.toLowerCase());
+      if (!entry) continue;
+      // The literal word, as an ATS reads it: "access control" counting
+      // as Identity and Access Management for the gauge is not the
+      // posting's word on the page.
+      const literal = new RegExp('(?:^|[^\\w])' + esc(term) + '(?![\\w])', 'i');
+      if (bullets.some((i) => literal.test(out[i]))) continue;
+      for (const i of bullets) {
+        if (touched.has(i)) continue;
+        const m = BULLET.exec(out[i]);
+        let done = false;
+        for (const own of entry[1]) {
+          const re = new RegExp('(^|[^\\w-])(' + esc(own) + ')(?![\\w-])', 'i');
+          const hit = re.exec(m[2]);
+          if (!hit) continue;
+          const at = hit.index + hit[1].length;
+          // In prose only: a "(...)" tool list already says it in its own way.
+          const before = m[2].slice(0, at);
+          if ((before.match(/\(/g) || []).length > (before.match(/\)/g) || []).length) continue;
+          if (/^\s*\(/.test(m[2].slice(at + hit[2].length))) continue;
+          if (/^[a-z]/.test(hit[2]) && MID_PHRASE(m[2].slice(at + hit[2].length))) continue;
+          if (!GLOSS_FITS(m[2], at, hit[2])) continue;
+          const word = /^[A-Z][a-z]+(?: (?:and|[a-z]+))+$/.test(term) && /^[a-z]/.test(hit[2]) ? term.toLowerCase() : term;
+          out[i] = m[1] + m[2].slice(0, at + hit[2].length) + ' (' + word + ')' + m[2].slice(at + hit[2].length);
+          touched.add(i); added++; done = true;
+          break;
+        }
+        if (done) break;
+      }
+    }
+    // ── IN THE BULLET THAT SHOWS IT, NOT ONLY IN SKILLS (9 Nov) ─────────
+    // Fifteen requirements were added to a CV and all fifteen went to the
+    // Skills section: a list of the posting's words with no work behind
+    // them, which is what a recruiter calls keyword stuffing. A
+    // requirement goes into the experience section when a bullet already
+    // shows that very work in other words:
+    //   - the same thing under another name takes the posting's name
+    //     ("monthly close reporting" -> "month-end close reporting")
+    //   - work that is an instance of it gets the posting's word beside
+    //     it ("a four-week live test (A/B testing)", "built in PyTorch
+    //     (deep learning)")
+    // Only from the taxonomy's exact cues, never a guess; one per bullet,
+    // six per CV; a requirement no bullet shows stays in Skills.
+    const T = root.KeywordTaxonomy;
+    const SAME_AS = [
+      ['Month-End Close', ['monthly close', 'month end close', 'monthly closing', 'month-end closing']],
+      ['Year-End Close', ['annual close', 'year end close']],
+      ['CI/CD', ['continuous integration and delivery', 'continuous integration and deployment']],
+      ['Stakeholder Management', ['managing stakeholders', 'stakeholder relationships']],
+    ];
+    const said = (text, term) => {
+      if (new RegExp('(?:^|[^\\w])' + esc(term) + '(?![\\w])', 'i').test(text)) return true;
+      if (T && typeof T.appearsIn === 'function') { try { return T.appearsIn(text, term); } catch (e) {} }
+      return false;
+    };
+    // A phrase of ordinary words is written in lower case mid-sentence
+    // ("month-end close"); a name or an acronym keeps its capitals.
+    // "pipeline (Automation)": one ordinary noun is lower case too.
+    const lower = (term) => (/ /.test(term) ? term.split(' ').map((w) => (/^[A-Z][a-z]+(?:-[A-Z][a-z]+)*$/.test(w) ? w.toLowerCase() : w)).join(' ')
+      : /^[A-Z][a-z]+(?:tion|ment|ance|ence|ity|ing|ure|ics)$/.test(term) ? term.toLowerCase() : term);
+    const anyGloss = new RegExp('\\((?:' + want.concat(INSTANCE_OF.map(([l]) => l)).map((x) => esc(x)).join('|') + ')\\)', 'i');
+    for (const i of bullets) if (!touched.has(i) && anyGloss.test(out[i])) { touched.add(i); already++; }
+    for (const term of want) {
+      if (added + already >= 6) break;
+      if (INSTANCE_OF.some(([label]) => label.toLowerCase() === term.toLowerCase())) continue;
+      if (CREDENTIAL.test(term) || SOFT_SKILL.test(term)) continue;
+      if (bullets.some((i) => said(out[i], term))) continue;
+      // The same thing under another name: the posting's name replaces it.
+      const same = SAME_AS.find(([label]) => label.toLowerCase() === term.toLowerCase());
+      let done = false;
+      if (same) {
+        for (const i of bullets) {
+          const m = BULLET.exec(out[i]);
+          for (const own of same[1]) {
+            const hit = new RegExp('(^|[^\\w-])(' + esc(own) + ')(?![\\w-])', 'i').exec(m[2]);
+            if (!hit) continue;
+            const at = hit.index + hit[1].length;
+            const word = /^[A-Z]/.test(hit[2]) && at === 0 ? term : lower(term);
+            out[i] = m[1] + m[2].slice(0, at) + word + m[2].slice(at + hit[2].length);
+            added++; done = true;
+            break;
+          }
+          if (done) break;
+        }
+      }
+      if (done) continue;
+      // An instance of it: the posting's word beside your own.
+      const group = T && typeof T.groupOf === 'function' ? T.groupOf(term) : null;
+      const cues = (T && T.IMPLIED_BY && (T.IMPLIED_BY[group ? group[0] : term] || T.IMPLIED_BY[term])) || [];
+      if (!cues.length) continue;
+      const stems = term.toLowerCase().split(/[^a-z]+/).filter((w) => w.length >= 5).map((w) => w.slice(0, 6));
+      for (const i of bullets) {
+        if (touched.has(i)) continue;
+        const m = BULLET.exec(out[i]);
+        for (const cue of cues) {
+          // The cue starts a word and runs to the end of it.
+          const hit = new RegExp('(^|[^\\w-])(' + esc(cue) + '[\\w-]*)', 'i').exec(m[2]);
+          if (!hit) continue;
+          // "reconciliations (reconciliation)" says the same word twice.
+          if (stems.some((s) => hit[2].toLowerCase().includes(s))) continue;
+          const at = hit.index + hit[1].length;
+          const before = m[2].slice(0, at);
+          if ((before.match(/\(/g) || []).length > (before.match(/\)/g) || []).length) continue;
+          if (/^\s*\(/.test(m[2].slice(at + hit[2].length))) continue;
+          if (/^[a-z]/.test(hit[2]) && MID_PHRASE(m[2].slice(at + hit[2].length))) continue;
+          if (!GLOSS_FITS(m[2], at, hit[2])) continue;
+          out[i] = m[1] + m[2].slice(0, at + hit[2].length) + ' (' + lower(term) + ')' + m[2].slice(at + hit[2].length);
+          touched.add(i); added++; done = true;
+          break;
+        }
+        if (done) break;
+      }
+    }
+    if (added) changes.push('posting word in bullet');
+    return added ? out : lines;
+  }
+
+  // ── A SKILL LINE OF ONE, AND THE SAME LINE TWICE ──────────────────────
+  // After the posting's requirements were added, an accountant's skills
+  // read "Tools: Excel, SQL" and "Tools & Platforms: NetSuite, ERP" as two
+  // lines, and "Analytics & Reporting: SOX" as a line of one under a
+  // "Finance" line holding every other accounting term (9 Nov). A reader
+  // sees a list assembled by a machine. So:
+  //   - "Tools" and "Tools & Platforms" (or "Platforms") are one line
+  //   - a line of one joins the line most of whose items are its kind
+  // Nothing is dropped or reworded; Languages and Soft Skills stay put.
+  function skillLinesWithTheirPeers(lines, changes) {
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return lines;
+    let end = at + 1;
+    while (end < lines.length && !isHeading(lines[end].trim())) end++;
+    const rows = [];
+    for (let k = at + 1; k < end; k++) {
+      const m = /^(\s*)([A-Z][\w &/+-]{1,30}):\s*(.*)$/.exec(lines[k]);
+      if (m) rows.push({ k, head: m[1] + m[2] + ': ', label: m[2].trim(), items: m[3].split(/\s*,\s*/).filter(Boolean), gone: false });
+    }
+    if (rows.length < 2) return lines;
+    const T = root.KeywordTaxonomy;
+    const cat = (x) => { try { return (T && typeof T.categoryOf === 'function' && T.categoryOf(x)) || ''; } catch (e) { return ''; } };
+    const FIXED = /^(?:languages?|spoken languages?|soft skills|certifications?|interests)$/i;
+    const have = (row, x) => row.items.some((y) => foldSkill(y) === foldSkill(x));
+    let changed = false;
+    const TOOLS = /^(?:tools|platforms|tools (?:&|and) platforms|software|systems)$/i;
+    const tools = rows.filter((r) => TOOLS.test(r.label));
+    if (tools.length > 1) {
+      for (const r of tools.slice(1)) {
+        for (const x of r.items) if (!have(tools[0], x)) tools[0].items.push(x);
+        r.gone = true; changed = true;
+      }
+    }
+    for (const r of rows) {
+      if (r.gone || r.items.length !== 1 || FIXED.test(r.label)) continue;
+      const c = cat(r.items[0]);
+      if (!c) continue;
+      const home = rows.find((o) => o !== r && !o.gone && !FIXED.test(o.label) && o.items.length >= 2
+        && o.items.filter((y) => cat(y) === c).length * 2 >= o.items.length);
+      if (!home) continue;
+      if (!have(home, r.items[0])) home.items.push(r.items[0]);
+      r.gone = true; changed = true;
+    }
+    if (!changed) return lines;
+    changes.push('skill lines joined');
+    const out = [];
+    for (let i = 0; i < lines.length; i++) {
+      const r = rows.find((x) => x.k === i);
+      if (!r) out.push(lines[i]);
+      else if (!r.gone) out.push(r.head + r.items.join(', '));
+    }
+    return out;
+  }
+
+  // ── THE TOOLS YOUR BULLETS NAME, IN YOUR SKILLS ───────────────────────
+  // The Capco Data Engineer CV (2 Nov) listed "Programming: Python, SQL"
+  // while its bullets named PySpark, Presto, Airflow, Kafka and SQL Server:
+  // an ATS reads the skills section first, and a recruiter sees a data
+  // engineer without their tools. A tool named in a bullet's "(...)" or a
+  // project's tool line joins the skills line it belongs on, when the CV
+  // has that line. "Data Pipeline (Data Pipelines)" says one thing once.
+  function toolsYouUsed(lines, changes) {
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return lines;
+    let end = at + 1;
+    while (end < lines.length && !isHeading(lines[end].trim())) end++;
+    const rows = [];
+    for (let k = at + 1; k < end; k++) {
+      const m = /^(\s*)([A-Z][\w &/+-]{1,30}):\s*(.*)$/.exec(lines[k]);
+      if (m) rows.push({ k, head: m[1] + m[2] + ': ', label: m[2].trim(), items: m[3].split(/\s*,\s*/).filter(Boolean) });
+    }
+    if (!rows.length) return lines;
+    let changed = false;
+    for (const r of rows) {
+      r.items = r.items.map((x) => {
+        const p = /^(.+?)\s*\(([^)]+)\)$/.exec(x.trim());
+        if (!p) return x;
+        const a = foldSkill(p[1]), b = foldSkill(p[2]);
+        if (a === b || a + 's' === b || b + 's' === a) { changed = true; return p[1].trim(); }
+        return x;
+      });
+    }
+    const named = [];
+    let inProjects = false;
+    lines.forEach((l, i) => {
+      if (i >= at && i < end) return;
+      const t = l.trim();
+      if (isHeading(t)) { inProjects = /PROJECT/.test(t); return; }
+      const tail = /\(([^()]*(?:\([^)]*\)[^()]*)*)\)\.?\s*$/.exec(t);
+      if (BULLET.test(l) && tail) named.push(...tail[1].split(/\s*,\s*|\s+and\s+/));
+      else if (inProjects && !BULLET.test(l) && l.indexOf('\t') !== -1) named.push(...l.split('\t').pop().split(/\s*,\s*/));
+      // Tools named in the sentence itself ("rebuilding the PySpark and
+      // Presto pipeline"): a capitalised name only, so "risk" or "analytics"
+      // in prose stays prose.
+      if (BULLET.test(l)) {
+        // "Led AI and NLP...": the opening verb is not part of the name, and
+        // the name is read whole after it. "Introduced GitHub Actions
+        // pipelines" was read as "Introduced GitHub", so Skills got
+        // "GitHub" for a bullet about GitHub Actions (9 Nov).
+        let said = BULLET.exec(l)[2];
+        if (/^[A-Z][a-z]+\s+[A-Z]/.test(said)) said = said.replace(/^[A-Z][a-z]+\s+/, '');
+        for (const m of said.matchAll(/\b[A-Z][\w+#.]*[\w+#](?:\s[A-Z][\w+#]*)?/g)) {
+          named.push({ prose: m[0] });
+        }
+      }
+    });
+    const have = new Set([].concat(...rows.map((r) => r.items)).map(foldSkill));
+    for (let x of named) {
+      const prose = typeof x === 'object';
+      x = (prose ? x.prose : x).replace(/\s*\([^)]*\)\s*$/, '').trim();
+      const fx = foldSkill(x);
+      if (!x || x.length > 30 || have.has(fx) || have.has(fx + 's') || have.has(fx.replace(/s$/, ''))) continue;
+      // "AWS Transcribe" beside "AWS" says AWS again.
+      if (/^(?:aws|azure|gcp|google cloud) /.test(fx) && [...have].some((h) => fx.startsWith(h + ' '))) continue;
+      const g = GROUPS.find(([, re]) => re.test(x));
+      if (!g || (prose && (g[0] === 'Risk & Compliance' || /^(?:excel|statistics|analytics)$/i.test(x)))) continue;
+      const row = rows.find((r) => r.label === g[0]) || (g[0] === 'Frameworks' ? rows.find((r) => r.label === 'Programming') : null);
+      if (!row) continue;
+      row.items.push(x);
+      have.add(foldSkill(x));
+      changed = true;
+    }
+    if (!changed) return lines;
+    changes.push('tools from bullets');
+    const out = lines.slice();
+    for (const r of rows) out[r.k] = r.head + r.items.join(', ');
+    return out;
+  }
+
+  // ── A LINE OF TOOLS HOLDS TOOLS ───────────────────────────────────────
+  // "Frameworks: React, GraphQL, Node.js, React Native, Front End" (4 Nov):
+  // Front End is a kind of work, not a framework, and reads as filler in a
+  // list of names. Out of the Programming, Frameworks, Cloud and Data
+  // lines it goes; to the Domain line when the CV has one and says it
+  // nowhere else, so the posting's word is still on the page.
+  const CONCEPT = /^(?:front[- ]?end(?: development)?|back[- ]?end(?: development)?|full[- ]?stack(?: development)?|web development|software development|software engineering|programming|coding|development)$/i;
+  const TOOL_ROW = /^(?:programming|languages & frameworks|frameworks|cloud & devops|cloud|devops|data & ml|data|tools|platforms|technologies)$/i;
+  function conceptsOutOfToolRows(lines, changes) {
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return lines;
+    let end = at + 1;
+    while (end < lines.length && !isHeading(lines[end].trim())) end++;
+    const out = lines.slice();
+    const moved = [];
+    // With no Domain or Professional line to move a concept to, it was
+    // deleted, not moved: a requirement off the CV. One the rest of the CV
+    // already names can still come off the tool line.
+    const hasHome = lines.some((l, k) => k > at && k < end && /^\s*(?:domain|professional|expertise)\s*:/i.test(l));
+    const named = lines.slice(0, at).concat(lines.slice(end)).join('\n');
+    const goesElsewhere = (x) => hasHome || new RegExp('(?:^|[^a-z])' + esc(x.toLowerCase()).replace(/[- ]/g, '[- ]?') + '(?![a-z])', 'i').test(named);
+    for (let k = at + 1; k < end; k++) {
+      const m = /^(\s*)([A-Z][\w &/+-]{1,30}):\s*(.*)$/.exec(out[k]);
+      if (!m || !TOOL_ROW.test(m[2].trim())) continue;
+      const items = m[3].split(/\s*,\s*/).filter(Boolean);
+      const kept = items.filter((x) => !(CONCEPT.test(x.trim()) && goesElsewhere(x.trim())));
+      if (kept.length === items.length || !kept.length) continue;
+      moved.push(...items.filter((x) => !kept.includes(x)));
+      out[k] = m[1] + m[2] + ': ' + kept.join(', ');
+    }
+    if (!moved.length) return lines;
+    const elsewhere = lines.slice(0, at).concat(lines.slice(end)).join('\n');
+    const dom = out.findIndex((l, k) => k > at && k < end && /^\s*(?:domain|professional|expertise)\s*:/i.test(l));
+    const add = moved.filter((x) => !new RegExp('(?:^|[^a-z])' + esc(x.toLowerCase()).replace(/[- ]/g, '[- ]?') + '(?![a-z])', 'i').test(elsewhere))
+      .filter((x) => dom === -1 || !new RegExp('(?:^|,\\s*|:\\s*)' + esc(x) + '(?:\\s*,|$)', 'i').test(out[dom]));
+    if (dom !== -1 && add.length) out[dom] = out[dom].replace(/\s*$/, '') + ', ' + add.join(', ');
+    changes.push('concept in tool line');
+    return out;
+  }
+
+  // ── A HEADLINE YOU CAN BACK ───────────────────────────────────────────
+  // "Data Engineer Informatica Intelligent Data Management Cloud (IDMC) &
+  // ETL Development" under your name names a platform nothing on the CV
+  // shows. The headline keeps the role; the posting's full title stays in
+  // the letter's "Re:" line and the summary, where it reads as the job's
+  // name rather than your claim.
+  const ROLE_END = /^(.*?\b(?:Engineer|Developer|Analyst|Manager|Architect|Scientist|Designer|Consultant|Specialist|Administrator|Lead|Director|Officer))\b\s*[-–—:,|/]?\s+(.+)$/;
+  const TITLE_WORDS = /^(?:development|developer|engineering|cloud|data|management|intelligent|platform|platforms|services|solutions|systems|integration|operations|analytics|senior|junior|lead|team|and|the|of|for|with|remote|hybrid|ii|iii|iv|engineer|developer|analyst|manager|architect|scientist|designer|consultant|specialist|administrator|director|officer)$/i;
+  function headlineYouCanBack(lines, profileText, changes) {
+    if (!profileText) return lines;
+    const first = lines.findIndex((l) => l.trim());
+    let h = first + 1;
+    while (h < lines.length && !lines[h].trim()) h++;
+    if (h >= lines.length || CONTACTISH(lines[h]) || isHeading(lines[h].trim())) return lines;
+    const m = ROLE_END.exec(lines[h].trim());
+    if (!m) return lines;
+    // "Lead Accountant" is one title, not the role "Lead" with a claim
+    // after it: cut there, the headline under your name read "Lead"
+    // (9 Nov). A cut never leaves only a word of rank.
+    if (/^(?:(?:Senior|Junior|Lead|Principal|Staff|Head|Chief|Associate|Assistant|Deputy|Interim|Group|Global)\s*)+$/i.test(m[1].trim())) return lines;
+    // The work and the skills, not the summary, which repeats the title.
+    const evidence = lines.slice(h + 1).filter((l) => BULLET.test(l) || /^\s*[A-Z][\w &/+-]{1,30}:\s/.test(l) || l.indexOf('\t') !== -1).join('\n') + '\n' + profileText;
+    const names = (m[2].match(/[A-Z][A-Za-z0-9+#.]{2,}/g) || []).filter((w) => !TITLE_WORDS.test(w));
+    const unshown = names.filter((w) => !new RegExp('(?:^|[^\\w])' + esc(w) + '(?![\\w])', 'i').test(evidence));
+    if (!unshown.length) return lines;
+    const out = lines.slice();
+    out[h] = m[1];
+    changes.push('headline claim');
+    return out;
+  }
+
+  // ── A CLAIM BOLTED ONTO REAL WORK ─────────────────────────────────────
+  // "Built a speech analysis pipeline, showing familiarity with
+  // AI-assisted development tools by converting patient conversations...",
+  // "Demonstrated initiative and the ability to work independently by
+  // owning the roadmap", "enhancing business intelligence capabilities and
+  // cutting month-end reporting...". Each states a quality the work does
+  // not show, in the posting's words, and is the line a recruiter doubts.
+  // The work stays, said plainly.
+  const ING_PAST = { owning: 'owned', leading: 'led', building: 'built', delivering: 'delivered', managing: 'managed', running: 'ran', driving: 'drove',
+    creating: 'created', designing: 'designed', developing: 'developed', shipping: 'shipped', writing: 'wrote', defining: 'defined', taking: 'took',
+    coordinating: 'coordinated', launching: 'launched', automating: 'automated', mentoring: 'mentored', training: 'trained', resolving: 'resolved',
+    closing: 'closed', replacing: 'replaced', cutting: 'cut', reducing: 'reduced', rebuilding: 'rebuilt', migrating: 'migrated', moving: 'moved',
+    redesigning: 'redesigned', establishing: 'established', introducing: 'introduced', architecting: 'architected', raising: 'raised', ending: 'ended',
+    meeting: 'met', giving: 'gave', bringing: 'brought', enabling: 'enabled', serving: 'served', presenting: 'presented', authoring: 'authored',
+    integrating: 'integrated', converting: 'converted', clearing: 'cleared', automating: 'automated', scaling: 'scaled', securing: 'secured' };
+  const pastOf = (v) => { const p = ING_PAST[String(v).toLowerCase()]; return p ? p.charAt(0).toUpperCase() + p.slice(1) : ''; };
+  function claimPadding(b) {
+    let s = String(b || '');
+    // A duty from the posting stitched in front of the real work (Capco,
+    // 2 Nov): "Worked with cross-functional teams to design, implement,
+    // test and support reliable, scalable data engineering solutions,
+    // closing all but three gaps..." and "Built and optimized data
+    // transformation workflows, ensuring efficient data processing... by
+    // replacing a 40-tab Excel pack". What follows is what was done.
+    s = s.replace(/^(?:Worked|Collaborated|Partnered|Engaged)\s+(?:closely\s+)?with\s+(?:cross[- ]functional\s+)?(?:teams|stakeholders)\s+to\s+(?:\w+,\s+)+(?:\w+\s+)?and\s+\w+\s+[^.;]{3,140}?,\s+(\w+ing)\b/i,
+      (m0, v) => pastOf(v) || m0);
+    s = s.replace(/^(?:Built|Designed|Developed|Created|Delivered|Implemented)(?:\s+and\s+\w+)?\s+[^,.;]{3,80},\s+(?:ensuring|enabling|supporting|delivering)\s+[^.;]{3,200}?\s+by\s+(\w+ing)\b/i,
+      (m0, v) => pastOf(v) || m0);
+    // A posting's phrase as the object, then the real work: "Integrated AI
+    // tools by building a speech analysis pipeline" is "Built a speech
+    // analysis pipeline", "Leveraged modern technologies by migrating..."
+    // is "Migrated...". Only these empty objects; "Implemented caching by
+    // moving reads to Redis" says what was done and stays.
+    s = s.replace(/^(?:Integrated|Leveraged|Applied|Utili[sz]ed|Used|Adopted|Embraced|Implemented|Championed|Drove)\s+(?:(?:new|modern|emerging|innovative|cutting[- ]edge|advanced|generative|gen|data[- ]driven|digital|cloud|automation|AI|ML|LLM|AI[- ]powered|AI[- ]driven)\s+){1,3}(?:tools|technologies|solutions|capabilities|practices|approaches|techniques|methods|platforms)\s+(?:to\s+\w+\s+[^,.;]{0,60}?\s+)?by\s+(\w+ing)\b/i,
+      (m0, v) => pastOf(v) || m0);
+    // The verb that ran beside the one put back reads the same way:
+    // "Replaced a 40-tab Excel pack with dashboards and ending the manual
+    // rebuild" is "...and ended the manual rebuild".
+    // Both "-ing" verbs hung off the same "by", or the bullet arrived that
+    // way: a past-tense opening, then "and ending" with no other "-ing"
+    // word before it for it to run beside ("Led a team building X and
+    // running Y" is left as it is).
+    {
+      const m = /^(\S+)\s(.*?)(,?\s+and\s+)(\w+ing)\b/.exec(s);
+      if (m && ING_PAST[m[4].toLowerCase()] && /(?:ed|Built|Led|Ran|Drove|Wrote|Took|Cut|Rebuilt|Shipped|Set|Won|Grew|Made|Ran|Brought|Kept|Met)$/.test(m[1])
+        && !/\b\w{3,}ing\b/i.test(m[2].replace(/\b(?:during|including|following|bring|string|thing|morning|evening|ceiling|pricing|funding|hosting|testing|reporting|billing|banking|marketing|engineering|training|scheduling|monitoring|alerting|tooling|caching|logging|computing|processing|learning|planning|staging|routing|matching|scoring|ranking|onboarding|offboarding|accounting|auditing|budgeting|forecasting|lending|trading|clearing|recruiting|hiring|messaging|networking|meeting|meetings|setting|settings|warning|warnings)\b/gi, ''))) {
+        s = s.slice(0, m.index + m[0].length - m[4].length) + ING_PAST[m[4].toLowerCase()] + s.slice(m.index + m[0].length);
+      }
+    }
+    // "...leading the incident review, communicating findings effectively
+    // and authoring..." keeps "leading the incident review and authoring".
+    s = s.replace(/,\s+communicating\s+(?:[\w-]+\s+){0,3}effectively\s+and\s+/i, ' and ');
+    // ", showing familiarity with X by converting..." keeps ", converting...".
+    s = s.replace(/,?\s+(?:showing|demonstrating|showcasing|highlighting|reflecting|evidencing)\s+(?:strong\s+|deep\s+|solid\s+|clear\s+)?(?:familiarity|proficiency|expertise|knowledge|competence|experience|understanding|skills?|(?:the\s+)?ability|aptitude|capability|commitment)\s+(?:with|in|of|to|for)\s+[^,.;]*?(?:\s+by\s+(?=\w+ing\b)|(?=[,.;]|$))/i,
+      (m0) => (/\sby\s+$/.test(m0) ? ', ' : ''));
+    // "Demonstrated initiative and the ability to work independently by
+    // owning the roadmap" is "Owned the roadmap".
+    s = s.replace(/^(?:Demonstrated|Showed|Showcased|Displayed|Exhibited)\s+[^,.;]{3,90}?\s+by\s+(\w+ing)\b/i,
+      (m0, v) => (ING_PAST[v.toLowerCase()] ? ING_PAST[v.toLowerCase()].charAt(0).toUpperCase() + ING_PAST[v.toLowerCase()].slice(1) : m0));
+    // "enhancing business intelligence capabilities and cutting..." keeps "cutting...".
+    s = s.replace(/,?\s*\b(?:enhancing|strengthening|improving|boosting|elevating)\s+(?:[\w-]+\s+){0,3}(?:capabilities|capability|competencies|excellence)(?:\s+and\s+(?=\w+ing\b)|(?=[,.;]|$))/i,
+      (m0) => (/\band\s+$/.test(m0) ? (/^,/.test(m0) ? ', ' : ' ') : ''));
+    return s.replace(/\s{2,}/g, ' ').replace(/\s+([,.;])/g, '$1').replace(/,\s*,/g, ',');
+  }
+
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  /**
+   * The cover letter, polished: the date as the reader's country writes
+   * it (opts.usStyle for the US), with no "Date:" label, and LinkedIn in
+   * the header when it was left out (opts.linkedin).
+   */
+
+  // ── A RELATED SKILL IS NOT THE SAME SKILL (3 Dec) ────────────────────
+  //
+  // Quality assurance is not User Acceptance Testing, Agile is not being
+  // a Scrum Master, Jira is not owning a backlog, data validation is not
+  // running test cases, and meeting stakeholders is not executive
+  // leadership. A posting that asks for one of these tempts a rewrite to
+  // claim it from the related work. Each is kept only when your own
+  // profile names it; otherwise it comes out of the CV and the letter.
+  const ADJACENT = [
+    { name: 'Scrum Master', claim: /\bscrum master\b/i, proof: /\bscrum master\b/i },
+    { name: 'Product Owner', claim: /\bproduct owner\b/i, proof: /\bproduct owner\b/i },
+    { name: 'UAT', claim: /\b(?:UAT|user acceptance testing)\b/i, proof: /\b(?:UAT|user acceptance test)/i },
+    { name: 'test cases', claim: /\btest (?:cases?|plans?|scripts?)\b/i, proof: /\btest (?:cases?|plans?|scripts?)\b/i },
+    { name: 'backlog ownership', claim: /\b(?:own(?:ed|ing)? (?:(?:the|a|our|product|team) ){0,2}backlogs?|backlog (?:ownership|owner|management|refinement|grooming)|(?:managed|prioriti[sz]ed|refined|groomed) (?:(?:the|a|our|product|team) ){0,2}backlogs?)\b/i, proof: /\bbacklog\b/i },
+    { name: 'Scrum ceremonies', claim: /\b(?:scrum|agile) ceremonies\b|\bsprint (?:planning|reviews?|retrospectives?)\b/i, proof: /\b(?:ceremon|sprint|stand-?ups?|retrospective)/i },
+    { name: 'executive leadership', claim: /\bexecutive leadership\b|\bC-suite\b|\bC-level\b/i, proof: /\bexecutive|\bC-suite\b|\bC-level\b|\bCTO\b|\bCEO\b|\bCFO\b/i },
+    { name: 'people management', claim: /\bline[- ]manag(?:ed|ing|er)\b|\bdirect reports\b/i, proof: /\bline[- ]manag|\bdirect reports\b|\bmanaged (?:a )?team of\b/i },
+  ];
+  /** The adjacent terms in text that your profile does not name. */
+  function unbackedAdjacent(text, evidence) {
+    const t = String(text || ''), e = String(evidence || '');
+    if (!e) return [];
+    return ADJACENT.filter((a) => a.claim.test(t) && !a.proof.test(e));
+  }
+  /** A comma or "and" list item that is only the claim comes out; a trailing
+   *  clause that makes the claim ("..., supporting UAT and release work")
+   *  comes off. A claim in the main clause is reported, never rewritten. */
+  function withoutClaim(text, a) {
+    // A skills row's label ("Delivery: ") is kept aside so its first item is seen.
+    const label = /^(\s*[^:]{1,40}:\s*)(.*)$/.exec(String(text));
+    if (label && !/[.!?]\s/.test(label[1]) && a.claim.test(label[2])) {
+      const rest = withoutClaim(label[2], a);
+      return rest ? label[1] + rest : '';
+    }
+    let s = String(text);
+    const parts = s.split(/(\s*,\s*|\s+and\s+|\s*;\s*)/);
+    for (let i = 0; i < parts.length; i += 2) {
+      const bare = parts[i].replace(/[.()]+$/g, '').replace(/^[(]/, '').trim();
+      if (bare && a.claim.test(bare) && bare.replace(a.claim, '').replace(/\b(?:and|or|the|of|in|for|formal|end-to-end)\b/gi, '').trim().length < 3) {
+        const before = i > 0 ? parts[i - 1] : '';
+        parts.splice(i > 0 ? i - 1 : i, i > 0 ? 2 : 2);
+        if (i === 0 && parts.length) parts[0] = parts[0].replace(/^\s*(?:,|and|;)\s*/, '');
+        void before;
+        s = parts.join('').replace(/\s*,\s*(?=[.)]|$)/, '').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim();
+        return s;
+      }
+    }
+    const comma = s.search(/,\s+(?:supporting|including|covering|through|via|with|while|and|alongside|plus)\b[^,]*$/i);
+    if (comma > 0 && a.claim.test(s.slice(comma))) return s.slice(0, comma).replace(/[,;\s]+$/, '') + (/[.!?]$/.test(s) ? '.' : '');
+    return s;
+  }
+  function noAdjacentClaims(lines, evidence, changes) {
+    if (!evidence || String(evidence).length < 200) return lines;
+    return lines.map((l) => {
+      const bad = unbackedAdjacent(l, evidence);
+      if (!bad.length || /^\s*[A-Z][A-Z &/]{3,}\s*$/.test(l)) return l;
+      let out = l;
+      for (const a of bad) out = withoutClaim(out, a);
+      if (out !== l) changes.push('adjacent claim: ' + bad.map((a) => a.name).join(', '));
+      return out || null;            // a skills row left with nothing goes
+    }).filter((l) => l !== null);
+  }
+
+  // ── A BULLET ENDS AS A SENTENCE (3 Dec) ──────────────────────────────
+  //
+  // "automating the workflow by" and "to the appropriate queues and":
+  // a bullet cut off mid-phrase reads as broken to a recruiter and as a
+  // fragment to an ATS. The dangling words come off and the bullet ends
+  // on what it said. An empty bullet goes.
+  const DANGLING_END = /(?:[\s,;:]+(?:by|from|to|of|with|and|or|the|a|an|for|in|on|at|as|via|using|including|such as|while|through|into|across|within|that|which|whose|plus|but))+[\s,;:]*$/i;
+  function noCutOffBullets(lines, changes) {
+    const out = [];
+    for (const l of lines) {
+      const m = BULLET.exec(l);
+      if (!m && /^\s*(?:[•●▪◦‣∙·]|-|\*)\s*$/.test(l)) { changes.push('empty bullet'); continue; }
+      if (!m) { out.push(l); continue; }
+      const body = m[2].replace(/\s+$/, '');
+      if (!body) { changes.push('empty bullet'); continue; }
+      if (!/[.!?)]$/.test(body) && DANGLING_END.test(body)) {
+        const cut = body.replace(DANGLING_END, '').replace(/[,;:\s]+$/, '');
+        if (cut.split(/\s+/).length >= 4) { out.push(m[1] + cut + '.'); changes.push('cut-off bullet'); continue; }
+      }
+      out.push(l);
+    }
+    return out;
+  }
+
+  // ── THE LETTER IS IN YOUR VOICE, AND NEVER POINTS AT A GAP (3 Dec) ───
+  //
+  // "Maxmilliam can help improve backlog clarity" is the letter talking
+  // about you; it is "I can help". "My current clearance status is not
+  // listed on my resume" volunteers a missing requirement and sends the
+  // reader to look for it: the sentence goes.
+  const GAP_ADMISSION = new RegExp([
+    '\\b(?:is|are|was|were)\\s+not\\s+(?:yet\\s+)?(?:listed|shown|included|mentioned|stated|reflected|detailed|captured)\\s+(?:on|in)\\s+my\\s+(?:resume|r[ée]sum[ée]|cv)\\b',
+    '\\bmy\\s+(?:resume|r[ée]sum[ée]|cv)\\s+(?:does\\s+not|doesn\'t|did\\s+not|may\\s+not)\\s+(?:show|list|mention|include|reflect|state)\\b',
+    '\\b(?:although|while|though)\\s+(?:it\\s+is\\s+|this\\s+is\\s+)?not\\s+(?:on|in)\\s+my\\s+(?:resume|r[ée]sum[ée]|cv)\\b',
+    '\\bI\\s+(?:do\\s+not|don\'t)\\s+(?:yet\\s+|currently\\s+)?(?:hold|have|possess)\\s+(?:the\\s+|a\\s+|an\\s+|any\\s+)?[^.]{0,40}(?:clearance|certification|certificate|licen[cs]e|degree)\\b',
+    '\\b(?:lack|lacking)\\s+(?:formal\\s+|direct\\s+)?(?:experience|certification|clearance)\\b',
+  ].join('|'), 'i');
+  function rawSentences(p) { return String(p).match(/[^.!?]+(?:[.!?]+|$)\s*/g) || [String(p)]; }
+  function letterOwnVoice(lines, o, changes) {
+    const name = String((o && o.name) || '').trim();
+    const first = name.split(/\s+/)[0] || '';
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return lines;
+    let close = lines.length;
+    for (let i = lines.length - 1; i > dear; i--) {
+      if (/^\s*(?:kind|best|warm)?\s*regards\b|^\s*(?:yours\s+)?sincerely\b|^\s*thank you,?\s*$|^\s*best,?\s*$/i.test(lines[i])) { close = i; break; }
+    }
+    const VERB = { can: 'I can', will: 'I will', would: 'I would', could: 'I could', has: 'I have', is: 'I am', was: 'I was', brings: 'I bring', offers: 'I offer', looks: 'I look', welcomes: 'I welcome', believes: 'I believe' };
+    const who = first ? '(?:' + esc(name) + '|' + esc(first) + ')' : '';
+    const third = who ? new RegExp('(^|[.!?]\\s+)' + who + '\\s+(' + Object.keys(VERB).join('|') + ')\\b', 'g') : null;
+    const poss = who ? new RegExp('(^|[.!?]\\s+|\\s)' + who + '\'s\\b', 'g') : null;
+    return lines.map((l, i) => {
+      if (i <= dear || i >= close || !l.trim()) return l;
+      let out = l;
+      if (third) out = out.replace(third, (m, lead, verb) => lead + VERB[verb.toLowerCase()]);
+      if (poss) out = out.replace(poss, (m, lead) => lead + (/^$|[.!?]\s+$/.test(lead) ? 'My' : 'my'));
+      const kept = rawSentences(out).filter((s) => !GAP_ADMISSION.test(s));
+      if (kept.length !== rawSentences(out).length) changes.push('gap admission');
+      out = kept.join('').replace(/\s+$/, '');
+      if (out !== l && out === l.replace(/\s+$/, '')) return l;
+      if (out !== l) changes.push('own voice');
+      return out;
+    }).filter((l, i, all) => !(i > dear && i < close && !l.trim() && all[i - 1] !== undefined && !all[i - 1].trim()));
+  }
+  /** A letter sentence that claims an adjacent skill your profile does not name goes. */
+  function letterNoAdjacentClaims(lines, evidence, changes) {
+    if (!evidence || String(evidence).length < 200) return lines;
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    return lines.map((l, i) => {
+      if (i <= dear || !l.trim()) return l;
+      const sents = rawSentences(l);
+      const kept = sents.filter((s) => !unbackedAdjacent(s, evidence).length);
+      if (kept.length === sents.length) return l;
+      changes.push('adjacent claim in letter');
+      return kept.join('').replace(/\s+$/, '');
+    });
+  }
+
+  function polishLetter(text, opts) {
+    const o = opts || {};
+    let lines = String(text || '').split('\n');
+    // THE LETTER STARTS WITH WHO IT IS FROM. A letter that came back
+    // starting at the date had no name or contact line, and the DOCX took
+    // the date for the name.
+    const name = String(o.name || '').trim();
+    const firstAt = lines.findIndex((l) => l.trim());
+    if (name && firstAt >= 0 && lines[firstAt].trim().toLowerCase() !== name.toLowerCase()) {
+      const contact = [o.location, o.email, o.phone].map((x) => String(x || '').trim()).filter(Boolean).join('  |  ');
+      const links = [o.linkedin, o.portfolio].map((x) => String(x || '').trim()).filter(Boolean)
+        .map((u) => (/^https?:\/\//i.test(u) ? u : 'https://' + u.replace(/^\/+/, ''))).join('  |  ');
+      lines = [name].concat(contact ? [contact] : [], links ? [links] : [], [''], lines.slice(firstAt));
+    }
+    if (o.company) {
+      const clean = cleanEmployerName(o.company);
+      if (clean && clean !== o.company) lines = lines.map((l) => l.split(o.company).join(clean));
+    }
+    lines = lines.map((l) => l.replace(/\b(?:careers?|jobs?) at (?=[A-Z])/g, ''));
+    // The subject line names the job, not its place.
+    lines = lines.map((l) => /^\s*re:/i.test(l) ? l.replace(PLACE_END, '').replace(PLACE_END, '') : l);
+    // ", showing my ability to create impactful solutions": a clause that
+    // claims a quality instead of showing it.
+    lines = lines.map((l) => l.replace(/,?\s*(?:showing|demonstrating|showcasing|highlighting|proving) (?:my|our|an?|the)? ?(?:ability|abilities|capabilit(?:y|ies)|skills?|talent|aptitude|commitment|passion|strength)\b[^.]*\./gi, '.'));
+    lines = lines.map((l) => {
+      const m = /^\s*(?:date:\s*)?([A-Za-z]+)\s+(\d{1,2}),\s+(\d{4})\s*$/i.exec(l);
+      const n = /^\s*(?:date:\s*)?(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\s*$/i.exec(l);
+      const month = (x) => MONTHS.find((mm) => mm.toLowerCase() === String(x).toLowerCase() || mm.slice(0, 3).toLowerCase() === String(x).toLowerCase());
+      if (m && month(m[1])) return o.usStyle ? month(m[1]) + ' ' + Number(m[2]) + ', ' + m[3] : Number(m[2]) + ' ' + month(m[1]) + ' ' + m[3];
+      if (n && month(n[2])) return o.usStyle ? month(n[2]) + ' ' + Number(n[1]) + ', ' + n[3] : Number(n[1]) + ' ' + month(n[2]) + ' ' + n[3];
+      return l;
+    });
+    const li = String(o.linkedin || '').trim();
+    if (li && !lines.slice(0, 8).some((l) => /linkedin\.com/i.test(l))) {
+      // The header ends at the date, "Re:" or "Dear".
+      let at = -1;
+      for (let i = 1; i < Math.min(lines.length, 8); i++) {
+        const t = lines[i].trim();
+        if (/^(re:|dear\b)/i.test(t) || /^\d{1,2}\s+[A-Za-z]+\s+\d{4}$|^[A-Za-z]+\s+\d{1,2},\s+\d{4}$/.test(t)) break;
+        if (/@|https?:\/\/|\+?\d[\d\s().-]{6,}/.test(t)) at = i;
+      }
+      if (at > 0) {
+        const url = /^https?:\/\//i.test(li) ? li : 'https://' + li.replace(/^\/+/, '');
+        const linkLine = lines.slice(1, at + 1).findIndex((l) => /https?:\/\//i.test(l) && !/@/.test(l));
+        if (linkLine >= 0) lines[linkLine + 1] = url + '  |  ' + lines[linkLine + 1].trim();
+        else lines.splice(at + 1, 0, url);
+      }
+    }
+    // "Email: max@..." in the letter header: the address says what it is.
+    const dearAt = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    lines = lines.map((l, i) => (dearAt === -1 || i < dearAt) && /[|·]/.test(l)
+      ? l.replace(/(^|[|·]\s*)(?:e-?mail|phone|mobile|tel)\s*:\s*/gi, '$1') : l);
+    lines = letterHeader(dropRepeatedSentences(humanLetter(lines, o)), o);
+    lines = letterSpecifics(lines, o);
+    lines = letterGrounded(lines, o);
+    // "Capco builds data pipelines and integration solutions of financial
+    // services" (2 Nov): built for a sector, not of it.
+    lines = lines.map((l) => l.replace(/\b(solutions|services|platforms|products|software|systems|tools|pipelines) of (financial services|banks|insurers|retailers|healthcare|the (?:financial services|banking|insurance|retail|healthcare) (?:industry|sector))\b/g, '$1 for $2'));
+    // A legal suffix left in the prose: "Inc.." and "Inc. Sells".
+    lines = lines.map((l) => l.replace(/\b(Inc|Ltd|Corp|LLC|plc|GmbH)\.\.(?=\s|$)/g, '$1.')
+      .replace(/\b(Inc|Ltd|Corp)\. (Is|Has|Was|[A-Z][a-z]{2,}(?:s|ed))\b(?= [a-z])/g, (m, a, b) => a + '. ' + b.toLowerCase()));
+    lines = lines.map(letterGraftOut);
+    // "I am happy to relocate to Dublin" from a candidate who lives in
+    // Dublin (12 Nov): the sentence goes.
+    const homeCity = String((o && o.location) || '').split(',')[0].trim();
+    if (homeCity) {
+      const re = new RegExp('\\s*I am (?:happy|willing|open) to relocate to ' + esc(homeCity) + '\\b[^.]*\\.', 'i');
+      lines = lines.map((l) => l.replace(re, ''));
+    }
+    lines = languageTheAdAsks(noRepeatedOpeners(lines), o);
+    const said = [];
+    lines = letterOwnVoice(lines, o, said);
+    lines = letterNoAdjacentClaims(lines, o.profileText || o.cvText || '', said);
+    return letterVoice(fixNames(lines.join('\n')), o);
+  }
+
+  // ── "AT ACCENTURE, ... AT ACCENTURE, ..." (12 Nov) ──────────────────
+  // Two sentences in a row opening on the same employer read as a form
+  // being filled in. The second says "Also at Accenture," instead.
+  function noRepeatedOpeners(lines) {
+    let last = '';
+    return lines.map((l) => {
+      if (!l.trim()) return l;
+      return sentencesOf(l).map((s) => {
+        const m = /^(\s*)At ([A-Z][\w&.' -]{1,40}),\s/.exec(s);
+        if (!m) { if (s.trim()) last = ''; return s; }
+        if (m[2] === last) return s.replace(/^(\s*)At /, '$1Also at ');
+        last = m[2];
+        return s;
+      }).join(' ');
+    });
+  }
+
+  // ── THE LANGUAGE THE AD ASKS FOR, IN THE LETTER (12 Nov) ────────────
+  // Stripe's "German fluency" role got a letter that never said German,
+  // though the CV lists it. A language the ad asks for and the CV lists
+  // is said once, with the CV's own level, before the closing line.
+  function languageTheAdAsks(lines, o) {
+    const jd = String((o && o.jobDescription) || '');
+    const cv = String((o && o.cvText) || '');
+    if (!jd || !cv) return lines;
+    const row = (cv.split('\n').find((l) => /^\s*Languages?\s*:/i.test(l)) || '').replace(/^\s*Languages?\s*:\s*/i, '');
+    if (!row) return lines;
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return lines;
+    let end = lines.findIndex((l, i) => i > dear && SIGNOFF.test(l.trim()));
+    if (end === -1) end = lines.length;
+    // The role's own name ("Account Executive (German fluency)") says what
+    // they want, not what you speak.
+    const body = lines.slice(dear + 1, end).join(' ').replace(/\([^)]*\)/g, ' ');
+    for (const item of row.split(/\s*,\s*/)) {
+      const m = /^([A-Z][a-z]+)(?:\s*\(([^)]+)\))?$/.exec(item.trim());
+      if (!m || /^English$/.test(m[1])) continue;
+      const lang = m[1];
+      const asks = new RegExp('\\b' + lang + '\\b[^.\\n]{0,40}\\b(?:fluen|proficien|speak|spoken|written|language|native)|\\b(?:fluen|proficien|speak)\\w*\\b[^.\\n]{0,40}\\b' + lang + '\\b', 'i');
+      if (!asks.test(jd) || new RegExp('\\b' + lang + '\\b', 'i').test(body)) continue;
+      const level = m[2] ? m[2].trim().toLowerCase() : '';
+      const line = level === 'fluent' || level === 'native' ? 'I speak ' + lang + ' fluently.' : level ? 'I speak ' + lang + ' at ' + (/^[aeiou]/.test(level) ? 'an ' : 'a ') + level + ' level.' : 'I speak ' + lang + '.';
+      let at = -1;
+      for (let i = end - 1; i > dear; i--) if (lines[i].trim()) { at = i; break; }
+      if (at === -1) return lines;
+      const sents = sentencesOf(lines[at]);
+      const close = sents.findIndex((s) => /\b(?:available|happy to talk|call|speak with|discuss)\b/i.test(s));
+      if (close === -1) sents.push(line); else sents.splice(close, 0, line);
+      lines = lines.slice();
+      lines[at] = sents.join(' ');
+      break;
+    }
+    return lines;
+  }
+
+  // A SENTENCE THAT ONLY REPEATS ITS NEIGHBOURS. "The tool had been slow
+  // enough that sales engineers raised tickets rather than use it. At
+  // Meta, I rewrote the tool... It had been slow enough that sales
+  // engineers raised tickets rather than use it and the rewrite cleared
+  // most of that queue." The first says nothing the next two do not, so
+  // it goes. Within one paragraph of the letter's body, and only a
+  // sentence whose every meaningful word is in the sentences around it.
+  const _STOP = new Set('that this with from have been were they their them there then than when what which while would could should about into over also only very more most such some your our its his her had has was are the and for but not use used'.split(' '));
+  const _words = (x) => (String(x).toLowerCase().match(/[a-z][a-z'-]{3,}/g) || []).filter((w) => !_STOP.has(w));
+  function dropRepeatedSentences(lines) {
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return lines;
+    const out = lines.slice();
+    for (let i = dear + 1; i < out.length; i++) {
+      const t = out[i].trim();
+      if (!t || /^(?:sincerely|kind regards|best regards|regards|yours)/i.test(t)) { if (t) break; continue; }
+      let sents = t.split(/(?<=[a-z0-9)][.!?])\s+(?=[A-Z])/);
+      if (sents.length < 3) continue;
+      for (let n = 0; n < sents.length; n++) {
+        const mine = _words(sents[n]);
+        if (mine.length < 6) continue;
+        const others = new Set(_words(sents.filter((x, k) => k !== n).join(' ')));
+        if (mine.filter((w) => others.has(w)).length / mine.length >= 0.9) { sents.splice(n, 1); break; }
+      }
+      const joined = sents.join(' ');
+      if (joined !== t) out[i] = out[i].replace(t, joined);
+    }
+    return out;
+  }
+
+  // ── A LETTER A PERSON WROTE ─────────────────────────────────────────
+  // What a recruiter reads as "written by ChatGPT", and bins: the
+  // "aligns with your mission" opener, the stock closing line, the
+  // vague adverbs, "Also," and "Alongside that," as openers, and broken
+  // sentences nobody read before sending. And what is worse than any of
+  // them: a right to work the candidate does not have, or a tool put at
+  // an employer where the CV says it was not used.
+  const PAST = { building: 'built', improving: 'improved', leading: 'led', designing: 'designed', developing: 'developed',
+    delivering: 'delivered', creating: 'created', managing: 'managed', running: 'ran', writing: 'wrote', implementing: 'implemented',
+    owning: 'owned', rebuilding: 'rebuilt', migrating: 'migrated', scaling: 'scaled', automating: 'automated', maintaining: 'maintained',
+    shipping: 'shipped', supporting: 'supported', analysing: 'analysed', analyzing: 'analyzed', working: 'worked', architecting: 'architected' };
+  const AD_SMALL_PRINT = /\b(?:unsolicited (?:headhunter |agency )?(?:resumes?|cvs?|applications?|submissions?)|headhunters?|(?:recruit(?:ment|ing)|staffing|search|third[- ]party) agenc(?:y|ies)|agency (?:fees?|resumes?|submissions?)|signed agreement with|equal (?:employment )?opportunity employer|without regard to (?:race|colou?r|religion|age|sex|gender)|reasonable accommodations?|background (?:checks?|screenings?)|e-?verify|drug[- ]free (?:workplace|employer)|protected (?:veteran|characteristic|class|status)|affirmative action)\b/i;
+  const LETTER_RTW = /\b(?:right to work|authori[sz]ed to work|work authori[sz]ation|eligible to work|work permit|(?:visa |employer )?sponsorship)\b/i;
+  const NOTICE = /\b(?:can provide|have|with|on) (an? [\w-]+(?:\s[\w-]+)? notice period)\b/i;
+  const STOCK_CLOSE = /^(?:I (?:would )?welcome the (?:opportunity|chance) to discuss|I look forward to (?:the opportunity (?:of|to) )?discuss(?:ing)?|I would (?:love|welcome) the (?:opportunity|chance) to discuss) (?:how|my|the ways?)\b[^.]*\.$/i;
+  const EXCITED = /^I am (?:excited|thrilled|eager|enthusiastic) (?:about|by|at) (?:the )?(?:opportunity|prospect|chance)\b[^.]*\.$/i;
+  const CLOSE_LINE = 'I am available for a call whenever suits you.';
+  const FIT_TALK = /\b(?:resonates? with|aligns? (?:well |closely |perfectly |strongly )?with (?:the |your |their )?(?:requirements|role|position|needs|values|goals|vision)|particularly (?:motivating|exciting|appealing)|professional values|I am confident (?:that )?(?:my|I)\b|(?:deeply |truly )?passionate about)\b/i;
+  const FLUFF = /\b(?:effective|innovative|impactful|tailored|meaningful) (?:digital )?solutions\b|\bdirectly impact\w*|\bmake a (?:real |meaningful |lasting )?(?:difference|impact)\b|\binnovative digital\b/i;
+  // A full stop inside "£3.2m" or "Node.js" does not end a sentence.
+  const sentencesOf = (p) => (String(p).match(/(?:[^.!?]|[.!?](?![\s]|$))+(?:[.!?]+(?=\s|$)|$)/g) || []).map((s) => s.trim()).filter(Boolean);
+  const upperFirst = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+  const DATE_START = /^(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec|Present|Current|(?:19|20)\d{2})\b/i;
+  // The employers in the CV, each with the text of its own section, and
+  // the tools the CV names, so "Go at Meta" can be checked.
+  // The employer among the lines above a role's dates: "Meta" over
+  // "Software Engineer | Dublin, Ireland" over "January 2023 - Present"
+  // is how the tailored text lays a role out, and taking the line just
+  // above the dates named the job title as the employer ("At Software
+  // Engineer, I...", 5 and 6 Nov). The first line that is not a job title.
+  function employerAbove(heads) {
+    for (const h of heads) {
+      const name = String(h || '').split(/\s*[|\t]\s*/)[0].trim();
+      if (name && !ROLE_TITLE_HEAD.test(name) && name.split(/\s+/).length <= 5 && !DATE_START.test(name)) return name;
+    }
+    return '';
+  }
+  function cvEmployers(cvText) {
+    const lines = String(cvText || '').split('\n');
+    const out = [];
+    let inExp = false, cur = null, heads = [], wantName = false;
+    for (const l of lines) {
+      const t = l.trim();
+      if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; continue; }
+      if (/^[A-Z][A-Z &/]{3,}$/.test(t)) { inExp = false; cur = null; continue; }
+      if (!inExp) continue;
+      const bullet = /^[•●▪◦‣∙·*-]/.test(t);
+      if (/\b(?:19|20)\d{2}\b/.test(t) && !bullet) {
+        const name = t.split(/\s*[|\t]\s*/)[0].replace(/\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b.*$/i, '').replace(/\s+(?:19|20)\d{2}.*$/, '').trim();
+        // A job title on the dates line: the employer is above it or, failing that, below it.
+        if (name && ROLE_TITLE_HEAD.test(name)) {
+          const above = employerAbove(heads);
+          if (above) { cur = { name: above, text: '' }; out.push(cur); } else wantName = true;
+          heads = []; continue;
+        }
+        // "August 2017 - March 2021" on its own line is a date, not an employer.
+        if (name && name.split(/\s+/).length <= 5 && !DATE_START.test(name)) { cur = { name, text: '' }; out.push(cur); heads = []; continue; }
+        // The dates on a line of their own: the employer is the first line above that is not a job title.
+        const above = DATE_START.test(t) ? employerAbove(heads) : '';
+        if (above) { cur = { name: above, text: '' }; out.push(cur); heads = []; continue; }
+      }
+      if (wantName && t && !bullet && !ROLE_TITLE_HEAD.test(t.split(/\s*[|\t]\s*/)[0].trim())) {
+        cur = { name: t.split(/\s*[|\t]\s*/)[0].trim(), text: '' }; out.push(cur); wantName = false; heads = []; continue;
+      }
+      if (t && !bullet) heads.push(t); else if (t) heads = [];
+      if (cur) cur.text += ' ' + t;
+    }
+    return out;
+  }
+  function cvTools(cvText) {
+    const out = new Set();
+    const m = /\n\s*(?:TECHNICAL SKILLS|SKILLS|CORE SKILLS)\s*\n([\s\S]*?)(?:\n\s*[A-Z][A-Z &/]{3,}\s*\n|$)/.exec('\n' + String(cvText || ''));
+    if (!m) return out;
+    for (const line of m[1].split('\n')) {
+      const items = line.replace(/^[^:]{1,30}:\s*/, '').split(/,\s*/);
+      for (const it of items) {
+        const x = it.trim();
+        // A tool's name: short, and written with a capital or a symbol.
+        if (x && x.length <= 20 && x.split(/\s+/).length <= 2 && /[A-Z+#]/.test(x) && !/\((?:fluent|native|advanced|intermediate|basic)\)/i.test(x)) out.add(x);
+      }
+    }
+    return out;
+  }
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function wrongPlaceTools(sentence, employers, tools) {
+    const named = employers.filter((e) => new RegExp('\\b' + esc(e.name) + '\\b').test(sentence));
+    if (named.length !== 1) return sentence;
+    const at = named[0];
+    let s = sentence;
+    for (const tool of tools) {
+      const re = new RegExp('(^|[^\\w+#.])' + esc(tool) + '(?![\\w+#])');
+      if (!re.test(s) || re.test(at.text)) continue;
+      // Only a tool the CV puts somewhere else: it is a real tool of
+      // yours, said at the wrong employer.
+      if (!employers.some((e) => e !== at && re.test(e.text))) continue;
+      const T = esc(tool);
+      const before = s;
+      s = s.replace(new RegExp('\\s+(?:using|with|in|on)\\s+' + T + '(?=[\\s,.;])(?!\\s+(?:and|,))'), '')
+        .replace(new RegExp(',\\s+' + T + '(?=,|\\s+and\\b)'), '')
+        .replace(new RegExp('(\\w)\\s+and\\s+' + T + '(?![\\w+#])'), '$1')
+        .replace(new RegExp('\\b' + T + '(?:,\\s+|\\s+and\\s+)(?=[A-Z])'), '');
+      if (s === before) return sentence;
+    }
+    return s.replace(/\s{2,}/g, ' ');
+  }
+
+  function humanLetter(lines, o) {
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return lines;
+    const company = cleanEmployerName(o.company || '');
+    const out = lines.slice();
+    // "Dear Sir or Madam" and "To whom it may concern" are from another century.
+    if (/^\s*dear (?:sir(?: or |\/)madam|sirs?|madam|recruiter|recruitment team)\s*,?\s*$/i.test(out[dear]) || /to whom it may concern/i.test(out[dear])) {
+      out[dear] = company && company.split(/\s+/).length <= 4 ? 'Dear ' + company + ' hiring team,' : 'Dear Hiring Manager,';
+    }
+    const employers = o.cvText ? cvEmployers(o.cvText) : [];
+    const tools = o.cvText ? cvTools(o.cvText) : new Set();
+    const roleLines = String(o.cvText || '').split('\n').filter((l) => /\t/.test(l) && !/^\s*[•●▪◦‣∙·*-]/.test(l)).join(' ');
+    let haveClose = false;
+    let lastAt = '';
+    for (let i = dear + 1; i < out.length; i++) {
+      const t = out[i].trim();
+      if (!t) continue;
+      if (/^(?:sincerely|kind regards|best regards|warm regards|regards|yours (?:sincerely|faithfully|truly)|best wishes)[,.]?$/i.test(t)) {
+        // Kind regards in the UK and Ireland, Sincerely in the US.
+        if (!o.usStyle && /^sincerely,?$/i.test(t)) out[i] = out[i].replace(/sincerely/i, 'Kind regards');
+        break;
+      }
+      const kept = [];
+      // 'Your posting says: "Nametag is building..."' quotes the advert
+      // back at the reader. The fact is kept, said plainly.
+      const plainT = t.replace(/Your (?:job )?(?:posting|advert|ad|listing) (?:says|states|mentions|notes):\s*["“]([^"”]+)["”]\.?/g,
+        (m0, q) => (/^[A-Z]/.test(q) ? q.replace(/[.\s]*$/, '') + '.' : m0));
+      for (let s of sentencesOf(plainT)) {
+        // The job ad's legal small print is not a fact about the company:
+        // "New Relic does not accept unsolicited headhunter and agency
+        // resumes...", "an equal opportunity employer", "reasonable
+        // accommodation", "background check".
+        if (AD_SMALL_PRINT.test(s)) continue;
+        // "That is the work I want to be part of" says "that" about the
+        // sentence before it; with none left in its paragraph, it goes.
+        if (/^That is the (?:work|kind of work|team) I want to be part of\b/i.test(s) && !kept.length) continue;
+        // "Hold primary on-call for two critical services" came from a
+        // bullet without its "I".
+        s = s.replace(/^(Hold|Author|Mentor|Own|Lead|Run|Manage|Maintain|Support|Write|Build|Deliver|Chair|Coordinate|Oversee|Drive)\s+(?=[a-z])/, (m0, v) => 'I ' + v.toLowerCase() + ' ');
+        // "I am eager to apply" is the opener every generated letter uses.
+        s = s.replace(/^I am (?:eager|excited|thrilled|delighted|keen|happy|pleased) to apply\b/i, 'I am applying');
+        // "...role at Eucalyptus, where I owned..." says you work there.
+        if (company) s = s.replace(new RegExp('(\\bat ' + esc(company) + '),\\s+where I\\b[^.]*\\.'), '$1.');
+        // "I am an EU citizen, no visa sponsorship needed." is not a sentence.
+        s = s.replace(/\b(I am an? [A-Z][\w-]*(?: [A-Z][\w-]*)? citizen),\s+no (?:visa )?sponsorship (?:is )?(?:needed|required)\./, '$1 and do not need visa sponsorship.');
+        // "During my time at SolimHealth," and "In my role at Accenture,"
+        // are "At SolimHealth," and "At Accenture,".
+        s = s.replace(/^(?:During my time at|In my (?:previous |recent |current |last )?role at|While (?:working )?at|Whilst at|When I was at|Working at) ([A-Z][\w&.'-]*(?:\s[A-Z][\w&.'-]*){0,2}),\s+/, 'At $1, ');
+        // "At Software Engineer, I cut response times..." (Naphora, 5 Nov):
+        // a job title where the employer goes, from a saved role whose
+        // company and title fields were the wrong way round. The employer
+        // is the one the CV puts the same work under; with no such work,
+        // the sentence says "In my <title> role".
+        s = s.replace(/^At ([A-Z][\w&/+ .-]{1,50}?),\s+(I\s+[^.]*)/, (m0, at, rest) => {
+          if (!ROLE_TITLE.test(at.trim()) || employers.some((e) => e.name === at)) return m0;
+          const ws = new Set(lwords(rest));
+          let best = null, score = 0;
+          for (const b of cvBullets(o.cvText || '')) {
+            const bw = lwords(b.text);
+            const hit = bw.length && ws.size ? bw.filter((w) => ws.has(w)).length / Math.min(new Set(bw).size, ws.size) : 0;
+            if (hit > score && b.at && !ROLE_TITLE.test(b.at)) { best = b.at; score = hit; }
+          }
+          if (score >= 0.4) return 'At ' + best + ', ' + rest;
+          // The employer the CV's own headings put this title under.
+          const under = titleEmployer(o.cvText || '', at.trim());
+          return under ? 'At ' + under + ', ' + rest : 'In my ' + at.trim() + ' role, ' + rest;
+        });
+        // "In my Meta role, I increased..." is "At Meta, I increased...".
+        // "In my AI Product Manager role, I..." is "At SolimHealth, I..."
+        // when the CV's headings put that title under an employer.
+        s = s.replace(/^In my ([A-Z][\w&.'/+ -]{1,50}?) role,\s+(I\s)/, (m0, at, i) => {
+          const name = at.trim();
+          if (employers.some((e) => e.name === name)) return 'At ' + name + ', ' + i;
+          const under = titleEmployer(o.cvText || '', name);
+          return under ? 'At ' + under + ', ' + i : m0;
+        });
+        // "I would bring hands-on Python and Terraform from that work" after
+        // the letter has named both says nothing new (6 Nov).
+        {
+          const bring = /^For the .+? role(?: at [^,]+)?, I would bring hands-on (.+?) from that work\.$/.exec(s.trim());
+          if (bring) {
+            const rest = out.slice(dear + 1).join(' ').replace(s, '');
+            const tools = bring[1].split(/,\s*|\s+and\s+/).filter(Boolean);
+            if (tools.length && tools.every((x) => new RegExp('(?:^|[^\\w])' + esc(x) + '(?![\\w])', 'i').test(rest))) continue;
+          }
+        }
+        // A tool list in brackets, "(Python, Go and C++)", or a keyword
+        // gloss, "(Infrastructure as Code)", is CV shorthand: in a letter it
+        // is the tell that the sentence was pasted from the CV (6 Nov).
+        s = s.replace(/\s*\((?:[A-Z][\w.+#/-]*(?:\s(?:as|of|for|on|the|[A-Z][\w.+#/-]*)){0,4})(?:(?:,\s*|\s+and\s+)[A-Z][\w.+#/-]*(?:\s(?:as|of|for|on|the|[A-Z][\w.+#/-]*)){0,4})*\)(?=[\s,.;]|$)/g, '');
+        // "I rewrote the diagnostics tool in TypeScript at Meta." reads
+        // "At Meta, I rewrote the diagnostics tool in TypeScript."
+        for (const e of employers) {
+          const m = new RegExp('^I (\\w+) (.+?),? at ' + esc(e.name) + '\\.$').exec(s);
+          if (m) { s = 'At ' + e.name + ', I ' + m[1] + ' ' + m[2] + '.'; break; }
+        }
+        // The same employer as the sentence before: "I also".
+        const atM = /^At ([A-Z][\w&.'-]*(?:\s[A-Z][\w&.'-]*){0,2}),\s+I\s+(?!also\b)/.exec(s);
+        if (atM && lastAt && atM[1] === lastAt) s = s.replace(atM[0], 'I also ');
+        const named = /^(?:At|There,) ?([A-Z][\w&.'-]*(?:\s[A-Z][\w&.'-]*){0,2})?/.exec(s);
+        lastAt = atM ? atM[1] : (/^I also\b|^There,/.test(s) ? lastAt : (employers.find((e) => new RegExp('\\bat ' + esc(e.name) + '\\b').test(s)) || {}).name || '');
+        void named;
+        // A right to work this candidate does not have, in this
+        // country or the job's: the sentence goes, the notice period stays.
+        if (LETTER_RTW.test(s) && typeof o.authorisedFor === 'function') {
+          let answer = '';
+          try { answer = o.authorisedFor(s) || ''; } catch (e) {}
+          if (!answer && o.jobLocation) { try { answer = o.authorisedFor(s + ' ' + o.jobLocation) || ''; } catch (e) {} }
+          if (answer === 'No') {
+            const n = NOTICE.exec(s);
+            if (n) kept.push('I can give ' + n[1] + '.');
+            continue;
+          }
+          // True for the US: said in one short line.
+          if (answer === 'Yes' && (/\bunited states\b/i.test(s) || /\bU\.?S\.?A?\b/.test(s))) {
+            const n = NOTICE.exec(s);
+            kept.push('I am authorised to work in the US.' + (n ? ' I can give ' + n[1] + '.' : ''));
+            continue;
+          }
+        }
+        // Broken sentences: "Js, having authored..." and "...where I
+        // implemented to refine user experiences".
+        if (/^[A-Za-z]{1,3},\s+having\b/.test(s) || /^having\b[^,]*\.$/i.test(s)) continue;
+        s = s.replace(/,?\s+(?:where|which|and) I (?:implemented|developed|built|created|designed|delivered|led|worked) to (?:refine|improve|enhance|support|drive|ensure|optimi[sz]e|boost)\b[^.]*\./i, '.');
+        // "...position at Nametag, where my experience with X aligns with
+        // your mission to Y." keeps "...position at Nametag."
+        s = s.replace(/,\s*(?:where|as|since|because)\s+(?:my|I)\b[^.]*?\balign(?:s|ed)?\s+(?:perfectly |closely |well |strongly )?with\b[^.]*\./i, '.');
+        if (/\balign(?:s|ed)?\s+(?:perfectly |closely |well |strongly )?with (?:your|the company['’]s|its|our) (?:mission|values|vision|goals|purpose|culture)\b/i.test(s)) continue;
+        if (EXCITED.test(s)) continue;
+        // Sentences that only praise the fit, with nothing checkable in
+        // them: "This experience aligns well with the requirements",
+        // "This mission resonates with my experience", "...is
+        // particularly motivating", "solutions that directly impact...".
+        if (FIT_TALK.test(s) || (!/\d/.test(s) && FLUFF.test(s))) continue;
+        // "As a Full Stack Engineer, I..." claims the job's title. Kept
+        // only when the CV shows it was held.
+        s = s.replace(/^As an? ([A-Z][\w&/+ -]{0,40}?\b(?:Engineer|Developer|Manager|Analyst|Designer|Architect|Scientist|Lead|Director|Consultant|Specialist|Officer|Administrator|Technician|Coordinator|Associate|Head|Executive|Advisor|Strategist|Researcher))(?=,| with\b)(?:\s+with\b[^,]*)?,\s+I\b/, (m0, title) => (roleLines && new RegExp('\\b' + esc(title) + '\\b', 'i').test(roleLines) ? m0 : 'I'));
+        // "with a strong background in product design": a field the CV
+        // never names is not claimed.
+        s = s.replace(/,?\s+with an? (?:strong |solid |proven |deep |extensive )?(?:background|expertise|experience) in ([a-z][\w &/-]{2,40}?)(?=,|\.|\s+and\b|\s+I\b)/i, (m0, field) => (o.cvText && new RegExp('\\b' + esc(field) + '\\b', 'i').test(o.cvText) ? m0 : ''));
+        s = cutPadding(s.replace(/,?\s+through effective (?:communication|collaboration)(?: of [^,.]*)?(?=[,.])/i, ''));
+        if (STOCK_CLOSE.test(s)) {
+          if (haveClose || /whenever suits you/i.test(out.slice(i).join(' '))) continue;
+          s = CLOSE_LINE;
+        }
+        if (/whenever suits you/i.test(s)) { if (haveClose) continue; haveClose = true; }
+        // Openers that say "here is another thing".
+        s = s.replace(/^(?:Also|Additionally|Furthermore|Moreover|In addition|Alongside (?:that|this)|On top of (?:that|this)),\s+(\w)/, (m0, c) => c.toUpperCase());
+        // "My work at Meta involved building..." is "At Meta, I built...".
+        s = s.replace(/^my (?:work|experience|role|time) at ([A-Z][\w&.'-]*(?:\s[A-Z][\w&.'-]*){0,2}) (?:has )?(?:involved|included) (\w+ing)\b/i,
+          (m0, at, v) => (PAST[v.toLowerCase()] ? 'At ' + at + ', I ' + PAST[v.toLowerCase()] : m0));
+        // The words that say nothing: the figure says it, or nothing does.
+        s = s.replace(/\s+(?:significantly|substantially|dramatically|greatly|effectively|efficiently|seamlessly|successfully)(?=[\s,.;])/gi, '')
+          .replace(/\b(?:impactful|innovative|cutting[- ]edge|state[- ]of[- ]the[- ]art|world[- ]class|best[- ]in[- ]class|seamless|robust)\s+/gi, '')
+          .replace(/\bactionable insights\b/gi, 'insights')
+          .replace(/\bartificial intelligence\b(?! \(AI\))/gi, 'AI').replace(/\bnatural language processing\b(?! \(NLP\))/gi, 'NLP').replace(/\bmachine learning \(ML\)/gi, 'machine learning')
+          .replace(/\bleverag(e|es|ed|ing)\b/gi, (m0, e) => ({ e: 'use', es: 'uses', ed: 'used', ing: 'using' })[e.toLowerCase()])
+          .replace(/\butili[sz](e|es|ed|ing)\b/gi, (m0, e) => ({ e: 'use', es: 'uses', ed: 'used', ing: 'using' })[e.toLowerCase()]);
+        if (employers.length) {
+          // Tools named after "using" or "with" count too: Go is in an
+          // Accenture bullet, not in the skills list.
+          const here = new Set(tools);
+          for (const m of s.matchAll(/\b(?:using|with)\s+((?:[A-Z][\w.+#-]*)(?:(?:,\s+|\s+and\s+)[A-Z][\w.+#-]*)*)/g)) {
+            for (const x of m[1].split(/,\s+|\s+and\s+/)) {
+              // Never a place, title or employer from the CV's role lines.
+              if (x && !employers.some((e) => e.name === x) && !new RegExp('\\b' + esc(x) + '\\b').test(roleLines)) here.add(x);
+            }
+          }
+          s = wrongPlaceTools(s, employers, here);
+        }
+        s = upperFirst(s.replace(/\s{2,}/g, ' ').replace(/\s+([,.])/g, '$1').trim());
+        if (s && s !== '.') kept.push(s);
+      }
+      out[i] = kept.join(' ');
+    }
+    // The stock line, wherever it came from (this file wrote it once, and
+    // the website's letter builder writes it too).
+    for (let i = dear + 1; i < out.length; i++) out[i] = out[i].replace(STOCK_REASON, '');
+    // THE COMPANY PARAGRAPH SAYS WHY. "Dragos is the global leader in xOT
+    // cybersecurity, combining..." alone reads as a paragraph that stopped,
+    // in the employer's own marketing words. The boast goes ("the global
+    // leader in X" says "works in X") and one line says why it matters.
+    if (company) {
+      const paras = [];
+      for (let i = dear + 1; i < out.length; i++) {
+        const t = out[i].trim();
+        if (!t) continue;
+        if (/^(?:sincerely|kind regards|best regards|warm regards|regards|yours (?:sincerely|faithfully|truly)|best wishes)[,.]?$/i.test(t)) break;
+        paras.push(i);
+      }
+      const role = String(cleanJobTitle(o.jobTitle || '') || '').trim();
+      for (let k = 0; k < paras.length; k++) {
+        const i = paras[k];
+        let p = out[i].trim();
+        if (p.indexOf(company) !== 0) continue;
+        p = p.replace(new RegExp('^(' + esc(company) + ') is (?:the|a|an) (?:(?:global|world|industry|market|recognised|recognized)[- ])?(?:leading )?leader in\\b', 'i'), '$1 works in')
+          .replace(new RegExp('^(' + esc(company) + ') is (?:the|a|an) (?:world|global|industry)[- ]leading\\b', 'i'), '$1 is a');
+        const sents = sentencesOf(p);
+        const next = paras[k + 1] !== undefined ? out[paras[k + 1]] : '';
+        const closing = !next || /whenever suits you|notice period|right to work|authori[sz]ed to work|citizen/i.test(next);
+        // THE EMPLOYER'S TAGLINE IS NOT A REASON. "TribalScale is a digital
+        // innovation firm that helps organizations adapt and thrive in a
+        // rapidly changing world. That is the work I want to be part of"
+        // (4 Nov) is their marketing read back to them with a stock line
+        // after it. A lone sentence about the company, with nothing of
+        // yours in it, goes; the stock line never comes back. A paragraph
+        // that says why in your own words stays.
+        p = p.replace(STOCK_REASON, '').trim();
+        if (sentencesOf(p).length <= 1 && !/\bI\b|\bmy\b|\bme\b/.test(p) && closing) p = '';
+        out[i] = p;
+      }
+    }
+    // A paragraph left with nothing in it goes, with the blank line after it.
+    const res = [];
+    for (let i = 0; i < out.length; i++) {
+      if (i > dear && !out[i].trim() && lines[i].trim()) {
+        if (out[i + 1] !== undefined && !out[i + 1].trim()) i++;
+        continue;
+      }
+      res.push(out[i]);
+    }
+    return res;
+  }
+
+  // ── WHAT 23 SENT LETTERS GOT WRONG ────────────────────────────────────
+  // Read side by side, the letters auto-apply sent were one letter with
+  // the nouns swapped: "the role on your team" for a named job at a named
+  // employer, "my engineering background" to a sales and a product role,
+  // the AWS and Kubernetes certifications in a letter for sanitary
+  // products, "I'm" and "I am" in alternate sentences, a closing that
+  // asks for nothing, and once, "Your employer's name and role details
+  // did not come through" sent to Checkout.com. Each is fixed here from
+  // what is known about the job; nothing is invented.
+  const ENG_JOB = /\b(?:engineer(?:ing)?|developer|programmer|sre|devops|architect|software|firmware)\b/i;
+  const PLACEHOLDER = /\b(?:did not|didn['’]t|does not|doesn['’]t) come through\b|\b(?:writing|working) from my own (?:record|experience)\b|\b(?:no|without (?:the|any)) (?:job|role|company|employer)(?:['’]s)? (?:details|description|name|information)\b|\[(?:company|employer|role|job title|position|hiring manager|name|x)\b[^\]]*\]|\{\{[^}]*\}\}|<(?:company|role|job title)>/i;
+  const GENERIC_ROLE = /\bthe (?:open |advertised |current |posted )?(?:(?:senior )?engineering |technical )?(?:role|position|opening|vacancy)(?: (?:on|in|with) your team| at your (?:company|organi[sz]ation))?(?![\w-])/i;
+  const VAGUE_WHY = /\b(?:chose it with care|say so plainly|stood out to me|glad to join|(?:would|I['’]d) be glad to bring|caught my attention|fits where|sits where|land somewhere new|company I (?:can get behind|chose)|problems are new|put my [\w\s-]{0,40} to work|bring my [\w\s,-]{0,60} to (?:it|the work|the role)|points me toward|why this (?:application|company|position|role)|keep doing that work|is why\b|what you(?: are|['’]re) building)/i;
+  const CERT_WORDS = /\b(?:certifications?|certified|certificates?|CKA|credentials?)\b/i;
+  const CERT_JOB = /\b(?:aws|amazon web services|azure|gcp|google cloud|cloud[- ](?:platform|infrastructure|computing|engineer\w*|native|services|architect\w*|migration|security)|kubernetes|k8s|cka|certif\w*|devops|infrastructure|sre|site reliability|terraform|solutions architect)\b/i;
+  const THANKS = /^thank you for (?:your (?:time and )?consideration|considering my application|your time)[.!]$/i;
+  const GLAD = /^I(?: would|['’]d) (?:be glad|welcome the chance|love) to (?:bring|contribute|join)\b[^.]*\.$/i;
+  const PARTICIPLE = /^(?:been|built|rebuilt|led|done|seen|made|had|run|grown|written|taken|spent|already|never|just|\w+ed)\b/i;
+
+  // One register for the whole letter: the full forms a business letter uses.
+  function fullForms(s) {
+    const keepCase = (from, to) => (/^[A-Z]/.test(from) ? to.charAt(0).toUpperCase() + to.slice(1) : to);
+    return s
+      .replace(/\b(can|won|shan)['’]t\b/gi, (m, w) => keepCase(m, { can: 'cannot', won: 'will not', shan: 'shall not' }[w.toLowerCase()]))
+      .replace(/\b(do|does|did|is|are|was|were|have|has|had|could|would|should|must|need)n['’]t\b/gi, (m, w) => w + ' not')
+      .replace(/\bI['’]m\b/g, 'I am')
+      .replace(/\b(you|we|they)['’]re\b/gi, (m, w) => w + ' are')
+      .replace(/\b(I|you|we|they)['’]ve\b/gi, (m, w) => w + ' have')
+      .replace(/\b(I|you|we|they|it|that)['’]ll\b/gi, (m, w) => w + ' will')
+      .replace(/\b(I|you|we|they)['’]d\s+(\S+)/gi, (m, w, next) => w + (PARTICIPLE.test(next) ? ' had ' : ' would ') + next)
+      .replace(/\b(it|that|there|here|what)['’]s\s+(\S+)/gi, (m, w, next) => w + (/^been\b/i.test(next) ? ' has ' : ' is ') + next);
+  }
+  // The job as a person says it: "Cloud Platform Product Manager", not
+  // "... - UK Security Clearance eligibility required"; "Senior Data
+  // Analyst", not "Senior Data Analyst, People Analytics".
+  function shortTitle(t) {
+    const full = cleanJobTitle(t || '').replace(/^\s*\([^)]*\)\s*/, '').trim();
+    const head = full.split(/\s+[-\u2013|:]\s+|\s*\(|,\s+/)[0].trim();
+    return head.split(/\s+/).length >= 2 || head === full ? head : full;
+  }
+  function countryOf(code) {
+    if (/^(?:UK|US|EU|UAE)$/.test(code)) return code;
+    try { const n = new Intl.DisplayNames(['en'], { type: 'region' }).of(code); return n && n !== code ? n : code; } catch (e) { return code; }
+  }
+
+  // The header: the job title under your name (the CV's headline), your
+  // location written one way (Dublin, Ireland, not Dublin, IE on one
+  // letter and nothing on the next), and the email in lower case.
+  function letterHeader(lines, o) {
+    const out = lines.slice();
+    const first = out.findIndex((l) => l.trim());
+    if (first === -1 || /^\s*dear\b/i.test(out[first])) return out;
+    let end = out.findIndex((l, i) => i > first && (/^\s*(?:re:|dear\b)/i.test(l) || /^\s*(?:date:\s*)?(?:\d{1,2}\s+[A-Za-z]+\s+\d{4}|[A-Za-z]+\s+\d{1,2},\s+\d{4})\s*$/.test(l)));
+    if (end === -1) return out;
+    const expand = (seg) => seg.replace(/^(.+?),\s*([A-Z]{2,3})$/, (m, city, cc) => city + ', ' + countryOf(cc));
+    for (let i = first + 1; i < end; i++) {
+      if (!out[i].trim()) continue;
+      out[i] = out[i].split(/(\s*[|·]\s*)/).map((seg) => (/[|·]/.test(seg) || !seg.trim() ? seg : seg.replace(seg.trim(), expand(seg.trim()))))
+        .join('').replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, (e) => e.toLowerCase());
+    }
+    // The same line twice ("https://linkedin.com/in/maxokafor" on two lines
+    // of the AlphaSense letter, 2 Nov): written once.
+    const seen = new Set();
+    for (let i = first + 1; i < end; i++) {
+      const key = out[i].trim().toLowerCase().replace(/^https?:\/\/(?:www\.)?/, '').replace(/\/+$/, '');
+      if (!key) continue;
+      if (seen.has(key)) { out.splice(i, 1); i--; end--; continue; }
+      seen.add(key);
+    }
+    const loc = expand(String(o.location || '').trim());
+    const city = loc.split(',')[0].trim();
+    const header = () => out.slice(first + 1, end).join('\n');
+    if (city && !new RegExp('\\b' + esc(city) + '\\b', 'i').test(header())) {
+      const at = out.findIndex((l, i) => i > first && i < end && /@|\+?\d[\d\s().-]{6,}/.test(l));
+      if (at !== -1 && /[|·]/.test(out[at])) out[at] = loc + '  |  ' + out[at].trim();
+      else if (at !== -1) { out.splice(at, 0, loc); end++; }
+    }
+    // A "Re:" line already names the job; the title is not said twice.
+    const title = shortTitle(o.jobTitle);
+    const hasRe = out.slice(0, out.findIndex((l) => /^\s*dear\b/i.test(l)) + 1).some((l) => /^\s*re:/i.test(l));
+    if (title && !hasRe && title.length <= 70) {
+      const second = out.findIndex((l, i) => i > first && l.trim());
+      const t = second !== -1 && second < end ? out[second].trim() : '';
+      if (t && !/[@|·,\d]|https?:|www\./i.test(t) && !(city && t.toLowerCase().includes(city.toLowerCase()))) out[second] = title;
+      else out.splice(first + 1, 0, title);
+    }
+    return out;
+  }
+
+  function letterSpecifics(lines, o) {
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return lines;
+    // A recruiter's stand-in ("An innovative consumer intelligence
+    // business", "FinTech", "Confidential") is not a name to write.
+    let company = cleanEmployerName(o.company || '');
+    if (/^(?:an?|the|our|my)\s+[a-z]/i.test(company) && /\s[a-z]{3,}/.test(company) || /^(?:fintech|confidential|stealth|startup|client|our client|company|undisclosed|anonymous)$/i.test(company)) company = '';
+    const title = shortTitle(o.jobTitle).replace(/\s+(?:role|position)$/i, '');
+    const jd = String(o.jobDescription || '');
+    const nonEng = !!title && !ENG_JOB.test(title);
+    const certsOff = !!jd && !CERT_JOB.test(jd + ' ' + title);
+    const jdWords = new Set(lwords(jd));
+    const shortCompany = company && company.split(/\s+/).length <= 4 ? company : '';
+    const out = lines.slice();
+    const hasCall = /whenever suits you|welcome a (?:short )?(?:call|conversation|chat)/i.test(out.join(' '));
+    let named = !!(title && new RegExp('\\b' + esc(title) + '\\b', 'i').test(out.slice(dear).join(' ')) && company && out.slice(dear).join(' ').includes(company));
+    let firstPara = true;
+    for (let i = dear + 1; i < out.length; i++) {
+      const t = out[i].trim();
+      if (!t) continue;
+      if (SIGNOFF.test(t)) break;
+      let sents = sentencesOf(fullForms(t)).filter((s) => !PLACEHOLDER.test(s));
+      sents = sents.map((s, k) => {
+        // Name the job and the employer where the letter says "the role".
+        if (!named && /\b(?:applying|apply|application|interested)\b/i.test(s) && GENERIC_ROLE.test(s) && (title || company)) {
+          const ref = title && company ? 'the ' + title + ' role at ' + company : title ? 'the ' + title + ' role' : 'the role at ' + company;
+          s = s.replace(GENERIC_ROLE, ref);
+          named = true;
+        } else if (nonEng) s = s.replace(/\bthe (?:senior )?engineering (role|position)\b/gi, 'the $1');
+        // The reason given for applying, when it says nothing about this job.
+        // Not the line openWithThem writes after the company's own paragraph
+        // ("Stripe builds... That is why I am applying for the X role."):
+        // this pass runs again on every preview and download, and it took
+        // that line back out, so the letter sent never said what it was
+        // applying for (9 Nov).
+        if (firstPara && k === 1 && VAGUE_WHY.test(s) && !/\d/.test(s) && !(company && s.includes(company)) && !/^That is why I am applying for (?:the|this) /i.test(s)) return '';
+        if (firstPara && k === 0) {
+          const m = /^(I am applying for (?:the|this) [^,]*?\b(?:role|position)(?: at [^,]+?)?)(?:,?\s+and\s+|\s+because\s+|,\s+)(.+)\.$/i.exec(s);
+          if (m) {
+            const why = m[2];
+            const onPoint = lwords(why).filter((w) => jdWords.has(w));
+            if (VAGUE_WHY.test(why) || (jd && !new Set(onPoint).size && !(company && why.includes(company)))) s = m[1] + '.';
+          }
+        }
+        if (nonEng) {
+          s = s.replace(/\bmy (?:software )?engineering (background|experience|career|skills|work)\b/gi, 'my $1')
+            .replace(/\bwhere I do my best engineering\b/gi, 'where I do my best work')
+            .replace(/\bto engineering work\b/gi, 'to the work')
+            .replace(/\bengineering (habits?|discipline)\b/gi, '$1');
+        }
+        // Certifications the job never asks for are not the closing argument.
+        if (certsOff && CERT_WORDS.test(s)) {
+          const parts = s.replace(/\.$/, '').split(/,\s*(?:and|plus)\s+|\s+and\s+(?=I\b)/);
+          const kept = parts.filter((p) => !CERT_WORDS.test(p) && /\bI\b/.test(p));
+          if (parts.length > 1 && kept.length) return upperFirst(kept.join(', and ').trim()) + '.';
+          return '';
+        }
+        return s;
+      }).filter(Boolean);
+      // "At Meta, I resolved... That is what drew me to the Lead
+      // Accountant role at New Relic." points back at a result that is not
+      // a reason. The letter opens by naming the job instead.
+      if (firstPara) {
+        const at = sents.findIndex((x, k) => k > 0 && /^That is what drew me to (?:the|this) .+ (?:role|position)(?: at .+)?\.$/i.test(x));
+        if (at > 0) {
+          const m = /^That is what drew me to (?:the|this) (.+?) (?:role|position)(?: at (.+?))?\.$/i.exec(sents[at]);
+          const role = title || shortTitle(m[1]);
+          const where = company || (m[2] ? cleanEmployerName(m[2]) : '');
+          sents.splice(at, 1);
+          sents.unshift('I am applying for the ' + role + ' role' + (where ? ' at ' + where : '') + '.');
+        }
+      }
+      // "For your team, I would bring..." names the employer.
+      if (shortCompany && sents.length && !sents.join(' ').includes(shortCompany)) {
+        sents[0] = sents[0].replace(/^(?:For|On|Within|To) your team,\s+|^In this role,\s+/i, 'At ' + shortCompany + ', ');
+      }
+      // The closing asks for the next step.
+      if (sents.some((s) => THANKS.test(s) || GLAD.test(s)) && sents.every((s) => THANKS.test(s) || GLAD.test(s))) {
+        const ask = 'I would welcome a short call about ' + (title ? 'the ' + title + ' role' : 'the role') + (company ? ' and how I could help ' + company : '') + '.';
+        sents = ['Thank you for considering my application.'].concat(hasCall ? [] : [ask]);
+      }
+      out[i] = sents.join(' ');
+      firstPara = false;
+    }
+    // A paragraph left empty goes, with the blank line after it.
+    const res = [];
+    for (let i = 0; i < out.length; i++) {
+      if (i > dear && !out[i].trim() && lines[i].trim()) {
+        if (out[i + 1] !== undefined && !out[i + 1].trim()) i++;
+        continue;
+      }
+      res.push(out[i]);
+    }
+    return res;
+  }
+
+  const STOCK_REASON = /\s*That is the work I want to be part of(?: as your [^.]{2,80}| in the [^.]{2,80} role)?\./g;
+
+  // ── A LETTER IN YOUR VOICE ────────────────────────────────────────────
+  // Two slips that make a letter read like a CV pasted in (4 Nov):
+  //   "Mentored two junior engineers and an intern..." is a CV line with
+  //   no "I"; in a letter it is "I mentored two junior engineers...".
+  //   The job title three times: the closing line names it again after
+  //   the opening already did, so it becomes "I am available for a call
+  //   whenever suits you."
+  const PAST_OPENER = /^(?:[A-Z][a-z]+ed|Led|Built|Ran|Drove|Wrote|Took|Cut|Rebuilt|Shipped|Grew|Won|Made|Brought|Kept|Met|Set|Taught|Sold|Oversaw|Began|Spent)\s+(?!in\b|by\b|at\b|on\b|with\b|from\b|for\b|to\b|as\b|under\b|over\b|after\b|before\b|between\b|across\b|near\b)/;
+  function letterVoice(text, opts) {
+    const o = opts || {};
+    const lines = String(text || '').split('\n');
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return text;
+    let end = lines.findIndex((l, i) => i > dear && SIGNOFF.test(l.trim()));
+    if (end === -1) end = lines.length;
+    for (let i = dear + 1; i < end; i++) {
+      if (!lines[i].trim()) continue;
+      lines[i] = sentencesOf(lines[i]).map((sent) => {
+        const t = sent.trim();
+        // "Founded in 2010, Acme..." and "Based in London, ..." describe something else.
+        if (!PAST_OPENER.test(t) || /^[^,]{0,25},/.test(t)) return sent;
+        return sent.replace(t, 'I ' + t.charAt(0).toLowerCase() + t.slice(1));
+      }).join(' ');
+    }
+    const role = String(cleanJobTitle(o.jobTitle || '') || '').trim();
+    if (role) {
+      const body = lines.slice(dear + 1, end);
+      const named = body.filter((l) => l.toLowerCase().indexOf(role.toLowerCase()) !== -1).length;
+      if (named >= 2) {
+        for (let i = dear + 1; i < end; i++) {
+          lines[i] = lines[i].replace(new RegExp('(available for a (?:call|chat|conversation))\\s+about the ' + esc(role) + '(?: role| position)?(?=\\s+(?:whenever|at your|at any))', 'i'), '$1');
+        }
+      }
+    }
+    return lines.join('\n');
+  }
+
+  // ── A LETTER WITH SOMETHING IN IT ─────────────────────────────────────
+  // After the clean-up passes take out what says nothing, a letter can be
+  // left at seventy words: an opening and a closing line. It gets what a
+  // recruiter reads a letter for, taken only from the CV, never invented:
+  // a proof paragraph (the two CV bullets that best answer the posting,
+  // at the employer where the work happened) and one line on what you
+  // would bring (the posting's own skills that the CV shows).
+  const SIGNOFF = /^(?:sincerely|kind regards|best regards|warm regards|regards|yours (?:sincerely|faithfully|truly)|best wishes)[,.]?$/i;
+  const SOFT_SKILL = /^(?:leadership|communication|collaboration|cross-functional collaboration|teamwork|innovation|ownership|prioriti[sz]ation|problem[- ]solving|decision making|adaptability|initiative|creativity|attention to detail|time management|stakeholder management|compliance|strategic planning|project management)$/i;
+  const LSTOP = new Set('with from that this have will your their they work role team able into also more most such well what when where which while about across within using including other experience strong skills ability years plus must should would could'.split(' '));
+  const lwords = (x) => (String(x || '').toLowerCase().match(/[a-z][a-z+#.-]{2,}/g) || []).filter((w) => !LSTOP.has(w) && w.length >= 4)
+    .map((w) => (w.length > 5 ? w.replace(/(?:ing|ed|es|s)$/, '') : w));
+  const ROLE_TITLE = /\b(?:engineer|developer|analyst|manager|architect|scientist|designer|consultant|specialist|administrator|lead|director|officer|associate|intern|accountant|executive|coordinator|technician|advisor|adviser|owner|head|president|vp)\b\s*$/i;
+  // ── A LETTER A RECRUITER BELIEVES ─────────────────────────────────────
+  // A letter from a typical AI template (9 Nov) never named the employer,
+  // opened on "deep hands-on expertise in Python, PyTorch, TensorFlow,
+  // MLOps, AWS, Kubernetes, and scalable system design", said "improved
+  // performance" and "a revenue lift" where the CV had 38% and 2.1%, and
+  // closed each paragraph on a sentence any candidate could have written
+  // ("bridged technical and business stakeholders ... improved speed,
+  // quality, and operational outcomes"). A recruiter reads all four as
+  // mass-produced. Each is fixed only from the CV and the posting:
+  //   - the opening names the employer
+  //   - a list of five or more tools is cut to the three the posting asks
+  //     for (topped up from the CV), never adding one the CV lacks
+  //   - a sentence that tells a CV achievement without its number takes
+  //     the CV bullet's own wording, number and all
+  //   - a claim with no number, no tool and no employer in it goes, if its
+  //     paragraph keeps a sentence
+  //   - "to your team" names the team
+  // The posting's word a CV bullet carries in brackets, "a live test (A/B
+  // testing)", is CV shorthand. A bullet told in the letter drops it.
+  const noGloss = (s) => String(s || '').replace(/\s*\((?![^)]*\d)[A-Za-z][\w.+#/-]*(?:\s[\w.+#/&-]+){0,3}\)/g, '');
+  const GENERIC_CLAIM =/\b(?:bridg(?:ed|ing) (?:the gap between )?(?:technical|business|engineering)|translat(?:ed|ing) (?:business )?requirements into|(?:improv|deliver|driv)(?:ed|ing) (?:speed, quality|quality, speed|operational (?:outcomes|excellence)|business (?:value|outcomes))|strengthened (?:testing|quality|reliability)[^.]*(?:for|across) critical|proven track record|passion(?:ate)? (?:for|about)|results[- ]driven|wide range of|variety of (?:projects|stakeholders)|fast[- ]paced environment)\b/i;
+  const LIST_LEAD = /\b((?:deep |strong |extensive |broad )?(?:hands-on )?(?:expertise|experience|skills?|proficiency|background) (?:in|with|across)|(?:skilled|proficient|experienced|fluent) (?:in|with))\s+((?:(?:(?!\b(?:with|in|across|including|and)\b)[^,.;]){1,30},\s+){4,}(?:and\s+)?(?:(?!\b(?:with|in|across|including|and)\b)[^,.;]){1,30}(?:\s+and\s+(?:(?!\b(?:with|in|across|including|and)\b)[^,.;]){1,30})?)(?=[.;]|,?\s+(?:and|as well as|plus)\s+(?:a|an|the|I)\b|$)/i;
+  function letterGrounded(lines, o) {
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return lines;
+    let company = cleanEmployerName(o.company || '');
+    if (/^(?:an?|the|our|my)\s+[a-z]/i.test(company) && /\s[a-z]{3,}/.test(company) || /^(?:fintech|confidential|stealth|startup|client|our client|company|undisclosed|anonymous)$/i.test(company)) company = '';
+    if (company.split(/\s+/).length > 4) company = '';
+    const jd = String(o.jobDescription || '') + ' ' + String(o.jobTitle || '');
+    const cv = String(o.cvText || '');
+    // A number in figures or in words ("from six hours to under one").
+    const NUMBERED = /\d|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|thirty|forty|fifty|hundred|thousand|million|half|halved|doubled|tripled|quadrupled)\b/i;
+    const bullets = cvBullets(cv).filter((b) => NUMBERED.test(b.text));
+    const has = (text, term) => {
+      const T = root.KeywordTaxonomy;
+      if (T && typeof T.appearsIn === 'function') { try { return T.appearsIn(text, term); } catch (e) {} }
+      return new RegExp('(?:^|[^\\w+#])' + esc(term) + '(?![\\w+#])', 'i').test(text);
+    };
+    const words = (x) => new Set((String(x).toLowerCase().match(/[a-z][a-z0-9+#-]{3,}/g) || []).filter((w) => !_STOP.has(w) && !LSTOP.has(w)));
+    const out = lines.slice();
+    let named = !company || out.slice(dear).some((l) => l.includes(company));
+    for (let i = dear + 1; i < out.length; i++) {
+      const t = out[i].trim();
+      if (!t) continue;
+      if (SIGNOFF.test(t)) break;
+      let sents = sentencesOf(t);
+      sents = sents.map((s) => {
+        // The employer, named where the letter applies for the job.
+        if (!named && /\b(?:apply|applying|application)\b/i.test(s)) {
+          const m = /\b(the [^,.;]{2,80}? (?:role|position|opening|vacancy))(?! at\b| with\b)/i.exec(s);
+          if (m) { s = s.replace(m[1], m[1] + ' at ' + company); named = true; }
+        }
+        s = s.replace(/^I am writing to apply for\b/, 'I am applying for');
+        // A wall of tools: the posting's three.
+        const lm = LIST_LEAD.exec(s);
+        if (lm) {
+          const items = lm[2].replace(/,?\s+and\s+(?=[^,]*$)/, ', ').split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
+          const keep = items.filter((x) => has(jd, x)).slice(0, 3);
+          for (const x of items) { if (keep.length >= 3) break; if (!keep.includes(x) && (!cv || has(cv, x))) keep.push(x); }
+          if (keep.length >= 2 && keep.length < items.length) {
+            const lead = lm[1].replace(/^(?:deep|strong|extensive|broad)\s+/i, '');
+            const list = keep.length === 2 ? keep.join(' and ') : keep.slice(0, -1).join(', ') + ' and ' + keep[keep.length - 1];
+            s = s.replace(lm[0], lead + ' ' + list);
+          }
+        }
+        // The CV's number, where the letter tells the same result without it.
+        // The sentence has no figure ("a four-week live test" names a
+        // length, not a result); the bullet's number may be in words.
+        if (!/\d/.test(s) && bullets.length) {
+          const sw = words(s);
+          let best = null, score = 0;
+          for (const b of bullets) {
+            let n = 0;
+            for (const w of words(b.text)) if (sw.has(w)) n++;
+            if (n > score) { score = n; best = b; }
+          }
+          if (best && score >= 4) {
+            const lead = (/^(?:At [A-Z][^,]{1,40},\s*|In my (?:current |previous )?role at [^,]{1,40},\s*)/.exec(s) || [''])[0].replace(/^In my (?:current |previous )?role at /, 'At ');
+            const also = /^(?:[^,]*,\s*)?I also\b/.test(s) ? 'also ' : '';
+            // Without the CV's bracketed shorthand, "(Apache Spark)" or
+            // "(Python, Go and C++)", which a letter never carries.
+            const body = best.text.replace(/\.$/, '')
+              .replace(/\s*\((?:[A-Z][\w.+#/-]*(?:\s(?:as|of|for|on|the|[A-Z][\w.+#/-]*)){0,4})(?:(?:,\s*|\s+and\s+)[A-Z][\w.+#/-]*(?:\s(?:as|of|for|on|the|[A-Z][\w.+#/-]*)){0,4})*\)(?=[\s,.;]|$)/g, '');
+            s = (lead || '') + 'I ' + also + noGloss(body).charAt(0).toLowerCase() + noGloss(body).slice(1) + '.';
+          }
+        }
+        return s;
+      });
+      // A claim anyone could make, if its paragraph keeps a sentence.
+      const kept = sents.filter((s) => !(GENERIC_CLAIM.test(s) && !/\d/.test(s)));
+      if (kept.length && kept.length < sents.length) sents = kept;
+      let line = sents.join(' ');
+      if (company) line = line.replace(/\b(to|join|with) your (?:team|company|organi[sz]ation)\b/g, '$1 ' + company);
+      out[i] = out[i].replace(t, line);
+    }
+    return out;
+  }
+
+  function cvBullets(cvText) {
+    const out = [];
+    let inExp = false, at = '', prev = '', wantEmployer = false, heads = [];
+    for (const raw of String(cvText || '').split('\n')) {
+      const t = raw.trim();
+      if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; continue; }
+      if (/^[A-Z][A-Z &/]{3,}$/.test(t)) { inExp = false; continue; }
+      if (!inExp || !t) continue;
+      const b = BULLET.exec(raw);
+      if (b) { if (at) out.push({ at, text: b[2].trim() }); prev = ''; heads = []; continue; }
+      // The employer, not the job title: "Solutions Architect\tApril 2021
+      // - July 2022" under "Accenture" gave "At Solutions Architect, I..."
+      // (5 Nov). A title on the date line takes the employer beside it.
+      if (wantEmployer && t && !/\b(?:19|20)\d{2}\b/.test(t) && !ROLE_TITLE.test(t.split('\t')[0].trim()) && t.split(/\s+/).length <= 6) {
+        at = t.split(/\s*[|\t]\s*/)[0].trim(); wantEmployer = false; prev = ''; continue;
+      }
+      if (/\b(?:19|20)\d{2}\b|\bpresent\b/i.test(t)) {
+        const name = t.split('\t')[0].replace(/\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b.*$/i, '').replace(/\s+(?:19|20)\d{2}.*$/, '').trim();
+        if (name && ROLE_TITLE.test(name)) {
+          const above = prev ? prev.split(/\s*[|\t]\s*/)[0].trim() : '';
+          if (above && !ROLE_TITLE.test(above) && above.split(/\s+/).length <= 5) at = above;
+          else wantEmployer = true;
+        } else if (name && name.split(/\s+/).length <= 5 && !DATE_START.test(name)) at = name;
+        // The dates on a line of their own: the employer is the first line
+        // above them that is not a job title.
+        else if (DATE_START.test(t) && heads.length) { const e = employerAbove(heads); if (e) at = e; }
+        prev = ''; heads = [];
+        continue;
+      }
+      prev = t; heads.push(t);
+    }
+    return out;
+  }
+  /** The employer a job title sits under in the CV's role headings, or ''. */
+  function titleEmployer(cvText, title) {
+    const want = String(title || '').trim().toLowerCase();
+    if (!want) return '';
+    const rows = String(cvText || '').split('\n').map((l) => l.trim());
+    const first = (l) => l.split(/\s*[|\t]\s*/)[0].replace(/\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b.*$/i, '').replace(/\s+(?:19|20)\d{2}.*$/, '').trim();
+    for (let i = 0; i < rows.length; i++) {
+      if (first(rows[i]).toLowerCase() !== want) continue;
+      // Employer above the title ("Meta  January 2023" then "Software Engineer"),
+      // or below it when the title carries the dates.
+      for (const j of [i - 1, i + 1]) {
+        const r = rows[j];
+        if (!r || BULLET.test(r) || /^[A-Z][A-Z &/]{3,}$/.test(r)) continue;
+        const name = first(r);
+        if (name && !ROLE_TITLE.test(name) && name.split(/\s+/).length <= 5 && !DATE_START.test(name)) return name;
+      }
+    }
+    return '';
+  }
+  function letterFloor(text, opts) {
+    const o = opts || {};
+    const lines = String(text || '').split('\n');
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1 || !o.cvText) return text;
+    let end = lines.findIndex((l, i) => i > dear && SIGNOFF.test(l.trim()));
+    if (end === -1) end = lines.length;
+    const body = lines.slice(dear + 1, end).join(' ');
+    const min = o.minWords || 140;
+    if (lwords(body).length >= min / 3 && String(body).split(/\s+/).length >= min) return text;
+    // A letter that already tells your work at a named employer is short,
+    // not empty. Adding two more CV bullets to it is what made a letter
+    // read as the CV said aloud (4 Nov).
+    // It still gets the one line on what you would bring.
+    const employers = [...new Set(cvBullets(o.cvText).map((b) => b.at).filter(Boolean))];
+    const told = employers.some((e) => new RegExp('\\b' + esc(e) + '\\b').test(body));
+    const want = new Set(lwords([o.jobTitle, o.jobDescription].join(' ')));
+    const have = new Set(lwords(body));
+    const scored = cvBullets(o.cvText).map((b) => {
+      const ws = lwords(b.text);
+      const hit = ws.filter((w) => want.has(w)).length;
+      const said = ws.length ? ws.filter((w) => have.has(w)).length / ws.length : 0;
+      return { b, score: hit * 2 + (/\d/.test(b.text) ? 2 : 0), said };
+    }).filter((x) => x.said < 0.5).sort((a, b) => b.score - a.score);
+    const pick = told ? [] : scored.slice(0, 2).map((x) => x.b);
+    if (!pick.length && !told) return text;
+    const asSentence = (b) => {
+      let t = noGloss(b.text).replace(/,?\s+through effective (?:communication|collaboration)[^,.]*/i, '').replace(/[\s.;,]+$/, '');
+      return t.charAt(0).toLowerCase() + t.slice(1) + '.';
+    };
+    let proof = pick.length ? 'At ' + pick[0].at + ', I ' + asSentence(pick[0]) : '';
+    if (pick[1]) proof += pick[1].at === pick[0].at ? ' I also ' + asSentence(pick[1]) : ' At ' + pick[1].at + ', I ' + asSentence(pick[1]);
+    // What you would bring: the posting's own skills that the CV shows.
+    const skills = [];
+    const m = /\n\s*(?:TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS)\s*\n([\s\S]*?)(?:\n\s*[A-Z][A-Z &/]{3,}\s*\n|$)/.exec('\n' + o.cvText);
+    const jd = String(o.jobDescription || '').toLowerCase();
+    const bulletText = cvBullets(o.cvText).map((b) => b.text).join(' ').toLowerCase();
+    if (m && jd) {
+      for (const line of m[1].split('\n')) {
+        for (const it of line.replace(/^[^:]{1,30}:\s*/, '').split(/,\s*/)) {
+          const x = it.replace(/\s*\([^)]*\)\s*$/, '').trim();
+          // Only what your bullets show you doing, never a soft skill or a
+          // keyword the skills list carries for the posting.
+          if (x && x.length > 1 && !SOFT_SKILL.test(x) && new RegExp('(^|[^a-z])' + esc(x.toLowerCase()) + '(?![a-z])').test(jd)
+            && new RegExp('(^|[^a-z0-9])' + esc(x.toLowerCase()) + '(?![a-z0-9])').test(bulletText) && skills.indexOf(x) === -1) skills.push(x);
+        }
+      }
+    }
+    // "I would bring hands-on AI from that work" (Bybit, 5 Nov): one vague
+    // word is not a line worth writing. Two real names, or nothing.
+    // And only tools the letter has not already named: "I would bring
+    // hands-on Python and Terraform" after two paragraphs naming both reads
+    // as a template line (GitLab, 6 Nov).
+    // The proof about to be added counts as said: the line named the same
+    // three things the proof just had, and the next run took it out again,
+    // so the letter previewed was not the letter downloaded (9 Nov).
+    const said = (lines.slice(dear + 1, end).join(' ') + ' ' + proof).toLowerCase();
+    const list = skills.filter((x) => !/^(?:ai|ml|it|data|cloud|software|technology|automation|analytics)$/i.test(x))
+      .filter((x) => !new RegExp('(^|[^a-z0-9])' + esc(x.toLowerCase()) + '(?![a-z0-9])').test(said)).slice(0, 3);
+    // ONCE. This runs again on every preview and download; a short letter
+    // that already had the line got a second one with the next three
+    // skills (9 Nov).
+    const hasBring = /\bI would bring hands-on\b/i.test(said);
+    const bring = list.length >= 2 && !hasBring
+      ? 'For the ' + (shortTitle(o.jobTitle) || 'role') + (o.company ? ' role at ' + cleanEmployerName(o.company) : ' role') + ', I would bring hands-on ' + (list.length === 1 ? list[0] : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]) + ' from that work.'
+      : '';
+    const add = (proof ? [proof] : []).concat(bring ? [bring] : []);
+    if (!add.length) return text;
+    // Before the closing line, or before the sign-off.
+    // "Thank you for considering my application. I would welcome a short
+    // call..." is the closing this file writes itself; it was not
+    // recognised, so the proof went in after the goodbye (9 Nov).
+    let at = lines.findIndex((l, i) => i > dear && i < end && /whenever suits you|thank you for (?:your )?(?:time|consideration)|thank you for considering|welcome a (?:short )?(?:call|conversation|chat)/i.test(l));
+    if (at === -1) at = end;
+    const ins = [];
+    for (const p of add) ins.push(p, '');
+    if (lines[at - 1] && lines[at - 1].trim()) ins.unshift('');
+    lines.splice(at, 0, ...ins);
+    return letterVoice(lines.join('\n').replace(/\n{3,}/g, '\n\n'), o);
+  }
+
+  // ── WHAT THE POSTING ASKS YOU TO INCLUDE ──────────────────────────────
+  // "Please include links to the AI products you have built" (Naphora,
+  // 5 Nov): the letter carried no link at all, and the portfolio and
+  // GitHub were on the profile. When a posting asks for links, work
+  // samples, a portfolio or code, the letter gets your own links, once,
+  // before its closing paragraph. Nothing is added that the profile does
+  // not hold, and a letter that already has a link is left alone.
+  const ASKS_FOR_LINKS = /\b(?:include|share|send|provide|attach|add)\b[^.]{0,60}\b(?:links?|urls?|portfolio|github|code samples?|examples? of (?:your|the) work|work samples?|case stud(?:y|ies))\b|\blinks? to (?:the |your |any )?(?:[\w-]+ ){0,3}(?:products?|projects?|work|apps?|portfolio|repos(?:itor(?:y|ies))?)\b|\b(?:portfolio|github profile|code samples?) (?:is|are) (?:required|a plus|preferred|welcome)\b/i;
+  function linksWhenAsked(text, opts) {
+    const o = opts || {};
+    if (!ASKS_FOR_LINKS.test(String(o.jobDescription || ''))) return text;
+    const url = (u) => { const t = String(u || '').trim(); return t ? (/^https?:\/\//i.test(t) ? t : 'https://' + t.replace(/^\/+/, '')) : ''; };
+    const site = url(o.portfolio), code = url(o.github);
+    if (!site && !code) return text;
+    const lines = String(text || '').split('\n');
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return text;
+    let end = lines.findIndex((l, i) => i > dear && SIGNOFF.test(l.trim()));
+    if (end === -1) end = lines.length;
+    if (lines.slice(dear + 1, end).some((l) => /https?:\/\/|www\.|github\.com|\.(?:app|io|dev|com)\b\/?/i.test(l))) return text;
+    const sentence = site && code && site !== code
+      ? 'You can see my work at ' + site + ' and my code at ' + code + '.'
+      : 'You can see my work at ' + (site || code) + '.';
+    const body = [];
+    for (let i = dear + 1; i < end; i++) if (lines[i].trim()) body.push(i);
+    if (!body.length) return text;
+    // Before the closing paragraph when there is more than one; otherwise after the only one.
+    const at = body.length >= 2 ? body[body.length - 1] : body[0] + 1;
+    lines.splice(at, 0, sentence, '');
+    return lines.join('\n');
+  }
+
+  // ── THE FIRST LINE IS ABOUT THEM ──────────────────────────────────────
+  // "I am applying for the X role at Y." opens every letter a recruiter
+  // reads (6 Nov). When the letter has a paragraph on the company itself
+  // (it starts with the company's name), that paragraph opens the letter,
+  // followed by "That is why I am applying for the X role."
+  function openWithThem(text, opts) {
+    const o = opts || {};
+    const company = cleanEmployerName(o.company || '') || String(o.company || '').trim();
+    if (!company) return text;
+    const lines = String(text || '').split('\n');
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return text;
+    let end = lines.findIndex((l, i) => i > dear && SIGNOFF.test(l.trim()));
+    if (end === -1) end = lines.length;
+    const body = [];
+    for (let i = dear + 1; i < end; i++) if (lines[i].trim()) body.push(i);
+    if (body.length < 2) return text;
+    const firstSents = sentencesOf(lines[body[0]]);
+    const m = /^I am (?:applying|writing to apply) for (the .+? (?:role|position))(?: at [^.]+)?\.$/i.exec((firstSents[0] || '').trim());
+    if (!m) return text;
+    const factAt = body.slice(1).find((i) => new RegExp('^' + esc(company) + '\\b').test(lines[i].trim()));
+    if (factAt === undefined) return text;
+    const fact = lines[factAt].trim().replace(/\s*$/, '');
+    const rest = firstSents.slice(1).join(' ').trim();
+    const out = lines.slice();
+    out[body[0]] = fact + ' That is why I am applying for ' + m[1] + '.' + (rest ? '\n\n' + rest : '');
+    out.splice(factAt, 1);
+    // A blank line left doubled where the paragraph was.
+    return out.join('\n').replace(/\n{3,}/g, '\n\n');
+  }
+
+  // ── THEIR NEED, THEN YOUR PROOF ───────────────────────────────────────
+  // A letter is the case for picking you: what the posting asks for, and
+  // the work that shows you have done it (6 Nov). The letter told the
+  // work and never said which need it answered. The first two proof lines
+  // ("At Meta, I...") each gain the posting's own requirement in front of
+  // them, only where the line shows it (named, or implied: Terraform is
+  // infrastructure as code), a hard skill or domain, never a soft skill.
+  function needThenProof(text, opts) {
+    const o = opts || {};
+    // "The role asks for operational efficiency" (12 Nov): the posting
+    // never said it. With the ad's text to hand, a need is only one it
+    // names in words.
+    const adText = String(o.jobDescription || '');
+    const inAd = (x) => !adText || new RegExp('(?:^|[^\\w])' + esc(x) + '(?![\\w])', 'i').test(adText);
+    const asked = (o.asked || []).map((x) => String(x || '').trim()).filter((x) => x.length > 2 && inAd(x));
+    if (!asked.length) return text;
+    const lines = String(text || '').split('\n');
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return text;
+    let end = lines.findIndex((l, i) => i > dear && SIGNOFF.test(l.trim()));
+    if (end === -1) end = lines.length;
+    // An opener from an earlier run naming a need the ad never says goes
+    // back to a plain one, and is rebuilt below from what the ad says.
+    if (adText) {
+      for (let i = dear + 1; i < end; i++) {
+        lines[i] = lines[i].replace(/^(\s*)The (.+? (?:role|position)(?: at [^.,]+)?) asks for (.+?), and I have done (?:it|both)\./, (m0, sp, role, needs) =>
+          needs.split(/,\s*|\s+and\s+/).every((x) => inAd(x.trim())) ? m0 : sp + 'I am applying for the ' + role.replace(/^the /i, '') + '.');
+      }
+      text = lines.join('\n');
+    }
+    if (lines.slice(dear + 1, end).some((l) => /You need someone strong in |^The .+? (?:role|position)(?: at [^.]+)? asks for /.test(l.trim()))) return text;
+    const T = root.KeywordTaxonomy;
+    const soft = (term) => SOFT_SKILL.test(term) || SOFT_SKILL_ITEM.test(term)
+      || (T && typeof T.categoryOf === 'function' && (() => { try { return /soft skills/i.test(T.categoryOf(term) || ''); } catch (e) { return false; } })())
+      || /^(?:leadership|communication|collaboration|decision making|problem solving|innovation|delivery|english|ownership|judgment|tradeoffs|trade-offs|saas|ai|policy)$/i.test(term);
+    // Named in the line, or implied only where the implication is exact
+    // (Terraform is infrastructure as code). "Escalation management" was
+    // read into an anti-money-laundering result (6 Nov).
+    const SAFE_IMPLIED = /^(?:infrastructure as code|incident response|ci\/cd|observability|monitoring|machine learning|data engineering|cloud infrastructure|microservices|testing|mlops|security)$/i;
+    // "pre-sales" is not "sales" (12 Nov): a hyphen joins, it does not part.
+    const shows = (sent, term) => new RegExp('(?:^|[^\\w-])' + esc(term) + '(?![\\w-])', 'i').test(sent)
+      || (SAFE_IMPLIED.test(term) && T && typeof T.impliedIn === 'function' && (() => { try { return T.impliedIn(sent, term); } catch (e) { return false; } })());
+    // A tool keeps its capital ("Python"); a common word does not ("automation").
+    const phrase = (term, sent) => (new RegExp('(?:^|[^\\w])' + esc(term) + '(?![\\w])').test(sent || '') && !/^[A-Z][a-z]+(?: (?:and|as|of|for|[A-Z][a-z]+))+$/.test(term)
+      ? term : (/^[A-Z][a-z]+(?:\s|$)/.test(term) && !/[A-Z].*[A-Z]/.test(term.slice(1).replace(/ (?:and|as|of|for) /g, ' ')) || /^[A-Z][a-z]+(?: (?:and|as|of|for|[A-Z][a-z]+))+$/.test(term) ? term.toLowerCase() : term));
+    // Every proof line and every need it shows; the posting's main needs
+    // first, a bare programming language only after them.
+    const LANGUAGE = /^(?:python|java|javascript|typescript|go|golang|c\+\+|c#|rust|ruby|php|scala|kotlin|swift|r|sql|bash|powershell)$/i;
+    const titleWords = titleWordsOf(o.jobTitle);
+    const ofTheTitle = (x) => titleWords.some((w) => new RegExp('(?:^|[^a-z])' + esc(w), 'i').test(x));
+    const pairs = [];
+    const split = {};
+    for (let i = dear + 1; i < end; i++) {
+      if (!lines[i].trim()) continue;
+      split[i] = sentencesOf(lines[i]);
+      split[i].forEach((sent, k) => {
+        const t = sent.trim();
+        if (!/^(?:At [A-Z][\w&.' -]{1,40},\s+I|I also)\s/.test(t)) return;
+        // The role's needs before single tools, tools before a bare language.
+        const tool = (x) => /^[A-Z][\w.+#-]*$/.test(x) && new RegExp('(?:^|[^\\w])' + esc(x) + '(?![\\w])').test(t);
+        // What the job's own title names comes first: an IT Security
+        // Analyst letter opened "asks for testing and GitHub" (25 Nov).
+        asked.forEach((x, rank) => { if (!soft(x) && shows(t, x)) pairs.push({ i, k, term: x, rank: rank + (LANGUAGE.test(x) ? 1000 : tool(x) ? 500 : 0) - (ofTheTitle(x) ? 2000 : 0) }); });
+      });
+    }
+    pairs.sort((a, b) => a.rank - b.rank);
+    const usedTerm = new Set(), usedSent = new Set(), picked = [];
+    for (const p of pairs) {
+      if (picked.length >= 2) break;
+      const key = p.i + ':' + p.k;
+      if (usedSent.has(key) || usedTerm.has(p.term.toLowerCase())) continue;
+      usedSent.add(key); usedTerm.add(p.term.toLowerCase()); picked.push(p);
+    }
+    if (!picked.length) return text;
+    // A letter still opening "I am applying for the X role at Y." opens
+    // with what the role asks for instead, and the proof lines follow.
+    const firstAt = Object.keys(split).map(Number).sort((a, b) => a - b)[0];
+    const open = firstAt !== undefined ? /^I am (?:applying|writing to apply) for (the .+? (?:role|position))(?: at ([^.,]+))?(?:,[^.]*)?\.$/i.exec((split[firstAt][0] || '').trim()) : null;
+    if (open) {
+      const needs = picked.map((p) => phrase(p.term, split[p.i][p.k]));
+      const at = open[2] ? ' at ' + open[2].trim() : '';
+      const what = needs.length === 1 ? needs[0] : needs.slice(0, -1).join(', ') + ' and ' + needs[needs.length - 1];
+      split[firstAt][0] = split[firstAt][0].replace(open[0], 'The ' + open[1].replace(/^the /i, '') + at + ' asks for ' + what + (needs.length > 1 ? ', and I have done both.' : ', and I have done it.'));
+      lines[firstAt] = split[firstAt].join(' ');
+      return lines.join('\n');
+    }
+    for (const p of picked) {
+      const t = split[p.i][p.k].trim();
+      // Mid-paragraph, the need starts a paragraph of its own: "...Presto
+      // pipeline. You need someone strong in Airflow. I also scheduled..."
+      // read as an interruption (9 Nov).
+      // There, "I also" has nothing before it, so it names the employer
+      // the paragraph was about.
+      let proofLine = t;
+      if (p.k > 0 && /^I also\s/.test(t)) {
+        const emp = /^(At [A-Z][\w&.' -]{1,40}),\s/.exec((split[p.i][0] || '').trim());
+        proofLine = (emp ? emp[1] + ', I ' : 'I ') + t.replace(/^I also\s+/, '');
+      }
+      split[p.i][p.k] = split[p.i][p.k].replace(t, (p.k > 0 ? '\n\n' : '') + 'You need someone strong in ' + phrase(p.term, t) + '. ' + proofLine);
+    }
+    for (const i of new Set(picked.map((p) => p.i))) lines[i] = split[i].join(' ').replace(/ \n\n/g, '\n\n');
+    return lines.join('\n');
+  }
+
+  // ── THE POSTING'S KEYWORDS AT WORK, NOT JUST LISTED (8 Nov) ────────────
+  // Three rules from Max's tailoring brief, applied after everything else
+  // so nothing undoes them:
+  //   1. A MUST keyword the Skills section lists and your own work shows
+  //      also appears inside a work bullet: the bullet that tells that same
+  //      story in your profile gets the posting's word in its tool list
+  //      ("...pipeline run (Terraform)."), never a ", using X." tail.
+  //      Never a bullet whose story does not have it.
+  //   2. No keyword more than three times. Extra mentions come out of tool
+  //      lists in brackets and repeated skills rows, never out of a
+  //      sentence, and the summary or skills mention and one bullet
+  //      mention always stay.
+  //   3. Projects that show what the posting asks for come first.
+  const HEAD_LINE = /^[A-Z][A-Z &/]{3,}$/;
+  const EXP_HEAD = /^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i;
+  const PROJ_HEAD = /^(?:SELECTED PROJECTS|PROJECTS|KEY PROJECTS|TECHNICAL PROJECTS)$/i;
+  const termRe = (term, flags) => new RegExp('(?:^|[^\\w+#/.-])' + esc(term) + '(?![\\w+#-])', (flags || '') + (term.length <= 2 ? '' : 'i'));
+  // The story words of a sentence: the lower-case ones, so two lists of
+  // the same tools do not read as the same piece of work.
+  const wordsOf = (s) => new Set((String(s || '').match(/(?:^|[^\w])([a-z][a-z-]{3,})/g) || []).map((w) => w.replace(/^[^a-z]+/, '')));
+  // A tool or technology: a capital, a digit or a symbol, three words at
+  // most, and not a soft skill or a credential.
+  const TOOL_LIKE = (t) => /[A-Z0-9+#/.]/.test(t) && t.split(/\s+/).length <= 3 && !SOFT_SKILL_ITEM.test(t) && !CREDENTIAL.test(t);
+
+  // ── THE SKILLS YOUR CAREER FOCUS NEEDS COME FIRST (12 Nov) ──────────
+  // A CV that spans data, architecture, product and engineering is easier
+  // to place when it leads with one track. With Settings > Career focus
+  // set ("Machine Learning Engineer"), the skills line for that track is
+  // the first one under the heading. Nothing is added or removed.
+  const FOCUS_ROWS = [
+    [/\b(?:machine learning|ml|ai|data scien|nlp|llm)\b/i, /^(?:data\s*&\s*ml|machine learning|ai|ml|data science)/i],
+    [/\bdata (?:engineer|analyst|platform)|\banalytics\b/i, /^(?:data|analytics)/i],
+    [/\b(?:architect|cloud|devops|platform|sre|infrastructure|reliability)\b/i, /^(?:cloud|devops|infrastructure|platform)/i],
+    [/\b(?:product manager|product owner|product lead)\b/i, /^(?:product|professional)/i],
+    [/\b(?:software|backend|back-end|full[\s-]?stack|frontend|front-end|developer)\b/i, /^(?:programming|languages & frameworks|frameworks)/i],
+  ];
+  function skillsForTheFocus(lines, focus, changes) {
+    const f = String(focus || '').trim();
+    if (!f) return lines;
+    const pair = FOCUS_ROWS.find(([want]) => want.test(f));
+    if (!pair) return lines;
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return lines;
+    let first = -1, row = -1;
+    for (let i = at + 1; i < lines.length && !SECTION_HEAD.test(lines[i].trim()); i++) {
+      const m = /^\s*([A-Z][\w &/+-]{1,30}):/.exec(lines[i]);
+      if (!m) continue;
+      if (first === -1) first = i;
+      if (row === -1 && pair[1].test(m[1].trim()) && !/^languages?$/i.test(m[1].trim())) row = i;
+    }
+    if (row === -1 || row === first) return lines;
+    const out = lines.slice();
+    const [moved] = out.splice(row, 1);
+    out.splice(first, 0, moved);
+    if (changes) changes.push('skills led by your career focus');
+    return out;
+  }
+
+  // ── EDUCATION SHOWS THE GRADUATION YEAR (12 Nov) ────────────────────
+  // "University of Derby  August 2016 - July 2020" beside "Citigroup
+  // August 2017 - March 2021" reads as full-time study and a full-time
+  // job at once, and a recruiter stops to work it out. The graduation
+  // year is what an ATS reads as the education date and all a recruiter
+  // needs: "University of Derby  2020". A course still running keeps its
+  // range ("2024 - Present"). Nothing is invented or moved; the start
+  // date is simply not shown.
+  const MONTH_WORD = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
+  const EDU_RANGE = new RegExp('(?:' + MONTH_WORD + '\\s+)?((?:19|20)\\d{2})\\s*(?:-|–|—|to)\\s*(?:' + MONTH_WORD + '\\s+)?((?:19|20)\\d{2})\\b', 'i');
+  function educationYearOnly(lines, changes) {
+    const at = lines.findIndex((l) => /^\s*(?:EDUCATION|EDUCATION AND QUALIFICATIONS|ACADEMIC BACKGROUND|ACADEMIC QUALIFICATIONS)\s*$/i.test(l));
+    if (at === -1) return lines;
+    const out = lines.slice();
+    let n = 0;
+    for (let i = at + 1; i < out.length && !SECTION_HEAD.test(out[i].trim()); i++) {
+      const next = out[i].replace(EDU_RANGE, (m0, a, b) => b);
+      if (next !== out[i]) { out[i] = next; n++; }
+    }
+    if (n) changes.push('education: graduation year only');
+    return n ? out : lines;
+  }
+
+  // ── EARLIER AND SHORTER ROLES SAY LESS (12 Nov) ─────────────────────
+  // Six bullets for a five-month role and five for a job that ended five
+  // years ago take the page from the work a hiring manager reads first.
+  // The latest role keeps all its bullets; the others keep four; a role
+  // that ended more than five years ago, or lasted under a year, keeps
+  // three. The bullets that go are the last ones, never the only bullet
+  // naming something the posting asks for, and no role goes below two.
+  const ROLE_DATES = new RegExp('(?:(' + MONTH_WORD + ')\\s+)?((?:19|20)\\d{2})\\s*(?:-|–|—|to)\\s*(?:(?:(' + MONTH_WORD + ')\\s+)?((?:19|20)\\d{2})|(present|current|now))', 'i');
+  const MONTH_INDEX = (w) => (w ? ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(w.slice(0, 3).toLowerCase()) : -1);
+  function olderRolesCondensed(lines, asked, changes, today) {
+    const now = today instanceof Date ? today : new Date();
+    const nowM = now.getFullYear() * 12 + now.getMonth();
+    const kind = sectionOf(lines);
+    // A role starts at a line in the experience section carrying a date
+    // range; its bullets are the bullet lines up to the next such line.
+    const roles = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (kind[i] !== 'exp' || BULLET.test(lines[i])) continue;
+      const m = ROLE_DATES.exec(lines[i]);
+      if (!m) continue;
+      const sm = MONTH_INDEX(m[1]), em = MONTH_INDEX(m[3]);
+      const start = Number(m[2]) * 12 + (sm === -1 ? 0 : sm);
+      const end = m[5] ? nowM : Number(m[4]) * 12 + (em === -1 ? 11 : em);
+      roles.push({ at: i, start, end, bullets: [] });
+    }
+    if (roles.length < 2) return lines;
+    for (let r = 0; r < roles.length; r++) {
+      const stop = r + 1 < roles.length ? roles[r + 1].at : lines.length;
+      for (let i = roles[r].at + 1; i < stop; i++) if (kind[i] === 'exp' && BULLET.test(lines[i])) roles[r].bullets.push(i);
+    }
+    const terms = (asked || []).map((x) => String(x || '').trim()).filter((x) => x.length > 1);
+    const carries = (l, t) => new RegExp('(?:^|[^\\w])' + esc(t) + '(?![\\w])', 'i').test(l);
+    const score = (l) => terms.reduce((n, t) => n + (carries(l, t) ? 1 : 0), 0);
+    const latest = roles.reduce((a, b) => (b.end > a.end || (b.end === a.end && b.start > a.start) ? b : a));
+    const drop = new Set();
+    for (const role of roles) {
+      if (role === latest) continue;
+      const limit = (nowM - role.end > 60 || role.end - role.start < 12) ? 3 : 4;
+      let extra = role.bullets.length - Math.max(2, limit);
+      // Least related to the posting first ("technical lead on five
+      // pre-sales bids" stays for a sales role), the later bullet on a tie.
+      const order = role.bullets.map((i, k) => ({ i, k, s: score(lines[i]) })).sort((a, b) => a.s - b.s || b.k - a.k);
+      for (const { i } of order) {
+        if (extra <= 0) break;
+        const text = lines[i];
+        // The only bullet on the page naming a posting requirement stays.
+        const sole = terms.some((t) => carries(text, t) && !lines.some((l, j) => j !== i && !drop.has(j) && kind[j] === 'exp' && carries(l, t)));
+        if (sole) continue;
+        drop.add(i); extra--;
+      }
+    }
+    if (!drop.size) return lines;
+    changes.push('earlier roles condensed');
+    return lines.filter((l, i) => !drop.has(i));
+  }
+
+  function sectionOf(lines) {
+    const kind = [];
+    let cur = 'header';
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (EXP_HEAD.test(t)) { cur = 'exp'; kind.push('head'); continue; }
+      if (PROJ_HEAD.test(t)) { cur = 'proj'; kind.push('head'); continue; }
+      if (SKILLS_HEAD.test(t.toUpperCase())) { cur = 'skills'; kind.push('head'); continue; }
+      if (/^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE|CAREER SUMMARY)$/i.test(t)) { cur = 'summary'; kind.push('head'); continue; }
+      if (HEAD_LINE.test(t)) { cur = 'other'; kind.push('head'); continue; }
+      kind.push(cur);
+    }
+    return kind;
+  }
+
+  function mustAtWork(lines, must, profileText, changes) {
+    const terms = (must || []).map((x) => String(x || '').trim()).filter((t) => t && TOOL_LIKE(t));
+    if (!terms.length || !profileText) return lines;
+    const out = lines.slice();
+    const kind = sectionOf(out);
+    const bullets = out.map((l, i) => (kind[i] === 'exp' && BULLET.test(l) ? i : -1)).filter((i) => i >= 0);
+    if (!bullets.length) return lines;
+    // Your own sentences, from the profile, that name each term.
+    const sentences = String(profileText).replace(/\\n/g, '\n').split(/(?<=[.!?])\s+|\n|","|"\s*,\s*"|\["|"\]/).map((x) => x.trim()).filter((x) => x.length > 25);
+    const touched = new Set();
+    let added = 0;
+    for (const term of terms) {
+      if (added >= 6) break;
+      const re = termRe(term);
+      if (bullets.some((i) => re.test(out[i]))) continue;
+      // A sentence about work, not a skills list: five words or more in
+      // lower case.
+      const own = sentences.filter((x) => re.test(x) && (x.match(/(?:^|\s)[a-z][a-z-]+/g) || []).length >= 5);
+      if (!own.length) continue;
+      let best = -1, bestScore = 0;
+      for (const i of bullets) {
+        if (touched.has(i)) continue;
+        const b = wordsOf(out[i]);
+        for (const sent of own) {
+          const w = wordsOf(sent.replace(re, ' '));
+          let shared = 0;
+          for (const x of w) if (b.has(x)) shared++;
+          const score = shared / Math.max(4, Math.min(w.size, b.size));
+          if (score > bestScore) { bestScore = score; best = i; }
+        }
+      }
+      if (best === -1 || bestScore < 0.3) continue;
+      const m = BULLET.exec(out[best]);
+      let body = m[2];
+      const list = /\(([^()]{2,80})\)(\.?)\s*$/.exec(body);
+      const listItems = list ? list[1].split(/\s*,\s*|\s+and\s+/).filter(Boolean) : [];
+      if (list && listItems.every((x) => /[A-Za-z]/.test(x) && TOOL_LIKE(x.trim()))) {
+        body = body.slice(0, list.index) + '(' + list[1].replace(/\s+and\s+/, ', ') + ', ' + term + ')' + list[2];
+      } else if (/\(|\b(?:using|with)\b/i.test(body)) {
+        continue;
+      } else {
+        // Never a ", using X." tail: the bullet gets a tool list in
+        // brackets, the way the CV lists tools.
+        body = body.replace(/\s*\.?\s*$/, '') + ' (' + term + ').';
+      }
+      out[best] = m[1] + body;
+      touched.add(best);
+      added++;
+    }
+    if (added) changes.push('must keyword in a bullet');
+    return added ? out : lines;
+  }
+
+  function noMoreThanThree(lines, asked, changes) {
+    const out = lines.slice();
+    const kind = sectionOf(out);
+    let cut = 0;
+    for (const raw of asked || []) {
+      const term = String(raw || '').trim();
+      if (term.length < 2) continue;
+      const re = termRe(term, 'g');
+      const hits = [];
+      for (let i = 0; i < out.length; i++) {
+        if (kind[i] === 'header' || kind[i] === 'head') continue;
+        re.lastIndex = 0;
+        let m;
+        while ((m = re.exec(out[i]))) hits.push({ i, at: m.index });
+      }
+      if (hits.length <= 3) continue;
+      const firstBullet = hits.find((h) => kind[h.i] === 'exp' && BULLET.test(out[h.i]));
+      const firstListed = hits.find((h) => kind[h.i] === 'summary' || kind[h.i] === 'skills');
+      let extra = hits.length - 3;
+      // Latest first: the top of the CV keeps its mentions.
+      for (const h of hits.slice().reverse()) {
+        if (extra <= 0) break;
+        if (h === firstBullet || h === firstListed) continue;
+        const line = out[h.i];
+        const one = new RegExp('(?:^|[^\\w+#/.-])' + esc(term) + '(?![\\w+#-])', term.length <= 2 ? '' : 'i');
+        let next = line;
+        if (kind[h.i] === 'skills') {
+          const m = /^(\s*[^:]{1,40}:\s*)(.*)$/.exec(line);
+          if (!m) continue;
+          const items = m[2].split(/\s*,\s*/);
+          const k = items.findIndex((x) => x.trim().toLowerCase() === term.toLowerCase());
+          // A skill listed twice: the later row loses it.
+          const elsewhere = out.some((l, j) => j < h.i && kind[j] === 'skills' && one.test(l));
+          if (k === -1 || !elsewhere) continue;
+          items.splice(k, 1);
+          next = items.length ? m[1] + items.join(', ') : '';
+        } else {
+          // Only inside a tool list in brackets.
+          let done = false;
+          next = line.replace(/\(([^()]*)\)/g, (all, inside) => {
+            if (done || !one.test(' ' + inside)) return all;
+            const items = inside.split(/\s*,\s*|\s+and\s+/).filter((x) => x.trim().toLowerCase() !== term.toLowerCase());
+            if (items.length === inside.split(/\s*,\s*|\s+and\s+/).length) return all;
+            done = true;
+            return items.length ? '(' + items.join(', ') + ')' : '';
+          }).replace(/\s+\./g, '.').replace(/\s{2,}/g, ' ');
+        }
+        if (next !== line) { out[h.i] = next; extra--; cut++; }
+      }
+    }
+    if (cut) changes.push('keyword repeats capped');
+    return cut ? out : lines;
+  }
+
+  function projectsForTheJob(lines, asked, changes) {
+    const at = lines.findIndex((l) => PROJ_HEAD.test(l.trim()));
+    if (at === -1 || !(asked || []).length) return lines;
+    let end = at + 1;
+    while (end < lines.length && !HEAD_LINE.test(lines[end].trim())) end++;
+    const body = lines.slice(at + 1, end);
+    // Blocks: a project starts at a plain line after a blank, a bullet or
+    // a links line (name, then its tool line, bullets and links).
+    const blocks = [];
+    let cur = null, prev = 'blank';
+    for (const l of body) {
+      const t = l.trim();
+      const isBlank = !t, isBullet = BULLET.test(l), isLinks = /^(?:Live demo|Code|Demo|Repo|GitHub)\s*:/i.test(t);
+      if (!isBlank && !isBullet && !isLinks && (prev === 'blank' || prev === 'bullet' || prev === 'links')) { cur = { lines: [] }; blocks.push(cur); }
+      if (cur && !isBlank) cur.lines.push(l);
+      prev = isBlank ? 'blank' : isBullet ? 'bullet' : isLinks ? 'links' : 'text';
+    }
+    if (blocks.length < 2) return lines;
+    const lead = body.slice(0, body.findIndex((l) => blocks[0] && l === blocks[0].lines[0]));
+    blocks.forEach((b, n) => { b.n = n; b.score = asked.filter((t) => termRe(String(t)).test(b.lines.join(' '))).length; });
+    const sorted = blocks.slice().sort((a, b) => b.score - a.score || a.n - b.n);
+    if (sorted.every((b, n) => b.n === n)) return lines;
+    const blank = body.some((l) => !l.trim());
+    const rebuilt = lead.concat(...sorted.map((b, n) => (blank && n ? [''] : []).concat(b.lines)));
+    if (body.length && !body[body.length - 1].trim()) rebuilt.push('');
+    changes.push('projects ordered for the job');
+    return lines.slice(0, at + 1).concat(rebuilt, lines.slice(end));
+  }
+
+  // ── ACRONYM AND FULL FORM, ONCE EACH (8 Nov) ─────────────────────────
+  // An ATS that searches "RAG" and one that searches "Retrieval-Augmented
+  // Generation" should both find you. For a term the posting asks for and
+  // the CV already names in one form, the first mention outside brackets
+  // gets the other: "Retrieval-Augmented Generation (RAG)". Never for a
+  // term the CV does not already name.
+  const PAIRS = [
+    ['RAG', 'Retrieval-Augmented Generation'], ['LLM', 'Large Language Model'], ['LLMs', 'Large Language Models'],
+    ['NLP', 'Natural Language Processing'], ['ML', 'Machine Learning'], ['AI', 'Artificial Intelligence'], ['GenAI', 'Generative AI'],
+    ['MLOps', 'Machine Learning Operations'], ['CI/CD', 'Continuous Integration and Continuous Delivery'], ['IaC', 'Infrastructure as Code'],
+    ['SRE', 'Site Reliability Engineering'], ['ETL', 'Extract, Transform, Load'], ['ELT', 'Extract, Load, Transform'],
+    ['IAM', 'Identity and Access Management'], ['SIEM', 'Security Information and Event Management'], ['SOC', 'Security Operations Centre'],
+    ['GRC', 'Governance, Risk and Compliance'], ['DLP', 'Data Loss Prevention'], ['EDR', 'Endpoint Detection and Response'],
+    ['MDM', 'Mobile Device Management'], ['SSO', 'Single Sign-On'], ['MFA', 'Multi-Factor Authentication'], ['RBAC', 'Role-Based Access Control'],
+    ['PII', 'Personally Identifiable Information'], ['POC', 'Proof of Concept'], ['PoC', 'Proof of Concept'], ['TCO', 'Total Cost of Ownership'],
+    ['SLA', 'Service Level Agreement'], ['SLO', 'Service Level Objective'], ['KPI', 'Key Performance Indicator'], ['OKR', 'Objectives and Key Results'],
+    ['BI', 'Business Intelligence'], ['CRM', 'Customer Relationship Management'], ['ERP', 'Enterprise Resource Planning'],
+    ['SaaS', 'Software as a Service'], ['SDLC', 'Software Development Life Cycle'], ['AWS', 'Amazon Web Services'], ['GCP', 'Google Cloud Platform'],
+    ['AML', 'Anti-Money Laundering'], ['KYC', 'Know Your Customer'], ['RFP', 'Request for Proposal'], ['API', 'Application Programming Interface'],
+    ['QA', 'Quality Assurance'], ['UX', 'User Experience'], ['TDD', 'Test-Driven Development'], ['DDD', 'Domain-Driven Design'],
+  ];
+  // Pairs the posting itself writes: "Proof of Concept (POC)", "POC (Proof of Concept)".
+  function pairsInPosting(jd) {
+    const out = [];
+    const t = String(jd || '');
+    const initialsFit = (long, short) => {
+      const caps = short.replace(/[^A-Za-z]/g, '').replace(/s$/, '').toUpperCase();
+      const words = long.split(/[\s-]+/).filter(Boolean);
+      const all = words.map((w) => w[0].toUpperCase()).join('');
+      const main = words.filter((w) => !/^(?:of|and|for|as|the|a|to|in)$/i.test(w)).map((w) => w[0].toUpperCase()).join('');
+      return caps.length >= 2 && (caps === all || caps === main);
+    };
+    let m;
+    const a = /\b([A-Z][A-Za-z]+(?:[\s-](?:of|and|for|as|the|to|in|[A-Z][A-Za-z]+)){1,5})\s*\(([A-Z][A-Za-z0-9/&]{1,8})\)/g;
+    while ((m = a.exec(t))) if (initialsFit(m[1], m[2])) out.push([m[2], m[1]]);
+    const b = /\b([A-Z][A-Z0-9/&]{1,8}s?)\s*\(([A-Z][A-Za-z]+(?:[\s-](?:of|and|for|as|the|to|in|[A-Z][A-Za-z]+)){1,5})\)/g;
+    while ((m = b.exec(t))) if (initialsFit(m[2], m[1])) out.push([m[1], m[2]]);
+    return out;
+  }
+  // Searched in both forms often enough to spell out even when the
+  // posting writes only one.
+  const BOTH_SEARCHED = new Set(['RAG', 'LLM', 'LLMs', 'NLP', 'MLOps', 'IaC', 'SRE', 'IAM', 'SIEM', 'GRC', 'POC', 'PoC', 'TCO', 'AML', 'KYC', 'DLP', 'EDR']);
+  function bothForms(lines, asked, jd) {
+    const want = (asked || []).map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
+    if (!want.length) return { lines, done: [] };
+    const out = lines.slice();
+    const kind = sectionOf(out);
+    const body = out.filter((l, i) => kind[i] !== 'header').join('\n');
+    const pairs = pairsInPosting(jd).concat(PAIRS);
+    const seen = new Set();
+    const done = [];
+    for (const [short, long] of pairs) {
+      const key = long.toLowerCase();
+      if (seen.has(key)) continue;
+      if (done.length >= 5) break;
+      if (!want.includes(short.toLowerCase()) && !want.includes(key)) continue;
+      // Only where it helps: the posting writes the other form too, it
+      // declares the pair, or the term is searched both ways.
+      const postingHasLong = new RegExp('(?:^|[^\\w-])' + esc(long) + '(?![\\w-])', 'i').test(String(jd || ''));
+      const postingHasShort = new RegExp('(?:^|[^\\w/+#.-])' + esc(short) + '(?![\\w/+#-])').test(String(jd || ''));
+      if (!(postingHasLong && postingHasShort) && !BOTH_SEARCHED.has(short)) continue;
+      const reShort = new RegExp('(^|[^\\w/+#.-])(' + esc(short) + ')(?![\\w/+#-])');
+      const reLong = new RegExp('(^|[^\\w-])(' + esc(long) + ')(?![\\w-])', 'i');
+      const hasShort = reShort.test(body), hasLong = reLong.test(body);
+      if (hasShort === hasLong) { if (hasShort) seen.add(key); continue; }
+      const re = hasShort ? reShort : reLong;
+      // The first mention outside brackets: the summary and bullets before
+      // the skills rows.
+      const order = out.map((l, i) => i).filter((i) => kind[i] !== 'header' && kind[i] !== 'head')
+        .sort((x, y) => {
+          const rank = (i) => (kind[i] === 'summary' || kind[i] === 'exp' ? 0 : kind[i] === 'skills' ? 1 : 2);
+          return rank(x) - rank(y) || x - y;
+        });
+      for (const i of order) {
+        // In a skills row, the items only, never its label ("AI: ...").
+        const from = kind[i] === 'skills' ? Math.max(0, out[i].indexOf(':') + 1) : 0;
+        const m = re.exec(out[i].slice(from));
+        if (!m) continue;
+        const at = from + m.index + m[1].length;
+        const before = out[i].slice(0, at);
+        if ((before.match(/\(/g) || []).length > (before.match(/\)/g) || []).length) continue;
+        if (/^\s*\(/.test(out[i].slice(at + m[2].length))) continue;
+        const both = long + ' (' + short + ')';
+        out[i] = out[i].slice(0, at) + both + out[i].slice(at + m[2].length);
+        seen.add(key);
+        done.push(short);
+        break;
+      }
+    }
+    return { lines: done.length ? out : lines, done };
+  }
+
+  // ── "ANY ONE OF" LISTS (8 Nov) ───────────────────────────────────────
+  // "AWS, Azure or GCP" asks for one cloud, not three. The posting's
+  // requirements that it lists as alternatives, as groups: a run of two or
+  // more of its terms joined by commas or slashes with an "or" (or only
+  // slashes, or "and/or"). A list joined by "and" asks for all of them.
+  function anyOneOf(jd, terms) {
+    const text = String(jd || '').replace(/\s+/g, ' ');
+    const list = [...new Set((terms || []).map((x) => String(x || '').trim()).filter((x) => x.length >= 2))]
+      .sort((a, b) => b.length - a.length);
+    if (!text || list.length < 2) return [];
+    // Where each term appears, longest first, never overlapping.
+    const hits = [];
+    const taken = new Array(text.length).fill(false);
+    for (const term of list) {
+      const re = new RegExp('(^|[^\\w+#.-])(' + esc(term) + ')(?![\\w+#-])', term.length <= 2 ? 'g' : 'gi');
+      let m;
+      while ((m = re.exec(text))) {
+        const start = m.index + m[1].length, end = start + m[2].length;
+        if (taken.slice(start, end).some(Boolean)) continue;
+        for (let k = start; k < end; k++) taken[k] = true;
+        hits.push({ term, start, end });
+      }
+    }
+    hits.sort((a, b) => a.start - b.start);
+    const groups = [];
+    let run = hits.length ? [hits[0]] : [], joins = [];
+    const close = () => {
+      const terms2 = [...new Set(run.map((h) => h.term))];
+      const said = joins.map((j) => j.replace(/and\/or/gi, 'or'));
+      const orSaid = said.some((j) => /\bor\b/i.test(j));
+      const slashOnly = said.every((j) => /^\s*\/\s*$/.test(j));
+      // "Kubernetes/Docker" usually means both: slashes alone count only
+      // for three or more ("AWS/Azure/GCP").
+      const any = !said.some((j) => /\band\b/i.test(j)) && (orSaid || (slashOnly && run.length >= 3));
+      if (terms2.length >= 2 && any) groups.push(terms2);
+      run = []; joins = [];
+    };
+    for (let k = 1; k < hits.length; k++) {
+      const gap = text.slice(hits[k - 1].end, hits[k].start);
+      if (/^\s*(?:,\s*(?:or\s+|and\/or\s+)?|\/\s*|(?:or|and\/or)\s+|,?\s+or\s+|,?\s+and\s+)$/i.test(gap) && gap.length <= 9) {
+        run.push(hits[k]); joins.push(gap);
+      } else { close(); run = [hits[k]]; }
+    }
+    if (run.length) close();
+    return groups;
+  }
+  /** The requirements another one in its "any one of" group already meets. */
+  function metByAlternative(groups, isMet) {
+    const out = new Set();
+    for (const g of groups || []) {
+      if (!g.some((t) => isMet(t))) continue;
+      for (const t of g) if (!isMet(t)) out.add(t.toLowerCase());
+    }
+    return out;
+  }
+
+  /** The three rules above, on the finished CV. { text, changes } */
+  function keywordsAtWork(text, opts) {
+    const o = opts || {};
+    const changes = [];
+    let lines = String(text || '').split('\n');
+    lines = mustAtWork(lines, o.must, o.profileText, changes);
+    lines = noMoreThanThree(lines, o.asked, changes);
+    lines = projectsForTheJob(lines, o.asked, changes);
+    const forms = bothForms(lines, o.asked, o.jobDescription);
+    if (forms.done.length) { lines = forms.lines; changes.push('acronym and full form'); }
+    return { text: lines.join('\n'), changes };
+  }
+
+  // ── WHERE YOU ARE AND WHEN YOU CAN START, ONCE, IN THE LETTER ─────────
+  // A recruiter's first screening questions, answered before they ask:
+  // "I am based in Dublin, need no sponsorship to work in Ireland, and can
+  // start on one month's notice." Every part only from the profile, the
+  // right to work only where the profile says so for the job's country,
+  // and nothing when the letter already says any of it.
+  const NUM_WORD = { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 6: 'six', 8: 'eight', 12: 'twelve' };
+  function noticePhrase(raw) {
+    const t = String(raw || '').trim().toLowerCase();
+    if (!t) return '';
+    if (/immediate|asap|now|0 (?:days?|weeks?)/.test(t)) return 'can start immediately';
+    const m = /(\d+)\s*(day|week|month)s?/.exec(t);
+    if (!m) return '';
+    const n = Number(m[1]);
+    const unit = m[2] + (n === 1 ? "'s" : "s'");
+    return 'can start on ' + (NUM_WORD[n] || n) + ' ' + unit + ' notice';
+  }
+  // ── THE LETTER, READ LAST (Lumos letter, 25 Nov) ─────────────────────
+  // Three faults no earlier pass caught:
+  //   "At Citi, 24 analysts were trained in SQL and Power BI." then "I
+  //   trained 24 analysts ... in SQL and Power BI": the same fact twice. A
+  //   sentence whose words all come again in the next one goes.
+  //   "At Meta, I deliver ranking model improvements. I also replaced
+  //   Jenkins with GitHub Actions": the Jenkins work was at Accenture. A
+  //   sentence that is one of the CV's bullets says the employer the CV
+  //   puts it under.
+  //   One 180-word paragraph: a paragraph over 90 words is split where a
+  //   new employer's story starts, so each reads on its own.
+  // The words of a job title that name its field ("IT Security Analyst":
+  // security), not its rank or kind.
+  const TITLE_GENERIC = /^(?:senior|junior|lead|principal|staff|associate|assistant|head|chief|manager|engineer|engineering|analyst|specialist|consultant|developer|officer|administrator|coordinator|director|executive|intern|internship|contract|remote|hybrid|global|team|with|and|the|for)$/i;
+  function titleWordsOf(title) {
+    return String(title || '').toLowerCase().split(/[^a-z0-9+#]+/).filter((w) => w.length >= 4 && !TITLE_GENERIC.test(w));
+  }
+  const LETTER_STOP = new Set(['were', 'been', 'have', 'with', 'that', 'this', 'from', 'their', 'they', 'also']);
+  function cvBulletEmployers(cvText) {
+    const out = [];
+    let employer = '', prevBullet = true;
+    for (const raw of String(cvText || '').split('\n')) {
+      const t = raw.trim();
+      if (!t) continue;
+      if (isHeading(t)) { employer = ''; prevBullet = true; continue; }
+      const b = BULLET.exec(raw);
+      if (b) { if (employer) out.push({ employer, body: b[2] }); prevBullet = true; continue; }
+      if (prevBullet) employer = t.split('\t')[0].trim();
+      prevBullet = false;
+    }
+    return out;
+  }
+  function letterReadsOnce(text, opts) {
+    const o = opts || {};
+    const lines = String(text || '').split('\n');
+    const dear = lines.findIndex((l) => /^\s*dear\b/i.test(l));
+    if (dear === -1) return text;
+    let end = lines.findIndex((l, i) => i > dear && SIGNOFF.test(l.trim()));
+    if (end === -1) end = lines.length;
+    const bullets = cvBulletEmployers(o.cvText);
+    const employers = [...new Set(bullets.map((b) => b.employer))];
+    const sig = (s) => {
+      let x = s;
+      for (const e of employers) x = x.replace(new RegExp('\\b' + esc(e) + '\\b', 'g'), ' ');
+      return [...SIG_WORDS(x)].filter((w) => !LETTER_STOP.has(w));
+    };
+    const out = lines.slice();
+    let changed = false;
+    for (let i = dear + 1; i < end; i++) {
+      if (!out[i].trim()) continue;
+      let sents = sentencesOf(out[i]);
+      // The same fact twice: the first, shorter telling goes.
+      // A set-up line with no "I" in it ("At Citi, 24 analysts were
+      // trained...", "The analysts struggled with slow data requests.")
+      // that the "I ..." sentence after it says again goes; its employer
+      // moves to the sentence that stays.
+      const FIRST = /(?:^|[\s,])(?:I|my|me)(?=[\s,.'’])/;
+      const carry = {};
+      sents = sents.filter((s, k) => {
+        const a = sig(s);
+        if (a.length < 3) return true;
+        for (let j = k + 1; j <= k + 2 && j < sents.length; j++) {
+          const next = sents[j];
+          if (!/^I\s/.test(next) && !/^At [A-Z][^,]{0,40}, I\s/.test(next)) continue;
+          const B = new Set(sig(next));
+          const share = a.filter((w) => B.has(w)).length / a.length;
+          const restated = FIRST.test(s) ? (share === 1 && next.length > s.length) : share >= 0.5;
+          if (!restated) continue;
+          const at = /^At ([A-Z][\w&.' -]{1,40}),/.exec(s);
+          if (at && /^I\s/.test(next) && !carry[j]) carry[j] = at[1];
+          changed = true;
+          return false;
+        }
+        return true;
+      }).map((s) => s);
+      // (indices moved: carry is keyed by the old index, so match by text)
+      const carried = Object.keys(carry).map((j) => ({ text: sentencesOf(out[i])[j], at: carry[j] }));
+      sents = sents.map((s) => {
+        const c = carried.find((x) => x.text === s);
+        return c ? 'At ' + c.at + ', I ' + s.replace(/^I\s+/, '') : s;
+      });
+      // CV shorthand in brackets, "(feature engineering, A/B testing,
+      // experimentation)", is not letter prose.
+      sents = sents.map((s) => {
+        const t = s.replace(/\s*\((?:[\w/+.#-]+(?: [\w/+.#-]+){0,3})(?:,\s*(?:[\w/+.#-]+(?: [\w/+.#-]+){0,3}))+\)(?=[\s,.;]|$)/g, '');
+        if (t !== s) changed = true;
+        return t;
+      });
+      // The employer the CV gives the work.
+      let lastAt = '';
+      sents = sents.map((s) => {
+        // "I led the security architecture..." after a Meta sentence was
+        // Accenture's work (Terzo letter, 25 Nov): a plain "I <verb>" too.
+        const m = /^(?:At ([A-Z][\w&.' -]{1,40}),\s+I|I also|I(?= (?!am\b|would\b|will\b|can\b|have a\b|look\b|bring\b|hope\b|believe\b|want\b)[a-z]+\b))\s+(.+)$/.exec(s);
+        if (!m) return s;
+        const said = m[1] || lastAt;
+        const hit = bullets.find((b) => sameAs(b.body, m[2]));
+        if (!hit || hit.employer === said) { lastAt = said; return s; }
+        changed = true;
+        lastAt = hit.employer;
+        return 'At ' + hit.employer + ', I ' + m[2];
+      });
+      // A long paragraph parts where a new employer's story begins.
+      let joined = sents.join(' ');
+      if (joined.split(/\s+/).length > 90) {
+        const parts = [];
+        let cur = [];
+        sents.forEach((s, k) => {
+          if (k && /^At [A-Z]/.test(s) && cur.length && cur.join(' ').split(/\s+/).length >= 12) { parts.push(cur.join(' ')); cur = []; }
+          cur.push(s);
+        });
+        if (cur.length) parts.push(cur.join(' '));
+        if (parts.length > 1) {
+          // The story nearest the job's field goes first; an employer's
+          // two stories sit together, the second as "I also".
+          const tw = titleWordsOf(o.jobTitle);
+          const score = (p) => tw.filter((w) => new RegExp('(?:^|[^a-z])' + esc(w), 'i').test(p)).length;
+          const empOf = (p) => (/^At ([A-Z][\w&.' -]{1,40}),/.exec(p) || [])[1] || '';
+          let ordered = parts.map((p, n) => ({ p, n, s: score(p) })).sort((a, b) => b.s - a.s || a.n - b.n).map((x) => x.p);
+          const grouped = [];
+          for (const p of ordered) {
+            const e = empOf(p);
+            const at = e ? grouped.findIndex((g) => empOf(g) === e) : -1;
+            if (at === -1) grouped.push(p);
+            else grouped[at] += ' ' + p.replace(new RegExp('^At ' + esc(e) + ',\\s+I\\s+'), 'I also ');
+          }
+          joined = grouped.join('\n\n'); changed = true;
+        }
+      }
+      out[i] = joined;
+    }
+    if (!changed) return text;
+    return out.join('\n').replace(/\n{3,}/g, '\n\n');
+  }
+
+  function availabilityLine(letter, opts) {
+    const o = opts || {};
+    const text = String(letter || '');
+    if (!text.trim()) return text;
+    if (LETTER_RTW.test(text) || /\bnotice\b|\bstart (?:immediately|date)\b|\bbased in\b|\brelocat/i.test(text)) return text;
+    const parts = [];
+    const city = String(o.city || '').trim();
+    if (city) parts.push('am based in ' + city);
+    const country = String(o.jobCountry || '').trim();
+    if (country && typeof o.authorisedFor === 'function') {
+      let yes = '';
+      try { yes = o.authorisedFor('Are you legally authorised to work in ' + country + '?'); } catch (e) {}
+      let sponsor = '';
+      try { sponsor = o.authorisedFor('Will you now or in the future require sponsorship for employment visa status in ' + country + '?'); } catch (e) {}
+      if (yes === 'Yes' && sponsor !== 'Yes') parts.push('need no sponsorship to work in ' + (country === 'United States' ? 'the US' : country === 'United Kingdom' ? 'the UK' : country));
+    }
+    const notice = noticePhrase(o.notice);
+    if (notice) parts.push(notice);
+    if (!parts.length || (parts.length === 1 && city)) return text;
+    const sentence = 'I ' + (parts.length === 1 ? parts[0] : parts.slice(0, -1).join(', ') + (parts.length > 2 ? ',' : '') + ' and ' + parts[parts.length - 1]) + '.';
+    const lines = text.split('\n');
+    // Before the closing line when there is one, otherwise at the end of
+    // the last paragraph above the sign-off.
+    let at = lines.findIndex((l) => l.includes(CLOSE_LINE));
+    if (at !== -1) { lines[at] = lines[at].replace(CLOSE_LINE, sentence + ' ' + CLOSE_LINE); return lines.join('\n'); }
+    const sign = lines.findIndex((l) => /^(?:Kind regards|Best regards|Regards|Sincerely|Yours (?:sincerely|faithfully)|Thank you|Many thanks|Best)\b,?\s*$/i.test(l.trim()));
+    let last = (sign === -1 ? lines.length : sign) - 1;
+    while (last >= 0 && !lines[last].trim()) last--;
+    if (last < 0 || /^Dear\b/i.test(lines[last].trim())) return text;
+    lines[last] = lines[last].replace(/\s*$/, '') + ' ' + sentence;
+    return lines.join('\n');
+  }
+
+  const api = { polishCv, polishLetter, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+    cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
+  root.CvPolish = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

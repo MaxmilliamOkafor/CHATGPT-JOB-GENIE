@@ -1,5 +1,5 @@
 /**
- * Job Genie - Contact enrichment (opt-in, key-based)
+ * Job Genie - Contact enrichment (Apollo browser mode and optional API providers)
  *
  * WHERE THIS SITS IN THE CHAIN
  *   1. jd-contact-extractor.js  - addresses printed in the posting's text
@@ -36,8 +36,8 @@
  *   not one the recipient gave you. In the EU that needs a lawful basis
  *   under GDPR and the obligation sits with the sender.
  *
- *   ON by default, with Closely as the default provider. It still costs
- *   nothing and contacts nobody until a provider credential is saved, and
+ *   Apollo browser mode is enabled by the one-time no-key upgrade below.
+ *   The optional API providers cost nothing until a credential is saved, and
  *   it is only ever consulted when the posting, its structured data and
  *   the employer's careers page all published nothing. Every address it
  *   returns is shown for review before any message is sent.
@@ -57,7 +57,7 @@
   // answers instantly, so the very fix that would have found the address
   // never runs. Entries stamped with any other version are ignored, which
   // clears them without the user having to know a cache exists.
-  const CACHE_V = 2;
+  const CACHE_V = 4;
   const log = (...a) => { try { console.log(TAG, ...a); } catch (e) {} };
 
   function _clean(s) { return String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); }
@@ -276,15 +276,25 @@
   // Discipline of a role title OR of a person's title. Matching these is
   // what separates the recruiter who owns this requisition from a
   // colleague who owns a different one.
+  // Order matters: the first match wins, so the narrower fields come
+  // first ("Data Protection Officer" is privacy, not data; "IT Risk
+  // Analyst" is risk). German and French titles from the search list are
+  // included, so those roles find their owners too.
   const DISCIPLINES = [
-    ['data', /data scien|machine learning|\bml\b|\bai\b|analytics|data engineer|bi\b|business intelligence/],
+    ['privacy', /data protection|\bdpo\b|privacy|datenschutz|records management|\bgdpr\b/],
+    ['risk', /\brisk|risiko|risques|\bgrc\b|compliance|conformit|\baml\b|\bkyc\b|anti.?money|fraud|sanction|financial crime|transaction monitoring|screening analyst|controls? (?:analyst|testing)|\bsox\b|(?<!quality )assurance|iso ?27001|iso ?42001|soc ?2\b|\bdora\b|nis ?2\b|business continuity|operational resilience|third.party|\btprm\b|vendor risk|supplier risk|outsourcing|regtech|regulatory|regulatorik|\bisms\b|it governance|model governance|trust and safety|informationssicherheit|revision|revisor|governance spezialist/],
+    ['analysis', /business analyst|systems analyst|business process|process improvement|anforderungs|prozessmanager|requirements analyst/],
+    ['data', /data scien|machine learning|\bml\b|\bai\b|analytics|data engineer|bi\b|business intelligence|data governance|data steward|data quality|master data|reporting analyst|\bsql\b/],
     ['engineering', /engineer|developer|software|devops|platform|sre\b|backend|frontend|full.?stack|infrastructur|cloud|security|qa\b|test automation/],
-    ['product', /product manager|product owner|\bproduct\b/],
-    ['delivery', /project manager|programme|program manager|delivery|scrum|agile|pmo\b/],
     ['design', /design|\bux\b|\bui\b|creative/],
+    ['product', /product manager|product owner|\bproduct\b/],
+    ['delivery', /project manager|programme|program manager|delivery|scrum|agile|pmo\b|project coordinator|projekt|chef de projet|change (?:manager|analyst)|transformation|incident manager|problem manager|service manager|\bitsm\b/],
     ['marketing', /market|brand|content|seo\b|communications|\bpr\b/],
-    ['sales', /sales|account exec|business development|partnerships|revenue|customer success/],
-    ['finance', /finance|account(ant|ing)|audit|tax\b|treasury|controller/],
+    ['client', /account manager|client|onboarding|implementation|solutions? consultant|enablement|digital adoption|partner manager|kundenbetreuer|customer success/],
+    ['consulting', /consultant|consulting|advisory|berater|conseil/],
+    ['esg', /\besg\b|csrd|sustainab/],
+    ['sales', /sales|account exec|business development|partnerships|revenue/],
+    ['finance', /financ|account(ant|ing)|audit|tax\b|treasury|controller|finops|fp&a|payroll|accounts (?:payable|receivable)|bookkeep|actuar/],
     ['legal', /legal|counsel|solicitor|paralegal|compliance/],
     ['healthcare', /nurse|nursing|clinical|physician|doctor|healthcare|medical|pharmac/],
     ['operations', /operations|logistics|supply chain|warehouse|procurement|facilities/],
@@ -292,9 +302,22 @@
     ['hr', /\bhr\b|human resources|people ops|people partner|talent|recruit/],
   ];
 
+  // Chief officers name their field in an abbreviation: a CTO runs
+  // engineering, a CFO finance.
+  const _CHIEFS = [
+    ['engineering', /\b(?:cto|chief (?:technology|technical|engineering) officer|ciso|chief (?:information )?security officer|vp,? (?:of )?engineering)\b/],
+    ['data', /\b(?:cdo|chief data(?: and analytics)? officer|chief ai officer)\b/],
+    ['finance', /\b(?:cfo|chief financial officer|financial controller)\b/],
+    ['marketing', /\b(?:cmo|chief marketing officer)\b/],
+    ['product', /\b(?:cpo|chief product officer)\b/],
+    ['sales', /\b(?:chief revenue officer|chief commercial officer|chief sales officer)\b/],
+    ['risk', /\b(?:chief risk officer|chief compliance officer)\b/],
+    ['operations', /\b(?:coo|chief operating officer)\b/],
+  ];
   function disciplineOf(text) {
     const t = String(text || '').toLowerCase();
     if (!t) return '';
+    for (const [name, re] of _CHIEFS) if (re.test(t)) return name;
     for (const [name, re] of DISCIPLINES) if (re.test(t)) return name;
     return '';
   }
@@ -312,6 +335,101 @@
     return d === 'hr' ? '' : d;
   }
 
+  // WHO A RECRUITER HIRES FOR, AS A SET. A "Technical Recruiter" hires
+  // engineers and usually the product, design and data people beside them;
+  // a "GTM" or "Commercial" recruiter hires sales, marketing and customer
+  // teams; a "Corporate" recruiter hires finance, legal, risk and the other
+  // business functions. A recruiter who names none is a generalist.
+  const ADJACENT = {
+    engineering: ['data', 'product', 'design', 'delivery', 'analysis'],
+    data: ['engineering', 'analysis'],
+    product: ['engineering', 'design', 'data'],
+    design: ['product', 'engineering', 'marketing'],
+    sales: ['client', 'marketing', 'support'],
+    marketing: ['sales', 'client', 'design'],
+    client: ['sales', 'support', 'consulting'],
+    support: ['client'],
+    finance: ['risk', 'analysis', 'legal', 'operations'],
+    legal: ['risk', 'privacy', 'finance'],
+    risk: ['finance', 'legal', 'privacy'],
+    privacy: ['legal', 'risk'],
+    delivery: ['engineering', 'analysis', 'consulting'],
+    consulting: ['delivery', 'analysis', 'client'],
+    analysis: ['delivery', 'data', 'finance'],
+    operations: ['finance', 'support'],
+  };
+  function recruiterScope(title) {
+    const t = String(title || '').toLowerCase();
+    if (!/talent|recruit|sourc|hiring/.test(t)) return null;
+    const covers = new Set();
+    if (/\bgtm\b|go.to.market|commercial|revenue/.test(t)) ['sales', 'marketing', 'client', 'support'].forEach((d) => covers.add(d));
+    if (/corporate|\bg\s?&\s?a\b|business functions|non.?tech/.test(t)) ['finance', 'legal', 'risk', 'privacy', 'operations', 'analysis', 'esg', 'delivery'].forEach((d) => covers.add(d));
+    if (/\btech(nical|nology)?\b|\beng\b|\bit\b|r\s?&\s?d|engineering/.test(t)) covers.add('engineering');
+    // "Senior Recruiter, Data & AI", "Finance & Legal Recruiter": each named field.
+    const stripped = t.replace(/talent acquisition|talent|recruit(ing|ment|er)?|sourcer|sourcing|hiring|partner|specialist|manager|lead|head of|senior|principal|\bsr\b|contract|emea|apac|amer|global/g, ' ');
+    for (const piece of stripped.split(/[,&/|()\-]|\band\b/)) { const d = disciplineOf(piece); if (d && d !== 'hr') covers.add(d); }
+    return covers;
+  }
+  // exact | adjacent | generic | other, or 'not-recruiter'.
+  function coverageFit(personTitle, roleTitle) {
+    const covers = recruiterScope(personTitle);
+    if (!covers) return 'not-recruiter';
+    const role = disciplineOf(roleTitle);
+    if (!covers.size || !role) return 'generic';
+    if (covers.has(role)) return 'exact';
+    if ([...covers].some((c) => (ADJACENT[c] || []).indexOf(role) !== -1)) return 'adjacent';
+    return 'other';
+  }
+  // The level a job is hired at, and the level a recruiter specialises in.
+  // Graduates and interns go through early-careers recruiters; directors
+  // and above through executive recruiters.
+  const _EARLY = /\b(?:intern(?:ship)?s?|graduates?|grad|new grad|entry.level|junior|apprentice(?:ship)?|trainee|placement|working student|early careers?|campus|student)\b/i;
+  const _EXEC = /\b(?:director|vp|vice president|head of|chief|cto|cfo|ceo|coo|cio|ciso|cpo|cmo|svp|evp|general manager|managing director)\b/i;
+  function jobLevel(title) { const t = String(title || ''); return _EARLY.test(t) ? 'early' : _EXEC.test(t) ? 'exec' : ''; }
+  function recruiterLevel(title) {
+    const t = String(title || '').toLowerCase();
+    if (!/talent|recruit|sourc|hiring/.test(t)) return '';
+    if (/university|campus|early (?:careers?|talent)|graduate|intern(?:ship)?s?\b|emerging talent|student|apprentice/.test(t)) return 'early';
+    if (/executive|leadership hiring|leadership recruit|c.suite/.test(t)) return 'exec';
+    return '';
+  }
+
+  // HOW SENIOR A TITLE IS, so the hiring manager is someone above the role
+  // and not a colleague doing the same job. "Product Manager", "Account
+  // Manager" and "Customer Success Manager" are the names of jobs, not of
+  // people who manage a team.
+  const _IC_MANAGER = /\b(?:product|project|program(?:me)?|account|customer success|success|community|office|partner|portfolio|relationship|territory|key account|content|social media|event|campaign|brand|case|category|release|test|quality)\s+manager\b/;
+  function seniorityOf(title) {
+    const t = String(title || '').toLowerCase();
+    if (/\b(?:chief|cto|cfo|ceo|coo|cio|ciso|cpo|cmo|cro|founder|co-founder|president|managing director|general manager)\b/.test(t)) return 6;
+    if (/\b(?:vp|vice president|svp|evp)\b/.test(t)) return 5;
+    if (/\b(?:director|head)\b/.test(t)) return 4;
+    if (_IC_MANAGER.test(t) && !/\b(?:group|lead)\s+(?:product|project|program)/.test(t)) return 2;
+    if (/\b(?:manager|lead|supervisor|team lead)\b/.test(t)) return 3;
+    if (/\b(?:senior|staff|principal|sr)\b/.test(t)) return 2;
+    return 1;
+  }
+  // The words that say which corner of a field a title is in: "Security"
+  // Engineer, "Data" Engineer, "Infrastructure", "Payments".
+  const _GENERIC_WORDS = new Set('senior junior staff principal lead head director manager vp vice president chief engineer engineering developer software analyst specialist associate officer consultant executive coordinator the of and for in at i ii iii iv sr jr intern graduate recruiter recruiting talent acquisition partner hiring team group global emea apac amer remote hybrid'.split(' '));
+  const _SYNONYM = { sre: 'reliab', reliability: 'reliab', infra: 'infra', infrastructure: 'infra', platform: 'platf', devops: 'infra', cloud: 'cloud', ml: 'machi', ai: 'machi', frontend: 'front', backend: 'backe', fullstack: 'full', mobile: 'mobil', ios: 'mobil', android: 'mobil', security: 'secur', cyber: 'secur', cybersecurity: 'secur' };
+  const _specialties = (title) => new Set(String(title || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/)
+    .filter((w) => w.length >= 2 && !_GENERIC_WORDS.has(w)).map((w) => _SYNONYM[w] || w.slice(0, 5)));
+  function specialtyFit(personTitle, roleTitle) {
+    const want = _specialties(roleTitle), have = _specialties(personTitle);
+    let shared = 0, foreign = 0;
+    for (const w of have) { if (want.has(w)) shared++; else if (disciplineOf(w) === '' ) foreign++; }
+    return { shared, foreign };
+  }
+  // Can this person hire for this role: the role's own field, a people
+  // manager, and above the role in seniority.
+  function isHiringManagerFor(personTitle, roleTitle) {
+    const roleDisc = disciplineOf(roleTitle);
+    if (!roleDisc || _isRecruiterTitle(personTitle) || disciplineOf(personTitle) !== roleDisc) return false;
+    const p = seniorityOf(personTitle);
+    return p >= 3 && p > seniorityOf(roleTitle);
+  }
+
   const _isRecruiterTitle = (t) => /talent|recruit|sourc|hiring manager|people partner|\bhr\b|human resources/i.test(String(t || ''));
 
   // The hiring manager for the role's own function, as a later fallback: on
@@ -320,7 +438,7 @@
     data: ['Head of Data', 'Data Science Manager', 'Analytics Manager'],
     engineering: ['Engineering Manager', 'Head of Engineering', 'VP Engineering'],
     product: ['Head of Product', 'Product Director'],
-    delivery: ['Head of Delivery', 'Programme Director', 'PMO Manager'],
+    delivery: ['Head of Delivery', 'Programme Director', 'PMO Manager', 'Head of Transformation'],
     design: ['Head of Design', 'Design Director'],
     marketing: ['Head of Marketing', 'Marketing Director'],
     sales: ['Sales Director', 'Head of Sales'],
@@ -329,6 +447,12 @@
     healthcare: ['Clinical Manager', 'Head of Nursing', 'Medical Director'],
     operations: ['Head of Operations', 'Operations Manager'],
     support: ['Head of Customer Support', 'Support Manager'],
+    privacy: ['Data Protection Officer', 'Head of Privacy', 'Privacy Manager'],
+    risk: ['Head of Risk', 'Risk Manager', 'Chief Risk Officer', 'Head of Compliance', 'GRC Manager'],
+    analysis: ['Head of Business Analysis', 'Business Analysis Manager', 'Head of Transformation'],
+    client: ['Head of Customer Success', 'Head of Client Services', 'Head of Implementation', 'Head of Onboarding'],
+    consulting: ['Head of Consulting', 'Practice Lead', 'Consulting Manager'],
+    esg: ['Head of Sustainability', 'ESG Manager'],
   };
 
   function functionTitles(roleTitle) {
@@ -375,18 +499,66 @@
     ['switzerland', /^(switzerland|ch|che)$/],
     ['belgium', /^(belgium|be|bel)$/],
   ];
+  // American locations name the state, not the country: "Austin, TX",
+  // "Salt Lake City, Utah". "San Francisco, CA" must not read as Canada,
+  // nor "Indianapolis, IN" as India.
+  const _US_CODES = new Set('al ak az ar ca co ct de dc fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy'.split(' '));
+  const _US_STATES = /^(alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|district of columbia|florida|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming)$/;
   function _countryOf(loc) {
-    const parts = String(loc || '').split(',').map((p) => _clean(p).toLowerCase()).filter(Boolean);
+    // "Remote - Ireland", "Hybrid (USA)" and "Dublin / Ireland" are split
+    // into their pieces too, so the country after a dash counts.
+    const parts = String(loc || '').split(/,|\s[-–|\/]\s|[()]/).map((p) => _clean(p).toLowerCase()
+      .replace(/^(?:usa?|u\.s\.a?\.?)$/, 'united states').replace(/^uk$/, 'united kingdom')).filter(Boolean);
     // Scan from the end: the country is conventionally last, but "Dublin,
     // County Dublin, Ireland" and "Remote - Ireland" both put it there too.
     for (let i = parts.length - 1; i >= 0; i--) {
+      // "City, ST": a two-letter state after a city is American. CA, IN
+      // and DE are also Canada, India and Germany ("Berlin, DE"), so those
+      // three say nothing either way.
+      if (i === parts.length - 1 && parts.length >= 2 && _US_CODES.has(parts[i])) {
+        return /^(ca|in|de)$/.test(parts[i]) ? '' : 'united states';
+      }
       for (const [name, re] of _COUNTRIES) if (re.test(parts[i])) return name;
+      if (_US_STATES.test(parts[i])) return 'united states';
+    }
+    return '';
+  }
+  const _STATE_NAMES = { al: 'alabama', ak: 'alaska', az: 'arizona', ar: 'arkansas', ca: 'california', co: 'colorado', ct: 'connecticut', de: 'delaware', dc: 'district of columbia', fl: 'florida', ga: 'georgia', hi: 'hawaii', id: 'idaho', il: 'illinois', in: 'indiana', ia: 'iowa', ks: 'kansas', ky: 'kentucky', la: 'louisiana', me: 'maine', md: 'maryland', ma: 'massachusetts', mi: 'michigan', mn: 'minnesota', ms: 'mississippi', mo: 'missouri', mt: 'montana', ne: 'nebraska', nv: 'nevada', nh: 'new hampshire', nj: 'new jersey', nm: 'new mexico', ny: 'new york', nc: 'north carolina', nd: 'north dakota', oh: 'ohio', ok: 'oklahoma', or: 'oregon', pa: 'pennsylvania', ri: 'rhode island', sc: 'south carolina', sd: 'south dakota', tn: 'tennessee', tx: 'texas', ut: 'utah', vt: 'vermont', va: 'virginia', wa: 'washington', wv: 'west virginia', wi: 'wisconsin', wy: 'wyoming' };
+  function _usStateOf(loc) {
+    for (const p of String(loc || '').split(',').map((x) => _clean(x).toLowerCase())) {
+      if (_STATE_NAMES[p]) return _STATE_NAMES[p];
+      if (_US_STATES.test(p)) return p;
     }
     return '';
   }
   function _cityOf(loc) {
     const first = String(loc || '').split(/[,/]/)[0];
     return _clean(first).toLowerCase().replace(/^(remote|hybrid|onsite)\s*[-–]?\s*/, '').trim();
+  }
+
+  // WHO THIS PERSON IS TO THIS JOB, in words the follow-up can act on:
+  //   role    recruiter        recruits at the employer, and any field
+  //                            they name is this job's field
+  //           hiring-manager   heads or manages this job's own field
+  //           other            anyone else
+  //   country same | other | unknown   (their base against the job's)
+  //   city    true when they sit in the job's city
+  function relevance(person, ctx) {
+    const title = String((person && person.title) || '');
+    const roleDisc = disciplineOf(ctx && ctx.title);
+    let role = 'other';
+    // The same recruiting titles bestEmail accepts ("Talent Lead", "People
+    // Business Partner"), so a contact it chose is not then read as "other".
+    if (/recruit|talent|sourc(?:er|ing)|hiring|people partner|people business partner|hr business partner|human resources/i.test(title) && !/hiring manager/i.test(title)) {
+      role = coverageFit(title, ctx && ctx.title) === 'other' ? 'other' : 'recruiter';
+    } else if (isHiringManagerFor(title, ctx && ctx.title)) {
+      role = 'hiring-manager';
+    }
+    const want = _countryOf(ctx && ctx.location), have = _countryOf(person && person.location);
+    const country = want && have ? (want === have ? 'same' : 'other') : 'unknown';
+    const wantCity = _cityOf(ctx && ctx.location);
+    const city = !!(wantCity && String((person && person.location) || '').toLowerCase().indexOf(wantCity) !== -1);
+    return { role, country, city };
   }
 
   /**
@@ -443,9 +615,22 @@
       healthcare: ['Clinical Recruiter', 'Healthcare Recruiter'],
       operations: ['Operations Recruiter', 'Corporate Recruiter'],
       delivery: ['Technical Recruiter', 'Corporate Recruiter'],
-      support: ['Corporate Recruiter'],
+      support: ['Customer Support Recruiter', 'Corporate Recruiter'],
+      client: ['Customer Success Recruiter', 'GTM Recruiter', 'Commercial Recruiter'],
+      risk: ['Corporate Recruiter', 'Risk Recruiter', 'Compliance Recruiter', 'Finance Recruiter'],
+      privacy: ['Legal Recruiter', 'Corporate Recruiter', 'Compliance Recruiter'],
+      analysis: ['Technical Recruiter', 'Corporate Recruiter'],
+      consulting: ['Consulting Recruiter', 'Experienced Hire Recruiter'],
+      esg: ['Corporate Recruiter'],
+      hr: ['HR Recruiter', 'Corporate Recruiter'],
     };
-    if (DISC_RECRUITERS[disc]) out.push(Object.assign({}, base, { titles: DISC_RECRUITERS[disc] }));
+    // Graduates and interns are hired by early-careers recruiters, and
+    // directors and above by executive recruiters: asked for first.
+    const level = jobLevel(ctx && ctx.title);
+    const LEVEL_RECRUITERS = level === 'early' ? ['University Recruiter', 'Early Careers Recruiter', 'Campus Recruiter', 'Graduate Recruiter']
+      : level === 'exec' ? ['Executive Recruiter', 'Executive Search', 'Head of Talent Acquisition'] : [];
+    const first = LEVEL_RECRUITERS.concat(DISC_RECRUITERS[disc] || []).slice(0, 8);
+    if (first.length) out.push(Object.assign({}, base, { titles: first }));
 
     for (const titles of TITLE_TIERS) out.push(Object.assign({}, base, { titles }));
 
@@ -470,10 +655,14 @@
     const loc = String(person.location || '').toLowerCase();
     let s = 0;
 
-    for (let tier = 0; tier < TITLE_TIERS.length; tier++) {
-      if (TITLE_TIERS[tier].some((t) => title.indexOf(t.toLowerCase()) !== -1)) {
-        s += 30 - tier * 8;                       // tier 0 is the best match
-        break;
+    // The kind of job, not its exact words: "Recruitment Lead", "Talent
+    // Acquisition Advisor" and "Recruiter" all hire for a living.
+    if (/head of (?:talent|recruit)|(?:talent acquisition|recruiting|recruitment) (?:manager|director)|director of (?:talent|recruit)|\bvp\b.{0,12}(?:talent|recruit)/.test(title)) s += 24;
+    else if (/recruit|talent acquisition|talent partner|sourc(?:er|ing)/.test(title)) s += 30;
+    else if (/people partner|hr business partner|\bhrbp\b|people operations|hr manager|head of people|human resources|\bhr\b/.test(title)) s += 12;
+    else {
+      for (let tier = 0; tier < TITLE_TIERS.length; tier++) {
+        if (TITLE_TIERS[tier].some((t) => title.indexOf(t.toLowerCase()) !== -1)) { s += 30 - tier * 8; break; }
       }
     }
     if (/talent|recruit/.test(title)) s += 10;
@@ -485,18 +674,37 @@
     // this requisition, and the title usually says which: a "Sales
     // Recruiter" will not read an application for a platform engineer.
     const roleDisc = disciplineOf(ctx && ctx.title);
-    const covers = recruiterCovers(person.title);
+    const fit = coverageFit(person.title, ctx && ctx.title);
     const personDisc = disciplineOf(person.title);
 
-    if (roleDisc && covers) {
-      // A recruiter who names a discipline: strong either way.
-      s += covers === roleDisc ? 16 : -18;
-    } else if (roleDisc && !_isRecruiterTitle(person.title) && personDisc) {
+    if (fit === 'exact') s += 16;          // hires for this very field
+    else if (fit === 'adjacent') s += 8;   // hires the teams beside it
+    else if (fit === 'other') s -= 18;     // hires for another field
+    // Graduates and interns through early careers, directors and above
+    // through executive search; each is the wrong desk for other jobs.
+    const rl = recruiterLevel(person.title);
+    if (rl) s += rl === jobLevel(ctx && ctx.title) ? 25 : -15;
+    // Coordinators schedule interviews and sourcers find people; neither
+    // owns the requisition.
+    if (fit !== 'not-recruiter' && /coordinator|scheduler|administrator|assistant|recruiting operations|\bops\b/.test(title)) s -= 14;
+    if (fit !== 'not-recruiter' && /sourc/.test(title)) s -= 6;
+    if (fit === 'not-recruiter' && roleDisc && !_isRecruiterTitle(person.title) && personDisc) {
       // Not a recruiter -- so this is a line manager. The head of the
       // role's own function is the decision maker; the head of a
       // different one is a stranger.
       s += personDisc === roleDisc ? 14 : -12;
+      // Closest manager above the role first: an Engineering Manager for an
+      // engineer, a Director for a manager. A colleague at the same level
+      // is not the hiring manager at all.
+      if (personDisc === roleDisc) {
+        const gap = seniorityOf(person.title) - seniorityOf(ctx && ctx.title);
+        s += gap <= 0 ? -25 : gap <= 2 ? 10 : gap === 3 ? 4 : -2;
+      }
     }
+    // The same corner of the field: a Security Engineering Manager for a
+    // Security Engineer; another specialism counts a little against.
+    const sp = specialtyFit(person.title, ctx && ctx.title);
+    s += Math.min(12, sp.shared * 6) - Math.min(6, sp.foreign * 3);
 
     // A sales rep with "partnerships" in the title is noise -- unless the
     // job itself is a sales job, where that is exactly the right desk.
@@ -525,6 +733,11 @@
     }
     const wantCity = _cityOf(wantLoc);
     if (wantCity && loc && loc.indexOf(wantCity) !== -1) s += 12;
+    // Same American state, when not the same city: Tysons and McLean.
+    else if (wantCountry === 'united states' && haveCountry === 'united states') {
+      const a = _usStateOf(wantLoc), b = _usStateOf(person.location);
+      if (a && b && a === b) s += 6;
+    }
     // Providers that report their own confidence: fold it in, scaled well
     // below the title signal so a confident wrong person never wins.
     if (typeof person.confidence === 'number') s += Math.round(person.confidence / 10);
@@ -716,11 +929,17 @@
       }),
     },
 
+    'apollo-browser': {
+      label: 'Apollo in Job Genie (no API key)',
+      keyKind: 'browser',
+      keyUrl: 'https://app.apollo.io/',
+      hint: 'Uses your signed-in Apollo website in a background tab. Searches automatically during tailoring and reveals up to two work emails per job. No separate Apollo extension needed. Apollo credits and login requirements still apply.',
+    },
     apollo: {
       label: 'Apollo.io',
       keyKind: 'api-key',
       keyUrl: 'https://app.apollo.io/#/settings/integrations/api',
-      hint: 'Settings -> Integrations -> API. Basic plans must use the api_search endpoint.',
+      hint: 'API key required. Search identifies people; resolving up to two candidate IDs uses the paid enrichment endpoint. Results require review.',
       request: (q, cred) => ({
         // api_search, not search: /mixed_people/search returns 403 on Basic.
         url: 'https://api.apollo.io/api/v1/mixed_people/api_search',
@@ -728,7 +947,7 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-api-key': cred.apiKey },
           body: JSON.stringify({
-            q_organization_name: q.company || undefined,
+            q_organization_domains_list: q.domain ? [q.domain] : undefined,
             person_titles: q.titles,
             person_locations: q.location ? [q.location] : undefined,
             page: 1,
@@ -739,14 +958,30 @@
       parse: (json) => {
         const list = (json && (json.people || json.contacts)) || [];
         return list.map((p) => ({
+          id: p.id,
           name: _clean(p.name || [p.first_name, p.last_name].filter(Boolean).join(' ')),
           title: _clean(p.title),
           company: _clean(p.organization && p.organization.name),
-          location: _clean([p.city, p.country].filter(Boolean).join(', ')),
+          location: _clean([p.city, p.state, p.country].filter(Boolean).join(', ')),
+          domain: _clean(p.organization && p.organization.primary_domain),
           // Apollo returns a masked placeholder unless the record is
           // unlocked; isRealEmail() drops those rather than mailing them.
           email: _clean(p.email),
         }));
+      },
+      lookupById: (personId, cred) => ({
+        url: 'https://api.apollo.io/api/v1/people/match',
+        init: {method:'POST', headers:{'Content-Type':'application/json', 'x-api-key':cred.apiKey},
+          body:JSON.stringify({id:personId, reveal_personal_emails:false, reveal_phone_number:false})},
+      }),
+      parsePerson: json => {
+        const p = json?.person;
+        if (!p) return [];
+        return [{id:p.id, name:_clean(p.name), title:_clean(p.title),
+          company:_clean(p.organization?.name), email:_clean(p.email),
+          domain:_clean(p.organization?.primary_domain),
+          location:_clean([p.city, p.state, p.country].filter(Boolean).join(', ')),
+          verified:p.email_status === 'verified', verificationStatus:p.email_status || 'unknown'}];
       },
       test: (cred) => ({
         url: 'https://api.apollo.io/api/v1/auth/health',
@@ -919,7 +1154,8 @@
   // thing while the code does another -- which has already happened twice
   // in this extension.
   const DEFAULT_ENABLED = true;
-  const DEFAULT_PROVIDER = 'closely';
+  // The requested default uses Apollo’s browser sign-in, with no API setup.
+  const DEFAULT_PROVIDER = 'apollo-browser';
 
   function _withDefaults(c) {
     const out = c || {};
@@ -933,7 +1169,15 @@
     return new Promise((resolve) => {
       try {
         chrome.storage.local.get([KEY_CFG], (r) => {
-          resolve(_withDefaults((r && r[KEY_CFG]) || {}));
+          const cfg = _withDefaults((r && r[KEY_CFG]) || {});
+          // This release adopts the owner's requested no-key workflow once.
+          // Later choices (including switching it off) are preserved.
+          if (!cfg.apolloBrowserMigration) {
+            cfg.provider = 'apollo-browser';
+            cfg.enabled = true;
+            cfg.apolloBrowserMigration = 1;
+            chrome.storage.local.set({ [KEY_CFG]: cfg }, () => resolve(cfg));
+          } else resolve(cfg);
         });
       } catch (e) { resolve(_withDefaults({})); }
     });
@@ -1099,6 +1343,7 @@
 
   async function testKey(providerId) {
     const id = providerId || (await loadConfig()).provider || DEFAULT_PROVIDER;
+    if (id === 'apollo-browser') return { ok: true, message: 'No API key needed. Apollo sign-in is checked automatically when a job lookup runs.' };
     const provider = PROVIDERS[id];
     if (!provider || !provider.test) return { ok: false, message: 'No test available for this provider.' };
     let cred = await getCred(id);
@@ -1144,6 +1389,9 @@
     // returned each other's answers.
     return _clean(ctx && ctx.company).toLowerCase()
       + '|' + _clean(ctx && ctx.title).toLowerCase()
+      + '|' + _clean(ctx && ctx.location).toLowerCase()
+      + '|' + _clean(ctx && ctx.domain).toLowerCase()
+      + '|' + _clean(ctx && (ctx.jobId || ctx.url)).toLowerCase()
       + '|' + ((ctx && ctx.linkedinProfiles) || []).join(',').toLowerCase();
   }
 
@@ -1204,14 +1452,39 @@
     const o = opts || {};
     const cfg = await loadConfig();
     if (cfg.enabled !== true) return { ok: false, results: [], reason: 'disabled' };
+    if ((o.provider || cfg.provider) === 'apollo-browser') {
+      const published = [...(ctx?.emails || []), ...(ctx?.pageEmails || [])]
+        .map(p => typeof p === 'string' ? { email: p } : p).filter(p => p && isRealEmail(p.email));
+      if (published.length) return { ok: true, results: published.map(p => ({ ...p, source: 'job-page', provider: 'job-page', confidence: 'published' })), source: 'job-page' };
+      const viaApollo = await new Promise(resolve => {
+        let settled = false;
+        const finish = value => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } };
+        const timer = setTimeout(() => finish({ ok: false, results: [], reason: 'apollo-timeout' }), 260000);
+        try {
+          chrome.runtime.sendMessage({ action: 'JG_APOLLO_BROWSER_LOOKUP', context: ctx }, response => {
+            const error = chrome.runtime.lastError;
+            finish(error || !response ? { ok: false, results: [], reason: 'apollo-browser-unavailable' } : response);
+          });
+        } catch (_) { finish({ ok: false, results: [], reason: 'apollo-browser-unavailable' }); }
+      });
+      if (viaApollo && viaApollo.ok && (viaApollo.results || []).length) return viaApollo;
+      // NOT THE END WHEN APOLLO HAS NOTHING. "Apollo showed no usable work
+      // email for the best match" stopped the lookup here, though a Hunter,
+      // ContactOut or Closely key was saved. Those are tried next, in the
+      // usual order. Apollo's own API is skipped: it is the same data, and
+      // another credit for the same empty answer.
+      const others = await findContacts(ctx, Object.assign({}, o, { provider: 'hunter', exclude: ['apollo'] })).catch(() => null);
+      if (others && others.ok && (others.results || []).length) return Object.assign({}, others, { afterApollo: viaApollo && viaApollo.reason });
+      return viaApollo;
+    }
     if (!ctx || (!ctx.company && !(ctx.linkedinProfiles || []).length)) {
       return { ok: false, results: [], reason: 'no-company' };
     }
 
     // Fixed at entry, before the profile search can rewrite ctx.
-    const cacheKey = _cacheKey(ctx);
+    const cacheKey = (o.provider || cfg.provider || DEFAULT_PROVIDER) + '|' + _cacheKey(ctx);
 
-    if (!o.noCache) {
+    if (!o.noCache && !(ctx.emails || []).length && !(ctx.pageEmails || []).length) {
       const cached = await readCache(cacheKey);
       // An empty array is a cached MISS, and [] is truthy. Returned as a
       // plain success it carried no `reason`, so the caller reported
@@ -1322,9 +1595,11 @@
     // that are already indexed, so LinkedIn is never contacted, sees no
     // traffic, and has nothing to restrict. The Voyager route below does
     // the same job by calling LinkedIn's private API, which works and is
-    // against their User Agreement -- it stays off unless deliberately
-    // enabled, and is only reached if the safe route found nobody.
-    const needProfiles = () => !(ctx.linkedinProfiles || []).length;
+    // against their User Agreement. It is on by default, as the owner
+    // chose (linkedin-voyager.js isEnabled), capped per session, and is
+    // only reached if the safe route found nobody.
+    const apolloReady = (o.provider || cfg.provider) === 'apollo' && hasCred(await getCred('apollo'), PROVIDERS.apollo);
+    const needProfiles = () => !apolloReady && !(ctx.linkedinProfiles || []).length;
     const searchQuery = {
       title: ctx.searchTitle || ctx.jobTitle || ctx.title || '',
       titles: ctx.searchTitles || [],
@@ -1368,7 +1643,7 @@
     }
     const first = o.provider || cfg.provider || DEFAULT_PROVIDER;
     for (const id of [first].concat(Object.keys(PROVIDERS))) {
-      if (chain.indexOf(id) !== -1 || !PROVIDERS[id]) continue;
+      if (chain.indexOf(id) !== -1 || !PROVIDERS[id] || (o.exclude || []).indexOf(id) !== -1) continue;
       if (!hasCred(await getCred(id), PROVIDERS[id])) {
         trace.push(PROVIDERS[id].label + ': skipped, no key saved');
         continue;
@@ -1429,7 +1704,7 @@
     }
     const results = Array.from(byEmail.values()).sort((a, b) => b.score - a.score).slice(0, 5);
 
-    await writeCache(cacheKey, results);
+    if (results.length || lastReason === 'no-match') await writeCache(cacheKey, results);
     if (!results.length) {
       // "Nobody matched" is a successful lookup with an empty answer; only
       // a provider that actually failed is not ok. Collapsing the two would
@@ -1517,6 +1792,7 @@
 
     // Runs one request and normalises every failure mode into a reason.
     const call = async (req, parse, q, opts2) => {
+      if (calls >= 8) return {fatal:'lookup-budget-reached'};
       calls++;
       let res;
       try { res = await fetch(req.url, req.init); }
@@ -1544,7 +1820,7 @@
       // than report nothing and wait for someone to diagnose it, find the
       // addresses in whatever came back. Applies to every provider,
       // because every one of them can change its response.
-      if (!rows.length && json) {
+      if (!rows.length && json && id !== 'apollo') {
         const deep = _deepFindContacts(json);
         if (deep.length) {
           rows = deep;
@@ -1567,12 +1843,54 @@
       const keepEmpty = !!(opts2 && opts2.keepEmpty);
       return {
         rows: rows
-          .filter((p) => isRealEmail(p.email) || (keepEmpty && p.profile))
+          .filter((p) => isRealEmail(p.email) || (keepEmpty && (p.profile || (p.id && provider.lookupById))))
           .map((p) => Object.assign({}, p, { score: scoreCandidate(p, q || {}, ctx) })),
       };
     };
 
     const out = [];
+
+    if (id === 'apollo') {
+      // Name-only search is not a documented People API filter. Never let
+      // an absent employer domain turn this into a global recruiter search.
+      let domain = _clean(ctx.domain).toLowerCase();
+      try { domain = new URL(domain.includes('://') ? domain : 'https://' + domain).hostname.replace(/^www\./, ''); }
+      catch (_) { domain = ''; }
+      if (!domain || !domain.includes('.') || /(^|\.)(linkedin\.com|indeed\.com|myworkdayjobs\.com|greenhouse\.io|lever\.co)$/.test(domain)) {
+        return { results: [], reason: 'needs-employer-domain', calls, notes };
+      }
+      const queries = buildQueries(ctx);
+      const titles = [...new Set(queries.flatMap(q => q.titles))];
+      const candidates = new Map();
+      // Compare local and distributed hiring teams before spending credits.
+      for (const location of [...new Set([_clean(ctx.location), ''])]) {
+        const q = { company: ctx.company, domain, titles, location };
+        const r = await call(provider.request(q, cred), provider.parse, q, { keepEmpty: true });
+        if (r.fatal) return { results: [], reason: r.fatal, calls, notes };
+        for (const p of r.rows) {
+          if (_companyAgrees(p.company, ctx.company) === false) continue;
+          if (!candidates.has(p.id)) candidates.set(p.id, p);
+        }
+      }
+      const ranked = [...candidates.values()].sort((a, b) => b.score - a.score);
+      for (const p of ranked.slice(0, 2)) {
+        const r = await call(provider.lookupById(p.id, cred), provider.parsePerson, {});
+        if (r.fatal) return { results: out, reason: r.fatal, calls, notes };
+        for (const hit of r.rows) {
+          // Recheck current employment after enrichment: domain search can
+          // include former employers. Never inherit stale preview evidence.
+          if (_companyAgrees(hit.company, ctx.company) !== true || isPersonalEmail(hit.email)) continue;
+          if (hit.domain && hit.domain.toLowerCase().replace(/^www\./, '') !== domain) continue;
+          if (/^(invalid|unavailable|bounced)$/i.test(hit.verificationStatus)) continue;
+          const reasons = ['Current employer matches', 'Title: ' + (hit.title || 'unknown'),
+            'Location: ' + (hit.location || 'not reported'), 'Email: ' + hit.verificationStatus,
+            'Ownership of this vacancy is not confirmed'];
+          out.push({ ...hit, provider: id, requiresReview: true, matchReasons: reasons,
+            score: scoreCandidate(hit, {}, ctx) });
+        }
+      }
+      return { results: out, reason: out.length ? '' : 'no-match', calls, notes };
+    }
 
     // Profile-first: when the posting named the person who posted it, the
     // right answer is that person, not the best guess from a company search.
@@ -1633,6 +1951,7 @@
     }
 
     if (!out.length && provider.searchByCompany !== false && provider.request) {
+      let resolvedIds = 0;
       for (const q of buildQueries(ctx)) {
         // The search identifies WHO. It does not always carry a usable
         // address, and the one it does carry is not necessarily verified.
@@ -1648,6 +1967,14 @@
           .sort((a, b) => b.score - a.score);
 
         for (const p of ranked) {
+          if (!isRealEmail(p.email) && p.id && provider.lookupById && resolvedIds < 2) {
+            resolvedIds++;
+            const resolved = await call(provider.lookupById(p.id, cred), provider.parsePerson, q);
+            if (resolved.fatal) return {results:[],reason:resolved.fatal,calls,notes};
+            for (const hit of resolved.rows) out.push({...p,...hit,provider:id,score:scoreCandidate(hit,q,ctx)});
+            continue;
+          }
+
           if (isRealEmail(p.email)) { out.push(Object.assign({}, p, { provider: id })); continue; }
           // No inline address: resolve the profile the search found. This
           // is the step that returns a VERIFIED work address, which is the
@@ -1691,17 +2018,27 @@
       return { email: '', name: '', reason: r.reason || 'none',
         // What stopped step 1, when step 1 is what stopped. The caller
         // shows this instead of guessing at generic advice.
-        profileWhy: r.profileWhy || '', trace: r.trace || [] };
+        profileWhy: r.profileWhy || '', trace: r.trace || [],
+        // Apollo matched these people but showed no email for them.
+        people: Array.isArray(r.people) ? r.people : [] };
     }
-    const top = r.results[0];
+    const top = r.results.find(p => !isPersonalEmail(p.email) && _companyAgrees(p.company, ctx?.company) === true && (/recruit|talent|hiring|people|human resources/i.test(p.title || '') ? coverageFit(p.title, ctx?.title) !== 'other' : isHiringManagerFor(p.title, ctx?.title)) && (p.verified === true || p.source === 'job-poster' || p.source === 'apollo-browser'));
+    if (!top) return {email:'',name:'',reason:'needs-recipient-review',alternatives:r.results,requiresReview:true};
     return {
       email: top.email,
       name: top.name || '',
+      firstName: top.firstName || '',
       title: top.title || '',
+      location: top.location || '',
+      matchReasons: top.matchReasons || [],
       personal: isPersonalEmail(top.email),
       source: 'enriched',
+      requiresReview: true,
+      verified: top.verified === true,
+      relevance: relevance(top, ctx),
       provider: r.source || '',
-      alternatives: r.results.slice(1),
+      afterApollo: r.afterApollo || '',
+      alternatives: r.results.filter(p => p !== top),
     };
   }
 
@@ -1756,10 +2093,11 @@
     listProviders, loadConfig, saveConfig, saveKey, clearKey, getCred, resolveProfile,
     createKey, testKey, refreshCred, creditBalance,
     buildQueries, functionTitles, scoreCandidate, isRealEmail, isPersonalEmail,
-    disciplineOf, recruiterCovers,
+    disciplineOf, recruiterCovers, recruiterScope, coverageFit, jobLevel, recruiterLevel, seniorityOf, specialtyFit, isHiringManagerFor, relevance, countryOf: _countryOf, cityOf: _cityOf,
     DEFAULT_ENABLED, DEFAULT_PROVIDER,
     findContacts, bestEmail, clearCache,
     PROVIDERS, TITLE_TIERS,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.ContactEnrichment;
 })(typeof window !== 'undefined' ? window : globalThis);
+

@@ -49,12 +49,118 @@
     return String(v).replace(/["\\]/g, '\\$&');
   }
 
+  // ===================================================================
+  // FIELDS INSIDE PAGE COMPONENTS (open shadow roots)
+  // Some career sites (SAP SuccessFactors among them) build the form out
+  // of web components, so querySelectorAll on the page never sees the
+  // inputs and they stayed empty. Every open shadow root is searched too.
+  // ===================================================================
+  // OTHER TOOLS' PANELS ARE NOT THE APPLICATION. LazyApply, OptimHire,
+  // Jobright, Simplify and the rest put their own panels into the same
+  // page (often inside a shadow root), with their own buttons and inputs:
+  // LazyApply's speed buttons, Pause, Skip and Quit. Job Genie never reads,
+  // fills, clicks or unhides anything inside one, so the tools can run side
+  // by side. Recognised by the tool's name on the panel, and by how an
+  // extension attaches a panel: a shadow root hosted directly on <html>, or
+  // a custom element directly on <body>. Kept the same in autofill-core.js
+  // and document-attachments.js.
+  const FOREIGN_UI_NAME = /lazy-?apply|optimhire|optim-hire|jobright|simplify|jobcopilot|aiapply|careerflow|tealhq|\bteal-|huntr|jobscan|loopcv|sonara|jobassist|zippia|jobrefer|closely|grammarly|lastpass|1password|bitwarden|dashlane|honey-?extension/i;
+  const _foreignTop = new WeakMap();
+  function isForeignUi(el) {
+    try {
+      let n = el;
+      for (let depth = 0; n && depth < 80; depth++) {
+        if (n.nodeType === 11 && n.host) {
+          const host = n.host, hp = host.parentNode;
+          if (hp && hp.nodeType === 1 && (hp.tagName === 'HTML' || (hp.tagName === 'BODY' && /-/.test(host.tagName)))) return true;
+          n = host;
+          continue;
+        }
+        if (n.nodeType === 1) {
+          const cls = typeof n.className === 'string' ? n.className : (n.getAttribute && n.getAttribute('class')) || '';
+          if (FOREIGN_UI_NAME.test((n.id || '') + ' ' + cls + ' ' + n.tagName)) return true;
+          const p = n.parentNode;
+          // The panel's own top-level box, read once: its name in its text.
+          if (p && p.nodeType === 1 && (p.tagName === 'BODY' || p.tagName === 'HTML') && n.tagName !== 'MAIN' && n.tagName !== 'FORM') {
+            if (!_foreignTop.has(n)) {
+              const st = (n.ownerDocument.defaultView || window).getComputedStyle(n);
+              const floating = st.position === 'fixed' || st.position === 'sticky' || Number(st.zIndex) >= 100000;
+              _foreignTop.set(n, floating && FOREIGN_UI_NAME.test(String(n.textContent || '').slice(0, 3000)));
+            }
+            if (_foreignTop.get(n)) return true;
+          }
+        }
+        n = n.parentNode;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  function deepQueryAll(scope, selector, limit) {
+    const out = [];
+    const max = limit || 3000;
+    const seen = new Set();
+    const walk = (root) => {
+      if (!root || seen.has(root) || out.length >= max) return;
+      seen.add(root);
+      try { for (const el of root.querySelectorAll(selector)) { if (isForeignUi(el)) continue; out.push(el); if (out.length >= max) return; } } catch (e) {}
+      try {
+        const all = root.querySelectorAll('*');
+        for (let i = 0; i < all.length && out.length < max; i++) if (all[i].shadowRoot && !isForeignUi(all[i].shadowRoot)) walk(all[i].shadowRoot);
+      } catch (e) {}
+    };
+    walk(scope || document);
+    return out;
+  }
+  // The document or shadow root an element lives in, for id lookups.
+  function _rootOf(el) {
+    try { const r = el.getRootNode && el.getRootNode(); if (r && r.querySelector) return r; } catch (e) {}
+    return (el && el.ownerDocument) || document;
+  }
+
+  // ===================================================================
+  // HONEYPOT FIELDS
+  // A form may hide a field that only a bot would fill ("leave this
+  // blank", name="honeypot", moved off the page). Filling it marks the
+  // application as a bot and it is dropped without anyone seeing it.
+  // These are never filled and never counted as missing.
+  // ===================================================================
+  const TRAP_WORDS = /\bhoney[\s_-]*pot\b|\bhoneypot\b|\bbot[\s_-]*(?:field|trap|check)\b|\bspam[\s_-]*(?:trap|check)\b|\brobots?\s+only\b|\bleave\s+(?:this\s+)?(?:field\s+)?(?:blank|empty)\b|\bdo\s+not\s+(?:enter|fill|complete|change)\b[^.!?]{0,80}\b(?:human|blank|empty|field)\b|\bif\s+you\s+are\s+(?:a\s+)?human\b|\bhumans?\s+(?:should|must)\s+(?:not|leave)\b/i;
+  function isTrapField(el, label) {
+    try {
+      if (!el || !el.getAttribute) return false;
+      const corpus = [label, el.getAttribute('name'), el.id, el.getAttribute('aria-label'), el.getAttribute('placeholder'),
+        el.getAttribute('data-testid'), el.getAttribute('data-qa'), el.className && String(el.className)].filter(Boolean).join(' ');
+      if (TRAP_WORDS.test(corpus)) return true;
+      // Moved off the page or clipped to nothing: a field nobody can see.
+      // Only for typed fields; real checkboxes and radios are often hidden
+      // behind a styled label, and a dropdown's search box is part of it.
+      const type = String(el.type || '').toLowerCase();
+      if (el.tagName === 'INPUT' && !/^(text|email|url|tel|search|number|)$/.test(type)) return false;
+      if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') return false;
+      if (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') || el.closest('[role="combobox"],[role="listbox"]')) return false;
+      const win = el.ownerDocument.defaultView;
+      const r = el.getBoundingClientRect();
+      const sx = win.scrollX || 0, sy = win.scrollY || 0;
+      const docW = Math.max(el.ownerDocument.documentElement.scrollWidth || 0, win.innerWidth || 0);
+      const offPage = (r.right + sx) <= 0 || (r.bottom + sy) <= 0 || (r.left + sx) >= docW + 50;
+      const st = win.getComputedStyle(el);
+      const clipped = /rect\(\s*0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?\s*\)/.test(st.clip || '')
+        || (r.width <= 1 && r.height <= 1);
+      if (!offPage && !clipped) return false;
+      // A screen-reader-only label for a real field is clipped too; a
+      // trap has no visible label and is not marked required.
+      const required = el.required || el.getAttribute('aria-required') === 'true';
+      return !required;
+    } catch (e) { return false; }
+  }
+
   function labelFor(el) {
     try {
       if (!el) return '';
       // 1. <label for="id">
       if (el.id) {
-        const l = el.ownerDocument.querySelector('label[for="' + escapeSelector(el.id) + '"]');
+        const l = _rootOf(el).querySelector('label[for="' + escapeSelector(el.id) + '"]');
         if (l && _clean(l.textContent)) return _clean(l.textContent).slice(0, 160);
       }
       // 2. wrapping <label>
@@ -66,17 +172,28 @@
       const lb = el.getAttribute('aria-labelledby');
       if (lb) {
         const parts = lb.split(/\s+/)
-          .map((id) => el.ownerDocument.getElementById(id))
+          .map((id) => (_rootOf(el).getElementById ? _rootOf(el).getElementById(id) : null) || el.ownerDocument.getElementById(id))
           .filter(Boolean)
           .map((n) => _clean(n.textContent))
           .filter(Boolean);
         if (parts.length) return parts.join(' ').slice(0, 160);
       }
-      // 4. Question group heading (fieldset legend / form-element label)
-      const grp = el.closest(GROUP_SELECTOR);
-      if (grp) {
-        const q = grp.querySelector(LABEL_IN_GROUP);
-        if (q && _clean(q.textContent)) return _clean(q.textContent).slice(0, 160);
+      // 4. Question group heading (fieldset legend / form-element label).
+      // The nearest group can be the input's own wrapper with nothing but
+      // an "Optional" hint in it: ClearCompany (2026-11-09) puts each input
+      // in .form-field inside .form-group, with the label in .form-group,
+      // so Email read as unlabelled and Mobile Phone as "Optional". The
+      // next group out is tried, up to three, and only while it holds this
+      // one field: a group of several fields has several labels.
+      let grp = el.closest(GROUP_SELECTOR);
+      for (let hop = 0; grp && hop < 3; hop++) {
+        if (hop > 0 && grp.querySelectorAll('input:not([type="hidden"]), select, textarea').length > 1) break;
+        const q = Array.prototype.find.call(grp.querySelectorAll(LABEL_IN_GROUP), (n) => {
+          const t = _clean(n.textContent);
+          return t && !/^\(?(?:optional|required|\*)\)?$/i.test(t);
+        });
+        if (q) return _clean(q.textContent).slice(0, 160);
+        grp = grp.parentElement && grp.parentElement.closest(GROUP_SELECTOR);
       }
       // 5. Weak fallbacks
       const prev = el.previousElementSibling;
@@ -119,6 +236,31 @@
     return labelFor(el);
   }
 
+  // "ARE YOU CURRENTLY BASED IN ANY OF THESE COUNTRIES?"
+  //
+  // The places are not in the question: they sit in the description
+  // under it. Read alone, the label cannot be answered, and on Vercel's
+  // form both of these went unanswered and the application stopped. So
+  // for a question that points at a list, the field's own text, which
+  // holds the list, goes with it.
+  const _LISTS_PLACES = /\b(?:any|one|either) of (?:these|the following|the listed|those)\b|\bthe following (?:countries|states|locations|regions|provinces|cities|areas)\b|\bthese (?:countries|states|locations|regions|provinces|cities|areas)\b|\blisted (?:countries|states|locations|regions|provinces)\b/i;
+  function _withListedPlaces(el, label) {
+    try {
+      if (!label || !el || !_LISTS_PLACES.test(label)) return label;
+      const head = _clean(label).toLowerCase().slice(0, 30);
+      let node = el.parentElement;
+      for (let i = 0; i < 6 && node; i++, node = node.parentElement) {
+        const all = _clean(node.textContent);
+        if (all.toLowerCase().indexOf(head) === -1) continue;
+        if (all.length > 3000) break;                      // the whole form, not the field
+        const rest = all.slice(all.toLowerCase().indexOf(head) + head.length);
+        const extra = rest.slice(rest.indexOf('?') + 1).trim();
+        return extra ? (label.replace(/\?*\s*$/, '?') + ' ' + extra).slice(0, 1600) : label;
+      }
+    } catch (e) {}
+    return label;
+  }
+
   // ===================================================================
   // PROFILE ANSWER MAPPING
   // Ordering is load-bearing: narrow/compound questions must be tested
@@ -127,15 +269,46 @@
   // the /location/ or /state/ rule. Each guard below encodes a real
   // mis-fill observed on a live ATS form.
   // ===================================================================
-  const DEFAULTS = {
-    authorized: 'Yes', sponsorship: 'No', relocation: 'Yes', remote: 'Yes',
-    // No `years` default on purpose: it is computed from the employment
-    // history, and inventing one is a knockout answer either way.
-    country: 'Ireland', phoneCode: '+353',
-    availability: 'Immediately', howHeard: 'LinkedIn',
+  // AN EMPTY OBJECT IS NOT THE SAME AS AN EMPTY ANSWER.
+  //
+  // Reducing this to Object.freeze({}) was meant to stop the autofill
+  // inventing personal facts, and that part was right. But a dozen
+  // rules downstream read `P.something || DEFAULTS.something`, so each
+  // of them began returning `undefined` rather than '' -- a different
+  // type from the one the contract promises, reaching callers that
+  // expect a string.
+  //
+  // So every key exists, and every key that would be a CLAIM about the
+  // candidate is empty: availability, relocation, remote pattern,
+  // country, phone code, how they heard, work authorisation,
+  // sponsorship. None of those can be known unless the profile says so.
+  //
+  // The four EEO questions are the exception, and not because a value
+  // is guessed for them. Declining is itself one of the answers every
+  // one of those forms offers, it asserts nothing whatsoever about the
+  // candidate, and the questions are frequently required -- so leaving
+  // them blank protects no one, it just blocks the submission. The
+  // old defaults here made real claims ("I am not a protected
+  // veteran", "I do not have a disability"); these do not.
+  const DEFAULTS = Object.freeze({
+    authorized: '', sponsorship: '', relocation: '', remote: '',
+    country: '', phoneCode: '', availability: '', howHeard: 'Google search',
     gender: 'Prefer not to say', ethnicity: 'Prefer not to say',
-    veteran: 'I am not a protected veteran', disability: 'I do not have a disability',
-  };
+    veteran: 'Prefer not to say', disability: 'Prefer not to say',
+    // Years with a named skill ("years of Kubernetes") when the profile
+    // and the CV do not say.
+    skillYears: '7',
+  });
+
+  // Every way a form writes "I would rather not say". Treated as one
+  // answer, so "Prefer not to say" finds an option reading "I don't
+  // wish to answer" or "Decline to self-identify".
+  // Workday writes "Not Declared" and "I do not wish to self-identify".
+  const _DECLINE_RE = /^(i )?(prefer not|would rather not|do ?n(?:o|')t wish|do not wish|do ?n(?:o|')t want to|decline|choose not|wish not|rather not)\b|^(not disclosed|undisclosed|not declared|undeclared|no answer|n\/a)$/i;
+  function _isDecline(text) {
+    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    return !!s && _DECLINE_RE.test(s);
+  }
 
   const ISO2_NAMES = {
     IE: 'Ireland', US: 'United States', GB: 'United Kingdom', UK: 'United Kingdom',
@@ -217,21 +390,113 @@
     const explicit = P.work_authorized_countries || P.workAuthorizedCountries
       || P.authorised_countries || P.authorized_countries
       || P.work_authorized_country_names || P.workAuthorizedCountryNames;
-    if (Array.isArray(explicit) && explicit.length) {
-      return explicit.map(_toIso).filter(Boolean);
+    // BOTH ARE THE USER'S OWN STATEMENT, SO BOTH COUNT.
+    //
+    // The country list used to win outright and stop here. The website
+    // seeds that list with ['IE'], so a profile that also said "EU
+    // Citizen" answered No to Germany -- a default silently overriding
+    // a stated citizenship. They are unioned instead: a picked country
+    // adds a US work permit the citizenship cannot imply, and a stated
+    // citizenship adds the EEA the picker was never going to enumerate.
+    // Neither invents anything; both were typed in by the applicant.
+    const out = new Set((Array.isArray(explicit) ? explicit : []).map(_toIso).filter(Boolean));
+
+    // CITIZENSHIP IS AN EXPLICIT ANSWER. RESIDENCE IS NOT.
+    //
+    // This returned an empty list for everything but a hand-written
+    // country array, which is correct about residence and wrong about
+    // citizenship. Living somewhere proves nothing -- a person on a
+    // study visa lives in Ireland -- but HOLDING a citizenship is a
+    // legal fact the applicant has stated in their own profile, and the
+    // right to work that comes with it is a matter of law, not a guess:
+    // an EU/EEA citizenship carries the whole EEA, and Ireland and the
+    // United Kingdom carry each other under the Common Travel Area.
+    //
+    // Without this, every work-authorisation question on every form
+    // went unanswered -- including "are you authorised to work in
+    // Ireland", from an Irish citizen, where the answer is not in
+    // doubt. An unanswered required question is a rejection too.
+    for (const iso of _citizenshipCodes(P)) {
+      out.add(iso);
+      if (_EEA.indexOf(iso) !== -1) for (const c of _EEA) out.add(c);
+      if (iso === 'IE' || iso === 'GB' || iso === 'UK') { out.add('IE'); out.add('GB'); out.add('UK'); }
     }
-    const home = String(P.country || P.location || P.city || '').toUpperCase();
-    const iso = Object.keys(ISO2_NAMES).find((k) => home === k
-      || home.indexOf(ISO2_NAMES[k].toUpperCase()) !== -1) || '';
-    if (!iso) return [];
-    // An EEA citizenship carries the whole EEA, and Ireland and the UK
-    // carry each other under the Common Travel Area.
-    if (_EEA.indexOf(iso) !== -1) {
-      return _EEA.concat(iso === 'IE' ? ['GB', 'UK'] : []);
-    }
-    if (iso === 'GB' || iso === 'UK') return ['GB', 'UK', 'IE'];
-    return [iso];
+    return Array.from(out);
   }
+
+  // Nationality as people write it: "Irish", "EU Citizen", "Ireland",
+  // "IE", "Irish/British". Read ONLY from fields that state citizenship
+  // or right to work -- never from country, city or location.
+  const _NATIONALITY_ADJECTIVES = {
+    IRISH: 'IE', BRITISH: 'GB', ENGLISH: 'GB', SCOTTISH: 'GB', WELSH: 'GB',
+    AMERICAN: 'US', CANADIAN: 'CA', AUSTRALIAN: 'AU', GERMAN: 'DE', FRENCH: 'FR',
+    DUTCH: 'NL', SPANISH: 'ES', ITALIAN: 'IT', PORTUGUESE: 'PT', BELGIAN: 'BE',
+    AUSTRIAN: 'AT', SWEDISH: 'SE', NORWEGIAN: 'NO', DANISH: 'DK', FINNISH: 'FI',
+    POLISH: 'PL', GREEK: 'GR', CZECH: 'CZ', HUNGARIAN: 'HU', ROMANIAN: 'RO',
+    BULGARIAN: 'BG', CROATIAN: 'HR', SLOVAK: 'SK', SLOVENIAN: 'SI',
+    LITHUANIAN: 'LT', LATVIAN: 'LV', ESTONIAN: 'EE', LUXEMBOURGISH: 'LU',
+    MALTESE: 'MT', CYPRIOT: 'CY', ICELANDIC: 'IS', SWISS: 'CH',
+    INDIAN: 'IN', SINGAPOREAN: 'SG', 'NEW ZEALANDER': 'NZ',
+  };
+
+  function _citizenshipCodes(p) {
+    const P = p || {};
+    const raw = [];
+    const push = (v) => {
+      if (!v) return;
+      if (Array.isArray(v)) { v.forEach(push); return; }
+      if (typeof v === 'string') raw.push(v);
+    };
+    push(P.citizenship); push(P.citizenships); push(P.nationality); push(P.nationalities);
+    push(P.citizenship_status); push(P.citizenshipStatus);
+    push(P.right_to_work); push(P.rightToWork);
+    push(P.work_authorization); push(P.workAuthorization);
+    const out = [];
+    for (const entry of raw) {
+      // "Irish and British", "EU Citizen / Irish", "Irish, British"
+      for (const piece of String(entry).split(/[,/;]|\band\b|\bor\b/i)) {
+        const token = piece.replace(/\b(citizen(ship)?|national(ity)?|passport|holder|status|dual)\b/gi, ' ')
+          .replace(/\s+/g, ' ').trim();
+        if (!token) continue;
+        const upper = token.toUpperCase();
+        if (/^(EU|EEA|EUROPEAN UNION|EUROPEAN ECONOMIC AREA|EUROPEAN)$/.test(upper)) {
+          for (const c of _EEA) out.push(c);
+          continue;
+        }
+        const adjective = _NATIONALITY_ADJECTIVES[upper];
+        if (adjective) { out.push(adjective); continue; }
+        const iso = _toIso(token);
+        if (ISO2_NAMES[iso]) out.push(iso);
+      }
+    }
+    return out;
+  }
+
+
+  // Sub-national names that identify a country on a work-authorisation
+  // question. Written out rather than fetched: it is a short, stable
+  // list of facts, and a form asking about "Ontario" cannot wait for a
+  // network call.
+  const _REGION_COUNTRY = (() => {
+    const map = {};
+    const add = (iso, names) => { for (const n of names) map[n.toLowerCase()] = iso; };
+    add('US', ['alabama', 'alaska', 'arizona', 'arkansas', 'california', 'colorado',
+      'connecticut', 'delaware', 'district of columbia', 'florida', 'hawaii', 'idaho',
+      'illinois', 'indiana', 'iowa', 'kansas', 'kentucky', 'louisiana', 'maine',
+      'maryland', 'massachusetts', 'michigan', 'minnesota', 'mississippi', 'missouri',
+      'montana', 'nebraska', 'nevada', 'new hampshire', 'new jersey', 'new mexico',
+      'new york', 'north carolina', 'north dakota', 'ohio', 'oklahoma', 'oregon',
+      'pennsylvania', 'rhode island', 'south carolina', 'south dakota', 'tennessee',
+      'texas', 'utah', 'vermont', 'virginia', 'washington', 'west virginia',
+      'wisconsin', 'wyoming', 'puerto rico']);
+    add('CA', ['alberta', 'british columbia', 'manitoba', 'new brunswick',
+      'newfoundland', 'newfoundland and labrador', 'nova scotia', 'northwest territories',
+      'nunavut', 'ontario', 'prince edward island', 'quebec', 'saskatchewan', 'yukon']);
+    add('GB', ['england', 'scotland', 'wales', 'northern ireland', 'great britain']);
+    add('AU', ['new south wales', 'victoria', 'queensland', 'western australia',
+      'south australia', 'tasmania', 'northern territory']);
+    return map;
+  })();
 
   // The country a question is asking about, if it names one.
   function countryInQuestion(question) {
@@ -246,6 +511,21 @@
       const name = ISO2_NAMES[iso].toLowerCase();
       if (l.indexOf(' ' + name + ' ') !== -1) return iso;
     }
+    // A STATE, A PROVINCE OR A HOME NATION NAMES ITS COUNTRY.
+    //
+    // "Are you authorized to work in California?" is a question about
+    // the United States, and "the right to work in England" is one
+    // about the United Kingdom. Neither matched, so both went
+    // unanswered -- on a required field, from an applicant whose answer
+    // was not in doubt either way. American forms name the state far
+    // more often than the country.
+    //
+    // Georgia is deliberately absent: it is a country as well as a
+    // state, and guessing wrong on a work-authorisation question is the
+    // one place a guess costs the application.
+    for (const region of Object.keys(_REGION_COUNTRY)) {
+      if (l.indexOf(' ' + region + ' ') !== -1) return _REGION_COUNTRY[region];
+    }
     for (const [re, iso] of [[/\b(the )?u\.?s\.?a?\b/, 'US'], [/\bunited states\b/, 'US'],
       [/\bu\.?k\.?\b/, 'GB'], [/\bbrazil|brasil\b/, 'BR'], [/\bcanada\b/, 'CA'],
       [/\bmexico\b/, 'MX'], [/\bjapan\b/, 'JP'], [/\bchina\b/, 'CN'],
@@ -259,7 +539,9 @@
   // '' when the question names no country, so the caller keeps its own
   // default and nothing changes for an ordinary local application.
   function authorisedForQuestion(question, p) {
-    const iso = countryInQuestion(question);
+    // A question that names no country ("Do you require sponsorship?",
+    // "...to work in this country?") is about the country the job is in.
+    const iso = countryInQuestion(question) || (p && p._jobLocation ? countryInQuestion(p._jobLocation) : '');
     if (!iso) return '';
     const allowed = authorisedCountries(p);
     if (!allowed.length) return '';          // nothing known: do not guess
@@ -290,6 +572,22 @@
   //
   // The employment history is right there, so use it.
   // ===================================================================
+  function _skillYears(P, subject) {
+    const own = P.skill_years && (P.skill_years[subject] ?? P.skill_years[String(subject).toLowerCase()]);
+    if (own != null && String(own).trim() !== '' && !isNaN(parseFloat(own))) return parseFloat(own);
+    const exp = P.professional_experience || P.professionalExperience || P.workExperience;
+    const all = _totalYears(P);
+    if (!Array.isArray(exp) || !exp.length) return all;
+    const textOf = (job) => Object.keys(job || {}).filter((k) => !/date|period|start|end|company|employer|location/i.test(k))
+      .map((k) => (Array.isArray(job[k]) ? job[k].join(' ') : typeof job[k] === 'string' ? job[k] : '')).join(' ');
+    const described = exp.filter((job) => _norm(textOf(job)).split(' ').length > 6);
+    if (!described.length) return all;      // no role says what it involved
+    const t = _norm(subject);
+    const used = exp.filter((job) => _norm(textOf(job)).indexOf(t) !== -1);
+    if (!used.length) return all;
+    return _totalYears({ professional_experience: used }) ?? all;
+  }
+
   function _totalYears(p) {
     const explicit = p.years ?? p.years_experience ?? p.yearsExperience;
     if (explicit != null && String(explicit).trim() !== '') {
@@ -305,7 +603,11 @@
     const now = new Date();
     const spans = [];
     for (const job of exp) {
-      const text = [job.dates, job.startDate, job.start_date, job.endDate, job.end_date]
+      // dateRange is what the profile actually stores; `dates` is what
+      // this code was written against. Both are read rather than one
+      // being renamed, because the row is edited in a separate app.
+      const text = [job.dates, job.dateRange, job.date_range, job.period,
+        job.startDate, job.start_date, job.endDate, job.end_date]
         .filter(Boolean).join(' ');
       if (!text) continue;
       const ongoing = /present|current|now|ongoing/i.test(text);
@@ -350,20 +652,196 @@
     return c || DEFAULTS.country;
   }
 
+
+  // ===================================================================
+  // THE PROFILE THE WEBSITE STORES IS NOT THE PROFILE THE RULES READ
+  // -------------------------------------------------------------------
+  // An audit of eighty label rules against the profile table found
+  // fifty-three keys being read that the row never carries -- and, worse
+  // than the harmless aliases among them, a dozen where the CANONICAL
+  // key was the one missing:
+  //
+  //   the rules read      the profile stores
+  //   postal_code, zip    zip_code
+  //   degree              highest_education
+  //   ethnicity, race     race_ethnicity
+  //   drivers_license     driving_license
+  //   sponsorship_required visa_required
+  //   years               total_experience
+  //   school, major,      inside education[]
+  //     graduation_year
+  //   current_company,    inside professional_experience[]
+  //     current_title
+  //
+  // Every one of those fields came out BLANK on a real form while the
+  // data sat in the profile. Postal code, degree, field of study and
+  // current employer are required on most applications.
+  //
+  // Fixed in one place rather than by sprinkling "|| P.other_name"
+  // through eighty rules: the row is adapted once into the flat shape
+  // the rules expect, and the adapter is the single list of what maps
+  // to what. Nothing is invented -- every derived value is copied or
+  // read out of a structure the user filled in themselves.
+  // ===================================================================
+
+  // THE SUBJECT IS INSIDE THE DEGREE STRING, NOT BESIDE IT.
+  //
+  // The profile stores one line per qualification --
+  //
+  //   "Master of Science in Artificial Intelligence and Machine
+  //    Learning - Distinction (3.90/4.00)"
+  //
+  // -- and there is no separate field for the subject. So "Field of
+  // Study" and "Major", which are required on most graduate forms, had
+  // nothing to read and came back blank. The subject is the part after
+  // "in", cut before the grade; where the line has no "in", it is
+  // whatever is left once the qualification itself is removed.
+  const _QUALIFICATION = /^\s*(?:ph\.?d|doctor(?:ate)?(?: of \w+)?|master(?:'?s)?(?: of [\w ]+?)?|m\.?sc|m\.?eng|m\.?b\.?a|m\.?a|bachelor(?:'?s)?(?: of [\w ]+?)?|b\.?sc|b\.?eng|b\.?a|b\.?s|associate(?:'?s)?(?: degree)?|diploma|certificate|higher diploma)\b[\s,:-]*/i;
+
+  function _fieldOfStudy(degree) {
+    let text = String(degree || '').trim();
+    if (!text) return '';
+    // Cut the grade and anything parenthetical off the end first, so
+    // "- Distinction (3.90/4.00)" never becomes part of the subject.
+    text = text.split(/\s+[-–—]\s+/)[0].replace(/\([^)]*\)/g, '').trim();
+    const at = text.toLowerCase().indexOf(' in ');
+    if (at !== -1) return text.slice(at + 4).replace(/[,;]+$/, '').trim();
+    const stripped = text.replace(_QUALIFICATION, '').trim();
+    // "Bachelor of Arts, Economics" -- the subject after the comma.
+    if (stripped.indexOf(',') !== -1) return stripped.split(',').pop().trim();
+    return stripped === text ? '' : stripped;
+  }
+
+  // A "highest level of education" box is a SELECT offering Bachelor's,
+  // Master's and so on. Writing seventy characters of degree title and
+  // grade into it matches no option and fails validation, so the level
+  // is derived from the same line.
+  function _degreeLevel(degree) {
+    const t = String(degree || '').toLowerCase();
+    if (!t.trim()) return '';
+    if (/\bph\.?d\b|doctor/.test(t)) return 'PhD';
+    if (/\bmaster|\bm\.?sc\b|\bm\.?eng\b|\bm\.?b\.?a\b|\bm\.?a\b|\bmres\b/.test(t)) return "Master's Degree";
+    if (/\bbachelor|\bb\.?sc\b|\bb\.?eng\b|\bb\.?a\b|\bb\.?s\b/.test(t)) return "Bachelor's Degree";
+    if (/\bassociate/.test(t)) return 'Associate Degree';
+    if (/higher diploma|\bhdip\b/.test(t)) return 'Higher Diploma';
+    if (/\bdiploma\b/.test(t)) return 'Diploma';
+    if (/certificate/.test(t)) return 'Certificate';
+    if (/high school|secondary school|leaving cert/.test(t)) return 'High School';
+    return '';
+  }
+
+  const _adapted = new WeakMap();
+
+  function _firstOf(list, keys) {
+    for (const item of (Array.isArray(list) ? list : [])) {
+      if (!item || typeof item !== 'object') continue;
+      for (const key of keys) {
+        const v = item[key];
+        if (typeof v === 'string' && v.trim()) return v.trim();
+      }
+    }
+    return '';
+  }
+
+  /** True when a role in the history has no end date. */
+  function _stillEmployed(list) {
+    for (const job of (Array.isArray(list) ? list : [])) {
+      if (!job || typeof job !== 'object') continue;
+      if (job.current === true || job.is_current === true) return true;
+      const text = [job.dates, job.dateRange, job.date_range, job.end_date, job.endDate, job.period]
+        .filter((v) => typeof v === 'string').join(' ');
+      if (/\b(present|current|now|ongoing|to date)\b/i.test(text)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Your saved answer to this question: the same wording, or one close
+   * enough ("Are you willing to travel?" / "Are you willing to travel for
+   * work?"). A saved answer always beats a default.
+   */
+  function _savedAnswer(P, question) {
+    const all = P && P.application_answers;
+    if (!all || typeof all !== 'object') return undefined;
+    const q = String(question || '');
+    if (all[q] !== undefined && all[q] !== null && all[q] !== '') return all[q];
+    const words = (x) => new Set(_norm(x).split(' ').filter((w) => w.length > 2));
+    const A = words(q);
+    if (A.size < 2) return undefined;
+    let best, score = 0;
+    for (const [k, v] of Object.entries(all)) {
+      if (v === undefined || v === null || v === '') continue;
+      const B = words(k);
+      let both = 0;
+      for (const w of A) if (B.has(w)) both++;
+      const sc = both / (A.size + B.size - both);
+      if (sc > score) { score = sc; best = v; }
+    }
+    return score >= 0.75 ? best : undefined;
+  }
+
+  function normaliseProfile(p) {
+    if (!p || typeof p !== 'object') return p || {};
+    if (_adapted.has(p)) return _adapted.get(p);
+    const out = Object.assign({}, p);
+    const take = (target, ...sources) => {
+      if (out[target] !== undefined && out[target] !== null && out[target] !== '') return;
+      for (const src of sources) {
+        if (src !== undefined && src !== null && src !== '') { out[target] = src; return; }
+      }
+    };
+    take('postal_code', p.zip_code, p.zipCode, p.zip, p.eircode);
+    take('zip', p.zip_code, p.zipCode, p.postal_code);
+    take('degree', p.highest_education, p.highestEducation,
+      _firstOf(p.education, ['degree', 'qualification', 'level']));
+    take('ethnicity', p.race_ethnicity, p.raceEthnicity, p.race);
+    take('drivers_license', p.driving_license, p.drivingLicense, p.drivers_licence);
+    take('sponsorship_required', p.visa_required, p.visaRequired);
+    take('years', p.total_experience, p.totalExperience, p.years_experience);
+    take('school', _firstOf(p.education, ['school', 'institution', 'university', 'college', 'name']));
+    take('university', out.school);
+    take('major', p.field_of_study, p.fieldOfStudy,
+      _firstOf(p.education, ['field_of_study', 'fieldOfStudy', 'major', 'subject', 'discipline']),
+      _fieldOfStudy(_firstOf(p.education, ['degree', 'qualification'])));
+    take('degree_level', p.degree_level, _degreeLevel(out.degree),
+      _degreeLevel(_firstOf(p.education, ['degree', 'qualification'])));
+    take('graduation_year', _firstOf(p.education, ['graduation_year', 'graduationYear', 'graduation_date', 'graduationDate', 'end_year', 'endYear', 'end_date', 'endDate', 'year', 'dates']));
+    // The year only: "Sept 2015 - June 2019" graduated in 2019.
+    if (out.graduation_year) {
+      const ys = String(out.graduation_year).match(/\b(?:19|20)\d\d\b/g);
+      out.graduation_year = ys ? ys[ys.length - 1] : '';
+    }
+    const exp = p.professional_experience || p.professionalExperience;
+    take('current_company', _firstOf(exp, ['company', 'employer', 'organisation', 'organization']));
+    take('current_title', _firstOf(exp, ['title', 'role', 'position', 'job_title']));
+    if (out.currently_employed === undefined && _stillEmployed(exp)) out.currently_employed = true;
+    _adapted.set(p, out);
+    return out;
+  }
+
   function answerFor(label, p, opts) {
-    const o = opts || {};
+    const o = { ...(opts || {}) };
     const raw = String(label || '');
     const l = raw.toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!l) return '';
-    const P = p || {};
+    const P = normaliseProfile(p);
+    const saved = _savedAnswer(P, raw);
+    if (saved !== undefined && saved !== null) return String(saved);
+    // "Were you referred by an employee?" is a Yes/No question too (5 Nov).
+    if (/^(are|do|did|have|has|will|would|can|could|is|were|was)\b/.test(l) && !/years/.test(l)) return yesNoFor(raw, P);
 
     // --- compound / trap questions FIRST -----------------------------
     // Referral-name asks for a person we don't have; the /state/ rule
     // below would otherwise write the user's region into it.
-    if (/referral.*name|referr(er|ing).*name|employee.?s? .*name|name of .*(referr|employee)/.test(l)) return '';
+    // Not referred (the default): "N/A" is the true answer, and a required
+    // box left empty stopped the form. Referred: the name is yours to give.
+    // "If you were referred by a DataKinder..., please let us know their
+    // name" and "Who referred you?" ask for a person, not where you saw
+    // the job: they got "LinkedIn" (5 Nov).
+    if (/referral.*name|referr(er|ing).*name|employee.?s? .*name|name of .*(referr|employee)|\breferred\b.*\b(?:their|his|her|the person'?s?|who)\b.*\bname\b|\bwho referred\b|\breferred\b.*\bname\b/.test(l)) return /^(yes|true)$/i.test(String(P.was_referred || '')) ? (P.referrer_name || '') : 'N/A';
     // "What sponsorship would you require" needs a sentence, not Yes/No.
     if (/what .*sponsor|which .*sponsor|sponsor(ship)? .*(would|do) .*(require|need)/.test(l)) {
-      return 'None - I do not require sponsorship.';
+      return P.sponsorship_details || '';
     }
 
     // --- open-ended motivation questions ------------------------------
@@ -392,20 +870,60 @@
     // correct outcome and this must not take it away.
     if (_isMotivationQuestion(l)) return o.coverLetter || P.cover_letter || P.summary || '';
 
+    // A SCREENING QUESTION PHRASED AS "WHY" IS STILL A SCREENING QUESTION.
+    //
+    // The yes/no router above only fires on questions that OPEN with an
+    // auxiliary verb -- are, do, will, can. "Why do you require
+    // sponsorship?" and "Why do you want to relocate?" open with "why",
+    // so they fell past it, were correctly refused the cover letter by
+    // the rule above, and then reached the end of the function with
+    // nothing: the profile knew the answer and the box stayed empty.
+    // Sponsorship, work authorisation and relocation are the three
+    // polarity-critical fields on any form; an unanswered one is read
+    // as a knockout.
+    if (/sponsor|authoriz|authoris|right to work|eligible to work|relocat|willing to move/.test(l)) {
+      const screened = yesNoFor(raw, P);
+      if (screened) return screened;
+    }
+
     // --- identity ----------------------------------------------------
     if (/first.?name|given.?name|forename/.test(l)) return P.first_name || P.firstName || '';
     if (/last.?name|family.?name|surname/.test(l)) return P.last_name || P.lastName || '';
     if (/middle.?name/.test(l)) return P.middle_name || '';
     if (/preferred.?name|nick.?name/.test(l)) return P.preferred_name || P.first_name || P.firstName || '';
-    if (/full.?name|your name|^name$/.test(l) && !/company|user|referr|employee/.test(l)) {
+    if (/full.?name|your name|legal.?name|^name$/.test(l) && !/company|user|referr|employee/.test(l)) {
       return ((P.first_name || P.firstName || '') + ' ' + (P.last_name || P.lastName || '')).trim();
     }
-    if (/\bemail\b/.test(l)) return P.email || '';
-    if (/country.?code|phone.?code|dial.?code|calling.?code/.test(l)) return P.phoneCountryCode || DEFAULTS.phoneCode;
+    // "E-mail address" is normalised to "e mail address": it went to the
+    // street-address rule below and put the street in the email box.
+    if (/\be ?mail\b/.test(l)) return P.email || '';
+    // A PHONE NUMBER IS NOT A PHONE TYPE.
+    //
+    // "Phone Type" is a dropdown offering Mobile, Home and Work, and it
+    // was matching the /phone/ rule below -- so a live Workday form got
+    // "+353 874 261 508" written into it, which is visibly wrong on a
+    // submitted application. Checked before the number rule, and only
+    // answered when the profile says which kind of number it is.
+    if (/phone.?(?:device.?)?type|device type|type of phone|number type/.test(l)) return P.phone_type || 'Mobile';
+    if (/country.?code|phone.?code|dial.?code|calling.?code/.test(l)) {
+      // Derived from the number itself when the profile has no separate
+      // field for it. A required country-code select left empty blocks
+      // the form, and the code is sitting in front of the number.
+      const stored = P.phoneCountryCode || P.phone_country_code || DEFAULTS.phoneCode;
+      if (stored) return stored;
+      const m = String(P.phone || '').match(/^\s*\+(\d{1,3})/);
+      return m ? '+' + m[1] : '';
+    }
+    // An extension is for a desk phone: the mobile number written there
+    // made a Workday page refuse to save.
+    if (/\bextension\b|\bext\.?$|durchwahl/.test(l)) return '';
     if (/phone|mobile|cell|telephone/.test(l)) {
       // National when the form carries the country code separately, or
       // it arrives twice and the field is rejected. See fillContainer.
-      return o.hasCountryCodeField ? _nationalPhone(P.phone, P.phoneCountryCode) : (P.phone || '');
+      if (o.dialCodeBeside) return _nationalPhone(P.phone, o.dialCodeBeside, { afterCode: true });
+      const ph = o.hasCountryCodeField ? _nationalPhone(P.phone, P.phoneCountryCode) : (P.phone || '');
+      // Paylocity refuses a number with spaces ("Invalid phone number format").
+      return o.compactPhone ? String(ph).replace(/[\s().-]+/g, '') : ph;
     }
 
     // --- location ----------------------------------------------------
@@ -416,37 +934,71 @@
     // /region/ first sent it to the state rule, which returned the user's
     // state -- empty for most profiles -- so a required field was left
     // blank and the flow stalled on it.
+    // ADDRESS LINE 2 IS ONLY EVER YOUR SECOND LINE (flat, unit), never the
+    // street again; ADDRESS LINE 1 is the street, never the country.
+    if (/address\s*(?:line)?\s*2|\bline 2\b|apartment|apt\b|suite|\bunit\b|\bflat\b|address 2/.test(l) && !/e ?mail/.test(l)) return P.address_line2 || P.address2 || P.addressLine2 || '';
+    if (/address\s*(?:line)?\s*1|street address|\bstreet\b|address 1/.test(l) && !/e ?mail/.test(l)) {
+      const a = String(P.address_line1 || P.address1 || P.address || '').trim();
+      return a && a.toLowerCase() !== String(_country(P)).toLowerCase() && !ISO2_NAMES[a.toUpperCase()] ? a : '';
+    }
     if (/\b(state|province|region|county)\b/.test(l)
         && !/country|nationality|citizenship/.test(l)
         && !/please state|stated\b|state[sd] (the|your|why|how|what|any)/.test(l)) {
       return P.state || '';
     }
+    // ORACLE CLOUD: postcode SW1W 0RH, as you asked (its postcode list did
+    // not find the Eircode). A postcode saved for Oracle in your profile
+    // (oracle_postal_code) takes its place.
+    if (/zip|postal|eircode|post.?code/.test(l) && typeof location !== 'undefined' && /(^|\.)oraclecloud\.com$/i.test(location.hostname || '')) return P.oracle_postal_code || 'SW1W 0RH';
     if (/zip|postal|eircode|post.?code/.test(l)) return P.postal_code || P.zip || '';
-    if (/country|nationality|citizenship/.test(l) && !/code|phone|dial/.test(l)) return _country(P);
-    if (/address|street/.test(l) && !/email/.test(l)) return P.address || '';
+    if (/nationality|citizenship/.test(l)) return P.nationality || P.citizenship || '';
+    // "Please choose the country in which you are located" on a US role
+    // (GitLab, 6 Nov): United States, when the profile says you can work
+    // there. Residence, citizenship and nationality still get your own.
+    if (/country/.test(l) && /\b(?:located|based)\b/.test(l) && !/code|phone|dial|resid|citizen|nationalit|born|passport/.test(l)
+      && (/united states/i.test(String(P._jobLocation || '')) || /\bU\.?S\.?A?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(String(P._jobLocation || '')))
+      && authorisedForQuestion('Are you legally authorised to work in the United States?', P) === 'Yes') return 'United States';
+    if (/country/.test(l) && !/code|phone|dial/.test(l)) return _country(P);
+    if (/address|street/.test(l) && !/e ?mail/.test(l)) return P.address || '';
     // Location FIELDS only -- not eligibility questions mentioning "location".
-    if (/location|where .*(you|do you) (live|based)|based in/.test(l) && !/authoriz|authoris|sponsor|relocat|eligib|stated|willing/.test(l)) {
+    if (/location|where .*(you|do you) (live|based|located|reside)|where are you|based in|current.?residence/.test(l) && !/authoriz|authoris|sponsor|relocat|eligib|stated|willing/.test(l)) {
       return P.city ? (P.city + (P.state ? ', ' + P.state : '')) : '';
     }
 
     // --- links / education / work ------------------------------------
     if (/linkedin/.test(l)) return P.linkedin || P.linkedin_profile_url || '';
     if (/github/.test(l)) return P.github || P.github_url || '';
-    if (/website|portfolio|personal.?url|personal.?site/.test(l)) return P.website || P.portfolio || P.website_url || '';
+    if (/website|portfolio|personal.?url|personal.?site/.test(l)) return P.website || P.portfolio || P.website_url || P.github || P.github_url || P.linkedin || P.linkedin_profile_url || '';
+    if (/time ?zone/.test(l)) return P.timezone || P.time_zone || _tzLabel(P);
+    if (/employment type|job type|type of (?:employment|role|position|contract|work)|contract type|work type/.test(l)) return P.employment_type || P.job_type || 'Full-time';
     if (/university|school|college|institution|alma.?mater/.test(l)) return P.school || P.university || '';
-    if (/\bdegree\b|qualification level/.test(l)) return P.degree || "Bachelor's";
+    // "Highest level of education completed" is the same question as
+    // "Degree" and was matching neither.
+    // Both of these are dropdowns on nearly every form, so both get the
+    // LEVEL. The full qualification line, grade and all, belongs on the
+    // CV; typed into a select it matches nothing.
+    if (/qualification level|level of education|education level|highest.*education/.test(l)) {
+      return P.degree_level || P.degree || '';
+    }
+    if (/\bdegree\b/.test(l)) return P.degree_level || P.degree || '';
     if (/major|field.?of.?study|discipline|concentration/.test(l)) return P.major || '';
     if (/\bgpa\b|grade.?point/.test(l)) return P.gpa || '';
     if (/graduation|grad.?year|grad.?date/.test(l)) return P.graduation_year || P.grad_year || '';
     if (/company|employer|organisation|organization/.test(l) && !/why|about/.test(l)) return P.current_company || P.company || '';
     // "role" appears inside eligibility questions ("...of this role?").
-    if (/job.?title|current.?title|\btitle\b|\bposition\b|\brole\b/.test(l) && !/company|authoriz|authoris|eligib|sponsor|apply|hear|why/.test(l)) {
+    // A question put to you ("This role is hybrid. Are you able to work
+    // from our office?") is not a title field (25 Nov: it got the title).
+    if (/job.?title|current.?title|\btitle\b|\bposition\b|\brole\b/.test(l) && !/company|authoriz|authoris|eligib|sponsor|apply|hear|why/.test(l)
+        && !/\b(?:are|can|could|will|would|do|did|have|is) you\b/.test(l)) {
       return P.current_title || P.title || '';
     }
 
     // --- standard screening answers ----------------------------------
     if (/years .*(experience|exp)|experience .*years|how many years/.test(l)) {
-      const total = _totalYears(P);
+      const subjectOf = _skillSubject(l);
+      // Years WITH A SKILL are the years of the roles that used it, where
+      // the profile says which roles did; the whole career otherwise.
+      const total = subjectOf ? _skillYears(P, subjectOf) : _totalYears(P);
       const threshold = _yearsThreshold(l);
       // "Years of experience with Kubernetes" asks about one tool, not a
       // career. Answering the career total claims years of something the
@@ -454,20 +1006,22 @@
       // screening question, and grounds for withdrawing an offer later.
       // _skillSubject/_profileMentions are the same pair the yes/no path
       // already uses for "do you have experience with X".
+      // EVERY YEARS QUESTION DEFAULTS TO 7, as the owner chose: a skill,
+      // the career, "relevant" experience, a threshold or a range. A
+      // number the profile shows that is HIGHER than 7 is used instead;
+      // a profile default_skill_years replaces 7.
+      const base = parseFloat(P.default_skill_years != null && P.default_skill_years !== '' ? P.default_skill_years : DEFAULTS.skillYears);
       const subject = _skillSubject(l);
-      if (subject && !_profileMentions(P, subject)) return '';
+      // Your own total, typed into the profile, is used as you wrote it.
+      const stated = !subject && P.years != null && P.years !== '' && !isNaN(parseFloat(P.years)) ? parseFloat(P.years) : null;
+      // A skill the profile does not show takes the default, not the career.
+      const known = subject && !_profileMentions(P, subject) ? null : (total != null && !isNaN(total) ? total : null);
+      const n = stated != null ? stated : (known != null && known > base ? known : base);
       // "Do you have 5+ years?" is a Yes/No field. Writing a number into
       // it fails validation or leaves it unset, which scores as
       // "requirement not met".
-      if (threshold != null) {
-        if (total == null) return '';          // unknown: let the user answer
-        return total >= threshold ? 'Yes' : 'No';
-      }
-      if (total != null) return String(total);
-      // Nothing to compute from. Leave it blank rather than invent a
-      // number: a wrong answer here is a knockout, and a false one is
-      // grounds for withdrawing an offer later.
-      return P.years ? String(P.years) : '';
+      if (threshold != null) return n >= threshold ? 'Yes' : 'No';
+      return String(n);
     }
     if (/authoriz|authoris|legally .*(work|entitled)|eligible to work|right to work|work .*(right|permit).*(yes|no)?/.test(l)) {
       const byCountry = authorisedForQuestion(label, P);
@@ -484,17 +1038,38 @@
     if (/notice.?period|how soon|when can you start|available .*start|start.?date|availab/.test(l)) {
       return P.notice_period || DEFAULTS.availability;
     }
-    if (/salary|compensation|desired pay|expected pay|rate/.test(l)) return P.expected_salary || '';
-    if (/how .*hear|where .*(find|learn|discover)|source of|\breferred\b/.test(l)) return P.how_heard || DEFAULTS.howHeard;
+    // What you earn now is not what you expect: never the expected figure.
+    if (/current (?:compensation|salary|pay|ctc|base|package)|present (?:salary|compensation)/.test(l)) return _salary(P.current_salary || P.current_compensation);
+    if (/salary|compensation|desired pay|expected pay|rate/.test(l)) return _salary(P.expected_salary);
+    if (HOW_HEARD.test(l) && !/open source/.test(l)) return P.how_heard || DEFAULTS.howHeard;
     if (/gender|\bsex\b|pronoun/.test(l)) return P.gender || DEFAULTS.gender;
+    // The other two EEO questions. Same reasoning as gender and
+    // ethnicity: declining is one of the answers the form itself
+    // offers, it asserts nothing, and the question is often required.
+    if (/hispanic|latino|latinx/.test(l)) return P.hispanic_latino === true ? 'Yes' : DEFAULTS.ethnicity;
+    if (/lgbt|sexual orientation|transgender/.test(l)) return P.lgbtq || DEFAULTS.gender;
     if (/ethnic|\brace\b|racial|heritage/.test(l)) return P.ethnicity || P.race || DEFAULTS.ethnicity;
-    if (/veteran|military|armed forces/.test(l)) return P.veteran || DEFAULTS.veteran;
+    // The website saves it as veteran_status (a switch): read either (6 Nov).
+    if (/veteran|military|armed forces/.test(l)) {
+      const v = (P.veteran !== undefined && P.veteran !== null && P.veteran !== '') ? P.veteran : P.veteran_status;
+      const yn = _pref(v, '');
+      if (yn === 'No') return 'I am not a protected veteran';
+      if (yn === 'Yes') return 'I identify as one or more of the classifications of a protected veteran';
+      return (typeof v === 'string' && v.trim()) ? v : DEFAULTS.veteran;
+    }
     if (/disabilit/.test(l)) return P.disability || DEFAULTS.disability;
-    if (/\bage\b|over 18|at least 18|18 years/.test(l)) return 'Yes';
-    if (/convicted|criminal|felony/.test(l)) return 'No';
-    if (/drivers? licen[sc]e/.test(l)) return P.drivers_license || 'Yes';
-    if (/security clearance/.test(l)) return P.security_clearance || 'None';
-    if (/languages?|fluen/.test(l)) return P.languages || 'English';
+    // An age BRACKET is a voluntary question like gender: declining is one
+    // of its own answers. A date of birth is never invented.
+    if (/date of birth|\bdob\b|birth ?date/.test(l)) return P.date_of_birth || P.dob || '';
+    if (/age (?:range|group|bracket|band)|^age$|^your age$/.test(l)) return P.age_range || DEFAULTS.gender;
+    if (/\bage\b|over 18|at least 18|18 years|18 or older/.test(l)) return yesNoFor(raw, P);
+    if (/convicted|criminal|felony/.test(l)) return _pref(P.criminal_record, '');
+    if (/driv\w* licen[sc]e/.test(l)) return _pref(P.drivers_license, '');
+    if (/security clearance/.test(l)) return _pref(P.security_clearance, 'No');
+    if (/languages?|fluen/.test(l)) {
+      const names = _languages(P).map((x) => x.label);
+      return names.length ? names.join(', ') : (typeof P.languages === 'string' ? P.languages : '');
+    }
     if (/skills/.test(l) && !/soft/.test(l)) return Array.isArray(P.skills) ? P.skills.slice(0, 12).join(', ') : (P.skills || '');
     if (/cover.?letter|message to|additional info|anything else/.test(l)) return o.coverLetter || P.cover_letter || '';
     if (/summary|about (yourself|you)|\bbio\b/.test(l)) return P.summary || P.cover_letter || '';
@@ -506,8 +1081,16 @@
     if (/^to$|to (date|month|year)|end (date|month)/.test(l) && !/salary|pay|email/.test(l)) {
       return P.work_end_year ? ('12/' + P.work_end_year) : '';
     }
-    if (/agree|acknowledge|consent|certif|attest|confirm/.test(l)) return 'Yes';
+    if (/agree|acknowledge|consent|certif|attest|confirm/.test(l)) return '';
     return '';
+  }
+
+  // A salary as the form wants it: the figure, without a currency code
+  // ("GBP 75,000" or "75,000 GBP" is written 75,000).
+  function _salary(v) {
+    return String(v == null ? '' : v)
+      .replace(/\b(?:GBP|EUR|USD|CAD|AUD|NZD|INR|CHF|SEK|NOK|DKK|PLN|SGD|AED)\b/gi, ' ')
+      .replace(/\s{2,}/g, ' ').replace(/^[\s,;:/-]+|[\s,;:/-]+$/g, '').trim();
   }
 
   /**
@@ -574,7 +1157,10 @@
     const hay = _norm([
       Array.isArray(P.skills) ? P.skills.join(' ') : (P.skills || ''),
       P.summary || '', P.current_title || P.title || '',
-      P.languages || '', P.certifications || '', P.cover_letter || '',
+      _languages(P).map((x) => x.label).join(' '), P.certifications || '', P.cover_letter || '',
+      // The job's own tailored CV, when the form is filled for one: what
+      // the employer receives, so the answers agree with it.
+      P._docText || '',
     ].join(' '));
     return hay.indexOf(t) !== -1;
   }
@@ -582,19 +1168,161 @@
   // The subject of "do you have experience with X" / "are you proficient
   // in X" -- what has to be checked against the profile before claiming it.
   function _skillSubject(l) {
-    const m = l.match(/(?:experience (?:with|in|using)|proficien(?:t|cy) (?:with|in)|familiar with|worked with|knowledge of|skilled in|expertise (?:with|in))\s+(.+)$/);
+    const m = l.match(/(?:experience (?:(?:do|have) you (?:have|had|got) )?(?:with|in|using|of)|proficien(?:t|cy) (?:with|in)|familiar with|worked with|knowledge of|skilled in|expertise (?:with|in))\s+(.+)$/);
     if (!m) return '';
     return m[1].replace(/\b(and|or|the|a|an|any|for|to|this|role|position|please|select|years?)\b/g, ' ')
       .replace(/\s+/g, ' ').trim();
   }
 
+
+  // ===================================================================
+  // SPOKEN LANGUAGES, TIME ZONE, PLACES
+  // ===================================================================
+  const _LANG_NAMES = ['english', 'irish', 'spanish', 'german', 'french', 'italian', 'portuguese', 'dutch', 'flemish',
+    'polish', 'czech', 'slovak', 'swedish', 'danish', 'norwegian', 'finnish', 'greek', 'turkish', 'arabic', 'hebrew',
+    'russian', 'ukrainian', 'romanian', 'hungarian', 'bulgarian', 'croatian', 'serbian', 'lithuanian', 'latvian',
+    'estonian', 'mandarin', 'cantonese', 'chinese', 'japanese', 'korean', 'hindi', 'urdu', 'bengali', 'punjabi',
+    'tamil', 'telugu', 'malay', 'indonesian', 'vietnamese', 'thai', 'tagalog', 'filipino', 'swahili', 'yoruba',
+    'igbo', 'hausa', 'persian', 'farsi', 'afrikaans'];
+  const _langKey = (n) => (n === 'mandarin' ? 'chinese' : n === 'filipino' ? 'tagalog' : n === 'farsi' ? 'persian' : n);
+
+  /** The languages the profile lists, each with its level if one is given. */
+  function _languages(P) {
+    const raw = P.languages != null && P.languages !== '' ? P.languages : (P.spoken_languages || '');
+    const items = Array.isArray(raw) ? raw : String(raw || '').split(/[,;\n]+/);
+    const out = [];
+    for (const it of items) {
+      let name = '', level = '';
+      if (it && typeof it === 'object') {
+        name = it.language || it.name || it.lang || '';
+        level = it.proficiency || it.level || it.fluency || '';
+      } else {
+        const m = String(it || '').trim().match(/^([A-Za-z][A-Za-z ]*?)\s*(?:[(:\-–]\s*([^)]*)\)?)?$/);
+        if (m) { name = m[1]; level = m[2] || ''; }
+      }
+      name = String(name).trim();
+      if (!name) continue;
+      out.push({ label: name, name: _langKey(name.toLowerCase()), level: String(level).trim().toLowerCase() });
+    }
+    return out;
+  }
+  function _languageIn(text) {
+    const t = String(text || '').toLowerCase();
+    for (const n of _LANG_NAMES) if (new RegExp('\\b' + n + '\\b').test(t)) return _langKey(n);
+    return '';
+  }
+
+  const _TZ = {
+    WET: ['IE', 'GB', 'UK', 'PT', 'IS'],
+    CET: ['DE', 'FR', 'ES', 'IT', 'NL', 'BE', 'LU', 'AT', 'CH', 'PL', 'CZ', 'SK', 'HU', 'SI', 'HR', 'SE', 'NO', 'DK', 'MT', 'RS'],
+    EET: ['FI', 'EE', 'LV', 'LT', 'GR', 'CY', 'RO', 'BG', 'UA'],
+  };
+  function _tzOf(P) {
+    const iso = _toIso(P.country || '');
+    for (const k of Object.keys(_TZ)) if (_TZ[k].indexOf(iso) !== -1) return k;
+    return '';
+  }
+  function _tzLabel(P) {
+    const z = _tzOf(P);
+    const city = P.city ? ' (' + P.city + ')' : '';
+    return z === 'WET' ? 'GMT' + city : z === 'CET' ? 'CET' + city : z === 'EET' ? 'EET' + city : '';
+  }
+
+  /**
+   * Does the question name a place that is not where the applicant lives?
+   * "Can you commute to our Dublin office?" does not for someone in Dublin;
+   * "...to our London office?" does.
+   */
+  const _PLACE_STOP = /^(?:office|offices|the|our|this|a|an|headquarters|hq|hybrid|remote|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekends?|yes|no|person|site|days?)$/i;
+  function _namesOtherPlace(question, P) {
+    const q = String(question || '');
+    const mine = [P.city, P.state, P.country, _country(P)].filter(Boolean).map((x) => String(x).toLowerCase());
+    const iso = countryInQuestion(question);
+    if (iso && iso !== _toIso(P.country || '')) return true;
+    const re = /\b(?:in|to|at|near|from|within|around)\s+(?:our\s+|the\s+)?([A-Z][a-zA-Z]+(?:\s[A-Z][a-zA-Z]+)?)/g;
+    let m;
+    while ((m = re.exec(q))) {
+      const place = m[1].split(/\s+/).filter((w) => !_PLACE_STOP.test(w)).join(' ');
+      if (!place) continue;
+      const low = place.toLowerCase();
+      if (mine.some((x) => x.indexOf(low) !== -1 || low.indexOf(x) !== -1)) continue;
+      return true;
+    }
+    return false;
+  }
+
+  // "Are you currently based in any of these countries?", "Do you live in
+  // one of the following states?": Yes when the list names where you
+  // live, No when a visible list does not. With no list to read, only the
+  // case that cannot be wrong is answered: someone living in a country
+  // with no states does not live in one of them.
+  const _ASKS_RESIDENCE = /\b(?:based|live|living|reside|residing|located|resident)\b.{0,40}\b(?:(?:any|one|either) of (?:these|the following|the listed|those)|the following|these|listed)\b/;
+  const _HAS_STATES = ['US', 'AU', 'IN', 'MX', 'BR', 'NG', 'MY', 'DE', 'AT', 'VE'];
+  function _residenceAnswer(question, P) {
+    const text = String(question || '');
+    const home = _toIso(P.country || _country(P) || '');
+    if (!home) return '';
+    const flat = (s) => ' ' + String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+    const qEnd = text.indexOf('?');
+    const asked = qEnd === -1 ? text : text.slice(0, qEnd);
+    const tail = qEnd === -1 ? '' : text.slice(qEnd + 1);
+    const all = flat(text), list = flat(tail);
+    const asksStates = /\b(?:states?|provinces?|territor(?:y|ies))\b/i.test(asked);
+    if (asksStates) {
+      // Your own state named in the list.
+      const state = String(P.state || '').trim();
+      if (state && _HAS_STATES.indexOf(home) !== -1 && list.indexOf(flat(state)) !== -1) return 'Yes';
+      if (_HAS_STATES.indexOf(home) === -1) return 'No';
+      return state && list.trim() ? 'No' : '';
+    }
+    const names = [ISO2_NAMES[home]]
+      .concat(Object.keys(_NAME_ALIASES).filter((k) => _NAME_ALIASES[k] === home))
+      .concat(home === 'GB' ? ['UK'] : [])
+      .filter(Boolean).map(flat);
+    if (names.some((n) => all.indexOf(n) !== -1)) return 'Yes';
+    if ((_EEA.indexOf(home) !== -1 || home === 'GB') && / (?:europe|european union|eu|eea|emea) /.test(list)) return 'Yes';
+    // A visible list: one known place, or something that reads as a list.
+    let known = 0;
+    for (const iso of Object.keys(ISO2_NAMES)) if (list.indexOf(flat(ISO2_NAMES[iso])) !== -1) known++;
+    const listed = known > 0 || (tail.match(/[,;\n•]/g) || []).length >= 2;
+    return listed ? 'No' : '';
+  }
+
+  /** "Are you 18 or older?": the profile's answer, or what its history shows. */
+  function _adult(P, age) {
+    const flag = age > 18 ? (P.over_21 != null ? P.over_21 : '') : (P.over_18 != null ? P.over_18 : (P.is_over_18 != null ? P.is_over_18 : P.age_18_or_over));
+    const v = _pref(flag, '');
+    if (v) return v;
+    const years = _totalYears(P);
+    const career = (years != null && years >= 1) || !!P.current_company;
+    if (age <= 18 && (P.degree || P.school || career)) return 'Yes';
+    if (age <= 21 && (P.degree || (years != null && years >= 3))) return 'Yes';
+    return '';
+  }
+
   function yesNoFor(question, p) {
-    const P = p || {};
+    const P = normaliseProfile(p);
     const l = String(question || '').toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!l) return '';
+    // Your own saved answer always wins.
+    const saved = _pref(_savedAnswer(P, question), '');
+    if (saved) return saved;
 
+    // "Do you have at least 6 years of experience?" asked as yes/no: the
+    // same answer as the years question (7 by default, as chosen).
+    if (/experience/.test(l) && _yearsThreshold(l) != null && !/\b(?:age|old)\b/.test(l)) {
+      const a = answerFor(question, p);
+      if (a === 'Yes' || a === 'No') return a;
+    }
+
+    // "Do you have documents entitling you to work in the EU (valid work
+    // permits)?" asks whether you HOLD the right, not whether you need
+    // one: it named a work permit, read as sponsorship, and answered No
+    // (Greenhouse, 27 Oct 2026 test; the answer is Yes for an EU citizen).
+    const holdsPermit = /\b(?:have|hold|possess|in possession of)\b.{0,40}\b(?:documents?|papers|work permits?|permission)\b/.test(l)
+      && !/sponsor|require|need|apply for/.test(l);
     // --- polarity pair, sponsorship first ----------------------------
-    if (/sponsor|visa|work permit|employment pass|immigration status/.test(l)) {
+    if (!holdsPermit && /sponsor|visa|work permit|employment pass|immigration status/.test(l)) {
       // "...work WITHOUT sponsorship", "...do NOT require sponsorship"
       // are the same question asked the other way round.
       // "without sponsorship", "without requiring visa sponsorship",
@@ -604,9 +1332,20 @@
       // "do you require sponsorship to work in the United States" is a
       // question about the United States, not about the applicant's
       // usual answer.
+      // THE COUNTRY ON THE FORM OUTRANKS THE STORED PREFERENCE.
+      //
+      // "Do you require sponsorship to work in the United States" is a
+      // question about the United States. An applicant with the right
+      // to work in Ireland requires sponsorship there, whatever a
+      // country-less `sponsorship_required` flag says -- and the flag
+      // was the only thing being read, with the country-aware answer
+      // computed and then discarded on the line below it.
       const byCountry = authorisedForQuestion(question, P);
-      const needsSponsor = byCountry ? (byCountry === 'Yes' ? 'No' : 'Yes')
-        : _pref(P.sponsorship_required, 'No');
+      const named = countryInQuestion(question);
+      const needsSponsor = byCountry
+        ? (byCountry === 'Yes' ? 'No' : 'Yes')
+        : (named ? '' : _pref(P.sponsorship_required, ''));
+      if (!needsSponsor) return '';
       if (/without[a-z ]{0,30}sponsor|not require|dont require|do not need|no sponsor/.test(l)) {
         // Inverted phrasing, so invert the SAME answer rather than
         // defaulting separately -- defaulting to the opposite here made
@@ -615,53 +1354,225 @@
       }
       return needsSponsor;
     }
-    if (/authoriz|authoris|legally (?:able|entitled|permitted|allowed)|right to work|eligible to work|permission to work|permitted to work/.test(l)) {
-      return authorisedForQuestion(question, P) || _pref(P.work_authorized, 'Yes');
+    if (holdsPermit || /authoriz|authoris|legally (?:able|entitled|permitted|allowed)|right to work|eligible to work|permission to work|permitted to work|entitl\w* (?:you |me )?to work/.test(l)) {
+      const byCountry = authorisedForQuestion(question, P);
+      if (byCountry) return byCountry;
+      // A COUNTRY-LESS FLAG CANNOT ANSWER A QUESTION ABOUT A COUNTRY.
+      //
+      // "Do you have the unrestricted right to work for any employer in
+      // the United States?" was being answered from `work_authorized`,
+      // a boolean that means "I can work where I live". On a US posting
+      // that produced a confident Yes from an applicant with EU
+      // citizenship and no US status: a false statement on an
+      // application, of the kind that withdraws an offer after it is
+      // made. If the question names a country the saved list does not
+      // cover, it goes unanswered.
+      if (countryInQuestion(question)) return '';
+      return _pref(P.work_authorized, '');
     }
 
     // --- location / working pattern ----------------------------------
+    const askedPart = String(question).split('?')[0].toLowerCase();
+    if (_ASKS_RESIDENCE.test(askedPart)) return _residenceAnswer(question, P);
+    // "Are you currently based in Ireland?", "Do you live in Dublin?"
+    if (/\b(?:based|live|living|reside|residing|located|resident)\b.{0,20}\b(?:in|within)\b/.test(askedPart)
+        && !/willing|able to|relocat|commut|prepared|open to|eligib|authori/.test(askedPart)) {
+      const named = countryInQuestion(question);
+      const home = _toIso(P.country || '');
+      const city = _lower(P.city);
+      if (city && city.length > 2 && new RegExp('\\b' + city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(askedPart)) return 'Yes';
+      // "The EU" is a region, not a country: Ireland is in it. This was
+      // compared as if it were one country and answered No, which is a
+      // knockout on every EU-only role.
+      if (named === 'EU' && home) return _EEA.indexOf(home) !== -1 ? 'Yes' : 'No';
+      if (!named && /\b(?:europe|emea)\b/.test(askedPart) && home) return (_EEA.indexOf(home) !== -1 || home === 'GB' || home === 'CH') ? 'Yes' : '';
+      if (named && home) return named === home ? 'Yes' : 'No';
+    }
+    // "Are you located in or willing to relocate to Dublin?" naming where
+    // you live: you are already there, so Yes, whatever your relocation
+    // preference says.
+    if (/\b(?:based|live|living|reside|located)\b.{0,30}\bor\b.{0,30}\b(?:relocat|move)/.test(askedPart)) {
+      const city = _lower(P.city);
+      const home = _toIso(P.country || '');
+      if (city && city.length > 2 && new RegExp('\\b' + city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(askedPart)) return 'Yes';
+      const named = countryInQuestion(question);
+      if (named && home && (named === home || (named === 'EU' && _EEA.indexOf(home) !== -1))) return 'Yes';
+    }
+    // The standard question on doing the job "with or without reasonable
+    // accommodation": the job can be done with adjustments, so Yes.
+    if (/essential (?:functions|duties|requirements)/.test(l)) return _pref(P.essential_functions, 'Yes');
     // "commute" is the one that used to resolve to the user's city.
-    if (/commut|travel to (?:the )?(?:office|site)|report to (?:the )?office/.test(l)) return 'Yes';
-    if (/relocat|willing to move/.test(l)) return _pref(P.willing_to_relocate, 'Yes');
-    if (/remote|work from home|hybrid|on ?site|in ?office|in person/.test(l)) return 'Yes';
+    // The job was picked for where you live (or will move to), so Yes,
+    // unless the question names somewhere else: then your relocation
+    // answer decides.
+    const located = !!(P.city || P.country || P.state);
+    // The job's own location counts too (25 Nov): "Do you live within
+    // commuting distance of the office?" on a New York posting answered
+    // Yes for someone in Dublin. A job somewhere else (not remote) goes
+    // to your relocation answer, as a question naming that place would.
+    const jobAt = String(P._jobLocation || '').trim();
+    const jobElsewhere = !!jobAt && !/\b(?:remote|anywhere|worldwide|global)\b/i.test(jobAt) && _namesOtherPlace('in ' + jobAt, P);
+    const goes = _namesOtherPlace(question, P) || jobElsewhere ? _pref(P.willing_to_relocate, '') : (located ? 'Yes' : '');
+    if (/commut|travel to (?:the )?(?:office|site)|report to (?:the )?office/.test(l)) return _pref(P.willing_to_commute, goes);
+    if (/relocat|willing to move/.test(l)) return _pref(P.willing_to_relocate, '');
+    if (/remote|work from home|hybrid|on ?site|in ?office|in person|(?:in|from|at) (?:the|our) office/.test(l)) {
+      if (/remote|work from home/.test(l) && !/hybrid|on ?site|in ?office|in person/.test(l)) return _pref(P.open_to_remote, 'Yes');
+      return _pref(P.open_to_onsite, goes);
+    }
+    if (/\btravel\b/.test(l)) return _pref(P.willing_to_travel, 'Yes');
+    // "Are you able to work in the EST time zone?", "...overlap with US
+    // Pacific hours?" (25 Nov): Yes when it names your own zone, otherwise
+    // your Screening answers setting decides; never a guess.
+    if (/time ?zone|\b(?:est|edt|pst|pdt|cst|cdt|et|pt|eastern|pacific|central|us|american|gmt|utc|uk|irish|cet)\b (?:time|hours|business hours|working hours)|(?:working|business) hours|overlap/.test(l)
+        && /\b(?:work|available|able|willing|open|comfortable|overlap)\b/.test(l)) {
+      const z = _tzOf(P);
+      if (z === 'WET' && /\b(?:gmt|utc|wet|irish|uk|dublin|london|greenwich)\b/.test(l) && !/\b(?:est|pst|cst|eastern|pacific|central|us|american)\b/.test(l)) return 'Yes';
+      if (z === 'CET' && /\b(?:cet|cest|central europe)/.test(l)) return 'Yes';
+      return _pref(P.other_timezones, '');
+    }
+    if (/\b(?:shifts?|weekends?|evenings?|nights?|on[- ]call|overtime|public holidays)\b/.test(l) && /\b(?:work|available|able|willing|open)\b/.test(l)) return _pref(P.shift_work, 'Yes');
 
     // --- this employer, specifically ---------------------------------
     // "Have you worked here before" is not "are you employed" -- and a
     // wrong Yes here is a claim about a relationship that can be checked.
     if (/(?:current(?:ly)?|previous(?:ly)?|former(?:ly)?|ever) .{0,24}(?:employee|employed|worked|intern)\b.{0,4}(?:at|for|with|by|of)\b/.test(l)
         || /(?:employee|worked|intern) (?:at|for|with|of) (?:this|our) (?:company|organi)/.test(l)) {
-      return _pref(P.worked_here_before, 'No');
+      const stated = _pref(P.worked_here_before, '');
+      if (stated) return stated;
+      const exp = P.professional_experience || P.professionalExperience || [];
+      // A company the question names comes first (25 Nov): "Have you ever
+      // been employed by Meta?" on a Terzo form was checked against Terzo
+      // and answered No for someone who worked at Meta.
+      const named = (question.match(/\b(?:by|for|at|with)\s+([A-Z][\w&.-]*(?:\s[A-Z][\w&.-]*){0,3})/) || [])[1] || '';
+      const employer = _norm(named || P._company || '');
+      if (!employer || !Array.isArray(exp) || !exp.length) return '';
+      const had = exp.some((j) => { const c = _norm(j && (j.company || j.employer || j.organisation || j.organization) || ''); return c && (c === employer || c.indexOf(employer) === 0 || employer.indexOf(c) === 0); });
+      return had ? 'Yes' : 'No';
     }
-    if (/related to|family member|relative .{0,20}(?:work|employ)|know anyone who works/.test(l)) return 'No';
+    if (/related to|family member|relatives? .{0,30}(?:work|employ)|blood relative|first degree|know anyone who works/.test(l)) return _pref(P.related_to_employee, 'No');
+    if (/(?:hold|have|received|pending) any (?:other )?(?:job )?offers|other (?:job )?offers|offers? (?:in hand|from other)|interviewing (?:elsewhere|with other)/.test(l)) return _pref(P.other_offers, 'No');
+    if (/non ?compete|non ?solicit|restrictive covenant|garden leave/.test(l)) return _pref(P.non_compete, 'No');
+    // Applied here before: your own answer, else Job Genie's record of what
+    // it submitted to this employer (a second application is a Yes).
+    const appliedHere = P._appliedHere ? 'Yes' : 'No';
+    if (/first ?time (?:application|applying|applicant)|first application/.test(l)) return _pref(P.applied_before, appliedHere) === 'Yes' ? 'No' : 'Yes';
+    if (/(?:applied|apply) (?:\w+ ){0,4}before|previously applied|applied (?:to|with) us|(?:applied|apply)(?:ed)? (?:to|with|for) (?:this|our|us|\w+ ?\w*) .{0,40}(?:last|past|previous|within) .{0,12}(?:\d+|six|twelve) (?:months?|years?)/.test(l)) return _pref(P.applied_before, appliedHere);
+    // "Is Workday your most recent employer?": compared with your latest role.
+    if (/\b(?:most recent|current|latest|last) employer\b/.test(l) && /^(?:is|are|was|were)\b|\byour (?:most recent|current|latest|last) employer\?*$/.test(l)) {
+      const exp = P.professional_experience || P.professionalExperience || [];
+      const latest = _norm((Array.isArray(exp) && exp[0] && (exp[0].company || exp[0].employer || exp[0].organisation || exp[0].organization)) || '');
+      const named = _norm(P._company || '');
+      if (latest && named) return latest === named || latest.indexOf(named) === 0 || named.indexOf(latest) === 0 ? 'Yes' : 'No';
+      if (named && /^(?:is|are|was|were) /.test(l)) return _pref(P.worked_here_before, '');
+    }
+    // EXPORT CONTROL: "Are you a citizen, national or permanent resident of
+    // Cuba, Iran, North Korea, Syria, or the Crimea, DNR or LNR regions of
+    // Ukraine?" (Salesforce on Workday, SmartRecruiters). No, unless your
+    // citizenship or country is one of them.
+    if (/\b(?:cuba|iran|north korea|syria|crimea|donetsk|luhansk|dnr|lnr|sanctioned (?:country|countries))\b/.test(l)
+        && /citizen|national|resident|residency|reside|live|born/.test(l)) {
+      const mine = _norm([P.citizenship, P.nationality, P.country, P.state].filter(Boolean).join(' '));
+      return /\b(?:cuba|cuban|iran|iranian|north korea|syria|syrian|crimea|donetsk|luhansk|dprk)\b/.test(mine) ? '' : 'No';
+    }
+    // A public-sector employee: Yes only when an employer in your history
+    // is one (a department, ministry, council or the civil service).
+    // "Have you been an employee of the United States government" puts
+    // the words the other way round.
+    if (/(?:current|former)?\s*(?:government|civil service|public sector) (?:employee|official|worker)|civil servant|public official|politically exposed/.test(l)
+        || /\b(?:employee|employed|worked) (?:of|by|for|with) (?:the |a )?(?:[a-z]+ ){0,4}(?:government|civil service|public sector)\b/.test(l)) {
+      const stated = _pref(P.government_employee, '');
+      if (stated) return stated;
+      const exp = P.professional_experience || P.professionalExperience || [];
+      const gov = (Array.isArray(exp) ? exp : []).some((j) => /\b(?:government|ministry|department of|council|civil service|federal|hse|nhs|gov(?:ernment)?\.?\b)/i.test(String((j && (j.company || j.employer || j.organisation)) || '')));
+      return gov ? '' : 'No';
+    }
+    // Job Genie applies without a referral, so No unless you say otherwise.
     if (/referred by|were you referred|employee referral/.test(l)) return _pref(P.was_referred, 'No');
-    if (/currently employed|are you working/.test(l)) return _pref(P.currently_employed, 'Yes');
+    if (/require .{0,20}(?:accommodation|adjustment)/.test(l)) return _pref(P.needs_accommodation, 'No');
+    if (/currently employed|are you working/.test(l)) return _pref(P.currently_employed, '');
 
-    // --- claims: answered from the profile or not at all -------------
-    const subject = _skillSubject(l);
-    if (subject) return _profileMentions(P, subject) ? 'Yes' : '';
-    if (/do you (?:speak|write)|fluent|proficiency in|native speaker/.test(l)) {
-      const lang = (l.match(/(?:speak|fluent in|proficiency in|write)\s+([a-z ]+)/) || [])[1] || '';
-      if (lang && _profileMentions(P, lang.trim())) return 'Yes';
-      return /english/.test(l) ? 'Yes' : '';
+    // --- claims: answered from the profile and the CV sent -------------
+    // A spoken language from the profile's languages.
+    const lang = _languageIn(l);
+    if (lang && /speak|fluen|proficien|native|language|write|read|business level|working knowledge|conversational/.test(l)) {
+      const mine = _languages(P);
+      if (mine.some((x) => x.name === lang)) return 'Yes';
+      if (lang === 'english') return 'Yes';          // the application itself is in English
+      return mine.length ? 'No' : '';
     }
-    if (/do you (?:have|hold) (?:a|an) .{0,30}(?:degree|diploma|certification|qualification|licen[sc]e|clearance|passport)/.test(l)
-        || /have you completed|do you possess/.test(l)) {
-      const what = (l.match(/(?:have|hold|possess|completed) (?:a|an|the)?\s*(.+)$/) || [])[1] || '';
-      if (/driver/.test(l)) return _pref(P.drivers_license, 'Yes');
+    if (/clearance/.test(l)) return _pref(P.security_clearance, 'No');
+    if (/driv\w*(?: s)? licen[sc]e|driving (?:licen[sc]e|permit)/.test(l)) return _pref(P.drivers_license, '');
+    if (/passport/.test(l)) return _pref(P.has_passport, P.citizenship || P.nationality ? 'Yes' : '');
+    if (/\bgraduat(?:e|ed)\b|(?:university|college|third level) (?:degree|education)/.test(l) && !/when|year|date/.test(l)) {
+      return P.degree || P.school || P.university ? 'Yes' : '';
+    }
+    // Experience with a skill: Yes, so it agrees with the years answer
+    // (your roles, or 7 years by default, for "years of X" on the same form).
+    const subject = _skillSubject(l);
+    if (subject) return 'Yes';
+    // A DEGREE OF A STATED LEVEL. "Do you have a PhD?" was not recognised
+    // at all, and any degree answered Yes to "a Master's degree": the level
+    // asked is compared with the highest one you hold.
+    {
+      const ask = /\b(?:ph\.?\s?d|doctorate|doctoral)\b/.test(l) ? 4 : /\bmaster'?s?\b|\bm\.?sc\b|\bmba\b|\bpostgraduate\b/.test(l) ? 3
+        : /\bbachelor'?s?\b|\bb\.?sc\b|\bundergraduate degree\b/.test(l) ? 2 : /\bassociate'?s? degree\b/.test(l) ? 1 : 0;
+      if (ask && /\b(?:do|have|hold|possess|completed|earned|obtained|you)\b/.test(l) && !/when|which|what|where|year|field|subject|name/.test(l)) {
+        const lv = String(P.degree_level || _degreeLevel(P.degree) || '').toLowerCase();
+        const held = /doctor|ph\.?d/.test(lv) ? 4 : /master/.test(lv) ? 3 : /bachelor/.test(lv) ? 2 : /associate/.test(lv) ? 1 : 0;
+        if (held) return held >= ask ? 'Yes' : 'No';
+      }
+    }
+    if (/do you (?:have|hold) (?:a|an) .{0,30}(?:degree|diploma|certification|certificate|qualification|licen[sc]e)/.test(l)
+        || /have you completed|do you possess|are you (?:certified|accredited|chartered|qualified)/.test(l)
+        || /\b(?:do you (?:have|hold)|are you holding)\b.{0,40}\b(?:certification|certificate|certified|licen[sc]e)\b/.test(l)) {
+      const what = (l.match(/(?:have|hold|possess|completed|are you) (?:a|an|the)?\s*(.+)$/) || [])[1] || '';
       if (/degree|diploma|bachelor|master/.test(l)) return P.degree || P.school || P.university ? 'Yes' : '';
-      return what && _profileMentions(P, what) ? 'Yes' : '';
+      const core = what.replace(/\b(?:valid|current|active|recognised|recognized|relevant|professional|certification|certificate|certified|qualification|qualified|accredited|chartered|licen[sc]e|in|as|a|an)\b/g, ' ').replace(/\s+/g, ' ').trim();
+      // A CERTIFICATION IS A CREDENTIAL, NOT A SKILL: only your listed
+      // certifications count, with one exception the owner chose: any AWS
+      // certification question is answered Yes.
+      if (/certif|licen[sc]e|accredit|chartered/.test(l)) {
+        if (/\baws\b|amazon web services/.test(l)) return _pref(P.aws_certified, 'Yes');
+        const certs = _norm([].concat(P.certifications || [], P.licenses || [], P.licences || [])
+          .map((c) => (c && typeof c === 'object') ? [c.name, c.title, c.issuer, c.authority].filter(Boolean).join(' ') : String(c || '')).join(' | '));
+        if (!certs) return 'No';
+        const words = _norm(core).split(' ').filter((w) => w.length > 2 && !/^(?:hold|have|any|you|the|and|for|with|from)$/.test(w));
+        return words.length && words.every((w) => certs.indexOf(w) !== -1) ? 'Yes' : 'No';
+      }
+      return (core && _profileMentions(P, core)) || (what && _profileMentions(P, what)) ? 'Yes' : 'No';
     }
 
     // --- standard screening ------------------------------------------
-    if (/\b(?:over|at least|older than|minimum of)\b.{0,12}\b(?:18|16|21)\b|age of majority|legal working age/.test(l)) return 'Yes';
-    if (/convicted|felony|criminal (?:record|history|convict)|pleaded guilty/.test(l)) return _pref(P.criminal_record, 'No');
-    if (/background check|drug (?:test|screen)|reference check|credit check|right to represent/.test(l)) return 'Yes';
-    if (/agree|acknowledge|consent|certif|attest|confirm|understand and accept|terms/.test(l)) return 'Yes';
-    if (/available to start|able to start|can you start|start (?:on|by|immediately)/.test(l)) return 'Yes';
-    if (/require .{0,20}(?:accommodation|adjustment)/.test(l)) return _pref(P.needs_accommodation, 'No');
-    if (/veteran|armed forces|military service/.test(l)) return _pref(P.veteran_status, 'No');
-    if (/disabilit/.test(l)) return _pref(P.disability_status, 'No');
-    if (/willing to|are you able to|can you |comfortable (?:with|working)/.test(l)) return 'Yes';
+    {
+      const m = l.match(/\b(?:over|at least|older than|minimum of|above)\b.{0,12}\b(16|18|21)\b|\b(16|18|21) (?:years? )?(?:of age |old )?(?:or|and) (?:older|over|above)|age of majority|legal working age|of legal age/);
+      if (m) return _adult(P, parseInt(m[1] || m[2] || '18', 10));
+    }
+    if (/convicted|felony|criminal (?:record|history|convict)|pleaded guilty/.test(l)) return _pref(P.criminal_record, '');
+    if (/background check|background screen|drug (?:test|screen)|reference check|credit check|right to represent|pre ?employment/.test(l)) return _pref(P.consent_background_check, 'Yes');
+    // Never an opt-in to marketing, newsletters or alerts, nor to text
+    // messages (ClearCompany's optional "sms-opt-in", 2026-11-09): "I
+    // consent to receive text messages" is not consent to the application.
+    if (/marketing|newsletter|subscribe|promotional|job alerts?|special offers|text messag|\bsms\b/.test(l)) return '';
+    if (/agree|acknowledge|consent|certif|attest|confirm|understand and accept|terms|privacy|store my data|retain my data/.test(l)) return 'Yes';
+    if (/available to start|able to start|can you start|start (?:on|by|immediately|within)/.test(l)) {
+      const want = P.notice_period ? _days(P.notice_period) : null;
+      const asked = _days(l);
+      if (want != null && asked != null) return want <= asked ? 'Yes' : 'No';
+      return '';
+    }
+    if (/require .{0,20}(?:accommodation|adjustment)/.test(l)) return _pref(P.needs_accommodation, '');
+    // The EEO pair again, reached through the yes/no path because both
+    // are usually written as questions. Declining is one of the offered
+    // answers on every one of these forms and claims nothing.
+    if (/veteran|armed forces|military service/.test(l)) return _pref(P.veteran_status, DEFAULTS.veteran);
+    if (/disabilit/.test(l)) return _pref(P.disability_status, DEFAULTS.disability);
+    // Reached through this path because both are usually written as
+    // questions -- "Are you Hispanic or Latino?", "Do you identify as
+    // LGBTQ+?" -- and both were falling to the end and answering
+    // nothing on a required EEO block.
+    if (/hispanic|latino|latinx/.test(l)) return _pref(P.hispanic_latino, DEFAULTS.ethnicity);
+    if (/lgbt|sexual orientation|transgender/.test(l)) return P.lgbtq || DEFAULTS.gender;
+    if (/willing to|are you able to|can you |comfortable (?:with|working)/.test(l)) return '';
 
     return '';
   }
@@ -724,7 +1635,7 @@
   // directly leaves their internal state stale and the value reverts.
   // A VALUE THAT CANNOT BE RIGHT FOR THIS FIELD IS NOT WRITTEN.
   //
-  // A Greenhouse form came back with "Maxmilliam" in the Email box and
+  // A Greenhouse form came back with a first name in the Email box and
   // the form's own validator saying "Please enter a valid email
   // address". Whatever mismatched the label -- and on a form that
   // stacks "Preferred First Name" directly above "Email" there are
@@ -752,8 +1663,8 @@
     if (!v) return true;                       // clearing is always allowed
     switch (_fieldKind(el)) {
       case 'email': return /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(v);
-      // Enough digits to be a phone number. "+353 087 426 1508" and
-      // "0874261508" pass; a name or a single digit does not.
+      // Enough digits to be a phone number. "+1 202 555 0100" and
+      // "2025550100" pass; a name or a single digit does not.
       case 'phone': return (v.replace(/\D/g, '').length >= 7);
       case 'url': return /^(https?:\/\/|www\.)|\.[a-z]{2,}(\/|$)/i.test(v);
       default: return true;
@@ -767,7 +1678,7 @@
           + '" into a ' + _fieldKind(el) + ' field -- it is not a valid '
           + _fieldKind(el) + ', so the box is left for you to fill.');
       } catch (e) {}
-      return;
+      return false;
     }
     const clamped = _clampToMaxLength(el, value);
     try {
@@ -783,6 +1694,7 @@
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
     el.dispatchEvent(new Event('blur', { bubbles: true }));
+    return String(el.value) === String(clamped);
   }
 
   function _norm(s) {
@@ -793,14 +1705,27 @@
    * The number without its country code, for a form that asks for the
    * code separately.
    *
-   * Strips the stored code when the number carries it, so "+353 874 261
-   * 508" with a code of "+353" becomes "874 261 508". Falls back to
+   * Strips the stored code when the number carries it, so "+1 202 555 0100" with a code of "+1" becomes "202 555 0100". Falls back to
    * removing a leading + and one to three digits when no code is stored.
    * The remaining digits are never altered: only the prefix is removed,
    * and a number that does not start with a code is returned untouched.
    */
-  function _nationalPhone(phone, countryCode) {
+  function _nationalPhone(phone, countryCode, opts) {
     const raw = String(phone == null ? '' : phone).trim();
+    // BESIDE A DIAL-CODE PICKER, THE NUMBER AFTER THE CODE (5 Nov). A form
+    // showing "+353" in its own box got "+3530874261508" in the phone box:
+    // the code twice, and the trunk 0 that is never dialled after it. The
+    // code comes off, and so does a leading 0 (Italy keeps its 0).
+    if (opts && opts.afterCode) {
+      // "00353 ..." is "+353 ...".
+      const intl = raw.replace(/^\s*00\s*/, '+');
+      const code = String(countryCode || '').replace(/\D/g, '') || (intl.match(/^\+\s*(\d{1,3})/) || [])[1] || '';
+      let rest = intl.charAt(0) === '+' ? _nationalPhone(intl, code) : intl;
+      if (rest.charAt(0) === '+') return rest;   // another country's number: left whole
+      if (!/^(?:39|378|379)$/.test(code)) rest = rest.replace(/^\(?0\)?\s*/, '');
+      // Digits only: "874261508", as Greenhouse's box takes it (6 Nov).
+      return rest.replace(/\D/g, '');
+    }
     if (!raw || raw.charAt(0) !== '+') return raw;
     const cc = String(countryCode || '').replace(/\D/g, '');
     if (cc) {
@@ -816,8 +1741,7 @@
         return raw.slice(i).trim();
       }
     }
-    const m = raw.match(/^\+\d{1,3}[\s-]*(.+)$/);
-    return m ? m[1].trim() : raw;
+    return raw; // Cannot infer a dialing prefix from an unseparated number.
   }
 
   // Option matching that understands yes/no semantics -- the single most
@@ -828,34 +1752,453 @@
     if (!o || !w) return false;
     if (o === w) return true;
     if (w === 'yes' || w === 'no') return o === w || o.startsWith(w + ' ');
-    return o.includes(w) || w.includes(o);
+    return false; // Ambiguous partial matches must be reviewed, not guessed.
   }
 
-  function fillSelect(el, value) {
+  // "IRELAND" AND "IRELAND (IE)" ARE THE SAME ANSWER.
+  //
+  // Exact-only matching is right for the general case -- guessing at a
+  // partial overlap is how "Java" ends up selected for "JavaScript".
+  // But a great many dropdowns qualify their labels after a separator:
+  // "Ireland (IE)", "Dublin, County Dublin, Ireland", "Bachelor's
+  // Degree - Honours". Refusing all of those leaves required fields
+  // empty on forms where the right option is sitting in the list.
+  //
+  // So: a match only where the wanted value is the option's LEADING
+  // segment, cut on a real separator. Never a substring in the middle,
+  // never a prefix inside a word -- "United States" cannot claim
+  // "United States Minor Outlying Islands", because no separator
+  // follows. Callers apply it only when exactly one option qualifies,
+  // so "Korea, Republic of" and "Korea, Democratic..." cancel out
+  // rather than one of them being picked at random.
+  function optionStartsWith(optText, want) {
+    // The separator IS the evidence, so this cannot use _norm -- that
+    // strips punctuation to spaces, which is exactly the difference
+    // between "Ireland (IE)" and "United States Minor Outlying
+    // Islands".
+    const flat = (s) => String(s || '').toLowerCase()
+      .replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+      .replace(/\s+/g, ' ').trim();
+    const o = flat(optText);
+    const w = flat(want);
+    if (!o || !w || o === w || w.length < 3) return false;
+    if (!o.startsWith(w)) return false;
+    return /^ ?[,(\[\-–—/|:;]/.test(o.slice(w.length));
+  }
+
+  /** The one option that matches, exactly if possible, by leading segment if not. */
+  function soleMatch(options, value, textOf) {
+    const text = textOf || ((o) => o.textContent);
+    for (const o of options) {
+      if (optionMatches(text(o), value)) return o;
+    }
+    const near = options.filter((o) => optionStartsWith(text(o), value));
+    if (near.length === 1) return near[0];
+    // "Prefer not to say" and "I don't wish to answer" are the same
+    // answer written by two different form designers. Matched only when
+    // the form offers exactly one way of declining, so nothing else can
+    // be picked up by it.
+    if (_isDecline(value)) {
+      const declines = options.filter((o) => _isDecline(text(o)));
+      if (declines.length === 1) return declines[0];
+    }
+    return null;
+  }
+
+  // ===================================================================
+  // CHOOSING AN OPTION BY WHAT IT MEANS
+  // -------------------------------------------------------------------
+  // Many dropdowns do not offer "Yes", "Ireland" or "LinkedIn". They offer
+  // sentences: "I am authorized to work in this country due to my
+  // nationality", "I will not require sponsorship now or in the future",
+  // "Google search", "3-5 years". The answer is known; only the wording
+  // differs. So when the plain answer matches no option, the question
+  // decides which option is meant, from the profile, and a sentence that
+  // says the opposite ("not", "require") is never picked for a yes.
+  // ===================================================================
+  const HOW_HEARD = /(how|where) .*(hear|heard|find|found|learn|discover|come across|come to know)|find out about|source of|^source$|\bsource\b|\breferr(ed|al) source\b|\breferred\b/;
+  const NEGATIVE = /\b(not|no|don't|do not|won't|will not|cannot|can't|unable|require|requires|need|needs|needing)\b/;
+
+  function _lower(t) { return String(t == null ? '' : t).toLowerCase().replace(/\s+/g, ' ').trim(); }
+  function _pick(texts, tests) {
+    for (const test of tests) {
+      const hits = texts.filter((t) => test(_lower(t)));
+      if (hits.length) return hits[0];
+    }
+    return '';
+  }
+  // "1 month" notice, asked as a date: the day you could start.
+  function _isoDay(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function _startDate(label, value, profile) {
+    // The date you sign a self-identification form on is today.
+    if (/^\s*(?:today'?s )?date\s*\*?\s*$|signature date|date signed|today'?s date/i.test(String(label || ''))) return _isoDay(new Date());
+    if (!/start|available|availability|join|commence/i.test(String(label || ''))) return /^\d{4}-\d{2}-\d{2}$/.test(String(value || '')) ? value : '';
+    const P = normaliseProfile(profile || {});
+    const days = _days(P.notice_period || value || '');
+    if (days == null) return '';
+    const d = new Date(Date.now() + days * 86400000);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function _days(t) {
+    const s = _lower(t);
+    if (/immediate|right away|asap|now\b|no notice|0 days|none/.test(s)) return 0;
+    const m = s.match(/(\d+(?:\.\d+)?)\s*(day|week|wk|month|mo)/);
+    if (!m) return null;
+    const n = parseFloat(m[1]);
+    return /day/.test(m[2]) ? n : /w/.test(m[2]) ? n * 7 : n * 30;
+  }
+  function _yearsRange(t) {
+    const s = _lower(t);
+    let m = s.match(/(\d+)\s*(?:-|to|–)\s*(\d+)/);
+    if (m) return [parseInt(m[1], 10), parseInt(m[2], 10)];
+    m = s.match(/(\d+)\s*\+|more than (\d+)|over (\d+)|at least (\d+)/);
+    if (m) return [parseInt(m[1] || m[2] || m[3] || m[4], 10), 99];
+    m = s.match(/less than (\d+)|under (\d+)|fewer than (\d+)/);
+    if (m) return [0, parseInt(m[1] || m[2] || m[3], 10) - 0.01];
+    m = s.match(/^(\d+)\s*years?$/);
+    if (m) return [parseInt(m[1], 10), parseInt(m[1], 10)];
+    return null;
+  }
+
+  // Money in an option: "€50,000 - €70,000", "50k-70k", "Under €50,000", "Over 90k".
+  function _moneyNums(t) {
+    const out = [];
+    for (const m of String(t || '').matchAll(/(\d[\d,.]*)\s*(k\b)?/gi)) {
+      let n = parseFloat(m[1].replace(/,/g, ''));
+      if (!isFinite(n)) continue;
+      if (m[2]) n *= 1000;
+      if (n >= 1000) out.push(n);
+    }
+    return out;
+  }
+  function _moneyOf(t) { const n = _moneyNums(t); return n.length ? n[0] : null; }
+  function _moneyRange(t) {
+    const s = _lower(t), n = _moneyNums(t);
+    if (!n.length) return null;
+    if (/under|less than|below|up to|<|fewer/.test(s)) return [0, n[0] - 0.01];
+    if (/over|more than|above|\+|>|or more/.test(s) && n.length === 1) return [n[0], Infinity];
+    if (n.length >= 2) return [Math.min(n[0], n[1]), Math.max(n[0], n[1])];
+    return [n[0], n[0]];
+  }
+
+  /**
+   * The option text that answers `question` for this profile, or ''.
+   * texts: the option labels. wanted: the plain answer, if one exists.
+   */
+  function chooseOption(question, texts, profile, wanted) {
+    const opts = (texts || []).map(String).filter((t) => t.trim() && !/^(select|choose|please select|--|none selected)/i.test(t.trim()));
+    if (!opts.length) return '';
+    const P = normaliseProfile(profile || {});
+    const q = _lower(question);
+    const w = _lower(wanted);
+    // "Would you consider relocating?" with "I am local to where the job
+    // is posted" among the answers (Workday): the true answer that keeps
+    // you in, when the job is in your city. Picked before a plain Yes.
+    if (/relocat|willing to move/.test(q)) {
+      const city = _lower(P.city), where = _lower(P._jobLocation);
+      const local = opts.find((t) => /\b(?:i am|i'm|already)\b.{0,20}\b(?:local|based|living|live)\b|\blocal to\b/i.test(t) && !/\bnot\b/i.test(t));
+      if (local && city && city.length > 2 && where.indexOf(city) !== -1) return local;
+    }
+    // Contact about other roles, marketing, talent community: always the
+    // "No, please do not contact me" side (Salesforce on Workday).
+    if (opts.length >= 2 && opts.every((t) => /contact|opportunit|marketing|newsletter|talent (?:community|network|pool)|job alerts?|keep (?:me|you) (?:informed|updated)/i.test(t))) {
+      const no = _pick(opts, [(t) => /^no\b|\b(?:do not|don't|not)\b.{0,20}\b(?:contact|send|subscribe|inform|keep)/.test(t)]);
+      if (no) return no;
+    }
+    const direct = w && soleMatch(opts.map((t) => ({ textContent: t })), wanted);
+    if (direct) return direct.textContent;
+
+    // "Which of these countries are you based in?" with the places as the
+    // choices: yours, or the "none of these" choice when yours is not there.
+    if (_ASKS_RESIDENCE.test(q.split('?')[0]) || /^(?:which|what|in which) (?:of (?:these|the following) )?(?:country|countries|state|states)\b.{0,30}\b(?:based|live|reside|located)\b/.test(q)) {
+      const home = _toIso(P.country || '');
+      const state = _lower(P.state), city = _lower(P.city);
+      // "No" is an answer, not Norway.
+      const bare = (t) => (/^(?:yes|no)$/i.test(String(t).trim()) ? '-' : _lower(t).replace(/\s*\(.*\)$/, '').replace(/^republic of /, '').trim());
+      const place = (t) => !!ISO2_NAMES[_toIso(bare(t))] || !!_REGION_COUNTRY[bare(t)];
+      const own = opts.find((t) => (home && _toIso(bare(t)) === home) || (state && bare(t) === state) || (city && bare(t) === city));
+      if (own) return own;
+      if (home && opts.some(place)) {
+        const none = _pick(opts, [(t) => /none of (?:these|the above)|not listed|\bother\b|outside|elsewhere|not applicable|\bn\/a\b|i do not|i don't|neither|\bno\b/.test(t)]);
+        if (none) return none;
+      }
+    }
+
+    // Where did you hear about this role?
+    if (HOW_HEARD.test(q) && !/open source/.test(q)) {
+      const own = _lower(P.how_heard);
+      return _pick(opts, [
+        (t) => !!own && (t === own || t.startsWith(own) || own.startsWith(t)),
+        (t) => /google|search engine|web search|online search|internet search|internet/.test(t),
+        (t) => /job (board|site|posting|search)|jobs board|online job|indeed|glassdoor/.test(t),
+        (t) => /company('s)? (website|site|careers?)|careers? (page|site|website)|our website/.test(t),
+        (t) => /linkedin/.test(t),
+        (t) => /^other\b|\bother\b/.test(t),
+      ]);
+    }
+
+    const allowed = authorisedCountries(P);
+    const home = _toIso(P.country || '');
+    // "What is your current visa or immigration status?" is about where you live now.
+    const iso = countryInQuestion(question) || (/(country|where) (where |in which )?you (live|reside|are based)|your country|country of residence|this country|current country|(visa|immigration|residency|residence|citizenship|work) status|(?:work )?authori[sz]ation status|right to work status|work permit status/.test(q) ? home : '');
+    const citizen = _citizenshipCodes(P);
+    const byNationality = !!iso && (citizen.indexOf(iso) !== -1 || (_EEA.indexOf(iso) !== -1 && citizen.some((c) => _EEA.indexOf(c) !== -1))
+      || ((iso === 'IE' || iso === 'GB') && citizen.some((c) => c === 'IE' || c === 'GB' || c === 'UK')));
+    // Nothing on file about where you may work is unknown, not "no".
+    const authorised = iso && (allowed.length || citizen.length) ? allowed.indexOf(iso) !== -1 : null;
+
+    // Sponsorship: asked the other way round.
+    if (/sponsor/.test(q)) {
+      if (authorised === null) return '';
+      return authorised
+        ? _pick(opts, [(t) => /\b(no|not|don't|do not|won't|will not)\b.*\b(require|need|sponsor)/.test(t) || /no sponsorship|not required/.test(t), (t) => /^no\b/.test(t)])
+        : _pick(opts, [(t) => /\b(require|need)\b/.test(t) && !/\b(not|don't|do not|won't|will not)\b/.test(t), (t) => /^yes\b/.test(t)]);
+    }
+
+    // Work authorisation, however the options put it.
+    if (/authori[sz]|right to work|eligib|legally|entitled to work|work permit|work status|immigration status|permission to work/.test(q)) {
+      if (authorised === null) return '';
+      if (!authorised) return _pick(opts, [(t) => NEGATIVE.test(t) && /authori[sz]|eligib|right|permit|sponsor|visa/.test(t), (t) => /^no\b/.test(t)]);
+      const positive = (t) => !NEGATIVE.test(t.replace(/\bno (sponsorship|visa)\b/g, '')) || /^yes\b/.test(t);
+      return _pick(opts, [
+        (t) => byNationality && positive(t) && /nationality|citizen|national of|passport|by birth|eu\/eea|eea|european union/.test(t),
+        (t) => byNationality && positive(t) && /authori[sz]ed|eligible|right to work|entitled|permitted/.test(t) && !/permit|visa|stamp|residence card|green card|sponsor/.test(t),
+        (t) => !byNationality && positive(t) && /permit|visa|stamp|residence|green card|permanent resident/.test(t),
+        (t) => positive(t) && /authori[sz]ed|eligible|right to work|entitled|permitted/.test(t),
+        (t) => /^yes\b/.test(t),
+      ]);
+    }
+
+    // Relocation.
+    if (/relocat|willing to move|move to/.test(q) && P.willing_to_relocate != null && P.willing_to_relocate !== '') {
+      const yes = P.willing_to_relocate === true || /^(yes|true|y)$/i.test(String(P.willing_to_relocate));
+      return yes ? _pick(opts, [(t) => /^yes\b|willing|open to/.test(t) && !/\bnot\b/.test(t)])
+        : _pick(opts, [(t) => /^no\b|not willing|\bnot\b/.test(t)]);
+    }
+
+    // Notice period / start date: the nearest option to the profile's.
+    if (/notice|start|available|availability|join/.test(q) && P.notice_period) {
+      const want = _days(P.notice_period);
+      if (want != null) {
+        let best = '', gap = Infinity;
+        for (const t of opts) {
+          const d = _days(t);
+          if (d == null) continue;
+          const g = Math.abs(d - want) + (d < want ? 0.5 : 0);   // never promise sooner than true, on a tie
+          if (g < gap) { gap = g; best = t; }
+        }
+        if (best) return best;
+      }
+    }
+
+    // Consent: the agreeing option, never a marketing opt-in.
+    if (/consent|agree|acknowledge|privacy|terms|gdpr|data (?:protection|processing|storage)|store (?:my|your) data|retain (?:my|your)|background check|drug (?:test|screen)|reference check/.test(q)
+        && !/marketing|newsletter|subscribe|promotional|job alerts?/.test(q)) {
+      const hit = _pick(opts, [(t) => /^(?:yes|i agree|i consent|i accept|i acknowledge|i understand|agree|accept|consent|acknowledged?)\b/.test(t) && !/\b(?:not|don't|do not|decline|disagree)\b/.test(t)]);
+      if (hit) return hit;
+    }
+
+    // Which office: the one in your city, or your country.
+    if (/which office|office location|preferred (?:office|location)|work location|location preference|which location/.test(q)) {
+      const city = _lower(P.city), home = _toIso(P.country || '');
+      const hit = _pick(opts, [(t) => !!city && t.indexOf(city) !== -1, (t) => !!home && _toIso(t.replace(/\s*\(.*\)$/, '')) === home]);
+      if (hit) return hit;
+    }
+    // Remote, hybrid or on-site: your saved preference, else hybrid, the
+    // arrangement that fits either way.
+    if (/work(?:ing)? (?:arrangement|model|setup|style|preference|mode)|workplace (?:type|preference)|remote,? hybrid|prefer to work|working pattern/.test(q)) {
+      const want = _lower(P.work_mode || P.preferred_work_arrangement || P.workplace_preference || 'hybrid');
+      const hit = _pick(opts, [(t) => t.indexOf(want) !== -1, (t) => /hybrid|flexible/.test(t)]);
+      if (hit) return hit;
+    }
+
+    // Highest degree, however the options spell it.
+    if (/degree|education|qualification/.test(q) && !/field|subject|major|discipline|school|institution|university name|college name|grade|gpa|year/.test(q)) {
+      const level = _lower(P.degree_level || _degreeLevel(P.degree || '') || '');
+      const tests = /doctor|phd/.test(level) ? [/ph\.?\s?d|doctor/]
+        : /master/.test(level) ? [/master|\bm\.?sc\b|\bm\.?a\b|\bmba\b|\bm\.?eng\b|postgrad|level 9/]
+        : /bachelor/.test(level) ? [/bachelor|\bb\.?sc\b|\bb\.?a\b|\bb\.?eng\b|\bb\.?s\b|undergrad|honours degree|level 8|university degree|^degree$/]
+        : /higher diploma/.test(level) ? [/higher diploma|level 8/]
+        : /associate/.test(level) ? [/associate|level 6|level 7/]
+        : /diploma/.test(level) ? [/diploma/]
+        : /high school/.test(level) ? [/high school|secondary|leaving cert|\bged\b|a[- ]levels?/] : [];
+      const hit = _pick(opts, tests.map((re) => (t) => re.test(t) && !/\bsome\b|incomplete|in progress|currently|studying/.test(t)));
+      if (hit) return hit;
+    }
+
+    // Salary as ranges: the one holding your expected salary.
+    if (/salary|compensation|remuneration|pay\b|package/.test(q) && P.expected_salary) {
+      const n = _moneyOf(P.expected_salary);
+      if (n != null) {
+        const hit = opts.find((t) => { const r = _moneyRange(t); return r && n >= r[0] && n <= r[1]; });
+        if (hit) return hit;
+      }
+    }
+
+    // Spoken languages: which you speak, and how well.
+    if (/language|speak|fluen|proficien/.test(q)) {
+      const mine = _languages(P);
+      const named = _languageIn(q);
+      if (named) {
+        const me = mine.find((x) => x.name === named) || (named === 'english' ? { level: _TZ.WET.indexOf(home) !== -1 || ['US', 'CA', 'AU', 'NZ'].indexOf(home) !== -1 ? 'native' : 'fluent' } : null);
+        if (me) {
+          const lv = me.level || 'fluent';
+          const order = /native|mother|first|bilingual|c2/.test(lv)
+            ? [/native|bilingual|mother tongue|first language|\bc2\b/, /fluent|full professional|advanced|\bc1\b|proficient|expert/]
+            : /fluent|full|advanced|c1|proficient/.test(lv)
+              ? [/fluent|full professional|advanced|\bc1\b|proficient/, /professional|upper|\bb2\b/]
+              : /basic|beginner|elementary|a1|a2/.test(lv)
+                ? [/basic|beginner|elementary|limited|\ba[12]\b/]
+                : [/professional working|intermediate|conversational|\bb[12]\b/, /fluent|full professional/];
+          const hit = _pick(opts, order.map((re) => (t) => re.test(t) && !/\bno\b|none|not/.test(t)));
+          if (hit) return hit;
+        }
+      } else if (mine.length) {
+        const ranked = mine.slice().sort((a, b) => (/native|mother|first|bilingual/.test(b.level) ? 1 : 0) - (/native|mother|first|bilingual/.test(a.level) ? 1 : 0));
+        for (const x of ranked) {
+          const hit = opts.find((t) => _languageIn(t) === x.name);
+          if (hit) return hit;
+        }
+      }
+    }
+
+    // Time zone, from where you live.
+    if (/time ?zone/.test(q)) {
+      const z = _tzOf(P);
+      const city = _lower(P.city);
+      const tests = [(t) => !!city && t.indexOf(city) !== -1];
+      if (z === 'WET') tests.push((t) => /\b(?:gmt|utc|wet|greenwich)\b(?!\s*[+-]\s*0?[1-9])|dublin|london|lisbon|irish|british/.test(t));
+      if (z === 'CET') tests.push((t) => /\bcet\b|\bcest\b|central europe|(?:gmt|utc)\s*\+\s*0?1\b|berlin|paris|madrid|rome|amsterdam|brussels|vienna|warsaw/.test(t));
+      if (z === 'EET') tests.push((t) => /\beet\b|\beest\b|eastern europe|(?:gmt|utc)\s*\+\s*0?2\b|helsinki|athens|bucharest|sofia|riga|vilnius|tallinn/.test(t));
+      const hit = _pick(opts, tests);
+      if (hit) return hit;
+    }
+
+    // Employment type: your preference, or full time.
+    if (/employment type|job type|type of (?:employment|role|position|contract|work)|contract type|work type|preferred (?:employment|contract)/.test(q)) {
+      const want = _lower(P.employment_type || P.job_type || 'full-time').replace(/[\s-]+/g, ' ');
+      const hit = _pick(opts, [(t) => t.replace(/[\s-]+/g, ' ').indexOf(want) !== -1, (t) => /full[\s-]?time|permanent/.test(t)]);
+      if (hit) return hit;
+    }
+
+    // Years of experience given as ranges.
+    if (/years?/.test(q) && /experience/.test(q)) {
+      // A number the plain answer already worked out (it knows skill-specific
+      // years); the whole career only when the question is about the whole
+      // career, never for "years of Kubernetes".
+      const general = /years of (total |overall |professional |work |relevant |industry )?experience\??$|how many years of (total |overall |professional |work |relevant )?experience do you have\??$|total (years of )?experience/.test(q);
+      const n = /^\d+(\.\d+)?$/.test(w) ? parseFloat(w) : (general ? _totalYears(P) : null);
+      if (n != null) {
+        const hit = opts.find((t) => { const r = _yearsRange(t); return r && n >= r[0] && n <= r[1]; });
+        if (hit) return hit;
+      }
+    }
+
+    // A country written another way: "Republic of Ireland", "Ireland (IE)".
+    if (w && /country|nationality|citizenship|location|where/.test(q)) {
+      const code = _toIso(wanted);
+      const hit = opts.find((t) => _toIso(t) === code || _toIso(t.replace(/^republic of /i, '').replace(/\s*\(.*\)$/, '')) === code);
+      if (hit) return hit;
+    }
+
+    // The same answer in more words: the one option that shares most of them.
+    if (w && w.length > 2) {
+      const want = new Set(w.split(/[^a-z0-9]+/).filter((x) => x.length > 2));
+      let best = '', score = 0, tie = false;
+      for (const t of opts) {
+        const words = _lower(t).split(/[^a-z0-9]+/).filter((x) => x.length > 2);
+        if (!words.length) continue;
+        let both = 0;
+        for (const x of words) if (want.has(x)) both++;
+        const sc = both / (new Set(words).size + want.size - both);
+        if (sc > score) { score = sc; best = t; tie = false; } else if (sc === score && sc > 0) tie = true;
+      }
+      if (best && score >= 0.5 && !tie) return best;
+    }
+    return '';
+  }
+
+  function fillSelect(el, value, question, profile) {
     if (!el.options || !el.options.length) return false;
     // Skip if a real (non-placeholder) option is already chosen.
     const cur = el.options[el.selectedIndex];
     if (cur && cur.value && !/select|choose|^--|please/i.test(cur.textContent || '')) return false;
-    let best = null;
-    for (const opt of el.options) {
-      if (!opt.value && /select|choose|^--/i.test(opt.textContent || '')) continue;
-      if (optionMatches(opt.textContent, value) || optionMatches(opt.value, value)) { best = opt; break; }
+    const choosable = Array.prototype.slice.call(el.options)
+      .filter((opt) => !opt.disabled && !(opt.parentElement && opt.parentElement.disabled) && opt.value);
+    // Exact on the label, then exact on the value, then -- only when
+    // one option qualifies -- the leading-segment rule that lets
+    // "Ireland" select "Ireland (IE)".
+    let best = (value && (soleMatch(choosable, value)
+      || soleMatch(choosable, value, (opt) => opt.value))) || null;
+    if (!best && question) {
+      const text = chooseOption(question, choosable.map((o) => o.textContent), profile, value);
+      best = text ? choosable.find((o) => o.textContent === text) || null : null;
     }
     if (!best) return false;
-    el.value = best.value;
+    const proto = el.ownerDocument.defaultView.HTMLSelectElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, best.value);
     el.dispatchEvent(new Event('input', { bubbles: true }));
     el.dispatchEvent(new Event('change', { bubbles: true }));
-    return true;
+    return el.value === best.value;
   }
 
-  function fillRadioGroup(doc, name, value) {
+  // A SELECT DRAWN AS SOMETHING ELSE. chosen.js (softgarden, older
+  // JazzHR and many company sites) and select2 hide the real <select> and
+  // show their own box beside it. The real select is still what the form
+  // sends, so it is filled; the box beside it is then brought in line.
+  function _enhancedUi(sel) {
+    try {
+      for (let n = sel.nextElementSibling, i = 0; n && i < 2; n = n.nextElementSibling, i++) {
+        const c = String(n.className || '');
+        if (/\bchosen-container\b|\bselect2-container\b/.test(c)) {
+          const r = n.getBoundingClientRect();
+          return r.width > 0 || r.height > 0 ? n : null;
+        }
+      }
+    } catch (e) {}
+    return null;
+  }
+  // chosen.js opens on mousedown and takes a row on mouseup; each row
+  // carries data-option-array-index, the option's index in the select.
+  // select2 follows the select's own change event, already sent.
+  function _syncEnhancedUi(sel) {
+    const box = _enhancedUi(sel);
+    if (!box || !/\bchosen-container\b/.test(String(box.className || ''))) return;
+    try {
+      const opener = box.querySelector('.chosen-single, .chosen-choices') || box;
+      opener.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+      const row = box.querySelector('.chosen-results li[data-option-array-index="' + sel.selectedIndex + '"]');
+      if (row) {
+        row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+        row.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0 }));
+      }
+      // The box shows the answer even where chosen did not take the row.
+      const shown = box.querySelector('.chosen-single > span');
+      const opt = sel.options[sel.selectedIndex];
+      if (shown && opt && shown.textContent !== opt.textContent) shown.textContent = opt.textContent;
+      if (/\bchosen-with-drop\b/.test(String(box.className || ''))) box.classList.remove('chosen-with-drop', 'chosen-container-active');
+    } catch (e) {}
+  }
+  /** Options a person could pick (not the "Select..." line). */
+  function _realOptions(sel) {
+    return Array.prototype.filter.call(sel.options || [], (op) => op.value && !op.disabled).length;
+  }
+
+  function fillRadioGroup(doc, name, value, question, profile) {
     if (!name) return false;
     const group = doc.querySelectorAll('input[type="radio"][name="' + escapeSelector(name) + '"]');
     if (!group.length) return false;
     for (const r of group) if (r.checked) return false;   // already answered
-    for (const r of group) {
+    const usable = Array.prototype.filter.call(group, (r) => !r.disabled && isVisible(r));
+    for (const r of usable) {
       const t = labelFor(r) || r.value;
-      if (optionMatches(t, value)) { r.click(); return true; }
+      if (value && optionMatches(t, value)) { r.click(); return r.checked; }
+    }
+    if (question) {
+      const texts = usable.map((r) => labelFor(r) || r.value);
+      const text = chooseOption(question, texts, profile, value);
+      const r = text ? usable[texts.indexOf(text)] : null;
+      if (r) { r.click(); return r.checked; }
     }
     return false;
   }
@@ -863,54 +2206,146 @@
   // Custom (non-<select>) dropdowns: LinkedIn/Ashby/Greenhouse render a
   // button + listbox. Open it, pick the matching option, and bail out
   // cleanly if the listbox never appears.
-  async function fillCustomDropdown(el, value) {
+  async function fillCustomDropdown(el, value, options = {}) {
     try {
       const doc = el.ownerDocument;
       const isInput = el.tagName === 'INPUT';
+      const previous = el.value || '';
+      if (previous || el.getAttribute('aria-disabled') === 'true') return false;
+      const question = options.question || '';
+      const profile = options.profile || null;
       el.click();
       try { el.focus(); } catch (e) {}
+      // Many widgets open on the mouse sequence or ArrowDown, not click().
+      for (const type of ['mousedown', 'mouseup']) {
+        try { el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })); } catch (e) {}
+      }
+      try { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true })); } catch (e) {}
+      // THE SUGGESTIONS DO NOT ARRIVE IN 350 MILLISECONDS.
+      //
+      // Greenhouse's Location field, and every other typeahead backed
+      // by a geo or skills API, fetches its list over the network after
+      // the first keystroke. One fixed sleep read the listbox before it
+      // existed, found nothing, and fell through to the revert below --
+      // which is how a required Location came out empty, flagged
+      // "Please enter your location", on a form the extension had
+      // otherwise filled correctly.
+      //
+      // The listbox is usually rendered at body level and tied to the
+      // control by aria-controls/aria-owns, so the control's own
+      // subtree holds nothing. The referenced box is preferred, but the
+      // document-wide fallback now runs whether or not aria-controls is
+      // present: plenty of widgets name a wrapper that stays empty
+      // until the fetch lands and render the real list in a portal.
+      const listOptions = () => {
+        let found = [];
+        const owns = el.getAttribute('aria-controls') || el.getAttribute('aria-owns');
+        if (owns) {
+          for (const id of owns.split(/\s+/)) {
+            const box = doc.getElementById(id);
+            if (box) found.push(...box.querySelectorAll('[role="option"], li, [class*="option" i]'));
+          }
+        }
+        if (!found.length) {
+          found = Array.prototype.slice.call(
+            doc.querySelectorAll('[role="option"], li[role="option"], [class*="option" i][role]'));
+        }
+        return found.filter((o) => isVisible(o) && o.getAttribute('aria-disabled') !== 'true');
+      };
 
-      // A typeahead (LinkedIn's artdeco combobox, and most modern ATS)
-      // is an <input role="combobox">. Typing is what makes its listbox
-      // appear and filter; without it there is nothing to pick from.
-      if (isInput) {
+      // READ THE LIST FIRST. The dropdown is opened and every option it
+      // offers is read, then the one that answers the question is picked:
+      // typing the answer first filtered away the very option meant
+      // ("Yes" hides "I am authorized to work in this country due to my
+      // nationality"). Typing is kept for search-as-you-type boxes that
+      // list nothing until something is typed.
+      const pickFrom = (list) => {
+        if (!list.length) return null;
+        const exact = value ? soleMatch(list, value) : null;
+        if (exact) return exact;
+        if (!question) return null;
+        const texts = list.map((o) => (o.textContent || '').replace(/\s+/g, ' ').trim());
+        const text = chooseOption(question, texts, profile, value);
+        return text ? list[texts.indexOf(text)] : null;
+      };
+
+      let opts = [];
+      let chosen = null;
+      let typed = false;
+      const deadline = Date.now() + 2500;
+      do {
+        await new Promise((r) => setTimeout(r, 120));
+        if (options.shouldContinue && !options.shouldContinue()) {
+          if (isInput) setValue(el, previous);
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          return false;
+        }
+        opts = listOptions();
+        chosen = pickFrom(opts);
+        if (chosen) break;
+        // Nothing listed yet (or nothing that answers it): a typeahead
+        // needs a few letters. The answer's first word is enough to bring
+        // up its options without filtering out a longer wording of it.
+        if (!typed && isInput && value && Date.now() > deadline - 1900) {
+          const probe = /^(yes|no)$/i.test(value) ? value : String(value).split(/\s+/)[0];
+          setValue(el, probe);
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: probe.slice(-1), bubbles: true }));
+          el.dispatchEvent(new KeyboardEvent('keyup', { key: probe.slice(-1), bubbles: true }));
+          typed = true;
+        }
+      } while (Date.now() < deadline);
+
+      // Still nothing: the whole answer, as the old path did, so a
+      // free-text typeahead (Location) keeps the applicant's own value.
+      if (!chosen && isInput && value) {
         setValue(el, value);
         el.dispatchEvent(new KeyboardEvent('keydown', { key: value.slice(-1), bubbles: true }));
         el.dispatchEvent(new KeyboardEvent('keyup', { key: value.slice(-1), bubbles: true }));
-      }
-      await new Promise((r) => setTimeout(r, 260));
-
-      // The listbox is usually rendered at body level and tied to the
-      // control by aria-controls/aria-owns, so searching the control's
-      // own subtree finds nothing. Prefer the referenced listbox, then
-      // fall back to any option in the document.
-      let opts = [];
-      const owns = el.getAttribute('aria-controls') || el.getAttribute('aria-owns');
-      if (owns) {
-        const box = doc.getElementById(owns);
-        if (box) opts = Array.prototype.slice.call(box.querySelectorAll('[role="option"], li, [class*="option" i]'));
-      }
-      if (!opts.length) {
-        opts = Array.prototype.slice.call(
-          doc.querySelectorAll('[role="option"], li[role="option"], [class*="option" i][role]'));
-      }
-      for (const o of opts) {
-        if (optionMatches(o.textContent, value)) {
-          o.click();
-          await new Promise((r) => setTimeout(r, 80));
-          return true;
+        typed = true;
+        const until = Date.now() + 1500;
+        while (!chosen && Date.now() < until) {
+          await new Promise((r) => setTimeout(r, 120));
+          chosen = pickFrom(listOptions());
         }
       }
 
-      // No listbox, or nothing in it matched. For a typeahead the typed
-      // value is itself a legitimate answer, so keep it rather than
-      // reverting to an empty required field.
-      if (isInput && String(el.value || '').trim()) {
+      if (chosen) {
+        chosen.click();
+        await new Promise((r) => setTimeout(r, 120));
+        // A widget that reports its own state is believed. One that
+        // reports nothing is judged on what the control now shows: a
+        // click that put the value into the box IS the selection, and
+        // demanding aria-selected as well threw those away.
+        const shown = isInput ? el.value : el.textContent;
+        const picked = (chosen.textContent || '').replace(/\s+/g, ' ').trim();
+        if (chosen.getAttribute('aria-selected') === 'true'
+          || el.getAttribute('aria-expanded') === 'false'
+          || optionMatches(shown, value) || optionStartsWith(shown, value)
+          || (picked && _lower(shown).includes(_lower(picked).slice(0, 20)))) return true;
+      }
+
+      // NOTHING MATCHED, AND AN EMPTY REQUIRED FIELD IS NOT THE SAFER ANSWER.
+      //
+      // Wiping the box was meant to stop uncommitted filter text
+      // passing for a selection. On a free-text typeahead -- which is
+      // what a Location field is -- the typed value IS the answer: it
+      // came from the saved profile, it is the applicant's own city,
+      // and blanking it turns a filled form into one that will not
+      // submit. Enter goes first, so a widget holding a highlighted
+      // suggestion commits it; the value is then left in place and the
+      // field blurred.
+      //
+      // A combobox that is not an input has no such answer to leave --
+      // typed text means nothing there -- so it is still reverted, and
+      // so is a box holding anything other than what we typed.
+      if (isInput && String(el.value || '').trim() && optionMatches(el.value, value)) {
         el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
         el.dispatchEvent(new Event('blur', { bubbles: true }));
         return true;
       }
+      if (isInput) setValue(el, previous);
       el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       return false;
     } catch (e) {
@@ -924,8 +2359,63 @@
    * entered, never ticks a checkbox that isn't an explicit consent, and
    * never clicks a submit control.
    */
+  /** A value another autofill tool left in a box, which your answer replaces. */
+  function _foreignLeftover(had, label, value, dial) {
+    const h = String(had || '').trim(), l = String(label || '').toLowerCase(), v = String(value || '').trim();
+    if (!h || !v || h === v) return false;
+    const letterBox = /cover letter|motivation|why (?:are|do) you|why .*interest|tell us|about yourself|additional information|message/.test(l);
+    if (!letterBox && /^(?:I am writing to apply|I'?m writing to apply|I am excited to apply|I'?m excited to apply|I am thrilled|Dear (?:Hiring|Sir|Madam|Recruit))/i.test(h)) return true;
+    const contactBox = /e-?mail|phone|mobile|contact|address|name/.test(l);
+    if (!contactBox && /@[\w-]+\.[a-z]{2,}/i.test(h) && /\+?\d[\d\s().-]{7,}\d/.test(h) && /\b[A-Z]{3,}\s+[A-Z]{3,}\b/.test(h)) return true;
+    // "087 426 1508" beside a +353 picker: the trunk 0 the code replaces.
+    if (dial && h.replace(/\D/g, '') === '0' + v.replace(/\D/g, '')) return true;
+    return false;
+  }
+
+  /**
+   * The dial code a picker next to this phone box shows ("+353"), or ''.
+   * Looks at the box's own group, a few levels up, for a select, button or
+   * combobox reading "+<1 to 4 digits>", or an intl-tel-input style flag
+   * container. Text inside the phone box itself does not count.
+   */
+  function _dialCodeBeside(el) {
+    try {
+      let box = el.parentElement;
+      for (let up = 0; box && up < 6; up++, box = box.parentElement) {
+        const others = Array.from(box.querySelectorAll('select, button, [role="combobox"], [aria-haspopup="listbox"], .iti__selected-dial-code, .selected-dial-code, .PhoneInputCountry, .flag-dropdown, [class*="ountry"], [class*="dial"], [class*="Dial"], input'))
+          .filter((x) => x !== el && !x.contains(el));
+        for (const x of others) {
+          let t = '';
+          if (x.tagName === 'SELECT') t = (x.options && x.selectedIndex >= 0 && x.options[x.selectedIndex]) ? (x.options[x.selectedIndex].text + ' ' + x.value) : x.value;
+          else if (x.tagName === 'INPUT') { if (x.type === 'hidden' || /phone|tel/i.test(x.type + ' ' + (x.name || ''))) continue; t = x.value; }
+          else t = x.textContent || x.getAttribute('aria-label') || x.getAttribute('title') || '';
+          const m = String(t || '').match(/(?:^|[^\d+])\+\s?(\d{1,4})(?!\d)/) || String(t || '').trim().match(/^\+?(\d{1,4})$/);
+          if (m && x.tagName !== 'INPUT') return '+' + m[1];
+          if (m && x.tagName === 'INPUT' && /^\s*\+\d{1,4}\s*$/.test(t)) return '+' + m[1];
+        }
+        // Any text in the group reading "+353" on its own: the picker's
+        // shown value, whatever element or class holds it. GitLab's
+        // Greenhouse form (6 Nov) matched none of the selectors above.
+        try {
+          const doc = box.ownerDocument;
+          const walker = doc.createTreeWalker(box, 4 /* NodeFilter.SHOW_TEXT */);
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            if (el.contains(n)) continue;
+            const m = /^\s*(?:[A-Z]{2}\s+)?\+\s?(\d{1,4})\s*$/.exec(n.nodeValue || '');
+            if (m) return '+' + m[1];
+          }
+        } catch (e) {}
+        // Stop once the group holds another question: the dial code must be this field's.
+        if (box.querySelectorAll('input:not([type="hidden"]), textarea').length > 3) break;
+      }
+    } catch (e) {}
+    return '';
+  }
+
   async function fillContainer(root, profile, opts) {
-    const o = opts || {};
+    // LazyApply is filling this page (lazyapply-sync.js): never two at once.
+    if (global.JGLazy && global.JGLazy.running()) return { filled: 0, alreadySet: 0, answerable: 0, lazyapply: true };
+    const o = { ...(opts || {}) };
     const doc = (root && root.ownerDocument) || document;
     const scope = root || doc;
     const seenRadio = new Set();
@@ -935,8 +2425,9 @@
     // filled=0, which is success, not failure.
     let alreadySet = 0;
     let answerable = 0;
+    let lastSelectAt = 0;
 
-    const controls = scope.querySelectorAll('input, select, textarea, [role="combobox"]');
+    const controls = deepQueryAll(scope, 'input, select, textarea, [role="combobox"], [aria-haspopup="listbox"]');
 
     // DOES THIS FORM ASK FOR THE COUNTRY CODE SEPARATELY?
     //
@@ -946,13 +2437,35 @@
     // already set to Ireland (+353) and the number field filled from the
     // profile:
     //
-    //   +353 874 261 508
+    //   +1 202 555 0100
     //   Error: Enter a phone number in the valid format. The number
     //   isn't recognized. Verify the country phone code and number.
     //
     // A required field, rejected, on a form the user cannot submit. So
     // the number is passed to answerFor as national when, and only when,
     // the country code has somewhere else to go.
+    // A DATE SPLIT INTO MONTH, DAY AND YEAR BOXES (Workday). Read as one
+    // field, the month box got "1 month" typed into it. The boxes are
+    // grouped and filled as one date further down.
+    const _part = (el) => {
+      const t = ((el.getAttribute('data-automation-id') || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('placeholder') || '')).toLowerCase();
+      return /datesectionmonth|\bmonth\b|\bmm\b/.test(t) ? 'm' : /datesectionday|\bday\b|\bdd\b/.test(t) ? 'd' : /datesectionyear|\byear\b|\byyyy\b/.test(t) ? 'y' : '';
+    };
+    const dateGroups = new Map();
+    for (const el of controls) {
+      if (el.tagName !== 'INPUT' || (el.type && !/^(text|tel|number|)$/i.test(el.type))) continue;
+      const part = _part(el);
+      if (!part || !el.parentElement) continue;
+      const g = dateGroups.get(el.parentElement) || {};
+      g[part] = el;
+      dateGroups.set(el.parentElement, g);
+    }
+    const datePart = new Set();
+    for (const [box, g] of dateGroups) {
+      if (Object.keys(g).length < 2) { dateGroups.delete(box); continue; }
+      for (const el of Object.values(g)) datePart.add(el);
+    }
+
     let hasCountryCodeField = false;
     for (const el of controls) {
       try {
@@ -964,17 +2477,22 @@
       } catch (e) {}
     }
     if (hasCountryCodeField) o.hasCountryCodeField = true;
+    try { if (/(^|\.)paylocity\.com$/i.test(location.hostname)) o.compactPhone = true; } catch (e) {}
 
     for (const el of controls) {
+      if (o.shouldContinue && !o.shouldContinue()) break;
       try {
         const type = (el.type || '').toLowerCase();
-        if (['hidden', 'file', 'submit', 'button', 'reset', 'image', 'password'].includes(type)) continue;
-        if (!isVisible(el)) continue;
+        const customDropdown = el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup') === 'listbox';
+        if (['hidden', 'file', 'submit', 'reset', 'image', 'password'].includes(type) || (type === 'button' && !customDropdown)) continue;
+        if (!isVisible(el) && !(el.tagName === 'SELECT' && !el.disabled && _enhancedUi(el))) continue;
+        if (datePart.has(el)) continue;           // filled as one date below
 
         // Radios must resolve the GROUP question; their own label is just
         // the option text ("Yes"/"No") and yields no answer.
-        const label = (type === 'radio') ? questionFor(el) : labelFor(el);
+        const label = _withListedPlaces(el, (type === 'radio') ? questionFor(el) : labelFor(el));
         if (!label) continue;
+        if (isTrapField(el, label)) continue;     // a bot trap: never filled
 
         // A control that only offers Yes and No has to be answered as a
         // QUESTION, not as a field. Asked as a field, "are you able to
@@ -985,7 +2503,7 @@
           boolOpts = Array.prototype.map.call(el.options, (op) => op.textContent);
         } else if (type === 'radio' && el.name) {
           boolOpts = Array.prototype.map.call(
-            doc.querySelectorAll('input[type="radio"][name="' + escapeSelector(el.name) + '"]'),
+            _rootOf(el).querySelectorAll('input[type="radio"][name="' + escapeSelector(el.name) + '"]'),
             (r) => labelFor(r) || r.value
           );
         } else if (type === 'checkbox') {
@@ -993,7 +2511,12 @@
         }
 
         let value = '';
-        if (boolOpts && isYesNoOptions(boolOpts)) {
+        if (type === 'checkbox') {
+          // answerFor leaves consent blank on purpose (it is not a field),
+          // so the question answerer decides; the tick below still only
+          // happens on Apply for me, and never on a marketing opt-in.
+          value = yesNoFor(label, profile);
+        } else if (boolOpts && isYesNoOptions(boolOpts)) {
           value = yesNoFor(label, profile);
           // Fall back only if the general mapping produces a usable
           // Yes/No; anything else would never match an option anyway.
@@ -1002,36 +2525,158 @@
             if (/^(yes|no)$/i.test(String(generic).trim())) value = generic;
           }
         } else {
-          value = answerFor(label, profile, o);
+          // A phone box with a dial-code picker beside it ("+353" with a
+          // flag), whatever the picker's label says: "Country" on 5 Nov.
+          const code = (type === 'tel' || /phone|mobile|cell|telephone/i.test(String(label || ''))) ? _dialCodeBeside(el) : '';
+          value = answerFor(label, profile, code ? Object.assign({}, o, { dialCodeBeside: code }) : o);
         }
-        if (!value) continue;
-        answerable++;
+        // A choice control is answered from its own options even when no
+        // plain answer exists: "Where did you hear about us?" offering
+        // "Google search", or a work-authorisation question whose options
+        // are sentences. Every option is read before one is picked.
+        const isChoice = el.tagName === 'SELECT' || type === 'radio' || customDropdown;
+        // A date box: the day you could start (today plus your notice
+        // period), or today on a form you sign. Anything else is left.
+        if (type === 'date') value = _startDate(label, value, profile);
+        if (!value && !isChoice) continue;
+        if (value) answerable++;
 
         if (el.tagName === 'SELECT') {
-          if (fillSelect(el, value)) filled++;
+          // A LIST THAT FILLS AFTER ANOTHER CHOICE (the city once the
+          // country is set, as on TRAFFIT; a state after a country). Asked
+          // straight after, it is still empty: wait for its options.
+          if (!_realOptions(el) && lastSelectAt && Date.now() - lastSelectAt < 8000) {
+            const until = Date.now() + 2500;
+            while (!_realOptions(el) && Date.now() < until) await new Promise((r) => setTimeout(r, 150));
+          }
+          if (fillSelect(el, value, label, profile)) {
+            filled++; if (!value) answerable++;
+            lastSelectAt = Date.now();
+            _syncEnhancedUi(el);
+          }
         } else if (type === 'radio') {
           if (el.name && !seenRadio.has(el.name)) {
             seenRadio.add(el.name);
-            if (fillRadioGroup(doc, el.name, value)) filled++;
+            if (fillRadioGroup(_rootOf(el), el.name, value, label, profile)) { filled++; if (!value) answerable++; }
           }
         } else if (type === 'checkbox') {
+          if (!value) continue;
           // Only affirmative consent boxes -- never opt-ins to marketing.
-          if (!el.checked && /agree|acknowledge|consent|certif|attest|confirm|terms|privacy/i.test(label)) {
+          if (o.allowConsent === true && !el.checked && /^(yes|true)$/i.test(String(value)) && /agree|acknowledge|consent|certif|attest|confirm|terms|privacy/i.test(label) && !/marketing|subscribe|newsletter/i.test(label)) {
             el.click();
             filled++;
           }
-        } else if (el.getAttribute('role') === 'combobox') {
+        } else if (customDropdown) {
           // Inputs included. An <input role="combobox"> is a typeahead --
           // LinkedIn's Easy Apply shape -- and a plain setValue types the
           // text without ever committing a selection, so the step stays
           // invalid and the flow stalls on a field that looks filled.
           if (String(el.value || '').trim()) { alreadySet++; continue; }
-          if (await fillCustomDropdown(el, value)) filled++;
+          if (await fillCustomDropdown(el, value, Object.assign({}, o, { question: label, profile }))) { filled++; if (!value) answerable++; }
         } else {
-          if (String(el.value || '').trim()) { alreadySet++; continue; }  // respect user input
-          setValue(el, value);
-          filled++;
+          if (!value) continue;
+          // A phone box beside a "+353" picker that already holds
+          // "+3530874261508" (browser autofill or another tool, 5 Nov) has
+          // the code twice. That value is put right; anything else typed
+          // there is still left alone.
+          const had = String(el.value || '').trim();
+          const dial = had && (type === 'tel' || /phone|mobile|cell|telephone/i.test(String(label || ''))) ? _dialCodeBeside(el) : '';
+          if (dial && had.replace(/[^\d+]/g, '').indexOf(dial) === 0 && had.replace(/\D/g, '') !== String(value).replace(/\D/g, '')) {
+            if (setValue(el, value)) filled++;
+            continue;
+          }
+          // ANOTHER TOOL'S LEFTOVERS, NOT YOUR INPUT (Align, 6 Nov). A box
+          // opening with a stock letter line ("I am writing to apply to
+          // Align46. 21 Mount Andrew Crescent"), your CV's header line in a
+          // box that is not for contact details, or "087 426 1508" beside a
+          // +353 picker is put right with your answer. Anything else typed
+          // there is still left alone.
+          if (had && _foreignLeftover(had, label, value, dial || ((type === 'tel' || /phone|mobile|cell|telephone/i.test(String(label || ''))) ? _dialCodeBeside(el) : ''))) {
+            if (setValue(el, value)) filled++;
+            continue;
+          }
+          if (had) { alreadySet++; continue; }  // respect user input
+          if (setValue(el, value)) filled++;
         }
+      } catch (e) { /* one bad field must never abort the pass */ }
+    }
+
+    // The split dates, each as one date: the day you could start, or
+    // today on a form you sign. Any other date (employment history) is
+    // left alone.
+    for (const [box, g] of dateGroups) {
+      try {
+        const first = g.m || g.d || g.y;
+        let question = '';
+        for (let node = box, i = 0; node && i < 4 && !question; node = node.parentElement, i++) {
+          const lab = node.querySelector && node.querySelector('label');
+          if (lab && !box.contains(lab)) question = _clean(lab.textContent);
+        }
+        question = question || labelFor(first);
+        const iso = _startDate(question, answerFor(question, profile, o), profile);
+        if (!iso) continue;
+        answerable++;
+        const [y, m, d] = iso.split('-');
+        let did = false;
+        if (g.m && !String(g.m.value || '').trim()) did = setValue(g.m, m) || did;
+        if (g.d && !String(g.d.value || '').trim()) did = setValue(g.d, d) || did;
+        if (g.y && !String(g.y.value || '').trim()) did = setValue(g.y, y) || did;
+        if (did) filled++;
+      } catch (e) {}
+    }
+
+    // "PLEASE CHECK ONE OF THE BOXES BELOW": a voluntary self-identification
+    // answered with checkboxes (Workday's disability page). Your saved
+    // answer when there is one, else the decline option the form offers;
+    // nothing else is ever ticked here.
+    for (const grp of deepQueryAll(scope, 'fieldset, [role="group"]')) {
+      try {
+        const boxes = Array.prototype.filter.call(grp.querySelectorAll('input[type="checkbox"]'), (c) => isVisible(c));
+        if (boxes.length < 2 || boxes.some((c) => c.checked)) continue;
+        const opts = boxes.map((c) => _clean(labelFor(c) || c.value));
+        const legend = grp.querySelector('legend');
+        const topic = (legend ? _clean(legend.textContent) : '') + ' ' + opts.join(' ') + ' ' + (grp.getAttribute('data-automation-id') || '');
+        if (!/disabilit|veteran|gender|ethnic|\brace\b|self.?identif|sexual|lgbt|pronoun/i.test(topic)) continue;
+        const P = normaliseProfile(profile || {});
+        const saved = /disabilit/i.test(topic) ? P.disability : /veteran/i.test(topic) ? (P.veteran || P.veteran_status) : '';
+        let k = saved ? opts.findIndex((t) => optionMatches(t, saved) || optionStartsWith(t, saved)) : -1;
+        if (k < 0) { const dec = opts.map((t, i) => (_isDecline(t) ? i : -1)).filter((i) => i >= 0); k = dec.length === 1 ? dec[0] : -1; }
+        if (k < 0) continue;
+        answerable++;
+        boxes[k].click();
+        filled++;
+      } catch (e) {}
+    }
+
+    // YES/NO ASKED WITH TWO BUTTONS.
+    //
+    // Ashby shows a Yes/No question as a pair of buttons over a hidden
+    // checkbox. The loop above skips buttons, so every such question was
+    // left blank, the site refused the application, and the job came back
+    // as "Needs you". Each pair is answered exactly like a Yes/No radio
+    // group: from the field's own question, and only with a real answer.
+    const pressed = new Set();
+    for (const box of deepQueryAll(scope, '[class*="yesno" i]')) {
+      if (o.shouldContinue && !o.shouldContinue()) break;
+      try {
+        const buttons = Array.prototype.filter.call(box.querySelectorAll('button'), (b) => /^(yes|no)$/i.test(_clean(b.textContent)));
+        if (buttons.length !== 2 || buttons.some((b) => pressed.has(b)) || !isVisible(buttons[0])) continue;
+        if (buttons.some((b) => b.getAttribute('aria-pressed') === 'true' || b.getAttribute('aria-checked') === 'true'
+          || /active|selected|checked/i.test(String(b.className || '')))) { alreadySet++; continue; }
+        let question = '';
+        for (let node = box.parentElement, i = 0; node && i < 3 && !question; node = node.parentElement, i++) {
+          const head = node.querySelector('label, legend, [class*="title" i], [class*="question" i], [class*="label" i]');
+          const t = head && !box.contains(head) ? _clean(head.textContent) : '';
+          if (t && !/^(yes|no)$/i.test(t)) question = t;
+        }
+        if (!question) continue;
+        const value = yesNoFor(_withListedPlaces(box, question), profile);
+        if (!/^(yes|no)$/i.test(String(value || '').trim())) continue;
+        answerable++;
+        const b = buttons.find((x) => _clean(x.textContent).toLowerCase() === String(value).trim().toLowerCase());
+        buttons.forEach((x) => pressed.add(x));
+        b.click();
+        filled++;
       } catch (e) { /* one bad field must never abort the pass */ }
     }
     // answerable = fields we had an answer for; alreadySet = of those, the
@@ -1042,11 +2687,63 @@
 
   // Shared profile loader: Job Genie profile merged with the autofill
   // engine's editable copy (the latter wins for fields the user set).
+  // The employer named in a job link: greenhouse.io/<employer>, a
+  // Greenhouse form's for=<employer>, lever.co, ashbyhq.com, a Workday
+  // tenant. '' when the link does not say.
+  function _employerToken(url) {
+    try {
+      const u = new URL(String(url || ''));
+      const host = u.hostname.toLowerCase(), seg = u.pathname.split('/').filter(Boolean);
+      if (/(^|\.)greenhouse\.io$/.test(host)) return (u.searchParams.get('for') || (seg[0] && !/^(embed|users|schedule)$/i.test(seg[0]) ? seg[0] : '')).toLowerCase();
+      if (/(^|\.)(lever\.co|ashbyhq\.com)$/.test(host)) return (seg[0] || '').toLowerCase();
+      const wd = host.match(/^([a-z0-9-]+)\.wd\d+\.myworkday(?:jobs|site)\.com$/);
+      return wd ? wd[1] : '';
+    } catch (e) { return ''; }
+  }
+  // How many applications Job Genie submitted to this page's employer in
+  // the last year, so "Have you applied to us before?" is answered from
+  // the record: a second application to the same employer is a Yes.
+  function _submittedHere(submitted) {
+    let here = '';
+    try { here = _employerToken(location.href); } catch (e) {}
+    if (!here) return 0;
+    let n = 0;
+    const now = Date.now(), cur = String((typeof location !== 'undefined' && location.href) || '').split(/[?#]/)[0];
+    for (const [url, at] of Object.entries(submitted || {})) {
+      if (now - (Number(at) || 0) > 365 * 864e5) continue;
+      if (String(url).split(/[?#]/)[0] === cur) continue;
+      if (_employerToken(url) === here) n++;
+    }
+    return n;
+  }
+
   function loadProfile() {
     return new Promise((resolve) => {
       try {
-        chrome.storage.local.get(['ats_profile', 'ua_profile'], (r) => {
-          resolve(Object.assign({}, (r && r.ats_profile) || {}, (r && r.ua_profile) || {}));
+        chrome.storage.local.get(['ats_profile', 'ua_profile', 'jg_submitted'], (r) => {
+          const stored = (r && r.ats_profile) || {};
+          const here = _submittedHere(r && r.jg_submitted);
+          // With LazyApply installed its answers win, so both tools answer alike.
+          const done = async (base) => {
+            const shared = global.JGLazy ? await global.JGLazy.answers() : {};
+            const own = Object.assign({}, base || {}, (r && r.ua_profile) || {});
+            const list = shared.work_authorized_countries;
+            if (list) {
+              const mine = own.work_authorized_countries;
+              shared.work_authorized_countries = Array.from(new Set([].concat(Array.isArray(mine) ? mine : [], list)));
+            }
+            if (shared.sponsorship_required) shared.sponsorship_required = /^(yes|true)$/i.test(shared.sponsorship_required);
+            resolve(Object.assign(own, shared, here ? { _appliedHere: here } : {}));
+          };
+          if (stored.first_name || stored.firstName || stored.email) { done(stored); return; }
+          // Nothing saved in this browser yet: the background loads it
+          // from your account, so a form is never filled from nothing.
+          try {
+            chrome.runtime.sendMessage({ action: 'JG_PROFILE_GET' }, (resp) => {
+              void chrome.runtime.lastError;
+              done((resp && resp.profile) || stored);
+            });
+          } catch (e) { done(stored); }
         });
       } catch (e) {
         resolve({});
@@ -1073,8 +2770,8 @@
     // is on -- runAutoFlow checks this toggle first -- so they cannot act
     // on their own.
     'linkedin_autoadvance_enabled',
-    'linkedin_autosubmit_enabled',
-    'followup_enabled',
+    // Submission requires an explicit opt-in.
+    // Follow-up messages require an explicit opt-in.
   ]);
 
   function isToggleOn(key) {
@@ -1096,12 +2793,13 @@
   global.AutofillCore = {
     __jg: true,
     labelFor, questionFor, answerFor, yesNoFor, isYesNoOptions, fillContainer, loadProfile, isToggleOn, DEFAULT_ON,
-    authorisedCountries, countryInQuestion, authorisedForQuestion,
-    setValue, valueFitsField, fillSelect, fillRadioGroup, fillCustomDropdown,
-    isVisible, optionMatches, escapeSelector, DEFAULTS,
+    authorisedCountries, countryInQuestion, authorisedForQuestion, _citizenshipCodes, deepQueryAll, isForeignUi, isTrapField,
+    normaliseProfile, _fieldOfStudy, _degreeLevel,
+    setValue, valueFitsField, fillSelect, fillRadioGroup, fillCustomDropdown, chooseOption, HOW_HEARD,
+    isVisible, optionMatches, optionStartsWith, soleMatch, escapeSelector, DEFAULTS, _isDecline,
     // Exported so the boundary between "motivation" and "claim", and the
     // length clamp, can be asserted directly rather than through a DOM.
-    _isMotivationQuestion, _clampToMaxLength, _nationalPhone,
+    _isMotivationQuestion, _clampToMaxLength, _nationalPhone, _dialCodeBeside,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.AutofillCore;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));
