@@ -93,7 +93,7 @@ chk('no docProps (no author/generator)',!/docProps/.test(listing),listing);
 
 console.log('\n=== TEXT HYGIENE ===');
 chk('no en or em dash anywhere',!/[–—]/.test(flat),JSON.stringify((flat.match(/.{0,25}[–—].{0,25}/)||[''])[0]));
-chk('phone is the tested format',/\+353 087 426 1508/.test(flat),(flat.match(/\+353[^|\n]*/)||[''])[0]);
+chk('phone is the tested format',/\+353 87 426 1508/.test(flat),(flat.match(/\+353[^|\n]*/)||[''])[0]);
 chk('no unfilled placeholder',!/\[insert|\{\{|\bTBD\b/i.test(flat),'a prompt instruction reached the document');
 chk('no "with a ability" style wreckage',!/\b(with|and)\s+(a|an)\s+(ability|experience)\b/i.test(flat)&&!/\bwith\s+in\b/i.test(flat),flat.slice(0,200));
 

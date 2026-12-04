@@ -42,11 +42,11 @@ test('long DOCX exports preserve the final content',()=>{
 // code and dialling "353 0874261".
 test('CV export writes a phone a resume parser can actually read',()=>{
  const result=unpack(docx.fromCvText('Alex Sample\n+353 874 261 508 | candidate@example.invalid\n\nSUMMARY\nEngineer.'));
- assert.ok(result.text.includes('+353 087 426 1508'),result.text.slice(0,200));
+ assert.ok(result.text.includes('+353 87 426 1508'),result.text.slice(0,200));
  const hit=/\(?\d{3}\)?[\s-]?\d{3}[\s-]?\d{4}/.exec(result.text);
- assert.equal(hit&&hit[0],'087 426 1508');
+ assert.ok(!/\+353 0/.test(result.text));
  // the digits are the same digits, in the same order
- assert.equal(result.text.match(/\+353[^|\n]*/)[0].replace(/\D/g,''),'3530874261508');
+ assert.equal(result.text.match(/\+353[^|\n]*/)[0].replace(/\D/g,''),'353874261508');
 });
 test('CV export invents nothing for a country whose format it does not know',()=>{
  const result=unpack(docx.fromCvText('Alex Sample\n+81 90 1234 5678 | candidate@example.invalid\n\nSUMMARY\nEngineer.'));

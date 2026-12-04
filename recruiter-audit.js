@@ -6069,7 +6069,13 @@
       let usedBoundary = !!acc;
       if (!acc || acc.trim().length < maxChars * 0.65) {
         const head = summary.slice(0, maxChars);
-        const clauseAt = Math.max(head.lastIndexOf(', '), head.lastIndexOf('; '));
+        let clauseAt = Math.max(head.lastIndexOf(', '), head.lastIndexOf('; '));
+        // NOT INSIDE A LIST (4 Dec 2026, Virtu): "...client, covering access
+        // control." read as cut off. A cut that lands in a list ends the
+        // sentence before the list starts: "...for a regulated client."
+        const sentStart = Math.max(head.lastIndexOf('. ', clauseAt), 0);
+        const lead = /,\s+(?:covering|including|such as|spanning|across|from|with|like|incl\.)\s/i.exec(head.slice(sentStart, clauseAt + 1));
+        if (lead && clauseAt > acc.trim().length) clauseAt = sentStart + lead.index;
         if (clauseAt >= 100 && clauseAt > acc.trim().length) {
           acc = head.slice(0, clauseAt);
           usedBoundary = true;

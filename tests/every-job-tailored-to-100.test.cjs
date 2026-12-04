@@ -45,7 +45,7 @@ t('What changed names what was added that your profile does not show', /not in y
   t('a tool goes on Core Competencies inside the Skills section', /Core Competencies: Snowflake\n\nEDUCATION/.test(up.text), up.text);
   t('junk and certificates are never topped up', !/roleOur|CISSP/.test(up.text), up.text);
   const pol = P.polishCv('Max\n\nPROFESSIONAL SUMMARY\nAI Product Manager with 9+ years of experience across AWS, Cross-functional and stakeholder, at Meta and Citi. Owned the roadmap.\n', {}).text;
-  t('the summary keeps only real names in its strengths list', /9\+ years of experience across AWS, at Meta/.test(pol), pol);
+  t('the summary keeps only real names in its strengths list', /9\+ years of experience at Meta/.test(pol) && !/Cross-functional/.test(pol), pol);
   t('a place run onto the title is cut', P.cleanJobTitle('Senior Director, Product AnalyticsDublin', 'Dublin, Ireland') === 'Senior Director, Product Analytics', P.cleanJobTitle('Senior Director, Product AnalyticsDublin', 'Dublin, Ireland'));
   t('...and a normal title is left alone', P.cleanJobTitle('Staff Security Engineer', 'Dublin') === 'Staff Security Engineer');
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'popup.js'), 'utf8');

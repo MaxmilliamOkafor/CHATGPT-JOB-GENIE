@@ -1684,7 +1684,7 @@ class ATSTailor {
             if (CvPolish.noTagTails) g.cv = CvPolish.noTagTails(g.cv);
             const ob = CvPolish.onlyBackedSkills(g.cv, { profileText: profileText.length > 200 ? profileText : '', company: this._employerName(), keep: asked });
             if (ob.dropped.length) { g.cv = ob.text; console.log('[ATS Tailor] skills your profile does not back, left off:', ob.dropped.join(', ')); }
-            if (CvPolish.recruiterFinish) g.cv = CvPolish.recruiterFinish(g.cv);
+            if (CvPolish.recruiterFinish) g.cv = CvPolish.recruiterFinish(g.cv, { keep: asked, jobDescription: jdText, experience: exp, jobTitle: (this.currentJob && this.currentJob.title) || '' });
           } catch (e) { console.warn('[ATS Tailor] final CV pass skipped:', e && e.message); }
         }
         // 100%: whatever the posting asks for and the CV still lacks after

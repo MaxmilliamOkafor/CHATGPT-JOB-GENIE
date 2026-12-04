@@ -10,7 +10,7 @@ const R = require(path.join(DIR, 'recruiter-audit.js'));
 console.log = log;
 let JSZip; try { JSZip = require('jszip'); } catch (e) {}
 
-const loc = (where) => R.ensureTruthfulLocation('Max Okafor\nVP\nDublin, Ireland  |  +353 087 426 1508  |  max@gmail.com\n', 'Dublin, Ireland', where, 'EU citizen', {}).text.split('\n')[2];
+const loc = (where) => R.ensureTruthfulLocation('Max Okafor\nVP\nDublin, Ireland  |  +353 87 426 1508  |  max@gmail.com\n', 'Dublin, Ireland', where, 'EU citizen', {}).text.split('\n')[2];
 t('"Uk - London, IN" is London, United Kingdom', /Relocating to London, United Kingdom  \|/.test(loc('Uk - London, IN')), loc('Uk - London, IN'));
 t('"UK - London" too', /Relocating to London, United Kingdom/.test(loc('UK - London')));
 t('"Hybrid - London, England, United Kingdom; Manchester" too', /Relocating to London, United Kingdom/.test(loc('Hybrid - London, England, United Kingdom; Manchester')));
@@ -18,10 +18,10 @@ t('"Berlin, Germany (Hybrid)" is still Berlin, Germany', /Relocating to Berlin, 
 t('a job in your own country needs no note', !/Relocating/.test(loc('Cork, Ireland')));
 
 const cv = ['Maxmilliam Okafor', 'VP, Advanced Development Floor Care',
-  'Dublin, Ireland  |  Relocating to London, United Kingdom  |  +353 087 426 1508  |  maxokafordev@gmail.com  |  EU citizen, no visa sponsorship needed',
+  'Dublin, Ireland  |  Relocating to London, United Kingdom  |  +353 87 426 1508  |  maxokafordev@gmail.com  |  EU citizen, no visa sponsorship needed',
   'https://linkedin.com/in/maxokafor  |  https://github.com/MaxmilliamOkafor  |  https://maxmilliamlabs-ai.web.app', '',
   'PROFESSIONAL SUMMARY', 'Software engineer.', '', 'PROFESSIONAL EXPERIENCE', 'Meta  |  January 2023 - Present', 'Software Engineer  |  Dublin, Ireland', '• Did things.'].join('\n');
-const short = ['Ann Lee', 'Analyst', 'Dublin, Ireland  |  +353 087 426 1508  |  ann@x.ie', 'https://linkedin.com/in/annlee', '', 'PROFESSIONAL SUMMARY', 'Analyst.'].join('\n');
+const short = ['Ann Lee', 'Analyst', 'Dublin, Ireland  |  +353 87 426 1508  |  ann@x.ie', 'https://linkedin.com/in/annlee', '', 'PROFESSIONAL SUMMARY', 'Analyst.'].join('\n');
 
 (async () => {
   if (!JSZip) { console.log('SKIP docx checks: jszip not installed'); }
@@ -41,10 +41,10 @@ const short = ['Ann Lee', 'Analyst', 'Dublin, Ireland  |  +353 087 426 1508  |  
     t('the right to work reads "EU work authorised"', h.lines.some((l) => /\|  ?EU work authorised$/.test(l) || /EU work authorised/.test(l)) && !h.lines.some((l) => /visa sponsorship/i.test(l)), JSON.stringify(h.lines));
     t('LinkedIn keeps https:// for the ATS profile check', h.lines.some((l) => /https:\/\/linkedin\.com\/in\/maxokafor/.test(l)));
     t('every link still opens the full address', /Target="https:\/\/github\.com\/MaxmilliamOkafor"/.test(h.rels) && /Target="https:\/\/maxmilliamlabs-ai\.web\.app"/.test(h.rels));
-    t('the phone keeps the format job sites read', h.lines.some((l) => l.includes('+353 087 426 1508')));
+    t('the phone keeps the format job sites read', h.lines.some((l) => l.includes('+353 87 426 1508')));
     t('the right to work is said once', h.lines.join(' ').split(/citizen|sponsorship/i).length <= 3);
     const s2 = await header(short);
-    t('a header that already fits is left as it was', s2.lines.length === 2 && s2.lines[0] === 'Dublin, Ireland  |  +353 087 426 1508  |  Email: ann@x.ie', JSON.stringify(s2.lines));
+    t('a header that already fits is left as it was', s2.lines.length === 2 && s2.lines[0] === 'Dublin, Ireland  |  +353 87 426 1508  |  ann@x.ie', JSON.stringify(s2.lines));
   }
   // The follow-up asks Apollo when only a stand-in inbox is in To.
   const pop = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');

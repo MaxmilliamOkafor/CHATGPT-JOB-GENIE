@@ -17,7 +17,7 @@ const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'au
 t('a "which tools do you have experience with" checkbox list is answered from the profile', /WHICH SCRIPTING LANGUAGES DO YOU HAVE EXPERIENCE WITH/.test(src) && /_toolEvidence\(profile\)/.test(src));
 const line = (l) => P.polishCv('Max\nEngineer\n\nPROFESSIONAL SUMMARY\n' + l + '\n\nSKILLS\nProgramming: Python', {}).text.split('\n')[4];
 const s1 = line('Software Engineer with 9+ years of experience across Python and Vulnerability, at Meta and Citi. Led work.');
-t('a cut-off word leaves the summary', !/Vulnerability/.test(s1) && /across Python, at Meta/.test(s1), s1);
+t('a cut-off word leaves the summary', !/Vulnerability/.test(s1) && /9\+ years of experience at Meta/.test(s1), s1);
 const s2 = line('Engineer with 9+ years of experience across AWS, Terraform and Incident Response, at Meta. Led work.');
 t('real names stay in the summary', /AWS, Terraform and Incident Response/.test(s2), s2);
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');

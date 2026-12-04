@@ -70,7 +70,7 @@ const head = items.filter((i) => i.size <= 9 && i.y > items.find((x) => x.text =
 t('the contact details take two lines', head.length === 2, head.map((i) => i.text).join(' / '));
 t('a detail is never split ("US work" / "authorised")', head.some((i) => /US work authorised/.test(i.text)) && !head.some((i) => /^authorised/.test(i.text.trim())), head.map((i) => i.text).join(' / '));
 t('links drop "https://www." and still read as links', head.some((i) => /linkedin\.com\/in\/maxokafor/.test(i.text)) && !head.some((i) => /https?:\/\//.test(i.text)), head.map((i) => i.text).join(' / '));
-t('nothing in the header is lost', ['Dublin, Ireland', 'Relocating to New York', '+353 087 426 1508', 'max@example.com', 'US work authorised', 'github.com/MaxmilliamOkafor', 'maxmilliamlabs-ai.web.app'].every((x) => head.some((i) => i.text.indexOf(x) !== -1)), head.map((i) => i.text).join(' / '));
+t('nothing in the header is lost', ['Dublin, Ireland', 'Relocating to New York', '+353 87 426 1508', 'max@example.com', 'US work authorised', 'github.com/MaxmilliamOkafor', 'maxmilliamlabs-ai.web.app'].every((x) => head.some((i) => i.text.indexOf(x) !== -1)), head.map((i) => i.text).join(' / '));
 const short = TextPdf.layoutCv('Max Okafor\nEngineer\nDublin | max@example.com\n\nSUMMARY\nHello there.').flat().filter((i) => i.text && i.size === 9);
 t('a short contact line is one line, at full size', short.length === 1 && short[0].size === 9, JSON.stringify(short));
 

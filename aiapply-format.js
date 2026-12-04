@@ -477,6 +477,16 @@
     if (m) return m[1].trim();
     return '';
   }
+  const LEAD_ROLE = /\b(?:lead|leader|manager|head|director|principal|staff|chief|vp|mentor)\b/i;
+  const PEOPLE = /^(?:mentor|mentored|coach|coached|managed a team|hired|line[- ]managed|trained)\b|\bmentor(?:ed|ing)? (?:two|three|four|\d+) (?:junior|engineers)/i;
+  // "Monitoring", "Automation": practices, not the names a letter lists.
+  const PRACTICE = /^(?:monitoring|automation|scripting|security|delivery|execution|communication|leadership|collaboration|testing|documentation|analytics|reporting|operations|management|ci\/cd practices|incident management)$/i;
+  const DOMAIN = [
+    { role: /\bsecurity|infosec|soc\b|threat|vulnerab/i, proof: /on-?call|incident|security|vulnerab|access control|encryption|iso 27001|audit|threat|siem|segmentation|credential/i },
+    { role: /\b(?:sre|reliability|platform|devops|infrastructure)\b/i, proof: /on-?call|incident|reliab|monitor|alert|kubernetes|terraform|deploy|ci\/cd/i },
+    { role: /\bdata (?:engineer|platform)|analytics engineer/i, proof: /pipeline|spark|airflow|warehouse|sql|dbt|etl/i },
+    { role: /\b(?:machine learning|ml|ai)\b.*engineer|data scientist/i, proof: /model|pytorch|tensorflow|ranking|training|inference|llm/i },
+  ];
   /** Rebuilds the letter in AI Apply's format from the CV's own bullets. */
   function letter(oldLetter, ctx) {
     const x = ctx || {};
@@ -500,6 +510,11 @@
       bw.forEach((w) => { if (seen.has(w) || STOP.has(w)) return; seen.add(w); s += Math.min(freq[w] || 0, 3) + (titleWords.has(w) ? 6 : 0); });
       for (let n = 0; n < bw.length - 1; n++) if (bi.has(bw[n] + ' ' + bw[n + 1])) s += 6;
       if (!salesRole && SALES.test(b)) s -= 25;
+      // PROOF OF THE JOB, NOT OF MANAGING PEOPLE (4 Dec 2026, Virtu): the
+      // letter led with "I mentor two junior engineers" for a security role
+      // while the on-call and incident-response bullet sat unused.
+      if (!LEAD_ROLE.test(title) && PEOPLE.test(b)) s -= 12;
+      DOMAIN.forEach((d) => { if (d.role.test(title + ' ' + String(x.jobDescription || '').slice(0, 3000)) && d.proof.test(b)) s += 8; });
       if (/\d/.test(b)) s += 2;
       return s;
     };
@@ -528,7 +543,7 @@
       : q.company === picks[0].company ? 'I also ' + sentence(q.b) + '.' : 'At ' + q.company + ', I ' + sentence(q.b) + '.').join(' ');
     const skillSec = cv.sections.find((s) => /SKILL/.test(s.title));
     const skillList = skillSec ? skillSec.lines.filter((l) => !/^\s*(spoken\s+)?languages?\b|citizenship/i.test(l)).map((l) => l.replace(/^\s*[^:]{1,40}:\s*/, '')).join(',').split(/\s*,\s*/).map((s) => s.trim()).filter((s) => s && s.length < 30 && !/language|citizen/i.test(s)) : [];
-    const topSkills = skillList.filter(hardSkill).filter((s) => freq[s.toLowerCase()] || words(s).some((w) => (freq[w] || 0) > 1)).slice(0, 3);
+    const topSkills = skillList.filter(hardSkill).filter((t) => !PRACTICE.test(t)).filter((s) => freq[s.toLowerCase()] || words(s).some((w) => (freq[w] || 0) > 1)).slice(0, 3);
     const p4 = topSkills.length
       ? 'With hands-on experience in ' + (topSkills.length > 1 ? topSkills.slice(0, -1).join(', ') + ' and ' + topSkills[topSkills.length - 1] : topSkills[0]) + ', I would bring ' + (company || 'your team') + ' someone who has already done this work and can contribute from the first weeks.'
       : 'I would bring ' + (company || 'your team') + ' hands-on experience in the areas this role depends on, and I can contribute from the first weeks.';

@@ -758,8 +758,10 @@
         // One plain word is a real name only when it is a known tool or an
         // acronym: "Vulnerability" was half of "Vulnerability Management".
         && (/\s/.test(x) || /^[A-Z0-9][A-Z0-9+#./-]+$/.test(x) || knownTool(x)));
-      if (good.length === items.length) return m0;
-      if (!good.length) return yrs + (tail === '.' ? '.' : tail.replace(/^, /, ' '));
+      if (good.length === items.length && good.length > 1) return m0;
+      // One name left of a list ("across Python, at Meta") reads as a slip:
+      // the employers carry the sentence on their own.
+      if (good.length <= 1) return yrs + (tail === '.' ? '.' : tail.replace(/^, /, ' '));
       const joined = good.length === 1 ? good[0] : good.slice(0, -1).join(', ') + ' and ' + good[good.length - 1];
       return yrs + ' across ' + joined + tail;
     });
@@ -1788,8 +1790,62 @@
   //    the soft-skills line move to a technical line.
   // 4. "SIEM (SIEM Systems)": a bracket that only repeats the word goes.
   const CLICHE_OPEN = /^(?:demonstrated|showcased|exhibited|displayed|possess(?:ed|es)?|proven|leveraged)\s+(?:a\s+)?(?:strong|solid|deep|thorough|excellent|proven|good|sound)?\s*(?:understanding|knowledge|ability|expertise|experience|proficiency|track record|command)\b/i;
-  function recruiterFinish(text) {
+  // NO ROLE WITHOUT ITS WORK (4 Dec 2026, Virtu): an earlier pass moved the
+  // internship's bullets into the later Citi role, leaving "Junior Analyst"
+  // with a title and dates and nothing under them. Its own bullets come back
+  // from your profile, taken back from the role they were moved to.
+  function restoreEmptyRoles(lines, experience) {
+    const exp = [].concat(experience || []).filter((e) => e && e.title && Array.isArray(e.bullets) && e.bullets.length);
+    if (!exp.length) return lines;
+    const start = lines.findIndex((l) => /^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(l.trim()));
+    if (start === -1) return lines;
+    const prefixLine = lines.find((l) => BULLET.test(l));
+    const prefix = prefixLine ? BULLET.exec(prefixLine)[1] : '- ';
+    for (const e of exp) {
+      let end = start + 1;
+      while (end < lines.length && !isHeading(lines[end].trim())) end++;
+      const title = String(e.title).trim().toLowerCase();
+      const yr = (/(\d{4})/.exec(String(e.startDate || e.dates || '')) || [])[1] || '';
+      let at = -1;
+      for (let i = start + 1; i < end; i++) {
+        const t = lines[i].trim().toLowerCase();
+        if (BULLET.test(lines[i]) || !t.startsWith(title)) continue;
+        const near = lines.slice(Math.max(start, i - 2), i + 3).join(' ');
+        if (yr && near.indexOf(yr) === -1) continue;
+        if (e.company && near.toLowerCase().indexOf(String(e.company).toLowerCase()) === -1) continue;
+        at = i; break;
+      }
+      if (at === -1) continue;
+      let k = at + 1;
+      while (k < end && lines[k].trim() && !BULLET.test(lines[k]) && !/\t/.test(lines[k]) && k - at < 3) k++;
+      // A bullet already under the role: nothing to restore.
+      let j = k; while (j < end && !lines[j].trim()) j++;
+      if (j < end && BULLET.test(lines[j])) continue;
+      const add = [];
+      for (const b of e.bullets.slice(0, 3)) {
+        const own = String(b || '').trim();
+        if (own.length < 30) continue;
+        const moved = lines.findIndex((l, n) => n > start && n < end && BULLET.test(l) && sameAs(BULLET.exec(l)[2], own));
+        if (moved !== -1) { add.push(lines[moved]); lines.splice(moved, 1); if (moved < k) k--; end--; }
+        else add.push(prefix + own.replace(/\.?$/, '.'));
+      }
+      if (add.length) lines.splice(k, 0, ...add);
+    }
+    return lines;
+  }
+
+  function recruiterFinish(text, opts) {
     let lines = String(text || '').split('\n');
+    if (opts && opts.experience) { try { lines = restoreEmptyRoles(lines, opts.experience); } catch (e) {} }
+    // The summary a recruiter reads first: no list of one, no sentence
+    // that stops inside a list.
+    {
+      const h = lines.findIndex((l) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)$/i.test(l.trim()));
+      if (h !== -1 && lines[h + 1]) {
+        lines[h + 1] = scopeThatReads(lines[h + 1])
+          .replace(/,\s+(?:covering|including|such as|spanning)\s+[^,.]{2,40}\.\s*$/i, '.');
+      }
+    }
     const drop = new Set();
     const roles = experienceRoles(lines);
     const body = (i) => BULLET.exec(lines[i])[2];
@@ -1805,14 +1861,58 @@
         if (r.bullets.some((j) => j !== i && !drop.has(j) && overlap(body(i), body(j)) >= 0.2)) drop.add(i);
       }
     }
-    const seen = [];
-    for (const r of roles) {
-      for (const i of r.bullets) {
-        if (drop.has(i)) continue;
-        const b = body(i).replace(/(\d)[\s-]+(?=[a-z])/gi, '$1 ');
-        if (seen.some((x) => sameAs(x, b))) { drop.add(i); continue; }
-        seen.push(b);
-      }
+    // A BULLET LIVES IN ITS OWN ROLE (4 Dec 2026, Virtu). The tailoring
+    // copied the internship's bullets into the later Citi role, and the
+    // older copy went, leaving "Junior Analyst" with a title and nothing
+    // under it. The copy kept is the one in the role with fewest bullets,
+    // and no role is ever left empty.
+    const live = (r) => r.bullets.filter((j) => !drop.has(j)).length;
+    const norm = (i) => body(i).replace(/(\d)[\s-]+(?=[a-z])/gi, '$1 ');
+    const flat = [];
+    roles.forEach((r) => r.bullets.forEach((i) => { if (!drop.has(i)) flat.push({ r, i }); }));
+    const done = new Set();
+    for (const a of flat) {
+      if (done.has(a.i) || drop.has(a.i)) continue;
+      const group = flat.filter((x) => !drop.has(x.i) && (x.i === a.i || sameAs(norm(x.i), norm(a.i))));
+      group.forEach((x) => done.add(x.i));
+      if (group.length < 2) continue;
+      const keep = group.slice().sort((x, y) => live(x.r) - live(y.r) || roles.indexOf(y.r) - roles.indexOf(x.r))[0];
+      const spare = group.filter((x) => x !== keep && live(x.r) > 1);
+      // Every copy is its role's only bullet: the work is shown once all
+      // the same, and the role it was copied into keeps its title and dates.
+      (spare.length ? spare : group.filter((x) => x !== keep)).forEach((x) => drop.add(x.i));
+    }
+    // TWO PAGES (4 Dec 2026, Max: target 2). The current role keeps five
+    // bullets, the next two four, older roles three: the ones that answer
+    // the posting most, in their own order. A bullet that is the only
+    // place a requirement appears is never cut.
+    const o = opts || {};
+    const asked = [].concat(o.keep || []).map((x) => String(x || '').toLowerCase()).filter((x) => x.length > 1);
+    const jdw = new Set(String(o.jobDescription || '').toLowerCase().match(/[a-z][a-z+#/.-]{2,}/g) || []);
+    if (o.cap !== false && roles.length) {
+      const has = (txt, k) => new RegExp('(?:^|[^a-z0-9])' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z0-9])', 'i').test(txt);
+      roles.forEach((r, n) => {
+        const cap = n === 0 ? 5 : n < 3 ? 4 : 3;
+        const keepI = r.bullets.filter((j) => !drop.has(j));
+        if (keepI.length <= cap) return;
+        const scoreOf = (j) => {
+          const t = body(j).toLowerCase();
+          let sc = asked.filter((k) => has(t, k)).length * 4;
+          (t.match(/[a-z][a-z+#/.-]{2,}/g) || []).forEach((w) => { if (jdw.has(w)) sc += 0.3; });
+          if (/\d/.test(t)) sc += 1;
+          if (/secur|infosec|vulnerab|threat/i.test(o.jobTitle || '') && /secur|unsafe|vulnerab|incident|on-?call|access control|encrypt|audit|threat|credential|block/i.test(t)) sc += 3;
+          if (!/\b(?:lead|manager|head|director|principal|staff|chief)\b/i.test(o.jobTitle || '') && /^(?:mentor|coach|trained|hired)\b/i.test(t)) sc -= 6;
+          return sc;
+        };
+        const rest = () => lines.filter((l, k) => !drop.has(k)).join('\n');
+        const ranked = keepI.slice().sort((x, y) => scoreOf(y) - scoreOf(x));
+        for (const j of ranked.slice(cap).reverse()) {
+          if (r.bullets.filter((k) => !drop.has(k)).length <= cap) break;
+          drop.add(j);
+          const t = body(j);
+          if (asked.some((k) => has(t, k) && !has(rest(), k))) drop.delete(j);
+        }
+      });
     }
     lines = lines.filter((l, i) => !drop.has(i));
     // Skills rows.
@@ -1853,8 +1953,77 @@
         addRow('Technical', rest);
       }
       lines = lines.filter((l, i) => !(i > at && i < end && /^\s*[^:]{1,40}:\s*$/.test(l)));
+      lines = skillRowsThatRead(lines);
     }
     return lines.join('\n');
+  }
+
+  // SKILL ROWS A RECRUITER READS (4 Dec 2026, Virtu): "Windows" sat under
+  // Technical and "Linux (Unix)" under Cloud & DevOps; "AWS Transcribe" next
+  // to "AWS" on a security CV; a row of one ("Core Competencies: SIEM").
+  // Operating systems get their own row, a sub-service goes when its
+  // platform is listed, and a row of one joins the row it belongs with.
+  function skillRowsThatRead(input) {
+    let lines = input.slice();
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return lines;
+    let end = at + 1;
+    while (end < lines.length && !SECTION_HEAD.test(lines[end].trim())) end++;
+    const rowRe = /^(\s*([^:]{1,40}):\s*)(.*)$/;
+    const rows = [];
+    for (let i = at + 1; i < end; i++) {
+      const m = rowRe.exec(lines[i]);
+      if (m) rows.push({ i, label: m[2].trim(), items: m[3].split(/\s*,\s*/).filter(Boolean) });
+    }
+    if (!rows.length) return lines;
+    const fixed = (r) => /^(?:spoken\s+)?languages?$|citizenship|certific/i.test(r.label);
+    const OS = /^(?:windows(?: server)?|linux|unix|macos|mac os|ubuntu|red hat|rhel|debian|centos)$/i;
+    const os = [];
+    rows.forEach((r) => {
+      if (fixed(r) || /operating systems?/i.test(r.label)) return;
+      r.items = r.items.flatMap((x) => {
+        const m = /^(linux|unix)\s*\((linux|unix)\)$/i.exec(x.trim());
+        if (m) { os.push(m[1], m[2]); return []; }
+        if (OS.test(x.trim())) { os.push(x.trim()); return []; }
+        return [x];
+      });
+    });
+    const all = rows.flatMap((r) => r.items.map((x) => x.toLowerCase()));
+    rows.forEach((r) => {
+      if (fixed(r)) return;
+      r.items = r.items.filter((x) => {
+        const m = /^(AWS|Azure|GCP|Google Cloud)\s+\S/.exec(x);
+        return !(m && all.indexOf(m[1].toLowerCase()) !== -1 && !/^(?:aws|azure|gcp)\s+(?:security|iam|lambda|eks|ecs|s3|ec2|devops)\b/i.test(x));
+      });
+    });
+    const osRow = rows.find((r) => /operating systems?/i.test(r.label));
+    const osItems = [...new Set(os.map((x) => x.charAt(0).toUpperCase() + x.slice(1)))];
+    if (osItems.length) {
+      if (osRow) osRow.items = [...new Set(osRow.items.concat(osItems))];
+      else {
+        const before = rows.find((r) => /security|technical|tools|core competencies|domain/i.test(r.label)) || rows.find((r) => !fixed(r));
+        rows.splice(rows.indexOf(before) + 1, 0, { i: -1, label: 'Operating Systems', items: osItems });
+      }
+    }
+    const SEC = /secur|siem|ids|ips|edr|soc\b|vulnerab|threat|firewall|iam\b|identity|zero trust|pci|iso 27001|nist|grc|compliance|penetration|encryption|incident|malware|forensic|dependency management|static analysis/i;
+    rows.filter((r) => !fixed(r) && r.items.length === 1 && /core competencies|^technical$|domain|^tools$|other|additional/i.test(r.label)).forEach((r) => {
+      const x = r.items[0];
+      const home = rows.find((q) => q !== r && !fixed(q) && q.items.length && (SEC.test(x) ? /secur/i.test(q.label) : /technical|tools|devops|engineering|core/i.test(q.label)))
+        || rows.find((q) => q !== r && !fixed(q) && q.items.length > 1 && !/professional|soft/i.test(q.label));
+      if (home) { home.items.push(x); r.items = []; }
+    });
+    // Security terms on the Technical row go to Security when there is one.
+    const secRow = rows.find((r) => /^security/i.test(r.label));
+    if (secRow) rows.forEach((r) => {
+      if (r === secRow || fixed(r) || !/^(?:technical|core competencies|domain)/i.test(r.label)) return;
+      const mv = r.items.filter((x) => SEC.test(x));
+      if (mv.length && mv.length < r.items.length) { secRow.items.push(...mv); r.items = r.items.filter((x) => mv.indexOf(x) === -1); }
+      else if (mv.length === r.items.length) { secRow.items.push(...mv); r.items = []; }
+    });
+    const out = rows.filter((r) => r.items.length).map((r) => r.label + ': ' + [...new Set(r.items)].join(', '));
+    const other = lines.slice(at + 1, end).filter((l) => l.trim() && !rowRe.test(l));
+    const tail = end > at + 1 && !lines[end - 1].trim() ? [''] : [];
+    return lines.slice(0, at + 1).concat(out, other, tail, lines.slice(end));
   }
 
   // The letter's proof, in the candidate's voice: a sentence carrying the

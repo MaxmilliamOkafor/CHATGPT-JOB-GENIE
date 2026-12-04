@@ -63,7 +63,7 @@ const LETTER = ['Maxmilliam Okafor', 'Senior Data Analyst', 'Dublin, Ireland  | 
   t('the text a parser reads is the same with or without the signature', signed.text === unsignedText, signed.text.slice(-40) + ' vs ' + unsignedText.slice(-40));
   t('the name is printed in capitals, and still reads as the name', /<w:caps\/>[\s\S]*?Maxmilliam Okafor/.test(d.xml) && signed.text.startsWith('Maxmilliam Okafor'), signed.text.slice(0, 40));
   t('the job title sits under the name', signed.text.split('\n')[1] === 'Senior Data Analyst', signed.text.split('\n')[1]);
-  t('one contact item per line, as a business letter', /\nDublin, Ireland\n\+353 087 426 1508\nmaxokafordev@gmail.com\n/.test(signed.text), signed.text.split('\n').slice(2, 5).join(' / '));
+  t('one contact item per line, as a business letter', /\nDublin, Ireland\n\+353 87 426 1508\nmaxokafordev@gmail.com\n/.test(signed.text), signed.text.split('\n').slice(2, 5).join(' / '));
   t('the block letter has no hairline under the header', !/<w:pBdr>/.test(d.xml), 'border found');
 
   // sizes and the unsigned letter
