@@ -2310,6 +2310,14 @@
       const isInput = el.tagName === 'INPUT';
       const previous = el.value || '';
       if (previous || el.getAttribute('aria-disabled') === 'true') return false;
+      // ALREADY ANSWERED, ONLY ITS SEARCH BOX IS EMPTY (Greenhouse, Tigera,
+      // 4 Dec 2026): a second pass typed "Yes" again beside the chosen "Yes"
+      // chip, found no options left, and the text stayed with the list open.
+      try {
+        const cont = isInput && typeof el.closest === 'function' ? el.closest('[class*="value-container" i], [class*="control" i]') : null;
+        const chip = cont && cont.querySelector('[class*="multi-value__label" i], [class*="single-value" i]');
+        if (chip && String(chip.textContent || '').trim()) return true;
+      } catch (e) {}
       const question = options.question || '';
       const profile = options.profile || null;
       el.click();
@@ -2420,14 +2428,22 @@
         // chip was chosen and the "Yes" typed to search stayed in the box
         // beside it, with "No options" open. Once the widget shows the
         // choice outside its input, the leftover search text is cleared.
+        // Still there live on 4 Dec: the clean-up waited on "typed", and a
+        // synthetic Escape leaves react-select's menu open. Any leftover
+        // text beside a chip that shows the choice goes, and a real blur
+        // closes the menu with the choice kept.
         try {
-          if (isInput && typed && String(el.value || '').trim() && picked) {
+          if (isInput && String(el.value || '').trim() && picked) {
             const cont = typeof el.closest === 'function' ? el.closest('[class*="value-container" i], [class*="control" i], [class*="multi" i]') : null;
-            if (cont && _lower(cont.textContent || '').includes(_lower(picked).slice(0, 20))) {
-              setValue(el, '');
-              el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            const chip = cont && cont.querySelector('[class*="multi-value__label" i], [class*="single-value" i], [class*="chip" i], [class*="tag" i]');
+            if (chip && _lower(chip.textContent || '').includes(_lower(picked).slice(0, 20))) {
+              const d = Object.getOwnPropertyDescriptor(global.HTMLInputElement.prototype, 'value');
+              if (d && d.set) d.set.call(el, ''); else el.value = '';
+              el.dispatchEvent(new Event('input', { bubbles: true }));
+              await new Promise((r) => setTimeout(r, 60));
             }
           }
+          if (isInput && el.getAttribute('aria-expanded') === 'true' && typeof el.blur === 'function') { el.blur(); await new Promise((r) => setTimeout(r, 60)); }
         } catch (e) {}
         const shown = isInput ? (el.value || ((typeof el.closest === 'function' && el.closest('[class*="value-container" i], [class*="control" i]')) || {}).textContent || '') : el.textContent;
         if (chosen.getAttribute('aria-selected') === 'true'

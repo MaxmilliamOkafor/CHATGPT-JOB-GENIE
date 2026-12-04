@@ -742,6 +742,10 @@
     const composed = [];
     for (const el of deepAll('textarea,input[type=text],input:not([type])', 120)) {
       if (!visible(el) || norm(el.value) || el.readOnly || el.disabled) continue;
+      // A DROPDOWN'S SEARCH BOX IS NOT A TEXT FIELD (Greenhouse, Tigera, 4
+      // Dec 2026): once "Yes" was chosen, its emptied search box got the
+      // saved "Yes" typed in again, and the list stood open on "No options".
+      if (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') || /select__input|-input$/i.test(el.className || '')) continue;
       const label = labelOf(el);
       if (!label) continue;
       if (core.isTrapField && core.isTrapField(el, label)) continue;   // a bot trap: never filled

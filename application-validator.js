@@ -115,7 +115,7 @@
     // react-select style: an element whose class mentions singleValue /
     // selected shows the chosen option's text.
     const valueEl = box.querySelector(
-      '[class*="singleValue" i], [class*="single-value" i], [class*="selectedValue" i], [class*="selected-option" i]'
+      '[class*="singleValue" i], [class*="single-value" i], [class*="selectedValue" i], [class*="selected-option" i], [class*="multi-value__label" i], [class*="multiValue" i]'
     );
     if (valueEl && valueEl.textContent.trim()) return true;
     // Generic: aria-activedescendant or a non-placeholder rendered value.
