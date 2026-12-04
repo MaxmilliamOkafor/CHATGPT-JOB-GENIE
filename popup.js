@@ -821,6 +821,7 @@ class ATSTailor {
 
           // Restore last job/documents for preview continuity
           this.currentJob = result.ats_lastJob || this.currentJob;
+          if (result.ats_lastJob && result.ats_lastJob.company) this._lastJobCompany = result.ats_lastJob.company;
           if (result.ats_lastGeneratedDocuments) {
             this.generatedDocuments = { ...this.generatedDocuments, ...result.ats_lastGeneratedDocuments };
           }
@@ -1528,6 +1529,15 @@ class ATSTailor {
     return this._myStories;
   }
 
+  // The employer of the documents on screen, even after the page scan
+  // cleared the job (the panel reopened on another tab): the junk filter
+  // needs it to know "Paddlers" is not a skill (4 Dec).
+  _employerName() {
+    const c = (this.currentJob && this.currentJob.company) || '';
+    if (c) { this._lastJobCompany = c; return c; }
+    return this._lastJobCompany || '';
+  }
+
   prepareDocumentText() {
     if (!this.generatedDocuments || typeof DocxGenerator === 'undefined') return;
     // THE LAST PASS FOR THE READER RUNS LAST (cv-polish.js). It ran where
@@ -1589,7 +1599,7 @@ class ATSTailor {
         // profile does not show yet still goes on the skills section, and
         // "What changed" names it so you can prepare to talk about it.
         {
-          const co = (this.currentJob && this.currentJob.company) || '';
+          const co = this._employerName();
           const CRED = CvPolish.CREDENTIAL || null;
           const backed = (t) => !CvPolish.backedByProfile || profileText.length <= 200 || CvPolish.backedByProfile(t, profileText, co);
           asked = asked.filter((t) => !(CvPolish.junkTerm && CvPolish.junkTerm(t, co)) && !(CRED && CRED.test(String(t)) && !backed(t)));
@@ -1601,7 +1611,7 @@ class ATSTailor {
           : (meaningful(ownCv) ? ownCv : profileText);
         if (g.cv) {
           const polished = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], asked, careerFocus: this._careerFocus || "", profileText: profileText.length > 200 ? profileText : '', usJob: usStyle, authorisedFor,
-            company: (this.currentJob && this.currentJob.company) || '', posting: jdText });
+            company: this._employerName(), posting: jdText });
           if (!this._polishChanges) this._polishChanges = new Set();
           (polished.changes || []).forEach((t) => this._polishChanges.add(t));
           g.cv = polished.text;
@@ -1650,28 +1660,39 @@ class ATSTailor {
             if (CvPolish.keepYourFacts) g.cv = CvPolish.keepYourFacts(g.cv, own).text;
             if (CvPolish.bulletsForTheJob) g.cv = CvPolish.bulletsForTheJob(g.cv, { asked, jobDescription: jdText, jobTitle: (this.currentJob && this.currentJob.title) || '' }).text;
             if (CvPolish.noTagTails) g.cv = CvPolish.noTagTails(g.cv);
-            const ob = CvPolish.onlyBackedSkills(g.cv, { profileText: profileText.length > 200 ? profileText : '', company: (this.currentJob && this.currentJob.company) || '', keep: asked });
+            const ob = CvPolish.onlyBackedSkills(g.cv, { profileText: profileText.length > 200 ? profileText : '', company: this._employerName(), keep: asked });
             if (ob.dropped.length) { g.cv = ob.text; console.log('[ATS Tailor] skills your profile does not back, left off:', ob.dropped.join(', ')); }
           } catch (e) { console.warn('[ATS Tailor] final CV pass skipped:', e && e.message); }
+        }
+        // 100%: whatever the posting asks for and the CV still lacks after
+        // every pass goes on the Skills section (4 Dec 2026).
+        if (g.cv && asked.length && CvPolish.topUpSkills) {
+          try {
+            const left = this.calculateMatchScore(g.cv, { all: asked }).missingKeywords || [];
+            if (left.length) {
+              const up = CvPolish.topUpSkills(g.cv, left, { company: this._employerName() });
+              if (up.added.length) { g.cv = up.text; console.log('[ATS Tailor] added to Skills for 100%:', up.added.join(', ')); }
+            }
+          } catch (e) { console.warn('[ATS Tailor] 100% top-up skipped:', e && e.message); }
         }
         if (g.coverLetter) {
           const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
           const loc = [p.city, p.country].filter(Boolean).join(', ') || p.location || '';
           g.coverLetter = CvPolish.polishLetter(g.coverLetter, { usStyle, name, location: loc, email: p.email || '', phone: p.phone || '',
             linkedin: p.linkedin_url || p.linkedin || '', portfolio: p.portfolio_url || p.website || p.portfolio || '',
-            company: (this.currentJob && this.currentJob.company) || '', jobTitle: (this.currentJob && this.currentJob.title) || '', cvText: g.cv || '', jobLocation: where, authorisedFor,
+            company: this._employerName(), jobTitle: (this.currentJob && this.currentJob.title) || '', cvText: g.cv || '', jobLocation: where, authorisedFor,
             profileText: profileText.length > 200 ? profileText : '',
             jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '' });
           if (this._openingStory && typeof LetterStory !== 'undefined') {
             g.coverLetter = LetterStory.applyOpening(g.coverLetter, this._openingStory, {
-              title: (this.currentJob && this.currentJob.title) || '', company: (this.currentJob && this.currentJob.company) || '' });
+              title: (this.currentJob && this.currentJob.title) || '', company: this._employerName() });
           }
           // Never a letter of seventy words: proof and what you would bring, from the CV.
           if (CvPolish.letterFloor) g.coverLetter = CvPolish.letterFloor(g.coverLetter, { cvText: g.cv || '', jobTitle: (this.currentJob && this.currentJob.title) || '',
-            company: (this.currentJob && this.currentJob.company) || '', jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '' });
+            company: this._employerName(), jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '' });
           // Their need, then your proof: the posting's requirement in front of
           // the work that shows it.
-          if (CvPolish.openWithThem) g.coverLetter = CvPolish.openWithThem(g.coverLetter, { company: (this.currentJob && this.currentJob.company) || '' });
+          if (CvPolish.openWithThem) g.coverLetter = CvPolish.openWithThem(g.coverLetter, { company: this._employerName() });
           if (CvPolish.needThenProof) g.coverLetter = CvPolish.needThenProof(g.coverLetter, { asked, jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '', jobTitle: (this.currentJob && this.currentJob.title) || '' });
           // Where you are and when you can start, once, from the profile.
           if (CvPolish.availabilityLine) {
@@ -6169,7 +6190,7 @@ class ATSTailor {
 
   /** The same, across priority tiers: a higher tier keeps the requirement. */
   canonicaliseTiers(keywordsObj) {
-    ATSTailor._employerWord = String((this.currentJob && this.currentJob.company) || '').replace(/,?\s+(?:inc|ltd|llc|plc|gmbh|corp)\.?$/i, '').toLowerCase().trim();
+    ATSTailor._employerWord = String((this._employerName ? this._employerName() : (this.currentJob && this.currentJob.company)) || '').replace(/,?\s+(?:inc|ltd|llc|plc|gmbh|corp)\.?$/i, '').toLowerCase().trim();
     const TX = typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy
       : (typeof window !== 'undefined' ? window.KeywordTaxonomy : null);
     const obj = keywordsObj || {};
@@ -8430,6 +8451,10 @@ class ATSTailor {
     return (Array.isArray(list) ? list : []).filter((kw) => {
       const k = String(kw == null ? '' : kw).toLowerCase().trim();
       if (!k || junk.has(k)) return false;
+      // Words glued off the page ("roleOur", "doLead") from a list saved
+      // before the reader was fixed: never counted (4 Dec).
+      if (typeof CvPolish !== 'undefined' && CvPolish.junkTerm && CvPolish.junkTerm(String(kw).trim(), this._employerWord || '')) return false;
+      if (/^[a-z]+(?:er|or|ers)s?$/.test(k) && this._employerWord && k.indexOf(this._employerWord) === 0) return false;
       if (this.isCriterion(kw)) return false;
       // A date or a word that names no skill ("June 2025", "IP",
       // "Information", "Programming"), and the employer's own name (6 Nov):
@@ -8536,7 +8561,7 @@ class ATSTailor {
    * OPTIMIZED: Calculate match score with single-pass matching
    */
   calculateMatchScore(cvText, keywords) {
-    ATSTailor._employerWord = String((this.currentJob && this.currentJob.company) || '').replace(/,?\s+(?:inc|ltd|llc|plc|gmbh|corp)\.?$/i, '').toLowerCase().trim();
+    ATSTailor._employerWord = String((this._employerName ? this._employerName() : (this.currentJob && this.currentJob.company)) || '').replace(/,?\s+(?:inc|ltd|llc|plc|gmbh|corp)\.?$/i, '').toLowerCase().trim();
     const asked = ATSTailor.requirementsOnly(keywords?.all || []);
     const result = window.DynamicScore.calculateDynamicMatch(cvText, asked);
     let matched = result.matched || [], missing = result.missing || [], score = result.score;
@@ -8952,6 +8977,10 @@ class ATSTailor {
         }
       }
       if (at === -1) continue;                    // satisfied somewhere else on the page
+      // "Cross-functional Collaboration (Cross Functional)": the same words
+      // again in brackets help no search and read as a typo (4 Dec).
+      const bare = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (bare(carriedBy) === bare(want) || ['collaboration', 'skills', 'teamwork', 'working'].some((w) => bare(carriedBy) === bare(want) + w || bare(want) === bare(carriedBy) + w)) continue;
 
       // Pair it in place, once.
       const re = new RegExp('(^|[:,]\\s*)(' + esc(carriedBy).replace(/\s+/g, '\\s+') + ')(?=\\s*(?:,|$))', 'i');

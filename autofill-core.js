@@ -819,6 +819,16 @@
     return out;
   }
 
+  // Everything the profile says you have worked with, lower-cased.
+  function _toolEvidence(profile) {
+    try {
+      const p = profile || {};
+      const parts = [p.skills, p.technical_skills, p.base_cv, p.summary, p.professional_experience || p.work_experience || p.experience,
+        p.relevant_projects || p.projects, p.certifications, p.cvText];
+      return parts.map((x) => (typeof x === 'string' ? x : x ? JSON.stringify(x) : '')).join(' ').toLowerCase();
+    } catch (e) { return ''; }
+  }
+
   function answerFor(label, p, opts) {
     const o = { ...(opts || {}) };
     const raw = String(label || '');
@@ -1041,7 +1051,11 @@
     }
     // What you earn now is not what you expect: never the expected figure.
     if (/current (?:compensation|salary|pay|ctc|base|package)|present (?:salary|compensation)/.test(l)) return _salary(P.current_salary || P.current_compensation);
-    if (/salary|compensation|desired pay|expected pay|rate/.test(l)) return _salary(P.expected_salary);
+    // "On a scale of 1-10, how would you rate your proficiency in Unix" is a
+    // self-rating, not pay: it got "60,000" on Virtu/Greenhouse (4 Dec).
+    // A rating is yours to give, so it is left for you.
+    if (/scale of|\b1\s*(?:-|–|to)\s*(?:5|10)\b|rate your|rate each|how would you rate|out of (?:5|10)\b/.test(l)) return '';
+    if (/salary|compensation|desired pay|expected pay|\b(?:day|daily|hourly|contract|pay) rate\b|^rate\b/.test(l)) return _salary(P.expected_salary);
     if (HOW_HEARD.test(l) && !/open source/.test(l)) return P.how_heard || DEFAULTS.howHeard;
     if (/gender|\bsex\b|pronoun/.test(l)) return P.gender || DEFAULTS.gender;
     // The other two EEO questions. Same reasoning as gender and
@@ -2719,6 +2733,30 @@
         answerable++;
         boxes[k].click();
         filled++;
+      } catch (e) {}
+    }
+
+    // "WHICH SCRIPTING LANGUAGES DO YOU HAVE EXPERIENCE WITH?" (4 Dec, Virtu
+    // on Greenhouse): a checkbox list of tools. Every option your profile
+    // names is ticked (Python, Bash); one it does not name is left for you.
+    for (const grp of deepQueryAll(scope, 'fieldset, [role="group"]')) {
+      try {
+        const boxes = Array.prototype.filter.call(grp.querySelectorAll('input[type="checkbox"]'), (c) => isVisible(c) || isVisible(c.parentElement));
+        if (boxes.length < 2 || boxes.some((c) => c.checked)) continue;
+        const legend = grp.querySelector('legend');
+        const q = legend ? _clean(legend.textContent) : '';
+        if (!/experience (?:with|in|using)|have you used|do you (?:use|know)|familiar with|worked with|proficient in|skills? (?:do|have)|which (?:of the following )?(?:tools|languages|technologies|frameworks|platforms|programming|scripting|cloud)/i.test(q)) continue;
+        if (/disabilit|veteran|gender|ethnic|\brace\b|self.?identif|sexual|pronoun|agree|consent|marketing/i.test(q)) continue;
+        const ev = _toolEvidence(profile);
+        if (!ev) continue;
+        let ticked = 0;
+        for (const c of boxes) {
+          const name = _clean(labelFor(c) || '');
+          if (!name || name.length > 40 || /^(?:none|other|n\/a)/i.test(name)) continue;
+          const re = new RegExp('(?:^|[^a-z0-9+#])' + name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z0-9+#])');
+          if (re.test(ev)) { c.click(); ticked++; }
+        }
+        if (ticked) { answerable++; filled++; }
       } catch (e) {}
     }
 

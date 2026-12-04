@@ -36,7 +36,7 @@ test('says what was left out, and that nothing unbacked was added', () => {
   const r = T.summarise({ before: OWN, after: TAILORED, keywords: KEYWORDS });
   assert.deepEqual(r.missing, ['Snowflake', 'dbt']);
   const last = r.lines[r.lines.length - 1];
-  assert.match(last, /Not added, because your CV does not show them: Snowflake, dbt\./);
+  assert.match(last, /Still missing: Snowflake, dbt\./);
 });
 
 test("the last pass's removals get a sentence; cosmetic ones do not", () => {
@@ -50,7 +50,7 @@ test('never more than five lines, and the "not added" line keeps its place', () 
   const all = T.POLISH_LINES.map(([tag]) => tag);
   const r = T.summarise({ before: OWN, after: TAILORED, keywords: KEYWORDS, polishChanges: all });
   assert.ok(r.lines.length <= 5);
-  assert.match(r.lines[r.lines.length - 1], /^Not added/);
+  assert.match(r.lines[r.lines.length - 1], /^Still missing/);
 });
 
 test('same coverage is said plainly, and an empty CV says nothing', () => {
@@ -75,7 +75,7 @@ test('polishCv tags feed it: an unbacked skill is reported', () => {
   assert.ok(polished.changes.includes('unbacked skill'));
   assert.ok(!/Snowflake/.test(polished.text));
   assert.ok(r.lines.some((l) => /Removed skills/.test(l)));
-  assert.ok(r.lines.some((l) => /Not added, because your CV does not show them: Snowflake/.test(l)));
+  assert.ok(r.lines.some((l) => /Still missing: Snowflake/.test(l)));
 });
 
 test('the popup loads it and has the box', () => {

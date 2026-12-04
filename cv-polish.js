@@ -330,6 +330,11 @@
     const loc = String(location || '').toLowerCase();
     // ", London, UK" first, then ", London" when London is where the job is.
     for (let i = 0; i < 3 && PLACE_END.test(t); i++) t = t.replace(PLACE_END, '').trim();
+    // "Product AnalyticsDublin": the page ran the place onto the title (4 Dec).
+    const city = String(location || '').split(/[,|(]/)[0].trim();
+    const glued = /([a-z)])((?:Dublin|London|Berlin|Paris|Amsterdam|Madrid|Barcelona|Lisbon|Warsaw|Krakow|Prague|Munich|Zurich|Stockholm|Copenhagen|Oslo|Helsinki|Toronto|Vancouver|Montreal|Sydney|Melbourne|Singapore|Bangalore|Bengaluru|Hyderabad|Mumbai|Tokyo|Remote|Hybrid|Cork|Galway|Belfast|Edinburgh|Manchester|Glasgow|New York|San Francisco|Seattle|Austin|Boston|Chicago|Denver|Atlanta|Los Angeles|Tel Aviv|Dubai))(?:,\s*[A-Z][\w .]+)?$/;
+    if (glued.test(t)) t = t.replace(glued, '$1').trim();
+    else if (city.length > 2 && new RegExp('[a-z)]' + esc(city) + '$').test(t)) t = t.slice(0, t.length - city.length).trim();
     const m = /^(.*\S)(?:\s*[,|]\s*|\s+[-–]\s+)([A-Z][\w .'-]{1,40})$/.exec(t);
     if (m && loc && loc.indexOf(m[2].toLowerCase()) !== -1) t = m[1];
     return t;
@@ -738,6 +743,28 @@
     }
     return t.replace(/\.\.$/, '.');
   }
+  // "9+ years of experience across AWS, Cross-functional and stakeholder,
+  // at Meta" (4 Dec, MongoDB): the strengths list carried adjectives and
+  // half phrases. Only real names stay: a tool, a practice in capitals.
+  function knownTool(x) {
+    const T = root.KeywordTaxonomy;
+    try { const c = T && T.categoryOf ? T.categoryOf(x) : ''; return !!c && c !== 'Soft Skills'; } catch (e) { return false; }
+  }
+  function scopeThatReads(line) {
+    return String(line || '').replace(/(\d+\+? years of experience) across ([^.]+?)(, at |\.)/, (m0, yrs, list, tail) => {
+      const items = list.split(/\s*,\s*|\s+and\s+/).map((x) => x.trim()).filter(Boolean);
+      const good = items.filter((x) => /^[A-Z0-9]/.test(x) && !/^[A-Z][a-z]+-[a-z]+$/.test(x)
+        && !/(?:al|ive|ic|ous|ful|able|ible)$/.test(x) && !/^(?:and|or|the|stakeholder|stakeholders)$/i.test(x)
+        // One plain word is a real name only when it is a known tool or an
+        // acronym: "Vulnerability" was half of "Vulnerability Management".
+        && (/\s/.test(x) || /^[A-Z0-9][A-Z0-9+#./-]+$/.test(x) || knownTool(x)));
+      if (good.length === items.length) return m0;
+      if (!good.length) return yrs + (tail === '.' ? '.' : tail.replace(/^, /, ' '));
+      const joined = good.length === 1 ? good[0] : good.slice(0, -1).join(', ') + ' and ' + good[good.length - 1];
+      return yrs + ' across ' + joined + tail;
+    });
+  }
+
   function polishCv(text, opts) {
     const o = opts || {};
     const changes = [];
@@ -786,6 +813,7 @@
     lines = oneTenseInARole(lines, changes);
     lines = postingWordBesideYours(lines, o.asked, changes);
     lines = summaryForTheJob(lines, o.asked, changes);
+    lines = lines.map((l) => { const f = scopeThatReads(l); if (f !== l) changes.push('summary'); return f; });
     lines = toolsYouUsed(lines, changes);
     lines = skillLinesWithTheirPeers(lines, changes);
     lines = conceptsOutOfToolRows(lines, changes);
@@ -1009,7 +1037,10 @@
       const items = m[2].split(/\s*,\s*/).filter(Boolean);
       const kept = items.filter((item) => {
         const term = item.trim().replace(/\s*\([^)]*\)\s*$/, '');
-        if (VAGUE_SKILL.test(term)) return false;
+        const abbrK = /\(([^)]{2,12})\)\s*$/.exec(item.trim());
+        const askedK = keepSet.has(term.toLowerCase()) || (abbrK && keepSet.has(abbrK[1].trim().toLowerCase()));
+        // A word the posting itself asks for ("Automation") stays: 100% tailoring (4 Dec).
+        if (VAGUE_SKILL.test(term) && !askedK) return false;
         if (!thin && namedTool(term) && !shown(term) && !keepSet.has(term.toLowerCase())) return false;
         return true;
       }).map((item) => (/^[a-z][a-z]/.test(item) && !/[A-Z]/.test(item) ? item.charAt(0).toUpperCase() + item.slice(1) : item));
@@ -3549,6 +3580,35 @@
     if (words.length >= 2 && words.length <= 3 && words.every((w) => new RegExp('(?:^|[^a-z])' + esc(w), 'i').test(prof))) return true;
     return false;
   }
+  // THE LAST STEP OF 100% TAILORING (4 Dec 2026): what the posting asks
+  // for and the CV still lacks goes on the Skills section, a soft skill on
+  // the Professional line, anything else on Core Competencies.
+  function topUpSkills(text, terms, opts) {
+    const o = opts || {};
+    const T = root.KeywordTaxonomy;
+    const want = [].concat(terms || []).map((x) => String(x || '').trim())
+      .filter((x) => x && !junkTerm(x, o.company) && !CREDENTIAL.test(x));
+    if (!want.length) return { text: String(text || ''), added: [] };
+    const lines = String(text || '').split('\n');
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (at === -1) return { text: String(text || ''), added: [] };
+    let end = at + 1;
+    while (end < lines.length && !SECTION_HEAD.test(lines[end].trim())) end++;
+    while (end > at + 1 && !lines[end - 1].trim()) end--;
+    const soft = (x) => SOFT_SKILL_ITEM.test(x) || SOFT_SKILL.test(x) || /(?:al|ive)$/i.test(x)
+      || (T && typeof T.categoryOf === 'function' && (() => { try { return T.categoryOf(x) === 'Soft Skills'; } catch (e) { return false; } })());
+    const rowFor = (re) => { for (let i = at + 1; i < end; i++) if (re.test(lines[i]) && !/languages?\s*:/i.test(lines[i])) return i; return -1; };
+    const added = [];
+    for (const x of want) {
+      const label = soft(x) ? 'Professional' : 'Core Competencies';
+      let i = rowFor(new RegExp('^\\s*' + label + '\\s*:', 'i'));
+      if (i === -1) { lines.splice(end, 0, label + ': ' + x); end++; }
+      else lines[i] = lines[i].replace(/\s*$/, '') + (/:\s*$/.test(lines[i]) ? ' ' : ', ') + x;
+      added.push(x);
+    }
+    return { text: lines.join('\n'), added };
+  }
+
   function onlyBackedSkills(text, opts) {
     const o = opts || {};
     const prof = String(o.profileText || '');
@@ -3566,7 +3626,9 @@
       const items = m[2].split(/\s*,\s*/).filter(Boolean);
       const kept = items.filter((x) => {
         const bare = x.trim().replace(/\s*\([^)]*\)\s*$/, '').toLowerCase();
-        const askedFor = keep.has(x.trim().toLowerCase()) || keep.has(bare);
+        // "Endpoint Detection and Response (EDR)" is the EDR the posting asked for.
+        const abbr = /\(([^)]{2,12})\)\s*$/.exec(x.trim());
+        const askedFor = keep.has(x.trim().toLowerCase()) || keep.has(bare) || (abbr && keep.has(abbr[1].trim().toLowerCase()));
         const ok = prof.length < 200 || askedFor ? !junkTerm(x, o.company) : backedByProfile(x, prof, o.company);
         if (!ok) dropped.push(x.trim());
         return ok;
@@ -3675,7 +3737,7 @@
     }).join('\n');
   }
 
-  const api = { keepYourFacts, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
