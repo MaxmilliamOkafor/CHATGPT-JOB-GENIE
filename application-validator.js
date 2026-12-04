@@ -88,7 +88,7 @@
     // 4. preceding label-ish element
     const prev = el.previousElementSibling;
     if (prev && /label|span|div|p/i.test(prev.tagName) && prev.textContent.trim()) {
-      return prev.textContent.trim().slice(0, 80);
+      return prev.textContent.trim().replace(/\s+/g, ' ').slice(0, 300);
     }
     // 5. placeholder / name as last resort
     return (el.getAttribute('placeholder') || el.name || el.id || 'Unnamed field').trim();
@@ -182,7 +182,7 @@
       // A bot trap is not a question: never flagged.
       if (core && core.isTrapField && core.isTrapField(el, _findLabel(el))) continue;
       total++;
-      if (_isEmpty(el)) out.push({ el, label: _findLabel(el).replace(/\s*[*＊]\s*$/, '').slice(0, 80), type: el.type || el.tagName.toLowerCase() });
+      if (_isEmpty(el)) out.push({ el, label: _findLabel(el).replace(/\s+/g, ' ').replace(/\s*[*＊]\s*$/, '').slice(0, 300), type: el.type || el.tagName.toLowerCase() });
     }
     out.total = total;
     return out;

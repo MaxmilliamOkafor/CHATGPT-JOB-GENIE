@@ -829,6 +829,26 @@
     } catch (e) { return ''; }
   }
 
+  function _selfRating(raw, profile) {
+    try {
+      const q0 = String(raw || '');
+      const q = q0.replace(/\(?\s*(?:on a scale (?:of|from) )?\b1\s*(?:-|–|to)\s*(?:5|10)\b\s*\)?/gi, ' ').replace(/\bon a scale\b/gi, ' ').replace(/\s+([?.,])/g, '$1').replace(/\s+/g, ' ').trim();
+      const five = /\b1\s*(?:-|–|to)\s*5\b|out of 5\b/i.test(q0);
+      const m = /\b(?:proficiency|experience|skills?|knowledge|familiarity|expertise|comfort)\s+(?:level\s+)?(?:in|with|of|using)\s+(.+?)\s*\??\s*$/i.exec(q);
+      if (!m) return '';
+      const named = m[1].replace(/\b(?:systems?|environments?|platforms?|operating systems?)\b/gi, ' ')
+        .split(/\s*(?:,|\/|\band\b|\bor\b|&)\s*/i).map((s) => s.trim().toLowerCase()).filter((s) => s.length > 1 && s.length < 30);
+      if (!named.length) return '';
+      const ev = _toolEvidence(profile);
+      if (!ev) return '';
+      const has = (t) => new RegExp('(^|[^a-z0-9])' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z0-9]|$)').test(ev);
+      const hit = named.filter(has).length;
+      if (!hit) return '';
+      if (hit === named.length) return five ? '4' : '8';
+      return five ? '4' : '7';
+    } catch (e) { return ''; }
+  }
+
   function answerFor(label, p, opts) {
     const o = { ...(opts || {}) };
     const raw = String(label || '');
@@ -1053,8 +1073,11 @@
     if (/current (?:compensation|salary|pay|ctc|base|package)|present (?:salary|compensation)/.test(l)) return _salary(P.current_salary || P.current_compensation);
     // "On a scale of 1-10, how would you rate your proficiency in Unix" is a
     // self-rating, not pay: it got "60,000" on Virtu/Greenhouse (4 Dec).
-    // A rating is yours to give, so it is left for you.
-    if (/scale of|\b1\s*(?:-|–|to)\s*(?:5|10)\b|rate your|rate each|how would you rate|out of (?:5|10)\b/.test(l)) return '';
+    // A RATING FROM YOUR OWN EVIDENCE (4 Dec 2026, Max: the "needs your
+    // answer" card kept stopping on it). Every tool the question names is
+    // in your profile: 8 of 10 (4 of 5). Some of them: 7 (4 of 5). None,
+    // or a question that names nothing: left for you, never guessed.
+    if (/scale of|\b1\s*(?:-|–|to)\s*(?:5|10)\b|rate your|rate each|how would you rate|out of (?:5|10)\b/.test(l)) return _selfRating(raw, p);
     if (/salary|compensation|desired pay|expected pay|\b(?:day|daily|hourly|contract|pay) rate\b|^rate\b/.test(l)) return _salary(P.expected_salary);
     if (HOW_HEARD.test(l) && !/open source/.test(l)) return P.how_heard || DEFAULTS.howHeard;
     if (/gender|\bsex\b|pronoun/.test(l)) return P.gender || DEFAULTS.gender;

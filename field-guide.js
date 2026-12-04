@@ -224,7 +224,7 @@
       + '.x{border:0;background:none;font-size:18px;line-height:1;cursor:pointer;color:#9ca3af;padding:2px 4px;border-radius:6px}.x:hover{color:#111827;background:#f3f4f6}'
       + 'ul{list-style:none;margin:0;padding:0 2px 0 0;max-height:min(440px,calc(100vh - 120px));overflow:auto}'
       + 'li{padding:10px 0;border-top:1px solid #f3f4f6}li:first-child{border-top:0;padding-top:0}'
-      + 'li .qh{display:flex;align-items:baseline;gap:10px;margin:0 0 8px}li .qt{flex:1;font-weight:500;color:#111827;margin:0}'
+      + 'li .qh{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin:0 0 8px}li .qt{font-weight:500;color:#111827;margin:0;line-height:1.4}'
       + 'li button.q{all:unset;flex:none;cursor:pointer;font-size:12px;color:' + ACCENT + ';white-space:nowrap}li button.q:hover{text-decoration:underline}'
       + '.opts{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px}'
       + '.opts label{display:inline-flex;align-items:center;gap:6px;border:1px solid #d1d5db;border-radius:999px;padding:4px 10px;cursor:pointer;font-size:12px;color:#374151;background:#fff}'
@@ -267,7 +267,7 @@
       const qt = document.createElement('p');
       qt.className = 'qt';
       const full = it.label;
-      qt.textContent = full.length > 140 ? full.slice(0, 137).replace(/\s+\S*$/, '') + '...' : full;
+      qt.textContent = full.length > 200 ? full.slice(0, 197).replace(/\s+\S*$/, '') + '…' : full;
       qt.title = full;
       const btn = document.createElement('button');
       btn.className = 'q';
@@ -328,7 +328,7 @@
     } else if (choices && choices.length) {
       input = document.createElement('select');
       const first = document.createElement('option');
-      first.value = ''; first.textContent = 'Choose...';
+      first.value = ''; first.textContent = 'Choose…';
       input.appendChild(first);
       for (const c of choices) { const o = document.createElement('option'); o.value = c; o.textContent = c; input.appendChild(o); }
     } else {
