@@ -429,6 +429,49 @@
     if (!/^[A-Z]{2}/.test(b)) b = b.charAt(0).toLowerCase() + b.slice(1);
     return b;
   }
+  // WHAT THE JOB CENTRES ON, READ FROM THE POSTING ITSELF. The posting's
+  // own requirements, most named first, that the CV also shows; never a
+  // soft skill, never the benefits or the company pitch. Any posting, not
+  // only the one the old letter happened to be written for (4 Dec 2026).
+  const SOFT = /^(communication|leadership|collaboration|teamwork|problem solving|decision making|innovation|delivery|delivering|ownership|accountability|attention to detail|execution|prioriti[sz]ation|trade-offs|accuracy|international|recruit(?:ing|ment)|hiring|mentoring|stakeholder management|cross functional|time management|adaptability|creativity|critical thinking|presentation|english|documentation|policy|strategic planning|performance management|continuous improvement|operational efficiency)$/i;
+  function hardSkill(term) {
+    const t = String(term || '').trim();
+    if (!t || SOFT.test(t)) return false;
+    const TX = global.KeywordTaxonomy;
+    if (TX && typeof TX.categoryOf === 'function') { try { if (TX.categoryOf(t) === 'Soft Skills') return false; } catch (e) {} }
+    return true;
+  }
+  function lowerLabel(l) {
+    return String(l).split(' ').map((w) => /^[A-Z0-9]{2,}|[a-z][A-Z]|\d|^[A-Z][a-z]*[A-Z]/.test(w) ? w : (/^(AWS|Azure|Python|Java|Go|Kubernetes|Terraform|Docker|Linux|Spark|Kafka|SQL|React)$/.test(w) ? w : w.toLowerCase())).join(' ');
+  }
+  function jdNeeds(jd, cvText) {
+    const J = global.JDRequirements, TX = global.KeywordTaxonomy;
+    if (!J || typeof J.extract !== 'function' || !jd) return '';
+    let reqs = [];
+    try { reqs = J.extract(String(jd)).requirements || []; } catch (e) { return ''; }
+    const order = { responsibility: 0, required: 1, unknown: 2, preferred: 3 };
+    const backed = (l) => { try { return TX && typeof TX.appearsIn === 'function' ? TX.appearsIn(cvText, l) : String(cvText).toLowerCase().includes(String(l).toLowerCase()); } catch (e) { return false; } };
+    const pick = reqs.filter((r) => r && r.label && r.section in order && r.label.length > 1 && hardSkill(r.label) && backed(r.label))
+      .sort((a, b) => (order[a.section] - order[b.section]) || ((b.mentions || 0) - (a.mentions || 0)))
+      .slice(0, 3).map((r) => lowerLabel(r.label));
+    if (!pick.length) return '';
+    return pick.length > 1 ? pick.slice(0, -1).join(', ') + ' and ' + pick[pick.length - 1] : pick[0];
+  }
+  // "Incident Management Engineer (Spanish/English bilingual)" and
+  // "Co-Founder / CEO (100 % remote) (m/f/d)": the asides are not the role.
+  // A title as the posting's header writes it, minus what is not the role:
+  // "Engineer , European Sovereign Cloud" (stray space), "| Dublin",
+  // "- IRELAND", "(m/f/d)", "(12 Month Fixed Term Contract)".
+  const TITLE_PLACE = new RegExp('\\s*[|–—-]\\s*(?:' + ['dublin', 'cork', 'galway', 'limerick', 'waterford', 'belfast', 'london',
+    'ireland', 'uk', 'united kingdom', 'emea', 'europe', 'eu', 'remote', 'hybrid', 'on-?site', 'germany', 'berlin', 'munich',
+    'france', 'paris', 'spain', 'madrid', 'barcelona', 'netherlands', 'amsterdam', 'poland', 'portugal', 'lisbon', 'usa', 'us',
+    'new york', 'san francisco', 'canada', 'toronto', 'india', 'singapore', 'dubai', 'worldwide', 'global'].join('|') +
+    ')(?:\\s*,\\s*[a-z ]+)?\\s*$', 'i');
+  function cleanTitle(t) {
+    let x = String(t || '').replace(/\s+,/g, ',').replace(/\s*\((?:[^()]*)\)/g, '');
+    for (let i = 0; i < 3 && TITLE_PLACE.test(x); i += 1) x = x.replace(TITLE_PLACE, '');
+    return x.replace(/\s*[-–|]\s*(?:remote|hybrid|on-?site|m\/f\/d|m\/w\/d|f\/m\/x)\b.*$/i, '').replace(/\s{2,}/g, ' ').replace(/[\s,;:-]+$/, '').trim();
+  }
   function needsOf(letter, jd, title) {
     const m = /\basks for ([^.]+?),? and I have done (?:it|both)\./i.exec(letter || '');
     if (m) return m[1].trim();
@@ -441,7 +484,7 @@
     const exp = cv.sections.find((s) => /EXPERIENCE|EMPLOYMENT/.test(s.title));
     const roles = exp ? blocks(exp.lines).map(roleOf).filter((r) => r.company && r.bullets.length) : [];
     if (!roles.length) return { text: oldLetter, rebuilt: false };
-    const title = (x.jobTitle || cv.headline || '').trim();
+    const title = cleanTitle(x.jobTitle || cv.headline || '');
     const company = (x.company || '').trim();
     const jdWords = words(x.jobDescription);
     const freq = {}; jdWords.forEach((w) => { if (!STOP.has(w)) freq[w] = (freq[w] || 0) + 1; });
@@ -465,12 +508,8 @@
     const others = ranked.slice(1).sort((a, b) => (b.bs[0] ? b.bs[0].s : 0) - (a.bs[0] ? a.bs[0].s : 0)).slice(0, 2);
     // What the job centres on: the opener's needs, else the posting's most
     // frequent terms the CV also shows.
-    let need = needsOf(oldLetter);
     const cvText = String(x.cv || '').toLowerCase();
-    if (!need) {
-      const backed = Object.keys(freq).filter((w) => w.length > 3 && cvText.includes(w)).sort((a, b) => freq[b] - freq[a]).slice(0, 3);
-      need = backed.length ? backed.slice(0, -1).join(', ') + (backed.length > 1 ? ' and ' : '') + backed[backed.length - 1] : '';
-    }
+    let need = jdNeeds(x.jobDescription, x.cv || '') || needsOf(oldLetter);
     const at = company ? ' at ' + company : '';
     const greet = x.contactName ? 'Dear ' + String(x.contactName).trim().split(/\s+/)[0] + ',' : 'Dear ' + (company ? company + ' team' : 'Hiring Manager') + ',';
     const p1 = 'I am applying for the ' + (title || 'advertised') + ' role' + at + ' because ' +
@@ -479,7 +518,6 @@
     const presentRole = /present|current/i.test(current.r.when || '');
     let p2 = (presentRole ? 'In my current role at ' : 'At ') + current.r.company + ', I ' + cb[0] + '.';
     if (cb[1]) p2 += ' I also ' + cb[1] + '.';
-    if (company && need) p2 += ' That is the same ' + need + ' work ' + company + ' is hiring for.';
     // Earlier roles: the strongest bullet, then the next one that still
     // matches the posting (same employer reads "I also", another one "At X").
     const pool = [];
@@ -490,7 +528,7 @@
       : q.company === picks[0].company ? 'I also ' + sentence(q.b) + '.' : 'At ' + q.company + ', I ' + sentence(q.b) + '.').join(' ');
     const skillSec = cv.sections.find((s) => /SKILL/.test(s.title));
     const skillList = skillSec ? skillSec.lines.filter((l) => !/^\s*(spoken\s+)?languages?\b|citizenship/i.test(l)).map((l) => l.replace(/^\s*[^:]{1,40}:\s*/, '')).join(',').split(/\s*,\s*/).map((s) => s.trim()).filter((s) => s && s.length < 30 && !/language|citizen/i.test(s)) : [];
-    const topSkills = skillList.filter((s) => freq[s.toLowerCase()] || words(s).some((w) => (freq[w] || 0) > 1)).slice(0, 3);
+    const topSkills = skillList.filter(hardSkill).filter((s) => freq[s.toLowerCase()] || words(s).some((w) => (freq[w] || 0) > 1)).slice(0, 3);
     const p4 = topSkills.length
       ? 'With hands-on experience in ' + (topSkills.length > 1 ? topSkills.slice(0, -1).join(', ') + ' and ' + topSkills[topSkills.length - 1] : topSkills[0]) + ', I would bring ' + (company || 'your team') + ' someone who has already done this work and can contribute from the first weeks.'
       : 'I would bring ' + (company || 'your team') + ' hands-on experience in the areas this role depends on, and I can contribute from the first weeks.';

@@ -7544,6 +7544,24 @@ class ATSTailor {
     // returns what it was given rather than taking the run down with it.
     if (!TX || typeof TX.sweep !== 'function' || !jobDescription) return base;
 
+    // THE EMPLOYER IS NOT A SKILL, AND A SQUASHED POSTING IS UNSQUASHED.
+    // "Amundi", "NetApp", "Soda" and "ThreatLocker" came back as
+    // requirements on their own postings; a known tool keeps its place
+    // (Salesforce, Grafana and HubSpot are skills even at those employers).
+    const employer = String((this.currentJob && this.currentJob.company) || '').trim();
+    if (JDR && typeof JDR.setEmployer === 'function') JDR.setEmployer(employer);
+    if (JDR && typeof JDR.unglue === 'function') jobDescription = JDR.unglue(jobDescription, employer);
+    const empWords = employer.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !/^(the|and|of|inc|ltd|llc|gmbh|plc|co|group|limited|careers|global|labs|technologies|technology)$/.test(w));
+    const isEmployer = (t) => {
+      const low = String(t || '').toLowerCase().trim();
+      if (!low || !empWords.length) return false;
+      if (/^g:/.test(String(TX.keyOf(t) || ''))) return false;
+      const tw = low.split(/[^a-z0-9]+/).filter(Boolean);
+      // "Amundi Multi Asset", "LinkedIn Marketing Solutions": the employer's own product line.
+      return low === employer.toLowerCase() || (tw.length && tw.every((w) => empWords.includes(w))) || (tw.length > 1 && tw[0] === empWords[0]);
+    };
+    for (const k of ['all', 'highPriority', 'mediumPriority', 'lowPriority']) base[k] = (base[k] || []).filter((t) => !isEmployer(t));
+
     // FIRST, WHAT THE POSTING DOES NOT ACTUALLY ASK FOR.
     //
     // The model reads the whole page, so it returns the benefits section
@@ -7585,7 +7603,7 @@ class ATSTailor {
       : TX.sweep(jobDescription, 60);
     for (const { label, hits } of swept) {
       const key = TX.keyOf(label);
-      if (!key || held.has(key)) continue;
+      if (!key || held.has(key) || isEmployer(label)) continue;
       // The sweep reads the posting, not the panel, so it would put an
       // excluded requirement straight back.
       if (!ATSTailor.dropExcluded([label]).length) continue;
