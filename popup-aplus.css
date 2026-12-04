@@ -1,0 +1,193 @@
+/* JOB GENIE, A+ PASS (4 Dec 2026). Loaded last; wins over every earlier
+   layer. One accent, readable greys, flat tabs, no box inside a box, one
+   button system, one scroll. */
+:root {
+  --jg-accent: #5b5bf0;
+  --jg-accent-soft: rgba(91, 91, 240, .16);
+  --jg-surface: #151927;
+  --jg-surface-2: #1b2032;
+  --jg-line: #2a3047;
+  --jg-text: #f2f4fa;
+  --jg-text-2: #c3c9da;   /* body help text: 9:1 on the surface */
+  --jg-text-3: #9aa3ba;   /* captions: 6:1 */
+  --jg-ok: #34d399;
+  --jg-warn: #fbbf24;
+  --jg-bad: #f87171;
+  --jg-r: 10px;
+}
+
+/* ---- type and contrast -------------------------------------------------- */
+.setting-help, .fu-hint, .fu-note, .keyword-description, .jg-card p, .help-text,
+.jg-conn-what, .document-meta, .file-size, .history-company { color: var(--jg-text-2) !important; }
+input::placeholder, textarea::placeholder { color: #7d869e !important; opacity: 1; }
+.jg-group-title, .section-label, .priority-label, .keyword-group-title {
+  color: var(--jg-text-3) !important; letter-spacing: .02em !important; font-weight: 600 !important;
+}
+h2, h3, h4, .fu-card-title, .jg-card-title, .documents-title { text-transform: none !important; letter-spacing: 0 !important; }
+
+/* ---- header -------------------------------------------------------------- */
+.header { padding: 12px 16px !important; }
+.header .tagline[hidden] { display: none !important; }
+.audit-btn {
+  background: transparent !important; border: 1px solid var(--jg-line) !important; color: var(--jg-text-2) !important;
+  border-radius: 999px !important; height: 28px !important; padding: 0 12px !important; font-size: 12px !important; font-weight: 500 !important;
+}
+.audit-btn:hover { color: var(--jg-text) !important; border-color: var(--jg-accent) !important; }
+.status-indicator { border-radius: 999px !important; height: 28px !important; padding: 0 10px !important; font-size: 12px !important; }
+.status-indicator.idle .status-dot { background: var(--jg-text-3) !important; box-shadow: none !important; }
+
+/* ---- tabs: one flat bar, the active tab underlined --------------------- */
+.jg-tabs { background: transparent !important; border: 0 !important; border-bottom: 1px solid var(--jg-line) !important; border-radius: 0 !important; padding: 0 8px !important; gap: 0 !important; }
+.jg-tab {
+  border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important;
+  color: var(--jg-text-3) !important; font-weight: 500 !important; height: 40px !important;
+  border-bottom: 2px solid transparent !important; margin-bottom: -1px !important; flex: 1 1 0 !important;
+}
+.jg-tab:hover { color: var(--jg-text) !important; }
+.jg-tab[aria-selected="true"] { color: var(--jg-text) !important; border-bottom-color: var(--jg-accent) !important; font-weight: 600 !important; }
+
+/* ---- Settings: chips pick one part ------------------------------------- */
+.jg-jump { border-bottom: 1px solid var(--jg-line) !important; padding: 10px 12px !important; gap: 6px !important; flex-wrap: wrap !important; }
+.jg-jump-chip {
+  border: 1px solid var(--jg-line) !important; background: transparent !important; color: var(--jg-text-2) !important;
+  border-radius: 999px !important; height: 28px !important; padding: 0 11px !important; font-size: 12px !important;
+}
+.jg-jump-chip.is-on { background: var(--jg-accent-soft) !important; border-color: var(--jg-accent) !important; color: var(--jg-text) !important; font-weight: 600 !important; }
+#jgPanel-settings > .jg-group[hidden] { display: none !important; }
+
+/* ---- cards: one level of box only -------------------------------------- */
+.job-card, .actions-card, .jg-card, .ai-match-analysis, .documents-card, .history-panel, .fu-card, .workday-panel {
+  background: var(--jg-surface) !important; border: 1px solid var(--jg-line) !important; border-radius: var(--jg-r) !important; box-shadow: none !important;
+}
+.jg-card .jg-card, .fu-card .fu-card, .jg-card .fu-card, .fu-card .jg-card,
+.documents-card .document-item, .jg-tool, .history-panel .history-header,
+.fu-card .fu-field.jg-switch-row, .jg-card .jg-switch-row, .exclusions-card, .lookup-manual, .fu-card details {
+  border: 0 !important; box-shadow: none !important; background: var(--jg-surface-2) !important; border-radius: 8px !important;
+}
+.history-panel .history-header { background: transparent !important; padding-left: 0 !important; }
+#workdayPanel[hidden] { display: none !important; }
+#documentsCard[data-stale]::before, #aiMatchAnalysis[data-stale]::before {
+  background: transparent !important; border: 0 !important; color: var(--jg-text-3) !important;
+  font-size: 12px !important; padding: 0 0 6px !important; display: block !important;
+}
+
+/* ---- buttons: primary, secondary, quiet -------------------------------- */
+.btn, .fu-btn, .exclusion-btn, .btn-secondary, .btn-outline, .btn-accent {
+  border-radius: 8px !important; font-weight: 600 !important; letter-spacing: 0 !important; box-shadow: none !important; text-transform: none !important;
+}
+.btn-primary, .btn-success, .btn-gradient, .fu-btn-primary, #saveAnswer, .btn-glow {
+  background: var(--jg-accent) !important; border: 1px solid var(--jg-accent) !important; color: #fff !important;
+}
+.btn-primary:hover:not(:disabled), .btn-success:hover:not(:disabled), .fu-btn-primary:hover:not(:disabled) { background: #6c6cf5 !important; }
+.btn-secondary, .btn-outline, .btn-accent, .fu-btn:not(.fu-btn-primary), .exclusion-btn, .btn-warning, .btn-danger {
+  background: transparent !important; border: 1px solid var(--jg-line) !important; color: var(--jg-text) !important;
+}
+.btn-secondary:hover:not(:disabled), .btn-outline:hover:not(:disabled), .fu-btn:not(.fu-btn-primary):hover:not(:disabled) { border-color: var(--jg-accent) !important; }
+.btn:disabled, .fu-btn:disabled { opacity: .45 !important; cursor: not-allowed !important; }
+.btn-link, #logoutBtn {
+  background: transparent !important; border: 1px solid var(--jg-line) !important; color: var(--jg-text) !important;
+  border-radius: 8px !important; height: 32px !important; padding: 0 12px !important; text-decoration: none !important; font-weight: 600 !important;
+}
+.btn-icon-left:empty, .btn-icon:empty, .setting-icon[hidden], [hidden].btn-icon-left, [hidden].btn-icon { display: none !important; }
+.jg-word-btn { width: auto !important; min-width: 44px !important; padding: 0 10px !important; font-size: 12px !important; }
+
+/* ---- documents: readable names, one scroll ----------------------------- */
+.document-name, .document-item .file-name { overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; word-break: normal !important; }
+#previewContent, .preview-content { max-height: 260px !important; overflow: auto !important; border: 1px solid var(--jg-line) !important; background: var(--jg-surface-2) !important; }
+.preview-container, .document-preview { max-height: none !important; overflow: visible !important; border: 0 !important; background: transparent !important; }
+.history-list { max-height: none !important; overflow: visible !important; }
+.history-item, .history-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- follow-up and settings bits --------------------------------------- */
+.jg-setup { margin-top: 10px; padding: 0 !important; }
+.jg-setup > summary { cursor: pointer; color: var(--jg-text-2); font-weight: 600; font-size: 13px; padding: 8px 10px; list-style: none; }
+.jg-setup > summary::-webkit-details-marker { display: none; }
+.jg-setup > summary::before { content: '▸'; display: inline-block; width: 14px; color: var(--jg-text-3); }
+.jg-setup[open] > summary::before { content: '▾'; }
+.jg-setup[open] { padding: 0 10px 10px !important; }
+.fu-input, .fu-textarea, input[type="text"], input[type="email"], input[type="password"], input[type="url"], select, textarea {
+  border-radius: 8px !important; border: 1px solid var(--jg-line) !important; background: #0f1320 !important; color: var(--jg-text) !important;
+}
+.fu-input:focus, .fu-textarea:focus, input:focus, select:focus, textarea:focus { outline: 2px solid var(--jg-accent) !important; outline-offset: -1px !important; border-color: transparent !important; }
+.fu-input-mono { text-overflow: ellipsis; }
+.jg-conn-row[data-on="no"] .jg-conn-dot, .jg-conn-row[data-on="warn"] .jg-conn-dot { background: var(--jg-text-3) !important; box-shadow: none !important; }
+.jg-conn-row[data-on="yes"] .jg-conn-dot { background: var(--jg-ok) !important; box-shadow: none !important; }
+.jg-version { color: var(--jg-text-3) !important; font-size: 11px !important; margin: 8px 0 0 !important; }
+.jg-dev-only, [hidden].jg-dev-only { display: none !important; }
+.user-avatar { background: var(--jg-accent) !important; color: #fff !important; }
+
+/* ---- toasts: say errors as errors -------------------------------------- */
+.toast.error, .toast-error { border-left: 3px solid var(--jg-bad) !important; }
+.toast.success, .toast-success { border-left: 3px solid var(--jg-ok) !important; }
+
+/* ---- round 2: alignment, one heading, quiet status --------------------- */
+.header, .jg-tabs, .jg-jump { padding-left: 16px !important; padding-right: 16px !important; }
+.jg-tabs { margin: 0 !important; }
+.jg-tab { padding: 0 4px !important; }
+.jg-jump { flex-wrap: nowrap !important; overflow-x: auto !important; scrollbar-width: none !important;
+  -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+.jg-jump::-webkit-scrollbar { display: none; }
+.jg-jump-chip { flex: 0 0 auto !important; }
+#jgPanel-settings > .jg-group > .jg-group-title { display: none !important; }
+.status-indicator { border: 0 !important; background: transparent !important; padding: 0 4px !important; color: var(--jg-text-2) !important; cursor: default !important; }
+.jg-conn-state { color: var(--jg-text-2) !important; }
+.jg-conn-row[data-on="yes"] .jg-conn-state { color: var(--jg-ok) !important; }
+
+/* ---- round 3: Apply and Documents -------------------------------------- */
+body.jg-no-job #jgPanel-apply #aiMatchAnalysis { display: none !important; }
+body.jg-no-job #statusIndicator.idle { display: none !important; }
+.gauge-circle { width: 84px !important; height: 84px !important; }
+.gauge-percentage { font-size: 17px !important; font-weight: 700 !important; letter-spacing: -.01em; }
+.documents-card .documents-title { display: none !important; }
+.document-details { display: grid !important; gap: 2px; min-width: 0; }
+.document-details[data-kind]::before { content: attr(data-kind); color: var(--jg-text); font-weight: 600; font-size: 13px; }
+.document-details .document-name { font-size: 11px !important; color: var(--jg-text-3) !important; font-weight: 400 !important; max-width: 170px; }
+.document-details .document-size { display: none !important; }
+.document-item { padding: 10px 12px !important; margin-bottom: 8px !important; align-items: center !important; }
+.document-actions { gap: 6px !important; }
+.document-actions .btn { height: 30px !important; }
+.history-panel { padding: 12px 14px !important; }
+.history-panel .history-header { font-weight: 600 !important; color: var(--jg-text) !important; padding: 0 0 6px !important; }
+.history-item { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 10px !important;
+  padding: 9px 0 !important; border-top: 1px solid var(--jg-line) !important; white-space: normal !important; }
+.history-item-text { min-width: 0; flex: 1; }
+.history-item-title { color: var(--jg-text) !important; font-weight: 500 !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-item-company { color: var(--jg-text-3) !important; font-size: 12px !important; }
+.history-item-score { flex: 0 0 auto; font-size: 11px !important; color: var(--jg-ok) !important; background: rgba(52, 211, 153, .12); border-radius: 999px; padding: 2px 8px; font-weight: 600; }
+#previewContent { scrollbar-width: thin; scrollbar-color: #3a4160 transparent; }
+.btn-copy { width: auto !important; }
+
+/* ---- round 4: one left edge, chips in a grid, the right primary --------- */
+.header { padding-left: 0 !important; padding-right: 0 !important; }
+.jg-tabs { padding-left: 0 !important; padding-right: 0 !important; }
+.jg-panel { padding-top: 12px !important; }
+.jg-jump { display: grid !important; grid-template-columns: repeat(4, 1fr) !important; gap: 6px !important;
+  overflow: visible !important; -webkit-mask-image: none !important; mask-image: none !important; padding: 0 0 12px !important; }
+.jg-jump-chip { width: 100% !important; padding: 0 4px !important; justify-content: center !important; text-align: center !important; }
+body.jg-no-job #attachBoth { display: none !important; }
+#jgApplyForMe { background: var(--jg-accent) !important; border: 1px solid var(--jg-accent) !important; color: #fff !important; }
+.history-list { margin: 0 !important; padding: 0 !important; width: 100% !important; }
+.history-item { width: auto !important; margin: 0 !important; box-sizing: border-box !important; border-left: 0 !important; border-right: 0 !important; }
+.history-item:first-child { border-top: 0 !important; }
+.history-panel { overflow: hidden !important; }
+#previewContent::-webkit-scrollbar { width: 6px; }
+#previewContent::-webkit-scrollbar-button { display: none; height: 0; }
+#previewContent::-webkit-scrollbar-thumb { background: #3a4160; border-radius: 3px; }
+#documentsCard[data-stale]::before, .jg-hint { color: var(--jg-text-2) !important; }
+.btn-time:empty { display: none !important; }
+
+/* ---- round 5: overflow, chip grid, follow-up off state ------------------- */
+.history-panel { display: block !important; }
+#historyList, .history-item { width: auto !important; max-width: 100% !important; min-width: 0 !important; }
+.jg-jump { margin: 0 0 12px !important; padding: 0 0 12px !important; }
+body.jg-no-job .actions-card { display: none !important; }
+#jgPanel-followup:has(#followupEnabledToggle:not(:checked)) > :not(:first-child) { opacity: .5; }
+#jgPanel-followup > .jg-group:first-child { border: 0 !important; }
+label[for="followupTemplateSelect"] { display: none !important; }
+.fu-btn:disabled { opacity: .55 !important; color: var(--jg-text-3) !important; }
+.fu-label .fu-hint { display: block; font-weight: 400; margin-top: 2px; }
+
+/* ---- round 6: Settings parts read as a segmented control ---------------- */
+.jg-jump-chip { border-radius: 8px !important; border: 0 !important; background: var(--jg-surface) !important; color: var(--jg-text-2) !important; height: 30px !important; }
+.jg-jump-chip.is-on { background: var(--jg-accent) !important; color: #fff !important; }
+.jg-jump { border-bottom: 0 !important; margin-bottom: 4px !important; padding-bottom: 0 !important; }

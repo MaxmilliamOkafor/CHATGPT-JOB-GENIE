@@ -35,7 +35,7 @@
     const btn = el('button', 'btn btn-primary btn-full', 'Apply for me');
     btn.id = 'jgApplyForMe';
     btn.type = 'button';
-    const help = el('p', 'setting-help', 'Finds jobs that fit you and applies to them. On a job page, applies to that job.');
+    const help = el('p', 'setting-help', 'On a job page, Job Genie applies to that job. Anywhere else, it searches for jobs that match your profile and applies to them. Pause or stop at any time.');
     const status = el('p', 'setting-help');
     status.id = 'jgApplyStatus';
     status.setAttribute('aria-live', 'polite');
@@ -88,7 +88,12 @@
       // A search line older than ten minutes is from a run the browser ended.
       finding = !!(p && p.running && Date.now() - (p.at || 0) < 10 * 60 * 1000);
     } catch (e) {}
-    const applying = run.state === 'running' || run.state === 'paused';
+    let applying = run.state === 'running' || run.state === 'paused';
+    // A run whose tab is gone (the browser restarted mid-run) is not
+    // running: Pause and Stop would sit there doing nothing (4 Dec 2026).
+    if (applying && run.runnerTabId) {
+      try { await chrome.tabs.get(run.runnerTabId); } catch (e) { applying = false; }
+    }
     // style, not hidden: .jg-row's display: flex would override it.
     box.style.display = applying || finding ? '' : 'none';
     const pause = $('jgApplyPause');

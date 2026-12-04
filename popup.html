@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="popup-readability.css">
   <link rel="stylesheet" href="popup-tabs.css">
   <link rel="stylesheet" href="popup-polish.css">
+  <link rel="stylesheet" href="popup-aplus.css">
 </head>
 <body>
   <div class="container">
@@ -135,7 +136,7 @@
             <input type="checkbox" id="autoTriggerToggle" checked />
           </label>
         </div>
-        <p class="setting-help">Automatically runs "Tailor & Review CV" when Workday, Greenhouse, etc. are detected.</p>
+        <p class="setting-help">Tailors your CV and cover letter as soon as you open a job posting.</p>
         
         <div class="setting-row">
           <label class="toggle-row" for="autoTailorToggle">
@@ -370,7 +371,7 @@
               <div class="fu-card-title">Recipient</div>
               <div class="fu-field">
                 <label class="fu-label" for="followupTo">
-                  To <span class="fu-hint">auto-filled when the posting publishes one</span>
+                  To <span class="fu-hint">Filled in when the job posting lists an address</span>
                 </label>
                 <input type="email" id="followupTo" class="fu-input" placeholder="recruiter@company.com" />
               </div>
@@ -673,7 +674,7 @@
           <div class="job-header-actions">
             <span id="companyIndicator" class="company-indicator hidden" title="Company detection source">🏢</span>
             <button id="editJobTitle" class="btn-icon btn-edit hidden" title="Edit job title" aria-label="Edit job title">✏️</button>
-            <button id="refreshJob" class="btn-icon" title="Refresh" aria-label="Refresh job detection">↻</button>
+            <button id="refreshJob" class="btn-icon" title="Scan this page again" aria-label="Refresh job detection">↻</button>
           </div>
         </div>
         <div class="job-title-row">
@@ -705,8 +706,8 @@
         <!-- Primary Action Button -->
         <button id="tailorBtn" class="btn btn-primary btn-large btn-gradient">
           <span class="btn-icon-left">⚡</span>
-          <span class="btn-text">Tailor & Review CV</span>
-          <span class="btn-time">~5s</span>
+          <span class="btn-text">Tailor CV and cover letter</span>
+          <span class="btn-time"></span>
         </button>
         <!-- The follow-up runs in a background tab: what it did, always in view. -->
         <div id="followupStatusLine" class="fu-status-line hidden">
@@ -1022,7 +1023,7 @@
         
         <!-- Action Buttons -->
         <button id="copyContent" class="btn btn-secondary btn-copy">
-          <span class="btn-icon-left">📋</span> Copy
+          <span class="btn-icon-left">📋</span> Copy text
         </button>
 
         <button id="attachBoth" class="btn btn-success btn-large">
@@ -1375,5 +1376,6 @@
   <script src="popup-navigation.js"></script>
   <script src="apply-for-me-ui.js"></script>
   <script src="popup-polish.js"></script>
+  <script src="popup-aplus.js"></script>
 </body>
 </html>

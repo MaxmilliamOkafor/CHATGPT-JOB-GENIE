@@ -137,7 +137,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (preview.contentEditable !== 'plaintext-only') preview.contentEditable = 'true';
     preview.spellcheck = true;
     preview.setAttribute('aria-label', 'Document text. Click to edit.');
-    const hint = el('p', 'jg-hint', 'Click the text to edit it. Download and Attach use your edits.');
+    const hint = el('p', 'jg-hint', 'Click the text to edit it. Your edits go into the downloads and the files attached to applications.');
     preview.parentNode.parentNode.insertBefore(hint, preview.parentNode.nextSibling);
     let timer = null;
     const save = async () => {
@@ -181,7 +181,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   const onOff = section('', fu);
   move(fuRow, onOff);
-  onOff.appendChild(el('p', 'setting-help', 'When on, each tailored application is followed by a short note to the recruiter, with your CV and cover letter attached. If Gmail is not connected or the address needs checking, Gmail opens with the note ready and you press Send.'));
+  onOff.appendChild(el('p', 'setting-help', 'After each application, sends the recruiter a short note with your CV and cover letter. When an address needs checking, the note opens in Gmail for you to send.'));
   move(card('recipient'), fu);
   move(card('message template'), fu);
 
@@ -225,7 +225,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // service saying whether it is on, and a click goes to its card.
   const CONNECTIONS = [
     ['leadocean', 'LeadOcean', 'Finds the recruiter'],
-    ['flow', 'Flow', 'LinkedIn note'],
+    ['flow', 'Flow', 'Sends a LinkedIn note'],
     ['gmail', 'Gmail', 'Sends the follow-up email'],
     ['ai', 'AI model', 'Writes the CV and cover letter'],
   ];
@@ -337,17 +337,18 @@ document.addEventListener('DOMContentLoaded', () => {
   const more = section('More tools', settings);
   more.id = 'jgSec-more';
 
-  for (const [id, label] of [['connections', 'Connections'], ['people', 'People'], ['email', 'Email'], ['ai', 'AI'],
+  for (const [id, label] of [['connections', 'Overview'], ['people', 'People'], ['email', 'Email'], ['ai', 'AI'],
     ['automation', 'Automation'], ['profile', 'Profile'], ['account', 'Account'], ['more', 'Tools']]) {
     const b = el('button', 'jg-jump-chip', label);
     b.type = 'button';
+    b.dataset.sec = 'jgSec-' + id;
     b.addEventListener('click', () => reveal(document.getElementById('jgSec-' + id)));
     jump.appendChild(b);
   }
 
   // The Follow-up tab says who finds the recipient and what sends the
   // note, with the same one click to set either up.
-  const fuConn = section('Who it goes to, and how', fu);
+  const fuConn = section('Services it uses', fu);
   fuConn.appendChild(connList(['leadocean', 'flow', 'gmail']));
   fu.insertBefore(fuConn, onOff.nextSibling);
   const footer = $('.popup-footer');
@@ -394,6 +395,8 @@ document.addEventListener('DOMContentLoaded', () => {
   main.addEventListener('focusin', (e) => {
     const p = e.target.closest && e.target.closest('.jg-panel');
     if (p && p.hidden) show(p.id.replace('jgPanel-', ''));
+    const g = e.target.closest && e.target.closest('#jgPanel-settings > .jg-group');
+    if (g && g.hidden) pick(g);
   });
   let start = 'apply';
   try { start = sessionStorage.getItem('jg_tab') || 'apply'; } catch (e) { /* storage blocked */ }
@@ -403,8 +406,23 @@ document.addEventListener('DOMContentLoaded', () => {
   // ---- going straight to a card, and what is connected ---------------------
   const TARGET = { leadocean: loCard, flow: flowCard, gmail: gmailCard, ai: aiCard };
   const FIELD = { leadocean: '#leadOceanApiKey', flow: '#flowApiKey' };
+  // ONE PART OF SETTINGS AT A TIME (4 Dec 2026, A+ pass). Settings was
+  // one 6,000px scroll; each chip now shows its own part, Connections first,
+  // and anything that reveals or focuses a card switches to its part.
+  function pick(sec) {
+    const secs = [...settings.querySelectorAll(':scope > .jg-group')];
+    if (!sec || !secs.includes(sec)) return;
+    for (const g of secs) g.hidden = g !== sec;
+    for (const c of jump.querySelectorAll('.jg-jump-chip')) {
+      const on = c.dataset.sec === sec.id;
+      c.classList.toggle('is-on', on);
+      c.setAttribute('aria-pressed', String(on));
+    }
+  }
   function reveal(node) {
     if (!node) return;
+    const sec = node.closest && node.closest('#jgPanel-settings > .jg-group');
+    if (sec) { pick(sec); window.scrollTo(0, 0); }
     const top = node.getBoundingClientRect().top + window.scrollY - (bar.offsetHeight + jump.offsetHeight + 14);
     window.scrollTo({ top: Math.max(0, top), behavior: 'auto' });
     node.classList.remove('jg-flash');
@@ -428,19 +446,20 @@ document.addEventListener('DOMContentLoaded', () => {
   const keyed = async (api) => {
     if (!api || typeof api.loadConfig !== 'function') return [false, 'Not available'];
     const c = await api.loadConfig();
-    if (!api.isKey(c.apiKey)) return [false, 'Add key'];
+    if (!api.isKey(c.apiKey)) return [false, 'Set up'];
     return c.enabled === false ? [null, 'Off'] : [true, 'On'];
   };
   async function refreshConnections() {
-    try { setState('leadocean', ...(await keyed(window.LeadOcean))); } catch (e) { setState('leadocean', false, 'Add key'); }
-    try { setState('flow', ...(await keyed(window.FlowLinkedIn))); } catch (e) { setState('flow', false, 'Add key'); }
+    try { setState('leadocean', ...(await keyed(window.LeadOcean))); } catch (e) { setState('leadocean', false, 'Set up'); }
+    try { setState('flow', ...(await keyed(window.FlowLinkedIn))); } catch (e) { setState('flow', false, 'Set up'); }
     try {
       const ok = typeof FollowupEmail !== 'undefined' && !!(await FollowupEmail.isConnected());
       setState('gmail', ok ? true : null, ok ? 'Connected' : 'Opens Gmail for you');
     } catch (e) { setState('gmail', null, 'Opens Gmail for you'); }
     const model = $('#activeProviderBadge .badge-text');
-    setState('ai', true, (model && model.textContent.trim()) || 'On');
+    setState('ai', true, 'On');
   }
+  pick(connections);
   refreshConnections();
   try {
     chrome.storage.onChanged.addListener((changes, area) => { if (area === 'local') refreshConnections(); });

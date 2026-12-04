@@ -1920,8 +1920,8 @@ class ATSTailor {
     
     // Set BLUE PROCESSING state - only icon and text change
     if (btnIcon) btnIcon.textContent = '⏳';
-    if (btnText) btnText.textContent = 'Tailoring...';
-    if (btnTime) btnTime.textContent = '~5s';
+    if (btnText) btnText.textContent = 'Tailoring…';
+    if (btnTime) btnTime.textContent = '';
     
     // If jobInfo provided, update current job
     if (jobInfo) {
@@ -1990,8 +1990,8 @@ class ATSTailor {
       
       // Set BLUE READY state
       if (btnIcon) btnIcon.textContent = '⚡';
-      if (btnText) btnText.textContent = 'Extract & Apply Keywords to CV';
-      if (btnTime) btnTime.textContent = '~5s';
+      if (btnText) btnText.textContent = 'Tailor CV and cover letter';
+      if (btnTime) btnTime.textContent = '';
       
       // Hide progress immediately
       progressContainer?.classList.add('hidden');
@@ -2038,8 +2038,8 @@ class ATSTailor {
       
       // Set BLUE READY state even on error
       if (btnIcon) btnIcon.textContent = '⚡';
-      if (btnText) btnText.textContent = 'Extract & Apply Keywords to CV';
-      if (btnTime) btnTime.textContent = '~5s';
+      if (btnText) btnText.textContent = 'Tailor CV and cover letter';
+      if (btnTime) btnTime.textContent = '';
       
       // THE REASON STAYS ON SCREEN. The card used to be hidden here, so
       // the error lived only in an 8-second toast and the run looked like
@@ -2060,8 +2060,8 @@ class ATSTailor {
       btn.style.transition = '';
       
       if (btnIcon) btnIcon.textContent = '⚡';
-      if (btnText) btnText.textContent = 'Extract & Apply Keywords to CV';
-      if (btnTime) btnTime.textContent = '~5s';
+      if (btnText) btnText.textContent = 'Tailor CV and cover letter';
+      if (btnTime) btnTime.textContent = '';
     }
   }
   
@@ -7407,13 +7407,20 @@ class ATSTailor {
       this.addToHistory(this.currentJob);
     } else {
       if (titleEl) titleEl.textContent = 'No job detected';
-      if (companyEl) companyEl.textContent = 'Navigate to a job posting';
+      if (companyEl) companyEl.textContent = 'Open a job posting and it shows here';
       if (locationEl) locationEl.textContent = '';
       // Said once, in the title: no red badge for an ordinary empty state.
       if (noJobBadge) noJobBadge.classList.add('hidden');
       if (companyIndicator) companyIndicator.classList.add('hidden');
       // Results still on screen belong to the last job tailored: say so.
       try { ['documentsCard', 'aiMatchAnalysis'].forEach((id) => document.getElementById(id)?.setAttribute('data-stale', 'From your last tailored job')); document.body.classList.add('jg-no-job'); } catch (e) {}
+      // Which job, in words: "Last tailored: Information Security Engineer".
+      try {
+        chrome.storage.local.get(['jg_last_tailored_for']).then((r) => {
+          const t = r && r.jg_last_tailored_for && String(r.jg_last_tailored_for.title || '').trim();
+          if (t && document.body.classList.contains('jg-no-job')) ['documentsCard', 'aiMatchAnalysis'].forEach((id) => document.getElementById(id)?.setAttribute('data-stale', 'Last tailored: ' + t.slice(0, 60)));
+        }).catch(() => {});
+      } catch (e) {}
       if (editBtn) editBtn.classList.add('hidden');
     }
     this.updateHistoryUI();
@@ -7445,8 +7452,8 @@ class ATSTailor {
     }
     list.innerHTML = history.slice(0, 10).map(h => `
       <div class="history-item" title="${h.url}">
-        <div><div class="history-item-title">${this.escapeHtml(h.title?.substring(0, 30) || 'Job')}</div><div class="history-item-company">${this.escapeHtml(h.company || '')}</div></div>
-        <span class="history-item-score">${h.matchScore || 0}%</span>
+        <div class="history-item-text"><div class="history-item-title" title="${this.escapeHtml(h.title || 'Job')}">${this.escapeHtml(h.title || 'Job')}</div><div class="history-item-company">${this.escapeHtml(h.company || '')}</div></div>
+        <span class="history-item-score" title="Keyword match">${h.matchScore || 0}% match</span>
       </div>
     `).join('');
   }
@@ -9709,8 +9716,8 @@ class ATSTailor {
     
     // Keep BLUE state while processing (just disable + change text)
     if (btnIconLeft) btnIconLeft.textContent = '⏳';
-    if (btnText) btnText.textContent = 'Tailoring...';
-    if (btnTime) btnTime.textContent = '~5s';
+    if (btnText) btnText.textContent = 'Tailoring…';
+    if (btnTime) btnTime.textContent = '';
     // Keep blue gradient - NO orange state
     btn.classList.remove('btn-tailoring');
     btn.classList.add('btn-gradient');
@@ -9770,7 +9777,7 @@ class ATSTailor {
       try { await this.ensureFullDescription(); } catch (e) { console.warn('[ATS Tailor] full posting unavailable:', e && e.message); }
 
       if (!this.currentJob?.description || this.currentJob.description.length < 50) {
-        throw new Error('No job description found. Please navigate to a job posting page and try again.');
+        throw new Error('Open a job posting, then press Tailor.');
       }
       
       // FIRST: Call AI Extract Keywords (equivalent to clicking the AI Extract button)
@@ -11047,8 +11054,8 @@ class ATSTailor {
       btn.classList.add('btn-gradient');
 
       if (btnIconLeft) btnIconLeft.textContent = '⚡';
-      if (btnText) btnText.textContent = 'Extract & Apply Keywords to CV';
-      if (btnTime) btnTime.textContent = '~5s';
+      if (btnText) btnText.textContent = 'Tailor CV and cover letter';
+      if (btnTime) btnTime.textContent = '';
 
       // On error keep progress visible so user sees the message; otherwise hide
       const hadError = progressText && progressText.textContent.startsWith('Error:');

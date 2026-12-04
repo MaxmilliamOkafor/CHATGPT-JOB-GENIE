@@ -10,7 +10,7 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
 const html = read('popup.html'), css = read('popup-polish.css'), pop = read('popup.js'), js = read('popup-polish.js');
 
 const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((m) => m[1]);
-t('the polish sheet is loaded last', links[links.length - 1] === 'popup-polish.css', links.join(', '));
+t('the polish sheet is loaded last', links[links.length - 2] === 'popup-polish.css' && links[links.length - 1] === 'popup-aplus.css', links.join(', '));
 t('the polish script is loaded after the panel is built', html.indexOf('popup-polish.js') > html.indexOf('apply-for-me-ui.js'));
 t('no job on the page is a neutral state, not an error', !/setStatus\('Navigate to a job page', 'error'\)/.test(pop) && /setStatus\('No job here', 'idle'\)/.test(pop));
 t('"No job detected" is said once (the red badge is gone)', /\.no-job-badge \{ display: none !important; \}/.test(css));
