@@ -38,8 +38,11 @@
     '[class*="label" i]', '[class*="Label" i]', '[class*="title" i]',
   ].join(',');
 
+  // An icon's fallback text is not the question (Workable, 4 Dec 2026:
+  // "SVGs not supported by this browser." three times pushed the consent
+  // words past the cut, and the Privacy Notice box was never ticked).
   function _clean(s) {
-    return String(s || '').replace(/\s+/g, ' ').replace(/\*+$/, '').trim();
+    return String(s || '').replace(/SVGs? (?:are )?not supported by this browser\.?/gi, ' ').replace(/\s+/g, ' ').replace(/\*+$/, '').trim();
   }
 
   function escapeSelector(v) {
@@ -132,6 +135,12 @@
       const corpus = [label, el.getAttribute('name'), el.id, el.getAttribute('aria-label'), el.getAttribute('placeholder'),
         el.getAttribute('data-testid'), el.getAttribute('data-qa'), el.className && String(el.className)].filter(Boolean).join(' ');
       if (TRAP_WORDS.test(corpus)) return true;
+      // HIDDEN FROM YOU AND FROM THE KEYBOARD (Workable, 4 Dec 2026): its
+      // city/postcode/country helpers catch the browser's autofill and are
+      // merged into Address, which came out "..., Ireland, Dublin, D04 XY12,
+      // Ireland". A text box marked aria-hidden and out of the tab order is
+      // not a question.
+      if (el.getAttribute('aria-hidden') === 'true' && el.getAttribute('tabindex') === '-1' && !/^(?:radio|checkbox|file)$/i.test(el.type || '')) return true;
       // Moved off the page or clipped to nothing: a field nobody can see.
       // Only for typed fields; real checkboxes and radios are often hidden
       // behind a styled label, and a dropdown's search box is part of it.
@@ -981,6 +990,17 @@
     // blank and the flow stalled on it.
     // ADDRESS LINE 2 IS ONLY EVER YOUR SECOND LINE (flat, unit), never the
     // street again; ADDRESS LINE 1 is the street, never the country.
+    // ONE ADDRESS BOX, THE WHOLE ADDRESS (Workable, 4 Dec 2026: "Include
+    // your city, region, and country"): the street alone left it unusable.
+    if (/^(?:your |home |current |postal |mailing )?address\b/.test(l) && !/line|street|e ?mail|2\b|1\b/.test(l)) {
+      const parts = [P.address_line1 || P.address1 || P.address, P.city, P.postal_code || P.zip_code || P.zip, _country(P)]
+        .map((x) => String(x || '').trim()).filter(Boolean);
+      // A street saved with its city and country already in it is not
+      // given them twice ("..., Dublin, D04 XY12, Ireland, Dublin, ...").
+      const seen = new Set(), out = [];
+      parts.join(', ').split(/\s*,\s*/).forEach((x) => { const k = x.toLowerCase(); if (x && !seen.has(k)) { seen.add(k); out.push(x); } });
+      return out.join(', ');
+    }
     if (/address\s*(?:line)?\s*2|\bline 2\b|apartment|apt\b|suite|\bunit\b|\bflat\b|address 2/.test(l) && !/e ?mail/.test(l)) return P.address_line2 || P.address2 || P.addressLine2 || '';
     if (/address\s*(?:line)?\s*1|street address|\bstreet\b|address 1/.test(l) && !/e ?mail/.test(l)) {
       const a = String(P.address_line1 || P.address1 || P.address || '').trim();
@@ -1138,6 +1158,13 @@
     // not "about you" (SmartRecruiters, 4 Dec 2026): it got the profile's
     // old letter, contact header and all.
     if (/interest (?:in )?working|let the company know|hiring team/.test(l)) return _letterBody(o.coverLetter || P._coverLetter || P.cover_letter);
+    // "Summary" is your CV's summary, this job's when it was tailored
+    // (Workable, 4 Dec 2026: it got the cover letter).
+    if (/^summary\b|professional summary|\bprofile summary/.test(l)) {
+      const m = /(?:^|\n)\s*(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)\s*\n+([^\n]+(?:\n(?!\s*\n)[^\n]+)*)/i.exec(String(P._docText || ''));
+      if (m && m[1].trim().length > 40) return m[1].replace(/\s+/g, ' ').trim();
+      if (P.summary || P.professional_summary) return P.summary || P.professional_summary;
+    }
     if (/summary|about (?:yourself|you)\b|\bbio\b/.test(l)) return P.summary || _letterBody(o.coverLetter || P._coverLetter || P.cover_letter);
     // Date range fields: require a date-shaped label. Bare \bto\b/\bfrom\b
     // matched any sentence containing those words ("authorized TO work").
@@ -2559,11 +2586,21 @@
     const h = String(had || '').trim(), l = String(label || '').toLowerCase(), v = String(value || '').trim();
     if (!h || !v || h === v) return false;
     const letterBox = /cover letter|motivation|why (?:are|do) you|why .*interest|tell us|about yourself|additional information|message/.test(l);
-    if (!letterBox && /^(?:I am writing to apply|I'?m writing to apply|I am excited to apply|I'?m excited to apply|I am thrilled|Dear (?:Hiring|Sir|Madam|Recruit))/i.test(h)) return true;
+    if (!letterBox && /^(?:I am writing to apply|I'?m writing to apply|I am excited to apply|I'?m excited to apply|I am thrilled|Dear (?:Hiring|Sir|Madam|Recruit)|Dear [^\n,]{2,60} team,)/i.test(h)) return true;
     const contactBox = /e-?mail|phone|mobile|contact|address|name/.test(l);
     if (!contactBox && /@[\w-]+\.[a-z]{2,}/i.test(h) && /\+?\d[\d\s().-]{7,}\d/.test(h) && /\b[A-Z]{3,}\s+[A-Z]{3,}\b/.test(h)) return true;
     // "087 426 1508" beside a +353 picker: the trunk 0 the code replaces.
     if (dial && h.replace(/\D/g, '') === '0' + v.replace(/\D/g, '')) return true;
+    // THE SITE'S CV PARSER IS NOT YOU (Workable, 4 Dec 2026): it wrote
+    // "Roubaix, France, Dublin, D04 XY12, Ireland, Dublin, D04 XY12,
+    // Ireland" into Address. A place repeated in it, or a place your
+    // answer does not hold, is put right.
+    if (/address|location|city/.test(l)) {
+      const seg = h.split(/\s*,\s*/).map((x) => x.toLowerCase()).filter(Boolean);
+      if (seg.length !== new Set(seg).size) return true;
+      const mine = v.toLowerCase();
+      if (seg.length >= 2 && seg.some((x) => x.length > 2 && !/\d/.test(x) && mine.indexOf(x) === -1)) return true;
+    }
     return false;
   }
 
@@ -2793,9 +2830,14 @@
         } else if (type === 'checkbox') {
           if (!value) continue;
           // Only affirmative consent boxes -- never opt-ins to marketing.
-          if (o.allowConsent === true && !el.checked && /^(yes|true)$/i.test(String(value)) && /agree|acknowledge|consent|certif|attest|confirm|terms|privacy/i.test(label) && !/marketing|subscribe|newsletter/i.test(label)) {
-            el.click();
-            filled++;
+          if (o.allowConsent === true && !el.checked && /^(yes|true)$/i.test(String(value)) && /agree|acknowledge|consent|certif|attest|confirm|terms|privacy|\baccept\b/i.test(label) && !/marketing|subscribe|newsletter/i.test(label)) {
+            // A drawn box (Workable's Privacy Notice, 4 Dec 2026) holds the
+            // real input hidden inside it: the box is what takes the click.
+            // Ticked on the drawn box already (the hidden input may still read
+            // unticked): a second click would untick it.
+            const drawn = el.closest && el.closest('[role="checkbox"]');
+            if (drawn) { if (drawn.getAttribute('aria-checked') !== 'true') { drawn.click(); filled++; } }
+            else { el.click(); filled++; }
           }
         } else if (customDropdown) {
           // Inputs included. An <input role="combobox"> is a typeahead --

@@ -62,7 +62,15 @@
   }
 
   /** Is the posting still open? Greenhouse also returns its question list. */
-  function postingCheck(url, text) { return send({ action: 'JG_POSTING_CHECK', url, text: text || '' }); }
+  // NEVER WAIT ON THE BOARD (Workable, 4 Dec 2026): its API stopped
+  // answering and "Fill this form now" waited for ever. No answer in 6
+  // seconds is "not known", and the form is filled.
+  function postingCheck(url, text) {
+    return Promise.race([
+      send({ action: 'JG_POSTING_CHECK', url, text: text || '' }),
+      new Promise((resolve) => setTimeout(() => resolve(null), 6000)),
+    ]).catch(() => null);
+  }
 
   async function inject(tabId) {
     try {

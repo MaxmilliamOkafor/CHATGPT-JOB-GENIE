@@ -13,7 +13,8 @@ const P = { first_name: 'Maxmilliam', last_name: 'Okafor', email: 'max@example.c
 
 test('"E-mail address" gets the email, not the street', () => {
   assert.equal(C.answerFor('E-mail address', P), 'max@example.com');
-  assert.equal(C.answerFor('Address', P), '12 Main Street');
+  assert.equal(C.answerFor('Address', P), '12 Main Street, Dublin, Ireland');
+  assert.equal(C.answerFor('Address Line 1', P), '12 Main Street');
 });
 test('a work authorisation status list picks EU/EEA citizen for an Irish citizen', () => {
   assert.equal(C.chooseOption('What is your current work authorisation status?', ['EU/EEA citizen', 'Stamp 4', 'Critical Skills Employment Permit', 'Other'], P, ''), 'EU/EEA citizen');

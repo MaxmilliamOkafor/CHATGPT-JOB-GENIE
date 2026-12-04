@@ -160,7 +160,7 @@ console.log('\nTHE PANEL');
   const pop = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
   t('the follow-up line shows only this job\'s follow-up', /if \(here && o\.job && norm\(o\.job\) !== here\) \{ line\.classList\.add\('hidden'\); return; \}/.test(pop));
   t('...and follows the job on screen', /updateJobDisplay\(\) \{\s*\/\/ The follow-up line follows the job on screen\.\s*try \{ if \(this\._renderFollowupStatus\)/.test(pop));
-  t('after the files are attached, the form is filled', /await this\.attachBothDocuments\(\);[\s\S]{0,200}\}\s*\/\/ And the rest of the form, from your profile\.\s*await this\.fillFormAfterTailor\(\)/.test(pop));
+  t('after the files are attached, the form is filled', /await this\.attachBothDocuments\(\);[\s\S]{0,200}\}\s*\/\/ And the rest of the form, from your profile\.\s*await this\.fillFormAfterTailor\(\{ afterTailor: true \}\)/.test(pop));
   t('...by the Apply for me engine, never pressing Submit, whatever the page-load switch says', /ApplyDriver\.run\(tab\.id, \{\s*submit: false,/.test(pop) && !/fillFormAfterTailor[\s\S]{0,1500}autofill_enabled/.test(pop));
   t('the version running is shown under the name', /el\.textContent = \(base \? base \+ ' · ' : ''\) \+ 'v' \+ v/.test(pop));
   const run = fs.readFileSync(path.join(DIR, 'followup-runner.js'), 'utf8');

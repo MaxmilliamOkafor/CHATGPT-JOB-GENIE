@@ -1886,6 +1886,18 @@
           }).filter(Boolean);
           lines[h + 1] = out.join(' ');
         }
+        // "across AWS and TypeScript ... Hands-on experience in TypeScript,
+        // Java, Incident Response and Backend" (Workable, SPD, 4 Dec 2026):
+        // a name already said goes, and a practice is not capitalised.
+        lines[h + 1] = lines[h + 1].replace(/(^|\.\s+)(Hands-on experience (?:in|with) )([^.]+)\./, (m0, pre, lead, list) => {
+          const first = lines[h + 1].slice(0, lines[h + 1].indexOf(lead)).toLowerCase();
+          const items = list.split(/\s*,\s*|\s+and\s+/).map((x) => x.trim()).filter(Boolean)
+            .filter((x) => first.indexOf(x.toLowerCase()) === -1)
+            .map((x) => (/^(?:backend|frontend|front[- ]end|back[- ]end|full[- ]stack|monitoring|automation|testing|security|networking|observability|microservices|scripting|debugging|reliability|scalability|(?:incident|access|risk|threat|vulnerability|project|product|stakeholder|change|data|network|distributed|machine|natural|cloud|software|system|systems|performance|quality|release|configuration) [a-z][a-z ]*)$/i.test(x) ? x.toLowerCase() : x)).map((x) => (/^(?:backend|frontend|back-end|front-end|full[- ]stack)$/.test(x) ? x + ' development' : x));
+          if (!items.length) return pre.trim() ? pre : '';
+          const said = items.length > 1 ? items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1] : items[0];
+          return pre + lead + said + '.';
+        }).replace(/\s{2,}/g, ' ').trim();
       }
     }
     lines = lines.map((l) => (BULLET.test(l) || /^(?:[A-Z][a-z]+ )?[A-Z][a-z]+ with \d/.test(l) ? compoundHyphens(l) : l));

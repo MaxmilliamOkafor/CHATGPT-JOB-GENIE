@@ -61,7 +61,7 @@
   // or sends you to the list of jobs; Paylocity redirects to JobNotFound.
   // Anything else (a block, a 429, a timeout) is "unknown", never closed.
   async function boardSignal(p, fetchImpl) {
-    const go = fetchImpl || ((u, json) => fetch(u, { headers: json ? { Accept: 'application/json' } : {}, credentials: 'omit', redirect: 'follow' }));
+    const go = fetchImpl || ((u, json) => fetch(u, { headers: json ? { Accept: 'application/json' } : {}, credentials: 'omit', signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined), redirect: 'follow' }));
     const finalUrl = (r, fallback) => { try { return new URL(r.url || fallback); } catch (e) { return null; } };
     if (p.board === 'workday') {
       const r = await go(p.api, true);
@@ -177,7 +177,7 @@
       if (said) return { live: false, board: 'the job site', said };
       if (o.text || !/^https?:/i.test(String(url || ''))) return { live: null };
       try {
-        const r = await (fetchImpl || ((u) => fetch(u, { credentials: 'omit', redirect: 'follow' })))(url);
+        const r = await (fetchImpl || ((u) => fetch(u, { credentials: 'omit', signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined), redirect: 'follow' })))(url);
         // Gone is gone; anything else that is not a page says nothing.
         if (r.status === 404 || r.status === 410) return { live: false, board: 'the job site', said: 'the posting page no longer exists (' + r.status + ')' };
         if (!r.ok) return { live: null };
@@ -186,7 +186,7 @@
         return w ? { live: false, board: 'the job site', said: w } : { live: null };
       } catch (e) { return { live: null }; }
     }
-    const get = fetchImpl || ((u) => fetch(u, { headers: { Accept: 'application/json' }, credentials: 'omit' }));
+    const get = fetchImpl || ((u) => fetch(u, { headers: { Accept: 'application/json' }, credentials: 'omit', signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined) }));
     try {
       if (p.board === 'greenhouse') {
         const r = await get('https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(p.token) + '/jobs/' + encodeURIComponent(p.id) + '?questions=true');
@@ -267,7 +267,7 @@
   async function text(url, links, fetchImpl) {
     const p = locate(url, links);
     if (!p) return { ok: false, reason: 'not a Greenhouse, Lever or Ashby posting' };
-    const get = fetchImpl || ((u) => fetch(u, { headers: { Accept: 'application/json' }, credentials: 'omit' }));
+    const get = fetchImpl || ((u) => fetch(u, { headers: { Accept: 'application/json' }, credentials: 'omit', signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined) }));
     try {
       if (p.board === 'greenhouse') {
         const r = await get('https://boards-api.greenhouse.io/v1/boards/' + encodeURIComponent(p.token) + '/jobs/' + encodeURIComponent(p.id) + '?content=true');
@@ -319,7 +319,7 @@
   }
 
   async function company(url, links, fetchImpl) {
-    const get = fetchImpl || ((u) => fetch(u, { headers: { Accept: 'application/json' }, credentials: 'omit' }));
+    const get = fetchImpl || ((u) => fetch(u, { headers: { Accept: 'application/json' }, credentials: 'omit', signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined) }));
     const wd = workday(url);
     if (wd) {
       try {

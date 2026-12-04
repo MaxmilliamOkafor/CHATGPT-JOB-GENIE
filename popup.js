@@ -10910,7 +10910,7 @@ class ATSTailor {
         // Don't throw - document generation was successful
       }
       // And the rest of the form, from your profile.
-      await this.fillFormAfterTailor().catch(() => {});
+      await this.fillFormAfterTailor({ afterTailor: true }).catch(() => {});
 
       updateProgress(100, 'Documents prepared. Review missing requirements and confirm all facts before applying.');
 
@@ -12774,6 +12774,12 @@ class ATSTailor {
       });
     }
     const opts = arguments[0] || {};
+    // NEVER THE LAST JOB'S FILES (Workable, SPD, 4 Dec 2026): pressed while
+    // this job was still being tailored, the form got Tigera's CV and letter.
+    if (this._tailoringInProgress && !opts.afterTailor) {
+      say('This job is still being tailored. The form is filled as soon as its CV and cover letter are ready.', false);
+      return { state: 'tailoring' };
+    }
     let tab = null;
     if (this._jobTabId) { try { tab = await chrome.tabs.get(this._jobTabId); } catch (e) { tab = null; } }
     if (!tab) { try { [tab] = await chrome.tabs.query({ active: true, currentWindow: true }); } catch (e) {} }
@@ -12844,7 +12850,11 @@ class ATSTailor {
   }
 
   async attachBothDocuments() {
-    if (this._attachingDocuments) return this._attachingDocuments;
+    // ONE STUCK ATTACH NEVER BLOCKS THE NEXT (Workable, 4 Dec 2026): an
+    // attach that never finished made every later one wait on it for ever,
+    // and "Fill this form now" with it. After 45 seconds it is dropped.
+    if (this._attachingDocuments && Date.now() - (this._attachingSince || 0) < 45000) return this._attachingDocuments;
+    this._attachingSince = Date.now();
     const button = document.getElementById('attachBoth');
     if (button) button.disabled = true;
     this._attachingDocuments = (async () => {
@@ -12864,8 +12874,9 @@ class ATSTailor {
           this.showToast(msg, 'error');
           return { success: false, movedOn: true, message: msg };
         }
-        const cv = await this.attachDocument('cv', tab.id);
-        const cover = await this.attachDocument('cover', tab.id);
+        const capped = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r({ success: false, message: 'The upload field did not answer in time.' }), 30000))]);
+        const cv = await capped(this.attachDocument('cv', tab.id));
+        const cover = await capped(this.attachDocument('cover', tab.id));
         const success = !!cv?.success && !!cover?.success;
         // Whatever did not attach waits for its upload field (pending-attach.js).
         const g = this.generatedDocuments || {};
@@ -12882,13 +12893,16 @@ class ATSTailor {
         if (cover?.success && g.coverDocx) kept.cover = withPdf({ b64: g.coverDocx, name: g.coverDocxFileName || 'Cover_Letter.docx' }, pdfCover);
         if (Object.keys(kept).length && window.PendingAttach && window.PendingAttach.keepAttached) {
           try {
-            await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['document-attachments.js'] });
-            await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: window.PendingAttach.keepAttached, args: [{ docs: kept, ms: 120000 }] });
+            const five = () => new Promise((r) => setTimeout(r, 5000));
+            await Promise.race([chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['document-attachments.js'] }), five()]);
+            await Promise.race([chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: window.PendingAttach.keepAttached, args: [{ docs: kept, ms: 120000 }] }), five()]);
           } catch (e) {}
         }
         let armed = false;
         if (Object.keys(waiting).length) {
-          try { armed = !!(await chrome.runtime.sendMessage({ action: 'JG_PENDING_ATTACH', tabId: tab.id, url: this._jobTabUrl || tab.url || '', docs: waiting }) || {}).armed; } catch (e) {}
+          // The background is asked to watch for the field, never waited on
+          // past 5 seconds (it did not answer on Workable, 4 Dec 2026).
+          try { armed = !!(await Promise.race([chrome.runtime.sendMessage({ action: 'JG_PENDING_ATTACH', tabId: tab.id, url: this._jobTabUrl || tab.url || '', docs: waiting }), new Promise((r) => setTimeout(() => r(null), 5000))]) || {}).armed; } catch (e) {}
         }
         this.audit('attach', 'Attach: CV ' + (cv?.success ? 'attached' : 'not attached') + ', cover letter ' + (cover?.success ? 'attached' : 'not attached') + (armed ? ' (waiting for the field: ' + Object.keys(waiting).join(', ') + ')' : ''),
           { cv: cv && (cv.success ? cv.fileName || g.cvFileName || g.cvDocxFileName : cv.message), cover: cover && (cover.success ? cover.fileName || g.coverFileName || g.coverDocxFileName : cover.message), site: tab.url ? new URL(tab.url).hostname : '' },
