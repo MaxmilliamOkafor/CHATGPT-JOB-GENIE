@@ -45,7 +45,7 @@ test('with no picker the whole number is written, without the trunk 0 (3 Dec)', 
 
 test('the trunk 0 after a country code is dropped; Italy keeps it; national numbers untouched', () => {
   assert.equal(core._dropTrunkZero('+3530874261508'), '+353874261508');
-  assert.equal(core._dropTrunkZero('+353 08 742 61508'), '+353 8 742 61508');
+  assert.equal(core._dropTrunkZero('+353 08 742 61508'), '+353 87 426 1508');
   assert.equal(core._dropTrunkZero('+44 (0)7700 900123'), '+44 7700 900123');
   assert.equal(core._dropTrunkZero('+39 06 1234 5678'), '+39 06 1234 5678');
   assert.equal(core._dropTrunkZero('0874261508'), '0874261508');

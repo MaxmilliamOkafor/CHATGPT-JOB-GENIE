@@ -224,6 +224,17 @@
             .filter(Boolean).map((n) => _clean(n.textContent)).filter(Boolean);
           if (parts.length) return parts.join(' ').slice(0, 160);
         }
+        // ASHBY ASKS IN A <label> (4 Dec 2026, Paddle): "Do you ... require
+        // Visa sponsorship?" is a label inside the fieldset that labels no
+        // option, so every Yes/No there went unanswered. A label pointing
+        // at no radio or checkbox, and holding none, is the question.
+        for (const lab of grp.querySelectorAll('label')) {
+          if (lab.querySelector('input, select, textarea')) continue;
+          const tgt = lab.htmlFor ? el.ownerDocument.getElementById(lab.htmlFor) : null;
+          if (tgt && /^(?:radio|checkbox)$/i.test(tgt.type || '')) continue;
+          const t = _clean(lab.textContent);
+          if (t && t.length > 3) return t.slice(0, 160);
+        }
         for (const cand of grp.querySelectorAll(QUESTION_IN_GROUP)) {
           // Skip anything that labels an individual option.
           if (cand.tagName === 'LABEL') continue;
@@ -947,6 +958,9 @@
     // An extension is for a desk phone: the mobile number written there
     // made a Workday page refuse to save.
     if (/\bextension\b|\bext\.?$|durchwahl/.test(l)) return '';
+    // "Phonetic Pronunciation" is how to say your name, not a number
+    // (Ashby, Paddle, 4 Dec 2026): it got the phone number.
+    if (/phonetic|pronunciation|pronounce/.test(l)) return '';
     if (/phone|mobile|cell|telephone/.test(l)) {
       // National when the form carries the country code separately, or
       // it arrives twice and the field is rejected. See fillContainer.
@@ -1080,7 +1094,15 @@
     if (/scale of|\b1\s*(?:-|–|to)\s*(?:5|10)\b|rate your|rate each|how would you rate|out of (?:5|10)\b/.test(l)) return _selfRating(raw, p);
     if (/salary|compensation|desired pay|expected pay|\b(?:day|daily|hourly|contract|pay) rate\b|^rate\b/.test(l)) return _salary(P.expected_salary);
     if (HOW_HEARD.test(l) && !/open source/.test(l)) return P.how_heard || DEFAULTS.howHeard;
-    if (/gender|\bsex\b|pronoun/.test(l)) return P.gender || DEFAULTS.gender;
+    // Pronouns are not a gender: "Preferred Pronouns" got "Male" (Ashby,
+    // Paddle, 4 Dec 2026). Your saved pronouns, else the ones your gender
+    // implies, else nothing.
+    if (/pronoun/.test(l)) {
+      if (P.pronouns) return P.pronouns;
+      const g = String(P.gender || '').toLowerCase();
+      return /^(?:male|man)$/.test(g) ? 'He/him' : /^(?:female|woman)$/.test(g) ? 'She/her' : DEFAULTS.gender;
+    }
+    if (/gender|\bsex\b/.test(l)) return P.gender || DEFAULTS.gender;
     // The other two EEO questions. Same reasoning as gender and
     // ethnicity: declining is one of the answers the form itself
     // offers, it asserts nothing, and the question is often required.
@@ -1095,7 +1117,9 @@
       if (yn === 'Yes') return 'I identify as one or more of the classifications of a protected veteran';
       return (typeof v === 'string' && v.trim()) ? v : DEFAULTS.veteran;
     }
-    if (/disabilit/.test(l)) return P.disability || DEFAULTS.disability;
+    // Your profile's "no" is an answer (Ashby, 4 Dec 2026): disability
+    // false came out "I don't wish to answer".
+    if (/disabilit/.test(l)) return P.disability === false ? 'No' : P.disability === true ? 'Yes' : (P.disability || DEFAULTS.disability);
     // An age BRACKET is a voluntary question like gender: declining is one
     // of its own answers. A date of birth is never invented.
     if (/date of birth|\bdob\b|birth ?date/.test(l)) return P.date_of_birth || P.dob || '';
@@ -1603,7 +1627,7 @@
     // are usually written as questions. Declining is one of the offered
     // answers on every one of these forms and claims nothing.
     if (/veteran|armed forces|military service/.test(l)) return _pref(P.veteran_status, DEFAULTS.veteran);
-    if (/disabilit/.test(l)) return _pref(P.disability_status, DEFAULTS.disability);
+    if (/disabilit/.test(l)) return _pref(P.disability_status != null ? P.disability_status : P.disability, DEFAULTS.disability);
     // Reached through this path because both are usually written as
     // questions -- "Are you Hispanic or Latino?", "Do you identify as
     // LGBTQ+?" -- and both were falling to the end and answering
@@ -1635,6 +1659,13 @@
       if (!el || el.disabled || el.readOnly) return false;
       if (el.type === 'hidden') return false;
       const st = el.ownerDocument.defaultView.getComputedStyle(el);
+      // A STYLED RADIO OR TICK BOX (Ashby, 4 Dec 2026): the real input sits
+      // at opacity 0 under a drawn circle, and every option of every
+      // Yes/No read as hidden. Its label on screen is what a person clicks.
+      if (st.opacity === '0' && /^(?:radio|checkbox)$/i.test(el.type || '') && st.display !== 'none' && st.visibility !== 'hidden') {
+        const lab = (el.labels && el.labels[0]) || el.closest('label');
+        if (lab) { const lr = lab.getBoundingClientRect(); if (lr.width > 0 && lr.height > 0) return true; }
+      }
       if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
       const r = el.getBoundingClientRect();
       return !(r.width === 0 && r.height === 0);
@@ -1768,6 +1799,9 @@
     while (i < raw.length && seen < cc.length) { if (/\d/.test(raw.charAt(i))) seen++; i++; }
     const rest = raw.slice(i);
     const cut = rest.replace(/^(\s*)\(?0\)?(?=\s*\d)/, '$1');
+    // An Irish mobile reads 87 426 1508, as the CV prints it: "+353 08 742
+    // 61508" came out "+353 8 742 61508" (Ashby, 4 Dec 2026).
+    if (cc === '353' && /\s/.test(raw)) { const n = cut.replace(/\D/g, ''); if (/^8\d{8}$/.test(n)) return '+353 ' + n.slice(0, 2) + ' ' + n.slice(2, 5) + ' ' + n.slice(5); }
     return cut === rest ? raw : (raw.slice(0, i) + cut).replace(/\s{2,}/g, ' ');
   }
 
@@ -1813,6 +1847,9 @@
     if (!o || !w) return false;
     if (o === w) return true;
     if (w === 'yes' || w === 'no') return o === w || o.startsWith(w + ' ');
+    // "Male" is the form's "Man" (Ashby's survey, 4 Dec 2026).
+    const SAME = { male: 'man', man: 'male', female: 'woman', woman: 'female' };
+    if (SAME[w] && SAME[w] === o) return true;
     return false; // Ambiguous partial matches must be reviewed, not guessed.
   }
 
