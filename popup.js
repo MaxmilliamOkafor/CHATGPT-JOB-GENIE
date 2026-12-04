@@ -1284,9 +1284,31 @@ class ATSTailor {
           const u = (message.jobInfo && message.jobInfo.url) || (sender && sender.tab && sender.tab.url) || '';
           if (u && window.JobKey && window.JobKey.isWorkday(u)) { sendResponse({ status: 'workday-autofill-only' }); return false; }
         } catch (e) {}
-        console.log('[ATS Tailor Popup] Received trigger message:', message.action, 'with animation:', message.showButtonAnimation);
-        this.triggerExtractApplyWithUI(message.jobInfo, message.showButtonAnimation !== false);
-        sendResponse({ status: 'triggered' });
+        // ONLY THE JOB YOU ARE LOOKING AT (4 Dec 2026). Every job page that
+        // loaded in any tab started a full tailoring: five job tabs open
+        // meant five runs in a row, about a minute each, and the one you
+        // clicked waited behind them. A background tab, or a job tailored
+        // in the last 30 minutes, starts nothing; the button always works.
+        (async () => {
+          try {
+            const tab = sender && sender.tab;
+            if (tab && tab.id) {
+              const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+              if (active && active.id !== tab.id) { sendResponse({ status: 'not-the-active-tab' }); return; }
+            }
+            const url = String((message.jobInfo && message.jobInfo.url) || (tab && tab.url) || '').split('#')[0];
+            const r = await chrome.storage.local.get(['jg_last_tailored_for']);
+            const last = r && r.jg_last_tailored_for;
+            const same = last && url && String(last.url || '').split('#')[0].replace(/\/application$/, '') === url.replace(/\/application$/, '');
+            if (same && Date.now() - (last.at || 0) < 30 * 60000 && this.generatedDocuments && this.generatedDocuments.cv) {
+              sendResponse({ status: 'already-tailored' }); return;
+            }
+            if (this._tailoringInProgress) { sendResponse({ status: 'busy' }); return; }
+          } catch (e) {}
+          console.log('[ATS Tailor Popup] Received trigger message:', message.action, 'with animation:', message.showButtonAnimation);
+          this.triggerExtractApplyWithUI(message.jobInfo, message.showButtonAnimation !== false);
+          sendResponse({ status: 'triggered' });
+        })();
         return true;
       }
     });
@@ -1745,6 +1767,14 @@ class ATSTailor {
   buildDocxArtifact() {
     this.prepareDocumentText();
     if (!this.generatedDocuments) return;
+    // ONCE PER TEXT (4 Dec 2026): one tailoring built the same CV and
+    // letter seven times. Same text, same files: nothing to rebuild.
+    {
+      const g = this.generatedDocuments;
+      const key = String(g.cv || '').length + ':' + String(g.cv || '') + '\u0000' + String(g.coverLetter || '');
+      if (key === this._builtFor && g.cvDocx && (g.cvExportText || !g.cv)) return;
+      this._builtFor = key;
+    }
     for (const key of ['cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName', 'cvExportText', 'coverExportText']) delete this.generatedDocuments[key];
 
     if (typeof DocxGenerator === 'undefined') {
@@ -7853,9 +7883,6 @@ class ATSTailor {
         return;
       }
       
-      // OPENAI THROTTLE: Pre-call delay to reduce API usage
-      console.log('[ATS Tailor] ⏱️ OpenAI throttle: 2.5s pre-call delay...');
-      await new Promise(resolve => setTimeout(resolve, 2500));
       
       // Call the AI extraction endpoint
       const response = await fetch(`${SUPABASE_URL}/functions/v1/extract-keywords-ai`, {
@@ -7873,9 +7900,6 @@ class ATSTailor {
         }),
       });
       
-      // OPENAI THROTTLE: Post-call delay to reduce API usage
-      console.log('[ATS Tailor] ⏱️ OpenAI throttle: 2s post-call delay...');
-      await new Promise(resolve => setTimeout(resolve, 2000));
       
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
@@ -7996,10 +8020,7 @@ class ATSTailor {
       notify(attempt + 1, MAX_RETRIES + 1);
       try {
         // OPENAI THROTTLE: Pre-call delay to reduce API usage (only on first attempt)
-        if (attempt === 0) {
-          console.log('[ATS Tailor] ⏱️ OpenAI throttle: 2.5s pre-call delay...');
-          await new Promise(resolve => setTimeout(resolve, 2500));
-        } else {
+        if (attempt > 0) {
           // Exponential backoff for retries
           const backoffDelay = Math.min(BASE_DELAY_MS * Math.pow(2, attempt), MAX_DELAY_MS);
           console.log(`[ATS Tailor] ⏱️ Retry ${attempt}: ${backoffDelay}ms backoff delay...`);
@@ -8031,9 +8052,6 @@ class ATSTailor {
         
         clearTimeout(timeout);
         
-        // OPENAI THROTTLE: Post-call delay to reduce API usage
-        console.log('[ATS Tailor] ⏱️ OpenAI throttle: 2s post-call delay...');
-        await new Promise(resolve => setTimeout(resolve, 2000));
         
         if (!response.ok) {
           const errorText = await response.text();
@@ -9912,12 +9930,6 @@ class ATSTailor {
       const providerName = this.aiProvider === 'kimi' ? 'Kimi K2' : 'OpenAI';
       updateProgress(35, `Step 2/3: ${providerName} generating tailored documents...`);
 
-      // OPENAI THROTTLE: Pre-call delay to reduce API usage
-      if (this.aiProvider !== 'kimi') {
-        console.log('[ATS Tailor] ⏱️ OpenAI throttle: 3s pre-tailoring delay...');
-        updateProgress(36, 'Preparing your profile for tailoring...');
-        await new Promise(resolve => setTimeout(resolve, 3000));
-      }
 
       // The story the cover letter opens with: yours, the one that fits
       // this job, or none.
@@ -10067,12 +10079,6 @@ class ATSTailor {
       updateProgress(40, 'Step 2/3: Processing API response...');
       this.audit('tailor', 'Website answered: ' + (response.ok ? 'OK' : 'error ' + response.status), { seconds: Math.round((Date.now() - tailorStarted) / 1000), status: response.status }, response.ok ? 'info' : 'error');
 
-      // OPENAI THROTTLE: Post-call delay to reduce API usage
-      if (this.aiProvider !== 'kimi') {
-        console.log('[ATS Tailor] ⏱️ OpenAI throttle: 2.5s post-tailoring delay...');
-        updateProgress(70, 'Processing tailored documents...');
-        await new Promise(resolve => setTimeout(resolve, 2500));
-      }
 
       if (!response.ok) {
         const errorText = await response.text().catch(() => '');
