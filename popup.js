@@ -3446,6 +3446,13 @@ class ATSTailor {
     if (s) s.value = tpl.subject || '';
     if (b) b.value = tpl.body || '';
     this._followupActiveId = tpl.id;
+    // A built-in preset cannot be deleted (FollowupEmail refuses it), so
+    // the button says so instead of offering it and failing.
+    const del = document.getElementById('followupDeleteBtn');
+    if (del) {
+      del.disabled = !!tpl.builtIn;
+      del.title = tpl.builtIn ? 'Built-in presets stay; edit one to make your own copy' : 'Delete this template';
+    }
   }
 
   async followupSelectTemplate(id) {

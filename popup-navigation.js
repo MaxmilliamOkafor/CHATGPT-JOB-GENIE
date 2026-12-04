@@ -181,7 +181,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   const onOff = section('', fu);
   move(fuRow, onOff);
-  onOff.appendChild(el('p', 'setting-help', 'On by default. After each tailored application it sends your note, with your CV and cover letter, to the recruiter. Without a Gmail connection, or when the address needs checking, Gmail opens with everything ready and you press Send.'));
+  onOff.appendChild(el('p', 'setting-help', 'When on, each tailored application is followed by a short note to the recruiter, with your CV and cover letter attached. If Gmail is not connected or the address needs checking, Gmail opens with the note ready and you press Send.'));
   move(card('recipient'), fu);
   move(card('message template'), fu);
 
@@ -224,8 +224,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // second dropdown, under every tab. Settings now opens with one row per
   // service saying whether it is on, and a click goes to its card.
   const CONNECTIONS = [
-    ['leadocean', 'LeadOcean', 'Finds the right person and their work email'],
-    ['flow', 'Flow', 'Sends the LinkedIn note'],
+    ['leadocean', 'LeadOcean', 'Finds the recruiter'],
+    ['flow', 'Flow', 'LinkedIn note'],
     ['gmail', 'Gmail', 'Sends the follow-up email'],
     ['ai', 'AI model', 'Writes the CV and cover letter'],
   ];
@@ -429,7 +429,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!api || typeof api.loadConfig !== 'function') return [false, 'Not available'];
     const c = await api.loadConfig();
     if (!api.isKey(c.apiKey)) return [false, 'Add key'];
-    return c.enabled === false ? [null, 'Switched off'] : [true, 'On'];
+    return c.enabled === false ? [null, 'Off'] : [true, 'On'];
   };
   async function refreshConnections() {
     try { setState('leadocean', ...(await keyed(window.LeadOcean))); } catch (e) { setState('leadocean', false, 'Add key'); }

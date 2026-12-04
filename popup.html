@@ -92,7 +92,7 @@
           </span>
           <span class="ai-model-label" id="activeModelLabel">gpt-4o-mini</span>
           <span class="ai-saved-indicator hidden" id="aiSettingsSaved">✓</span>
-          <button class="ai-test-btn" id="testConnectionBtn" title="Test API Key Connection">🔗 Test</button>
+          <button class="ai-test-btn" id="testConnectionBtn" title="Test the AI connection">Test</button>
         </div>
         <!-- Connection Test Panel (hidden by default) -->
         <div class="connection-test-panel hidden" id="connectionTestPanel">
@@ -360,10 +360,9 @@
               <div class="fu-actions">
                 <button id="followupOpenConsoleBtn" class="fu-btn fu-btn-wide">Open Google Console credentials ↗</button>
               </div>
-              <p class="fu-note">Never committed to your repo. Use a <strong>Web application</strong>
-                OAuth client, and paste the redirect URI under
-                <strong>Authorised redirect URIs</strong> - not Authorised JavaScript origins.
-                See GMAIL_SETUP.md.</p>
+              <p class="fu-note">Stored on this device only. Use a <strong>Web application</strong>
+                client and paste the redirect URI under
+                <strong>Authorised redirect URIs</strong> (not JavaScript origins).</p>
             </div>
 
             <!-- 2. Recipient -->
@@ -829,7 +828,7 @@
           <div class="keywords-container" id="keywordsContainer">
             <div class="keyword-match-header">
               <span class="keyword-icon">🔍</span>
-              <span class="keyword-title">Keyword Match</span>
+              <span class="keyword-title">Keywords</span>
             </div>
             <p class="keyword-description">Check missing terms. Include them only when supported by your experience.</p>
             
@@ -864,7 +863,7 @@
               </div>
               <div class="exclusion-add">
                 <input type="text" id="excludeInput" class="exclusion-input" maxlength="60"
-                       placeholder="Keyword you never want tailored in" aria-label="Keyword to exclude">
+                       placeholder="Never add this keyword" aria-label="Keyword to exclude">
                 <button type="button" id="excludeAddBtn" class="exclusion-btn">Exclude</button>
               </div>
               <div class="keyword-chips" id="excludedChips"></div>
@@ -1030,7 +1029,7 @@
 
         <button id="attachBoth" class="btn btn-success btn-large">
           <span class="btn-icon-left">📎</span>
-          Attach Both to Application
+          Attach CV and cover letter
         </button>
       </div>
 
@@ -1055,7 +1054,7 @@
         <details class="workday-accordion">
           <summary class="workday-header">
             <span class="workday-icon">🔄</span>
-            <span class="workday-title">Workday Multi-Page Flow</span>
+            <span class="workday-title">Workday application steps</span>
             <span class="workday-status" id="workdayFlowStatus">Ready</span>
           </summary>
           
