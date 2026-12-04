@@ -1544,9 +1544,19 @@ class ATSTailor {
         const exp = [].concat(p.professional_experience || p.work_experience || p.experience || p.professionalExperience || []);
         // Certifications count as yours: "Certified Kubernetes Administrator
         // (CKA)" on the profile backs CKA on the CV (6 Nov).
-        const profileText = [p.skills, p.technical_skills, p.summary, p.base_cv, JSON.stringify(exp), JSON.stringify(p.relevant_projects || p.projects || []),
+        const fromProfile = [p.skills, p.technical_skills, p.summary, p.base_cv, JSON.stringify(exp), JSON.stringify(p.relevant_projects || p.projects || []),
           JSON.stringify(p.certifications || []), JSON.stringify(p.achievements || [])]
           .map((x) => (typeof x === 'string' ? x : x ? JSON.stringify(x) : '')).join(' ');
+        // NO EVIDENCE, NOTHING ADDED (4 Dec 2026). This pass also runs when
+        // the panel opens, before the profile has loaded; with an empty
+        // profile every gate below stood open, and the last Paddle CV gained
+        // "Tools & Platforms: Okta, Google Workspace, Slack", SIEM and EDR in
+        // memory, ready to be attached. The uploaded CV is evidence too; with
+        // neither, no requirement may be added, only the layout tidied.
+        const ownCv = typeof this.baseCVContent === 'string' ? this.baseCVContent : '';
+        const meaningful = (x) => String(x || '').replace(/[\[\]{}"',:\s]|null|undefined/g, '').length > 200;
+        const profileText = meaningful(fromProfile) ? fromProfile + (ownCv ? ' ' + ownCv : '') : (meaningful(ownCv) ? ownCv : '');
+        const noEvidence = !profileText;
         const where = String((this.currentJob && this.currentJob.location) || '');
         const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
         // The right to work is checked per country, as the forms are.
@@ -1558,6 +1568,7 @@ class ATSTailor {
         // The posting's requirements, as the gauge counts them.
         let asked = [];
         try { asked = g.keywords ? (this.canonicaliseTiers(g.keywords).all || []) : []; } catch (e) { asked = []; }
+        if (noEvidence) asked = [];
         // "AWS, Azure or GCP": with AWS on your CV or profile, Azure and GCP
         // are not asked of you, so the Skills section does not list them
         // unless your profile does (8 Nov).
@@ -1579,7 +1590,9 @@ class ATSTailor {
           asked = asked.filter((t) => CvPolish.backedByProfile(t, profileText, co));
         }
         // Your own CV, the "before" the What changed list compares against.
-        this._ownCvText = (typeof p.base_cv === 'string' && p.base_cv.length > 200) ? p.base_cv : profileText;
+        // Measured against a CV that is really yours, or not at all.
+        this._ownCvText = (typeof p.base_cv === 'string' && p.base_cv.length > 200) ? p.base_cv
+          : (meaningful(ownCv) ? ownCv : profileText);
         if (g.cv) {
           const polished = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], asked, careerFocus: this._careerFocus || "", profileText: profileText.length > 200 ? profileText : '', usJob: usStyle, authorisedFor,
             company: (this.currentJob && this.currentJob.company) || '', posting: jdText });
