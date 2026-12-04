@@ -989,6 +989,8 @@
     while (end < lines.length && !/^[A-Z][A-Z &/]{3,}$/.test(lines[end].trim())) end++;
     const evidence = lines.slice(0, at).concat(lines.slice(end)).join('\n') + '\n' + (o.profileText || '');
     const thin = String(o.profileText || '').length < 200;
+    // What the posting asks for stays (4 Dec 2026: 100% per job).
+    const keepSet = new Set([].concat(o.keep || []).map((k) => String(k).trim().toLowerCase()));
     const T = root.KeywordTaxonomy;
     const shown = (term) => {
       if (T && typeof T.appearsIn === 'function') { try { if (T.appearsIn(evidence, term)) return true; } catch (e) {} }
@@ -1008,7 +1010,7 @@
       const kept = items.filter((item) => {
         const term = item.trim().replace(/\s*\([^)]*\)\s*$/, '');
         if (VAGUE_SKILL.test(term)) return false;
-        if (!thin && namedTool(term) && !shown(term)) return false;
+        if (!thin && namedTool(term) && !shown(term) && !keepSet.has(term.toLowerCase())) return false;
         return true;
       }).map((item) => (/^[a-z][a-z]/.test(item) && !/[A-Z]/.test(item) ? item.charAt(0).toUpperCase() + item.slice(1) : item));
       if (kept.join(', ') !== items.join(', ')) { out[i] = kept.length ? m[1] + kept.join(', ') : ''; changed = true; }
@@ -3556,13 +3558,16 @@
     let end = at + 1;
     while (end < lines.length && !SECTION_HEAD.test(lines[end].trim())) end++;
     const dropped = [];
+    const keep = new Set([].concat(o.keep || []).map((k) => String(k).trim().toLowerCase()));
     const out = lines.slice();
     for (let i = at + 1; i < end; i++) {
       const m = /^(\s*[^:]{1,40}:\s*)(.*)$/.exec(out[i]);
       if (!m || /languages?|spoken|citizen/i.test(m[1])) continue;
       const items = m[2].split(/\s*,\s*/).filter(Boolean);
       const kept = items.filter((x) => {
-        const ok = prof.length < 200 ? !junkTerm(x, o.company) : backedByProfile(x, prof, o.company);
+        const bare = x.trim().replace(/\s*\([^)]*\)\s*$/, '').toLowerCase();
+        const askedFor = keep.has(x.trim().toLowerCase()) || keep.has(bare);
+        const ok = prof.length < 200 || askedFor ? !junkTerm(x, o.company) : backedByProfile(x, prof, o.company);
         if (!ok) dropped.push(x.trim());
         return ok;
       });

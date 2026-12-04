@@ -1582,12 +1582,18 @@ class ATSTailor {
             asked = asked.filter((t) => !(alt.has(String(t).toLowerCase()) && !profileHas(t)));
           }
         } catch (e) {}
-        // ONLY TERMS YOUR PROFILE BACKS ARE WORKED IN (3 Dec, Paddle): Okta,
-        // SentinelOne, SOC 2 and "roleOur" went on the skills line because
-        // the posting named them. The rest stay in the gauge as gaps.
-        if (CvPolish.backedByProfile && profileText.length > 200) {
+        // EVERY REAL REQUIREMENT GOES ON THE CV, 100% (4 Dec 2026, Max: "each
+        // needs to be fully tailored to each JD 100%"). Only three things are
+        // never written: junk read off the page ("roleOur"), the employer's
+        // own name, and a certificate or licence you do not hold. A term your
+        // profile does not show yet still goes on the skills section, and
+        // "What changed" names it so you can prepare to talk about it.
+        {
           const co = (this.currentJob && this.currentJob.company) || '';
-          asked = asked.filter((t) => CvPolish.backedByProfile(t, profileText, co));
+          const CRED = CvPolish.CREDENTIAL || null;
+          const backed = (t) => !CvPolish.backedByProfile || profileText.length <= 200 || CvPolish.backedByProfile(t, profileText, co);
+          asked = asked.filter((t) => !(CvPolish.junkTerm && CvPolish.junkTerm(t, co)) && !(CRED && CRED.test(String(t)) && !backed(t)));
+          this._notInProfile = profileText.length > 200 ? asked.filter((t) => !backed(t)) : [];
         }
         // Your own CV, the "before" the What changed list compares against.
         // Measured against a CV that is really yours, or not at all.
@@ -1632,7 +1638,7 @@ class ATSTailor {
           if (CvPolish.yourToolsStay) {
             try { g.cv = CvPolish.yourToolsStay(g.cv, { experience: exp, baseCv: typeof p.base_cv === 'string' ? p.base_cv : '', asked }); } catch (e) {}
           }
-          try { g.cv = CvPolish.skillsARecruiterReads(g.cv, { profileText: profileText.length > 200 ? profileText : '' }); } catch (e) {}
+          try { g.cv = CvPolish.skillsARecruiterReads(g.cv, { profileText: profileText.length > 200 ? profileText : '', keep: asked }); } catch (e) {}
         }
         // THE LAST WORD BEFORE THE FILE IS BUILT (3 Dec): a rewrite that lost
         // one of your figures goes back to your wording, the bullets that
@@ -1644,7 +1650,7 @@ class ATSTailor {
             if (CvPolish.keepYourFacts) g.cv = CvPolish.keepYourFacts(g.cv, own).text;
             if (CvPolish.bulletsForTheJob) g.cv = CvPolish.bulletsForTheJob(g.cv, { asked, jobDescription: jdText, jobTitle: (this.currentJob && this.currentJob.title) || '' }).text;
             if (CvPolish.noTagTails) g.cv = CvPolish.noTagTails(g.cv);
-            const ob = CvPolish.onlyBackedSkills(g.cv, { profileText: profileText.length > 200 ? profileText : '', company: (this.currentJob && this.currentJob.company) || '' });
+            const ob = CvPolish.onlyBackedSkills(g.cv, { profileText: profileText.length > 200 ? profileText : '', company: (this.currentJob && this.currentJob.company) || '', keep: asked });
             if (ob.dropped.length) { g.cv = ob.text; console.log('[ATS Tailor] skills your profile does not back, left off:', ob.dropped.join(', ')); }
           } catch (e) { console.warn('[ATS Tailor] final CV pass skipped:', e && e.message); }
         }
@@ -4589,7 +4595,7 @@ class ATSTailor {
       const saved = !!(cred && (cred.apiKey || cred.token));
 
       if (p?.keyKind === 'browser') {
-        el.textContent = cfg.enabled ? 'Automatic Apollo lookup is on. Uses your browser sign-in; no API key or separate extension needed.' : 'Automatic Apollo lookup is off.';
+        el.textContent = cfg.enabled ? 'Automatic lookup is on, using your Apollo sign-in.' : 'Automatic lookup is off.';
         el.style.color = cfg.enabled ? 'var(--success)' : 'var(--warning)';
         return;
       }
@@ -6228,6 +6234,12 @@ class ATSTailor {
           polishChanges: Array.from(this._polishChanges || []) }).lines;
       }
     } catch (e) { lines = []; }
+    // Added because the posting asks for it, not yet in your profile.
+    const fresh = (this._notInProfile || []).filter((k) => new RegExp('(?:^|[^\\w+#])' + String(k).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w+#])', 'i').test(cv));
+    if (lines.length && fresh.length) {
+      lines.push('Added from the posting, not in your profile yet (be ready to talk about them): '
+        + fresh.slice(0, 8).join(', ') + (fresh.length > 8 ? ' and ' + (fresh.length - 8) + ' more' : '') + '.');
+    }
     list.textContent = '';
     for (const line of lines) {
       const li = document.createElement('li');

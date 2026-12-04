@@ -69,17 +69,17 @@
       <div class="ai-provider-panel" id="aiSettingsPanel">
         <div class="ai-provider-toggle-row">
           <div class="ai-provider-left">
-            <span class="ai-provider-icon">🤖</span>
+            
             <span class="ai-provider-title">AI Provider</span>
           </div>
           <div class="ai-provider-right">
             <div class="ai-toggle-group">
               <button class="ai-toggle-btn selected" id="btnOpenAI" data-provider="openai">
-                <span class="toggle-icon">🧠</span>
+                
                 <span class="toggle-name">OpenAI</span>
               </button>
               <button class="ai-toggle-btn" id="btnKimi" data-provider="kimi">
-                <span class="toggle-icon">🚀</span>
+                
                 <span class="toggle-name">Kimi K2</span>
               </button>
             </div>
@@ -350,7 +350,7 @@
               </div>
               <div class="fu-field" style="margin-top:9px;">
                 <label class="fu-label" for="followupRedirectUri">
-                  Redirect URI <span class="fu-hint">must be registered on your Google client, exactly</span>
+                  Redirect URI <span class="fu-hint">add it to your Google client</span>
                 </label>
                 <input type="text" id="followupRedirectUri" class="fu-input fu-input-mono" readonly />
               </div>
@@ -414,7 +414,7 @@
 
               <div class="fu-field">
                 <label class="fu-label" for="enrichEnabledLabel">
-                  Automatic lookup <span class="fu-hint">no API key needed with Apollo browser mode</span>
+                  Automatic lookup
                 </label>
                 <label class="toggle-switch" for="enrichEnabledToggle" id="enrichEnabledLabel"
                        aria-label="Toggle contact lookup">
@@ -487,11 +487,9 @@
                      and reports every step. Without this, a lookup that
                      silently never fired is indistinguishable from one that
                      ran and found nobody. -->
-                <button id="enrichFindNowBtn" class="fu-btn fu-btn-wide">Test the lookup on this job (diagnostic)</button>
+                <button id="enrichFindNowBtn" class="fu-btn fu-btn-wide">Test on this job</button>
               </div>
-              <p class="fu-note">Apollo browser mode uses your existing sign-in and runs during tailoring. This
-                button is only for checking what it does and why. If nothing is found anywhere,
-                the follow-up is skipped for that application rather than sent to a guess.</p>
+              <p class="fu-note">Shows what the lookup finds for this job. If nobody is found, no follow-up is sent.</p>
 
               <!-- Manual override, not the main path. Everything above runs
                    without it; this exists for the case where the automatic
@@ -506,10 +504,10 @@
               <div id="findPeopleTargets" class="fu-note"></div>
 
               <details style="margin-top:9px;">
-                <summary class="fu-label" style="cursor:pointer;">Manual override: resolve a specific person</summary>
+                <summary class="fu-label" style="cursor:pointer;">Already know who to write to?</summary>
               <div class="fu-field" style="margin-top:9px;">
                 <label class="fu-label" for="enrichProfileUrl">
-                  LinkedIn profile URL <span class="fu-hint">only needed if the automatic search found nobody</span>
+                  Their LinkedIn profile
                 </label>
                 <input type="text" id="enrichProfileUrl" class="fu-input"
                        placeholder="https://www.linkedin.com/in/their-handle" />

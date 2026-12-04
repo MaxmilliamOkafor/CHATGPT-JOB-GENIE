@@ -930,10 +930,10 @@
     },
 
     'apollo-browser': {
-      label: 'Apollo in Job Genie (no API key)',
+      label: 'Apollo (your browser sign-in)',
       keyKind: 'browser',
       keyUrl: 'https://app.apollo.io/',
-      hint: 'Uses your signed-in Apollo website in a background tab. Searches automatically during tailoring and reveals up to two work emails per job. No separate Apollo extension needed. Apollo credits and login requirements still apply.',
+      hint: 'Uses your Apollo sign-in in a background tab and reveals up to two work emails per job. Apollo credits apply.',
     },
     apollo: {
       label: 'Apollo.io',

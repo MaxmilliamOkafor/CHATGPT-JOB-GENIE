@@ -294,3 +294,17 @@ body::-webkit-scrollbar-thumb { background: #2b3047; border-radius: 6px; }
 .fu-card details > summary { padding: 6px 0; }
 .jg-conn-state { white-space: nowrap; }
 .jg-conn-what { overflow: visible; white-space: normal; text-overflow: clip; }
+
+/* Settings, round 3 (4 Dec): a label sits above its field, so nothing wraps
+   word by word; long read-only values end in an ellipsis and can be copied;
+   a folded section is a divider, not a box inside a box. */
+.fu-field { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.fu-field.jg-switch-row, .fu-field:has(> .toggle-switch) { flex-direction: row; align-items: center; justify-content: space-between; }
+.fu-label { white-space: normal; line-height: 1.35; }
+.fu-label .fu-hint { display: block; margin-top: 2px; }
+.fu-input-mono, .fu-input[readonly] { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.fu-card details { border: 0; border-top: 1px solid var(--border, rgba(255,255,255,.08)); padding: 10px 0 0; background: none; }
+.fu-card details > summary { list-style: none; color: var(--text, #e8eaf2); font-weight: 600; }
+.fu-card details > summary::before { content: '›'; display: inline-block; margin-right: 6px; transition: transform .15s; }
+.fu-card details[open] > summary::before { transform: rotate(90deg); }
+.ai-toggle-btn .toggle-name { margin: 0; }
