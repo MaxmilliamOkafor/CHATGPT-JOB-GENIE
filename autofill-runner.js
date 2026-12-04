@@ -70,6 +70,16 @@
       // "Do you require sponsorship?" is answered for the job's country and
       // "Have you worked here before?" against your history, not left blank.
       const profile = Object.assign({}, await core.loadProfile(), pageJobContext());
+      // THIS JOB'S LETTER WHEN IT WAS TAILORED FOR THE JOB ON SCREEN
+      // (SmartRecruiters, SAP, 4 Dec 2026): the message box got the old
+      // letter saved on your profile. Used only when that job's title is on
+      // this page; otherwise no other job's letter goes in.
+      try {
+        const s = await chrome.storage.local.get(['ats_lastJob', 'coverLetterText']);
+        const title = String((s.ats_lastJob && s.ats_lastJob.title) || '').trim().toLowerCase();
+        const onPage = title.length > 3 && (String(document.title || '') + ' ' + String((document.body && document.body.innerText) || '').slice(0, 4000)).toLowerCase().includes(title);
+        if (onPage && s.coverLetterText) profile._coverLetter = s.coverLetterText;
+      } catch (e) {}
       if (!enabled) return { success: false, reason: 'autofill-disabled', filledCount: 0 };
       const result = await core.fillContainer(document, profile, {shouldContinue: () => enabled && !(window.JGLazy && window.JGLazy.running())});
       const validation = window.ApplicationValidator?.checkRequiredFields();

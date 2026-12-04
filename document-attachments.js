@@ -43,6 +43,41 @@
     return false;
   }
 
+  // UPLOAD FIELDS INSIDE A COMPONENT (SmartRecruiters, SAP, 4 Dec 2026).
+  // Its Resume field and its "Easy Apply" parser are both <spl-dropzone>s
+  // with the file input in their shadow root: the page-level search found
+  // no upload field at all and the CV was never attached. Open shadow
+  // roots are searched too, and such an input is told apart by the text
+  // around its component.
+  function deepFileInputs(doc) {
+    const out = [];
+    const walk = (root, depth) => {
+      if (!root || depth > 6) return;
+      out.push(...root.querySelectorAll('input[type="file"]'));
+      for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot, depth + 1);
+    };
+    try { walk(doc, 0); } catch (e) {}
+    return Array.from(new Set(out));
+  }
+  function shadowHost(el) {
+    try { const r = el.getRootNode(); return r && r.host ? r.host : null; } catch (e) { return null; }
+  }
+  function outerKind(el) {
+    let host = shadowHost(el);
+    if (!host) return '';
+    while (shadowHost(host)) host = shadowHost(host);
+    const parts = [host.getAttribute('data-test') || '', host.getAttribute('aria-label') || '', host.getAttribute('label') || ''];
+    for (let n = host.parentElement, i = 0; n && i < 4; n = n.parentElement, i++) {
+      if (n.querySelectorAll(host.tagName.toLowerCase()).length > 1) break;
+      parts.push(String(n.innerText || n.textContent || '').slice(0, 200));
+    }
+    const t = parts.join(' ').toLowerCase();
+    if (/apply-with-resume|easy apply|autocomplete your application|autofill|parse/.test(t)) return 'parser';
+    if (/cover/.test(t)) return 'cover';
+    if (/resume|r\u00e9sum\u00e9|\bcv\b|curriculum/.test(t)) return 'cv';
+    return '';
+  }
+
   function sameFile(actual, expected) {
     return !!actual && actual.name === expected.name && actual.size === expected.size && actual.lastModified === expected.lastModified;
   }
@@ -104,6 +139,7 @@
   // site refused the application. It is skipped whenever a real field exists.
   const PARSER_BOX = /autofill|auto-fill|auto fill|autocomplete|parse (?:your )?(?:resume|cv)|import (?:from )?(?:your )?(?:resume|cv)|apply with (?:your )?(?:resume|cv)/i;
   function isParserBox(input) {
+    if (shadowHost(input)) return outerKind(input) === 'parser';
     try {
       let node = input && input.parentElement;
       for (let i = 0; i < 4 && node; i++, node = node.parentElement) {
@@ -132,7 +168,9 @@
     transfer.items.add(file);
     input.dataset.jgAttachOk = '1';
     input.files = transfer.files;
-    for (const type of ['input', 'change']) input.dispatchEvent(new doc.defaultView.Event(type, { bubbles: true }));
+    // composed: a component's own listener sits outside the shadow root
+    // the input lives in (SmartRecruiters' spl-dropzone, 4 Dec 2026).
+    for (const type of ['input', 'change']) input.dispatchEvent(new doc.defaultView.Event(type, { bubbles: true, composed: true }));
   }
 
   // WHAT THIS FIELD WILL TAKE, IN THE ORDER WE WOULD RATHER SEND IT.
@@ -168,7 +206,8 @@
 
   async function replace({ doc, file, alternatives, matches, kind, timeout = 2500 }) {
     if (kind === 'cv') { try { declineResumeParsing(doc); } catch (e) {} }
-    const find = () => Array.from(doc.querySelectorAll('input[type="file"]')).filter((el) => !isForeignUi(el)).filter(matches);
+    const find = () => deepFileInputs(doc).filter((el) => !isForeignUi(el))
+      .filter((el) => (shadowHost(el) ? outerKind(el) === kind : matches(el)));
     let candidates = find();
     if (!candidates.length && (kind === 'cv' || kind === 'cover')) {
       // Greenhouse can remove its file input while an attachment is displayed.
@@ -280,7 +319,9 @@
             scope = fieldScope(input) || scope;
           }
         }
-        const shown = (scope.textContent || '').includes(candidate.name);
+        const host = shadowHost(input);
+        const shown = (scope.textContent || '').includes(candidate.name)
+          || !!(host && host.shadowRoot && String(host.shadowRoot.textContent || '').includes(candidate.name));
         const selected = Array.from(input.files || []).some(actual => sameFile(actual, candidate));
         const busy = scope.querySelector('[aria-busy="true"], [role="progressbar"]');
         if (!busy && (shown || selected)) {
@@ -306,6 +347,6 @@
     }
     return last || { success: false, message: 'Upload did not confirm the new file. Check the employer form.' };
   }
-  global.JobGenieAttachments = { replace, declineResumeParsing, isForeignUi, sameFile, fieldScope, accepts, removalControl, pickTarget, chooseFile };
+  global.JobGenieAttachments = { replace, deepFileInputs, outerKind, declineResumeParsing, isForeignUi, sameFile, fieldScope, accepts, removalControl, pickTarget, chooseFile };
   if (typeof module !== 'undefined') module.exports = global.JobGenieAttachments;
 })(typeof window === 'undefined' ? globalThis : window);

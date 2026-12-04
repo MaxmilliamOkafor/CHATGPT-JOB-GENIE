@@ -12803,7 +12803,7 @@ class ATSTailor {
     // What the page now holds is the measure.
     let n = 0;
     try {
-      const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => Array.from(document.querySelectorAll('input,textarea,select'))
+      const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => (function deep(r, d, out) { out.push(...r.querySelectorAll('input,textarea,select')); if (d < 5) for (const e of r.querySelectorAll('*')) if (e.shadowRoot) deep(e.shadowRoot, d + 1, out); return out; })(document, 0, [])
         .filter((e) => !/^(?:hidden|submit|button|file|checkbox|radio|search)$/i.test(e.type || '') && e.getClientRects().length && String(e.value || '').trim()).length });
       n = (frames || []).reduce((a, f) => a + ((f && f.result) || 0), 0);
     } catch (e) {}

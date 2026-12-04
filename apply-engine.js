@@ -697,7 +697,19 @@
       // for that country, not guessed.
       _jobLocation: (o.docs && o.docs.location) || pageLocation(),
     });
-    const res = await core.fillContainer(document, profile, { allowConsent: true });
+    // THIS JOB'S LETTER, NOT THE ONE SAVED ON YOUR PROFILE (SmartRecruiters,
+    // SAP, 4 Dec 2026): "Message to the Hiring Team" got the profile's old
+    // letter ("eight years", the old phone). The tailored one goes, from
+    // its greeting on: the contact block is already in the form.
+    const letter = String((o.docs && o.docs.coverLetter) || '');
+    const fo = { allowConsent: true };
+    // Never another employer's letter: one addressed "Dear Paddle team"
+    // stays out of SAP's form (4 Dec 2026).
+    const to = (/^\s*dear\s+(.+?)\s+(?:team|hiring team|recruiting team)\b/im.exec(letter) || [])[1] || '';
+    const pageText = (String(document.title || '') + ' ' + String(location.href) + ' ' + String((document.body && document.body.innerText) || '').slice(0, 20000)).toLowerCase();
+    const forHere = !to || pageText.includes(to.toLowerCase()) || pageText.includes(to.toLowerCase().split(/\s+/)[0]);
+    if (letter.trim() && forHere) { const at = letter.search(/^\s*(?:dear|hello|hi)\b/im); fo.coverLetter = (at > 0 ? letter.slice(at) : letter).trim(); }
+    const res = await core.fillContainer(document, profile, fo);
     // A QUESTION THAT APPEARS ONCE ANOTHER IS ANSWERED. Greenhouse shows
     // "Please identify your race" only after "Are you Hispanic/Latino?"
     // is answered (GitLab, 6 Nov), so the one pass left it empty. A second
@@ -705,7 +717,7 @@
     // filled, by you or the first pass, is left as it is.
     try {
       await new Promise((r) => setTimeout(r, 700));
-      const again = await core.fillContainer(document, profile, { allowConsent: true });
+      const again = await core.fillContainer(document, profile, fo);
       if (res && again && typeof again.filled === 'number') res.filled = (res.filled || 0) + again.filled;
     } catch (e) {}
 

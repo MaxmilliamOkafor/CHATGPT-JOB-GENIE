@@ -909,7 +909,7 @@
     // pasting a cover letter that never mentions Kubernetes does not
     // answer the question, it just fills the box. Stopping there is the
     // correct outcome and this must not take it away.
-    if (_isMotivationQuestion(l)) return o.coverLetter || P.cover_letter || P.summary || '';
+    if (_isMotivationQuestion(l)) return _letterBody(o.coverLetter || P._coverLetter || P.cover_letter) || P.summary || '';
 
     // A SCREENING QUESTION PHRASED AS "WHY" IS STILL A SCREENING QUESTION.
     //
@@ -1133,8 +1133,12 @@
       return names.length ? names.join(', ') : (typeof P.languages === 'string' ? P.languages : '');
     }
     if (/skills/.test(l) && !/soft/.test(l)) return Array.isArray(P.skills) ? P.skills.slice(0, 12).join(', ') : (P.skills || '');
-    if (/cover.?letter|message to|additional info|anything else/.test(l)) return o.coverLetter || P.cover_letter || '';
-    if (/summary|about (yourself|you)|\bbio\b/.test(l)) return P.summary || P.cover_letter || '';
+    if (/cover.?letter|message to|additional info|anything else/.test(l)) return _letterBody(o.coverLetter || P._coverLetter || P.cover_letter);
+    // "about your interest working there" is a message to the employer,
+    // not "about you" (SmartRecruiters, 4 Dec 2026): it got the profile's
+    // old letter, contact header and all.
+    if (/interest (?:in )?working|let the company know|hiring team/.test(l)) return _letterBody(o.coverLetter || P._coverLetter || P.cover_letter);
+    if (/summary|about (?:yourself|you)\b|\bbio\b/.test(l)) return P.summary || _letterBody(o.coverLetter || P._coverLetter || P.cover_letter);
     // Date range fields: require a date-shaped label. Bare \bto\b/\bfrom\b
     // matched any sentence containing those words ("authorized TO work").
     if (/^from$|from (date|month|year)|start (date|month)/.test(l) && !/salary|pay/.test(l)) {
@@ -2389,7 +2393,8 @@
         const owns = el.getAttribute('aria-controls') || el.getAttribute('aria-owns');
         if (owns) {
           for (const id of owns.split(/\s+/)) {
-            const box = doc.getElementById(id);
+            const rn = typeof el.getRootNode === 'function' ? el.getRootNode() : doc;
+            const box = (rn && typeof rn.getElementById === 'function' && rn.getElementById(id)) || doc.getElementById(id);
             if (box) found.push(...box.querySelectorAll('[role="option"], li, [class*="option" i]'));
           }
         }
@@ -2397,7 +2402,19 @@
           found = Array.prototype.slice.call(
             doc.querySelectorAll('[role="option"], li[role="option"], [class*="option" i][role]'));
         }
+        // A list drawn inside components (SmartRecruiters' City, 4 Dec 2026):
+        // its options are in shadow roots the page-level search cannot see.
+        if (!found.length && typeof el.getRootNode === 'function' && el.getRootNode() !== doc) {
+          found = deepQueryAll(doc, '[role="option"]', 200);
+        }
         return found.filter((o) => isVisible(o) && o.getAttribute('aria-disabled') !== 'true');
+      };
+      // An option whose words sit in a <slot> reads empty from inside its
+      // component: its host carries them ("Dublin, Leinster, Ireland").
+      const optText = (o) => {
+        const own = String(o.textContent || '').replace(/\s+/g, ' ').trim();
+        if (own) return own;
+        try { const h = o.getRootNode().host; return h ? String(h.textContent || '').replace(/\s+/g, ' ').trim() : ''; } catch (e) { return ''; }
       };
 
       // READ THE LIST FIRST. The dropdown is opened and every option it
@@ -2408,10 +2425,19 @@
       // list nothing until something is typed.
       const pickFrom = (list) => {
         if (!list.length) return null;
-        const exact = value ? soleMatch(list, value) : null;
+        const exact = value ? soleMatch(list, value, optText) : null;
         if (exact) return exact;
+        // "Dublin" offers Dublin in Ireland and five Dublins in the US: the
+        // one in your country (SmartRecruiters, Lever, 4 Dec 2026).
+        if (value && /city|location|town|where .*(?:live|based)/i.test(question || '')) {
+          const P = (profile && profile.profile) || profile || {};
+          const ctry = String(_country(P) || P.country || '').toLowerCase();
+          const same = list.filter((o) => optText(o).toLowerCase().startsWith(String(value).toLowerCase()));
+          const home = ctry ? same.filter((o) => optText(o).toLowerCase().includes(ctry)) : [];
+          if (home.length) return home[0];
+        }
         if (!question) return null;
-        const texts = list.map((o) => (o.textContent || '').replace(/\s+/g, ' ').trim());
+        const texts = list.map(optText);
         const text = chooseOption(question, texts, profile, value);
         return text ? list[texts.indexOf(text)] : null;
       };
@@ -2952,6 +2978,13 @@
     return n;
   }
 
+  // A letter typed into a box starts at its greeting: the name, phone and
+  // email block above it is already in the form (SmartRecruiters, 4 Dec).
+  function _letterBody(t) {
+    const s = String(t || '');
+    const at = s.search(/^\s*(?:dear|hello|hi)\b/im);
+    return (at > 0 ? s.slice(at) : s).trim();
+  }
   function loadProfile() {
     return new Promise((resolve) => {
       try {
