@@ -438,7 +438,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
   // Saved screening answers, kept from the previous layout.
-  const answers = el('div', 'jg-card');
+  const answers = el('div', 'jg-card jg-flatcard');
   const aHead = el('h3', 'jg-card-title', 'Saved screening answers');
   const aHelp = el('p', 'setting-help', 'Use the complete question, including country or employer. Unknown answers stay for review.');
   const question = el('textarea', 'fu-textarea');

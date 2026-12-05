@@ -798,3 +798,54 @@ html body .jg-flatcard textarea { min-height: 36px !important; }
 html body .jg-flatcard .btn { margin-top: 4px !important; }
 html body .btn-primary:disabled { color: var(--d-t2) !important; }
 html body #jgSec-profile .jg-group-title { font-size: 18px !important; }
+
+/* ---- round 11: one spacing scale ------------------------------------------------ */
+html body .header { padding-bottom: 12px !important; }
+html body .jg-tabs { margin-bottom: 16px !important; }
+html body #jgPanel-apply { row-gap: 12px !important; }
+html body #jgPanel-apply > * { margin-top: 0 !important; margin-bottom: 0 !important; }
+html body #jgApplyCard .setting-help { margin-top: 8px !important; }
+html body .job-label { color: var(--d-t2) !important; }
+html body .audit-btn { background: transparent !important; box-shadow: none !important; height: 28px !important; color: var(--d-t2) !important; }
+html body .audit-btn:hover { background: var(--d-s2) !important; color: var(--d-t1) !important; }
+/* status pills: as wide as their word, readable when off */
+html body .jg-conn-row .jg-conn-state { min-width: 0 !important; padding: 2px 8px !important; justify-self: end !important; }
+html body .jg-conn-row[data-on="no"] .jg-conn-state, html body .jg-conn-row:not([data-on="yes"]) .jg-conn-state { background: rgba(255,255,255,.09) !important; color: var(--d-t1) !important; }
+html body .jg-conn-row[data-on="yes"] .jg-conn-state { background: var(--d-ok-soft) !important; color: var(--d-ok) !important; }
+html body .jg-group-title { color: var(--d-t2) !important; }
+html body #jgSec-connections > .jg-group-title ~ .jg-group-title { margin-top: 20px !important; }
+html body #jgSec-connections .jg-conn { margin-bottom: 0 !important; }
+/* Follow-up: even dimming; the check card stays usable */
+#jgPanel-followup.jg-fu-off > *:not(.jg-group:first-child):not(:last-child) { filter: grayscale(1) !important; opacity: .5 !important; }
+#jgPanel-followup.jg-fu-off > :last-child { filter: none !important; opacity: 1 !important; }
+#jgPanel-followup.jg-fu-off #followupSendBtn { background: var(--d-acc) !important; color: #fff !important; }
+.jg-tplbar { display: grid !important; grid-template-columns: 1fr 1fr !important; }
+.jg-tplbar > .jg-vars > summary { width: 100%; justify-content: center; box-sizing: border-box; }
+.jg-tplbar > .jg-vars[open] { grid-column: 1 / -1; }
+.jg-tplbar > .fu-btn { width: 100% !important; }
+html body #followupSaveBtn { color: var(--d-t1) !important; }
+html body #followupBody { padding-bottom: 14px !important; }
+/* Documents */
+html body .documents-card .jg-seg { border: 0 !important; background: var(--d-s1) !important; box-shadow: inset 0 0 0 1px var(--d-line) !important; border-radius: 10px !important; padding: 3px !important; }
+html body .documents-card .jg-seg button { border-radius: 7px !important; }
+html body .documents-card .jg-seg button[aria-pressed="true"] { background: #3a3b46 !important; box-shadow: 0 1px 2px rgba(0,0,0,.45) !important; }
+html body .history-item.jg-current .history-item-title::after { content: none !important; }
+html body .history-item.jg-current .history-item-score::before { content: "Current"; display: block; margin-bottom: 2px; color: var(--d-acc-t); font-size: 11px; font-weight: 600; }
+html body .jg-hint, html body #documentsCard .setting-help { color: #a3a7b3 !important; }
+/* Profile */
+html body #jgSec-profile .jg-group-title { font-size: 20px !important; color: var(--d-t1) !important; }
+html body #screeningAnswers { gap: 18px !important; }
+html body #screeningAnswers > label { gap: 6px !important; }
+html body #jgSec-profile > .setting-row, html body #jgSec-profile > .location-setting { padding-top: 18px !important; }
+html body #jgSec-profile > .setting-row + .fu-textarea, html body #jgSec-profile > .setting-row + input { margin-top: 6px !important; }
+html body #jgSec-profile .screening-answers-setting { margin-top: 28px !important; }
+html body #jgSec-profile .screening-answers-setting + .setting-help { margin: 8px 0 16px !important; }
+html body input::placeholder, html body textarea::placeholder { color: #8f94a1 !important; }
+html body .btn-primary:disabled { background: transparent !important; color: var(--d-t3) !important; box-shadow: inset 0 0 0 1px var(--d-line-2) !important; }
+/* Automation */
+html body .ls-row input[type=color] { box-shadow: 0 0 0 2px rgba(255,255,255,.5) !important; }
+.jg-sw-text { gap: 4px !important; }
+html body #jgAtsAccount > h3 ~ h3 { margin-top: 28px !important; }
+html body .history-item.jg-current .history-item-score::before { display: inline-block !important; margin: 0 6px 0 0 !important; padding: 1px 6px; border-radius: 5px; background: var(--d-acc-soft); vertical-align: 1px; }
+html body #documentsCard .btn, html body #copyPreview, html body #documentsCard .fu-btn { height: 34px !important; min-height: 34px !important; }
+html body .preview-content-wrapper + .jg-hint, html body .jg-hint { margin-top: 12px !important; }
