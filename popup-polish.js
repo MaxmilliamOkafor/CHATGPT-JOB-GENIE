@@ -22,7 +22,10 @@
     const btn = document.getElementById('followupConnectBtn');
     if (!st || !btn) return;
     const ok = st.classList.contains('is-ok');
-    btn.textContent = ok ? 'Reconnect Gmail' : 'Connect Gmail';
+    // A saved sign-in Google wants renewed is a reconnect, not a first connect.
+    const stale = /sign in again|signed out/i.test(st.textContent);
+    const label = ok || stale ? 'Reconnect Gmail' : 'Connect Gmail';
+    if (btn.textContent !== label) btn.textContent = label;
     btn.classList.toggle('fu-btn-primary', !ok);
   }
   function run() {
@@ -31,7 +34,7 @@
     try {
       const mo = new MutationObserver(() => { syncGmailButton(); });
       const st = document.getElementById('followupGmailStatus');
-      if (st) mo.observe(st, { attributes: true, attributeFilter: ['class'] });
+      if (st) mo.observe(st, { attributes: true, attributeFilter: ['class'], childList: true, subtree: true, characterData: true });
     } catch (e) {}
     [400, 1200, 2500].forEach((ms) => setTimeout(syncSwitchLabels, ms));
   }

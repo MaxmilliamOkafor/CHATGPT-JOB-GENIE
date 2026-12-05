@@ -198,7 +198,7 @@
     const card = el('div', 'jg-card');
     card.id = 'jgAtsAccount';
     card.appendChild(el('h3', 'jg-card-title', 'Job site accounts'));
-    card.appendChild(el('p', 'setting-help', 'Many job sites, Workday for example, ask for an account first. Job Genie creates it or signs in with this login. It stays on this computer and is never used on LinkedIn, Indeed or Google.'));
+    card.appendChild(el('p', 'setting-help', 'Workday and many other job sites ask you to create an account first. Job Genie creates the account or signs in with this login. It stays on this computer and is never used on LinkedIn, Indeed or Google.'));
     const email = el('input', 'fu-input');
     email.type = 'email'; email.id = 'jgAtsEmail'; email.setAttribute('aria-label', 'Job site login email');
     const pw = el('input', 'fu-input');
@@ -206,7 +206,7 @@
     pw.placeholder = 'Password for job-site accounts';
     const row = el('div', 'jg-row');
     const showBtn = el('button', 'btn btn-secondary btn-small', 'Show');
-    const genBtn = el('button', 'btn btn-secondary btn-small', 'Generate');
+    const genBtn = el('button', 'btn btn-secondary btn-small', 'Generate password');
     genBtn.title = 'Generate a strong password';
     const saveBtn = el('button', 'btn btn-primary btn-small', 'Save login');
     for (const b of [showBtn, genBtn, saveBtn]) b.type = 'button';
@@ -225,7 +225,7 @@
     const chainRow = el('label', 'setting-help');
     const chain = el('input');
     chain.type = 'checkbox'; chain.id = 'jgApplyAfterTailor';
-    const chainText = el('span', 'jg-sw-text'); chainText.append(el('span', 'jg-sw-name', 'Apply straight after tailoring'), el('span', 'jg-sw-help', 'The tailored CV and cover letter are attached.'));
+    const chainText = el('span', 'jg-sw-text'); chainText.append(el('span', 'jg-sw-name', 'Apply straight after tailoring'), (() => { const h = el('span', 'jg-sw-help jg-sw-warn', ''); const b = document.createElement('strong'); b.textContent = 'Submits for you. '; h.append(b, document.createTextNode('When you press Tailor, Job Genie also fills in the application and sends it once every check passes, with the new CV and cover letter attached.')); return h; })());
     chainRow.append(chain, chainText);
     applying.appendChild(el('h3', 'jg-card-title', 'Applying'));
     applying.appendChild(chainRow);
@@ -238,7 +238,7 @@
     const capRow = el('label', 'setting-help');
     const cap = el('input');
     cap.type = 'checkbox'; cap.id = 'jgCaptchaTick';
-    const capText = el('span', 'jg-sw-text'); capText.append(el('span', 'jg-sw-name', 'Tick “I’m not a robot” before Submit'), el('span', 'jg-sw-help', 'Picture puzzles are left to you.'));
+    const capText = el('span', 'jg-sw-text'); capText.append(el('span', 'jg-sw-name', 'Tick “I’m not a robot” before Submit'), el('span', 'jg-sw-help', 'When on, Job Genie ticks the box just before Submit. If a picture puzzle appears, it is left for you to solve.'));
     capRow.append(cap, capText);
     const capNote = el('p', 'setting-help');
     capNote.setAttribute('aria-live', 'polite');
@@ -258,7 +258,7 @@
 
     // Gmail verification codes, read-only.
     codes.appendChild(el('h3', 'jg-card-title', 'Verification codes from Gmail'));
-    codes.appendChild(el('p', 'setting-help', 'Some sites email a code after you sign up. Once connected, Job Genie reads that one email and carries on. It can only read: it never sends, deletes or changes anything.'));
+    codes.appendChild(el('p', 'setting-help', 'Some sites email a code after you sign up. Once connected, Job Genie reads that one email and finishes the sign-up. It can only read: it never sends, deletes or changes anything.'));
     const mailBtn = el('button', 'btn btn-secondary btn-small', 'Connect');
     mailBtn.type = 'button';
     const mailNote = el('p', 'setting-help');
@@ -291,7 +291,7 @@
       const on = window.MailboxCodes ? await window.MailboxCodes.isOn() : false;
       mailBtn.textContent = on ? 'Disconnect' : 'Connect';
       mailBtn.classList.toggle('jg-disconnect', on);
-      mailNote.textContent = on ? 'Connected, read-only.' : 'Not connected. Codes are left for you to type.';
+      mailNote.textContent = on ? 'Connected, read-only' : 'Not connected. Codes are left for you to type.';
     };
     mailBtn.addEventListener('click', async () => {
       if (!window.MailboxCodes) return;

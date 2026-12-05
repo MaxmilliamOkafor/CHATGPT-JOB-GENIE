@@ -137,7 +137,7 @@
             <input type="checkbox" id="autoTriggerToggle" checked />
           </label>
         </div>
-        <p class="setting-help">Tailors your CV and cover letter as soon as you open a job posting.</p>
+        <p class="setting-help">Tailors your CV and cover letter when you open a job posting.</p>
         
         <div class="setting-row">
           <label class="toggle-row" for="autoTailorToggle">
@@ -147,7 +147,7 @@
             <input type="checkbox" id="autoTailorToggle" />
           </label>
         </div>
-        <p class="setting-help">Once per job, when the form asks for a CV.</p>
+        <p class="setting-help">Tailors once per job when a form asks for your CV. Covers jobs that were not tailored when you opened them.</p>
 
         <!-- Career focus: the one track every CV is written for -->
         <div class="setting-row career-focus-setting">
@@ -164,17 +164,17 @@
           <option value="Data Engineer"></option>
           <option value="AI Product Manager"></option>
         </datalist>
-        <p class="setting-help">The role you want next. Each CV summary is written for it. Leave empty to follow each job’s title.</p>
+        <p class="setting-help">The role you want next. Your CV summary is tailored to it. Leave empty to match each job’s title.</p>
 
         <!-- My stories: the cover letter opens with one of these when it fits the job -->
         <div class="setting-row my-stories-setting">
           <label class="toggle-label" for="myStories">
-            My stories (cover letter opening)
+            Your stories
           </label>
         </div>
         <textarea id="myStories" class="fu-textarea" rows="7" spellcheck="true"
-          placeholder="[risk, fraud, banking]&#10;At Citigroup, the anti-money-laundering team had a two-year backlog of alerts, most of them false. I reworked how the alerts were grouped and scored in Python, and the team cleared the backlog."></textarea>
-        <p class="setting-help" id="myStoriesHelp">4 to 6 true moments from your work, a blank line between each. Each cover letter opens with the one that fits the job best.</p>
+          placeholder="For example:&#10;[risk, fraud, banking]&#10;At Citigroup, the anti-money-laundering team had a two-year backlog of alerts, most of them false. I reworked how the alerts were grouped and scored in Python, and the team cleared the backlog."></textarea>
+        <p class="setting-help" id="myStoriesHelp">Write 4 to 6 true moments from your work, with a blank line between them. An optional first line of [topics] helps match a story to the job. Each cover letter opens with the one that fits best.</p>
         
         <!-- Screening answers: the questions only you can answer, set once -->
         <div class="setting-row screening-answers-setting">
@@ -183,8 +183,8 @@
           </span>
         </div>
         <div id="screeningAnswers" class="screening-answers">
-          <label>Expected salary <input data-key="expected_salary" class="fu-textarea" type="text" maxlength="40" placeholder="e.g. 95000"></label>
-          <label>Notice period / start
+          <label>Expected yearly salary <input data-key="expected_salary" class="fu-textarea" type="text" maxlength="40" placeholder="e.g. 95,000"></label>
+          <label>Notice period
             <select data-key="notice_period" class="fu-textarea">
               <option value="">Ask me on each form</option>
               <option>Immediately</option><option>1 week</option><option>2 weeks</option>
@@ -192,13 +192,13 @@
             </select></label>
           <label>Willing to relocate
             <select data-key="willing_to_relocate" class="fu-textarea"><option value="">Ask me on each form</option><option>Yes</option><option>No</option></select></label>
-          <label>Driver's licence
+          <label>Driving licence
             <select data-key="drivers_license" class="fu-textarea"><option value="">Ask me on each form</option><option>Yes</option><option>No</option></select></label>
-          <label>Can work another time zone's hours (e.g. US Eastern)
+          <label>Open to other time zones
             <select data-key="other_timezones" class="fu-textarea"><option value="">Ask me on each form</option><option>Yes</option><option>No</option></select></label>
           <span class="screening-saved" id="screeningSaved" aria-live="polite"></span>
         </div>
-        <p class="setting-help">Every form uses these. Left on “Ask me on each form”, nothing is guessed.</p>
+        <p class="setting-help">Forms use these answers. Anything left on “Ask me on each form” is never guessed.</p>
 
         <!-- Cover letter: template and signature (letter-style.js) -->
         <div class="setting-row letter-style-setting">
@@ -386,15 +386,17 @@
 
             <!-- 2b. Contact lookup (opt-in) -->
             <div class="fu-card">
-              <div class="fu-card-title">Contact lookup <span class="fu-hint">optional</span></div>
+              <div class="fu-card-title">Contact lookup</div>
               <p class="fu-note" style="margin-top:0;">
-                Finds a recruiter for this role only when nothing is published anywhere.
-                Always shown for review before sending.
+                When a job ad gives no contact email, Job Genie finds the recruiter.
+                You see who it found before anything is sent.
                 <!-- The GDPR point is a real obligation on the sender, so it stays
                      reachable, but it does not need to be the first thing read. -->
                 <a href="#" class="fu-more" id="enrichMoreLink">How it works</a>
               </p>
               <div id="enrichMore" class="fu-note" style="display:none;">
+                If it finds nobody, no follow-up goes out.
+                <br /><br />
                 Runs only after the posting, its structured data and the employer's
                 careers page all publish no address. Searches <strong>your own</strong>
                 provider account for this company, role and location, and never
@@ -475,6 +477,7 @@
               <div class="fu-actions">
                 <button id="enrichGetKeyBtn" class="fu-btn fu-btn-wide">Open provider API keys page</button>
               </div>
+              <div class="jg-before"><span class="fu-label">Test the lookup</span><p class="fu-note">See who it finds for the job in this tab.</p></div>
               <div class="fu-actions">
                 <!-- Runs the real lookup against the job in the current tab
                      and reports every step. Without this, a lookup that
@@ -482,7 +485,6 @@
                      ran and found nobody. -->
                 <button id="enrichFindNowBtn" class="fu-btn fu-btn-wide">Test on this job</button>
               </div>
-              <p class="fu-note">Shows what the lookup finds for this job. If nobody is found, no follow-up is sent.</p>
 
               <!-- Manual override, not the main path. Everything above runs
                    without it; this exists for the case where the automatic
@@ -492,7 +494,7 @@
                    opens the searches that find them, scoped to this
                    employer and this location. -->
               <div class="fu-actions" style="margin-top:9px;">
-                <button id="findPeopleBtn" class="fu-btn fu-btn-wide">Find the right people on LinkedIn</button>
+                <button id="findPeopleBtn" class="fu-btn fu-btn-wide">Open LinkedIn searches for this company</button>
               </div>
               <div id="findPeopleTargets" class="fu-note"></div>
 
@@ -506,7 +508,7 @@
                        placeholder="https://www.linkedin.com/in/their-handle" />
               </div>
               <div class="fu-actions">
-                <button id="enrichResolveProfileBtn" class="fu-btn fu-btn-wide">Get this person's email</button>
+                <button id="enrichResolveProfileBtn" class="fu-btn fu-btn-wide">Find their email</button>
               </div>
               </details>
               <pre id="enrichDiagnostics" class="fu-diagnostics"></pre>
@@ -642,7 +644,7 @@
           <label class="setting-label">
             Your Location (CV Header)
           </label>
-          <p class="setting-help" style="margin-top:2px">Uses your saved profile location. A job's location does not change where you live; state relocation preferences separately.</p>
+          <p class="setting-help" style="margin-top:2px">Your CV header and application forms use this. If you would move for a job, set “Willing to relocate” under Screening answers.</p>
         </div>
       </details>
 

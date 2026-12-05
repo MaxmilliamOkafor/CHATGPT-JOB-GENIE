@@ -54,16 +54,17 @@
   const PLAIN = new Map([
     ['Audit', 'Activity'],
     ['Logout', 'Log out'],
-    ['Make a strong one', 'Generate'],
+    ['Make a strong one', 'Generate password'],
     ['Application Follow-up Email', 'Follow-up email'],
-    ['Diagnose setup', 'Check setup'],
+    ['Diagnose setup', 'Test connection'],
     ['Copy redirect URI', 'Copy setup link'],
     ['Open Google Console credentials ↗', 'Open Google Cloud'],
     ['Open Google Console credentials', 'Open Google Cloud'],
     ['AI ATS Page Autofill', 'Autofill job applications'],
     ['LinkedIn Easy Apply Autofill', 'LinkedIn Easy Apply autofill'],
     ['Auto-trigger on ATS detection', 'Tailor when I open a job'],
-    ['Automatic ATS tailoring', 'Tailor when an upload field appears'],
+    ['Automatic ATS tailoring', 'Tailor when a site asks for your CV'],
+    ['Tailor when an upload field appears', 'Tailor when a site asks for your CV'],
     ['Your Location (CV Header)', 'Your location'],
     ['Generated Documents', 'Documents'],
     ['Bulk CSV Automation', 'Apply from a CSV file'],
@@ -129,7 +130,7 @@
       box.id = 'jgGoogleSetup';
       box.className = 'jg-setup';
       const sum = document.createElement('summary');
-      sum.textContent = 'Google setup (needed once)';
+      sum.textContent = 'Google setup';
       box.appendChild(sum);
       first.parentElement.insertBefore(box, first);
       let n = box.nextSibling;
@@ -141,19 +142,126 @@
       }
       const lab = document.querySelector('label[for="followupClientId"]');
       if (lab && lab.firstChild && lab.firstChild.nodeType === 3) lab.firstChild.nodeValue = 'Google client ID ';
+      const lh = lab && lab.querySelector('.fu-hint');
+      if (lh) lh.textContent = 'Kept on this device';
       const red = document.querySelector('label[for="followupRedirectUri"]');
       if (red && red.firstChild && red.firstChild.nodeType === 3) red.firstChild.nodeValue = 'Setup link ';
       const hint = red && red.querySelector('.fu-hint');
-      if (hint) hint.textContent = 'paste it into your Google client';
+      if (hint) hint.remove();
       id.placeholder = 'Paste your Google client ID';
       const note = box.querySelector('.fu-note');
-      if (note) note.textContent = 'In Google Cloud, create a Web application client and paste the setup link under its authorised redirect links. Kept on this device only.';
+      if (note) note.textContent = 'In Google Cloud, open Credentials and create an OAuth client of type Web application. Add this setup link under Authorized redirect URIs.';
+      // The steps come before the buttons that carry them out, and each
+      // pair of buttons shares one row.
+      const copy = document.getElementById('followupCopyRedirectBtn');
+      const open = document.getElementById('followupOpenConsoleBtn');
+      const redField = document.getElementById('followupRedirectUri');
+      if (note && redField) redField.closest('.fu-field').after(note);
+      if (copy && open && note) {
+        const pair = document.createElement('div');
+        pair.className = 'fu-actions jg-pair';
+        const oldA = copy.parentElement, oldB = open.parentElement;
+        note.after(pair);
+        pair.append(copy, open);
+        [oldA, oldB].forEach((r) => { if (r && !r.children.length) r.remove(); });
+      }
+      const save = document.getElementById('followupSaveClientBtn');
+      if (save && save.parentElement) save.parentElement.classList.add('jg-pair');
+      const clear = document.getElementById('followupClearClientBtn');
+      if (clear) clear.classList.add('jg-quiet-danger');
     }
     const st = document.getElementById('followupGmailStatus');
     const ok = !!(st && st.classList.contains('is-ok'));
-    if (box.dataset.jgOk !== String(ok)) { box.dataset.jgOk = String(ok); box.open = !ok; }
+    // Open only while there is nothing set up yet; once a client ID is
+    // saved the setup is done, even when Google asks to sign in again.
+    const unset = !!(st && /not configured/i.test(st.textContent));
+    if (box.dataset.jgUnset !== String(unset)) { box.dataset.jgUnset = String(unset); box.open = unset; }
     const diag = document.getElementById('followupDiagnoseBtn');
-    if (diag && diag.hidden !== ok) diag.hidden = ok;
+    // The check helps while setting up; signed in, or only signed out, Reconnect is the one action.
+    const quiet = ok || !!(st && /signed out/i.test(st.textContent));
+    if (diag && diag.hidden !== quiet) diag.hidden = quiet;
+  }
+
+  // Dark A+ finish (5 Dec 2026): buttons that cannot work say so, and
+  // every control has a name that says what it acts on.
+  function finishDark() {
+    const pairs = [['linkedinRunNowBtn', 'linkedinAutofillToggle', 'Turn on LinkedIn Easy Apply autofill first'],
+      ['indeedRunNowBtn', 'autofillEnabledToggle', 'Turn on Autofill job applications first']];
+    for (const [b, t, why] of pairs) {
+      const btn = document.getElementById(b), tog = document.getElementById(t);
+      if (!btn || !tog) continue;
+      if (!btn.dataset.jgTied) {
+        btn.dataset.jgTied = '1';
+        tog.addEventListener('change', finishDark);
+        const row = btn.parentElement;
+        if (row && !row.previousElementSibling?.classList.contains('jg-run-help')) {
+          const help = document.createElement('p');
+          help.className = 'setting-help jg-run-help';
+          help.textContent = 'Fills the form open in this tab once.';
+          const head = document.createElement('span');
+          head.className = 'toggle-label jg-run-title';
+          head.textContent = 'Fill a form now';
+          row.before(head, help);
+          row.classList.add('jg-run-row');
+        }
+      }
+      const off = !tog.checked;
+      if (btn.hidden !== off) btn.hidden = off;
+      if (btn.disabled) btn.disabled = false;
+    }
+    // A button that cannot work is not shown; when neither can, one line
+    // says which switch turns them on.
+    const lb = document.getElementById('linkedinRunNowBtn'), ib = document.getElementById('indeedRunNowBtn');
+    if (lb && ib) {
+      const row = lb.parentElement;
+      const none = lb.hidden && ib.hidden;
+      // Neither switch on: the whole group rests out of sight.
+      [row, document.querySelector('.jg-run-help'), document.querySelector('.jg-run-title')].forEach((n) => { if (n && n.hidden !== none) n.hidden = none; });
+    }
+    [['downloadCv', 'Download the CV as PDF'], ['downloadCover', 'Download the cover letter as PDF']].forEach(([id, name]) => {
+      const b = document.getElementById(id);
+      if (b && b.getAttribute('aria-label') !== name) b.setAttribute('aria-label', name);
+    });
+    const pw = document.querySelector('#jgPanel-docs .preview-content-wrapper');
+    if (pw && !pw.dataset.jgCue) {
+      pw.dataset.jgCue = '1';
+      const whole = document.createElement('button');
+      whole.type = 'button';
+      whole.className = 'jg-linkbtn jg-whole';
+      whole.addEventListener('click', () => { pw.classList.toggle('jg-full'); cue(); });
+      pw.after(whole);
+      const cue = () => {
+        const full = pw.classList.contains('jg-full');
+        const more = pw.scrollTop + pw.clientHeight < pw.scrollHeight - 4;
+        pw.classList.toggle('jg-more-below', more && !full);
+        whole.hidden = !full && pw.scrollHeight <= pw.clientHeight + 4;
+        whole.textContent = full ? 'Show less' : 'Show the whole document';
+        whole.setAttribute('aria-expanded', String(full));
+      };
+      pw.addEventListener('scroll', cue, { passive: true });
+      new ResizeObserver(cue).observe(pw);
+      const pc = document.getElementById('previewContent');
+      if (pc) new MutationObserver(cue).observe(pc, { childList: true, characterData: true, subtree: true });
+      cue();
+    }
+    // Contact lookup: setting it up is one card; trying it and finding a
+    // person by hand is a second card under it.
+    const test = document.querySelector('div.jg-before');
+    const lookupCard = test && test.closest('.fu-card');
+    if (lookupCard && !document.getElementById('jgLookupTools')) {
+      const card = document.createElement('div');
+      card.className = 'fu-card';
+      card.id = 'jgLookupTools';
+      const title = document.createElement('div');
+      title.className = 'fu-card-title';
+      title.textContent = 'Try it, or find someone yourself';
+      card.appendChild(title);
+      const moving = [];
+      for (let n = test; n; n = n.nextElementSibling) if (n.id !== 'enrichStatus') moving.push(n);
+      moving.forEach((n) => card.appendChild(n));
+      lookupCard.after(card);
+    }
+    document.querySelectorAll('.fu-card-title > .fu-hint').forEach((h) => { if (/^optional$/i.test(h.textContent.trim())) h.remove(); });
   }
 
   // One empty state, and nothing to press that cannot work yet.
@@ -226,6 +334,7 @@
     try { foldGoogleSetup(); } catch (e) {}
     try { jobState(); } catch (e) {}
     try { blockify(); } catch (e) {}
+    try { finishDark(); } catch (e) {}
   }
   let queued = false;
   const observer = new MutationObserver(() => {

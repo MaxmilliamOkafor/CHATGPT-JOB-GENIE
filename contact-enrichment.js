@@ -930,13 +930,13 @@
     },
 
     'apollo-browser': {
-      label: 'Apollo (your browser sign-in)',
+      label: 'Apollo',
       keyKind: 'browser',
       keyUrl: 'https://app.apollo.io/',
-      hint: 'Uses your Apollo sign-in in a background tab and reveals up to two work emails per job. Apollo credits apply.',
+      hint: 'Uses the Apollo account signed in on this browser to find up to two work emails per job. Each email found uses Apollo credits.',
     },
     apollo: {
-      label: 'Apollo.io',
+      label: 'Apollo API key',
       keyKind: 'api-key',
       keyUrl: 'https://app.apollo.io/#/settings/integrations/api',
       hint: 'API key required. Search identifies people; resolving up to two candidate IDs uses the paid enrichment endpoint. Results require review.',

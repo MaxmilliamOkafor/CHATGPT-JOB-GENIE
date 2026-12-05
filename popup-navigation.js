@@ -129,6 +129,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const rowsFor = { cv: $('#cvDocument'), cover: $('#coverDocument') };
     const sync = () => {
       buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.value === picker.value)));
+      const copy = document.getElementById('copyContent');
+      if (copy) copy.textContent = picker.value === 'cover' ? 'Copy letter text' : 'Copy CV text';
       Object.entries(rowsFor).forEach(([v, row]) => { if (row) { row.classList.toggle('jg-shown', v === picker.value); row.setAttribute('aria-current', String(v === picker.value)); } });
     };
     // The two document rows are the switch: a click on a row shows it below.
@@ -160,8 +162,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (preview.contentEditable !== 'plaintext-only') preview.contentEditable = 'true';
     preview.spellcheck = true;
     preview.setAttribute('aria-label', 'Document text. Click to edit.');
-    const hint = el('p', 'jg-hint', 'Click the text to edit it. Your edits go into the downloads and the files attached to applications.');
-    preview.parentNode.parentNode.insertBefore(hint, preview.parentNode.nextSibling);
+    const hint = el('p', 'jg-hint', 'Click the text to edit. Downloads and applications use your edits.');
+    // The hint and Copy text share one row under the document.
+    const tools = el('div', 'jg-doc-tools');
+    preview.parentNode.parentNode.insertBefore(tools, preview.parentNode.nextSibling);
+    tools.appendChild(hint);
+    const copyBtn = document.getElementById('copyContent');
+    if (copyBtn) tools.appendChild(copyBtn);
     let timer = null;
     const save = async () => {
       const t = window.atsTailor;
@@ -191,7 +198,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   if (docsCard) {
     const head = el('div', 'jg-doc-head');
-    const cap = el('span', 'jg-doc-cap', 'Last tailored');
+    const cap = el('span', 'jg-doc-cap', 'Prepared for');
     const job = el('span', 'jg-doc-job', '');
     head.append(cap, job);
     docsCard.prepend(head);
@@ -209,6 +216,35 @@ document.addEventListener('DOMContentLoaded', () => {
         const rt = (row.querySelector('.history-item-title') || {}).textContent || '';
         row.classList.toggle('jg-current', !!t && norm(rt) === t);
       });
+      // The company of the prepared job, beside its title.
+      const cur = document.querySelector('#historyList .history-item.jg-current .history-item-company');
+      let co = head.querySelector('.jg-doc-co');
+      if (!co) { co = el('span', 'jg-doc-co', ''); head.appendChild(co); }
+      const cn = cur ? cur.textContent.trim() : '';
+      if (co.textContent !== cn) co.textContent = cn;
+      co.hidden = !cn;
+      capRecent();
+    };
+    // Recent jobs: the job shown above is not listed again, and five rows
+    // show until you ask for the rest.
+    const capRecent = () => {
+      const list = document.getElementById('historyList');
+      if (!list) return;
+      const rows = [...list.querySelectorAll('.history-item')];
+      const all = list.classList.contains('jg-all');
+      rows.forEach((r, i) => r.classList.toggle('jg-more', !all && i >= 5));
+      list.querySelectorAll('.history-item.jg-current').forEach((r) => r.classList.remove('jg-more'));
+      let more = document.getElementById('jgRecentMore');
+      if (!more) {
+        more = el('button', 'jg-linkbtn', '');
+        more.id = 'jgRecentMore';
+        more.type = 'button';
+        more.addEventListener('click', () => { list.classList.toggle('jg-all'); capRecent(); });
+        list.after(more);
+      }
+      more.hidden = rows.length <= 5;
+      more.textContent = all ? 'Show fewer' : 'Show all ' + rows.length;
+      more.setAttribute('aria-expanded', String(all));
     };
     const hl = document.getElementById('historyList');
     if (hl) new MutationObserver(markCurrent).observe(hl, { childList: true });
@@ -421,7 +457,7 @@ document.addEventListener('DOMContentLoaded', () => {
       moving.forEach((n) => profile.appendChild(n));
     }
     const head = (text, before) => { if (!before) return; const h = el('h3', 'jg-sub', text); before.parentNode.insertBefore(h, before); };
-    const sHelp = [...profile.querySelectorAll(':scope > .setting-help')].find((p) => /Every form uses these/.test(p.textContent));
+    const sHelp = [...profile.querySelectorAll(':scope > .setting-help')].find((p) => /Forms use these answers|Every form uses these/.test(p.textContent));
     const sHead = profile.querySelector(':scope > .screening-answers-setting');
     if (sHelp && sHead) sHead.after(sHelp);
     const loc = profile.querySelector('.location-setting');
@@ -438,7 +474,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }).catch(() => {});
     }
     // The saved answers card reads as part of the page.
-    const saved = [...profile.querySelectorAll(':scope > .jg-card')].find((c) => /Saved screening answers/.test(c.textContent));
+    const saved = [...profile.querySelectorAll(':scope > .jg-card')].find((c) => /Answers to specific questions/.test(c.textContent));
     if (saved) saved.classList.add('jg-flatcard');
     const aboutHead = el('h3', 'jg-sub jg-sub-strong', 'About you');
     if (loc) loc.before(aboutHead);
@@ -468,27 +504,80 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     if (!splitAccent()) { let n = 0; const iv = setInterval(() => { if (splitAccent() || ++n > 20) clearInterval(iv); }, 250); }
     head('Autofill', automation.querySelector(':scope > .autofill-setting'));
+    // The letter's look is not automation: it gets its own screen
+    // (5 Dec 2026, dark A+ pass), so Automation holds only what runs by itself.
+    const lookHead = [...automation.querySelectorAll(':scope > h3.jg-sub')].find((h) => /cover letter look/i.test(h.textContent));
+    if (lookHead) {
+      const letter = section('Cover letter look', settings);
+      letter.id = 'jgSec-letter';
+      const card = el('div', 'jg-card jg-letter-card');
+      letter.appendChild(card);
+      const moving = [];
+      for (let n = lookHead.nextElementSibling; n && !(n.matches('h3.jg-sub')); n = n.nextElementSibling) moving.push(n);
+      lookHead.remove();
+      moving.forEach((n) => card.appendChild(n));
+      // Each label says what it changes.
+      const relabel = () => card.querySelectorAll('.ls-row > span:first-child').forEach((sp) => {
+        const t = sp.textContent.trim();
+        if (t === 'Size') { sp.textContent = 'Signature size'; sp.parentElement.classList.add('jg-sig-layout'); }
+        else if (t === 'Alignment') sp.textContent = 'Signature alignment';
+        else if (t === 'Preview') sp.textContent = 'Signature preview';
+      });
+      // What the screen sets, said first.
+      const note = [...card.children].find((n) => n.matches('.setting-help') && /every cover letter uses/i.test(n.textContent));
+      if (note) card.prepend(note);
+      relabel(); setTimeout(relabel, 600);
+      // The signature settings start their own group under the letter's layout.
+      const mark = () => card.querySelectorAll('.ls-row > span:first-child').forEach((sp) => { if (sp.textContent.trim() === 'Signature') sp.parentElement.classList.add('jg-sig-start'); });
+      mark(); setTimeout(mark, 600);
+      // The accent reads as a control: swatch, value and Change in one chip.
+      const chip = () => {
+        const color = card.querySelector('input[type=color]');
+        if (!color || color.closest('.jg-chip')) return !!color;
+        const hex = color.parentElement.querySelector('.jg-hex');
+        const wrap = el('label', 'jg-chip', '');
+        color.before(wrap);
+        wrap.append(color);
+        if (hex) wrap.append(hex);
+        wrap.append(el('span', 'jg-chip-go', 'Change'));
+        return true;
+      };
+      if (!chip()) { let k = 0; const iv = setInterval(() => { if (chip() || ++k > 20) clearInterval(iv); }, 250); }
+    }
   }
 
 
   // Saved screening answers, kept from the previous layout.
   const answers = el('div', 'jg-card jg-flatcard');
-  const aHead = el('h3', 'jg-card-title', 'Saved screening answers');
-  const aHelp = el('p', 'setting-help', 'Use the complete question, including country or employer. Unknown answers stay for review.');
+  const aHead = el('h3', 'jg-card-title', 'Answers to specific questions');
+  const aHelp = el('p', 'setting-help', 'Save answers to questions not covered above. Paste each question exactly as the form asks it. Any other question is left for you to answer on the form.');
   const question = el('textarea', 'fu-textarea');
   question.id = 'jgAnswerQuestion';
   question.rows = 2;
-  question.placeholder = 'Paste the exact application question';
+  question.placeholder = 'e.g. Are you legally allowed to work in Ireland?';
   question.setAttribute('aria-label', 'Exact application question');
   const answer = el('input', 'fu-input');
   answer.id = 'jgAnswerValue';
-  answer.placeholder = 'Your confirmed answer';
+  answer.placeholder = 'e.g. Yes'; 
   answer.setAttribute('aria-label', 'Your confirmed answer');
   const saveBtn = el('button', 'btn btn-primary', 'Save answer');
   saveBtn.type = 'button';
   const status = el('p', 'setting-help');
   status.setAttribute('role', 'status');
-  answers.append(aHead, aHelp, question, answer, saveBtn, status);
+  const qLab = el('label', 'jg-field-label', 'Question'); qLab.htmlFor = 'jgAnswerQuestion';
+  const aLab = el('label', 'jg-field-label', 'Your answer'); aLab.htmlFor = 'jgAnswerValue';
+  const tally = el('p', 'jg-count');
+  tally.id = 'jgAnswerCount';
+  const paintTally = async () => {
+    try {
+      const r = await chrome.storage.local.get(['ua_profile']);
+      const n = Object.keys(((r.ua_profile || {}).application_answers) || {}).length;
+      tally.textContent = n ? n + (n === 1 ? ' answer saved' : ' answers saved') : 'No answers saved yet';
+    } catch (e) { tally.textContent = ''; }
+  };
+  paintTally();
+  try { chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.ua_profile) paintTally(); }); } catch (e) { /* no storage events */ }
+  answers.append(aHead, aHelp, tally, qLab, question, aLab, answer, saveBtn, status);
   const canSave = () => { saveBtn.disabled = !(question.value.trim() && answer.value.trim()); };
   question.addEventListener('input', canSave); answer.addEventListener('input', canSave); canSave();
   profile.appendChild(answers);
@@ -521,7 +610,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // list below holds the rest, so nothing is listed twice.
   const PARTS = [
     ['profile', 'Your profile', 'Location, career focus, stories and answers'],
-    ['automation', 'Automation', 'Tailoring, letter style, autofill and job site logins'],
+    ['automation', 'Automation', 'Tailoring, autofill, job site logins and codes'],
+    ['letter', 'Cover letter look', 'Template, accent colour and signature'],
     ['email', 'Recruiter email', 'Gmail and recruiter lookup'],
     ['account', 'Account', 'Sign-in and version'],
     ['more', 'More tools', 'Bulk apply, checks and logs'],

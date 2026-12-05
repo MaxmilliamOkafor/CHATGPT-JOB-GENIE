@@ -129,7 +129,7 @@
       template: segmented('template', [['block', 'Block'], ['classic', 'Classic']], st.template),
       accent: el('input', { type: 'color', value: st.accent, 'aria-label': 'Accent colour' }),
       mode: segmented('mode', [['type', 'Type'], ['draw', 'Draw'], ['upload', 'Upload'], ['none', 'None']], st.mode),
-      size: segmented('size', [['S', 'S'], ['M', 'M'], ['L', 'L']], st.size),
+      size: segmented('size', [['S', 'Small'], ['M', 'Medium'], ['L', 'Large']], st.size),
       align: segmented('align', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], st.align),
       typed: el('input', { type: 'text', class: 'ls-input', placeholder: 'Your name as you sign it' }),
       fonts: el('div', { class: 'ls-fonts' }),
@@ -233,8 +233,6 @@
       layoutRows.style.display = st.mode === 'none' ? 'none' : '';
       ui.preview.style.display = st.mode === 'none' ? 'none' : '';
       ui.preview.innerHTML = '';
-      // The accent shows as the rule beside the signature, as on the letter.
-      ui.preview.style.setProperty('box-shadow', 'inset 3px 0 0 ' + (st.accent || '#111827'), 'important');
       const sig = st.signature;
       if (sig && sig.png && st.mode !== 'none') {
         const img = el('img', { src: 'data:image/png;base64,' + sig.png, alt: 'Your signature' });

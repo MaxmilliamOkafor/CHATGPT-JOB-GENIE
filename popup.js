@@ -3479,8 +3479,8 @@ class ATSTailor {
         try { acct = ((await FollowupEmail.senderAccount()) || {}).account || ''; } catch (e) {}
         sub = acct ? 'Sends from ' + acct : 'Sends from your own Gmail account';
       } else if (ok) {
-        title = 'Sign in again';
-        sub = 'Google asked for your sign-in again. Until then, follow-ups open in Gmail for you to send.';
+        title = 'Signed out';
+        sub = 'Google needs you to sign in again. Until then, Gmail opens each message for you to send.';
       } else if (mode === 'unconfigured') {
         title = 'Not configured';
         sub = 'Paste a client ID below, then Connect.';
@@ -4643,7 +4643,7 @@ class ATSTailor {
     const hint = document.getElementById('enrichHint');
     if (hint) hint.textContent = p.hint || '';
     const getBtn = document.getElementById('enrichGetKeyBtn');
-    if (getBtn) getBtn.textContent = p.keyKind === 'browser' ? 'Open Apollo sign-in' : p.keyKind === 'account' ? 'Open provider site' : 'Open provider API keys page';
+    if (getBtn) getBtn.textContent = p.keyKind === 'browser' ? 'Open Apollo' : p.keyKind === 'account' ? 'Open provider site' : 'Open provider API keys page';
 
     // The saved secret is never written back into the field: a stored key
     // must not be readable from the popup, only replaceable.
@@ -5751,7 +5751,7 @@ class ATSTailor {
 
   apolloLookupMessage(reason) {
     return ({
-      'apollo-login-required': 'Sign in to Apollo once using “Open Apollo sign-in” in Contact lookup. Job Genie uses that browser session automatically.',
+      'apollo-login-required': 'Sign in to Apollo once using “Open Apollo” in Contact lookup. Job Genie uses that browser session automatically.',
       'apollo-verification-required': 'Apollo requires a verification step. Open Apollo and complete it, then Job Genie can resume lookup.',
       'apollo-credits-required': 'Apollo has no email credits available. The lookup stopped without purchasing anything.',
       'apollo-rate-limited': 'Apollo is limiting requests. The lookup stopped; try again later.',
