@@ -233,6 +233,8 @@
       layoutRows.style.display = st.mode === 'none' ? 'none' : '';
       ui.preview.style.display = st.mode === 'none' ? 'none' : '';
       ui.preview.innerHTML = '';
+      // The accent shows as the rule beside the signature, as on the letter.
+      ui.preview.style.setProperty('box-shadow', 'inset 3px 0 0 ' + (st.accent || '#111827'), 'important');
       const sig = st.signature;
       if (sig && sig.png && st.mode !== 'none') {
         const img = el('img', { src: 'data:image/png;base64,' + sig.png, alt: 'Your signature' });

@@ -126,7 +126,21 @@ document.addEventListener('DOMContentLoaded', () => {
       seg.appendChild(b);
       return b;
     });
-    const sync = () => buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.value === picker.value)));
+    const rowsFor = { cv: $('#cvDocument'), cover: $('#coverDocument') };
+    const sync = () => {
+      buttons.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.value === picker.value)));
+      Object.entries(rowsFor).forEach(([v, row]) => { if (row) { row.classList.toggle('jg-shown', v === picker.value); row.setAttribute('aria-current', String(v === picker.value)); } });
+    };
+    // The two document rows are the switch: a click on a row shows it below.
+    Object.entries(rowsFor).forEach(([v, row]) => {
+      if (!row) return;
+      row.classList.add('jg-pick');
+      row.tabIndex = 0;
+      row.setAttribute('role', 'button');
+      const go = (e) => { if (e.target.closest('button')) return; const b = buttons.find((x) => x.dataset.value === v); if (b) b.click(); };
+      row.addEventListener('click', go);
+      row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e); } });
+    });
     buttons.forEach((b) => b.addEventListener('click', () => {
       picker.value = b.dataset.value;
       picker.dispatchEvent(new Event('change', { bubbles: true }));
@@ -189,10 +203,11 @@ document.addEventListener('DOMContentLoaded', () => {
       docsCard.classList.toggle('jg-has-head', !!t);
     };
     const markCurrent = () => {
-      const t = job.textContent.trim().toLowerCase();
+      const norm = (x) => String(x || '').replace(/\s+[-\u2013]\s+/g, ' - ').trim().toLowerCase();
+      const t = norm(job.textContent);
       document.querySelectorAll('#historyList .history-item').forEach((row) => {
         const rt = (row.querySelector('.history-item-title') || {}).textContent || '';
-        row.classList.toggle('jg-current', !!t && rt.trim().toLowerCase() === t);
+        row.classList.toggle('jg-current', !!t && norm(rt) === t);
       });
     };
     const hl = document.getElementById('historyList');
@@ -277,6 +292,16 @@ document.addEventListener('DOMContentLoaded', () => {
       const note = sendRow.nextElementSibling;
       if (note && note.classList.contains('fu-note')) note.textContent = 'Send uses your connected Gmail. Open in Gmail lets you check it and press Send yourself.';
     }
+  }
+  const enrichStatus = document.getElementById('enrichStatus');
+  const enrichSwitch = document.getElementById('enrichEnabledLabel');
+  const enrichRow = enrichSwitch && enrichSwitch.closest('.fu-field');
+  if (enrichStatus && enrichRow && enrichRow.parentNode === enrichStatus.closest('.fu-card')) enrichRow.after(enrichStatus);
+  // The idle line only repeats the switch; it shows when a lookup has news.
+  if (enrichStatus) {
+    const idle = () => enrichStatus.classList.toggle('jg-idle', /^Automatic lookup is (on|off)\b/i.test(enrichStatus.textContent.trim()) || !enrichStatus.textContent.trim());
+    new MutationObserver(idle).observe(enrichStatus, { childList: true, characterData: true, subtree: true });
+    idle();
   }
   const subj = document.getElementById('followupSubject');
   if (subj && subj.tagName === 'TEXTAREA') {
@@ -496,9 +521,9 @@ document.addEventListener('DOMContentLoaded', () => {
   // list below holds the rest, so nothing is listed twice.
   const PARTS = [
     ['profile', 'Your profile', 'Location, career focus, stories and answers'],
-    ['automation', 'Automation', 'Tailoring, letter look, autofill and logins'],
-    ['email', 'Recruiter email', 'Finding the right address'],
-    ['account', 'Account', 'Signed-in account'],
+    ['automation', 'Automation', 'Tailoring, letter style, autofill and job site logins'],
+    ['email', 'Recruiter email', 'Gmail and recruiter lookup'],
+    ['account', 'Account', 'Sign-in and version'],
     ['more', 'More tools', 'Bulk apply, checks and logs'],
   ];
   const ALL_PARTS = PARTS.concat([['ai'], ['people']]);

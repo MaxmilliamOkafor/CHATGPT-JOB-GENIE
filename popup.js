@@ -2700,6 +2700,43 @@ class ATSTailor {
     const content = this.generatedDocuments[type === 'cv' ? 'cvExportText' : 'coverExportText'] || this.generatedDocuments[type] || '';
     previewContent.textContent = content || 'Tailor documents to preview them here.';
     previewContent.classList.toggle('placeholder', !content);
+    if (content) this.decoratePreview(previewContent, content, type);
+  }
+
+  // Styles the reader like the document (name, headings, contact line) with
+  // inline spans only, so its text, and so every edit read back from it,
+  // stays exactly the text of the file.
+  decoratePreview(node, content, type) {
+    try {
+      const frag = document.createDocumentFragment();
+      const span = (cls, text) => { const s = document.createElement('span'); s.className = cls; s.textContent = text; return s; };
+      const words = (parent, text) => {
+        String(text).split(/(\S+-\S+)/).forEach((part, i) => {
+          if (!part) return;
+          parent.append(i % 2 ? span('jg-pv-nw', part) : document.createTextNode(part));
+        });
+      };
+      const lines = String(content).split('\n');
+      let firstHeading = lines.findIndex((l) => /^[A-Z][A-Z &/]{3,}$/.test(l.trim()));
+      if (type !== 'cv') firstHeading = -1;
+      lines.forEach((line, i) => {
+        if (i) frag.append(document.createTextNode('\n'));
+        if (!line) return;
+        if (type === 'cv' && i === 0) { frag.append(span('jg-pv-name', line)); return; }
+        if (type === 'cv' && i === 1 && firstHeading > 1) { frag.append(span('jg-pv-role', line)); return; }
+        if (type === 'cv' && firstHeading > 0 && i < firstHeading && /\s\|\s/.test(line)) {
+          const box = span('jg-pv-contact', '');
+          line.split(/(\s+\|\s+)/).forEach((part, k) => { if (part) box.append(span(k % 2 ? 'jg-pv-sep' : (/^https?:|\.\w{2,}\/|@/.test(part) || part.length > 24 ? 'jg-pv-item jg-pv-wide' : 'jg-pv-item'), part)); });
+          frag.append(box);
+          return;
+        }
+        if (type === 'cv' && /^[A-Z][A-Z &/]{3,}$/.test(line.trim())) { frag.append(span('jg-pv-h', line)); return; }
+        words(frag, line);
+      });
+      node.textContent = '';
+      node.append(frag);
+      if (node.innerText.replace(/\u00a0/g, ' ') !== String(content).replace(/\u00a0/g, ' ')) node.textContent = content;
+    } catch (e) { node.textContent = content; }
   }
 
   formatPreviewContent(content, type) {
@@ -4597,7 +4634,7 @@ class ATSTailor {
     const hint = document.getElementById('enrichHint');
     if (hint) hint.textContent = p.hint || '';
     const getBtn = document.getElementById('enrichGetKeyBtn');
-    if (getBtn) getBtn.textContent = p.keyKind === 'browser' ? 'Open Apollo sign-in ↗' : p.keyKind === 'account' ? 'Open provider site ↗' : 'Open provider API keys page ↗';
+    if (getBtn) getBtn.textContent = p.keyKind === 'browser' ? 'Open Apollo sign-in' : p.keyKind === 'account' ? 'Open provider site' : 'Open provider API keys page';
 
     // The saved secret is never written back into the field: a stored key
     // must not be readable from the popup, only replaceable.
@@ -7482,11 +7519,14 @@ class ATSTailor {
     const ago = (t) => {
       if (!t) return '';
       const m = Math.round((Date.now() - t) / 60000);
-      if (m < 1) return 'Just now';
-      if (m < 60) return m + 'm ago';
-      const h = Math.round(m / 60);
-      if (h < 24) return h + 'h ago';
-      const d = Math.round(h / 24);
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      if (t >= today) {
+        if (m < 1) return 'Just now';
+        if (m < 60) return m + 'm ago';
+        return Math.round(m / 60) + 'h ago';
+      }
+      const d = Math.ceil((today - t) / 86400000);
       return d === 1 ? 'Yesterday' : d < 7 ? d + ' days ago' : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
     };
     list.innerHTML = rows.map(h => {
@@ -7497,7 +7537,7 @@ class ATSTailor {
       const title = String(h.title || 'Job').replace(/([a-z\)])((?:Dublin|Cork|Galway|Limerick|Belfast|London|Manchester|Edinburgh|Berlin|Munich|Paris|Amsterdam|Madrid|Barcelona|Lisbon|Warsaw|Vienna|Zurich|Stockholm|Remote|New York|San Francisco|Toronto)(?:,.*)?)$/, '$1, $2');
       return `
       <div class="history-item" title="${this.escapeHtml(h.url || '')}">
-        <div class="history-item-text"><div class="history-item-title">${this.escapeHtml(title)}</div><div class="history-item-company">${this.escapeHtml(h.company || '')}</div></div>
+        <div class="history-item-text"><div class="history-item-title">${this.escapeHtml(String(title).replace(/\s+-\s+/g, ' \u2013 '))}</div><div class="history-item-company">${this.escapeHtml(h.company || '')}</div></div>
         <span class="history-item-score">${this.escapeHtml(right)}</span>
       </div>`;
     }).join('');

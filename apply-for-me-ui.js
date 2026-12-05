@@ -45,7 +45,7 @@
       }
       help.textContent = onJob
         ? 'Fills every page, answers the questions and attaches your CV and cover letter.'
-        : 'Finds jobs that match your profile and applies to them. You can pause or stop whenever you like.';
+        : 'Finds jobs that match your profile and applies for you. Pause or stop at any time.';
     };
     if ($('jobTitle')) new MutationObserver(label).observe($('jobTitle'), { childList: true, characterData: true, subtree: true });
     const status = el('p', 'setting-help');
