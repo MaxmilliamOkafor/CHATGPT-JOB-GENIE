@@ -59,7 +59,7 @@ console.log('\nA CONCEPT ON A TOOL LINE IS MOVED, NEVER DELETED');
 console.log('\nTHE POPUP PUTS BACK WHAT THE LAST PASS TOOK OUT');
 {
   const src = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
-  const prep = src.slice(src.indexOf('  prepareDocumentText() {'), src.indexOf('  prepareDocumentText() {') + 6000);
+  const prep = src.slice(src.indexOf('  prepareDocumentText() {'), src.indexOf('  prepareDocumentText() {') + 9000);
   t('the requirement list is handed to the clean-up', /polishCv\(g\.cv, \{[^}]*\basked\b/.test(prep));
   t('and anything still missing after it goes back on the skills section',
     /calculateMatchScore\(g\.cv, \{ all: asked \}\)[\s\S]{0,300}fastKeywordInjection\(g\.cv/.test(prep));

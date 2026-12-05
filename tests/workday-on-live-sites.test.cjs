@@ -32,7 +32,7 @@ const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   const Q = require('../bulk-queue.js');
   t('the job page and its application pages are one posting', Q.samePosting('https://nvidia.wd5.myworkdayjobs.com/en-US/x/job/Remote/Solution-Architect_JR2026891', 'https://nvidia.wd5.myworkdayjobs.com/en-US/x/job/Remote/Solution-Architect_JR2026891/apply/applyManually'));
   t('...and two jobs are not', !Q.samePosting('https://a.wd1.myworkdayjobs.com/x/job/A_R1111', 'https://a.wd1.myworkdayjobs.com/x/job/B_R2222'));
-  t('the tailored files you reviewed are the ones uploaded', /chrome\.storage\.local\.get\(\['cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName'\]\)/.test(src('bulk-runner.js')));
+  t('the tailored files you reviewed are the ones uploaded (as PDF, 3 Dec)', /chrome\.storage\.local\.get\(\['cvPDF', 'cvFileName', 'coverPDF', 'coverFileName', 'cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName'\]\)/.test(src('bulk-runner.js')));
   t('Tailor & Review goes on to Apply for me', /window\.JGApplyForMe\.start\(\{ afterTailor: true \}\)/.test(src('popup.js')) && /jg_apply_after_tailor/.test(src('apply-for-me-ui.js')));
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   process.exit(FAIL ? 1 : 0);

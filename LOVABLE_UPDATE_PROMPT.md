@@ -1,6 +1,72 @@
 # Job Genie Lovable update prompt
 
-## Current prompt (10 November 2026)
+## Current prompt (4 December 2026)
+
+Paste everything in this section into Lovable.
+
+Update my existing Job Genie / AutoApply AI Lovable app (website + Supabase edge functions) so it matches the Job Genie browser extension as of 4 December 2026. Inspect the existing app, schema and functions first. Preserve working authentication, every user's saved data and profile (do NOT edit, migrate or overwrite any profile row), and the current dark look. Add no new paid service. Implement, test, deploy only tailor-application, generate-pdf and extract-keywords-ai, then report exactly what you changed and what remains.
+
+1. CV PDF TEMPLATE (generate-pdf). Replace the current Helvetica/navy CV layout with this one. It is the template that gets interviews; keep it ATS-safe: real selectable text in the standard Times fonts (StandardFonts.TimesRoman / TimesRomanBold / TimesRomanItalic), one column, read top to bottom, no icons, no images, no tables, no text boxes.
+- Page A4 (595 x 842 pt). Left margin 15 pt, right edge 581 pt.
+- One colour for every word: #2E3D50 (rgb 0.180, 0.239, 0.314).
+- Name: bold 22.5 pt, centred.
+- Contact row under it, 9 pt, centred: location, phone, email, headline, LinkedIn. Separate items with a small drawn dot (a filled circle drawn with drawCircle, not a typed character). If the row is too wide, split it into two balanced centred rows.
+- Section headings in bold 13.5 pt capitals, in this order when present: SUMMARY, EXPERIENCE, EDUCATION, SKILLS, LANGUAGES, CERTIFICATES, TECHNICAL PROJECTS. Draw a light grey line (#E9EAED) above each heading and a #2E3D50 line under it.
+- Body text 10.5 pt, line height 15 pt.
+- Each role: one bold line "Role | Company", with the dates bold and right-aligned at 581 pt, written "MM/YYYY to MM/YYYY" or "MM/YYYY to Present". Bullets are round, at x = 45 pt, with a hanging indent.
+- Education: "Degree | School" in bold, dates right-aligned the same way.
+- Skills: keep the profile's own groups. Show them as a 3-column bold grid at x = 15, 208 and 400 pt.
+- Languages: a bold grid (4 columns when there are 4 languages).
+- Project link lines are indented to x = 45 pt.
+
+2. COVER LETTER PDF TEMPLATE (generate-pdf, coverLetterStyle.ts).
+- A4, margins 28.35 pt (1 cm), Times.
+- Name: bold 24 pt in #1A3D66.
+- Then "P:" (bold) + phone and "E:" (bold) + email, 11 pt, grey #555555, on two lines.
+- A light rule (#DDDDDD, 0.6 pt) across the text width, then the date in grey written "December 4, 2026".
+- "Dear <Company> team," then the body: 11 pt, #333333, justified, line height 16 pt. Set word spacing explicitly on every justified line; never justify the last line of a paragraph, the sign-off or the name.
+- Close with "I would welcome the opportunity to discuss how I can contribute." then "Sincerely," then the name. Exactly one page.
+
+3. COVER LETTER TEXT (tailor-application, _shared/coverLetter.ts). Build the letter only from bullets the candidate's own CV states. Never invent a result, number, tool or employer. Paragraph order:
+  a. "I am applying for the <Role> role at <Company> because it centres on <the posting's two or three main duties, in its own words>."
+  b. The current role's two bullets that best match the posting (rank by posting words, two-word phrases and title words).
+  c. The best matching bullets from earlier roles: first "Previously, at <Company>, I ...", then "I also ..." for the same employer or "At <Company>, I ..." for another one.
+  d. "With hands-on experience in <top 2-4 matched skills>, I would bring <Company> someone who has already done this work and can contribute from the first weeks."
+  e. The right-to-work sentence, only if the profile already states it (for example EU right to work).
+  f. The closing line and sign-off from section 2.
+  Penalise sales sentences (pre-sales, bids, quota, account executive, business development, selling) unless the role itself is a sales role.
+
+4. SUMMARY OPENER (tailor-application, _shared/summaryShape.ts). If the first summary sentence is weak or a label (for example "Background in IT security." or starts with "Frameworks:"), rebuild it as: "<Role> with <N>+ years of experience across <2-3 CV skills the posting asks for>, at <the CV's employers, most recent first>." Years come from the CV dates. Never write "Bringing this experience..." sentences.
+
+5. PHONE. When showing or printing the phone, normalise an Irish number written with a stray trunk zero: "+353 08 742 61508" must print as "+353 87 426 1508". Do this at output time only. Do not change the stored profile.
+
+6. KEYWORD EXTRACTION (extract-keywords-ai and the keyword step in tailor-application). Drop these before they reach the keyword panel or any document:
+  a. Two words a scrape ran together, where the left part is an ordinary heading word (role, do, you, our, team, about, skills, requirements, experience, benefits, what, who, how, why, summary, details, etc.) or the right part is an ordinary sentence starter: "roleOur", "doLead", "ExperienceAt". Real camel-case tools stay: gRPC, MongoDB, OpenTelemetry, pgAdmin, macOS, SentinelOne.
+  b. The employer's own name for its staff or customers: a capitalised word ending in s / ers / ians / ites / ists whose stem is used on its own as a name in the posting ("Paddlers" when the posting says "defend Paddle").
+  c. "Make" only counts as the automation tool when the posting says make.com, Makefile, GNU make or names it beside Zapier/n8n/Workato. "Hiring" only counts when the job really involves hiring (hiring managers, hiring process, recruiting, talent acquisition), never from a privacy or recruitment-database notice.
+  d. Real tools stay even when unusual: Okta, Iru, Island, SentinelOne, SIEM, EDR.
+  e. Keep honouring each user's excluded-keywords list (excluded_keywords) everywhere: panel, documents and coverage score.
+  Add a test with a Paddle "Staff Security Engineer" posting pasted with no line breaks ("The roleOur InfoSec team ... What you'll doLead our incident response ...") and check that roleOur, doLead and Paddlers are not returned while Okta, SentinelOne, Google Workspace, SOC 2 and PCI DSS are.
+
+7. SUPPORTED ATS (src/lib/jobSites.ts and anywhere the app recognises an application site). Recognise all 23: Greenhouse (incl. embedded job boards), Ashby, Workday, Workable, Teamtailor, SmartRecruiters, BambooHR, ApplyToJob (JazzHR), SuccessFactors, Breezy, Recruitee, Oracle Cloud, Dayforce (including /CANDIDATEPORTAL/jobs/<id> links), CareerPlug (*.careerplug.com), Lever, Paylocity, Manatal, UltiPro/UKG, ADP, iCIMS, Amazon Jobs (amazon.jobs), Meta Careers (*.metacareers.com).
+
+8. INTERFACE POLISH, to match the extension:
+- No job open is a neutral grey state ("No job here"), never a red error, and is said once.
+- Results from the previous job are labelled "From your last tailored job" whenever no job is open; the previous job's follow-up line is hidden.
+- One primary action per screen: "Tailor & Review CV" filled; "Apply for me" outlined.
+- Missing keywords are amber, not red. Muted text no darker than #9aa1b5 (WCAG AA). Visible focus outline (2 px) on every button, tab and link. Respect prefers-reduced-motion.
+- No emoji as icons anywhere in the interface.
+- No card inside a card: inner sections use a thin top divider instead of a second border.
+- Every on/off switch shows its real state ("On" / "Off") and names what it controls.
+- Gmail button says "Reconnect Gmail" when Gmail is already connected, "Connect Gmail" otherwise.
+- Follow-up page: the help text under the switch must say "When on, ...", never "On by default", because the switch may be off. Connection rows show their state in full ("Off", "Connected", "Add key") with no truncated subtitles.
+- Built-in follow-up templates cannot be deleted: disable Delete when one is selected and explain it in the button's tooltip.
+- Plain names: "Workday application steps" (not "Workday Multi-Page Flow"), "Attach CV and cover letter" (not "Attach Both to Application"), "Keywords" (not "Keyword Match"), "Test" (no emoji).
+- Remove developer notes from user screens ("Never committed to your repo", "See GMAIL_SETUP.md").
+
+9. CHECK BEFORE YOU FINISH. Generate a CV and a cover letter for one saved job and confirm: the CV is Times in #2E3D50 with the layout above and its text can be selected and copied in reading order; the letter fits one page and ends with the closing line, "Sincerely," and the name; the phone prints as +353 87 426 1508; the Paddle keyword test passes. Then deploy tailor-application, generate-pdf and extract-keywords-ai and confirm each responds.
+
+## Earlier prompt (10 November 2026)
 
 Paste everything in this section into Lovable. It replaces the earlier prompts, which are kept below for reference.
 

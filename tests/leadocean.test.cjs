@@ -65,6 +65,7 @@ test("a record becomes a row with the person's title, place and LinkedIn id", ()
 test('the recruiter for that kind of job in that country, by the employer domain, and their checked email', async () => {
   await reset();
   const n = net((p, q) => {
+    if (p === '/v1/people/search' && q.get('count') === 'true') return { success: true, data: [], meta: { total: 3 } };
     if (p === '/v1/people/search') return { success: true, data: [
       rec({ id: 'sales-rec', name: 'Sam Sales', title: 'Sales Recruiter', pid: '1' }),
       rec({ id: 'tech-rec', name: 'Tara Tech', title: 'Technical Recruiter', pid: '2' }),
@@ -76,14 +77,18 @@ test('the recruiter for that kind of job in that country, by the employer domain
   assert.equal(r.email, 'tara@stripe.com');
   assert.equal(r.verified, true);
   assert.equal(r.role, 'recruiter');
-  const s = n.calls[0];
+  // A team of three is counted, then read whole and ranked here.
+  const c = n.calls[0], s = n.calls[1];
+  assert.equal(c.q.get('count'), 'true');
+  assert.equal(c.q.get('limit'), '1');
   assert.equal(s.path, '/v1/people/search');
   assert.equal(s.key, KEY);
   assert.equal(s.q.get('domain'), 'stripe.com');
-  assert.equal(s.q.get('country'), 'IE');
+  assert.equal(s.q.get('limit'), '3');
   assert.ok(s.q.getAll('title').includes('recruiter'));
-  assert.equal(n.calls[1].q.get('contact_id'), '2');
-  assert.equal(n.calls.length, 2, 'one search and one email lookup');
+  assert.equal(n.calls[2].q.get('contact_id'), '2');
+  assert.equal(n.calls.length, 3, 'one count, one search and one email lookup');
+  assert.match(r.why.join(' '), /recruits engineering/);
 });
 
 test('no domain: the employer by its exact name, never a phrase', async () => {
@@ -130,14 +135,14 @@ test('nobody recruits there: the lead of the job area', async () => {
   const n = net((p, q) => {
     if (p !== '/v1/people/search') return { success: true, data: null };
     search++;
-    if (q.getAll('title').includes('recruiter')) return { success: true, data: [] };
+    if (q.getAll('title').includes('recruiter')) return { success: true, data: [], meta: { total: 0 } };
     return { success: true, data: [rec({ id: 'cfo', name: 'Fiona Finance', title: 'Finance Director', pid: '5', company: 'Acme', domain: 'acme.com' }),
       rec({ id: 'em', name: 'Evan Eng', title: 'Engineering Manager', pid: '6', company: 'Acme', domain: 'acme.com' })] };
   });
   const r = await L.findPerson({ job: { title: 'Software Engineer', company: 'Acme', location: 'Dublin, Ireland', url: 'https://acme.test/1' }, domain: 'acme.com', fetchImpl: n.fetchImpl });
   assert.equal(r.person.name, 'Evan Eng');
   assert.equal(r.role, 'hiring-manager');
-  assert.equal(search, 3, 'recruiters in the country, recruiters anywhere, then leads');
+  assert.equal(search, 2, 'a free count says nobody recruits there, then the leads');
 });
 
 test('a refused key and a slow-down are said plainly, and nothing throws', async () => {
@@ -208,7 +213,7 @@ test('every application gets a person, also when the email went to the posting a
   const log = await L.activity();
   assert.equal(log.length, 1);
   assert.equal(log[0].company, 'Stripe');
-  assert.match(log[0].message, /^Found Jeremy Reid .*for the LinkedIn note\.$/);
+  assert.match(log[0].message, /^Chose Jeremy Reid, Technical Recruiter \(Dublin, Ireland\): recruits engineering.* for the LinkedIn note\.$/);
   assert.equal(log[0].ok, true);
 });
 
@@ -226,4 +231,121 @@ test('a search that finds nobody is logged with its reason, and switched off log
   assert.equal((await L.activity()).length, 1);
   const js = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8');
   assert.ok(js.indexOf('LeadOcean.ensurePerson(') > 0 && js.indexOf('LeadOcean.ensurePerson(') < js.indexOf('FlowLinkedIn.afterApplication('), 'the person is found before the LinkedIn note');
+});
+
+// ---- THE RIGHT PERSON FOR EACH JOB (5 Dec 2026) ---------------------------
+// Shapes from a live LeadOcean search of one employer's 20 recruiters, with
+// made-up names. The old ranking chose the same "Currently hiring GTM"
+// recruiter for every job, engineering included.
+const TEAM = [
+  rec({ id: 'gtm', name: 'Gus Gtm', title: 'Senior Talent Acquisition Partner', headline: 'Talent Acquisition Partner for tech start-ups and scale-ups | Currently hiring GTM for Acme', city: 'Birmingham', cc: 'GB', pid: 'a1', status: 'unknown' }),
+  rec({ id: 'tech', name: 'Tess Tech', title: 'Senior Talent Acquisition Manager - EMEA Remote - (Tech)', headline: 'Senior Tech Recruiter | Scaling Tech & Product Teams', city: 'Belfast', cc: 'GB', pid: 'a2', status: 'catch_all' }),
+  rec({ id: 'both', name: 'Bea Both', title: 'Senior Talent Acquisition Partner', headline: 'Senior Talent Acquisition Partner @ Acme | Go-to-Market & Engineering roles', city: 'Bordeaux', cc: 'FR', pid: 'a3' }),
+  rec({ id: 'prod', name: 'Pia Product', title: 'Senior Talent Acquisition Manager', headline: 'Riding the Unicorn and hiring Product @ Acme', city: 'Berlin', cc: 'DE', pid: 'a4', status: 'invalid' }),
+  rec({ id: 'leave', name: 'Lea Leave', title: 'Senior Talent Acquisition Manager', headline: 'Currently on maternity leave | Talent Acquisition Leader | Engineering hiring', city: 'Berlin', cc: 'DE', pid: 'a5' }),
+  rec({ id: 'head', name: 'Hana Head', title: 'Head of Talent Acquisition', headline: 'Head of Talent Acquisition at Acme | 30 Most Influential Voices in Tech', city: 'Amsterdam', cc: 'NL', pid: 'a6' }),
+  rec({ id: 'gen', name: 'Gina General', title: 'Senior Talent Acquisition Partner', headline: 'Senior Talent Acquisition Partner at Acme', city: 'Berlin', cc: 'DE', pid: 'a7', status: 'invalid' }),
+  rec({ id: 'coord', name: 'Cole Coord', title: 'Recruitment Coordinator', headline: 'Recruitment Operations and Events', city: 'Berlin', cc: 'DE', pid: 'a8' }),
+  rec({ id: 'hrbp', name: 'Pat People', title: 'Senior People Partner', headline: 'People @ Acme', city: 'Berlin', cc: 'DE', pid: 'a9' }),
+].map(L.toRow);
+const top = (job) => { const r = L.rankRecruiters(TEAM, L.briefOf(job)); return r[0] && r[0].row.name; };
+
+test('each job goes to the recruiter who hires for its area, where it is', () => {
+  assert.equal(top({ title: 'Staff Platform Engineer, Agentic Engineering', location: 'Germany', work_arrangement: 'remote' }), 'Bea Both');
+  assert.equal(top({ title: 'Senior Software Engineer', location: 'London, United Kingdom' }), 'Tess Tech');
+  assert.equal(top({ title: 'Senior Account Executive, DACH', location: 'Berlin, Germany' }), 'Bea Both');
+  assert.equal(top({ title: 'Senior Product Manager', location: 'Berlin, Germany' }), 'Pia Product');
+  // No finance recruiter: the generalist in the job's own city.
+  assert.equal(top({ title: 'Finance Manager', location: 'Berlin, Germany' }), 'Gina General');
+});
+
+test('never someone on leave, an award read as a desk, a coordinator or HR first', () => {
+  for (const job of [{ title: 'Backend Engineer', location: 'Berlin, Germany' }, { title: 'Data Engineer', location: 'Berlin, Germany' }]) {
+    const names = L.rankRecruiters(TEAM, L.briefOf(job)).map((x) => x.row.name);
+    assert.ok(!names.includes('Lea Leave'), 'on maternity leave');
+    assert.ok(names.indexOf('Cole Coord') > names.indexOf('Gina General'));
+    assert.ok(names.indexOf('Pat People') > names.indexOf('Gina General'));
+  }
+  assert.deepEqual(L.recruitsFor(TEAM.find((r) => r.name === 'Hana Head')).areas, []);
+  assert.deepEqual(L.recruitsFor(TEAM.find((r) => r.name === 'Gus Gtm')).areas, ['gtm']);
+  assert.deepEqual(L.recruitsFor(TEAM.find((r) => r.name === 'Tess Tech')).areas.includes('engineering'), true);
+});
+
+test('the brief: area, level, city, remote region and who the hire reports to', () => {
+  const b = L.briefOf({ title: 'Head of Data Platform', location: 'Dublin, Ireland', description: 'You will report directly to the Chief Technology Officer, and lead two teams.' });
+  assert.equal(b.area, 'data');
+  assert.equal(b.level, 'leader');
+  assert.equal(b.city, 'Dublin');
+  assert.equal(b.cc, 'IE');
+  assert.deepEqual(b.reportsTo, ['Chief Technology Officer']);
+  const r = L.briefOf({ title: 'Software Engineering Intern', location: 'Remote - Europe', description: 'We are a remote-first team.' });
+  assert.equal(r.area, 'engineering');
+  assert.equal(r.level, 'entry');
+  assert.equal(r.remote, true);
+  assert.equal(r.continent, 'Europe');
+  assert.deepEqual(L.reportsTo('Reporting to our VP of Engineering, you will own the roadmap.'), ['VP of Engineering']);
+  assert.deepEqual(L.reportsTo('Our reports to customers are weekly.'), []);
+  // A UK place reads as the United Kingdom, never Northern Ireland.
+  assert.equal(L.toRow(TEAM_REC_GB).location, 'Birmingham, United Kingdom');
+});
+const TEAM_REC_GB = rec({ id: 'x', name: 'X Y', title: 'Recruiter', city: 'Birmingham', cc: 'GB', pid: 'z' });
+
+test('a leadership hire goes to the manager the posting names', async () => {
+  await reset();
+  const n = net((p, q) => {
+    if (q.get('count') === 'true') return { success: true, data: [], meta: { total: 2 } };
+    if (q.getAll('title').includes('Chief Technology Officer')) return { success: true, data: [rec({ id: 'cto', name: 'Cat Cto', title: 'Chief Technology Officer', pid: 'm1', company: 'Acme', domain: 'acme.com' })] };
+    return { success: true, data: [rec({ id: 'r1', name: 'Rita Rec', title: 'Technical Recruiter', pid: 'r1', company: 'Acme', domain: 'acme.com' })] };
+  });
+  const r = await L.findPerson({ job: { title: 'Head of Engineering', company: 'Acme', location: 'Dublin, Ireland', url: 'https://acme.test/9', description: 'You will report to the Chief Technology Officer.' }, domain: 'acme.com', fetchImpl: n.fetchImpl });
+  assert.equal(r.person.name, 'Cat Cto');
+  assert.equal(r.role, 'hiring-manager');
+  assert.match(r.why[0], /Chief Technology Officer this role reports to/);
+  // An individual role still goes to the recruiter.
+  L._found.clear();
+  const ic = await L.findPerson({ job: { title: 'Senior Engineer', company: 'Acme', location: 'Dublin, Ireland', url: 'https://acme.test/10', description: 'You will report to the Chief Technology Officer.' }, domain: 'acme.com', fetchImpl: n.fetchImpl });
+  assert.equal(ic.person.name, 'Rita Rec');
+});
+
+test('the email walks down the same ranking, never to a dead address', async () => {
+  await reset();
+  const n = net((p, q) => {
+    if (q.get('count') === 'true') return { success: true, data: [], meta: { total: 9 } };
+    if (p === '/v1/people/search') return { success: true, data: TEAM.map((r) => rec({ id: r.public_identifier, name: r.name, title: r.title, headline: r.headline.replace(/^.*? \| /, ''), city: r.location.split(',')[0], cc: { 'United Kingdom': 'GB', France: 'FR', Germany: 'DE', Netherlands: 'NL' }[r.location.split(', ')[1]], pid: r.person_id, status: r.email_status, company: 'Acme', domain: 'acme.com' })) };
+    return { success: true, data: { email: q.get('contact_id') === 'a3' ? 'bea@acme.com' : 'x@acme.com', status: 'verified' } };
+  });
+  const r = await L.findEmail({ job: { title: 'Senior Product Manager', company: 'Acme', location: 'Berlin, Germany', url: 'https://acme.test/11' }, domain: 'acme.com', fetchImpl: n.fetchImpl });
+  // Pia hires Product in Berlin but her address is invalid: the email goes
+  // to the next best with a usable one, never to Pia's dead address.
+  assert.notEqual(r.name, 'Pia Product');
+  assert.ok(r.email.endsWith('@acme.com'));
+  assert.ok(!n.calls.some((c) => c.q.get('contact_id') === 'a4'), 'no email record spent on an invalid address');
+});
+
+// Live checks on 5 Dec 2026 (Datadog, Stripe, Soda, HSI) found these four
+// misses; people below are made up but follow those real profiles.
+test('a bare country code is the country, not a city', () => {
+  const b = L.briefOf({ title: 'Sr. Pre-Sales Solutions Engineer', location: 'GB' });
+  assert.equal(b.cc, 'GB'); assert.equal(b.city, '');
+  assert.equal(L.briefOf({ title: 'PM', location: 'Remote - UK' }).cc, 'GB');
+});
+test('a security role goes to the security recruiter, not the AI research sourcer', () => {
+  const b = L.briefOf({ title: 'Security Engineer, Detection & Response', location: 'Dublin, Ireland' });
+  const rows = [
+    { name: 'Rae Research', title: 'Senior Technical Sourcer (AI Research)', headline: 'Senior AI Research Sourcer at Acme', location: 'Dublin, Ireland', has_email: true, email_status: 'catch_all' },
+    { name: 'Sol Secure', title: 'Senior Tech Recruiter', headline: 'Senior Technical Recruiter @ Acme | Security & SRE', location: 'Ireland', has_email: true, email_status: 'catch_all' },
+  ];
+  assert.equal(L.rankRecruiters(rows, b)[0].row.name, 'Sol Secure');
+  assert.ok(L.recruitsFor(rows[0]).areas.includes('data'), 'the bracketed desk is read');
+});
+test('an internship goes to the university recruiter', () => {
+  const b = L.briefOf({ title: 'Software Engineer Intern 2027', location: 'Dublin, Ireland' });
+  const rows = [
+    { name: 'Tom Tech', title: 'Technical Sourcer', headline: 'Technical Sourcer at Acme', location: 'Dublin, Ireland', has_email: true, email_status: 'verified' },
+    { name: 'Una Uni', title: 'EMEA University Recruitment', headline: 'University Recruitment & Programs @ Acme', location: 'Dublin, Ireland' },
+  ];
+  assert.equal(L.rankRecruiters(rows, b)[0].row.name, 'Una Uni');
+  // ...and never for a senior role.
+  const s = L.briefOf({ title: 'Senior Software Engineer', location: 'Dublin, Ireland' });
+  assert.equal(L.rankRecruiters(rows, s)[0].row.name, 'Tom Tech');
 });

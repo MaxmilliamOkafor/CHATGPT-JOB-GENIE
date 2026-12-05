@@ -151,14 +151,14 @@ t('  no documents means no note', /no-documents/.test(autoBody)
   && /this\.followupAttachments\(\)/.test(autoBody),
   'an empty-handed follow-up is worse than none');
 
-console.log('\nAND WHAT IT ATTACHES IS THE DOCX');
+console.log('\nAND WHAT IT ATTACHES IS THE PDF (3 Dec), THE DOCX WHEN THERE IS NO PDF');
 {
   const aStart = SRC.indexOf('followupAttachments() {');
   const aBody = SRC.slice(aStart, aStart + 1400);
   t('  the slice under test is not empty', aBody.length > 200, String(aBody.length));
-  t('  DOCX is preferred over PDF', /if \(docx\) return/.test(aBody)
-    && aBody.indexOf('if (docx) return') < aBody.indexOf('if (pdf) return'),
-    'attach_format is pinned to docx, so the pdf fields are usually empty');
+  t('  PDF is preferred over DOCX', /if \(pdf\) return/.test(aBody)
+    && aBody.indexOf('if (pdf) return') < aBody.indexOf('if (docx) return'),
+    'Max sends PDF only');
   t('  both the CV and the cover letter are attached',
     /g\.cvDocx/.test(aBody) && /g\.coverDocx/.test(aBody), aBody.slice(-400));
 }

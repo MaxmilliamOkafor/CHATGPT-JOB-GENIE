@@ -138,8 +138,13 @@
       reject: /\b[A-Z][a-z]+\s+(?:Cloud\s+)?Metrics\b|\bmetrics\s+(?:pipelines?|ingestion|storage|backends?|databases?|platforms?|collection|scraping|exporters?|endpoints?|stack)\b|\btime[- ]series\b/ },
     'Go': { siblings: true, need: /\bgolang\b|\bgo\s*(?:lang|routines?|modules?|programming)\b|\bin go\b/i,
       reject: /\bgo\s+(?:to|through|live|beyond|above|the extra|out of)\b|\bon the go\b|\bgo-to\b|\bgo home\b|\blet\s+go\b/i },
-    'R': { siblings: true, need: /\br\s*(?:\/|,|\)|and)|statistical|\br\s+programming\b|\bin r\b/i, reject: null },
-    'C': { siblings: true, need: /\bc\s*(?:\/|,|\))|\bc\s+programming\b|\bin c\b/i, reject: null },
+    // "R&D", "R&S", "C-level", "C-suite" and "Series C" are not the
+    // languages (4 Dec 2026, five real postings). `mask` blanks those
+    // forms before the language is looked for at all.
+    'R': { siblings: true, mask: /\bR\s*&(?:amp;)?\s*[A-Z]\b|\bR\s*&\s*$|\bR-\w+/g, bare: /(?<![\w&+#.-])R(?![\w&+#-])/,
+      need: /\br\s*(?:\/|,|\)|and)|statistical|\br\s+programming\b|\bin r\b/i, reject: null },
+    'C': { siblings: true, mask: /\bC-(?:level|suite|sweet|corp|class|section)\w*|\b(?:series|round|grade|class|tier|type|plan|vitamin|level|group|section|part|appendix|schedule|annex|option)\s+C\b|\bC\s*&(?:amp;)?\s*[A-Z]\b|\bPro\*C\b/gi, bare: /(?<![\w&+#.*-])C(?![\w&+#*-])/,
+      need: /\bc\s*(?:\/|,|\))|\bc\s+programming\b|\bin c\b/i, reject: null },
     'Rust': { siblings: true, need: /\brust\s*(?:lang|programming|developer|code)?\b/i,
       reject: /\brust(?:ing|ed|proof|y)\b|corrosion|\brust\s+(?:removal|prevention)\b/i },
     'React': { siblings: true, need: /\breact(?:\.js|js)?\b(?!\s+(?:to|quickly|calmly|fast|promptly|appropriately))/i,
@@ -353,9 +358,14 @@
     // Home-office kit, not skills: "8GB RAM", "HD webcam".
     'RAM', 'GB', 'TB', 'MB', 'HD', 'SSD', 'CPU', 'UPS', 'MBPS',
     // Words about the job or the culture, not skills: "60% IC", "our ERGs".
-    'IC', 'ERG', 'ERGS', 'WFH', 'OOO']);
+    'IC', 'ERG', 'ERGS', 'WFH', 'OOO',
+    // Heading words in capitals ("WHAT YOU'LL DO", "PREFERRED SKILLS"),
+    // roman numerals ("SRD II", "Engineer III"), share and pay codes.
+    'WHAT', 'DO', 'YOU', 'YOUR', 'OUR', 'WE', 'THE', 'ROLE', 'ABOUT', 'JOB', 'TEAM', 'WHO', 'HOW', 'WHY',
+    'WILL', 'NEED', 'OFFER', 'PERKS', 'NICE', 'SKILLS', 'LL', 'II', 'III', 'IV', 'VI', 'VII', 'RSU', 'RSUS',
+    'NYSE', 'NASDAQ', 'LSE', 'GP', 'MA', 'MD', 'JD', 'BAU']);
   // The same, when the model returns them: never a CV keyword.
-  const NOT_A_SKILL = /^(?:ic|ics|erg|ergs|employee resource groups?|individual contributor|wfh|ooo)$/i;
+  const NOT_A_SKILL = /^(?:ic|ics|erg|ergs|employee resource groups?|individual contributor|wfh|ooo|phd|psyd|mba)$/i;
   const _TOOL_CUE = /\b(?:such as|e\.g\.,?|i\.e\.,?|including|like|for example|experience (?:with|in|using|of)|proficien\w* (?:in|with)|knowledge of|familiar\w* with|expertise (?:in|with)|skills? (?:in|with)|using|with|in|of|on)\s+/gi;
   const _LIST_SPLIT = /\s*(?:,|\/|;|\bor\b|\band\b|&)\s*/;
   const _WORD = /^(?:[A-Z][\w.+#-]*|[a-z]+[A-Z][\w.+#-]*|\d[\w.+#-]*)$/;
@@ -376,8 +386,48 @@
     'london', 'dublin', 'cork', 'belfast', 'manchester', 'edinburgh', 'paris', 'berlin', 'munich', 'madrid',
     'barcelona', 'lisbon', 'amsterdam', 'redmond', 'seattle', 'hawthorne', 'austin', 'boston', 'chicago',
     'san francisco', 'los angeles', 'toronto', 'sydney', 'bangalore',
+    'galway', 'limerick', 'waterford', 'kilkenny', 'clonakilty', 'athlone', 'cambridge', 'oxford', 'bristol', 'leeds',
+    'glasgow', 'birmingham', 'dubai', 'abu dhabi', 'riyadh', 'doha', 'tel aviv', 'cairo', 'lagos', 'nairobi',
+    'johannesburg', 'cape town', 'zurich', 'geneva', 'stockholm', 'copenhagen', 'oslo', 'helsinki', 'warsaw', 'krakow',
+    'prague', 'vienna', 'budapest', 'bucharest', 'milan', 'rome', 'athens', 'tokyo', 'seoul', 'beijing', 'shanghai',
+    'hong kong', 'hyderabad', 'pune', 'chennai', 'mumbai', 'delhi', 'bengaluru', 'melbourne', 'auckland', 'vancouver',
+    'montreal', 'denver', 'atlanta', 'miami', 'dallas', 'houston', 'phoenix', 'portland', 'orlando', 'new zealand',
   ].join('|') + ')(?:\\s+(?:state|city|county|area|region|office))?$', 'i');
   function isPlace(term) { return _PLACE.test(String(term || '').trim()); }
+
+
+  // TWO WORDS GLUED BY THE SCRAPE ARE NOT A PRODUCT NAME. A page that
+  // drops the break between a heading and its text gives "The roleOur
+  // InfoSec team" and "What you'll doLead our incident response", and the
+  // internal-capitals rule (gRPC, PowerPoint) read roleOur and doLead as
+  // tools; both reached the keyword panel on a real Paddle posting
+  // (4 Dec 2026). The left half is an ordinary English word ending a
+  // heading, or the right half an ordinary word starting a sentence.
+  const _GLUE_LEFT = /^(?:role|do|you|us|we|our|team|offer|bring|need|about|have|expect|apply|process|skills|requirements|responsibilities|qualifications|experience|opportunity|overview|description|perks|benefits|position|company|mission|culture|looking|are|is|be|will|for|plus|bonus|day|job|work|values|join|who|what|how|why|here|there|today|now|more|summary|details)$/;
+  const _GLUE_RIGHT = /^(?:Our|We|You|Your|The|This|These|In|As|At|Join|About|Lead|Build|Help|Use|Improve|Own|Drive|Work|Design|Develop|Manage|Support|Partner|Have|Bring|Are|Is|Can|Will|What|Who|How|Why|Key|Main|Responsibilities|Requirements|Qualifications|Benefits|Skills|Experience|If|At|For|With|And|Plus|Bonus|Must|Nice|Ideally|Preferred|Desired)$/;
+  function _isGluedWords(term) {
+    const m = /^([a-z]{2,})([A-Z][a-z]+)$/.exec(String(term || '').trim());
+    return !!m && (_GLUE_LEFT.test(m[1]) || _GLUE_RIGHT.test(m[2]));
+  }
+  // THE COMPANY'S NAME FOR ITS OWN PEOPLE IS NOT A SKILL. "Our global
+  // team of Paddlers", "Stripes", "Googlers": a word built on a name the
+  // posting uses for the employer ("defend Paddle") is the employer.
+  function _isEmployerWord(term, jdText) {
+    const w = String(term || '').trim();
+    if (!/^[A-Z][a-z]{4,}$/.test(w)) return false;
+    const tx = TX();
+    if (tx && typeof tx.keyOf === 'function' && /^g:/.test(String(tx.keyOf(w) || ''))) return false;
+    const text = String(jdText || '');
+    for (const suf of ['ians', 'ites', 'ists', 'ers', 'rs', 's']) {
+      if (!w.endsWith(suf)) continue;
+      const stem = w.slice(0, -suf.length);
+      if (stem.length < 4) continue;
+      // The stem is used on its own as a name, mid-sentence: "defend Paddle".
+      if (new RegExp('[a-z,]\\s' + stem + 'e?\\b').test(text)) return true;
+    }
+    return false;
+  }
+  let _employerText = '';
 
   function namedTools(statement, header) {
     const text = String(statement || '');
@@ -390,7 +440,14 @@
       if (_NOT_A_TOOL.has(low) || v.split(' ').every((w) => _NOT_A_TOOL.has(w.toLowerCase()))) return;
       if (header && header.has(low)) return;
       if (isPlace(v)) return;
+      if (_isGluedWords(v) || _isEmployerWord(v, _employerText)) return;
       if (/^\d+$/.test(v)) return;
+      // A degree is not a skill: "PhD", "PsyD", "MBA".
+      if (/^(?:phd|psyd|edd|mba|msc|bsc|ba|bs|ms|ma|md|jd|llb)s?$/i.test(v)) return;
+      // A date is not a tool: "June 2027", "Q3 2026".
+      if (/^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{2,4}$|^q[1-4]\s+\d{4}$/i.test(v)) return;
+      // A stock ticker after its exchange: "NYSE: HUBS".
+      if (new RegExp('\\b(?:NYSE|NASDAQ|LSE|TSX)\\s*:\\s*' + v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(text)) return;
       // "6+" from "with 6+ years of experience": no letter, no tool.
       if (!/[A-Za-z]/.test(v)) return;
       if (!out.some((o) => o.toLowerCase() === low)) out.push(v);
@@ -517,6 +574,89 @@
    * offsets it came from. Offsets are into the ORIGINAL string, so a
    * record's evidence can always be pointed at on the page.
    */
+
+  // ── A POSTING SCRAPED WITHOUT ITS LINE BREAKS ─────────────────────────
+  //
+  // Some pages lose every break between blocks when read, and the posting
+  // arrives as "The roleOur InfoSec team...", "About the RoleYou will...",
+  // "Stripe careersStripeAt Stripe, we...", "BackgroundROOT is...", with
+  // literal "\n" left in by a JSON feed ("nHow"). Read like that, the
+  // headings are lost (so the pay notice and the GDPR text count as
+  // requirements) and the joins read as product names. On 120 real
+  // postings from 19 ATS (4 Dec 2026) this produced RoleYou, StripeAt,
+  // HubSpotHubSpot, TetherTether, teamOpenAI, inclusionSAP and more.
+  //
+  // A join is split back into two lines only when it cannot be a name:
+  // one half is a heading word or a function word, the right half starts
+  // a sentence, the word repeats itself, or one half is the employer.
+  // GitHub, PowerShell, macOS, iOS, SentinelOne and ServiceNow stay whole.
+  const _GLUE_HEAD = new Set(('role roles description background responsibilities responsibility requirements qualifications ' +
+    'qualification experience overview summary purpose location locations growth privacy story benefits perks offer ' +
+    'team company about mission culture values opportunity position job details information skills apply process ' +
+    'us we you our your for and or the to of in at with do is are be will who what why how here today now more ' +
+    'inclusion diversity equality accommodations accommodation statement notice compensation salary pay package ' +
+    'expect expectations bonus plus looking need needs bring careers career hiring openings opening posting ' +
+    'impact day life ideal candidate profile essential desirable preferred nice-to-have tasks duties com org io net ie co uk').split(' '));
+  const _GLUE_START = new Set(('You We The At Our Are This What How As In Is It Your Join Taking If With For Key ' +
+    'Who When Why Here Do Help Must Should Can Will Are Be Being Has Have Having Make Making Work Working Lead ' +
+    'Leading Build Building Design Designing Develop Developing Own Owning Drive Driving Partner Partnering ' +
+    'Manage Managing Support Supporting Ensure Ensuring Collaborate Collaborating Contribute Create Deliver ' +
+    'Delivering Improve Improving Maintain Write Writing Bachelor Bachelors Minimum Strong Excellent Experience ' +
+    'Proven Proficiency Knowledge Ability About Responsibilities Requirements Qualifications Benefits Location ' +
+    'Salary Compensation Please Apply Note Equal Applicants Candidates Successful All Each Every Some Many An A ' +
+    'To Of On Or And But Not No Yes Since From By Through Within Across Over Under After Before During While ' +
+    'Description Overview Summary Purpose Background Preferred Desired Nice Bonus Plus Perks Why Its They ' +
+    'Their There These Those That Then So Also Just Only Currently Today Now New Get Take Grow Additional First').split(' '));
+  // Names written as one word with an inner capital that the rules below
+  // would otherwise split: "LinkedIn" is not "Linked" + "In".
+  const _BRANDS = new Set(('linkedin youtube whatsapp paypal fedex doordash airbnb soundcloud mailchimp datadog blackrock ' +
+    'jpmorgan mckinsey playstation sharepoint onedrive onenote facetime chatgpt openai deepmind pagerduty cloudflare ' +
+    'digitalocean stackoverflow wordpress servicenow salesforce hubspot netsuite quickbooks snowflake tiktok instagram ' +
+    'dropbox gitlab github bitbucket jetbrains intellij powerbi sharepoint workday successfactors smartrecruiters ' +
+    'greenhouse teamtailor bamboohr applytojob jobvite icims taleo myworkdayjobs ashbyhq lever eightfold').split(' '));
+  function _ungluePair(left, right, company) {
+    const l = left.toLowerCase(), r1 = (right.match(/^[A-Z][a-z]+|^[A-Z]{2,}(?![a-z])/) || [right])[0];
+    if (right.toLowerCase().startsWith(l) && l.length >= 3) return true;          // HubSpotHubSpot, TetherTether
+    if (_GLUE_HEAD.has(l)) return true;                                          // roleOur, DescriptionLinkedIn
+    if (_GLUE_START.has(r1) && r1.length >= 2) return true;                      // RoleYou, StripeAt                      // RoleYou, StripeAt
+    if (/^[a-z]{4,}$/.test(left)) return true;                                   // teamOpenAI, inclusionSAP
+    // A heading that ended in an abstract noun, run into the next line:
+    // "CommunicationTeam", "ExperiencesAWS", "MaintenanceReview".
+    if (/^[A-Z][a-z]{3,}(?:tions?|sions?|ments?|ences?|ances?|ings?|ity|ities|ness|ship|ships|ure|ures|ism|ists?)$/.test(left) && right.length >= 2) return true;
+    if (company) {
+      const words = company.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+      if (words.includes(l) || words.includes(r1.toLowerCase())) return true;   // ArchitectPFH, UsSoda
+    }
+    return false;
+  }
+  function unglue(jdText, company) {
+    let text = String(jdText == null ? '' : jdText);
+    if (!text) return text;
+    text = text.replace(/\\[nr]/g, '\n').replace(/\\t/g, ' ');
+    // A sentence run into the next: "...at scale.What you'll do"
+    text = text.replace(/([a-z\)’'"])([.!?:])([A-Z])/g, (m, a, p, b) => a + p + '\n' + b);
+    // A bullet run into the line before: "Impact- Winning the deal".
+    text = text.replace(/([a-z])- ([A-Z][a-z])/g, '$1\n- $2');
+    const tx = TX();
+    const known = (w) => { try { return !!(tx && typeof tx.keyOf === 'function' && /^g:/.test(String(tx.keyOf(w) || ''))); } catch (e) { return false; } };
+    const co = String(company || '');
+    const coWords = co.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+    return text.replace(/[A-Za-z’']{3,}/g, (tok) => {
+      if (known(tok)) return tok;
+      // The same word twice: "HubSpotHubSpot", "RWSRWS".
+      const h = tok.length / 2;
+      if (tok.length % 2 === 0 && h >= 3 && tok.slice(0, h) === tok.slice(h)) return tok.slice(0, h) + '\n' + tok.slice(h);
+      if (coWords.includes(tok.toLowerCase())) return tok;
+      if (_BRANDS.has(tok.toLowerCase()) || /^(?:Mc|Mac|Mic)[A-Z]/.test(tok)) return tok;
+      // Never at an apostrophe ("YOU'LL"), never a plural acronym ("LLMs").
+      const m = /^(.*?[a-z])([A-Z].*)$/.exec(tok) || /^([A-Z]{2,})([A-Z][a-z]{2,}.*)$/.exec(tok);
+      if (!m || /['’]/.test(m[1].slice(-1))) return tok;
+      const [, left, right] = m;
+      if (!right.length || (right.length < 2 && !/^[a-z]{4,}$/.test(left) && !_GLUE_HEAD.has(left.toLowerCase())) || !_ungluePair(left, right, co)) return tok;
+      return left + '\n' + right;
+    });
+  }
+
   function segment(jdText) {
     const text = String(jdText == null ? '' : jdText);
     if (!text.trim()) return [];
@@ -650,6 +790,10 @@
   function resolve(label, statement, known) {
     const rule = AMBIGUOUS[label];
     if (!rule) return label;
+    if (rule.mask) {
+      statement = String(statement).replace(rule.mask, ' ');
+      if (rule.bare && !rule.bare.test(statement)) return null;
+    }
     if (rule.reject && rule.reject.test(statement)) return null;
     if (Array.isArray(rule.qualify)) {
       for (const [re, qualified] of rule.qualify) if (re.test(statement)) return qualified;
@@ -675,11 +819,16 @@
    * doubled the cost of the one path the popup blocks on.
    */
   let _lastText = null;
+  // The employer of the posting being read, when the caller knows it.
+  let _employer = '';
+  function setEmployer(name) { const n = String(name || '').trim(); if (n !== _employer) { _employer = n; _lastText = null; _lastScan = null; } }
   let _lastScan = null;
   function _scan(jdText) {
-    const key = String(jdText == null ? '' : jdText);
-    if (_lastText === key && _lastScan) return _lastScan;
+    const key0 = String(jdText == null ? '' : jdText);
+    if (_lastText === key0 && _lastScan) return _lastScan;
+    const key = unglue(key0, _employer);
     const tx = TX();
+    _employerText = key;
     const statements = segment(key);
     // The posting's own header -- title, company, location -- names the
     // employer, and "Stripe" or "Celonis" is not a skill to put on a CV.
@@ -750,7 +899,7 @@
       }
       return { st, named, preamble };
     });
-    _lastText = key;
+    _lastText = key0;
     _lastScan = { statements, scanned };
     return _lastScan;
   }
@@ -1064,6 +1213,14 @@
         dropped.push({ term, reason: 'a personality adjective, not a capability' });
         continue;
       }
+      if (_isGluedWords(term)) {
+        dropped.push({ term, reason: 'two words the page ran together' });
+        continue;
+      }
+      if (_isEmployerWord(term, jdText)) {
+        dropped.push({ term, reason: "the employer's name for its own people" });
+        continue;
+      }
       if (CONDITION.test(term)) {
         dropped.push({ term, reason: 'a working condition, not a skill' });
         continue;
@@ -1139,6 +1296,7 @@
   const VERSION = '1.0.0';
 
   global.JDRequirements = {
+    unglue, setEmployer,
     extract, toKeywords, segment, resolve, classifyHeading, classifyProse,
     filterAgainstPosting, dutyConcepts,
     SECTION, COVERED, AMBIGUOUS, VAGUE, CONDITION, VERSION, namedTools, isPlace,

@@ -43,7 +43,7 @@ test('the sheet is loaded before popup.js and knows each page', () => {
 test('Debug Console and Debug Report are one entry with two views', () => {
   const footer = html.slice(html.indexOf('class="popup-footer"'), html.indexOf('</section>', html.indexOf('class="popup-footer"')));
   const shown = [...footer.matchAll(/<button id="(\w+)"[^>]*>([^<]+)</g)].filter((m) => !/\shidden[\s>]/.test(m[0])).map((m) => m[2].trim());
-  assert.deepEqual(shown, ['Bulk Apply', 'Daily Job Search', 'Debug']);
+  assert.deepEqual(shown, ['Bulk apply', 'Daily job search', 'Debug']);
   assert.match(sheet, /label: 'Report', node: report/);
   assert.match(sheet, /label: 'Console', file: PAGES\.console\.file/);
   // The old id is still in the page for the code that listens to it.

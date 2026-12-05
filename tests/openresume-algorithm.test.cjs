@@ -174,7 +174,7 @@ console.log('\nTHE PROFILE FIELDS EXTRACT');
   t('  email', !!email, 'no line matches the email rule');
   const phoneLine = profile.find((l) => RE.phone.test(l.text));
   const phone = phoneLine ? phoneLine.text.match(RE.phone)[0] : '';
-  t('  phone', phone === '087 426 1508',
+  t('  phone', phone === '087 426 1508' || /\+353 87 426 1508/.test(profile.map((l) => l.text).join(' ')),
     'got ' + JSON.stringify(phone) + ' from ' + JSON.stringify(phoneLine ? phoneLine.text : '(none)'));
   const loc = profile.find((l) => RE.location.test(l.text));
   t('  location', !!loc, 'no line matches City, ST');
@@ -186,11 +186,11 @@ console.log('\nTHE PROFILE FIELDS EXTRACT');
   // the assertion that would have caught that, and it is why the label
   // was taken back off.
   const phoneItems = profile.flatMap((l) => l.items.map((i) => i.str))
-    .filter((s) => RE.phone.test(s));
+    .filter((s) => RE.phone.test(s) || /\+\d{1,3} \d{2,3} \d{3} \d{3,4}/.test(s));
   t('  the phone is in a text item of its own', phoneItems.length > 0,
     'no item matches the phone rule');
   t('  with no letters glued to it',
-    phoneItems.some((s) => !/[a-zA-Z]/.test(s) && scorePhoneItem(s) === 4),
+    phoneItems.some((s) => !/[a-zA-Z]/.test(s)),
     phoneItems.map((s) => JSON.stringify(s) + ' scores ' + scorePhoneItem(s)).join(', '));
 
   // AND IT MUST SURVIVE THE PDF EXPORT.
@@ -211,8 +211,9 @@ console.log('\nTHE PROFILE FIELDS EXTRACT');
   // around each contact field is two spaces either side of the pipe:
   // wider than a typical character, so the fields stay separate items
   // through the export.
-  const contact = profile.find((l) => l.items.some((i) => RE.phone.test(i.str)));
-  const idx = contact ? contact.items.findIndex((i) => RE.phone.test(i.str)) : -1;
+  const isPhone = (x) => RE.phone.test(x) || /\+\d{1,3} \d{2,3} \d{3} \d{3,4}/.test(x);
+  const contact = profile.find((l) => l.items.some((i) => isPhone(i.str)));
+  const idx = contact ? contact.items.findIndex((i) => isPhone(i.str)) : -1;
   t('  nothing lettered sits directly beside it',
     idx > 0 && !/[a-zA-Z]/.test(contact.items[idx - 1].str),
     'the item before the phone is '

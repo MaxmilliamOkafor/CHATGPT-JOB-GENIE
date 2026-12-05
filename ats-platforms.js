@@ -486,8 +486,46 @@
       // Posting/Apply/<id>, and matching only the first meant the
       // application page carried no requisition id to tie it back to the
       // posting it came from.
-      jobId: /dayforcehcm\.com\/.*?\/Posting\/(?:View|Apply|Detail)\/(\d+)/i,
+      // Posting/View|Apply/<id> on old tenants, .../CANDIDATEPORTAL/jobs/<id> on
+      // the new candidate portal (the links AI Apply applies on, Dec 2026).
+      jobId: /dayforcehcm\.com\/.*?\/(?:Posting\/(?:View|Apply|Detail)|jobs)\/(\d+)/i,
       apply: ['a[href*="Apply"]', 'button[type="submit"]'],
+    },
+    careerplug: {
+      label: 'CareerPlug',
+      // [company].careerplug.com/jobs/<id> and /jobs/<id>/apps/new: one Rails
+      // form, app[applicant_attributes][...], two file fields (CV, cover
+      // letter), a reCAPTCHA on Submit (AI Apply applies here, Dec 2026).
+      host: ['careerplug.com'],
+      title: ['h1', '.job-title', '[class*="job-title" i]'],
+      company: ['.company-name', '[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['.job-description', '[class*="description" i]', 'main'],
+      jobId: /careerplug\.com\/jobs\/(\d+)/i,
+      apply: ['a[href*="/apps/new"]', 'input[type="submit"][name="commit"]', 'button[type="submit"]'],
+    },
+    amazon: {
+      label: 'Amazon Jobs',
+      // www.amazon.jobs/en/jobs/<id>; applying moves to account.amazon.jobs
+      // behind Amazon's own sign-in, which Max does himself.
+      host: ['amazon.jobs'],
+      title: ['h1.title', 'h1'],
+      company: ['meta[property="og:site_name"]'],
+      location: ['.location-icon + *', '[class*="location" i]'],
+      description: ['#job-detail-body', '.section.description', '[class*="description" i]', 'main'],
+      jobId: /amazon\.jobs\/(?:[a-z-]+\/)?jobs\/(\d+)/i,
+      apply: ['a#apply-button', 'a[href*="/applicant/jobs/"]', 'a[href*="apply" i]'],
+    },
+    meta: {
+      label: 'Meta Careers',
+      // www.metacareers.com/profile/job_details/<id> and /jobs/<id>.
+      host: ['metacareers.com'],
+      title: ['h1', '[class*="title" i]'],
+      company: ['meta[property="og:site_name"]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      jobId: /metacareers\.com\/(?:profile\/job_details|jobs|v2\/jobs)\/(\d+)/i,
+      apply: ['a[href*="apply" i]', 'button[type="submit"]'],
     },
     freshteam: {
       label: 'Freshteam',
@@ -906,6 +944,26 @@
       return v == null ? m : v;
     });
   }
+  // A description keeps its paragraphs, headings and list items on their own
+  // lines: flattened, "What you'll do" + "Set direction" read "doSet", and
+  // the keyword step could not tell the role from the company pitch.
+  function _stripHtmlBlocks(html) {
+    let s = String(html || '');
+    if (/&lt;\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^&]*&gt;/i.test(s)) {
+      s = s.replace(/&lt;(\/?(?:p|div|li|ul|ol|br|span|strong|b|em|i|u|h[1-6]|a|table|tr|td)\b[^&]*?)&gt;/gi, '<$1>');
+    }
+    return _entities(s
+      .replace(/<li\b[^>]*>/gi, '\n- ')
+      .replace(/<\/(p|div|li|ul|ol|h[1-6]|tr|section|article|blockquote)[^>]*>/gi, '\n')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]+>/g, ''))
+      .replace(/[ \t\u00a0]+/g, ' ')
+      .replace(/ *\n */g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .replace(/\n{2,}- /g, '\n- ')
+      .trim();
+  }
+
   function _stripHtml(html) {
     let s = String(html || '');
     // Some careers sites escape the markup itself ("&lt;p&gt;"). Unescape
@@ -947,7 +1005,7 @@
           if (!_stripHtml(p.title) || !_stripHtml(p.description)) continue;
           out.found = true;
           if (!out.title) out.title = _stripHtml(p.title);
-          if (!out.description) out.description = _stripHtml(p.description);
+          if (!out.description) out.description = _stripHtmlBlocks(p.description);
           if (!out.company) {
             const ho = p.hiringOrganization;
             out.company = _stripHtml(typeof ho === 'string' ? ho : (ho && ho.name));

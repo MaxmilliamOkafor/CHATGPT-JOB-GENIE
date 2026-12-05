@@ -138,7 +138,7 @@
       file: el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' }),
       preview: el('div', { class: 'ls-preview' }),
     };
-    FONTS.forEach((f) => ui.fonts.appendChild(el('button', { type: 'button', class: 'ls-font', 'data-font': f.id, title: f.label, style: 'font-family:"' + f.id + '"', text: 'Signature' })));
+    FONTS.forEach((f) => ui.fonts.appendChild(el('button', { type: 'button', class: 'ls-font', 'data-font': f.id, title: f.label, style: 'font-family:"' + f.id + '", cursive !important', text: 'Signature' })));
 
     const typeRow = el('div', {}, [el('div', { class: 'ls-row' }, [ui.typed]), el('div', { class: 'ls-row' }, [ui.fonts])]);
     const drawRow = el('div', {}, [ui.pad, el('div', { class: 'ls-row' }, [ui.clear, el('span', { class: 'ls-small', text: 'Sign with your mouse, trackpad or finger.' })])]);
@@ -233,6 +233,8 @@
       layoutRows.style.display = st.mode === 'none' ? 'none' : '';
       ui.preview.style.display = st.mode === 'none' ? 'none' : '';
       ui.preview.innerHTML = '';
+      // The accent shows as the rule beside the signature, as on the letter.
+      ui.preview.style.setProperty('box-shadow', 'inset 3px 0 0 ' + (st.accent || '#111827'), 'important');
       const sig = st.signature;
       if (sig && sig.png && st.mode !== 'none') {
         const img = el('img', { src: 'data:image/png;base64,' + sig.png, alt: 'Your signature' });

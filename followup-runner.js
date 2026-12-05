@@ -244,6 +244,18 @@
     } catch (e) { return false; }
   }
 
+  // THE FORM IS STILL THERE: fields to fill and a Submit button, no
+  // confirmation. An application waiting on you, not one that went in.
+  async function formStillOpen(tid) {
+    try {
+      const frames = await readTab(tid);
+      if (!frames.length) return false;
+      if (frames.some((f) => f.headStrong || f.bodyStrong)) return false;
+      const fields = frames.reduce((n, f) => n + (f.fields || 0), 0);
+      return fields >= 3 && frames.some((f) => f.advert || f.fileHeld);
+    } catch (e) { return false; }
+  }
+
   async function waitForConfirmation(tid, maxMs, h) {
     let seen = false, startUrl = '';
     // The job's tab, and any tab opened from it: a careers page often
@@ -409,6 +421,16 @@
             if (await mailConfirms(h) || await sendNowAsked(h)) { got = 'confirmed'; break; }
             for (let i = 0; i < 12 && !(await sendNowAsked(h)); i++) await sleep(MAIL_EVERY_MS / 12);
           }
+        }
+        // A form still on screen after 30 minutes was NOT submitted: it is
+        // waiting for you (a captcha, a last check). Taking it as sent
+        // wrote "I have just applied" to a recruiter for an application
+        // never made (Lever, 3 Dec). Closed or moved on still counts.
+        if (got === 'timeout' && await formStillOpen(tabId)) {
+          await keepMissed(h);
+          await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'not-submitted', job: (h.job && h.job.title) || '',
+            message: 'Not sent for ' + ((h.job && h.job.title) || 'this job') + ': the application form is still open and unsent after 30 minutes. Submit it, then use "send the email now".' } });
+          return;
         }
         if (got !== 'confirmed' && await cvReachedForm(h)) {
           const how = got === 'moved-on' ? 'the tab moved on to the next job' : got === 'closed' ? 'the tab was closed' : 'the form has been open 30 minutes';

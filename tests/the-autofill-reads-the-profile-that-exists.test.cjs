@@ -105,7 +105,7 @@ console.log('\nAND THE ONE THAT WAS WORSE THAN BLANK');
   t('  a phone NUMBER never lands in "Phone Type"', !/\d{4}/.test(String(got)), JSON.stringify(got));
   t('  ...it gets a phone TYPE', got === 'Mobile', JSON.stringify(got));
   t('  and the number still reaches the number field',
-    C.answerFor('Phone', ROW) === '+353 874 261 508', C.answerFor('Phone', ROW));
+    C.answerFor('Phone', ROW) === '+353 87 426 1508', C.answerFor('Phone', ROW));
   t('  and the country code is read off the number',
     C.answerFor('Phone Country Code', ROW) === '+353', C.answerFor('Phone Country Code', ROW));
 }

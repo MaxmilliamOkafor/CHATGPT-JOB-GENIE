@@ -395,12 +395,17 @@
           // them (Workday): the same DOCX files the attach step uses.
           // Reused: the very files you reviewed, as they were stored.
           files: await (async () => {
-            const kept = reused ? await chrome.storage.local.get(['cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName']).catch(() => ({})) : {};
-            if (!kept.cvDocx) { try { app.buildDocxArtifact && app.buildDocxArtifact(); } catch (e) {} }
-            const d = kept.cvDocx ? kept : (app.generatedDocuments || g);
+            // As PDFs (3 Dec, Max), built from the final text; Word only
+            // when no PDF exists.
+            const kept = reused ? await chrome.storage.local.get(['cvPDF', 'cvFileName', 'coverPDF', 'coverFileName', 'cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName']).catch(() => ({})) : {};
+            if (!kept.cvPDF && !kept.cvDocx) { try { app.buildDocxArtifact && app.buildDocxArtifact(); } catch (e) {} }
+            const live = app.generatedDocuments || g;
+            const d = (kept.cvPDF || kept.cvDocx) ? kept : { cvPDF: live.cvPdf, cvFileName: live.cvFileName, coverPDF: live.coverPdf, coverFileName: live.coverFileName,
+              cvDocx: live.cvDocx, cvDocxFileName: live.cvDocxFileName, coverDocx: live.coverDocx, coverDocxFileName: live.coverDocxFileName };
+            const pdfName = (n, f) => String(n || f).replace(/\.(pdf|docx|txt)$/i, '') + '.pdf';
             return [
-              d.cvDocx ? { kind: 'cv', name: d.cvDocxFileName || 'CV.docx', base64: d.cvDocx } : null,
-              d.coverDocx ? { kind: 'cover', name: d.coverDocxFileName || 'Cover_Letter.docx', base64: d.coverDocx } : null,
+              d.cvPDF ? { kind: 'cv', name: pdfName(d.cvFileName, 'CV'), base64: d.cvPDF } : d.cvDocx ? { kind: 'cv', name: d.cvDocxFileName || 'CV.docx', base64: d.cvDocx } : null,
+              d.coverPDF ? { kind: 'cover', name: pdfName(d.coverFileName, 'Cover_Letter'), base64: d.coverPDF } : d.coverDocx ? { kind: 'cover', name: d.coverDocxFileName || 'Cover_Letter.docx', base64: d.coverDocx } : null,
             ].filter(Boolean);
           })(),
         },

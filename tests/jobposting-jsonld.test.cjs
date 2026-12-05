@@ -48,7 +48,7 @@ t('block boundaries survive as spaces',
 const ldDesc=(d)=>AP.fromJobPostingLd(new JSDOM('<body>'+ld({'@type':'JobPosting',title:'Engineer',description:d})+'</body>').window.document).description;
 t('entities are decoded', ldDesc('R&amp;D &lt;team&gt; caf&quot;e') === 'R&D <team> caf"e', ldDesc('R&amp;D &lt;team&gt; caf&quot;e'));
 t('numeric entities are decoded', ldDesc('you&#8217;ll use C&#x23; and Node&#46;js') === 'you\u2019ll use C# and Node.js', ldDesc('you&#8217;ll use C&#x23; and Node&#46;js'));
-t('escaped markup is stripped, not left as text', ldDesc('&lt;p&gt;Build APIs.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;SQL&lt;/li&gt;&lt;/ul&gt;') === 'Build APIs. SQL', ldDesc('&lt;p&gt;Build APIs.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;SQL&lt;/li&gt;&lt;/ul&gt;'));
+t('escaped markup is stripped, not left as text', ldDesc('&lt;p&gt;Build APIs.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;SQL&lt;/li&gt;&lt;/ul&gt;') === 'Build APIs.\n- SQL', ldDesc('&lt;p&gt;Build APIs.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;SQL&lt;/li&gt;&lt;/ul&gt;'));
 
 // Nested and array shapes both occur in the wild.
 document.body.innerHTML = ld([{'@type':'WebPage'},{'@type':'JobPosting',title:'Engineer',description:'x'.repeat(200)}]);

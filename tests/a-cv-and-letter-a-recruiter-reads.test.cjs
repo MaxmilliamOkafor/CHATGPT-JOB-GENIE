@@ -60,7 +60,7 @@ const title = find(/^Software Engineer\s*$/);
 const dates = find(/^January 2023 - Present$/);
 t('the title is in italics', title && title.font === 'F3', JSON.stringify(title));
 t('...and its dates sit on the same line, on the right', title && dates && dates.y === title.y && dates.x > 400 && dates.x < right, JSON.stringify([title, dates]));
-t('the phone reads as a phone', !!find(/\+353 087 426 1508/) && !find(/08 742 61508/), JSON.stringify(items[2]));
+t('the phone reads as a phone', !!find(/\+353 87 426 1508/) && !find(/08 742 61508/), JSON.stringify(items[2]));
 t('a project name is bold, its stack in italics', find(/^DriftGuard$/).font === 'F2' && find(/^Python, MLflow, Docker$/).font === 'F3', JSON.stringify(find(/^DriftGuard$/)));
 t('links break between links, never inside one', !!find(/^Live demo: https:\/\/maxmilliamokafor\.github\.io\/driftguard\/$/) && !!find(/^Code: https:\/\/github\.com\/MaxmilliamOkafor\/driftguard$/), items.filter((i) => /demo|Code/.test(i.text)).map((i) => i.text).join(' / '));
 const degree = find(/^MSc Artificial Intelligence/);
@@ -115,7 +115,7 @@ t('the opening names what the job\'s title is about', /asks for security archite
 // ── The letter's PDF ──
 const lp = TextPdf.build(L);
 t('the letter\'s name is bold', /\/Helvetica-Bold/.test(lp) && /\/F2 \d+(?:\.\d+)? Tf\n\(Maxmilliam Okafor\) Tj\n\/F1/.test(lp), lp.slice(lp.indexOf('BT'), lp.indexOf('BT') + 200));
-t('...and its phone reads as the CV\'s does', /\+353 087 426 1508/.test(lp) && !/08 742 61508/.test(lp), 'phone');
+t('...and its phone reads as the CV\'s does', /\+353 87 426 1508/.test(lp) && !/08 742 61508/.test(lp), 'phone');
 const plain = TextPdf.build('A plain note.\nSecond line.');
 t('a plain text PDF is as it was', !/Helvetica-Bold/.test(plain) && /\(A plain note\.\) Tj/.test(plain), plain.slice(0, 300));
 

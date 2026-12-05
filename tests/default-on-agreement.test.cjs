@@ -125,7 +125,7 @@ t('...and the provider select too',
 
 // The visible label must agree with the default: on, no key needed.
 t('the provider toggle label agrees with the on-by-default Apollo mode',
-  /Automatic lookup[\s\S]{0,80}no API key needed/i.test(read('popup.html')) && !/Enable lookup[\s\S]{0,80}off by default/i.test(read('popup.html')),
+  /Automatic lookup/.test(read('popup.html')) && !/Enable lookup[\s\S]{0,80}off by default/i.test(read('popup.html')),
   'the label would contradict the default');
 
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');

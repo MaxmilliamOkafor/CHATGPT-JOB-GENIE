@@ -158,7 +158,14 @@
 
   function hasApplicationForm() {
     const fs = fields();
-    if (fs.some((el) => (el.type || '').toLowerCase() === 'file')) return true;
+    // A FORM KEPT BEHIND AN APPLY TAB (Recruitee, Hostaway, 4 Dec 2026):
+    // only its hidden upload inputs counted, so the run "filled" a form it
+    // never opened. Upload inputs alone, with every other field hidden and
+    // an Apply button on screen, are not the form yet.
+    const files = fs.filter((el) => (el.type || '').toLowerCase() === 'file');
+    const shown = fs.filter((el) => (el.type || '').toLowerCase() !== 'file');
+    if (files.length && !shown.length && deepAll('input:not([type=hidden]):not([type=file]),textarea,select', 40).length && applyTrigger()) return false;
+    if (files.length) return true;
     if (document.querySelector('#application_form, #application-form, form.application-form, .application-form, [data-qa="application-form"], #application, form[action*="apply" i]')) {
       return fs.length >= 2;
     }
@@ -174,7 +181,16 @@
     return c.find((el) => /e-?mail|user.?name|user.?id|login/i.test(labelOf(el) + ' ' + (el.name || '') + ' ' + (el.id || '') + ' ' + (el.autocomplete || '') + ' ' + (el.type || '') + ' ' + (el.getAttribute('data-automation-id') || ''))) || null;
   }
   const AUTH_COPY = /(sign|log)\s?in\b|create (an )?(account|profile)|register|welcome back|forgot(ten)? (your )?password|reset (your )?password|enter your email|continue with (your )?email|existing (candidate|user)|returning (candidate|applicant)|already have an account|anmelden|konto erstellen|se connecter|cr[ée]er un compte|iniciar sesi[óo]n|crear (una )?cuenta|inloggen|account aanmaken/i;
+  function emailChoice() {
+    if (emailField() || passwordFields().length) return null;
+    return deepAll('[data-automation-id="SignInWithEmailButton"]', 2).find(enabled)
+      || deepAll('button,[role="button"],a', 120).filter(enabled)
+        .find((b) => /^(sign ?in|log ?in|continue|apply) with (your )?e-?mail( address)?$|^use (your )?e-?mail( address)?$/i.test(controlText(b))) || null;
+  }
   function looksLikeAuth() {
+    // Workday's sign-in step first offers Google, LinkedIn or "Sign in with
+    // email"; the email and password boxes only appear after that click.
+    if (emailChoice()) return true;
     if (hasApplicationForm() && !passwordFields().length) return false;
     if (passwordFields().length) return true;
     if (!emailField()) return false;
@@ -461,6 +477,9 @@
     if (!acct.email || !acct.password) {
       return { state: 'needs-you', code: 'login', reason: 'This site needs an account. Add a job-site login under Settings, Job site accounts, or sign in on the tab.' };
     }
+    // Google / LinkedIn / email: always email. A personal account is never used.
+    const viaEmail = emailChoice();
+    if (viaEmail) { setTimeout(() => realClick(viaEmail), 30); return { state: 'moved', did: 'sign-in-with-email' }; }
     const text = bodyText(4000);
     // A SESSION THAT RAN OUT: the page is reloaded and the step runs again.
     if (/session (has )?(expired|timed out)|your session (is|has) (expired|ended)|signed out due to inactivity/i.test(text) && !o.reloaded) {
@@ -697,7 +716,19 @@
       // for that country, not guessed.
       _jobLocation: (o.docs && o.docs.location) || pageLocation(),
     });
-    const res = await core.fillContainer(document, profile, { allowConsent: true });
+    // THIS JOB'S LETTER, NOT THE ONE SAVED ON YOUR PROFILE (SmartRecruiters,
+    // SAP, 4 Dec 2026): "Message to the Hiring Team" got the profile's old
+    // letter ("eight years", the old phone). The tailored one goes, from
+    // its greeting on: the contact block is already in the form.
+    const letter = String((o.docs && o.docs.coverLetter) || '');
+    const fo = { allowConsent: true };
+    // Never another employer's letter: one addressed "Dear Paddle team"
+    // stays out of SAP's form (4 Dec 2026).
+    const to = (/^\s*dear\s+(.+?)\s+(?:team|hiring team|recruiting team)\b/im.exec(letter) || [])[1] || '';
+    const pageText = (String(document.title || '') + ' ' + String(location.href) + ' ' + String((document.body && document.body.innerText) || '').slice(0, 20000)).toLowerCase();
+    const forHere = !to || pageText.includes(to.toLowerCase()) || pageText.includes(to.toLowerCase().split(/\s+/)[0]);
+    if (letter.trim() && forHere) { const at = letter.search(/^\s*(?:dear|hello|hi)\b/im); fo.coverLetter = (at > 0 ? letter.slice(at) : letter).trim(); }
+    const res = await core.fillContainer(document, profile, fo);
     // A QUESTION THAT APPEARS ONCE ANOTHER IS ANSWERED. Greenhouse shows
     // "Please identify your race" only after "Are you Hispanic/Latino?"
     // is answered (GitLab, 6 Nov), so the one pass left it empty. A second
@@ -705,7 +736,7 @@
     // filled, by you or the first pass, is left as it is.
     try {
       await new Promise((r) => setTimeout(r, 700));
-      const again = await core.fillContainer(document, profile, { allowConsent: true });
+      const again = await core.fillContainer(document, profile, fo);
       if (res && again && typeof again.filled === 'number') res.filled = (res.filled || 0) + again.filled;
     } catch (e) {}
 
@@ -742,6 +773,10 @@
     const composed = [];
     for (const el of deepAll('textarea,input[type=text],input:not([type])', 120)) {
       if (!visible(el) || norm(el.value) || el.readOnly || el.disabled) continue;
+      // A DROPDOWN'S SEARCH BOX IS NOT A TEXT FIELD (Greenhouse, Tigera, 4
+      // Dec 2026): once "Yes" was chosen, its emptied search box got the
+      // saved "Yes" typed in again, and the list stood open on "No options".
+      if (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') || /select__input|-input$/i.test(el.className || '')) continue;
       const label = labelOf(el);
       if (!label) continue;
       if (core.isTrapField && core.isTrapField(el, label)) continue;   // a bot trap: never filled

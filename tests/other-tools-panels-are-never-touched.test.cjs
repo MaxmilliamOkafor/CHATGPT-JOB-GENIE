@@ -17,7 +17,7 @@ const block = (src) => src.slice(src.indexOf("  // OTHER TOOLS' PANELS ARE NOT T
 const core = read('autofill-core.js'), att = read('document-attachments.js');
 t('the rule is the same in both files', block(core) === block(att) && block(core).length > 500, 'differs');
 t('the field scanner skips other tools\' panels and their shadow roots', /if \(isForeignUi\(el\)\) continue;/.test(core) && /shadowRoot && !isForeignUi\(all\[i\]\.shadowRoot\)/.test(core), 'missing');
-t('the attach never picks an upload field in another tool\'s panel', /filter\(\(el\) => !isForeignUi\(el\)\)\.filter\(matches\)/.test(att), 'missing');
+t('the attach never picks an upload field in another tool\'s panel', /filter\(\(el\) => !isForeignUi\(el\)\)\s*\.filter\(\(el\) => \(shadowHost\(el\) \? outerKind\(el\) === kind : matches\(el\)\)\)/.test(att), 'missing');
 t('the apply engine never clicks a button in one', /C\(\)\.isForeignUi\(x\)/.test(read('apply-engine.js')) && /foreign\(el\)/.test(read('apply-engine.js')), 'missing');
 t('the Workday engine skips them too', /const qa = \(s, root\) => \{ try \{ return Array\.from\(\(root \|\| document\)\.querySelectorAll\(s\)\)\.filter\(notForeign\);/.test(read('workday-engine.js')), 'missing');
 const content = read('content.js');

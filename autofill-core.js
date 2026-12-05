@@ -38,8 +38,11 @@
     '[class*="label" i]', '[class*="Label" i]', '[class*="title" i]',
   ].join(',');
 
+  // An icon's fallback text is not the question (Workable, 4 Dec 2026:
+  // "SVGs not supported by this browser." three times pushed the consent
+  // words past the cut, and the Privacy Notice box was never ticked).
   function _clean(s) {
-    return String(s || '').replace(/\s+/g, ' ').replace(/\*+$/, '').trim();
+    return String(s || '').replace(/SVGs? (?:are )?not supported by this browser\.?/gi, ' ').replace(/\s+/g, ' ').replace(/\*+$/, '').trim();
   }
 
   function escapeSelector(v) {
@@ -132,6 +135,12 @@
       const corpus = [label, el.getAttribute('name'), el.id, el.getAttribute('aria-label'), el.getAttribute('placeholder'),
         el.getAttribute('data-testid'), el.getAttribute('data-qa'), el.className && String(el.className)].filter(Boolean).join(' ');
       if (TRAP_WORDS.test(corpus)) return true;
+      // HIDDEN FROM YOU AND FROM THE KEYBOARD (Workable, 4 Dec 2026): its
+      // city/postcode/country helpers catch the browser's autofill and are
+      // merged into Address, which came out "..., Ireland, Dublin, D04 XY12,
+      // Ireland". A text box marked aria-hidden and out of the tab order is
+      // not a question.
+      if (el.getAttribute('aria-hidden') === 'true' && el.getAttribute('tabindex') === '-1' && !/^(?:radio|checkbox|file)$/i.test(el.type || '')) return true;
       // Moved off the page or clipped to nothing: a field nobody can see.
       // Only for typed fields; real checkboxes and radios are often hidden
       // behind a styled label, and a dropdown's search box is part of it.
@@ -223,6 +232,17 @@
             .map((id) => el.ownerDocument.getElementById(id))
             .filter(Boolean).map((n) => _clean(n.textContent)).filter(Boolean);
           if (parts.length) return parts.join(' ').slice(0, 160);
+        }
+        // ASHBY ASKS IN A <label> (4 Dec 2026, Paddle): "Do you ... require
+        // Visa sponsorship?" is a label inside the fieldset that labels no
+        // option, so every Yes/No there went unanswered. A label pointing
+        // at no radio or checkbox, and holding none, is the question.
+        for (const lab of grp.querySelectorAll('label')) {
+          if (lab.querySelector('input, select, textarea')) continue;
+          const tgt = lab.htmlFor ? el.ownerDocument.getElementById(lab.htmlFor) : null;
+          if (tgt && /^(?:radio|checkbox)$/i.test(tgt.type || '')) continue;
+          const t = _clean(lab.textContent);
+          if (t && t.length > 3) return t.slice(0, 160);
         }
         for (const cand of grp.querySelectorAll(QUESTION_IN_GROUP)) {
           // Skip anything that labels an individual option.
@@ -819,6 +839,36 @@
     return out;
   }
 
+  // Everything the profile says you have worked with, lower-cased.
+  function _toolEvidence(profile) {
+    try {
+      const p = profile || {};
+      const parts = [p.skills, p.technical_skills, p.base_cv, p.summary, p.professional_experience || p.work_experience || p.experience,
+        p.relevant_projects || p.projects, p.certifications, p.cvText];
+      return parts.map((x) => (typeof x === 'string' ? x : x ? JSON.stringify(x) : '')).join(' ').toLowerCase();
+    } catch (e) { return ''; }
+  }
+
+  function _selfRating(raw, profile) {
+    try {
+      const q0 = String(raw || '');
+      const q = q0.replace(/\(?\s*(?:on a scale (?:of|from) )?\b1\s*(?:-|–|to)\s*(?:5|10)\b\s*\)?/gi, ' ').replace(/\bon a scale\b/gi, ' ').replace(/\s+([?.,])/g, '$1').replace(/\s+/g, ' ').trim();
+      const five = /\b1\s*(?:-|–|to)\s*5\b|out of 5\b/i.test(q0);
+      const m = /\b(?:proficiency|experience|skills?|knowledge|familiarity|expertise|comfort)\s+(?:level\s+)?(?:in|with|of|using)\s+(.+?)\s*\??\s*$/i.exec(q);
+      if (!m) return '';
+      const named = m[1].replace(/\b(?:systems?|environments?|platforms?|operating systems?)\b/gi, ' ')
+        .split(/\s*(?:,|\/|\band\b|\bor\b|&)\s*/i).map((s) => s.trim().toLowerCase()).filter((s) => s.length > 1 && s.length < 30);
+      if (!named.length) return '';
+      const ev = _toolEvidence(profile);
+      if (!ev) return '';
+      const has = (t) => new RegExp('(^|[^a-z0-9])' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z0-9]|$)').test(ev);
+      const hit = named.filter(has).length;
+      if (!hit) return '';
+      if (hit === named.length) return five ? '4' : '8';
+      return five ? '4' : '7';
+    } catch (e) { return ''; }
+  }
+
   function answerFor(label, p, opts) {
     const o = { ...(opts || {}) };
     const raw = String(label || '');
@@ -868,7 +918,7 @@
     // pasting a cover letter that never mentions Kubernetes does not
     // answer the question, it just fills the box. Stopping there is the
     // correct outcome and this must not take it away.
-    if (_isMotivationQuestion(l)) return o.coverLetter || P.cover_letter || P.summary || '';
+    if (_isMotivationQuestion(l)) return _letterBody(o.coverLetter || P._coverLetter || P.cover_letter) || P.summary || '';
 
     // A SCREENING QUESTION PHRASED AS "WHY" IS STILL A SCREENING QUESTION.
     //
@@ -917,11 +967,15 @@
     // An extension is for a desk phone: the mobile number written there
     // made a Workday page refuse to save.
     if (/\bextension\b|\bext\.?$|durchwahl/.test(l)) return '';
+    // "Phonetic Pronunciation" is how to say your name, not a number
+    // (Ashby, Paddle, 4 Dec 2026): it got the phone number.
+    if (/phonetic|pronunciation|pronounce/.test(l)) return '';
     if (/phone|mobile|cell|telephone/.test(l)) {
       // National when the form carries the country code separately, or
       // it arrives twice and the field is rejected. See fillContainer.
       if (o.dialCodeBeside) return _nationalPhone(P.phone, o.dialCodeBeside, { afterCode: true });
-      const ph = o.hasCountryCodeField ? _nationalPhone(P.phone, P.phoneCountryCode) : (P.phone || '');
+      const full = _dropTrunkZero(P.phone || '', P.phoneCountryCode || P.phone_country_code);
+      const ph = o.hasCountryCodeField ? _nationalPhone(full, P.phoneCountryCode) : full;
       // Paylocity refuses a number with spaces ("Invalid phone number format").
       return o.compactPhone ? String(ph).replace(/[\s().-]+/g, '') : ph;
     }
@@ -936,6 +990,17 @@
     // blank and the flow stalled on it.
     // ADDRESS LINE 2 IS ONLY EVER YOUR SECOND LINE (flat, unit), never the
     // street again; ADDRESS LINE 1 is the street, never the country.
+    // ONE ADDRESS BOX, THE WHOLE ADDRESS (Workable, 4 Dec 2026: "Include
+    // your city, region, and country"): the street alone left it unusable.
+    if (/^(?:your |home |current |postal |mailing )?address\b/.test(l) && !/line|street|e ?mail|2\b|1\b/.test(l)) {
+      const parts = [P.address_line1 || P.address1 || P.address, P.city, P.postal_code || P.zip_code || P.zip, _country(P)]
+        .map((x) => String(x || '').trim()).filter(Boolean);
+      // A street saved with its city and country already in it is not
+      // given them twice ("..., Dublin, D04 XY12, Ireland, Dublin, ...").
+      const seen = new Set(), out = [];
+      parts.join(', ').split(/\s*,\s*/).forEach((x) => { const k = x.toLowerCase(); if (x && !seen.has(k)) { seen.add(k); out.push(x); } });
+      return out.join(', ');
+    }
     if (/address\s*(?:line)?\s*2|\bline 2\b|apartment|apt\b|suite|\bunit\b|\bflat\b|address 2/.test(l) && !/e ?mail/.test(l)) return P.address_line2 || P.address2 || P.addressLine2 || '';
     if (/address\s*(?:line)?\s*1|street address|\bstreet\b|address 1/.test(l) && !/e ?mail/.test(l)) {
       const a = String(P.address_line1 || P.address1 || P.address || '').trim();
@@ -1040,9 +1105,24 @@
     }
     // What you earn now is not what you expect: never the expected figure.
     if (/current (?:compensation|salary|pay|ctc|base|package)|present (?:salary|compensation)/.test(l)) return _salary(P.current_salary || P.current_compensation);
-    if (/salary|compensation|desired pay|expected pay|rate/.test(l)) return _salary(P.expected_salary);
+    // "On a scale of 1-10, how would you rate your proficiency in Unix" is a
+    // self-rating, not pay: it got "60,000" on Virtu/Greenhouse (4 Dec).
+    // A RATING FROM YOUR OWN EVIDENCE (4 Dec 2026, Max: the "needs your
+    // answer" card kept stopping on it). Every tool the question names is
+    // in your profile: 8 of 10 (4 of 5). Some of them: 7 (4 of 5). None,
+    // or a question that names nothing: left for you, never guessed.
+    if (/scale of|\b1\s*(?:-|–|to)\s*(?:5|10)\b|rate your|rate each|how would you rate|out of (?:5|10)\b/.test(l)) return _selfRating(raw, p);
+    if (/salary|compensation|desired pay|expected pay|\b(?:day|daily|hourly|contract|pay) rate\b|^rate\b/.test(l)) return _salary(P.expected_salary);
     if (HOW_HEARD.test(l) && !/open source/.test(l)) return P.how_heard || DEFAULTS.howHeard;
-    if (/gender|\bsex\b|pronoun/.test(l)) return P.gender || DEFAULTS.gender;
+    // Pronouns are not a gender: "Preferred Pronouns" got "Male" (Ashby,
+    // Paddle, 4 Dec 2026). Your saved pronouns, else the ones your gender
+    // implies, else nothing.
+    if (/pronoun/.test(l)) {
+      if (P.pronouns) return P.pronouns;
+      const g = String(P.gender || '').toLowerCase();
+      return /^(?:male|man)$/.test(g) ? 'He/him' : /^(?:female|woman)$/.test(g) ? 'She/her' : DEFAULTS.gender;
+    }
+    if (/gender|\bsex\b/.test(l)) return P.gender || DEFAULTS.gender;
     // The other two EEO questions. Same reasoning as gender and
     // ethnicity: declining is one of the answers the form itself
     // offers, it asserts nothing, and the question is often required.
@@ -1057,7 +1137,9 @@
       if (yn === 'Yes') return 'I identify as one or more of the classifications of a protected veteran';
       return (typeof v === 'string' && v.trim()) ? v : DEFAULTS.veteran;
     }
-    if (/disabilit/.test(l)) return P.disability || DEFAULTS.disability;
+    // Your profile's "no" is an answer (Ashby, 4 Dec 2026): disability
+    // false came out "I don't wish to answer".
+    if (/disabilit/.test(l)) return P.disability === false ? 'No' : P.disability === true ? 'Yes' : (P.disability || DEFAULTS.disability);
     // An age BRACKET is a voluntary question like gender: declining is one
     // of its own answers. A date of birth is never invented.
     if (/date of birth|\bdob\b|birth ?date/.test(l)) return P.date_of_birth || P.dob || '';
@@ -1071,8 +1153,19 @@
       return names.length ? names.join(', ') : (typeof P.languages === 'string' ? P.languages : '');
     }
     if (/skills/.test(l) && !/soft/.test(l)) return Array.isArray(P.skills) ? P.skills.slice(0, 12).join(', ') : (P.skills || '');
-    if (/cover.?letter|message to|additional info|anything else/.test(l)) return o.coverLetter || P.cover_letter || '';
-    if (/summary|about (yourself|you)|\bbio\b/.test(l)) return P.summary || P.cover_letter || '';
+    if (/cover.?letter|message to|additional info|anything else/.test(l)) return _letterBody(o.coverLetter || P._coverLetter || P.cover_letter);
+    // "about your interest working there" is a message to the employer,
+    // not "about you" (SmartRecruiters, 4 Dec 2026): it got the profile's
+    // old letter, contact header and all.
+    if (/interest (?:in )?working|let the company know|hiring team/.test(l)) return _letterBody(o.coverLetter || P._coverLetter || P.cover_letter);
+    // "Summary" is your CV's summary, this job's when it was tailored
+    // (Workable, 4 Dec 2026: it got the cover letter).
+    if (/^summary\b|professional summary|\bprofile summary/.test(l)) {
+      const m = /(?:^|\n)\s*(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)\s*\n+([^\n]+(?:\n(?!\s*\n)[^\n]+)*)/i.exec(String(P._docText || ''));
+      if (m && m[1].trim().length > 40) return m[1].replace(/\s+/g, ' ').trim();
+      if (P.summary || P.professional_summary) return P.summary || P.professional_summary;
+    }
+    if (/summary|about (?:yourself|you)\b|\bbio\b/.test(l)) return P.summary || _letterBody(o.coverLetter || P._coverLetter || P.cover_letter);
     // Date range fields: require a date-shaped label. Bare \bto\b/\bfrom\b
     // matched any sentence containing those words ("authorized TO work").
     if (/^from$|from (date|month|year)|start (date|month)/.test(l) && !/salary|pay/.test(l)) {
@@ -1565,7 +1658,7 @@
     // are usually written as questions. Declining is one of the offered
     // answers on every one of these forms and claims nothing.
     if (/veteran|armed forces|military service/.test(l)) return _pref(P.veteran_status, DEFAULTS.veteran);
-    if (/disabilit/.test(l)) return _pref(P.disability_status, DEFAULTS.disability);
+    if (/disabilit/.test(l)) return _pref(P.disability_status != null ? P.disability_status : P.disability, DEFAULTS.disability);
     // Reached through this path because both are usually written as
     // questions -- "Are you Hispanic or Latino?", "Do you identify as
     // LGBTQ+?" -- and both were falling to the end and answering
@@ -1597,6 +1690,13 @@
       if (!el || el.disabled || el.readOnly) return false;
       if (el.type === 'hidden') return false;
       const st = el.ownerDocument.defaultView.getComputedStyle(el);
+      // A STYLED RADIO OR TICK BOX (Ashby, 4 Dec 2026): the real input sits
+      // at opacity 0 under a drawn circle, and every option of every
+      // Yes/No read as hidden. Its label on screen is what a person clicks.
+      if (st.opacity === '0' && /^(?:radio|checkbox)$/i.test(el.type || '') && st.display !== 'none' && st.visibility !== 'hidden') {
+        const lab = (el.labels && el.labels[0]) || el.closest('label');
+        if (lab) { const lr = lab.getBoundingClientRect(); if (lr.width > 0 && lr.height > 0) return true; }
+      }
       if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') return false;
       const r = el.getBoundingClientRect();
       return !(r.width === 0 && r.height === 0);
@@ -1710,6 +1810,32 @@
    * The remaining digits are never altered: only the prefix is removed,
    * and a number that does not start with a code is returned untouched.
    */
+  // THE TRUNK 0 IS NEVER DIALLED AFTER A COUNTRY CODE (3 Dec). A profile
+  // saved as "+3530874261508" went into Greenhouse's phone box whole when
+  // no dial-code picker was spotted beside it: an Irish number with a 0
+  // after +353 does not connect. The 0 comes off ("+353874261508"), with
+  // the number's own grouping kept. Italy, San Marino and the Vatican
+  // keep their 0; a code we cannot tell apart is left as it is.
+  const TRUNK_ZERO_CODES = ['353', '44', '49', '33', '31', '32', '41', '43', '46', '358', '61', '64', '27', '234', '233', '254', '91', '81', '82', '62', '63', '66', '90', '380', '351', '420', '36', '40', '972', '20', '92', '880', '84', '60', '86'];
+  function _dropTrunkZero(phone, countryCode) {
+    const raw = String(phone == null ? '' : phone).trim().replace(/^00\s*/, '+');
+    if (raw.charAt(0) !== '+') return String(phone == null ? '' : phone).trim();
+    const digits = raw.replace(/\D/g, '');
+    const stored = String(countryCode || '').replace(/\D/g, '');
+    const cc = (stored && digits.indexOf(stored) === 0) ? stored
+      : TRUNK_ZERO_CODES.filter((c) => digits.indexOf(c) === 0).sort((a, b) => b.length - a.length)[0] || '';
+    if (!cc || /^(?:39|378|379)$/.test(cc)) return raw;
+    // Walk past the code's digits, then drop one 0 (and a "(0)") if it follows.
+    let seen = 0, i = 1;
+    while (i < raw.length && seen < cc.length) { if (/\d/.test(raw.charAt(i))) seen++; i++; }
+    const rest = raw.slice(i);
+    const cut = rest.replace(/^(\s*)\(?0\)?(?=\s*\d)/, '$1');
+    // An Irish mobile reads 87 426 1508, as the CV prints it: "+353 08 742
+    // 61508" came out "+353 8 742 61508" (Ashby, 4 Dec 2026).
+    if (cc === '353' && /\s/.test(raw)) { const n = cut.replace(/\D/g, ''); if (/^8\d{8}$/.test(n)) return '+353 ' + n.slice(0, 2) + ' ' + n.slice(2, 5) + ' ' + n.slice(5); }
+    return cut === rest ? raw : (raw.slice(0, i) + cut).replace(/\s{2,}/g, ' ');
+  }
+
   function _nationalPhone(phone, countryCode, opts) {
     const raw = String(phone == null ? '' : phone).trim();
     // BESIDE A DIAL-CODE PICKER, THE NUMBER AFTER THE CODE (5 Nov). A form
@@ -1752,6 +1878,9 @@
     if (!o || !w) return false;
     if (o === w) return true;
     if (w === 'yes' || w === 'no') return o === w || o.startsWith(w + ' ');
+    // "Male" is the form's "Man" (Ashby's survey, 4 Dec 2026).
+    const SAME = { male: 'man', man: 'male', female: 'woman', woman: 'female' };
+    if (SAME[w] && SAME[w] === o) return true;
     return false; // Ambiguous partial matches must be reviewed, not guessed.
   }
 
@@ -2184,6 +2313,47 @@
     return Array.prototype.filter.call(sel.options || [], (op) => op.value && !op.disabled).length;
   }
 
+  function _isLeverLocation(el) {
+    return !!(el && el.tagName === 'INPUT' && (el.getAttribute('data-qa') === 'location-input' || el.id === 'location-input')
+      && el.ownerDocument.querySelector('.dropdown-results'));
+  }
+  const _ISO3 = { ireland: 'IRL', 'united kingdom': 'GBR', uk: 'GBR', 'united states': 'USA', usa: 'USA', germany: 'DEU', france: 'FRA', spain: 'ESP', netherlands: 'NLD', canada: 'CAN', india: 'IND', nigeria: 'NGA', portugal: 'PRT', poland: 'POL', italy: 'ITA' };
+  async function _leverLocation(el, profile) {
+    const P = (profile && profile.profile) || profile || {};
+    const city = String(P.city || '').trim();
+    const country = String(_country(P) || P.country || '').trim();
+    if (!city) return false;
+    const doc = el.ownerDocument;
+    const d = Object.getOwnPropertyDescriptor(global.HTMLInputElement.prototype, 'value');
+    try { el.focus(); } catch (e) {}
+    let v = '';
+    for (const ch of city) {
+      el.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: ch }));
+      el.dispatchEvent(new KeyboardEvent('keypress', { bubbles: true, key: ch }));
+      v += ch; if (d && d.set) d.set.call(el, v); else el.value = v;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: ch }));
+      await new Promise((r) => setTimeout(r, 70));
+    }
+    const until = Date.now() + 5000;
+    let opts = [];
+    while (Date.now() < until) {
+      opts = Array.from(doc.querySelectorAll('.dropdown-results .dropdown-location, .dropdown-results > *')).filter((o) => _clean(o.textContent));
+      if (opts.length) break;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    if (!opts.length) return false;
+    const iso = _ISO3[country.toLowerCase()] || '';
+    const low = (o) => _clean(o.textContent).toLowerCase();
+    const pick = opts.find((o) => low(o).startsWith(city.toLowerCase()) && ((iso && new RegExp('\\b' + iso.toLowerCase() + '$').test(low(o))) || (country && low(o).includes(country.toLowerCase()))))
+      || opts.find((o) => (iso && new RegExp('\\b' + iso.toLowerCase() + '$').test(low(o))) || (country && low(o).includes(country.toLowerCase())));
+    if (!pick) return false;
+    pick.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    pick.click();
+    await new Promise((r) => setTimeout(r, 250));
+    return !!String(el.value || '').trim();
+  }
+
   function fillRadioGroup(doc, name, value, question, profile) {
     if (!name) return false;
     const group = doc.querySelectorAll('input[type="radio"][name="' + escapeSelector(name) + '"]');
@@ -2212,6 +2382,14 @@
       const isInput = el.tagName === 'INPUT';
       const previous = el.value || '';
       if (previous || el.getAttribute('aria-disabled') === 'true') return false;
+      // ALREADY ANSWERED, ONLY ITS SEARCH BOX IS EMPTY (Greenhouse, Tigera,
+      // 4 Dec 2026): a second pass typed "Yes" again beside the chosen "Yes"
+      // chip, found no options left, and the text stayed with the list open.
+      try {
+        const cont = isInput && typeof el.closest === 'function' ? el.closest('[class*="value-container" i], [class*="control" i]') : null;
+        const chip = cont && cont.querySelector('[class*="multi-value__label" i], [class*="single-value" i]');
+        if (chip && String(chip.textContent || '').trim()) return true;
+      } catch (e) {}
       const question = options.question || '';
       const profile = options.profile || null;
       el.click();
@@ -2242,7 +2420,8 @@
         const owns = el.getAttribute('aria-controls') || el.getAttribute('aria-owns');
         if (owns) {
           for (const id of owns.split(/\s+/)) {
-            const box = doc.getElementById(id);
+            const rn = typeof el.getRootNode === 'function' ? el.getRootNode() : doc;
+            const box = (rn && typeof rn.getElementById === 'function' && rn.getElementById(id)) || doc.getElementById(id);
             if (box) found.push(...box.querySelectorAll('[role="option"], li, [class*="option" i]'));
           }
         }
@@ -2250,7 +2429,19 @@
           found = Array.prototype.slice.call(
             doc.querySelectorAll('[role="option"], li[role="option"], [class*="option" i][role]'));
         }
+        // A list drawn inside components (SmartRecruiters' City, 4 Dec 2026):
+        // its options are in shadow roots the page-level search cannot see.
+        if (!found.length && typeof el.getRootNode === 'function' && el.getRootNode() !== doc) {
+          found = deepQueryAll(doc, '[role="option"]', 200);
+        }
         return found.filter((o) => isVisible(o) && o.getAttribute('aria-disabled') !== 'true');
+      };
+      // An option whose words sit in a <slot> reads empty from inside its
+      // component: its host carries them ("Dublin, Leinster, Ireland").
+      const optText = (o) => {
+        const own = String(o.textContent || '').replace(/\s+/g, ' ').trim();
+        if (own) return own;
+        try { const h = o.getRootNode().host; return h ? String(h.textContent || '').replace(/\s+/g, ' ').trim() : ''; } catch (e) { return ''; }
       };
 
       // READ THE LIST FIRST. The dropdown is opened and every option it
@@ -2261,10 +2452,19 @@
       // list nothing until something is typed.
       const pickFrom = (list) => {
         if (!list.length) return null;
-        const exact = value ? soleMatch(list, value) : null;
+        const exact = value ? soleMatch(list, value, optText) : null;
         if (exact) return exact;
+        // "Dublin" offers Dublin in Ireland and five Dublins in the US: the
+        // one in your country (SmartRecruiters, Lever, 4 Dec 2026).
+        if (value && /city|location|town|where .*(?:live|based)/i.test(question || '')) {
+          const P = (profile && profile.profile) || profile || {};
+          const ctry = String(_country(P) || P.country || '').toLowerCase();
+          const same = list.filter((o) => optText(o).toLowerCase().startsWith(String(value).toLowerCase()));
+          const home = ctry ? same.filter((o) => optText(o).toLowerCase().includes(ctry)) : [];
+          if (home.length) return home[0];
+        }
         if (!question) return null;
-        const texts = list.map((o) => (o.textContent || '').replace(/\s+/g, ' ').trim());
+        const texts = list.map(optText);
         const text = chooseOption(question, texts, profile, value);
         return text ? list[texts.indexOf(text)] : null;
       };
@@ -2316,8 +2516,30 @@
         // reports nothing is judged on what the control now shows: a
         // click that put the value into the box IS the selection, and
         // demanding aria-selected as well threw those away.
-        const shown = isInput ? el.value : el.textContent;
         const picked = (chosen.textContent || '').replace(/\s+/g, ' ').trim();
+        // THE SEARCH TEXT IS NOT THE ANSWER (3 Dec). On Greenhouse's
+        // "Are you authorised to work in Ireland?" (Tigera, live) the "Yes"
+        // chip was chosen and the "Yes" typed to search stayed in the box
+        // beside it, with "No options" open. Once the widget shows the
+        // choice outside its input, the leftover search text is cleared.
+        // Still there live on 4 Dec: the clean-up waited on "typed", and a
+        // synthetic Escape leaves react-select's menu open. Any leftover
+        // text beside a chip that shows the choice goes, and a real blur
+        // closes the menu with the choice kept.
+        try {
+          if (isInput && String(el.value || '').trim() && picked) {
+            const cont = typeof el.closest === 'function' ? el.closest('[class*="value-container" i], [class*="control" i], [class*="multi" i]') : null;
+            const chip = cont && cont.querySelector('[class*="multi-value__label" i], [class*="single-value" i], [class*="chip" i], [class*="tag" i]');
+            if (chip && _lower(chip.textContent || '').includes(_lower(picked).slice(0, 20))) {
+              const d = Object.getOwnPropertyDescriptor(global.HTMLInputElement.prototype, 'value');
+              if (d && d.set) d.set.call(el, ''); else el.value = '';
+              el.dispatchEvent(new Event('input', { bubbles: true }));
+              await new Promise((r) => setTimeout(r, 60));
+            }
+          }
+          if (isInput && el.getAttribute('aria-expanded') === 'true' && typeof el.blur === 'function') { el.blur(); await new Promise((r) => setTimeout(r, 60)); }
+        } catch (e) {}
+        const shown = isInput ? (el.value || ((typeof el.closest === 'function' && el.closest('[class*="value-container" i], [class*="control" i]')) || {}).textContent || '') : el.textContent;
         if (chosen.getAttribute('aria-selected') === 'true'
           || el.getAttribute('aria-expanded') === 'false'
           || optionMatches(shown, value) || optionStartsWith(shown, value)
@@ -2364,11 +2586,21 @@
     const h = String(had || '').trim(), l = String(label || '').toLowerCase(), v = String(value || '').trim();
     if (!h || !v || h === v) return false;
     const letterBox = /cover letter|motivation|why (?:are|do) you|why .*interest|tell us|about yourself|additional information|message/.test(l);
-    if (!letterBox && /^(?:I am writing to apply|I'?m writing to apply|I am excited to apply|I'?m excited to apply|I am thrilled|Dear (?:Hiring|Sir|Madam|Recruit))/i.test(h)) return true;
+    if (!letterBox && /^(?:I am writing to apply|I'?m writing to apply|I am excited to apply|I'?m excited to apply|I am thrilled|Dear (?:Hiring|Sir|Madam|Recruit)|Dear [^\n,]{2,60} team,)/i.test(h)) return true;
     const contactBox = /e-?mail|phone|mobile|contact|address|name/.test(l);
     if (!contactBox && /@[\w-]+\.[a-z]{2,}/i.test(h) && /\+?\d[\d\s().-]{7,}\d/.test(h) && /\b[A-Z]{3,}\s+[A-Z]{3,}\b/.test(h)) return true;
     // "087 426 1508" beside a +353 picker: the trunk 0 the code replaces.
     if (dial && h.replace(/\D/g, '') === '0' + v.replace(/\D/g, '')) return true;
+    // THE SITE'S CV PARSER IS NOT YOU (Workable, 4 Dec 2026): it wrote
+    // "Roubaix, France, Dublin, D04 XY12, Ireland, Dublin, D04 XY12,
+    // Ireland" into Address. A place repeated in it, or a place your
+    // answer does not hold, is put right.
+    if (/address|location|city/.test(l)) {
+      const seg = h.split(/\s*,\s*/).map((x) => x.toLowerCase()).filter(Boolean);
+      if (seg.length !== new Set(seg).size) return true;
+      const mine = v.toLowerCase();
+      if (seg.length >= 2 && seg.some((x) => x.length > 2 && !/\d/.test(x) && mine.indexOf(x) === -1)) return true;
+    }
     return false;
   }
 
@@ -2378,17 +2610,35 @@
    * combobox reading "+<1 to 4 digits>", or an intl-tel-input style flag
    * container. Text inside the phone box itself does not count.
    */
+  // The picker's closed list of every country ("Afghanistan +93" first)
+  // is not its value: read on Greenhouse (3 Dec) before a country was
+  // chosen, it made +93 this number's code.
+  function _inPickerList(x) {
+    try { return !!(x.closest && x.closest('[role="listbox"], [role="option"], [role="dialog"], .iti__dropdown-content, .iti__country-list')); } catch (e) { return false; }
+  }
+
+  // An element's text without the closed list of countries inside it: the
+  // picker's wrapper holds both its shown value and that list.
+  function _ownText(x) {
+    try {
+      if (!x.querySelector || !x.querySelector('[role="listbox"], [role="option"], [role="dialog"], .iti__dropdown-content, .iti__country-list')) return x.textContent || '';
+      const c = x.cloneNode(true);
+      c.querySelectorAll('[role="listbox"], [role="option"], [role="dialog"], .iti__dropdown-content, .iti__country-list').forEach((n) => n.remove());
+      return c.textContent || '';
+    } catch (e) { return x.textContent || ''; }
+  }
+
   function _dialCodeBeside(el) {
     try {
       let box = el.parentElement;
       for (let up = 0; box && up < 6; up++, box = box.parentElement) {
         const others = Array.from(box.querySelectorAll('select, button, [role="combobox"], [aria-haspopup="listbox"], .iti__selected-dial-code, .selected-dial-code, .PhoneInputCountry, .flag-dropdown, [class*="ountry"], [class*="dial"], [class*="Dial"], input'))
-          .filter((x) => x !== el && !x.contains(el));
+          .filter((x) => x !== el && !x.contains(el) && !_inPickerList(x));
         for (const x of others) {
           let t = '';
           if (x.tagName === 'SELECT') t = (x.options && x.selectedIndex >= 0 && x.options[x.selectedIndex]) ? (x.options[x.selectedIndex].text + ' ' + x.value) : x.value;
           else if (x.tagName === 'INPUT') { if (x.type === 'hidden' || /phone|tel/i.test(x.type + ' ' + (x.name || ''))) continue; t = x.value; }
-          else t = x.textContent || x.getAttribute('aria-label') || x.getAttribute('title') || '';
+          else t = _ownText(x) || x.getAttribute('aria-label') || x.getAttribute('title') || '';
           const m = String(t || '').match(/(?:^|[^\d+])\+\s?(\d{1,4})(?!\d)/) || String(t || '').trim().match(/^\+?(\d{1,4})$/);
           if (m && x.tagName !== 'INPUT') return '+' + m[1];
           if (m && x.tagName === 'INPUT' && /^\s*\+\d{1,4}\s*$/.test(t)) return '+' + m[1];
@@ -2401,6 +2651,7 @@
           const walker = doc.createTreeWalker(box, 4 /* NodeFilter.SHOW_TEXT */);
           for (let n = walker.nextNode(); n; n = walker.nextNode()) {
             if (el.contains(n)) continue;
+            if (n.parentElement && _inPickerList(n.parentElement)) continue;
             const m = /^\s*(?:[A-Z]{2}\s+)?\+\s?(\d{1,4})\s*$/.exec(n.nodeValue || '');
             if (m) return '+' + m[1];
           }
@@ -2427,7 +2678,24 @@
     let answerable = 0;
     let lastSelectAt = 0;
 
-    const controls = deepQueryAll(scope, 'input, select, textarea, [role="combobox"], [aria-haspopup="listbox"]');
+    // PHONE LAST (3 Dec). Greenhouse's form (Tigera, live) checks the phone
+    // against its Country picker: typed while Country was still empty, the
+    // number was flagged "Phone is required" and Country "Select a
+    // country", and both flags stayed after Country was set. Filled after
+    // every other control, the country and its dial code are already in
+    // place, and the number goes in after the code, as a person types it.
+    const isPhoneBox = (el) => {
+      try {
+        if (String(el.type || '').toLowerCase() === 'tel') return true;
+        if (el.tagName !== 'INPUT') return false;
+        return /phone|mobile|cell|telephone/i.test(String(el.id || '') + ' ' + String(el.name || '') + ' ' + String(el.getAttribute('autocomplete') || ''));
+      } catch (e) { return false; }
+    };
+    const controls = (() => {
+      const all = deepQueryAll(scope, 'input, select, textarea, [role="combobox"], [aria-haspopup="listbox"]');
+      const list = Array.prototype.slice.call(all);
+      return list.filter((el) => !isPhoneBox(el)).concat(list.filter(isPhoneBox));
+    })();
 
     // DOES THIS FORM ASK FOR THE COUNTRY CODE SEPARATELY?
     //
@@ -2562,9 +2830,14 @@
         } else if (type === 'checkbox') {
           if (!value) continue;
           // Only affirmative consent boxes -- never opt-ins to marketing.
-          if (o.allowConsent === true && !el.checked && /^(yes|true)$/i.test(String(value)) && /agree|acknowledge|consent|certif|attest|confirm|terms|privacy/i.test(label) && !/marketing|subscribe|newsletter/i.test(label)) {
-            el.click();
-            filled++;
+          if (o.allowConsent === true && !el.checked && /^(yes|true)$/i.test(String(value)) && /agree|acknowledge|consent|certif|attest|confirm|terms|privacy|\baccept\b/i.test(label) && !/marketing|subscribe|newsletter/i.test(label)) {
+            // A drawn box (Workable's Privacy Notice, 4 Dec 2026) holds the
+            // real input hidden inside it: the box is what takes the click.
+            // Ticked on the drawn box already (the hidden input may still read
+            // unticked): a second click would untick it.
+            const drawn = el.closest && el.closest('[role="checkbox"]');
+            if (drawn) { if (drawn.getAttribute('aria-checked') !== 'true') { drawn.click(); filled++; } }
+            else { el.click(); filled++; }
           }
         } else if (customDropdown) {
           // Inputs included. An <input role="combobox"> is a typeahead --
@@ -2575,6 +2848,12 @@
           if (await fillCustomDropdown(el, value, Object.assign({}, o, { question: label, profile }))) { filled++; if (!value) answerable++; }
         } else {
           if (!value) continue;
+          // LEVER'S LOCATION SEARCHES ON KEYSTROKES (Jobgether, 4 Dec 2026):
+          // the value set in one go showed nothing, and the box read empty.
+          if (_isLeverLocation(el) && !String(el.value || '').trim()) {
+            if (await _leverLocation(el, profile)) filled++;
+            continue;
+          }
           // A phone box beside a "+353" picker that already holds
           // "+3530874261508" (browser autofill or another tool, 5 Nov) has
           // the code twice. That value is put right; anything else typed
@@ -2648,6 +2927,30 @@
       } catch (e) {}
     }
 
+    // "WHICH SCRIPTING LANGUAGES DO YOU HAVE EXPERIENCE WITH?" (4 Dec, Virtu
+    // on Greenhouse): a checkbox list of tools. Every option your profile
+    // names is ticked (Python, Bash); one it does not name is left for you.
+    for (const grp of deepQueryAll(scope, 'fieldset, [role="group"]')) {
+      try {
+        const boxes = Array.prototype.filter.call(grp.querySelectorAll('input[type="checkbox"]'), (c) => isVisible(c) || isVisible(c.parentElement));
+        if (boxes.length < 2 || boxes.some((c) => c.checked)) continue;
+        const legend = grp.querySelector('legend');
+        const q = legend ? _clean(legend.textContent) : '';
+        if (!/experience (?:with|in|using)|have you used|do you (?:use|know)|familiar with|worked with|proficient in|skills? (?:do|have)|which (?:of the following )?(?:tools|languages|technologies|frameworks|platforms|programming|scripting|cloud)/i.test(q)) continue;
+        if (/disabilit|veteran|gender|ethnic|\brace\b|self.?identif|sexual|pronoun|agree|consent|marketing/i.test(q)) continue;
+        const ev = _toolEvidence(profile);
+        if (!ev) continue;
+        let ticked = 0;
+        for (const c of boxes) {
+          const name = _clean(labelFor(c) || '');
+          if (!name || name.length > 40 || /^(?:none|other|n\/a)/i.test(name)) continue;
+          const re = new RegExp('(?:^|[^a-z0-9+#])' + name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z0-9+#])');
+          if (re.test(ev)) { c.click(); ticked++; }
+        }
+        if (ticked) { answerable++; filled++; }
+      } catch (e) {}
+    }
+
     // YES/NO ASKED WITH TWO BUTTONS.
     //
     // Ashby shows a Yes/No question as a pair of buttons over a hidden
@@ -2717,6 +3020,13 @@
     return n;
   }
 
+  // A letter typed into a box starts at its greeting: the name, phone and
+  // email block above it is already in the form (SmartRecruiters, 4 Dec).
+  function _letterBody(t) {
+    const s = String(t || '');
+    const at = s.search(/^\s*(?:dear|hello|hi)\b/im);
+    return (at > 0 ? s.slice(at) : s).trim();
+  }
   function loadProfile() {
     return new Promise((resolve) => {
       try {
@@ -2799,7 +3109,7 @@
     isVisible, optionMatches, optionStartsWith, soleMatch, escapeSelector, DEFAULTS, _isDecline,
     // Exported so the boundary between "motivation" and "claim", and the
     // length clamp, can be asserted directly rather than through a DOM.
-    _isMotivationQuestion, _clampToMaxLength, _nationalPhone, _dialCodeBeside,
+    _isMotivationQuestion, _clampToMaxLength, _nationalPhone, _dropTrunkZero, _dialCodeBeside,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.AutofillCore;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));

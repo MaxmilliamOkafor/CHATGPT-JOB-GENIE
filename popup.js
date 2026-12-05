@@ -821,6 +821,7 @@ class ATSTailor {
 
           // Restore last job/documents for preview continuity
           this.currentJob = result.ats_lastJob || this.currentJob;
+          if (result.ats_lastJob && result.ats_lastJob.company) this._lastJobCompany = result.ats_lastJob.company;
           if (result.ats_lastGeneratedDocuments) {
             this.generatedDocuments = { ...this.generatedDocuments, ...result.ats_lastGeneratedDocuments };
           }
@@ -965,7 +966,18 @@ class ATSTailor {
       const saved = document.getElementById('screeningSaved');
       chrome.storage.local.get(['ua_profile', 'ats_profile'], (r) => {
         const mine = (r && r.ua_profile) || {}, site = (r && r.ats_profile) || {};
-        boxes.forEach((b) => { const v = mine[b.dataset.key] ?? site[b.dataset.key]; if (v != null && v !== '') b.value = String(v); });
+        boxes.forEach((b) => {
+          let v = mine[b.dataset.key] ?? site[b.dataset.key];
+          if (v == null || v === '') return;
+          // The website keeps some answers as true / false; the list says Yes / No.
+          if (b.tagName === 'SELECT') {
+            const s = String(v).trim().toLowerCase();
+            if (v === true || /^(true|yes|y)$/.test(s)) v = 'Yes';
+            else if (v === false || /^(false|no|n)$/.test(s)) v = 'No';
+            if (![...b.options].some((o) => o.value === String(v))) return;
+          }
+          b.value = String(v);
+        });
       });
       let st = null;
       const save = () => {
@@ -1283,9 +1295,31 @@ class ATSTailor {
           const u = (message.jobInfo && message.jobInfo.url) || (sender && sender.tab && sender.tab.url) || '';
           if (u && window.JobKey && window.JobKey.isWorkday(u)) { sendResponse({ status: 'workday-autofill-only' }); return false; }
         } catch (e) {}
-        console.log('[ATS Tailor Popup] Received trigger message:', message.action, 'with animation:', message.showButtonAnimation);
-        this.triggerExtractApplyWithUI(message.jobInfo, message.showButtonAnimation !== false);
-        sendResponse({ status: 'triggered' });
+        // ONLY THE JOB YOU ARE LOOKING AT (4 Dec 2026). Every job page that
+        // loaded in any tab started a full tailoring: five job tabs open
+        // meant five runs in a row, about a minute each, and the one you
+        // clicked waited behind them. A background tab, or a job tailored
+        // in the last 30 minutes, starts nothing; the button always works.
+        (async () => {
+          try {
+            const tab = sender && sender.tab;
+            if (tab && tab.id) {
+              const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+              if (active && active.id !== tab.id) { sendResponse({ status: 'not-the-active-tab' }); return; }
+            }
+            const url = String((message.jobInfo && message.jobInfo.url) || (tab && tab.url) || '').split('#')[0];
+            const r = await chrome.storage.local.get(['jg_last_tailored_for']);
+            const last = r && r.jg_last_tailored_for;
+            const same = last && url && String(last.url || '').split('#')[0].replace(/\/application$/, '') === url.replace(/\/application$/, '');
+            if (same && Date.now() - (last.at || 0) < 30 * 60000 && this.generatedDocuments && this.generatedDocuments.cv) {
+              sendResponse({ status: 'already-tailored' }); return;
+            }
+            if (this._tailoringInProgress) { sendResponse({ status: 'busy' }); return; }
+          } catch (e) {}
+          console.log('[ATS Tailor Popup] Received trigger message:', message.action, 'with animation:', message.showButtonAnimation);
+          this.triggerExtractApplyWithUI(message.jobInfo, message.showButtonAnimation !== false);
+          sendResponse({ status: 'triggered' });
+        })();
         return true;
       }
     });
@@ -1336,6 +1370,17 @@ class ATSTailor {
   // The PDF, from the same text as the DOCX: the CV laid out as its DOCX
   // is (TextPdf.buildCv), the letter signed as its DOCX is.
   // The PDF of the current CV or letter as { b64, name, binary }, or null.
+  /** AI Apply's CV and letter template (Times, slate navy), or '' to fall back. */
+  _aiApplyPdf(kind, text) {
+    if (typeof AiApplyFormat === 'undefined' || !text) return '';
+    try {
+      if (kind === 'cv') return AiApplyFormat.buildCv(text);
+      const p = this._cachedProfile || this.profileInfo || {};
+      const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
+      return AiApplyFormat.buildLetter(text, { name, email: p.email || '', phone: p.phone || '' });
+    } catch (e) { console.warn('[ATS Tailor] AI Apply PDF failed, plain PDF used:', e && e.message); return ''; }
+  }
+
   _pdfOf(type) {
     const isCover = type === 'cover';
     const g = this.generatedDocuments || {};
@@ -1346,9 +1391,9 @@ class ATSTailor {
       if (isCover) {
         let style = null;
         try { style = typeof DocxGenerator !== 'undefined' && DocxGenerator.getLetterStyle ? DocxGenerator.getLetterStyle() : null; } catch (e) {}
-        pdf = TextPdf.build(sourceText, style && style.signature ? { signature: style.signature } : {});
+        pdf = this._aiApplyPdf('cover', sourceText) || TextPdf.build(sourceText, style && style.signature ? { signature: style.signature } : {});
       } else {
-        pdf = TextPdf.buildCv(sourceText);
+        pdf = this._aiApplyPdf('cv', sourceText) || TextPdf.buildCv(sourceText);
       }
     } catch (e) { pdf = ''; }
     if (!pdf) return null;
@@ -1373,9 +1418,9 @@ class ATSTailor {
       if (isCover) {
         let style = null;
         try { style = typeof DocxGenerator !== 'undefined' && DocxGenerator.getLetterStyle ? DocxGenerator.getLetterStyle() : null; } catch (e) {}
-        pdf = TextPdf.build(sourceText, style && style.signature ? { signature: style.signature } : {});
+        pdf = this._aiApplyPdf('cover', sourceText) || TextPdf.build(sourceText, style && style.signature ? { signature: style.signature } : {});
       } else {
-        pdf = TextPdf.buildCv(sourceText);
+        pdf = this._aiApplyPdf('cv', sourceText) || TextPdf.buildCv(sourceText);
       }
     } catch (e) { pdf = ''; }
     if (!pdf) {
@@ -1517,6 +1562,15 @@ class ATSTailor {
     return this._myStories;
   }
 
+  // The employer of the documents on screen, even after the page scan
+  // cleared the job (the panel reopened on another tab): the junk filter
+  // needs it to know "Paddlers" is not a skill (4 Dec).
+  _employerName() {
+    const c = (this.currentJob && this.currentJob.company) || '';
+    if (c) { this._lastJobCompany = c; return c; }
+    return this._lastJobCompany || '';
+  }
+
   prepareDocumentText() {
     if (!this.generatedDocuments || typeof DocxGenerator === 'undefined') return;
     // THE LAST PASS FOR THE READER RUNS LAST (cv-polish.js). It ran where
@@ -1527,15 +1581,31 @@ class ATSTailor {
       try {
         const p = this._cachedProfile || this.profileInfo || {};
         const g = this.generatedDocuments;
+        // AI APPLY'S ENGINE HAS THE LAST WORD ON THE CV (5 Dec 2026). The
+        // passes below were written for raw model output: run over the
+        // engine's CV they trimmed bullets back to five a job, put
+        // "(Tradeoffs)" back in brackets and rewrote the summary as
+        // "experience across AI and GitHub". The letter is still finished.
+        const engineCv = g.engineCv && g.cv === g.engineCv ? g.cv : null;
         // The candidate's own words, so a tool the tailoring added to a
         // bullet's list (one never named in the profile) can be told apart.
         // professional_experience is where the website saves your bullets.
         const exp = [].concat(p.professional_experience || p.work_experience || p.experience || p.professionalExperience || []);
         // Certifications count as yours: "Certified Kubernetes Administrator
         // (CKA)" on the profile backs CKA on the CV (6 Nov).
-        const profileText = [p.skills, p.technical_skills, p.summary, p.base_cv, JSON.stringify(exp), JSON.stringify(p.relevant_projects || p.projects || []),
+        const fromProfile = [p.skills, p.technical_skills, p.summary, p.base_cv, JSON.stringify(exp), JSON.stringify(p.relevant_projects || p.projects || []),
           JSON.stringify(p.certifications || []), JSON.stringify(p.achievements || [])]
           .map((x) => (typeof x === 'string' ? x : x ? JSON.stringify(x) : '')).join(' ');
+        // NO EVIDENCE, NOTHING ADDED (4 Dec 2026). This pass also runs when
+        // the panel opens, before the profile has loaded; with an empty
+        // profile every gate below stood open, and the last Paddle CV gained
+        // "Tools & Platforms: Okta, Google Workspace, Slack", SIEM and EDR in
+        // memory, ready to be attached. The uploaded CV is evidence too; with
+        // neither, no requirement may be added, only the layout tidied.
+        const ownCv = typeof this.baseCVContent === 'string' ? this.baseCVContent : '';
+        const meaningful = (x) => String(x || '').replace(/[\[\]{}"',:\s]|null|undefined/g, '').length > 200;
+        const profileText = meaningful(fromProfile) ? fromProfile + (ownCv ? ' ' + ownCv : '') : (meaningful(ownCv) ? ownCv : '');
+        const noEvidence = !profileText;
         const where = String((this.currentJob && this.currentJob.location) || '');
         const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
         // The right to work is checked per country, as the forms are.
@@ -1547,6 +1617,7 @@ class ATSTailor {
         // The posting's requirements, as the gauge counts them.
         let asked = [];
         try { asked = g.keywords ? (this.canonicaliseTiers(g.keywords).all || []) : []; } catch (e) { asked = []; }
+        if (noEvidence) asked = [];
         // "AWS, Azure or GCP": with AWS on your CV or profile, Azure and GCP
         // are not asked of you, so the Skills section does not list them
         // unless your profile does (8 Nov).
@@ -1560,11 +1631,26 @@ class ATSTailor {
             asked = asked.filter((t) => !(alt.has(String(t).toLowerCase()) && !profileHas(t)));
           }
         } catch (e) {}
+        // EVERY REAL REQUIREMENT GOES ON THE CV, 100% (4 Dec 2026, Max: "each
+        // needs to be fully tailored to each JD 100%"). Only three things are
+        // never written: junk read off the page ("roleOur"), the employer's
+        // own name, and a certificate or licence you do not hold. A term your
+        // profile does not show yet still goes on the skills section, and
+        // "What changed" names it so you can prepare to talk about it.
+        {
+          const co = this._employerName();
+          const CRED = CvPolish.CREDENTIAL || null;
+          const backed = (t) => !CvPolish.backedByProfile || profileText.length <= 200 || CvPolish.backedByProfile(t, profileText, co);
+          asked = asked.filter((t) => !(CvPolish.junkTerm && CvPolish.junkTerm(t, co)) && !(CRED && CRED.test(String(t)) && !backed(t)));
+          this._notInProfile = profileText.length > 200 ? asked.filter((t) => !backed(t)) : [];
+        }
         // Your own CV, the "before" the What changed list compares against.
-        this._ownCvText = (typeof p.base_cv === 'string' && p.base_cv.length > 200) ? p.base_cv : profileText;
+        // Measured against a CV that is really yours, or not at all.
+        this._ownCvText = (typeof p.base_cv === 'string' && p.base_cv.length > 200) ? p.base_cv
+          : (meaningful(ownCv) ? ownCv : profileText);
         if (g.cv) {
           const polished = CvPolish.polishCv(g.cv, { keep: this._polishKeep || [], asked, careerFocus: this._careerFocus || "", profileText: profileText.length > 200 ? profileText : '', usJob: usStyle, authorisedFor,
-            company: (this.currentJob && this.currentJob.company) || '', posting: jdText });
+            company: this._employerName(), posting: jdText });
           if (!this._polishChanges) this._polishChanges = new Set();
           (polished.changes || []).forEach((t) => this._polishChanges.add(t));
           g.cv = polished.text;
@@ -1601,26 +1687,53 @@ class ATSTailor {
           if (CvPolish.yourToolsStay) {
             try { g.cv = CvPolish.yourToolsStay(g.cv, { experience: exp, baseCv: typeof p.base_cv === 'string' ? p.base_cv : '', asked }); } catch (e) {}
           }
-          try { g.cv = CvPolish.skillsARecruiterReads(g.cv, { profileText: profileText.length > 200 ? profileText : '' }); } catch (e) {}
+          try { g.cv = CvPolish.skillsARecruiterReads(g.cv, { profileText: profileText.length > 200 ? profileText : '', keep: asked }); } catch (e) {}
+        }
+        // THE LAST WORD BEFORE THE FILE IS BUILT (3 Dec): a rewrite that lost
+        // one of your figures goes back to your wording, the bullets that
+        // answer the ad lead each role, no tag runs on a bullet's tail, and
+        // no skill your profile does not back, whatever an earlier pass added.
+        if (g.cv && CvPolish.onlyBackedSkills) {
+          try {
+            const own = exp.flatMap((e) => (e && Array.isArray(e.bullets) ? e.bullets : []));
+            if (CvPolish.keepYourFacts) g.cv = CvPolish.keepYourFacts(g.cv, own).text;
+            if (CvPolish.bulletsForTheJob) g.cv = CvPolish.bulletsForTheJob(g.cv, { asked, jobDescription: jdText, jobTitle: (this.currentJob && this.currentJob.title) || '' }).text;
+            if (CvPolish.noTagTails) g.cv = CvPolish.noTagTails(g.cv);
+            const ob = CvPolish.onlyBackedSkills(g.cv, { profileText: profileText.length > 200 ? profileText : '', company: this._employerName(), keep: asked });
+            if (ob.dropped.length) { g.cv = ob.text; console.log('[ATS Tailor] skills your profile does not back, left off:', ob.dropped.join(', ')); }
+            if (CvPolish.recruiterFinish) g.cv = CvPolish.recruiterFinish(g.cv, { keep: asked, jobDescription: jdText, experience: exp, jobTitle: (this.currentJob && this.currentJob.title) || '' });
+          } catch (e) { console.warn('[ATS Tailor] final CV pass skipped:', e && e.message); }
+        }
+        // 100%: whatever the posting asks for and the CV still lacks after
+        // every pass goes on the Skills section (4 Dec 2026).
+        if (g.cv && asked.length && CvPolish.topUpSkills) {
+          try {
+            const left = this.calculateMatchScore(g.cv, { all: asked }).missingKeywords || [];
+            if (left.length) {
+              const up = CvPolish.topUpSkills(g.cv, left, { company: this._employerName() });
+              if (up.added.length) { g.cv = up.text; console.log('[ATS Tailor] added to Skills for 100%:', up.added.join(', ')); }
+            }
+          } catch (e) { console.warn('[ATS Tailor] 100% top-up skipped:', e && e.message); }
         }
         if (g.coverLetter) {
           const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
           const loc = [p.city, p.country].filter(Boolean).join(', ') || p.location || '';
           g.coverLetter = CvPolish.polishLetter(g.coverLetter, { usStyle, name, location: loc, email: p.email || '', phone: p.phone || '',
             linkedin: p.linkedin_url || p.linkedin || '', portfolio: p.portfolio_url || p.website || p.portfolio || '',
-            company: (this.currentJob && this.currentJob.company) || '', jobTitle: (this.currentJob && this.currentJob.title) || '', cvText: g.cv || '', jobLocation: where, authorisedFor,
+            company: this._employerName(), jobTitle: (this.currentJob && this.currentJob.title) || '', cvText: g.cv || '', jobLocation: where, authorisedFor,
             profileText: profileText.length > 200 ? profileText : '',
             jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '' });
+          if (CvPolish.letterFinish) { try { g.coverLetter = CvPolish.letterFinish(g.coverLetter, g.cv || ''); } catch (e) {} }
           if (this._openingStory && typeof LetterStory !== 'undefined') {
             g.coverLetter = LetterStory.applyOpening(g.coverLetter, this._openingStory, {
-              title: (this.currentJob && this.currentJob.title) || '', company: (this.currentJob && this.currentJob.company) || '' });
+              title: (this.currentJob && this.currentJob.title) || '', company: this._employerName() });
           }
           // Never a letter of seventy words: proof and what you would bring, from the CV.
           if (CvPolish.letterFloor) g.coverLetter = CvPolish.letterFloor(g.coverLetter, { cvText: g.cv || '', jobTitle: (this.currentJob && this.currentJob.title) || '',
-            company: (this.currentJob && this.currentJob.company) || '', jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '' });
+            company: this._employerName(), jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '' });
           // Their need, then your proof: the posting's requirement in front of
           // the work that shows it.
-          if (CvPolish.openWithThem) g.coverLetter = CvPolish.openWithThem(g.coverLetter, { company: (this.currentJob && this.currentJob.company) || '' });
+          if (CvPolish.openWithThem) g.coverLetter = CvPolish.openWithThem(g.coverLetter, { company: this._employerName() });
           if (CvPolish.needThenProof) g.coverLetter = CvPolish.needThenProof(g.coverLetter, { asked, jobDescription: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '', jobTitle: (this.currentJob && this.currentJob.title) || '' });
           // Where you are and when you can start, once, from the profile.
           if (CvPolish.availabilityLine) {
@@ -1634,11 +1747,30 @@ class ATSTailor {
           // employer the CV gives it, and paragraphs a person can scan.
           if (CvPolish.letterReadsOnce) g.coverLetter = CvPolish.letterReadsOnce(g.coverLetter, { cvText: g.cv || '', jobTitle: (this.currentJob && this.currentJob.title) || '' });
         }
+        // AI APPLY'S FORMAT, LAST (Max, 3 Dec): the summary says who, how long
+        // and where; the letter is "Dear <Company> team," and AI Apply's four
+        // paragraphs, built only from the bullets this CV states.
+        if (engineCv) { g.cv = engineCv; g.engineCv = engineCv; }
+        if (typeof AiApplyFormat !== 'undefined') {
+          const job = this.currentJob || {};
+          try { if (g.cv && !engineCv) g.cv = AiApplyFormat.summary(g.cv, { jobDescription: job.description || job.jdText || '' }).text; } catch (e) { console.warn('[ATS Tailor] AI Apply summary skipped:', e && e.message); }
+          try {
+            if (g.coverLetter && g.cv) {
+              const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
+              const r = AiApplyFormat.letter(g.coverLetter, { cv: g.cv, jobTitle: job.title || '', company: job.company || '',
+                jobDescription: job.description || job.jdText || '', contactName: job.contactName || '', name,
+                needs: engineCv && Array.isArray(g.engineCovered) ? g.engineCovered : undefined });
+              if (r.rebuilt) g.coverLetter = r.text;
+            }
+          } catch (e) { console.warn('[ATS Tailor] AI Apply letter skipped:', e && e.message); }
+        }
       } catch (e) { console.warn('[ATS Tailor] polish failed (documents unchanged):', e && e.message); }
     }
     for (const key of ['cv', 'coverLetter']) {
       let text = DocxGenerator.normalizeText(this.generatedDocuments[key] || '');
-      const phone = String((this._cachedProfile || this.profileInfo || {}).phone || '').trim();
+      let phone = String((this._cachedProfile || this.profileInfo || {}).phone || '').trim();
+      // "+353 08 742 61508" in the profile is dialled +353 87 426 1508.
+      if (phone && typeof AiApplyFormat !== 'undefined') phone = AiApplyFormat.phone(phone);
       if (phone) {
         let header = true;
         text = text.split('\n').map(line => {
@@ -1647,6 +1779,7 @@ class ATSTailor {
           return line.split(' | ').map(part => /^[+()\d][\d\s()+.-]{6,}$/.test(part.trim()) ? phone : part).join(' | ');
         }).join('\n');
       }
+      if (key === 'cv' && this.generatedDocuments.engineCv && this.generatedDocuments.cv === this.generatedDocuments.engineCv) this.generatedDocuments.engineCv = text;
       this.generatedDocuments[key] = text;
     }
   }
@@ -1654,6 +1787,14 @@ class ATSTailor {
   buildDocxArtifact() {
     this.prepareDocumentText();
     if (!this.generatedDocuments) return;
+    // ONCE PER TEXT (4 Dec 2026): one tailoring built the same CV and
+    // letter seven times. Same text, same files: nothing to rebuild.
+    {
+      const g = this.generatedDocuments;
+      const key = String(g.cv || '').length + ':' + String(g.cv || '') + '\u0000' + String(g.coverLetter || '');
+      if (key === this._builtFor && g.cvDocx && (g.cvExportText || !g.cv)) return;
+      this._builtFor = key;
+    }
     for (const key of ['cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName', 'cvExportText', 'coverExportText']) delete this.generatedDocuments[key];
 
     if (typeof DocxGenerator === 'undefined') {
@@ -1700,6 +1841,18 @@ class ATSTailor {
       }
     } catch (e) {
       console.warn('[ATS Tailor] Cover DOCX build failed:', e?.message);
+    }
+    // PDF IS WHAT IS SENT (3 Dec, Max). The PDFs are rebuilt here from the
+    // very text the DOCX was just built from. The ones made earlier in the
+    // run came from a draft: the Paddle cover letter PDF was a three-line
+    // letter while its DOCX had four paragraphs.
+    for (const kind of ['cv', 'cover']) {
+      try {
+        const pdf = this._pdfOf(kind);
+        if (!pdf) continue;
+        if (kind === 'cv') { this.generatedDocuments.cvPdf = pdf.b64; this.generatedDocuments.cvFileName = pdf.name; }
+        else { this.generatedDocuments.coverPdf = pdf.b64; this.generatedDocuments.coverFileName = pdf.name; }
+      } catch (e) { console.warn('[ATS Tailor] PDF build failed:', e && e.message); }
     }
     // The website's Documents page shows the text these files were built from.
     if (typeof DocumentSync !== 'undefined' && this.currentJob) {
@@ -1787,8 +1940,8 @@ class ATSTailor {
     
     // Set BLUE PROCESSING state - only icon and text change
     if (btnIcon) btnIcon.textContent = '⏳';
-    if (btnText) btnText.textContent = 'Tailoring...';
-    if (btnTime) btnTime.textContent = '~5s';
+    if (btnText) btnText.textContent = 'Tailoring…';
+    if (btnTime) btnTime.textContent = '';
     
     // If jobInfo provided, update current job
     if (jobInfo) {
@@ -1857,8 +2010,8 @@ class ATSTailor {
       
       // Set BLUE READY state
       if (btnIcon) btnIcon.textContent = '⚡';
-      if (btnText) btnText.textContent = 'Extract & Apply Keywords to CV';
-      if (btnTime) btnTime.textContent = '~5s';
+      if (btnText) btnText.textContent = 'Tailor CV and cover letter';
+      if (btnTime) btnTime.textContent = '';
       
       // Hide progress immediately
       progressContainer?.classList.add('hidden');
@@ -1905,8 +2058,8 @@ class ATSTailor {
       
       // Set BLUE READY state even on error
       if (btnIcon) btnIcon.textContent = '⚡';
-      if (btnText) btnText.textContent = 'Extract & Apply Keywords to CV';
-      if (btnTime) btnTime.textContent = '~5s';
+      if (btnText) btnText.textContent = 'Tailor CV and cover letter';
+      if (btnTime) btnTime.textContent = '';
       
       // THE REASON STAYS ON SCREEN. The card used to be hidden here, so
       // the error lived only in an 8-second toast and the run looked like
@@ -1927,8 +2080,8 @@ class ATSTailor {
       btn.style.transition = '';
       
       if (btnIcon) btnIcon.textContent = '⚡';
-      if (btnText) btnText.textContent = 'Extract & Apply Keywords to CV';
-      if (btnTime) btnTime.textContent = '~5s';
+      if (btnText) btnText.textContent = 'Tailor CV and cover letter';
+      if (btnTime) btnTime.textContent = '';
     }
   }
   
@@ -2468,7 +2621,7 @@ class ATSTailor {
     const jdPreviewEl = document.getElementById('snapshotJDPreview');
     
     if (badge) {
-      badge.textContent = 'Captured ✓';
+      badge.textContent = 'Captured';
       badge.classList.add('captured');
     }
     if (titleEl) titleEl.textContent = jobInfo.title || '-';
@@ -2547,6 +2700,43 @@ class ATSTailor {
     const content = this.generatedDocuments[type === 'cv' ? 'cvExportText' : 'coverExportText'] || this.generatedDocuments[type] || '';
     previewContent.textContent = content || 'Tailor documents to preview them here.';
     previewContent.classList.toggle('placeholder', !content);
+    if (content) this.decoratePreview(previewContent, content, type);
+  }
+
+  // Styles the reader like the document (name, headings, contact line) with
+  // inline spans only, so its text, and so every edit read back from it,
+  // stays exactly the text of the file.
+  decoratePreview(node, content, type) {
+    try {
+      const frag = document.createDocumentFragment();
+      const span = (cls, text) => { const s = document.createElement('span'); s.className = cls; s.textContent = text; return s; };
+      const words = (parent, text) => {
+        String(text).split(/(\S+-\S+)/).forEach((part, i) => {
+          if (!part) return;
+          parent.append(i % 2 ? span('jg-pv-nw', part) : document.createTextNode(part));
+        });
+      };
+      const lines = String(content).split('\n');
+      let firstHeading = lines.findIndex((l) => /^[A-Z][A-Z &/]{3,}$/.test(l.trim()));
+      if (type !== 'cv') firstHeading = -1;
+      lines.forEach((line, i) => {
+        if (i) frag.append(document.createTextNode('\n'));
+        if (!line) return;
+        if (type === 'cv' && i === 0) { frag.append(span('jg-pv-name', line)); return; }
+        if (type === 'cv' && i === 1 && firstHeading > 1) { frag.append(span('jg-pv-role', line)); return; }
+        if (type === 'cv' && firstHeading > 0 && i < firstHeading && /\s\|\s/.test(line)) {
+          const box = span('jg-pv-contact', '');
+          line.split(/(\s+\|\s+)/).forEach((part, k) => { if (part) box.append(span(k % 2 ? 'jg-pv-sep' : (/^https?:|\.\w{2,}\/|@/.test(part) || part.length > 24 ? 'jg-pv-item jg-pv-wide' : 'jg-pv-item'), part)); });
+          frag.append(box);
+          return;
+        }
+        if (type === 'cv' && /^[A-Z][A-Z &/]{3,}$/.test(line.trim())) { frag.append(span('jg-pv-h', line)); return; }
+        words(frag, line);
+      });
+      node.textContent = '';
+      node.append(frag);
+      if (node.innerText.replace(/\u00a0/g, ' ') !== String(content).replace(/\u00a0/g, ' ')) node.textContent = content;
+    } catch (e) { node.textContent = content; }
   }
 
   formatPreviewContent(content, type) {
@@ -2712,7 +2902,7 @@ class ATSTailor {
       country: profile.country || '',
       headline: (this.generatedDocuments?.applyVerdict?.score >= 75)
         ? 'a close match for this role on the requirements you listed'
-        : 'a candidate whose background maps onto the core requirements you listed',
+        : 'a candidate whose background lines up with the core requirements you listed',
       jobUrl: this.currentJob?.url || job.url || '',
       attachmentNames: this.followupAttachments().map((a) => a.filename),
       // Who reads it (recruiter or hiring manager), and the one result from
@@ -2778,6 +2968,13 @@ class ATSTailor {
       if (!GENERIC.test(g.coverLetter)) return null;
       const text = g.coverLetter.replace(GENERIC, '$1Dear ' + first.charAt(0).toUpperCase() + first.slice(1) + ',');
       const baseName = String(g.coverDocxFileName || g.coverFileName || 'Cover_Letter').replace(/\.(pdf|docx|txt)$/i, '');
+      // As a PDF (3 Dec, Max), signed as the letter is; Word only if no PDF.
+      if (typeof TextPdf !== 'undefined' && TextPdf.build) {
+        let style = null;
+        try { style = DocxGenerator.getLetterStyle ? DocxGenerator.getLetterStyle() : null; } catch (e) {}
+        const pdf = this._aiApplyPdf('cover', text) || TextPdf.build(text, style && style.signature ? { signature: style.signature } : {});
+        if (pdf) return { filename: baseName + '.pdf', base64: btoa(pdf) };
+      }
       const r = DocxGenerator.fromCoverLetterText(text, { name: baseName, filename: baseName + '.docx' });
       return r && r.success && r.base64 ? { filename: r.filename || baseName + '.docx', base64: r.base64 } : null;
     } catch (e) { return null; }
@@ -2853,7 +3050,12 @@ class ATSTailor {
       const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
       const here = norm(this.currentJob && this.currentJob.title);
       if (here && o.job && norm(o.job) !== here) { line.classList.add('hidden'); return; }
-      text.textContent = '✉️ Follow-up' + (o.job ? ' (' + o.job + ')' : '') + ', ' + new Date(o.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ': ' + o.message;
+      // No job open: the last job's note is in the Follow-up tab, not here.
+      if (!here) { line.classList.add('hidden'); return; }
+      // One sentence in view; the whole note on hover and in the Follow-up tab.
+      const first = (String(o.message).match(/^[^.!?]+[.!?]/) || [String(o.message)])[0];
+      text.textContent = 'Follow-up, ' + new Date(o.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ': ' + first;
+      line.title = o.message;
       line.classList.remove('hidden');
       // No button to press (6 Nov): the email sends by itself once your CV
       // is attached and the tab closes, moves on, or 30 minutes pass.
@@ -2900,14 +3102,13 @@ class ATSTailor {
     const g = this.generatedDocuments || {};
     const safe = (n, fallback) => String(n || fallback).replace(/[\r\n"]/g, '').trim() || fallback;
 
-    // DOCX FIRST. attach_format is hard-pinned to docx in the tailor
-    // pipeline, so cvDocx/coverDocx are the fields that are actually
-    // populated; cvPdf/coverPdf are frequently empty. Reading only the PDF
-    // fields silently produced zero attachments -- the email went out with
-    // nothing on it and said so to nobody.
+    // Both fields are read: an email with nothing attached must never go
+    // out because one format was missing.
+    // PDF FIRST (3 Dec, Max): the PDF built from the final text, the
+    // DOCX only when no PDF could be built.
     const pick = (docx, docxName, pdf, pdfName, fallbackBase) => {
-      if (docx) return { filename: safe(docxName, fallbackBase + '.docx'), base64: docx };
       if (pdf) return { filename: safe(pdfName, fallbackBase + '.pdf'), base64: pdf };
+      if (docx) return { filename: safe(docxName, fallbackBase + '.docx'), base64: docx };
       return null;
     };
 
@@ -3266,15 +3467,20 @@ class ATSTailor {
     if (!el || typeof FollowupEmail === 'undefined') return;
     try {
       const [ok, mode] = await Promise.all([FollowupEmail.isConnected(), FollowupEmail.authMode()]);
-      const via = mode === 'runtime' ? 'Client ID stored on this device'
-        : mode === 'manifest' ? 'Client ID from manifest' : '';
+      const via = '';
       let cls = 'is-warn';
       let title = 'Not connected';
       let sub = 'Click Connect Gmail to authorise.';
-      if (ok) {
+      const live = ok && typeof FollowupEmail.hasLiveToken === 'function' ? await FollowupEmail.hasLiveToken() : ok;
+      if (ok && live) {
         cls = 'is-ok';
         title = 'Connected';
-        sub = 'Sends from your own account' + (via ? ' · ' + via : '');
+        let acct = '';
+        try { acct = ((await FollowupEmail.senderAccount()) || {}).account || ''; } catch (e) {}
+        sub = acct ? 'Sends from ' + acct : 'Sends from your own Gmail account';
+      } else if (ok) {
+        title = 'Sign in again';
+        sub = 'Google asked for your sign-in again. Until then, follow-ups open in Gmail for you to send.';
       } else if (mode === 'unconfigured') {
         title = 'Not configured';
         sub = 'Paste a client ID below, then Connect.';
@@ -3374,6 +3580,13 @@ class ATSTailor {
     if (s) s.value = tpl.subject || '';
     if (b) b.value = tpl.body || '';
     this._followupActiveId = tpl.id;
+    // A built-in preset cannot be deleted (FollowupEmail refuses it), so
+    // the button says so instead of offering it and failing.
+    const del = document.getElementById('followupDeleteBtn');
+    if (del) {
+      del.disabled = !!tpl.builtIn;
+      del.title = tpl.builtIn ? 'Built-in presets stay; edit one to make your own copy' : 'Delete this template';
+    }
   }
 
   async followupSelectTemplate(id) {
@@ -3719,7 +3932,10 @@ class ATSTailor {
       // documents already in it: one press of Send. The anti-spam policy
       // applies either way.
       let gmailReady = false;
-      try { gmailReady = !!(await FollowupEmail.isConnected()); } catch (e) { gmailReady = false; }
+      // Linked is not enough: the token must renew without a window, or
+      // the unattended send fails at the last step. Otherwise Gmail opens
+      // with everything ready, one press of Send.
+      try { gmailReady = !!(await FollowupEmail.isConnected({ verify: true })); } catch (e) { gmailReady = false; }
       if (needsReview || !gmailReady) {
         const opened = await this.followupCompose({ auto: true });
         if (opened === 'skipped') {
@@ -3919,7 +4135,7 @@ class ATSTailor {
       ctx = await this.followupContext();
       const who = (hm.contactName ? hm.contactName + ' (' + email + ')' : email);
       let gmailReady = false;
-      try { gmailReady = !!(await FollowupEmail.isConnected()); } catch (e) {}
+      try { gmailReady = !!(await FollowupEmail.isConnected({ verify: true })); } catch (e) {}
       if (gmailReady && hm.verified === true && !hm.personal) {
         const sent = await this.followupSend({ test: false });
         if (sent && sent.state === 'sent') { await report('Also sent to the hiring manager, ' + who + '.', 'success', 'sent'); return; }
@@ -4140,7 +4356,7 @@ class ATSTailor {
         this.auditSend('Test follow-up sent through Gmail', ctx.myEmail, subject, testFiles, gmail);
         setMsg('Test sent to ' + ctx.myEmail
           + (testFiles.length ? ' with ' + testFiles.length + ' attachment(s)' : ' (no documents generated yet, so nothing attached)')
-          + ' ✓', 'var(--success)');
+          + '', 'var(--success)');
         return { state: 'test-sent' };
       }
 
@@ -4189,7 +4405,7 @@ class ATSTailor {
       });
       // A bounce comes back within minutes: look once, a few minutes on.
       try { chrome.alarms.create('jg_bounce_check', { delayInMinutes: 6 }); } catch (e) {}
-      setMsg('Follow-up sent to ' + ctx.email + ' ✓', 'var(--success)');
+      setMsg('Follow-up sent to ' + ctx.email + '', 'var(--success)');
       this.showToast('Follow-up email sent', 'success');
       return { state: 'sent' };
     } catch (e) {
@@ -4257,7 +4473,7 @@ class ATSTailor {
       }
       if (info) {
         if (detected.hasPublishedEmail) {
-          info.textContent = '✓ Published in the posting: ' + detected.email +
+          info.textContent = 'Published in the posting: ' + detected.email +
             (detected.contactName ? ' (' + detected.contactName + ')' : '') +
             (detected.jobId ? ' · Job ID ' + detected.jobId : '');
           info.style.color = 'var(--success)';
@@ -4427,7 +4643,7 @@ class ATSTailor {
     const hint = document.getElementById('enrichHint');
     if (hint) hint.textContent = p.hint || '';
     const getBtn = document.getElementById('enrichGetKeyBtn');
-    if (getBtn) getBtn.textContent = p.keyKind === 'browser' ? 'Open Apollo sign-in ↗' : p.keyKind === 'account' ? 'Open provider site ↗' : 'Open provider API keys page ↗';
+    if (getBtn) getBtn.textContent = p.keyKind === 'browser' ? 'Open Apollo sign-in' : p.keyKind === 'account' ? 'Open provider site' : 'Open provider API keys page';
 
     // The saved secret is never written back into the field: a stored key
     // must not be readable from the popup, only replaceable.
@@ -4497,7 +4713,7 @@ class ATSTailor {
       const saved = !!(cred && (cred.apiKey || cred.token));
 
       if (p?.keyKind === 'browser') {
-        el.textContent = cfg.enabled ? 'Automatic Apollo lookup is on. Uses your browser sign-in; no API key or separate extension needed.' : 'Automatic Apollo lookup is off.';
+        el.textContent = cfg.enabled ? 'Automatic lookup is on, using your Apollo sign-in.' : 'Automatic lookup is off.';
         el.style.color = cfg.enabled ? 'var(--success)' : 'var(--warning)';
         return;
       }
@@ -4709,9 +4925,10 @@ class ATSTailor {
           gmailLive = await FollowupEmail.hasLiveToken();
         }
       } catch (e) { gmailReady = false; }
-      if (gmailReady) {
-        ok('Gmail connected', (gmailMode ? 'via ' + gmailMode + ' client' : '')
-          + (gmailLive ? '' : ' (token expired - it will be reissued silently on the next send)'));
+      if (gmailReady && gmailLive) {
+        ok('Gmail connected', gmailMode ? 'via ' + gmailMode + ' client' : '');
+      } else if (gmailReady) {
+        bad('Gmail needs you to sign in again', 'press "Reconnect Gmail" above; until then each follow-up opens in Gmail for you to send');
       }
       else if (gmailMode === 'unconfigured') {
         // No OAuth client at all: the API send cannot work, but the compose
@@ -5264,7 +5481,7 @@ class ATSTailor {
       const toEl = document.getElementById('followupTo');
       if (toEl && !this.followupToTaken()) { toEl.value = resp.email; toEl.dataset.autofilled = '1'; delete toEl.dataset.fallback; }
       if (info) {
-        info.textContent = '✓ Company\'s published recruiting address: ' + resp.email +
+        info.textContent = 'The company\'s published recruiting address: ' + resp.email +
           (detected && detected.jobId ? ' · Job ID ' + detected.jobId : '') +
           ' (found on ' + (resp.source || 'their site') + ')';
         info.style.color = 'var(--success)';
@@ -5611,7 +5828,7 @@ class ATSTailor {
       // by thousands of employers and would look up the ATS vendor instead.
       // Job boards and hiring systems are shared by thousands of employers;
       // the Dublin and UK boards and the smaller systems count too.
-      const ATS = /(?:^|\.)(greenhouse|lever|workday|myworkdayjobs|smartrecruiters|taleo|icims|workable|teamtailor|ashbyhq|bamboohr|recruitee|jazzhr|applytojob|jobvite|successfactors|personio|eightfold|avature|csod|brassring|ultipro|ukg|paylocity|adp|oraclecloud|phenompeople|breezy|pinpointhq|rippling|rippling-ats|dover|comeet|jobscore|freshteam|zohorecruit|hibob|softgarden|jobylon|homerun|catsone|careerpuck|trakstar|gem|manatal|recruitcrm|join|linkedin|indeed|glassdoor|irishjobs|jobs|wellfound|angel|otta|welcometothejungle|builtin|remoteok|weworkremotely|himalayas|dice|monster|reed|totaljobs|cv-library|stepstone|xing|jooble|simplyhired|ziprecruiter|adzuna|careerjet|gradireland|jobsireland|publicjobs|eurojobs|efinancialcareers|hays|michaelpage|roberthalf)\./;
+      const ATS = /(?:^|\.)(greenhouse|lever|workday|myworkdayjobs|smartrecruiters|taleo|icims|workable|teamtailor|ashbyhq|bamboohr|recruitee|jazzhr|applytojob|jobvite|successfactors|personio|eightfold|avature|csod|brassring|ultipro|ukg|paylocity|adp|oraclecloud|phenompeople|breezy|pinpointhq|rippling|rippling-ats|dover|comeet|jobscore|freshteam|zohorecruit|hibob|softgarden|jobylon|homerun|catsone|careerpuck|trakstar|gem|manatal|careerplug|dayforcehcm|recruitcrm|join|linkedin|indeed|glassdoor|irishjobs|jobs|wellfound|angel|otta|welcometothejungle|builtin|remoteok|weworkremotely|himalayas|dice|monster|reed|totaljobs|cv-library|stepstone|xing|jooble|simplyhired|ziprecruiter|adzuna|careerjet|gradireland|jobsireland|publicjobs|eurojobs|efinancialcareers|hays|michaelpage|roberthalf)\./;
       if (!host || ATS.test(host)) return '';
       // careers.acme.com and jobs.acme.com are Acme's site; the people and
       // their addresses are on acme.com.
@@ -6071,7 +6288,7 @@ class ATSTailor {
 
   /** The same, across priority tiers: a higher tier keeps the requirement. */
   canonicaliseTiers(keywordsObj) {
-    ATSTailor._employerWord = String((this.currentJob && this.currentJob.company) || '').replace(/,?\s+(?:inc|ltd|llc|plc|gmbh|corp)\.?$/i, '').toLowerCase().trim();
+    ATSTailor._employerWord = String((this._employerName ? this._employerName() : (this.currentJob && this.currentJob.company)) || '').replace(/,?\s+(?:inc|ltd|llc|plc|gmbh|corp)\.?$/i, '').toLowerCase().trim();
     const TX = typeof KeywordTaxonomy !== 'undefined' ? KeywordTaxonomy
       : (typeof window !== 'undefined' ? window.KeywordTaxonomy : null);
     const obj = keywordsObj || {};
@@ -6136,6 +6353,12 @@ class ATSTailor {
           polishChanges: Array.from(this._polishChanges || []) }).lines;
       }
     } catch (e) { lines = []; }
+    // Added because the posting asks for it, not yet in your profile.
+    const fresh = (this._notInProfile || []).filter((k) => new RegExp('(?:^|[^\\w+#])' + String(k).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w+#])', 'i').test(cv));
+    if (lines.length && fresh.length) {
+      lines.push('Added from the posting, not in your profile yet (be ready to talk about them): '
+        + fresh.slice(0, 8).join(', ') + (fresh.length > 8 ? ' and ' + (fresh.length - 8) + ' more' : '') + '.');
+    }
     list.textContent = '';
     for (const line of lines) {
       const li = document.createElement('li');
@@ -6595,7 +6818,7 @@ class ATSTailor {
         return `<span class="keyword-chip ${state}" role="button" tabindex="0" `
           + `title="${where}. Click to exclude it from this and future tailoring.">`
           + `<span class="chip-text">${escapedKw}</span>`
-          + `<span class="chip-icon">${isMatched ? '✓' : '✗'}</span></span>`;
+          + `<span class="chip-icon" aria-hidden="true">${isMatched ? '✓' : '✗'}</span></span>`;
       }).join('');
       
       // Single DOM update
@@ -6749,7 +6972,7 @@ class ATSTailor {
     const statusText = indicator?.querySelector('.status-text');
     
     if (indicator) {
-      indicator.classList.remove('ready', 'error', 'working', 'success');
+      indicator.classList.remove('ready', 'error', 'working', 'success', 'idle');
       indicator.classList.add(type);
     }
     if (statusText) statusText.textContent = text;
@@ -6903,7 +7126,7 @@ class ATSTailor {
       ) {
         this.currentJob = null;
         this.updateJobDisplay();
-        this.setStatus('Navigate to a job page', 'error');
+        this.setStatus('No job here', 'idle');
         return false;
       }
 
@@ -6919,7 +7142,7 @@ class ATSTailor {
       if (ATSTailor.neverAJobHost(url.hostname)) {
         this.currentJob = null;
         this.updateJobDisplay();
-        this.setStatus('Navigate to a job page', 'error');
+        this.setStatus('No job here', 'idle');
         return false;
       }
 
@@ -6948,6 +7171,52 @@ class ATSTailor {
         this.updateJobDisplay();
         this.setStatus('This is a results list. Open a job posting.', 'error');
         return false;
+      }
+      // LEVER, ASHBY AND RIPPLING APPLY PAGES (3 Dec, live on Lever /
+      // Jobgether). The form page carries the title but no description, so
+      // it never read as a posting: the popup said "No job detected" while
+      // Apply for me said "Tailor first", and neither could go on. The
+      // posting is the same address without /apply (/application on
+      // Ashby); its description is read from there, on the same site.
+      if (fresh && !listedHost && !ATSTailor.looksLikePosting(fresh, tab.url)
+          && /(?:^|\.)(?:lever\.co|ashbyhq\.com|rippling\.com|rippling-ats\.com)$/i.test(url.hostname)
+          && /\/(?:apply|application)\/?$/i.test(url.pathname)) {
+        try {
+          const postingUrl = url.origin + url.pathname.replace(/\/(?:apply|application)\/?$/i, '') + url.search;
+          const got = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            args: [postingUrl],
+            func: async (u) => {
+              try {
+                const res = await fetch(u, { credentials: 'same-origin' });
+                if (!res.ok) return null;
+                // A parsed page is never laid out, so innerText is textContent
+                // there and "The role" + "Our InfoSec team" read "roleOur",
+                // which became a CV skill (Ashby/Paddle, 3 Dec). Every block
+                // ends in a line break before the text is read.
+                const blocks = (h) => String(h || '').replace(/<(?:br|hr)\b[^>]*>/gi, '\n').replace(/<\/(?:p|div|li|ul|ol|h[1-6]|section|article|tr|td|th|blockquote|pre|dd|dt)>/gi, '$&\n').replace(/<li\b[^>]*>/gi, '$&- ');
+                const asText = (h) => { const d = new DOMParser().parseFromString(blocks(h), 'text/html'); return (d.body ? d.body.textContent : '').replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim(); };
+                const doc = new DOMParser().parseFromString(blocks(await res.text()), 'text/html');
+                doc.querySelectorAll('script:not([type="application/ld+json"]), style, noscript, form, nav, footer').forEach((n) => n.remove());
+                let ld = '';
+                for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
+                  try { const j = JSON.parse(s.textContent || '{}'); const one = Array.isArray(j) ? j.find((x) => x && x['@type'] === 'JobPosting') : j; if (one && one.description) { ld = asText(String(one.description)); } } catch (e) {}
+                }
+                const main = doc.querySelector('.posting-page, .content, main, [class*="job-description" i], [class*="posting" i]') || doc.body;
+                const text = ld || ((main && main.textContent) || '').replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+                return text.slice(0, 20000);
+              } catch (e) { return null; }
+            },
+          });
+          const desc = got && got[0] && got[0].result;
+          if (desc && desc.length > 150) {
+            fresh.description = desc;
+          }
+          // Lever's tab title is "<Company> - <Role>": the role alone is the title.
+          const co = String(fresh.company || '').trim();
+          const tt = String(fresh.title || '').trim();
+          if (co && tt.toLowerCase().indexOf(co.toLowerCase() + ' - ') === 0) fresh.title = tt.slice(co.length + 3).trim();
+        } catch (e) {}
       }
       if (!listedHost && !ATSTailor.looksLikePosting(fresh, tab.url)) {
         this.currentJob = null;
@@ -7185,6 +7454,7 @@ class ATSTailor {
       }
       if (locationEl) locationEl.textContent = this.currentJob.location || '';
       if (noJobBadge) noJobBadge.classList.add('hidden');
+      try { ['documentsCard', 'aiMatchAnalysis'].forEach((id) => document.getElementById(id)?.removeAttribute('data-stale')); document.body.classList.remove('jg-no-job'); } catch (e) {}
       
       // Show company detection indicator
       if (companyIndicator && this.currentJob.companySource) {
@@ -7203,10 +7473,20 @@ class ATSTailor {
       this.addToHistory(this.currentJob);
     } else {
       if (titleEl) titleEl.textContent = 'No job detected';
-      if (companyEl) companyEl.textContent = 'Navigate to a job posting';
+      if (companyEl) companyEl.textContent = 'Open a job posting to see it here.';
       if (locationEl) locationEl.textContent = '';
-      if (noJobBadge) noJobBadge.classList.remove('hidden');
+      // Said once, in the title: no red badge for an ordinary empty state.
+      if (noJobBadge) noJobBadge.classList.add('hidden');
       if (companyIndicator) companyIndicator.classList.add('hidden');
+      // Results still on screen belong to the last job tailored: say so.
+      try { ['documentsCard', 'aiMatchAnalysis'].forEach((id) => document.getElementById(id)?.setAttribute('data-stale', 'From your last tailored job')); document.body.classList.add('jg-no-job'); } catch (e) {}
+      // Which job, in words: "Last tailored: Information Security Engineer".
+      try {
+        chrome.storage.local.get(['jg_last_tailored_for']).then((r) => {
+          const t = r && r.jg_last_tailored_for && String(r.jg_last_tailored_for.title || '').trim();
+          if (t && document.body.classList.contains('jg-no-job')) ['documentsCard', 'aiMatchAnalysis'].forEach((id) => document.getElementById(id)?.setAttribute('data-stale', 'Last tailored: ' + t));
+        }).catch(() => {});
+      } catch (e) {}
       if (editBtn) editBtn.classList.add('hidden');
     }
     this.updateHistoryUI();
@@ -7236,12 +7516,41 @@ class ATSTailor {
       list.innerHTML = '<p class="history-empty">No recent jobs.</p>';
       return;
     }
-    list.innerHTML = history.slice(0, 10).map(h => `
-      <div class="history-item" title="${h.url}">
-        <div><div class="history-item-title">${this.escapeHtml(h.title?.substring(0, 30) || 'Job')}</div><div class="history-item-company">${this.escapeHtml(h.company || '')}</div></div>
-        <span class="history-item-score">${h.matchScore || 0}%</span>
-      </div>
-    `).join('');
+    // One row per job: the same posting tailored twice (or reached by two
+    // URLs) is listed once, newest first. The right column says when, the
+    // thing that tells the rows apart; a coverage under 100% is added.
+    const seen = new Set();
+    const rows = history.slice().sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).filter((h) => {
+      const k = String(h.title || '').toLowerCase().replace(/\s+/g, ' ').trim() + '|' + String(h.company || '').toLowerCase().trim();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).slice(0, 10);
+    const ago = (t) => {
+      if (!t) return '';
+      const m = Math.round((Date.now() - t) / 60000);
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      if (t >= today) {
+        if (m < 1) return 'Just now';
+        if (m < 60) return m + 'm ago';
+        return Math.round(m / 60) + 'h ago';
+      }
+      const d = Math.ceil((today - t) / 86400000);
+      return d === 1 ? 'Yesterday' : d < 7 ? d + ' days ago' : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    };
+    list.innerHTML = rows.map(h => {
+      const score = Number(h.matchScore) || 0;
+            void score;
+      const right = ago(h.timestamp);
+      // Some boards glue the place onto the title ("AnalyticsDublin").
+      const title = String(h.title || 'Job').replace(/([a-z\)])((?:Dublin|Cork|Galway|Limerick|Belfast|London|Manchester|Edinburgh|Berlin|Munich|Paris|Amsterdam|Madrid|Barcelona|Lisbon|Warsaw|Vienna|Zurich|Stockholm|Remote|New York|San Francisco|Toronto)(?:,.*)?)$/, '$1, $2');
+      return `
+      <div class="history-item" title="${this.escapeHtml(h.url || '')}">
+        <div class="history-item-text"><div class="history-item-title">${this.escapeHtml(String(title).replace(/\s+-\s+/g, ' \u2013 '))}</div><div class="history-item-company">${this.escapeHtml(h.company || '')}</div></div>
+        <span class="history-item-score">${this.escapeHtml(right)}</span>
+      </div>`;
+    }).join('');
   }
 
   /**
@@ -7415,6 +7724,24 @@ class ATSTailor {
     // returns what it was given rather than taking the run down with it.
     if (!TX || typeof TX.sweep !== 'function' || !jobDescription) return base;
 
+    // THE EMPLOYER IS NOT A SKILL, AND A SQUASHED POSTING IS UNSQUASHED.
+    // "Amundi", "NetApp", "Soda" and "ThreatLocker" came back as
+    // requirements on their own postings; a known tool keeps its place
+    // (Salesforce, Grafana and HubSpot are skills even at those employers).
+    const employer = String((this.currentJob && this.currentJob.company) || '').trim();
+    if (JDR && typeof JDR.setEmployer === 'function') JDR.setEmployer(employer);
+    if (JDR && typeof JDR.unglue === 'function') jobDescription = JDR.unglue(jobDescription, employer);
+    const empWords = employer.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !/^(the|and|of|inc|ltd|llc|gmbh|plc|co|group|limited|careers|global|labs|technologies|technology)$/.test(w));
+    const isEmployer = (t) => {
+      const low = String(t || '').toLowerCase().trim();
+      if (!low || !empWords.length) return false;
+      if (/^g:/.test(String(TX.keyOf(t) || ''))) return false;
+      const tw = low.split(/[^a-z0-9]+/).filter(Boolean);
+      // "Amundi Multi Asset", "LinkedIn Marketing Solutions": the employer's own product line.
+      return low === employer.toLowerCase() || (tw.length && tw.every((w) => empWords.includes(w))) || (tw.length > 1 && tw[0] === empWords[0]);
+    };
+    for (const k of ['all', 'highPriority', 'mediumPriority', 'lowPriority']) base[k] = (base[k] || []).filter((t) => !isEmployer(t));
+
     // FIRST, WHAT THE POSTING DOES NOT ACTUALLY ASK FOR.
     //
     // The model reads the whole page, so it returns the benefits section
@@ -7456,7 +7783,7 @@ class ATSTailor {
       : TX.sweep(jobDescription, 60);
     for (const { label, hits } of swept) {
       const key = TX.keyOf(label);
-      if (!key || held.has(key)) continue;
+      if (!key || held.has(key) || isEmployer(label)) continue;
       // The sweep reads the posting, not the panel, so it would put an
       // excluded requirement straight back.
       if (!ATSTailor.dropExcluded([label]).length) continue;
@@ -7658,9 +7985,6 @@ class ATSTailor {
         return;
       }
       
-      // OPENAI THROTTLE: Pre-call delay to reduce API usage
-      console.log('[ATS Tailor] ⏱️ OpenAI throttle: 2.5s pre-call delay...');
-      await new Promise(resolve => setTimeout(resolve, 2500));
       
       // Call the AI extraction endpoint
       const response = await fetch(`${SUPABASE_URL}/functions/v1/extract-keywords-ai`, {
@@ -7678,9 +8002,6 @@ class ATSTailor {
         }),
       });
       
-      // OPENAI THROTTLE: Post-call delay to reduce API usage
-      console.log('[ATS Tailor] ⏱️ OpenAI throttle: 2s post-call delay...');
-      await new Promise(resolve => setTimeout(resolve, 2000));
       
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
@@ -7801,10 +8122,7 @@ class ATSTailor {
       notify(attempt + 1, MAX_RETRIES + 1);
       try {
         // OPENAI THROTTLE: Pre-call delay to reduce API usage (only on first attempt)
-        if (attempt === 0) {
-          console.log('[ATS Tailor] ⏱️ OpenAI throttle: 2.5s pre-call delay...');
-          await new Promise(resolve => setTimeout(resolve, 2500));
-        } else {
+        if (attempt > 0) {
           // Exponential backoff for retries
           const backoffDelay = Math.min(BASE_DELAY_MS * Math.pow(2, attempt), MAX_DELAY_MS);
           console.log(`[ATS Tailor] ⏱️ Retry ${attempt}: ${backoffDelay}ms backoff delay...`);
@@ -7836,9 +8154,6 @@ class ATSTailor {
         
         clearTimeout(timeout);
         
-        // OPENAI THROTTLE: Post-call delay to reduce API usage
-        console.log('[ATS Tailor] ⏱️ OpenAI throttle: 2s post-call delay...');
-        await new Promise(resolve => setTimeout(resolve, 2000));
         
         if (!response.ok) {
           const errorText = await response.text();
@@ -8258,6 +8573,10 @@ class ATSTailor {
     return (Array.isArray(list) ? list : []).filter((kw) => {
       const k = String(kw == null ? '' : kw).toLowerCase().trim();
       if (!k || junk.has(k)) return false;
+      // Words glued off the page ("roleOur", "doLead") from a list saved
+      // before the reader was fixed: never counted (4 Dec).
+      if (typeof CvPolish !== 'undefined' && CvPolish.junkTerm && CvPolish.junkTerm(String(kw).trim(), this._employerWord || '')) return false;
+      if (/^[a-z]+(?:er|or|ers)s?$/.test(k) && this._employerWord && k.indexOf(this._employerWord) === 0) return false;
       if (this.isCriterion(kw)) return false;
       // A date or a word that names no skill ("June 2025", "IP",
       // "Information", "Programming"), and the employer's own name (6 Nov):
@@ -8364,7 +8683,7 @@ class ATSTailor {
    * OPTIMIZED: Calculate match score with single-pass matching
    */
   calculateMatchScore(cvText, keywords) {
-    ATSTailor._employerWord = String((this.currentJob && this.currentJob.company) || '').replace(/,?\s+(?:inc|ltd|llc|plc|gmbh|corp)\.?$/i, '').toLowerCase().trim();
+    ATSTailor._employerWord = String((this._employerName ? this._employerName() : (this.currentJob && this.currentJob.company)) || '').replace(/,?\s+(?:inc|ltd|llc|plc|gmbh|corp)\.?$/i, '').toLowerCase().trim();
     const asked = ATSTailor.requirementsOnly(keywords?.all || []);
     const result = window.DynamicScore.calculateDynamicMatch(cvText, asked);
     let matched = result.matched || [], missing = result.missing || [], score = result.score;
@@ -8780,6 +9099,10 @@ class ATSTailor {
         }
       }
       if (at === -1) continue;                    // satisfied somewhere else on the page
+      // "Cross-functional Collaboration (Cross Functional)": the same words
+      // again in brackets help no search and read as a typo (4 Dec).
+      const bare = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, '');
+      if (bare(carriedBy) === bare(want) || ['collaboration', 'skills', 'teamwork', 'working'].some((w) => bare(carriedBy) === bare(want) + w || bare(want) === bare(carriedBy) + w)) continue;
 
       // Pair it in place, once.
       const re = new RegExp('(^|[:,]\\s*)(' + esc(carriedBy).replace(/\s+/g, '\\s+') + ')(?=\\s*(?:,|$))', 'i');
@@ -9488,8 +9811,8 @@ class ATSTailor {
     
     // Keep BLUE state while processing (just disable + change text)
     if (btnIconLeft) btnIconLeft.textContent = '⏳';
-    if (btnText) btnText.textContent = 'Tailoring...';
-    if (btnTime) btnTime.textContent = '~5s';
+    if (btnText) btnText.textContent = 'Tailoring…';
+    if (btnTime) btnTime.textContent = '';
     // Keep blue gradient - NO orange state
     btn.classList.remove('btn-tailoring');
     btn.classList.add('btn-gradient');
@@ -9549,7 +9872,7 @@ class ATSTailor {
       try { await this.ensureFullDescription(); } catch (e) { console.warn('[ATS Tailor] full posting unavailable:', e && e.message); }
 
       if (!this.currentJob?.description || this.currentJob.description.length < 50) {
-        throw new Error('No job description found. Please navigate to a job posting page and try again.');
+        throw new Error('Open a job posting, then press Tailor.');
       }
       
       // FIRST: Call AI Extract Keywords (equivalent to clicking the AI Extract button)
@@ -9709,12 +10032,6 @@ class ATSTailor {
       const providerName = this.aiProvider === 'kimi' ? 'Kimi K2' : 'OpenAI';
       updateProgress(35, `Step 2/3: ${providerName} generating tailored documents...`);
 
-      // OPENAI THROTTLE: Pre-call delay to reduce API usage
-      if (this.aiProvider !== 'kimi') {
-        console.log('[ATS Tailor] ⏱️ OpenAI throttle: 3s pre-tailoring delay...');
-        updateProgress(36, 'Preparing your profile for tailoring...');
-        await new Promise(resolve => setTimeout(resolve, 3000));
-      }
 
       // The story the cover letter opens with: yours, the one that fits
       // this job, or none.
@@ -9864,12 +10181,6 @@ class ATSTailor {
       updateProgress(40, 'Step 2/3: Processing API response...');
       this.audit('tailor', 'Website answered: ' + (response.ok ? 'OK' : 'error ' + response.status), { seconds: Math.round((Date.now() - tailorStarted) / 1000), status: response.status }, response.ok ? 'info' : 'error');
 
-      // OPENAI THROTTLE: Post-call delay to reduce API usage
-      if (this.aiProvider !== 'kimi') {
-        console.log('[ATS Tailor] ⏱️ OpenAI throttle: 2.5s post-tailoring delay...');
-        updateProgress(70, 'Processing tailored documents...');
-        await new Promise(resolve => setTimeout(resolve, 2500));
-      }
 
       if (!response.ok) {
         const errorText = await response.text().catch(() => '');
@@ -10617,6 +10928,36 @@ class ATSTailor {
         }
       }
 
+      // AI APPLY'S TAILORING ENGINE, LAST (Max, 5 Dec 2026: "use AI Apply's
+      // full tailoring engine, the right keywords from the JD, added to the
+      // CV correctly"). The keywords come from the role only, never the
+      // company pitch, the benefits or the footer; every bullet of every job
+      // stays, the ones that prove the job's keywords first, with the
+      // keyword written into the bullet that proves it; Skills lead with the
+      // job's backed keywords and hold nothing the profile lacks; the score
+      // counts what is really on the page.
+      try {
+        if (window.AiApplyEngine && this.generatedDocuments.cv) {
+          const job = this.currentJob || {};
+          const r = window.AiApplyEngine.tailor(this.generatedDocuments.cv, job.description || job.jdText || '',
+            { title: job.title || '', company: job.company || '', profile: p });
+          if (r && r.text && r.text.length > 400) {
+            this.generatedDocuments.cv = r.text;
+            this.generatedDocuments.engineCv = r.text;
+            this.generatedDocuments.matchScore = r.score;
+            this.generatedDocuments.matchedKeywords = r.covered;
+            this.generatedDocuments.missingKeywords = r.missing;
+            this.generatedDocuments.jobKeywords = r.keywords;
+            this.generatedDocuments.engineCovered = r.covered;
+            // The panel's chips show the role's keywords, not the posting-wide list.
+            this.generatedDocuments.keywords = { all: r.keywords.slice(), highPriority: r.keywords.slice(0, 8),
+              mediumPriority: r.keywords.slice(8), lowPriority: [], source: 'aiapply-engine' };
+            const sum = /\n(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)\n([^\n]+)/.exec(r.text);
+            if (sum) this.generatedDocuments.professionalSummary = sum[1].trim();
+          }
+        }
+      } catch (e) { console.warn('[ATS Tailor] AI Apply engine skipped:', e && e.message); }
+
       // CRITICAL: Sanitise the structuredCv before PDF generation (all paths)
       this.sanitizeStructuredCV();
 
@@ -10680,9 +11021,9 @@ class ATSTailor {
         coverLetterText: this.generatedDocuments.coverLetter || '',
         coverDocx: this.generatedDocuments.coverDocx || null,
         coverDocxFileName: this.generatedDocuments.coverDocxFileName || null,
-        // Hard-pinned to DOCX (the user-facing format selector was
-        // removed; DOCX everywhere is the new product behaviour).
-        attach_format: 'docx',
+        // PDF is what goes to employers (3 Dec, Max); the DOCX is kept
+        // only for a field that refuses a PDF.
+        attach_format: 'pdf',
       });
       console.log('[ATS Tailor] Stored CV+cover DOCX in chrome.storage (DOCX-only attach)');
       
@@ -10694,7 +11035,7 @@ class ATSTailor {
         // Don't throw - document generation was successful
       }
       // And the rest of the form, from your profile.
-      await this.fillFormAfterTailor().catch(() => {});
+      await this.fillFormAfterTailor({ afterTailor: true }).catch(() => {});
 
       updateProgress(100, 'Documents prepared. Review missing requirements and confirm all facts before applying.');
 
@@ -10838,8 +11179,8 @@ class ATSTailor {
       btn.classList.add('btn-gradient');
 
       if (btnIconLeft) btnIconLeft.textContent = '⚡';
-      if (btnText) btnText.textContent = 'Extract & Apply Keywords to CV';
-      if (btnTime) btnTime.textContent = '~5s';
+      if (btnText) btnText.textContent = 'Tailor CV and cover letter';
+      if (btnTime) btnTime.textContent = '';
 
       // On error keep progress visible so user sees the message; otherwise hide
       const hadError = progressText && progressText.textContent.startsWith('Error:');
@@ -11098,7 +11439,12 @@ class ATSTailor {
           // it: if the PDF pipeline ever drops a term again, it shows
           // here and says so, instead of being hidden by a second
           // opinion.
-          if (atsPackage.coverage && atsPackage.coverage.total > 0) {
+          // AI Apply's engine measured the CV against the ROLE's keywords
+          // (5 Dec 2026); this package counts the old posting-wide list
+          // (English, SAP, Notion...), so its number would replace an honest
+          // score with a padded 100%.
+          const engineScored = !!(this.generatedDocuments.engineCv && Array.isArray(this.generatedDocuments.jobKeywords) && this.generatedDocuments.jobKeywords.length);
+          if (!engineScored && atsPackage.coverage && atsPackage.coverage.total > 0) {
             const c = atsPackage.coverage;
             if (c.score < this.generatedDocuments.matchScore) {
               console.warn('[ATS Tailor] PDF pipeline lost coverage: reviewed '
@@ -11229,7 +11575,7 @@ class ATSTailor {
         action: 'JG_SET_ATTACH_PAYLOAD',
         // The job these files were made for: the page refuses them if it now shows another (13 Nov).
         jobUrl: (this.currentJob && this.currentJob.url) || '',
-        format: 'docx',
+        format: 'pdf',
         // CV
         cvDocx: this.generatedDocuments.cvDocx || null,
         cvDocxFileName: this.generatedDocuments.cvDocxFileName || null,
@@ -12385,8 +12731,8 @@ class ATSTailor {
       // DOCX is what gets attached; the PDFs are dropped when DOCX exists,
       // to keep the handoff small.
       const g = Object.assign({}, this.generatedDocuments || {});
-      if (g.cvDocx) delete g.cvPdf;
-      if (g.coverDocx) delete g.coverPdf;
+      if (g.cvPdf) delete g.cvDocx;
+      if (g.coverPdf) delete g.coverDocx;
       const to = document.getElementById('followupTo');
       const typedTo = to && to.value.trim() && to.dataset.autofilled !== '1' ? to.value.trim() : '';
       const all = (await chrome.storage.local.get([KEY]))[KEY] || {};
@@ -12558,10 +12904,21 @@ class ATSTailor {
       });
     }
     const opts = arguments[0] || {};
+    // NEVER THE LAST JOB'S FILES (Workable, SPD, 4 Dec 2026): pressed while
+    // this job was still being tailored, the form got Tigera's CV and letter.
+    if (this._tailoringInProgress && !opts.afterTailor) {
+      say('This job is still being tailored. The form is filled as soon as its CV and cover letter are ready.', false);
+      return { state: 'tailoring' };
+    }
     let tab = null;
     if (this._jobTabId) { try { tab = await chrome.tabs.get(this._jobTabId); } catch (e) { tab = null; } }
     if (!tab) { try { [tab] = await chrome.tabs.query({ active: true, currentWindow: true }); } catch (e) {} }
     if (!tab || !tab.id || !/^https?:/i.test(tab.url || '')) return { state: 'no-tab' };
+    const forOther = await this._docsForAnotherJob(tab.url);
+    if (forOther) {
+      say('Your CV and cover letter were tailored for ' + forOther + '. Tailor this job first, then fill the form.', false);
+      return { state: 'other-job', job: forOther };
+    }
     const st = await chrome.storage.local.get(['jg_fill_after_tailor']);
     if (st.jg_fill_after_tailor === false && !opts.force) {
       say('Your CV and cover letter are attached. Filling the form after tailoring is switched off.', true);
@@ -12587,7 +12944,7 @@ class ATSTailor {
     // What the page now holds is the measure.
     let n = 0;
     try {
-      const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => Array.from(document.querySelectorAll('input,textarea,select'))
+      const frames = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => (function deep(r, d, out) { out.push(...r.querySelectorAll('input,textarea,select')); if (d < 5) for (const e of r.querySelectorAll('*')) if (e.shadowRoot) deep(e.shadowRoot, d + 1, out); return out; })(document, 0, [])
         .filter((e) => !/^(?:hidden|submit|button|file|checkbox|radio|search)$/i.test(e.type || '') && e.getClientRects().length && String(e.value || '').trim()).length });
       n = (frames || []).reduce((a, f) => a + ((f && f.result) || 0), 0);
     } catch (e) {}
@@ -12627,8 +12984,31 @@ class ATSTailor {
     }, 1500);
   }
 
+  // WHICH JOB THESE FILES ARE FOR (Recruitee, Hostaway, 4 Dec 2026): the
+  // last job's CV and letter (SPD's) went onto Hostaway's form. The job
+  // they were tailored for is kept with them; a tab on another posting, or
+  // on another site altogether, gets nothing.
+  async _docsForAnotherJob(tabUrl) {
+    try {
+      const st = await chrome.storage.local.get(['jg_last_tailored_for']);
+      const f = st.jg_last_tailored_for || {};
+      const a = String(f.url || ''), b = String(tabUrl || '');
+      if (!a || !b) return '';
+      const Q = window.BulkQueue;
+      if (Q && Q.samePosting && Q.samePosting(a, b)) return '';
+      const host = (u) => { try { return new URL(u).hostname.replace(/^(?:www|apply|jobs|careers|job-boards|boards)\./, ''); } catch (e) { return ''; } };
+      const id = (a.match(/\d{6,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}|[A-Z0-9]{10}/) || [])[0];
+      const other = (Q && Q.anotherPosting && Q.anotherPosting(a, b)) || (host(a) !== host(b) && !(id && b.indexOf(id) !== -1));
+      return other ? (f.title || 'another job') : '';
+    } catch (e) { return ''; }
+  }
+
   async attachBothDocuments() {
-    if (this._attachingDocuments) return this._attachingDocuments;
+    // ONE STUCK ATTACH NEVER BLOCKS THE NEXT (Workable, 4 Dec 2026): an
+    // attach that never finished made every later one wait on it for ever,
+    // and "Fill this form now" with it. After 45 seconds it is dropped.
+    if (this._attachingDocuments && Date.now() - (this._attachingSince || 0) < 45000) return this._attachingDocuments;
+    this._attachingSince = Date.now();
     const button = document.getElementById('attachBoth');
     if (button) button.disabled = true;
     this._attachingDocuments = (async () => {
@@ -12648,8 +13028,16 @@ class ATSTailor {
           this.showToast(msg, 'error');
           return { success: false, movedOn: true, message: msg };
         }
-        const cv = await this.attachDocument('cv', tab.id);
-        const cover = await this.attachDocument('cover', tab.id);
+        const forOther = await this._docsForAnotherJob(tab.url);
+        if (forOther) {
+          const msg = 'Not attached: these files were tailored for ' + forOther + '. Tailor this job first.';
+          this.audit('attach', msg, { tabNow: tab.url }, 'warning');
+          this.showToast(msg, 'error');
+          return { success: false, movedOn: true, message: msg };
+        }
+        const capped = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r({ success: false, message: 'The upload field did not answer in time.' }), 30000))]);
+        const cv = await capped(this.attachDocument('cv', tab.id));
+        const cover = await capped(this.attachDocument('cover', tab.id));
         const success = !!cv?.success && !!cover?.success;
         // Whatever did not attach waits for its upload field (pending-attach.js).
         const g = this.generatedDocuments || {};
@@ -12666,16 +13054,19 @@ class ATSTailor {
         if (cover?.success && g.coverDocx) kept.cover = withPdf({ b64: g.coverDocx, name: g.coverDocxFileName || 'Cover_Letter.docx' }, pdfCover);
         if (Object.keys(kept).length && window.PendingAttach && window.PendingAttach.keepAttached) {
           try {
-            await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['document-attachments.js'] });
-            await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: window.PendingAttach.keepAttached, args: [{ docs: kept, ms: 120000 }] });
+            const five = () => new Promise((r) => setTimeout(r, 5000));
+            await Promise.race([chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['document-attachments.js'] }), five()]);
+            await Promise.race([chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: window.PendingAttach.keepAttached, args: [{ docs: kept, ms: 120000 }] }), five()]);
           } catch (e) {}
         }
         let armed = false;
         if (Object.keys(waiting).length) {
-          try { armed = !!(await chrome.runtime.sendMessage({ action: 'JG_PENDING_ATTACH', tabId: tab.id, url: this._jobTabUrl || tab.url || '', docs: waiting }) || {}).armed; } catch (e) {}
+          // The background is asked to watch for the field, never waited on
+          // past 5 seconds (it did not answer on Workable, 4 Dec 2026).
+          try { armed = !!(await Promise.race([chrome.runtime.sendMessage({ action: 'JG_PENDING_ATTACH', tabId: tab.id, url: this._jobTabUrl || tab.url || '', docs: waiting }), new Promise((r) => setTimeout(() => r(null), 5000))]) || {}).armed; } catch (e) {}
         }
         this.audit('attach', 'Attach: CV ' + (cv?.success ? 'attached' : 'not attached') + ', cover letter ' + (cover?.success ? 'attached' : 'not attached') + (armed ? ' (waiting for the field: ' + Object.keys(waiting).join(', ') + ')' : ''),
-          { cv: cv && (cv.success ? cv.fileName || g.cvDocxFileName : cv.message), cover: cover && (cover.success ? g.coverDocxFileName : cover.message), site: tab.url ? new URL(tab.url).hostname : '' },
+          { cv: cv && (cv.success ? cv.fileName || g.cvFileName || g.cvDocxFileName : cv.message), cover: cover && (cover.success ? cover.fileName || g.coverFileName || g.coverDocxFileName : cover.message), site: tab.url ? new URL(tab.url).hostname : '' },
           success ? 'success' : (armed ? 'warning' : 'error'));
         // For the follow-up: whether your CV reached the form in this tab.
         this._lastAttach = { tabId: tab.id, cv: !!cv?.success, cover: !!cover?.success, waiting: armed ? Object.keys(waiting) : [], at: Date.now() };
@@ -13653,6 +14044,14 @@ function extractJobInfoFromPageInjected() {
         '.description__text');
       result.companySource = 'selector';
     }
+    // --- Lever (3 Dec, live: the tab title "Jobgether - Staff Security
+    // Engineer" became the CV headline). The role is the posting headline;
+    // the posting page and the /apply page both carry it. ---
+    else if (!result.title && /(?:^|\.)lever\.co$/i.test(host)) {
+      result.title = getText('.posting-headline h2', '.posting-header h2', '[data-qa="posting-name"]', 'h2');
+      result.location = result.location || getText('.posting-categories .location', '.posting-category.location', '.sort-by-location');
+      result.description = result.description || getText('[data-qa="job-description"]', '.posting-page .content .section-wrapper', '.posting-page .content');
+    }
     // --- Greenhouse ---
     else if (!result.title && host.includes('greenhouse')) {
       result.title = getText('h1.app-title', '.job-title h1', 'h1[class*="job"]', '.posting-headline h1', 'h1');
@@ -14388,7 +14787,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const el = document.querySelector('.tagline');
       const v = chrome.runtime.getManifest().version;
-      if (el && v && !/\bv\d/.test(el.textContent)) el.textContent = el.textContent.trim() + ' · v' + v;
+      if (el && v && !/\bv\d/.test(el.textContent)) { const base = el.textContent.trim(); el.textContent = (base ? base + ' · ' : '') + 'v' + v; el.title = 'Job Genie v' + v; }
     } catch (e) {}
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show); else show();

@@ -250,7 +250,10 @@
     for (const k of left) docs[k] = e.docs[k];
     try {
       await chrome.scripting.executeScript({ target: { tabId: Number(tabId), allFrames: true }, files: ['document-attachments.js'] });
-      await chrome.scripting.executeScript({ target: { tabId: Number(tabId), allFrames: true }, func: watch, args: [{ docs, until: e.at + TTL, tabId: Number(tabId) }] });
+      // Started, not waited on: the watch runs for minutes in the page, and
+      // waiting on it held every later request in the queue behind it
+      // (Workable, 4 Dec 2026: "Fill this form now" never came back).
+      chrome.scripting.executeScript({ target: { tabId: Number(tabId), allFrames: true }, func: watch, args: [{ docs, until: e.at + TTL, tabId: Number(tabId) }] }).catch(() => {});
     } catch (err) { /* a page that cannot be scripted; tried again when it changes */ }
   }
 

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Job Genie — Smart CV, Cover Letter & AI Page Autofill",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAubIoeFM+3MKA81POq7jx8RMWw5oCiYIosOlntvUojdrCACGhLSKOXUBsxaCY1ypxj2BsQQTrfUcz5X6y664YD/txDFgaKk5gum/JJIMQDqzJ7yir20TAWwriGaNq3yz9ZYn1/zSD+g7S2GGFLPgA79l0Il/RbQSwniJUYsHFVPH7PScOdXV2Y7TvUjeBldB6mEvIbIBbi6g28ZGvVFL4to3QVDh3+WRs4bz3pEbOw+ipheXJUIjHdd5JfdEvjIz5eKCrpEQaZ78Dwp4r415sJ28abARPsmZzHjJvpkPq6OrVPPTk+CvdFaPaiwR2stbZXN4g696IogNf6XofyMAseQIDAQAB",
-  "version": "3.10.91",
+  "version": "3.12.0",
   "description": "Tailor CVs and cover letters, review keyword coverage, and autofill applications from your profile with user-controlled settings.",
   "permissions": [
     "storage",
@@ -17,6 +17,8 @@
     "debugger"
   ],
   "host_permissions": [
+    "https://*.careerplug.com/*",
+    "https://*.amazon.jobs/*",
     "<all_urls>",
     "https://*.accenture.com/*",
     "https://*.adobe.com/*",
@@ -191,7 +193,7 @@
     "https://api.hunter.io/*",
     "https://explore.jobs.netflix.net/*",
     "https://wntpldomgjutwufphnpg.supabase.co/*",
-    "https://www.metacareers.com/*"
+    "https://*.metacareers.com/*"
   ],
   "action": {
     "default_popup": "popup.html",
@@ -309,7 +311,7 @@
         "https://*.dover.com/*",
         "https://*.pinpointhq.com/*",
         "https://*.zohorecruit.com/*",
-        "https://www.metacareers.com/*",
+        "https://*.metacareers.com/*",
         "https://explore.jobs.netflix.net/*",
         "https://*.occupop.com/*",
         "https://*.myworkdaysite.com/*",
@@ -361,10 +363,13 @@
         "https://*.zohorecruit.sa/*",
         "https://*.zohorecruit.com.cn/*",
         "https://*.myworkdayjobs-impl.com/*",
-        "https://*.oraclecloud.eu/*"
+        "https://*.oraclecloud.eu/*",
+        "https://*.careerplug.com/*",
+        "https://*.amazon.jobs/*"
       ],
       "js": [
-        "lazyapply-sync.js", "audit-log.js",
+        "lazyapply-sync.js",
+        "audit-log.js",
         "ats-platforms.js",
         "jd-context.js",
         "debug-logger.js",
@@ -380,6 +385,7 @@
         "tailor-universal.js",
         "validation-engine.js",
         "keyword-taxonomy.js",
+        "aiapply-engine.js",
         "keyword-exclusions.js",
         "skill-evidence.js",
         "jd-requirements.js",
@@ -415,6 +421,7 @@
         "docx-generator.js",
         "document-sync.js",
         "text-pdf.js",
+        "aiapply-format.js",
         "workday-handlers.js",
         "autofill-controller.js",
         "document-attachments.js",
@@ -433,7 +440,8 @@
         "<all_urls>"
       ],
       "js": [
-        "lazyapply-sync.js", "autofill-controller.js"
+        "lazyapply-sync.js",
+        "autofill-controller.js"
       ],
       "run_at": "document_end",
       "all_frames": false
