@@ -193,6 +193,7 @@
     let attached = null;
     let code = '';
     let lastSig = '', sameCount = 0;
+    let blankRetries = 0;
     const tickOn = await canTickCaptcha();
     let captchaTicks = 0;
     const captchaTried = new Set();
@@ -217,7 +218,7 @@
 
       // The same page three times in a row without progress is a stall.
       if (p.signature === lastSig) sameCount++; else { sameCount = 0; lastSig = p.signature; }
-      if (sameCount >= 3 && p.kind !== 'verify' && p.kind !== 'auth') {
+      if (sameCount >= 3 && p.kind !== 'verify' && p.kind !== 'auth' && p.kind !== 'blocked') {
         return { state: 'needs-you', reason: submitted
           ? 'Submit was pressed, but the site did not show a confirmation. Check the tab.'
           : 'The page stopped changing. Everything Job Genie could fill is filled; finish it on the tab.', steps };
@@ -342,6 +343,15 @@
         continue;
       }
       if (r.state === 'blocked' && r.code === 'already-applied') return { state: 'already', reason: r.reason, steps };
+      // A single-page site (Workday) swaps the page after a click while the
+      // tab already reads as loaded: for a moment there is no form and no
+      // Apply button. That is a page still drawing, not a dead end.
+      if (r.state === 'blocked' && (r.code === 'listing-page' || r.code === 'no-form') && blankRetries < 4) {
+        blankRetries++;
+        steps.pop();
+        await sleep(1500);
+        continue;
+      }
       if (r.state === 'ready' || r.state === 'needs-you' || r.state === 'blocked') {
         let reason = r.reason || describe(r);
         if (submitted) {

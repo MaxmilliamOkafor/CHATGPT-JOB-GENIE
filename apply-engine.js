@@ -158,7 +158,14 @@
 
   function hasApplicationForm() {
     const fs = fields();
-    if (fs.some((el) => (el.type || '').toLowerCase() === 'file')) return true;
+    // A FORM KEPT BEHIND AN APPLY TAB (Recruitee, Hostaway, 4 Dec 2026):
+    // only its hidden upload inputs counted, so the run "filled" a form it
+    // never opened. Upload inputs alone, with every other field hidden and
+    // an Apply button on screen, are not the form yet.
+    const files = fs.filter((el) => (el.type || '').toLowerCase() === 'file');
+    const shown = fs.filter((el) => (el.type || '').toLowerCase() !== 'file');
+    if (files.length && !shown.length && deepAll('input:not([type=hidden]):not([type=file]),textarea,select', 40).length && applyTrigger()) return false;
+    if (files.length) return true;
     if (document.querySelector('#application_form, #application-form, form.application-form, .application-form, [data-qa="application-form"], #application, form[action*="apply" i]')) {
       return fs.length >= 2;
     }
@@ -174,7 +181,16 @@
     return c.find((el) => /e-?mail|user.?name|user.?id|login/i.test(labelOf(el) + ' ' + (el.name || '') + ' ' + (el.id || '') + ' ' + (el.autocomplete || '') + ' ' + (el.type || '') + ' ' + (el.getAttribute('data-automation-id') || ''))) || null;
   }
   const AUTH_COPY = /(sign|log)\s?in\b|create (an )?(account|profile)|register|welcome back|forgot(ten)? (your )?password|reset (your )?password|enter your email|continue with (your )?email|existing (candidate|user)|returning (candidate|applicant)|already have an account|anmelden|konto erstellen|se connecter|cr[ée]er un compte|iniciar sesi[óo]n|crear (una )?cuenta|inloggen|account aanmaken/i;
+  function emailChoice() {
+    if (emailField() || passwordFields().length) return null;
+    return deepAll('[data-automation-id="SignInWithEmailButton"]', 2).find(enabled)
+      || deepAll('button,[role="button"],a', 120).filter(enabled)
+        .find((b) => /^(sign ?in|log ?in|continue|apply) with (your )?e-?mail( address)?$|^use (your )?e-?mail( address)?$/i.test(controlText(b))) || null;
+  }
   function looksLikeAuth() {
+    // Workday's sign-in step first offers Google, LinkedIn or "Sign in with
+    // email"; the email and password boxes only appear after that click.
+    if (emailChoice()) return true;
     if (hasApplicationForm() && !passwordFields().length) return false;
     if (passwordFields().length) return true;
     if (!emailField()) return false;
@@ -461,6 +477,9 @@
     if (!acct.email || !acct.password) {
       return { state: 'needs-you', code: 'login', reason: 'This site needs an account. Add a job-site login under Settings, Job site accounts, or sign in on the tab.' };
     }
+    // Google / LinkedIn / email: always email. A personal account is never used.
+    const viaEmail = emailChoice();
+    if (viaEmail) { setTimeout(() => realClick(viaEmail), 30); return { state: 'moved', did: 'sign-in-with-email' }; }
     const text = bodyText(4000);
     // A SESSION THAT RAN OUT: the page is reloaded and the step runs again.
     if (/session (has )?(expired|timed out)|your session (is|has) (expired|ended)|signed out due to inactivity/i.test(text) && !o.reloaded) {
