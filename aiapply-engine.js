@@ -487,7 +487,43 @@
           const pi = rows.findIndex((r) => /^Professional: /.test(r.l));
           if (pi >= 0) rows[pi].l += ', ' + items; else rows.push({ l: 'Professional: ' + items });
         }
-        const spoken = [...new Set(langs.map((x) => x.replace(/\s+/g, ' ')))].filter((x) => !/citizen/i.test(x));
+        // AI Apply's Skills, the version that gets interviews: one plain
+        // list under SKILLS, no labels. The job's own backed terms first, then
+        // every other skill the posting names, then the rest of the profile.
+        const inJd = (x) => { const v = lc(x).trim(); return v.length > 1 && new RegExp('(?:^|[^a-z0-9])' + v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z0-9])').test(lc(jd)); };
+        const all = [].concat(...rows.filter((r) => r.l.trim()).map((r) => { const m = /^\s*[^:,]{2,40}:\s*(.+)$/.exec(r.l); return (m ? m[1] : r.l).split(/\s*,\s*/); }));
+        // Everything the candidate really has: the profile's own skills and
+        // the stacks named under their projects, never anything else.
+        skills.forEach((x) => { if (!LANG.test(x.trim())) all.push(x); });
+        secs.filter((x) => /PROJECT/i.test(x.title || '')).forEach((x) => x.lines.forEach((l) => {
+          const v = l.trim();
+          if (!v || BUL.test(l) || /https?:|:\s/.test(v) || (v.match(/,/g) || []).length < 2) return;
+          v.split(/\s*,\s*/).forEach((y) => { const z = y.replace(/\s*\([^)]*\)/g, '').trim(); if (z && z.length < 30 && !/^(?:llms?)$/i.test(z)) all.push(z); });
+        }));
+        const flat = [];
+        const seen2 = new Set();
+        const put = (x) => { const v = String(x || '').trim(); const k = tight(v).replace(/s$/, ''); if (!v || seen2.has(k)) return; seen2.add(k); flat.push(v); };
+        coreItems.forEach(put);
+        all.filter(inJd).forEach(put);
+        // The rest kept together by kind: code, cloud, data and ML, tools,
+        // then ways of working last.
+        const SOFTK = /team|agile|scrum|planning|management|leadership|mentor|communication|stakeholder|strateg/i;
+        const DATAK = /spark|tensor|torch|presto|pandas|kafka|airflow|dbt|snowflake|bigquery|hadoop|hive|flink|etl|mlflow|evidently|learning|nlp|power bi|tableau|llm/i;
+        const kind = (x) => {
+          if (SOFTK.test(x)) return 5;
+          if (DATAK.test(x)) return 3;
+          const kx = K(); const c = (kx && kx.categoryOf && kx.categoryOf(x)) || '';
+          if (/program|language|frontend|backend|web/i.test(c)) return 1;
+          if (/cloud|devops|infra/i.test(c)) return 2;
+          if (/machine|data|analytic/i.test(c)) return 3;
+          if (/soft|domain/i.test(c)) return 5;
+          return 4;
+        };
+        all.map((x, i) => ({ x, i, k: kind(x) })).sort((a, b) => a.k - b.k || a.i - b.i).forEach((e) => put(e.x));
+        rows = flat.length ? [{ l: flat.join(', ') }] : [];
+        sec.title = 'SKILLS';
+        // Spoken languages in their own section, with the level the CV gives.
+        const spoken = [...new Set(langs.map((x) => x.replace(/\s+-\s+.*$/, '').replace(/\(([a-z])/, (m, c) => '(' + c.toUpperCase()).replace(/\s+/g, ' ').trim()))].filter((x) => x && !/citizen/i.test(x));
         if (spoken.length) rows.push({ l: 'Languages: ' + spoken.join(', ') });
         rows.push({ l: '' });
         sec.lines = rows.map((r) => r.l);
@@ -530,6 +566,10 @@
         sec.lines = [out.join(' '), ''];
       }
     });
+    // AI Apply's order: Skills after Education, before Certificates.
+    const si = secs.findIndex((x) => /^SKILLS$/.test(x.title || ''));
+    const ei = secs.findIndex((x) => /EDUCATION/i.test(x.title || ''));
+    if (si >= 0 && ei > si) { const [sk] = secs.splice(si, 1); const e2 = secs.findIndex((x) => /EDUCATION/i.test(x.title || '')); const el = secs[e2].lines; if (el.length && el[el.length - 1].trim()) el.push(''); secs.splice(e2 + 1, 0, sk); }
     let text = proper(join(secs)).replace(/\b(\w+)(?:\s+\1\b)+/gi, '$1').replace(/\n{3,}/g, '\n\n');
     const page = lc(text);
     const covered = core.filter((k) => backed(k, proofOf(k), evidence, skills) && (page.includes(lc(k)) || (proofOf(k) && proofOf(k).test(text))));

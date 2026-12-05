@@ -21,7 +21,7 @@ const r = E.tailor(before, jd, opts);
 const ms = Date.now() - t0;
 const cv = r.text;
 const bullets = cv.split('\n').filter((l) => /^\s*[-•]\s/.test(l));
-const exp = cv.slice(cv.indexOf('PROFESSIONAL EXPERIENCE'), cv.indexOf('TECHNICAL SKILLS'));
+const exp = cv.slice(cv.indexOf('PROFESSIONAL EXPERIENCE'), cv.indexOf('PROJECTS'));
 const expBullets = exp.split('\n').filter((l) => /^\s*[-•]\s/.test(l));
 const base = profile.professional_experience.reduce((a, e) => a + e.bullets.length, 0);
 t('every bullet of every job stays (' + base + ')', expBullets.length === base, expBullets.length + ' of ' + base);
@@ -37,8 +37,8 @@ t('a woven bullet stays grammatical ("by raising ... and adding")', !/by raising
 t('the bullets that prove the keywords come first', /- Drove developer productivity and CI\/CD by raising automated test coverage/.test(exp.split('\n').filter((l) => /^\s*-/.test(l))[0] || ''), exp.split('\n')[4]);
 t('no bracketed keyword lists left in a bullet', !bullets.some((b) => /\((?:MLOps|distributed systems|feature engineering|Tradeoffs|internal tools)/i.test(b)));
 t('no word repeated ("the the the")', !/\b(\w+)\s+\1\b/i.test(cv.replace(/https?:\S+/g, '')), (/\b(\w+)\s+\1\b/i.exec(cv) || [''])[0]);
-const skills = cv.slice(cv.indexOf('TECHNICAL SKILLS'), cv.indexOf('PROJECTS'));
-t('Skills lead with the job\'s backed keywords', /\nCore: Platform Engineering, Developer Productivity, CI\/CD/.test(skills), skills.split('\n')[1]);
+const skills = cv.slice(cv.indexOf('\nSKILLS\n'));
+t('Skills lead with the job\'s backed keywords', /\nSKILLS\nPlatform Engineering, Developer Productivity, CI\/CD, /.test(skills), skills.split('\n')[1]);
 t('Skills hold nothing the profile lacks', !/\b(Linear|Notion|SAP|Invoicing|Model Context Protocol|Feature Flags|Tradeoffs|B2B|Monorepos)\b/.test(skills), skills);
 t('the summary leads with the job\'s keywords', /years of experience in platform engineering, developer productivity and CI\/CD/.test(cv));
 t('the score is honest: what the CV cannot back is missing', r.missing.includes('AI Coding Agents') && r.missing.includes('Monorepos') && r.score < 100 && r.score >= 70, r.score + ' ' + r.missing);
@@ -61,10 +61,13 @@ t('the panel shows the role\'s keywords', /source: 'aiapply-engine'/.test(POP));
 {
   const raw = R('tests/fixtures-n8n-merged-skills-cv.txt');
   const rr = E.tailor(raw, R('tests/fixtures-n8n-jd-flat.txt'), { title: 'Staff Platform Engineer, Agentic Engineering', company: 'n8n', profile: JSON.parse(R('tests/fixtures-profile-experience.json')) });
-  const sk = rr.text.slice(rr.text.indexOf('TECHNICAL SKILLS'), rr.text.indexOf('PROJECTS'));
+  const sk = rr.text.slice(rr.text.indexOf('\nSKILLS\n'));
   t('an unlabelled Skills row is filtered too: nothing the profile lacks', !/\b(?:Linear|Notion|SAP|Invoicing|Monorepos|Model Context Protocol|B2B)\b/.test(sk), sk);
   t('spoken languages get their own row, never inside Skills', /\nLanguages: English/.test(sk) && !/Programming:[^\n]*English/.test(sk), sk);
-  t('one Core row, items sorted into named rows', (sk.match(/^Core: /gm) || []).length === 1 && /^Programming: /m.test(sk) && /^Cloud & DevOps: /m.test(sk), sk);
+  t('AI Apply\'s Skills: one plain list, no labels, no duplicates', !/^(?:Core|Programming|Cloud & DevOps|Data & ML|Tools|Professional|Other): /m.test(sk) && sk.split('\n')[2].split(', ').length === new Set(sk.split('\n')[2].split(', ').map((x) => x.toLowerCase())).size, sk);
+  t('Skills sit after Education, as AI Apply orders them', rr.text.indexOf('EDUCATION') < rr.text.indexOf('\nSKILLS\n'), '');
+  t('languages keep the level the CV gives', /\nLanguages: English \(Fluent\), French \(Fluent\)/.test(sk), sk);
+  t('after the job\'s terms, ways of working come last', /Agile\/Scrum|Mentoring|Team Building/.test(sk.split('\n')[2].split(', ').slice(-4).join(',')), sk);
   t('product names written properly ("GitHub Actions")', !/GitHub Action\b(?!s)/.test(rr.text));
 }
 {
