@@ -35,7 +35,19 @@
     const btn = el('button', 'btn btn-primary btn-full', 'Apply for me');
     btn.id = 'jgApplyForMe';
     btn.type = 'button';
-    const help = el('p', 'setting-help', 'On a job page, Job Genie applies to that job. Anywhere else, it searches for jobs that match your profile and applies to them. Pause or stop at any time.');
+    const help = el('p', 'setting-help', '');
+    // The button says what it will do here: this job, or a search.
+    const label = () => {
+      const t = ($('jobTitle') || {}).textContent || '';
+      const onJob = !!t.trim() && !/no job detected|scanning page/i.test(t);
+      if (!btn.disabled || btn.textContent === 'Apply for me' || /^(Apply to this job|Find jobs and apply)$/.test(btn.textContent)) {
+        btn.textContent = onJob ? 'Apply to this job' : 'Find jobs and apply';
+      }
+      help.textContent = onJob
+        ? 'Fills every page, answers the questions and attaches your CV and cover letter.'
+        : 'Finds jobs that match your profile and applies to them. You can pause or stop whenever you like.';
+    };
+    if ($('jobTitle')) new MutationObserver(label).observe($('jobTitle'), { childList: true, characterData: true, subtree: true });
     const status = el('p', 'setting-help');
     status.id = 'jgApplyStatus';
     status.setAttribute('aria-live', 'polite');
@@ -50,6 +62,7 @@
     for (const b of [pause, stop]) b.type = 'button';
     controls.append(pause, stop);
     card.append(btn, help, controls, status);
+    label();
     const actions = panel.querySelector('.actions-card');
     if (actions && actions.nextSibling) panel.insertBefore(card, actions.nextSibling); else panel.appendChild(card);
     btn.addEventListener('click', start);
@@ -185,7 +198,7 @@
     const card = el('div', 'jg-card');
     card.id = 'jgAtsAccount';
     card.appendChild(el('h3', 'jg-card-title', 'Job site accounts'));
-    card.appendChild(el('p', 'setting-help', 'Many job sites (Workday, iCIMS, SuccessFactors, Taleo and others) want an account before you can apply. Apply for me creates it, or signs in, with this login. It is used only on job-site account pages, never on LinkedIn, Indeed or Google, and is kept on this computer only.'));
+    card.appendChild(el('p', 'setting-help', 'Many job sites, Workday for example, ask for an account first. Job Genie creates it or signs in with this login. It stays on this computer and is never used on LinkedIn, Indeed or Google.'));
     const email = el('input', 'fu-input');
     email.type = 'email'; email.id = 'jgAtsEmail'; email.setAttribute('aria-label', 'Job site login email');
     const pw = el('input', 'fu-input');
@@ -205,7 +218,9 @@
     const chainRow = el('label', 'setting-help');
     const chain = el('input');
     chain.type = 'checkbox'; chain.id = 'jgApplyAfterTailor';
-    chainRow.append(chain, ' After Tailor & Review on a job page, apply for me straight away (the tailored files are attached).');
+    const chainText = el('span', 'jg-sw-text'); chainText.append(el('span', 'jg-sw-name', 'Apply straight after tailoring'), el('span', 'jg-sw-help', 'The tailored CV and cover letter are attached.'));
+    chainRow.append(chain, chainText);
+    card.appendChild(el('h3', 'jg-card-title', 'Applying'));
     card.appendChild(chainRow);
     try { chain.checked = (await chrome.storage.local.get(['jg_apply_after_tailor'])).jg_apply_after_tailor !== false; } catch (e) { chain.checked = true; }
     chain.addEventListener('change', () => chrome.storage.local.set({ jg_apply_after_tailor: chain.checked }));
@@ -216,7 +231,8 @@
     const capRow = el('label', 'setting-help');
     const cap = el('input');
     cap.type = 'checkbox'; cap.id = 'jgCaptchaTick';
-    capRow.append(cap, ' Tick the "I\'m not a robot" box for me, just before Submit. A picture puzzle is always left to you.');
+    const capText = el('span', 'jg-sw-text'); capText.append(el('span', 'jg-sw-name', 'Tick “I’m not a robot” before Submit'), el('span', 'jg-sw-help', 'Picture puzzles are left to you.'));
+    capRow.append(cap, capText);
     const capNote = el('p', 'setting-help');
     capNote.setAttribute('aria-live', 'polite');
     card.append(capRow, capNote);
@@ -235,11 +251,12 @@
 
     // Gmail verification codes, read-only.
     card.appendChild(el('h3', 'jg-card-title', 'Verification codes from Gmail'));
-    card.appendChild(el('p', 'setting-help', 'Some sites email a code after you create the account. Connect this and Apply for me reads that one email and carries on. It is also the backup for your follow-up: when a site\'s "Thank you for applying" was not seen on the page, the employer\'s confirmation email counts instead. Read-only: it cannot send, delete or change anything, and it only looks at recent mail from the site or employer you are applying to. Uses the Google client ID saved under Follow-up.'));
+    card.appendChild(el('p', 'setting-help', 'Some sites email a code after you sign up. Once connected, Job Genie reads that one email and carries on. It can only read: it never sends, deletes or changes anything.'));
     const mailBtn = el('button', 'btn btn-secondary btn-small', 'Connect');
     mailBtn.type = 'button';
     const mailNote = el('p', 'setting-help');
-    card.append(mailBtn, mailNote);
+    mailNote.classList.add('jg-mailnote');
+    card.append(mailNote, mailBtn);
     panel.appendChild(card);
 
     // Sealed (vault.js): opened here only to show it in the box.

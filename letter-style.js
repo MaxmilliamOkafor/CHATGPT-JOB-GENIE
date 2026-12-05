@@ -138,7 +138,7 @@
       file: el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' }),
       preview: el('div', { class: 'ls-preview' }),
     };
-    FONTS.forEach((f) => ui.fonts.appendChild(el('button', { type: 'button', class: 'ls-font', 'data-font': f.id, title: f.label, style: 'font-family:"' + f.id + '"', text: 'Signature' })));
+    FONTS.forEach((f) => ui.fonts.appendChild(el('button', { type: 'button', class: 'ls-font', 'data-font': f.id, title: f.label, style: 'font-family:"' + f.id + '", cursive !important', text: 'Signature' })));
 
     const typeRow = el('div', {}, [el('div', { class: 'ls-row' }, [ui.typed]), el('div', { class: 'ls-row' }, [ui.fonts])]);
     const drawRow = el('div', {}, [ui.pad, el('div', { class: 'ls-row' }, [ui.clear, el('span', { class: 'ls-small', text: 'Sign with your mouse, trackpad or finger.' })])]);

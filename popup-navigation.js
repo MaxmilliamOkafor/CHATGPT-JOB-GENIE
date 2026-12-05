@@ -166,6 +166,32 @@ document.addEventListener('DOMContentLoaded', () => {
     preview.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(save, 900); });
     preview.addEventListener('blur', () => { clearTimeout(timer); save(); });
   }
+  if (docsCard) {
+    const head = el('div', 'jg-doc-head');
+    const cap = el('span', 'jg-doc-cap', 'Last tailored');
+    const job = el('span', 'jg-doc-job', '');
+    head.append(cap, job);
+    docsCard.prepend(head);
+    const paint = () => {
+      const v = docsCard.getAttribute('data-stale') || '';
+      const t = v.replace(/^Last tailored:\s*/i, '').replace(/^From your last tailored job$/i, '');
+      job.textContent = t;
+      head.hidden = !t;
+      docsCard.classList.toggle('jg-has-head', !!t);
+    };
+    const markCurrent = () => {
+      const t = job.textContent.trim().toLowerCase();
+      document.querySelectorAll('#historyList .history-item').forEach((row) => {
+        const rt = (row.querySelector('.history-item-title') || {}).textContent || '';
+        row.classList.toggle('jg-current', !!t && rt.trim().toLowerCase() === t);
+      });
+    };
+    const hl = document.getElementById('historyList');
+    if (hl) new MutationObserver(markCurrent).observe(hl, { childList: true });
+    new MutationObserver(markCurrent).observe(job, { childList: true, characterData: true, subtree: true });
+    new MutationObserver(paint).observe(docsCard, { attributes: true, attributeFilter: ['data-stale'] });
+    paint();
+  }
   flatten(move($('#historyPanel'), docs), 'Recent jobs');
   move($('.stats-card'), docs);
 
@@ -181,7 +207,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   const onOff = section('', fu);
   move(fuRow, onOff);
-  onOff.appendChild(el('p', 'setting-help', 'After each application, sends the recruiter a short note with your CV and cover letter. When an address needs checking, the note opens in Gmail for you to send.'));
+  onOff.appendChild(el('p', 'setting-help', 'After you apply, sends the recruiter a short note with your CV and cover letter.'));
   move(card('recipient'), fu);
   move(card('message template'), fu);
 
@@ -214,7 +240,60 @@ document.addEventListener('DOMContentLoaded', () => {
     tplSelect.addEventListener('change', draw);
     draw();
   }
-  move(card('is this working'), fu);
+  // The variables are a tool for editing, not content: folded under one
+  // line until wanted.
+  const tokens = $('#followupTokens');
+  if (tokens) {
+    const vars = el('details', 'jg-vars');
+    vars.appendChild(el('summary', '', 'Insert a variable'));
+    tokens.parentNode.insertBefore(vars, tokens);
+    vars.appendChild(tokens);
+    const saveBtn0 = $('#followupSaveBtn'), resetBtn0 = $('#followupResetBtn');
+    const bar0 = $('#followupNewBtn') && $('#followupNewBtn').parentNode;
+    if (resetBtn0 && bar0) { const oldRow = resetBtn0.parentNode; bar0.appendChild(resetBtn0); resetBtn0.textContent = 'Reset'; resetBtn0.title = 'Bring back the built-in templates'; if (saveBtn0) { const tools = el('div', 'jg-tplbar'); vars.parentNode.insertBefore(tools, vars); tools.append(vars, saveBtn0);  } if (oldRow && !oldRow.children.length) oldRow.remove(); }
+    const bodyHint = $('label[for="followupBody"] .fu-hint');
+    if (bodyHint) bodyHint.remove();
+  }
+    move(card('is this working'), fu);
+  {
+    const sendRow = document.querySelector('.jg-send');
+    const compose = document.getElementById('followupComposeBtn');
+    if (sendRow && compose && compose.parentNode !== sendRow) {
+      const oldRow = compose.parentNode;
+      const oldNote = oldRow.nextElementSibling;
+      sendRow.appendChild(compose);
+      compose.textContent = 'Open in Gmail';
+      if (oldNote && oldNote.classList.contains('fu-note')) oldNote.remove();
+      if (!oldRow.children.length) oldRow.remove();
+      const note = sendRow.nextElementSibling;
+      if (note && note.classList.contains('fu-note')) note.textContent = 'Send uses your connected Gmail. Open in Gmail lets you check it and press Send yourself.';
+    }
+  }
+  const subj = document.getElementById('followupSubject');
+  if (subj && subj.tagName === 'TEXTAREA') {
+    subj.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+    subj.addEventListener('input', () => { if (/\n/.test(subj.value)) subj.value = subj.value.replace(/\s*\n\s*/g, ' '); });
+  }
+
+  // Off: the cards below rest, so nothing reads as active when it is not.
+  const fuShade = () => fu.classList.toggle('jg-fu-off', !!fuToggle && !fuToggle.checked);
+  if (fuToggle) { fuToggle.addEventListener('change', fuShade); fuShade(); setTimeout(fuShade, 800); }
+
+  // A file name has no spaces: let it break after each underscore so the
+  // whole name shows on two lines instead of breaking mid-word.
+  for (const id of ['cvFileName', 'coverFileName']) {
+    const n = document.getElementById(id);
+    if (!n) continue;
+    const soft = () => {
+      const t = n.textContent;
+      // Shown with spaces so it wraps between words; the file itself keeps
+      // its real name (the downloads read it from the run, not from here).
+      const kind = id === 'cvFileName' ? 'CV' : 'Cover letter';
+      if (t && t !== kind) { n.title = t; n.dataset.file = t; n.textContent = kind; }
+    };
+    new MutationObserver(soft).observe(n, { childList: true, characterData: true, subtree: true });
+    soft();
+  }
 
   // ---- SETTINGS: everything else, flat -----------------------------------
   const settings = panels.settings;
@@ -294,7 +373,69 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   const profile = section('Your profile', settings);
   profile.id = 'jgSec-profile';
-  move(location, profile);
+    move(location, profile);
+  // What only you can answer lives under Your profile (5 Dec 2026):
+  // career focus, stories and screening answers. Automation keeps what
+  // runs on its own, in headed groups.
+  {
+    const take = (sel) => { const n = automation.querySelector(sel); return n ? (n.closest('#jgSec-automation > *') || n) : null; };
+    const start = take('.career-focus-setting');
+    const end = automation.querySelector(':scope > .letter-style-setting');
+    if (start && end) {
+      const moving = [];
+      for (let n = start; n && n !== end; n = n.nextElementSibling) moving.push(n);
+      moving.forEach((n) => profile.appendChild(n));
+    }
+    const head = (text, before) => { if (!before) return; const h = el('h3', 'jg-sub', text); before.parentNode.insertBefore(h, before); };
+    const sHelp = [...profile.querySelectorAll(':scope > .setting-help')].find((p) => /Every form uses these/.test(p.textContent));
+    const sHead = profile.querySelector(':scope > .screening-answers-setting');
+    if (sHelp && sHead) sHead.after(sHelp);
+    const loc = profile.querySelector('.location-setting');
+    if (loc) {
+      const v = el('p', 'jg-value', '');
+      v.id = 'jgLocationValue';
+      loc.querySelector('.setting-label')?.after(v);
+      chrome.storage.local.get(['ats_profile', 'ua_profile']).then((r) => {
+        let p = r.ats_profile || {}; if (typeof p === 'string') { try { p = JSON.parse(p); } catch (e) { p = {}; } }
+        const u = r.ua_profile || {};
+        const city = u.city || p.city || '', country = u.country || p.country || '';
+        const where = [city, country].filter(Boolean).join(', ') || p.location || '';
+        v.textContent = where || 'Not set on your profile yet';
+      }).catch(() => {});
+    }
+    // The saved answers card reads as part of the page.
+    const saved = [...profile.querySelectorAll(':scope > .jg-card')].find((c) => /Saved screening answers/.test(c.textContent));
+    if (saved) saved.classList.add('jg-flatcard');
+    const aboutHead = el('h3', 'jg-sub jg-sub-strong', 'About you');
+    if (loc) loc.before(aboutHead);
+    head('Tailoring', automation.querySelector(':scope > .auto-trigger-setting'));
+    head('Cover letter look', automation.querySelector(':scope > .letter-style-setting'));
+    const lsHead = automation.querySelector(':scope > .letter-style-setting');
+    if (lsHead) lsHead.hidden = true;
+    const splitAccent = () => {
+      const color = document.querySelector('#letterStyleSetting input[type=color]');
+      if (!color || color.dataset.jgRow) return !!color;
+      const row = color.closest('.ls-row');
+      const label = [...row.children].find((n) => n.tagName === 'SPAN' && /accent/i.test(n.textContent));
+      const own = el('div', 'ls-row');
+      if (label) own.appendChild(label);
+      own.appendChild(color);
+      row.after(own);
+      color.dataset.jgRow = '1';
+      const hex = el('span', 'jg-hex', '');
+      const showHex = () => { hex.textContent = String(color.value || '').toUpperCase(); };
+      color.after(hex); color.addEventListener('input', showHex); showHex();
+      own.classList.add('jg-accent-row');
+      // The signature styles show your own name, not the word "Signature".
+      const name = document.querySelector('#letterStyleSetting .ls-input');
+      const paintFonts = () => document.querySelectorAll('#letterStyleSetting .ls-font').forEach((b) => { b.textContent = (name && name.value.trim()) || 'Signature'; });
+      if (name) { name.addEventListener('input', paintFonts); paintFonts(); setTimeout(paintFonts, 600); }
+      return true;
+    };
+    if (!splitAccent()) { let n = 0; const iv = setInterval(() => { if (splitAccent() || ++n > 20) clearInterval(iv); }, 250); }
+    head('Autofill', automation.querySelector(':scope > .autofill-setting'));
+  }
+
 
   // Saved screening answers, kept from the previous layout.
   const answers = el('div', 'jg-card');
@@ -314,6 +455,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const status = el('p', 'setting-help');
   status.setAttribute('role', 'status');
   answers.append(aHead, aHelp, question, answer, saveBtn, status);
+  const canSave = () => { saveBtn.disabled = !(question.value.trim() && answer.value.trim()); };
+  question.addEventListener('input', canSave); answer.addEventListener('input', canSave); canSave();
   profile.appendChild(answers);
   saveBtn.addEventListener('click', async () => {
     const q = question.value.trim(), a = answer.value.trim();
@@ -337,14 +480,40 @@ document.addEventListener('DOMContentLoaded', () => {
   const more = section('More tools', settings);
   more.id = 'jgSec-more';
 
-  for (const [id, label] of [['connections', 'Overview'], ['people', 'People'], ['email', 'Email'], ['ai', 'AI'],
-    ['automation', 'Automation'], ['profile', 'Profile'], ['account', 'Account'], ['more', 'Tools']]) {
-    const b = el('button', 'jg-jump-chip', label);
-    b.type = 'button';
-    b.dataset.sec = 'jgSec-' + id;
-    b.addEventListener('click', () => reveal(document.getElementById('jgSec-' + id)));
-    jump.appendChild(b);
+  // ONE LEVEL OF NAVIGATION (5 Dec 2026). Settings opens on one list:
+  // what is connected, then every part of Settings as a row. A row opens
+  // its part, with a way back. No second bar of tabs under the first.
+  // The services above already open AI, Email and Recruiter search; the
+  // list below holds the rest, so nothing is listed twice.
+  const PARTS = [
+    ['profile', 'Your profile', 'Location, career focus, stories and answers'],
+    ['automation', 'Automation', 'Tailoring, letter look, autofill and logins'],
+    ['email', 'Recruiter email', 'Finding the right address'],
+    ['account', 'Account', 'Signed-in account'],
+    ['more', 'More tools', 'Bulk apply, checks and logs'],
+  ];
+  const ALL_PARTS = PARTS.concat([['ai'], ['people']]);
+  jump.hidden = true;
+  const partsTitle = el('h2', 'jg-group-title', 'Preferences');
+  const partsList = el('div', 'jg-conn jg-nav');
+  for (const [id] of ALL_PARTS) {
+    const sec = document.getElementById('jgSec-' + id);
+    if (!sec) continue;
+    const back = el('button', 'jg-back', 'Settings');
+    back.type = 'button';
+    back.addEventListener('click', () => { pick(connections); window.scrollTo(0, 0); });
+    sec.prepend(back);
   }
+  for (const [id, name, what] of PARTS) {
+    const b = el('button', 'jg-conn-row');
+    b.type = 'button';
+    const text = el('span', 'jg-conn-text');
+    text.append(el('span', 'jg-conn-name', name), el('span', 'jg-conn-what', what));
+    b.append(text, el('span', 'jg-conn-state jg-empty-state', ''), el('span', 'jg-conn-go', '›'));
+    b.addEventListener('click', () => { pick(document.getElementById('jgSec-' + id)); window.scrollTo(0, 0); });
+    partsList.appendChild(b);
+  }
+  connections.append(partsTitle, partsList);
 
   // The Follow-up tab says who finds the recipient and what sends the
   // note, with the same one click to set either up.
@@ -383,7 +552,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.scrollTo(0, 0);
   };
   tabs.forEach((t, i) => {
-    t.addEventListener('click', () => show(idOf(t)));
+    t.addEventListener('click', () => { show(idOf(t)); if (idOf(t) === 'settings') pick(connections); });
     t.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
       const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];

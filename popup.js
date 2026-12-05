@@ -966,7 +966,18 @@ class ATSTailor {
       const saved = document.getElementById('screeningSaved');
       chrome.storage.local.get(['ua_profile', 'ats_profile'], (r) => {
         const mine = (r && r.ua_profile) || {}, site = (r && r.ats_profile) || {};
-        boxes.forEach((b) => { const v = mine[b.dataset.key] ?? site[b.dataset.key]; if (v != null && v !== '') b.value = String(v); });
+        boxes.forEach((b) => {
+          let v = mine[b.dataset.key] ?? site[b.dataset.key];
+          if (v == null || v === '') return;
+          // The website keeps some answers as true / false; the list says Yes / No.
+          if (b.tagName === 'SELECT') {
+            const s = String(v).trim().toLowerCase();
+            if (v === true || /^(true|yes|y)$/.test(s)) v = 'Yes';
+            else if (v === false || /^(false|no|n)$/.test(s)) v = 'No';
+            if (![...b.options].some((o) => o.value === String(v))) return;
+          }
+          b.value = String(v);
+        });
       });
       let st = null;
       const save = () => {
@@ -7407,7 +7418,7 @@ class ATSTailor {
       this.addToHistory(this.currentJob);
     } else {
       if (titleEl) titleEl.textContent = 'No job detected';
-      if (companyEl) companyEl.textContent = 'Open a job posting and it shows here';
+      if (companyEl) companyEl.textContent = 'Open a job posting to see it here.';
       if (locationEl) locationEl.textContent = '';
       // Said once, in the title: no red badge for an ordinary empty state.
       if (noJobBadge) noJobBadge.classList.add('hidden');
@@ -7418,7 +7429,7 @@ class ATSTailor {
       try {
         chrome.storage.local.get(['jg_last_tailored_for']).then((r) => {
           const t = r && r.jg_last_tailored_for && String(r.jg_last_tailored_for.title || '').trim();
-          if (t && document.body.classList.contains('jg-no-job')) ['documentsCard', 'aiMatchAnalysis'].forEach((id) => document.getElementById(id)?.setAttribute('data-stale', 'Last tailored: ' + t.slice(0, 60)));
+          if (t && document.body.classList.contains('jg-no-job')) ['documentsCard', 'aiMatchAnalysis'].forEach((id) => document.getElementById(id)?.setAttribute('data-stale', 'Last tailored: ' + t));
         }).catch(() => {});
       } catch (e) {}
       if (editBtn) editBtn.classList.add('hidden');
@@ -7450,12 +7461,38 @@ class ATSTailor {
       list.innerHTML = '<p class="history-empty">No recent jobs.</p>';
       return;
     }
-    list.innerHTML = history.slice(0, 10).map(h => `
-      <div class="history-item" title="${h.url}">
-        <div class="history-item-text"><div class="history-item-title" title="${this.escapeHtml(h.title || 'Job')}">${this.escapeHtml(h.title || 'Job')}</div><div class="history-item-company">${this.escapeHtml(h.company || '')}</div></div>
-        <span class="history-item-score" title="Keyword match">${h.matchScore || 0}% match</span>
-      </div>
-    `).join('');
+    // One row per job: the same posting tailored twice (or reached by two
+    // URLs) is listed once, newest first. The right column says when, the
+    // thing that tells the rows apart; a coverage under 100% is added.
+    const seen = new Set();
+    const rows = history.slice().sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).filter((h) => {
+      const k = String(h.title || '').toLowerCase().replace(/\s+/g, ' ').trim() + '|' + String(h.company || '').toLowerCase().trim();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    }).slice(0, 10);
+    const ago = (t) => {
+      if (!t) return '';
+      const m = Math.round((Date.now() - t) / 60000);
+      if (m < 1) return 'Just now';
+      if (m < 60) return m + 'm ago';
+      const h = Math.round(m / 60);
+      if (h < 24) return h + 'h ago';
+      const d = Math.round(h / 24);
+      return d === 1 ? 'Yesterday' : d < 7 ? d + ' days ago' : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    };
+    list.innerHTML = rows.map(h => {
+      const score = Number(h.matchScore) || 0;
+            void score;
+      const right = ago(h.timestamp);
+      // Some boards glue the place onto the title ("AnalyticsDublin").
+      const title = String(h.title || 'Job').replace(/([a-z\)])((?:Dublin|Cork|Galway|Limerick|Belfast|London|Manchester|Edinburgh|Berlin|Munich|Paris|Amsterdam|Madrid|Barcelona|Lisbon|Warsaw|Vienna|Zurich|Stockholm|Remote|New York|San Francisco|Toronto)(?:,.*)?)$/, '$1, $2');
+      return `
+      <div class="history-item" title="${this.escapeHtml(h.url || '')}">
+        <div class="history-item-text"><div class="history-item-title">${this.escapeHtml(title)}</div><div class="history-item-company">${this.escapeHtml(h.company || '')}</div></div>
+        <span class="history-item-score">${this.escapeHtml(right)}</span>
+      </div>`;
+    }).join('');
   }
 
   /**
@@ -12784,6 +12821,11 @@ class ATSTailor {
     if (this._jobTabId) { try { tab = await chrome.tabs.get(this._jobTabId); } catch (e) { tab = null; } }
     if (!tab) { try { [tab] = await chrome.tabs.query({ active: true, currentWindow: true }); } catch (e) {} }
     if (!tab || !tab.id || !/^https?:/i.test(tab.url || '')) return { state: 'no-tab' };
+    const forOther = await this._docsForAnotherJob(tab.url);
+    if (forOther) {
+      say('Your CV and cover letter were tailored for ' + forOther + '. Tailor this job first, then fill the form.', false);
+      return { state: 'other-job', job: forOther };
+    }
     const st = await chrome.storage.local.get(['jg_fill_after_tailor']);
     if (st.jg_fill_after_tailor === false && !opts.force) {
       say('Your CV and cover letter are attached. Filling the form after tailoring is switched off.', true);
@@ -12849,6 +12891,25 @@ class ATSTailor {
     }, 1500);
   }
 
+  // WHICH JOB THESE FILES ARE FOR (Recruitee, Hostaway, 4 Dec 2026): the
+  // last job's CV and letter (SPD's) went onto Hostaway's form. The job
+  // they were tailored for is kept with them; a tab on another posting, or
+  // on another site altogether, gets nothing.
+  async _docsForAnotherJob(tabUrl) {
+    try {
+      const st = await chrome.storage.local.get(['jg_last_tailored_for']);
+      const f = st.jg_last_tailored_for || {};
+      const a = String(f.url || ''), b = String(tabUrl || '');
+      if (!a || !b) return '';
+      const Q = window.BulkQueue;
+      if (Q && Q.samePosting && Q.samePosting(a, b)) return '';
+      const host = (u) => { try { return new URL(u).hostname.replace(/^(?:www|apply|jobs|careers|job-boards|boards)\./, ''); } catch (e) { return ''; } };
+      const id = (a.match(/\d{6,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}|[A-Z0-9]{10}/) || [])[0];
+      const other = (Q && Q.anotherPosting && Q.anotherPosting(a, b)) || (host(a) !== host(b) && !(id && b.indexOf(id) !== -1));
+      return other ? (f.title || 'another job') : '';
+    } catch (e) { return ''; }
+  }
+
   async attachBothDocuments() {
     // ONE STUCK ATTACH NEVER BLOCKS THE NEXT (Workable, 4 Dec 2026): an
     // attach that never finished made every later one wait on it for ever,
@@ -12871,6 +12932,13 @@ class ATSTailor {
         if (this._jobTabUrl && tab.url && Q && Q.anotherPosting && Q.anotherPosting(this._jobTabUrl, tab.url)) {
           const msg = 'Not attached: the tab has moved on to another job. These files were tailored for ' + (this.currentJob?.title || 'the job you tailored') + '.';
           this.audit('attach', msg, { tailoredFor: this._jobTabUrl, tabNow: tab.url }, 'warning');
+          this.showToast(msg, 'error');
+          return { success: false, movedOn: true, message: msg };
+        }
+        const forOther = await this._docsForAnotherJob(tab.url);
+        if (forOther) {
+          const msg = 'Not attached: these files were tailored for ' + forOther + '. Tailor this job first.';
+          this.audit('attach', msg, { tabNow: tab.url }, 'warning');
           this.showToast(msg, 'error');
           return { success: false, movedOn: true, message: msg };
         }
