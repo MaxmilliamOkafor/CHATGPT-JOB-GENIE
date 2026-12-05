@@ -944,6 +944,26 @@
       return v == null ? m : v;
     });
   }
+  // A description keeps its paragraphs, headings and list items on their own
+  // lines: flattened, "What you'll do" + "Set direction" read "doSet", and
+  // the keyword step could not tell the role from the company pitch.
+  function _stripHtmlBlocks(html) {
+    let s = String(html || '');
+    if (/&lt;\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^&]*&gt;/i.test(s)) {
+      s = s.replace(/&lt;(\/?(?:p|div|li|ul|ol|br|span|strong|b|em|i|u|h[1-6]|a|table|tr|td)\b[^&]*?)&gt;/gi, '<$1>');
+    }
+    return _entities(s
+      .replace(/<li\b[^>]*>/gi, '\n- ')
+      .replace(/<\/(p|div|li|ul|ol|h[1-6]|tr|section|article|blockquote)[^>]*>/gi, '\n')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]+>/g, ''))
+      .replace(/[ \t\u00a0]+/g, ' ')
+      .replace(/ *\n */g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .replace(/\n{2,}- /g, '\n- ')
+      .trim();
+  }
+
   function _stripHtml(html) {
     let s = String(html || '');
     // Some careers sites escape the markup itself ("&lt;p&gt;"). Unescape
@@ -985,7 +1005,7 @@
           if (!_stripHtml(p.title) || !_stripHtml(p.description)) continue;
           out.found = true;
           if (!out.title) out.title = _stripHtml(p.title);
-          if (!out.description) out.description = _stripHtml(p.description);
+          if (!out.description) out.description = _stripHtmlBlocks(p.description);
           if (!out.company) {
             const ho = p.hiringOrganization;
             out.company = _stripHtml(typeof ho === 'string' ? ho : (ho && ho.name));

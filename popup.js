@@ -1581,6 +1581,12 @@ class ATSTailor {
       try {
         const p = this._cachedProfile || this.profileInfo || {};
         const g = this.generatedDocuments;
+        // AI APPLY'S ENGINE HAS THE LAST WORD ON THE CV (5 Dec 2026). The
+        // passes below were written for raw model output: run over the
+        // engine's CV they trimmed bullets back to five a job, put
+        // "(Tradeoffs)" back in brackets and rewrote the summary as
+        // "experience across AI and GitHub". The letter is still finished.
+        const engineCv = g.engineCv && g.cv === g.engineCv ? g.cv : null;
         // The candidate's own words, so a tool the tailoring added to a
         // bullet's list (one never named in the profile) can be told apart.
         // professional_experience is where the website saves your bullets.
@@ -1744,14 +1750,16 @@ class ATSTailor {
         // AI APPLY'S FORMAT, LAST (Max, 3 Dec): the summary says who, how long
         // and where; the letter is "Dear <Company> team," and AI Apply's four
         // paragraphs, built only from the bullets this CV states.
+        if (engineCv) { g.cv = engineCv; g.engineCv = engineCv; }
         if (typeof AiApplyFormat !== 'undefined') {
           const job = this.currentJob || {};
-          try { if (g.cv) g.cv = AiApplyFormat.summary(g.cv, { jobDescription: job.description || job.jdText || '' }).text; } catch (e) { console.warn('[ATS Tailor] AI Apply summary skipped:', e && e.message); }
+          try { if (g.cv && !engineCv) g.cv = AiApplyFormat.summary(g.cv, { jobDescription: job.description || job.jdText || '' }).text; } catch (e) { console.warn('[ATS Tailor] AI Apply summary skipped:', e && e.message); }
           try {
             if (g.coverLetter && g.cv) {
               const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
               const r = AiApplyFormat.letter(g.coverLetter, { cv: g.cv, jobTitle: job.title || '', company: job.company || '',
-                jobDescription: job.description || job.jdText || '', contactName: job.contactName || '', name });
+                jobDescription: job.description || job.jdText || '', contactName: job.contactName || '', name,
+                needs: engineCv && Array.isArray(g.engineCovered) ? g.engineCovered : undefined });
               if (r.rebuilt) g.coverLetter = r.text;
             }
           } catch (e) { console.warn('[ATS Tailor] AI Apply letter skipped:', e && e.message); }
@@ -1771,6 +1779,7 @@ class ATSTailor {
           return line.split(' | ').map(part => /^[+()\d][\d\s()+.-]{6,}$/.test(part.trim()) ? phone : part).join(' | ');
         }).join('\n');
       }
+      if (key === 'cv' && this.generatedDocuments.engineCv && this.generatedDocuments.cv === this.generatedDocuments.engineCv) this.generatedDocuments.engineCv = text;
       this.generatedDocuments[key] = text;
     }
   }
@@ -3421,15 +3430,14 @@ class ATSTailor {
     if (!el || typeof FollowupEmail === 'undefined') return;
     try {
       const [ok, mode] = await Promise.all([FollowupEmail.isConnected(), FollowupEmail.authMode()]);
-      const via = mode === 'runtime' ? 'Client ID stored on this device'
-        : mode === 'manifest' ? 'Client ID from manifest' : '';
+      const via = '';
       let cls = 'is-warn';
       let title = 'Not connected';
       let sub = 'Click Connect Gmail to authorise.';
       if (ok) {
         cls = 'is-ok';
         title = 'Connected';
-        sub = 'Sends from your own account' + (via ? ' · ' + via : '');
+        sub = 'Sends from your own Gmail account' + (via ? ' · ' + via : '');
       } else if (mode === 'unconfigured') {
         title = 'Not configured';
         sub = 'Paste a client ID below, then Connect.';
@@ -10870,6 +10878,36 @@ class ATSTailor {
         }
       }
 
+      // AI APPLY'S TAILORING ENGINE, LAST (Max, 5 Dec 2026: "use AI Apply's
+      // full tailoring engine, the right keywords from the JD, added to the
+      // CV correctly"). The keywords come from the role only, never the
+      // company pitch, the benefits or the footer; every bullet of every job
+      // stays, the ones that prove the job's keywords first, with the
+      // keyword written into the bullet that proves it; Skills lead with the
+      // job's backed keywords and hold nothing the profile lacks; the score
+      // counts what is really on the page.
+      try {
+        if (window.AiApplyEngine && this.generatedDocuments.cv) {
+          const job = this.currentJob || {};
+          const r = window.AiApplyEngine.tailor(this.generatedDocuments.cv, job.description || job.jdText || '',
+            { title: job.title || '', company: job.company || '', profile: p });
+          if (r && r.text && r.text.length > 400) {
+            this.generatedDocuments.cv = r.text;
+            this.generatedDocuments.engineCv = r.text;
+            this.generatedDocuments.matchScore = r.score;
+            this.generatedDocuments.matchedKeywords = r.covered;
+            this.generatedDocuments.missingKeywords = r.missing;
+            this.generatedDocuments.jobKeywords = r.keywords;
+            this.generatedDocuments.engineCovered = r.covered;
+            // The panel's chips show the role's keywords, not the posting-wide list.
+            this.generatedDocuments.keywords = { all: r.keywords.slice(), highPriority: r.keywords.slice(0, 8),
+              mediumPriority: r.keywords.slice(8), lowPriority: [], source: 'aiapply-engine' };
+            const sum = /\n(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)\n([^\n]+)/.exec(r.text);
+            if (sum) this.generatedDocuments.professionalSummary = sum[1].trim();
+          }
+        }
+      } catch (e) { console.warn('[ATS Tailor] AI Apply engine skipped:', e && e.message); }
+
       // CRITICAL: Sanitise the structuredCv before PDF generation (all paths)
       this.sanitizeStructuredCV();
 
@@ -11351,7 +11389,12 @@ class ATSTailor {
           // it: if the PDF pipeline ever drops a term again, it shows
           // here and says so, instead of being hidden by a second
           // opinion.
-          if (atsPackage.coverage && atsPackage.coverage.total > 0) {
+          // AI Apply's engine measured the CV against the ROLE's keywords
+          // (5 Dec 2026); this package counts the old posting-wide list
+          // (English, SAP, Notion...), so its number would replace an honest
+          // score with a padded 100%.
+          const engineScored = !!(this.generatedDocuments.engineCv && Array.isArray(this.generatedDocuments.jobKeywords) && this.generatedDocuments.jobKeywords.length);
+          if (!engineScored && atsPackage.coverage && atsPackage.coverage.total > 0) {
             const c = atsPackage.coverage;
             if (c.score < this.generatedDocuments.matchScore) {
               console.warn('[ATS Tailor] PDF pipeline lost coverage: reviewed '

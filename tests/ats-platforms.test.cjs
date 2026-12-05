@@ -16,7 +16,7 @@ for (const platform of ats.list()) {
 const doc = data => ({querySelectorAll: () => data.map(textContent => ({textContent}))});
 test('JSON-LD recovers after malformed script and reads nested graph', () => {
   const result = ats.fromJobPostingLd(doc(['{bad', JSON.stringify({'@graph': [{'@type':['Thing','JobPosting'], title:'Engineer', description:'<p>Build services</p><p>Test systems</p>', hiringOrganization:{name:'Example'}, identifier:{value:'123'}}]})]));
-  assert.equal(result.title, 'Engineer'); assert.equal(result.description, 'Build services Test systems'); assert.equal(result.jobId, '123');
+  assert.equal(result.title, 'Engineer'); assert.equal(result.description.replace(/\n- /g, ' ').replace(/\s+/g, ' '), 'Build services Test systems'); assert.ok(/\n/.test(result.description), 'the description keeps its lines'); assert.equal(result.jobId, '123');
 });
 test('JSON-LD never merges separate postings', () => {
   const result = ats.fromJobPostingLd(doc([JSON.stringify([{'@type':'JobPosting',title:'Wrong title'}, {'@type':'JobPosting',title:'Correct title',description:'Correct description'}])]));

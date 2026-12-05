@@ -59,12 +59,14 @@ t('no sentence the CV does not state: every "I ..." clause quotes a CV bullet', 
 
 // PDFs
 const cvPdf = A.buildCv(S.text);
-t('the CV PDF uses Times, as AI Apply does', /\/BaseFont \/Times-Roman/.test(cvPdf) && /\/BaseFont \/Times-Bold/.test(cvPdf));
-t('every word in slate navy #2E3D50', /0\.180 0\.239 0\.314 rg/.test(cvPdf) && !/0 0 0 rg BT/.test(cvPdf));
-t('"Role | Company" and the dates are real text', cvPdf.includes('(Software Engineer | Meta)') && cvPdf.includes('(01/2023 to Present)'));
-t('AI Apply\'s headings', ['(SUMMARY)', '(EXPERIENCE)', '(SKILLS)', '(LANGUAGES)', '(EDUCATION)'].every((h) => cvPdf.includes(h)));
-t('the phone in the header is +353 87 426 1508', cvPdf.includes('(+353 87 426 1508)'));
+t('the CV PDF uses AI Apply\'s blue template: Helvetica, italics for the company', ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique'].every((f) => cvPdf.includes('/BaseFont /' + f + ' ')));
+t('headline, headings and rules in navy #2B4C7E, body near-black', /0\.169 0\.298 0\.494 rg/.test(cvPdf) && /0\.114 0\.114 0\.122 rg/.test(cvPdf) && !/0 0 0 rg BT/.test(cvPdf));
+t('role, company and dates are real text ("Jan 2023 – Present")', cvPdf.includes('(Software Engineer)') && cvPdf.includes('( \xB7 Meta)') && cvPdf.includes('(Jan 2023 \x96 Present)'));
+t('AI Apply\'s headings', ['(PROFILE)', '(EXPERIENCE)', '(SKILLS)', '(LANGUAGES)', '(EDUCATION)'].every((h) => cvPdf.includes(h)));
+t('the phone in the header is +353 87 426 1508, with no Email: or Phone: label', cvPdf.includes('+353 87 426 1508') && !/\((?:[^)]*\xB7 )?(?:Email|Phone):/.test(cvPdf));
 t('no typed icon or separator glyph between contact items', !/\((?:\||\x95)\)/.test(cvPdf));
+const classic = A.buildCv(S.text, { style: 'classic' });
+t('the older Times template is kept as "classic"', /\/BaseFont \/Times-Roman/.test(classic) && /0\.180 0\.239 0\.314 rg/.test(classic) && classic.includes('(Software Engineer | Meta)'));
 const lPdf = A.buildLetter(L, {});
 t('the letter PDF: name in navy blue, P: and E: in grey', /0\.102 0\.239 0\.400 rg \/F2 24 Tf/.test(lPdf) && lPdf.includes('(P:)') && lPdf.includes('(E:)') && lPdf.includes('(+353 87 426 1508)'));
 t('every text object sets its own word spacing', (lPdf.match(/BT /g) || []).length === (lPdf.match(/ Tw /g) || []).length);

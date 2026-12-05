@@ -105,7 +105,7 @@
 
   function parseCv(text) {
     const lines = String(text || '').replace(/\r/g, '').split('\n');
-    const cv = { name: '', headline: '', contact: [], sections: [] };
+    const cv = { name: '', headline: '', contact: [], contactLines: [], sections: [] };
     let i = 0;
     while (i < lines.length && !lines[i].trim()) i++;
     cv.name = (lines[i++] || '').trim();
@@ -116,6 +116,7 @@
       const looksContact = segs.length > 1 || /@|\+?\d{6,}|linkedin|github|https?:|\.\w{2,}\//i.test(l);
       if (n === 0 && !looksContact) { cv.headline = l; return; }
       segs.forEach((s) => cv.contact.push(s));
+      cv.contactLines.push(segs);
     });
     let cur = null;
     for (; i < lines.length; i++) {
@@ -190,9 +191,9 @@
     const c = { y: top, pages };
     const ops = () => pages[pages.length - 1];
     c.need = (h) => { if (c.y + h > H - bottom) { pages.push([]); c.y = top; return true; } return false; };
-    c.text = (x, s, size, font, colour, wordSpace) => {
+    c.text = (x, s, size, font, colour, wordSpace, charSpace) => {
       if (!s) return;
-      ops().push('BT ' + colour + ' rg /F' + font + ' ' + size + ' Tf ' + (wordSpace || 0).toFixed(3) + ' Tw ' + x.toFixed(2) + ' ' + (H - c.y).toFixed(2) + ' Td (' + esc(s) + ') Tj ET');
+      ops().push('BT ' + colour + ' rg /F' + font + ' ' + size + ' Tf ' + (wordSpace || 0).toFixed(3) + ' Tw ' + (charSpace || 0).toFixed(2) + ' Tc ' + x.toFixed(2) + ' ' + (H - c.y).toFixed(2) + ' Td (' + esc(s) + ') Tj ET');
     };
     c.rect = (x, yTop, w, h, colour) => ops().push(colour + ' rg ' + x.toFixed(2) + ' ' + (H - yTop - h).toFixed(2) + ' ' + w.toFixed(2) + ' ' + h.toFixed(2) + ' re f');
     c.dot = (x, yTop, r, colour) => {
@@ -204,8 +205,197 @@
     return c;
   }
 
-  // ---- the CV --------------------------------------------------------------
-  function buildCv(text) {
+  // ---- the CV, AI Apply's newer blue template (Max, 5 Dec 2026) -----------
+  // Measured from the n8n CV AI Apply wrote for Max: Helvetica/Arial, the
+  // name large and left-aligned in near-black, the headline in bold navy
+  // (#2B4C7E), contact items in grey joined by middle dots, section headings
+  // in navy capitals with a navy rule under them, "Role · Company" with the
+  // company in italics and the dates grey and right-aligned ("Jan 2023 –
+  // Present"), small round bullets with a hanging indent. A little more
+  // leading than AI Apply's (its page reads as a wall of text), still 2 pages.
+  const HR = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+  const HB = [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
+  const B_NAVY = '0.169 0.298 0.494';      // #2B4C7E
+  const B_INK = '0.114 0.114 0.122';       // #1D1D1F
+  const B_GREY = '0.290 0.290 0.302';      // #4A4A4D
+  const B_SOFT = '0.200 0.200 0.200';      // #333333, the company in italics
+  function hw(text, size, bold) {
+    const t = bold ? HB : HR;
+    let w = 0;
+    for (const ch of String(text)) {
+      const c = ch.charCodeAt(0);
+      w += c === 0x95 ? 350 : c === 0x96 ? 556 : c === 0xB7 ? 278 : c >= 32 && c <= 126 ? t[c - 32] : 556;
+    }
+    return w / 1000 * size;
+  }
+  function hwrap(text, maxW, size, bold) {
+    const words = ansi(text).trim().split(/\s+/).filter(Boolean);
+    const out = []; let cur = '';
+    for (const w of words) {
+      const cand = cur ? cur + ' ' + w : w;
+      if (!cur || hw(cand, size, bold) <= maxW) { cur = cand; continue; }
+      out.push(cur); cur = w;
+    }
+    if (cur) out.push(cur);
+    return out.length ? out : [''];
+  }
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  // "01/2023 to Present" -> "Jan 2023 \x96 Present" (an en dash in WinAnsi)
+  function wordDates(s) {
+    if (!s) return '';
+    return dates(s).split(' to ').map((p) => {
+      const m = /^(\d{2})\/(\d{4})$/.exec(p.trim());
+      return m ? MONTHS[+m[1] - 1] + ' ' + m[2] : p.trim();
+    }).join(' \x96 ');
+  }
+
+  function buildCvBlue(text, fit) {
+    const F = fit || { body: 9.4, lead: 12.6, gap: 3.4, role: 14 };
+    const cv = parseCv(text);
+    const L = 42.75, R = W - 42.75, TW = R - L;
+    const c = canvas(40, 36);
+    const BODY = F.body, LEAD = F.lead, SMALL = 8.8;
+    const F_R = 1, F_B = 2, F_I = 3;
+    // Name, headline, contact line: all left-aligned
+    c.y = 52;
+    c.text(L, ansi(cv.name), 19.5, F_B, B_INK);
+    c.y += 18;
+    if (cv.headline) { hwrap(cv.headline, TW, 9.6, true).forEach((ln) => { c.text(L, ln, 9.6, F_B, B_NAVY); c.y += 12; }); }
+    const SEP = ' \xB7 ';
+    const clean = (s) => {
+      let v = s.replace(/^(?:e-?mail|phone|tel|mobile)\s*:\s*/i, '').replace(/^https?:\/\/(?:www\.)?/i, '').replace(/\/$/, '');
+      if (PHONE_RE.test(v) && !/@|\//.test(v)) v = phone(v);
+      return v ? ansi(v) : '';
+    };
+    const rows = [];
+    (cv.contactLines && cv.contactLines.length ? cv.contactLines : [cv.contact]).forEach((group) => {
+      let line = '';
+      group.map(clean).filter(Boolean).forEach((s) => {
+        const cand = line ? line + SEP + s : s;
+        if (line && hw(cand, SMALL, false) > TW) { rows.push(line); line = s; } else line = cand;
+      });
+      if (line) rows.push(line);
+    });
+    rows.forEach((r) => { c.text(L, r, SMALL, F_R, B_GREY); c.y += 11; });
+    c.y += 4;
+
+    const heading = (title) => {
+      c.need(60);
+      c.y += 15;
+      c.text(L, ansi(title).toUpperCase(), 9.6, F_B, B_NAVY, 0, 0.9);
+      c.rect(L, c.y + 5, TW, 0.8, B_NAVY);
+      c.y += 19;
+    };
+    const para = (s, x, bold, colour) => {
+      hwrap(s, R - x, BODY, bold).forEach((ln) => { c.need(LEAD); c.text(x, ln, BODY, bold ? F_B : F_R, colour || B_INK); c.y += LEAD; });
+    };
+    const bullet = (s) => {
+      const lines = hwrap(s, R - (L + 11), BODY, false);
+      c.need(LEAD * Math.min(lines.length, 2));
+      c.dot(L + 3, c.y - 3.1, 1.5, B_INK);
+      lines.forEach((ln, n) => { if (n) c.need(LEAD); c.text(L + 11, ln, BODY, F_R, B_INK); c.y += LEAD; });
+      c.y += F.gap;
+    };
+    // "Role · Company" left (company in italics), dates right in grey
+    const roleLine = (role, company, right) => {
+      c.need(LEAD + 26);
+      const rw = right ? hw(right, SMALL + 0.4, false) : 0;
+      const room = TW - rw - 14;
+      const roleW = hw(ansi(role), BODY, true);
+      const sep = company && role ? ' \xB7 ' : '';
+      if (roleW + hw(sep + ansi(company), BODY, false) <= room) {
+        let x = L;
+        if (role) { c.text(x, ansi(role), BODY, F_B, B_INK); x += roleW; }
+        if (company) c.text(x, sep + ansi(company), BODY, F_I, B_SOFT);
+      } else {
+        hwrap(role, room, BODY, true).forEach((ln, n) => { if (n) c.y += LEAD; c.text(L, ln, BODY, F_B, B_INK); });
+        if (company) { c.y += LEAD; c.text(L, ansi(company), BODY, F_I, B_SOFT); }
+      }
+      if (right) c.text(R - rw, right, SMALL + 0.4, F_R, B_GREY);
+      c.y += LEAD + 3;
+    };
+
+    let languages = [];
+    cv.sections.forEach((sec) => {
+      const t = sec.title.toUpperCase();
+      const body = sec.lines;
+      if (/SUMMARY|PROFILE|OBJECTIVE/.test(t)) {
+        heading('Profile');
+        blocks(body).forEach((b) => { para(b.join(' '), L); c.y += 2; });
+      } else if (/EXPERIENCE|EMPLOYMENT|WORK HISTORY/.test(t)) {
+        heading('Experience');
+        blocks(body).forEach((b, n) => {
+          const r = roleOf(b);
+          if (n) c.y += F.role;
+          roleLine(r.role, r.company, r.when ? wordDates(r.when) : '');
+          r.bullets.forEach(bullet);
+        });
+      } else if (/SKILL|COMPETENC|TECHNOLOG/.test(t)) {
+        const groups = [];
+        body.filter((l) => l.trim()).forEach((l) => {
+          const m = /^\s*([A-Z][\w &/+().-]{1,40}):\s*(.+)$/.exec(l);
+          if (m && /^(spoken\s+)?languages?\b|^languages\s*&|citizenship/i.test(m[1])) {
+            languages = m[2].split(/\s*,\s*/).map((x) => x.replace(/\s+-\s+.*$/, '').trim()).filter(Boolean);
+            return;
+          }
+          groups.push(m ? [m[1], m[2]] : ['', l.trim()]);
+        });
+        if (!groups.length) return;
+        heading('Skills');
+        groups.forEach(([label, list]) => {
+          const lab = label ? ansi(label) + ': ' : '';
+          const lw = hw(lab, BODY, true);
+          hwrap(list, TW - lw, BODY, false).forEach((ln, n) => {
+            c.need(LEAD);
+            if (!n && lab) c.text(L, lab, BODY, F_B, B_INK);
+            c.text(L + lw, ln, BODY, F_R, B_INK); c.y += LEAD;
+          });
+          c.y += 3;
+        });
+        if (languages.length) { heading('Languages'); para(languages.join(SEP), L); languages = []; }
+      } else if (/LANGUAGE/.test(t)) {
+        const list = body.join(',').split(/\s*[,|]\s*/).map((x) => x.trim()).filter(Boolean);
+        if (list.length) { heading('Languages'); para(list.join(SEP), L); }
+      } else if (/EDUCATION/.test(t)) {
+        heading('Education');
+        blocks(body).forEach((b, n) => {
+          const ls = b.map((x) => x.trim());
+          const year = ls.find((x) => DATE_RANGE.test(x)) || '';
+          const rest = ls.filter((x) => x !== year);
+          let deg = rest[0] || '', school = '';
+          if (/ \| /.test(deg)) [deg, school] = deg.split(/\s+\|\s+/);
+          else if (rest.length >= 2) school = rest[1];
+          if (n) c.y += 5;
+          roleLine(deg, school, year ? wordDates(year) : '');
+          rest.slice(rest.length >= 2 && !/ \| /.test(rest[0]) ? 2 : 1).forEach((x) => para(x, L, false, B_SOFT));
+        });
+      } else if (/CERTIF/.test(t)) {
+        const list = body.map((l) => l.replace(BULLET, '$1').trim()).filter(Boolean);
+        if (!list.length) return;
+        heading('Certificates');
+        list.forEach(bullet);
+      } else if (/PROJECT/.test(t)) {
+        heading('Projects');
+        blocks(body).forEach((b, n) => {
+          if (n) c.y += 5;
+          b.forEach((l, k) => {
+            const m = BULLET.exec(l);
+            if (m) { bullet(m[1]); return; }
+            const v = l.trim().replace(/https?:\/\/(?:www\.)?/gi, '').replace(/\/(\s|$)/g, '$1');
+            if (k === 0) { c.need(LEAD + 20); c.text(L, ansi(v), BODY, F_B, B_INK); c.y += LEAD + 1; }
+            else para(v, L, false, B_GREY);
+          });
+        });
+      } else {
+        heading(t);
+        body.filter((l) => l.trim()).forEach((l) => { const m = BULLET.exec(l); if (m) bullet(m[1]); else para(l.trim(), L); });
+      }
+    });
+    return fit && fit.count ? c.pages.length : pdfDoc(c.pages, ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique']);
+  }
+
+  // ---- the CV, the older Times template (kept as 'classic') ---------------
+  function buildCvClassic(text) {
     const cv = parseCv(text);
     const L = 15, R = W - 15, TW = R - L;
     const c = canvas(28, 18);
@@ -427,6 +617,10 @@
   const SALES = /\b(pre-?sales|(?:won|win|winning|wrote|writing|led|leading|submitted|supported) (?:\w+ ){0,2}bids?|bids? (?:for|to win|worth|team|process)|tenders?|sales quota|quota|account executive|business development|selling)\b/i;
   function words(s) { return String(s || '').toLowerCase().match(/[a-z][a-z0-9+#.-]{2,}/g) || []; }
   function sentence(bullet) {
+    // The CV's woven bullets ("Drove CI/CD by replacing...") read as plain
+    // first person in the letter ("I replaced..."), never "I drove CI/CD".
+    const UW = (typeof global !== 'undefined' && global.AiApplyEngine && global.AiApplyEngine.unweave) || null;
+    if (UW) bullet = UW(bullet);
     let b = String(bullet).trim().replace(/\.+$/, '');
     if (!/^[A-Z]{2}/.test(b)) b = b.charAt(0).toLowerCase() + b.slice(1);
     return b;
@@ -507,6 +701,9 @@
     const cv = parseCv(x.cv || '');
     const exp = cv.sections.find((s) => /EXPERIENCE|EMPLOYMENT/.test(s.title));
     const roles = exp ? blocks(exp.lines).map(roleOf).filter((r) => r.company && r.bullets.length) : [];
+    // The CV's woven bullets ("Drove CI/CD by replacing...") read as plain
+    // first person in the letter ("I replaced..."), never "I drove CI/CD".
+    const UW = (typeof global !== 'undefined' && global.AiApplyEngine && global.AiApplyEngine.unweave) || null;
     if (!roles.length) return { text: oldLetter, rebuilt: false };
     const title = cleanTitle(x.jobTitle || cv.headline || '');
     const company = (x.company || '').trim();
@@ -541,7 +738,14 @@
     // What the job centres on: the opener's needs, else the posting's most
     // frequent terms the CV also shows.
     const cvText = String(x.cv || '').toLowerCase();
-    let need = jdNeeds(x.jobDescription, x.cv || '', x.jobTitle) || needsOf(oldLetter);
+    // The role's own keywords the CV proves, from AI Apply's engine, written
+    // as the posting writes them ("platform engineering, CI/CD and developer
+    // productivity", never "CI, automation and GitHub actions").
+    const SOFTN = /^(?:mentoring|mentorship|leadership|technical leadership|technical direction|stakeholder management|communication|design reviews|collaboration)$/i;
+    const engineNeeds = Array.isArray(x.needs) ? x.needs.filter((k) => !SOFTN.test(k)).slice(0, 3)
+      .map((k) => /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python)/.test(k) ? k : k.toLowerCase()) : [];
+    const joinN = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+    let need = (engineNeeds.length >= 2 ? joinN(engineNeeds) : '') || jdNeeds(x.jobDescription, x.cv || '', x.jobTitle) || needsOf(oldLetter);
     const at = company ? ' at ' + company : '';
     const greet = x.contactName ? 'Dear ' + String(x.contactName).trim().split(/\s+/)[0] + ',' : 'Dear ' + (company ? company + ' team' : 'Hiring Manager') + ',';
     const p1 = 'I am applying for the ' + (title || 'advertised') + ' role' + at + ' because ' +
@@ -634,7 +838,22 @@
     return { text: rebuilt.join('\n'), changed: true };
   }
 
-  const api = { summary, buildCv, buildLetter, letter, parseCv, roleOf, phone, dates, width };
+  // The blue template is the default; { style: 'classic' } keeps the Times one.
+  // TWO PAGES, AS AI APPLY'S (5 Dec 2026). Every bullet stays, so a long CV
+  // is set a little tighter, step by step, never below AI Apply's own 9pt.
+  const FITS = [
+    { body: 9.4, lead: 12.6, gap: 3.4, role: 14 },
+    { body: 9.4, lead: 12.2, gap: 2.6, role: 11 },
+    { body: 9.2, lead: 11.8, gap: 2.2, role: 10 },
+    { body: 9.0, lead: 11.5, gap: 2.0, role: 9 },
+  ];
+  function fitBlue(text) {
+    for (const f of FITS) if (buildCvBlue(text, Object.assign({ count: true }, f)) <= 2) return buildCvBlue(text, f);
+    return buildCvBlue(text, FITS[FITS.length - 1]);
+  }
+  function buildCv(text, opts) { return opts && opts.style === 'classic' ? buildCvClassic(text) : fitBlue(text); }
+
+  const api = { summary, buildCv, buildCvBlue, buildCvClassic, buildLetter, letter, parseCv, roleOf, phone, dates, width };
   global.AiApplyFormat = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

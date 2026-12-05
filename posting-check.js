@@ -280,7 +280,7 @@
         if (!r.ok) return { ok: false, reason: 'Lever ' + r.status };
         const d = await r.json();
         const lists = (d.lists || []).map((x) => (x.text || '') + '\n' + htmlToText(x.content)).join('\n\n');
-        return { ok: true, board: p.board, text: [d.descriptionPlain || htmlToText(d.description), lists, d.additionalPlain || htmlToText(d.additional)].filter(Boolean).join('\n\n').trim(),
+        return { ok: true, board: p.board, text: [(d.description ? htmlToText(d.description) : '') || d.descriptionPlain, lists, (d.additional ? htmlToText(d.additional) : '') || d.additionalPlain].filter(Boolean).join('\n\n').trim(),
           title: d.text || '', location: (d.categories && d.categories.location) || '' };
       }
       if (p.board === 'ashby') {
@@ -290,7 +290,7 @@
         const id = p.id.toLowerCase();
         const j = ((d && d.jobs) || []).find((x) => String(x.id || '').toLowerCase() === id || String(x.jobUrl || x.applyUrl || '').toLowerCase().includes(id));
         if (!j) return { ok: false, reason: 'Ashby: posting not on the board' };
-        return { ok: true, board: p.board, text: j.descriptionPlain || htmlToText(j.descriptionHtml), title: j.title || '', location: j.location || '' };
+        return { ok: true, board: p.board, text: (j.descriptionHtml ? htmlToText(j.descriptionHtml) : '') || j.descriptionPlain, title: j.title || '', location: j.location || '' };
       }
     } catch (e) {
       return { ok: false, reason: String((e && e.message) || e) };

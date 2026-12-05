@@ -2620,6 +2620,32 @@
         || el.getAttribute('content') || el.getAttribute('value'))) || '';
       return String(attr).replace(/\s*logo\s*/i, '').trim();
     };
+    // A description read block by block: each paragraph, heading and list
+    // item on its own line. textContent glues them ("What you'll doSet
+    // direction"), which hid the role's sections from the keyword step.
+    const blockText = (el) => {
+      if (!el) return '';
+      const BLOCK = /^(P|DIV|LI|UL|OL|H[1-6]|TR|SECTION|ARTICLE|BLOCKQUOTE|BR|HR|DD|DT|PRE|TABLE)$/;
+      let out = '';
+      const walk = (n) => {
+        if (n.nodeType === 3) { out += n.nodeValue; return; }
+        if (n.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|BUTTON|SVG)$/i.test(n.nodeName)) return;
+        const block = BLOCK.test(n.nodeName);
+        if (block) out += '\n';
+        if (n.nodeName === 'LI') out += '- ';
+        for (const c of n.childNodes) walk(c);
+        if (block) out += '\n';
+      };
+      try { walk(el); } catch (e) { return elementText(el); }
+      const t = out.replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      return t || elementText(el);
+    };
+    const getBlocks = (selectors) => {
+      for (const sel of selectors) {
+        try { const v = blockText(document.querySelector(sel)); if (v) return v; } catch {}
+      }
+      return '';
+    };
     const getText = (selectors) => {
       for (const sel of selectors) {
         try {
@@ -2790,7 +2816,7 @@
       const seen = [];
       for (const part of parts) {
         let text = '';
-        try { text = elementText(document.querySelector(part.selector)) || ''; } catch (e) {}
+        try { text = blockText(document.querySelector(part.selector)) || ''; } catch (e) {}
         text = text.trim();
         // The same node reached by two selectors, or a container that
         // also holds a part already read.
@@ -2804,7 +2830,7 @@
       return joined;
     })();
 
-    const cssDesc = partsDesc || (selectors ? getText(selectors.description) : '') || '';
+    const cssDesc = partsDesc || (selectors ? getBlocks(selectors.description) : '') || '';
     const ldDesc = ld.description || '';
     const rawDesc = ldDesc.length >= cssDesc.length ? ldDesc : cssDesc;
     const description = rawDesc?.trim()?.length > 80 ? rawDesc.trim().substring(0, 3000) : '';

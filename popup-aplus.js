@@ -54,7 +54,7 @@
   const PLAIN = new Map([
     ['Audit', 'Activity'],
     ['Logout', 'Log out'],
-    ['Make a strong one', 'Generate password'],
+    ['Make a strong one', 'Generate'],
     ['Application Follow-up Email', 'Follow-up email'],
     ['Diagnose setup', 'Check setup'],
     ['Copy redirect URI', 'Copy setup link'],

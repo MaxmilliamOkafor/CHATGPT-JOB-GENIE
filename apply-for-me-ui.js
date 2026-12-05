@@ -206,7 +206,8 @@
     pw.placeholder = 'Password for job-site accounts';
     const row = el('div', 'jg-row');
     const showBtn = el('button', 'btn btn-secondary btn-small', 'Show');
-    const genBtn = el('button', 'btn btn-secondary btn-small', 'Make a strong one');
+    const genBtn = el('button', 'btn btn-secondary btn-small', 'Generate');
+    genBtn.title = 'Generate a strong password';
     const saveBtn = el('button', 'btn btn-primary btn-small', 'Save login');
     for (const b of [showBtn, genBtn, saveBtn]) b.type = 'button';
     row.append(showBtn, genBtn, saveBtn);
@@ -289,6 +290,7 @@
     const refreshMail = async () => {
       const on = window.MailboxCodes ? await window.MailboxCodes.isOn() : false;
       mailBtn.textContent = on ? 'Disconnect' : 'Connect';
+      mailBtn.classList.toggle('jg-disconnect', on);
       mailNote.textContent = on ? 'Connected, read-only.' : 'Not connected. Codes are left for you to type.';
     };
     mailBtn.addEventListener('click', async () => {
