@@ -46,12 +46,21 @@ document.addEventListener('DOMContentLoaded', () => {
     ['followup', 'Follow-up'],
     ['settings', 'Settings'],
   ];
+  // Line icons, drawn on a 24-point grid, one stroke weight.
+  const TAB_ICONS = {
+    apply: '<path d="M21 3L10.5 13.5"/><path d="M21 3l-6.6 18-3.9-7.5L3 9.6z"/>',
+    docs: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
+    followup: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6 8.5-6"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  };
   const bar = el('div', 'jg-tabs');
   bar.setAttribute('role', 'tablist');
   const panels = {};
   const frame = el('div', 'jg-panels');
   for (const [id, label] of TABS) {
-    const b = el('button', 'jg-tab', label);
+    const b = el('button', 'jg-tab');
+    b.innerHTML = '<svg class="jg-tab-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + TAB_ICONS[id] + '</svg>';
+    b.appendChild(el('span', 'jg-tab-word', label));
     b.type = 'button';
     b.id = 'jgTab-' + id;
     b.setAttribute('role', 'tab');
@@ -623,7 +632,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try { setState('flow', ...(await keyed(window.FlowLinkedIn))); } catch (e) { setState('flow', false, 'Set up'); }
     try {
       const ok = typeof FollowupEmail !== 'undefined' && !!(await FollowupEmail.isConnected());
-      setState('gmail', ok ? true : null, ok ? 'Connected' : 'Opens Gmail for you');
+      setState('gmail', ok ? true : null, ok ? 'On' : 'Opens Gmail for you');
     } catch (e) { setState('gmail', null, 'Opens Gmail for you'); }
     const model = $('#activeProviderBadge .badge-text');
     setState('ai', true, 'On');

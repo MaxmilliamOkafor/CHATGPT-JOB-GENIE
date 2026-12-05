@@ -181,8 +181,40 @@
     const ats = document.getElementById('jgAtsAccount');
     const auto = document.getElementById('jgSec-automation');
     if (ats && auto && ats.parentElement && ats.parentElement.id === 'jgPanel-settings') auto.appendChild(ats);
+    for (const id of ['jgApplyingCard', 'jgCodesCard']) {
+      const c = document.getElementById(id);
+      if (c && auto && c.parentElement && c.parentElement.id === 'jgPanel-settings') auto.appendChild(c);
+    }
     const pt = document.getElementById('progressText');
     if (pt && /no job description found/i.test(pt.textContent)) pt.textContent = 'Open a job posting, then press Tailor.';
+  }
+
+  // Settings pages read as cards: each small heading and the rows under it
+  // become one white card. Safe to run again; built cards are left alone.
+  function blockify() {
+    for (const id of ['jgSec-automation', 'jgSec-profile']) {
+      const sec = document.getElementById(id);
+      if (!sec) continue;
+      let block = null;
+      for (const c of [...sec.children]) {
+        if (c.classList.contains('jg-block')) { block = c; continue; }
+        if (c.matches('h3.jg-sub')) {
+          block = document.createElement('div');
+          block.className = 'jg-block';
+          sec.insertBefore(block, c);
+          block.appendChild(c);
+          continue;
+        }
+        if (c.matches('.jg-back, h2.jg-group-title, .jg-card, .fu-card')) { block = null; continue; }
+        // Screening answers open a card of their own.
+        if (c.matches('.screening-answers-setting')) {
+          block = document.createElement('div');
+          block.className = 'jg-block';
+          sec.insertBefore(block, c);
+        }
+        if (block) block.appendChild(c);
+      }
+    }
   }
 
   function pass() {
@@ -192,6 +224,7 @@
     try { tidyChrome(); } catch (e) {}
     try { foldGoogleSetup(); } catch (e) {}
     try { jobState(); } catch (e) {}
+    try { blockify(); } catch (e) {}
   }
   let queued = false;
   const observer = new MutationObserver(() => {

@@ -1,0 +1,547 @@
+/* JOB GENIE, THE NEW LOOK (5 Dec 2026). Loaded last.
+   A light, paper-white popup: a brand band across the top, tabs with icons,
+   white cards that sit on a soft grey page, one accent (#5b5bf0).
+   Earlier layers keep the layout; this file sets every colour, surface,
+   control and state once. */
+
+:root {
+  --d-bg: #f3f4f8;
+  --d-s1: #ffffff;
+  --d-s2: #f6f7fa;
+  --d-s3: #eceef3;
+  --d-line: #e5e7ee;
+  --d-line-2: #d3d6e0;
+  --d-t1: #12142b;
+  --d-t2: #464b63;
+  --d-t3: #5d6278;
+  --d-acc: #5b5bf0;
+  --d-acc-h: #4c4ce6;
+  --d-acc-t: #4343d8;
+  --d-acc-soft: #efeffe;
+  --d-ok: #0a7148;   --d-ok-soft: #e3f5ec;
+  --d-warn: #9a6200; --d-warn-soft: #fdf3dc;
+  --d-bad: #c93636;  --d-bad-soft: #fdeaea;
+  --r-card: 14px;
+  --r-ctl: 9px;
+  --sh-card: 0 1px 2px rgba(18, 20, 43, .05), 0 4px 14px rgba(18, 20, 43, .05);
+  --sh-raise: 0 1px 2px rgba(18, 20, 43, .10), 0 1px 1px rgba(18, 20, 43, .04);
+  color-scheme: light;
+  /* names the oldest layers still read */
+  --text: var(--d-t1); --text-primary: var(--d-t1); --text-secondary: var(--d-t2); --text-muted: var(--d-t3);
+  --border: var(--d-line); --border-color: var(--d-line-2); --border-subtle: var(--d-line); --border-accent: var(--d-acc);
+  --bg-input: #fff; --bg-primary: var(--d-bg); --bg-secondary: var(--d-s2); --bg-card: #fff; --bg-card-hover: var(--d-s2);
+  --accent: var(--d-acc); --accent-primary: var(--d-acc); --accent-secondary: var(--d-acc-h); --accent-hover: var(--d-acc-h);
+  --accent-gradient: var(--d-acc); --accent-glow: rgba(91, 91, 240, .18); --success: var(--d-ok);
+}
+
+/* ---- page ------------------------------------------------------------------ */
+html body { background: var(--d-bg) !important; color: var(--d-t1) !important; }
+html body ::selection { background: rgba(91, 91, 240, .22); }
+html body *::-webkit-scrollbar-thumb { background: rgba(18, 20, 43, .16) !important; background-clip: padding-box !important; }
+html body *::-webkit-scrollbar-thumb:hover { background: rgba(18, 20, 43, .28) !important; background-clip: padding-box !important; }
+html body .container { padding-bottom: 24px !important; }
+
+/* ---- brand band ------------------------------------------------------------ */
+html body .header {
+  background: var(--d-acc) !important;
+  background-image: linear-gradient(135deg, #5858ee 0%, #4b4be2 60%, #4242d6 100%) !important;
+  padding: 14px 16px 14px !important; min-height: 56px; box-sizing: border-box;
+  box-shadow: none !important; border: 0 !important;
+}
+html body .header h1 { color: #fff !important; font-size: 16px !important; font-weight: 700 !important; letter-spacing: -.015em !important; }
+html body .header .logo-icon {
+  width: 30px !important; height: 30px !important; border-radius: 9px !important;
+  background: #fff !important; padding: 2px; box-sizing: border-box;
+  box-shadow: 0 2px 6px rgba(20, 20, 90, .25) !important;
+}
+html body .audit-btn {
+  color: #fff !important; background: rgba(255, 255, 255, .10) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22) !important;
+  height: 30px !important; border-radius: 999px !important; padding: 0 12px 0 30px !important; font-weight: 600 !important;
+}
+html body .audit-btn:hover { background: rgba(255, 255, 255, .24) !important; color: #fff !important; }
+html body .status-indicator { background: rgba(255, 255, 255, .18) !important; color: #fff !important; }
+
+/* ---- tabs: icon over word, accent line under the open one ------------------- */
+html body .jg-tabs {
+  position: sticky !important; top: 56px !important; z-index: 29;
+  display: grid !important; grid-template-columns: repeat(4, 1fr) !important; gap: 0 !important;
+  margin: 0 -16px 18px !important; padding: 0 8px !important; height: 56px; box-sizing: border-box;
+  background: #fff !important; border-radius: 0 !important;
+  box-shadow: 0 1px 0 var(--d-line), 0 2px 8px rgba(18, 20, 43, .04) !important;
+}
+html body .jg-tab {
+  height: 56px !important; display: flex !important; flex-direction: column !important;
+  align-items: center !important; justify-content: center !important; gap: 4px !important;
+  background: transparent !important; box-shadow: none !important; border-radius: 0 !important;
+  color: var(--d-t3) !important; font-size: 11.5px !important; font-weight: 600 !important; position: relative;
+}
+html body .jg-tab .jg-tab-ico { width: 20px; height: 20px; display: block; }
+html body .jg-tab:hover { color: var(--d-t1) !important; background: transparent !important; }
+html body .jg-tab[aria-selected="true"] { background: transparent !important; color: var(--d-acc-t) !important; box-shadow: none !important; }
+html body .jg-tab[aria-selected="true"]::after {
+  content: ""; position: absolute; left: 22%; right: 22%; bottom: 0; height: 3px;
+  border-radius: 3px 3px 0 0; background: var(--d-acc);
+}
+
+/* ---- cards ----------------------------------------------------------------- */
+html body .job-card, html body .actions-card, html body .jg-card, html body .ai-match-analysis,
+html body .documents-card, html body .history-panel, html body .fu-card, html body .jg-conn,
+html body .jg-conn.jg-nav, html body section.jg-group > .jg-conn, html body .popup-footer.jg-links,
+html body .bulk-content, html body .jg-empty, html body .exclusions-card {
+  background: #fff !important; border: 1px solid var(--d-line) !important;
+  border-radius: var(--r-card) !important; box-shadow: var(--sh-card) !important;
+}
+/* a card never holds a second card: nested ones lie flat */
+html body .fu-card .fu-card, html body .jg-card .jg-card, html body .documents-card .ai-match-analysis,
+html body .fu-card details, html body .jg-tool {
+  background: var(--d-s2) !important; border: 0 !important; box-shadow: none !important;
+}
+html body section.jg-group { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+html body .bulk-header, html body summary.bulk-header { background: transparent !important; }
+
+/* headings */
+html body .jg-group-title, html body .section-label, html body .jg-sub {
+  color: var(--d-t3) !important; font-size: 11px !important; font-weight: 700 !important;
+  letter-spacing: .06em !important; text-transform: uppercase !important;
+}
+html body .jg-card-title, html body .fu-card-title, html body .documents-title, html body .panel-title { color: var(--d-t1) !important; }
+
+/* ---- Settings list -------------------------------------------------------- */
+html body .jg-conn-row { background: #fff !important; }
+html body .jg-conn-row:hover { background: var(--d-s2) !important; }
+html body .jg-conn-row + .jg-conn-row { border-top: 1px solid var(--d-line) !important; }
+html body .jg-conn-row .jg-conn-state,
+html body .jg-conn-row[data-on="no"] .jg-conn-state,
+html body .jg-conn-row:not([data-on="yes"]) .jg-conn-state { background: var(--d-s3) !important; color: var(--d-t2) !important; }
+html body .jg-conn-row[data-on="yes"] .jg-conn-state { background: var(--d-ok-soft) !important; color: var(--d-ok) !important; }
+html body .jg-back { color: var(--d-acc-t) !important; background: transparent !important; font-weight: 600 !important; }
+html body .jg-back:hover { background: var(--d-acc-soft) !important; color: var(--d-acc-t) !important; }
+
+/* ---- fields ---------------------------------------------------------------- */
+html body input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]):not([type=file]),
+html body textarea, html body select, html body .fu-input, html body .fu-textarea, html body .fu-select, html body .ls-input {
+  background: #fff !important; color: var(--d-t1) !important;
+  border: 1px solid var(--d-line-2) !important; box-shadow: none !important; border-radius: var(--r-ctl) !important;
+}
+html body input:not([type=checkbox]):not([type=radio]):hover, html body textarea:hover, html body select:hover { border-color: #b9bdcc !important; }
+html body input:focus, html body textarea:focus, html body select:focus {
+  border-color: var(--d-acc) !important; box-shadow: 0 0 0 3px rgba(91, 91, 240, .16) !important; outline: none !important;
+}
+html body input::placeholder, html body textarea::placeholder { color: #9599ab !important; }
+html body input[readonly], html body .fu-input[readonly] { background: var(--d-s2) !important; color: var(--d-t2) !important; }
+
+/* ---- buttons --------------------------------------------------------------- */
+html body .btn-primary, html body .fu-btn-primary, html body #followupSendBtn, html body #jgApplyForMe {
+  background: var(--d-acc) !important; color: #fff !important; border: 0 !important;
+  box-shadow: 0 1px 2px rgba(40, 40, 160, .25), inset 0 1px 0 rgba(255, 255, 255, .16) !important;
+}
+html body .btn-primary:hover:not(:disabled), html body .fu-btn-primary:hover:not(:disabled) { background: var(--d-acc-h) !important; }
+html body .btn-secondary, html body .fu-btn:not(.fu-btn-primary), html body .btn-small:not(.btn-primary),
+html body .btn-icon-only, html body .btn-copy, html body .ls-font, html body .fu-token,
+html body #indeedRunNowBtn, html body #linkedinRunNowBtn {
+  background: #fff !important; color: var(--d-t1) !important;
+  border: 1px solid var(--d-line-2) !important; box-shadow: 0 1px 1px rgba(18, 20, 43, .04) !important;
+}
+html body .btn-secondary:hover:not(:disabled), html body .fu-btn:not(.fu-btn-primary):hover:not(:disabled),
+html body .btn-icon-only:hover, html body .ls-font:hover { background: var(--d-s2) !important; border-color: #b9bdcc !important; }
+html body button:disabled, html body .btn:disabled, html body .fu-btn:disabled,
+html body .btn-primary:disabled, html body .fu-btn-primary:disabled {
+  background: var(--d-s3) !important; color: #9da1b3 !important; border-color: transparent !important;
+  box-shadow: none !important; opacity: 1 !important; cursor: not-allowed !important;
+}
+html body .btn-link, html body #logoutBtn, html body #openBulkApply, html body #openDailyJobSearch {
+  background: transparent !important; color: var(--d-acc-t) !important; border: 0 !important; box-shadow: none !important;
+}
+
+/* ---- switches -------------------------------------------------------------- */
+html body input[type=checkbox].jg-switch, html body .jg-switch-row input[type=checkbox],
+html body input#autofillEnabledToggle, html body input#followupEnabledToggle, html body input#linkedinAutofillToggle,
+html body input#jgCaptchaTick, html body input#autoTailorToggle, html body input#autoTriggerToggle,
+html body input#followupAttachToggle, html body input#jgApplyAfterTailor {
+  background: #cfd2dd !important;
+}
+html body .jg-switch-row input[type=checkbox]:checked, html body input#autofillEnabledToggle:checked,
+html body input#followupEnabledToggle:checked, html body input#linkedinAutofillToggle:checked, html body input#jgCaptchaTick:checked,
+html body input#autoTailorToggle:checked, html body input#autoTriggerToggle:checked, html body input#followupAttachToggle:checked,
+html body input#jgApplyAfterTailor:checked, html body input[type=checkbox].jg-switch:checked { background: var(--d-acc) !important; }
+html body .toggle-switch .toggle-slider { background: #cfd2dd !important; }
+html body .toggle-switch input:checked + .toggle-slider { background: var(--d-acc) !important; }
+
+/* ---- every "pick one" control looks the same: grey track, white chip ------- */
+html body .jg-seg, html body .ls-seg, html body .jg-seg-wrap, html body .documents-card .jg-seg {
+  background: var(--d-s3) !important; box-shadow: none !important; border: 0 !important; border-radius: 10px !important; padding: 3px !important;
+}
+html body .jg-seg button, html body .ls-seg-btn, html body .jg-seg-wrap button {
+  background: transparent !important; color: var(--d-t2) !important; box-shadow: none !important; border: 0 !important; border-radius: 7px !important; font-weight: 600 !important;
+}
+html body .jg-seg button[aria-pressed="true"], html body .ls-seg-btn.on, html body .jg-seg-wrap button[aria-pressed="true"],
+html body .documents-card .jg-seg button[aria-pressed="true"] {
+  background: #fff !important; color: var(--d-t1) !important; box-shadow: var(--sh-raise) !important;
+}
+html body .ls-font.on { background: var(--d-acc-soft) !important; border-color: var(--d-acc) !important; color: var(--d-acc-t) !important; }
+
+/* ---- documents and previews ----------------------------------------------- */
+html body .preview-content-wrapper { background: #fff !important; box-shadow: inset 0 0 0 1px var(--d-line) !important; color: var(--d-t1) !important; }
+html body .preview-content-wrapper:hover { box-shadow: inset 0 0 0 1px var(--d-line-2) !important; }
+html body .ls-preview { background: #fff !important; box-shadow: inset 0 0 0 1px var(--d-line) !important; }
+html body .ls-row input[type=color] { box-shadow: 0 0 0 1px var(--d-line-2), inset 0 0 0 2px #fff !important; }
+
+/* ---- small text ------------------------------------------------------------ */
+html body .fu-note, html body .setting-help, html body .jg-hint, html body #documentsCard .setting-help { color: var(--d-t3) !important; }
+html body .history-item:hover .history-item-title { color: var(--d-acc-t) !important; }
+html body .history-item:hover { background: var(--d-s2) !important; }
+html body .jg-empty { color: var(--d-t2) !important; }
+html body .preview-content-wrapper::-webkit-scrollbar-thumb { background: #cfd2dd; }
+html body .preview-content-wrapper { scrollbar-color: #cfd2dd transparent; }
+
+/* toasts and on-popup notices stay dark for contrast against the light page */
+html body .toast, html body .jg-toast { background: #1b1d33 !important; color: #fff !important; box-shadow: 0 8px 24px rgba(18, 20, 43, .22) !important; }
+
+/* ==== round 2 ============================================================== */
+
+/* logo: a white tile with the J drawn in the accent, not the dark app icon */
+html body .header .logo-icon {
+  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23ffffff'/%3E%3Cpath d='M19.5 8.5v10a5 5 0 0 1-10 0' fill='none' stroke='%234b4be2' stroke-width='3.4' stroke-linecap='round'/%3E%3Ccircle cx='23.6' cy='8.6' r='1.9' fill='%234b4be2'/%3E%3C/svg%3E");
+  padding: 0 !important; background: transparent !important;
+}
+
+/* page titles, group labels and card titles: one system */
+html body .jg-back + h2.jg-group-title {
+  font-size: 20px !important; font-weight: 700 !important; letter-spacing: -.015em !important;
+  text-transform: none !important; color: var(--d-t1) !important; margin: 4px 0 14px !important; padding: 0 !important;
+}
+html body .jg-group-title {
+  color: var(--d-t3) !important; font-size: 11.5px !important; font-weight: 700 !important;
+  letter-spacing: .06em !important; text-transform: uppercase !important; margin: 0 0 8px 2px !important;
+}
+html body .jg-block > h3.jg-sub, html body .jg-card > h3.jg-card-title, html body .jg-card-title, html body .fu-card-title, html body .jg-flatcard > .jg-card-title {
+  font-size: 14px !important; font-weight: 650 !important; letter-spacing: -.005em !important; text-transform: none !important;
+  color: var(--d-t1) !important; margin: 0 0 12px !important; padding: 0 !important; border: 0 !important; box-shadow: none !important;
+}
+html body .jg-block > h3.jg-sub::after, html body .jg-block > h3.jg-sub::before { display: none !important; }
+
+/* every settings group is a card */
+html body .jg-block, html body #jgSec-automation > .jg-card, html body #jgSec-profile > .jg-card {
+  background: #fff !important; border: 1px solid var(--d-line) !important; border-radius: var(--r-card) !important;
+  box-shadow: var(--sh-card) !important; padding: 16px !important; margin: 0 0 12px !important;
+}
+html body .jg-block > :last-child, html body .jg-card > :last-child { margin-bottom: 0 !important; }
+html body .jg-block .setting-row { padding: 0 !important; margin: 0 !important; background: transparent !important; border: 0 !important; box-shadow: none !important; }
+html body .jg-block .setting-row + .setting-help, html body .jg-block .setting-help { margin: 4px 0 0 !important; }
+html body .jg-block .setting-help + .setting-row, html body .jg-block .setting-row + .setting-row { margin-top: 14px !important; padding-top: 14px !important; border-top: 1px solid var(--d-line) !important; }
+html body .jg-block .setting-row[hidden] + .setting-help[hidden] + .setting-row { border-top: 0 !important; }
+
+/* field labels above inputs */
+html body .jg-field-label { display: block; font-size: 12.5px; font-weight: 600; color: var(--d-t2); margin: 12px 0 6px; }
+html body #jgAtsAccount .jg-row { display: grid !important; grid-template-columns: 1fr 1fr 1fr !important; gap: 8px !important; margin-top: 12px !important; }
+html body #jgAtsAccount .jg-row > button { width: 100% !important; margin: 0 !important; }
+
+/* the Apply button and its line of help sit in one card, like the job card */
+html body #jgApplyCard { background: #fff !important; border: 1px solid var(--d-line) !important; border-radius: var(--r-card) !important; box-shadow: var(--sh-card) !important; padding: 16px !important; margin: 12px 0 0 !important; }
+html body #jgApplyCard > .setting-help { margin: 10px 0 0 !important; padding: 0 !important; text-align: left; }
+html body #jgApplyCard > .setting-help:empty { display: none !important; }
+html body #jgApplyForMe { height: 42px !important; border-radius: 10px !important; font-size: 14px !important; font-weight: 650 !important; }
+
+/* Follow-up while off: no fading; a clear note under the switch instead */
+html body #jgPanel-followup.jg-fu-off > *:not(#jgNone):not(.jgNone), html body #jgPanel-followup.jg-fu-off > *:not(#jgNone):not(.jgNone):hover { opacity: 1 !important; filter: none !important; }
+html body #jgPanel-followup.jg-fu-off > .jg-group:first-child::after {
+  content: "Follow-up is off, so nothing is sent after you apply. Your template and settings are kept.";
+  display: block; margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+  background: var(--d-warn-soft); color: #6b4500; font-size: 12.5px; line-height: 1.45;
+}
+html body #jgPanel-followup > .jg-group:first-child {
+  background: #fff !important; border: 1px solid var(--d-line) !important; border-radius: var(--r-card) !important;
+  box-shadow: var(--sh-card) !important; padding: 16px !important; margin-bottom: 12px !important;
+}
+
+/* one button look per role, everywhere */
+html body #followupComposeBtn, html body #followupPreflightBtn, html body .fu-btn-wide:not(#followupSendBtn) {
+  background: #fff !important; color: var(--d-t1) !important; border: 1px solid var(--d-line-2) !important; box-shadow: 0 1px 1px rgba(18, 20, 43, .04) !important;
+}
+html body #followupComposeBtn:hover, html body #followupPreflightBtn:hover { background: var(--d-s2) !important; }
+html body .fu-btn-danger, html body #traceClearBtn { color: var(--d-bad) !important; }
+html body button:disabled, html body .btn:disabled, html body .fu-btn:disabled {
+  background: #fff !important; color: #a3a7b8 !important; border: 1px solid var(--d-line) !important; box-shadow: none !important;
+}
+html body .btn-primary:disabled, html body .fu-btn-primary:disabled { background: #c9c9f6 !important; color: #fff !important; border-color: transparent !important; }
+
+/* status pills: green when working, neutral otherwise, always readable */
+html body .jg-conn-state { font-weight: 650 !important; border-radius: 999px !important; padding: 0 9px !important; }
+html body .jg-conn-row[data-on="yes"] .jg-conn-state { background: var(--d-ok-soft) !important; color: var(--d-ok) !important; }
+
+/* switches: a darker track when off, so off reads as off and not as missing */
+html body .jg-switch-row input[type=checkbox]:not(:checked), html body label.setting-help > input[type=checkbox]:not(:checked),
+html body input#jgCaptchaTick:not(:checked), html body input#followupAttachToggle:not(:checked) { background: #b9bdcc !important; }
+html body .toggle-switch input:not(:checked) + .toggle-slider { background: #b9bdcc !important; }
+
+/* the accent picker: a full round swatch with a ring */
+html body .ls-row input[type=color] {
+  width: 32px !important; height: 32px !important; border-radius: 50% !important; padding: 0 !important; border: 0 !important;
+  box-shadow: 0 0 0 1px var(--d-line-2), 0 0 0 3px #fff, 0 0 0 4px var(--d-line) !important; overflow: hidden; cursor: pointer;
+}
+html body .ls-row input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+html body .ls-row input[type=color]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+
+/* the Activity button reads clearly on the band */
+html body .audit-btn { color: #fff !important; text-shadow: none; background: rgba(20, 20, 110, .22) !important; }
+
+/* ==== round 3 ============================================================== */
+
+/* header: a lighter Activity pill, logo without the dot */
+html body .header { background-image: linear-gradient(135deg, #4f4fe6 0%, #4545d9 60%, #3b3bcb 100%) !important; }
+html body .audit-btn, html body .audit-btn:hover {
+  background: rgba(255, 255, 255, .14) !important; box-shadow: none !important; border: 0 !important;
+  height: 30px !important; color: #fff !important; font-weight: 600 !important;
+}
+html body .audit-btn:hover { background: rgba(255, 255, 255, .22) !important; }
+html body .header .logo-icon {
+  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23ffffff'/%3E%3Cpath d='M19 8.5v10.2a5 5 0 0 1-10 0' fill='none' stroke='%234545d9' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+/* tabs: quieter idle words, the line as wide as the tab */
+html body .jg-tab { font-weight: 500 !important; color: #6a6f85 !important; }
+html body .jg-tab[aria-selected="true"] { font-weight: 650 !important; }
+html body .jg-tab[aria-selected="true"]::after { left: 14px; right: 14px; }
+
+/* one gap between everything that stacks on a page */
+html body .jg-panel > * + *, html body .jg-group > * + * { margin-top: 12px !important; }
+html body .jg-panel > .jg-group + .jg-group { margin-top: 20px !important; }
+html body .jg-group > .jg-group-title + * { margin-top: 0 !important; }
+html body #jgApplyCard { margin-top: 12px !important; }
+
+/* Settings pages: back arrow and title on one line */
+html body #jgPanel-settings > .jg-group { position: relative; }
+html body .jg-back {
+  position: absolute !important; left: 0; top: 0; width: 32px !important; height: 32px !important;
+  padding: 0 !important; margin: 0 !important; border-radius: 9px !important; font-size: 0 !important;
+  display: flex !important; align-items: center; justify-content: center;
+  background: #fff !important; border: 1px solid var(--d-line) !important; box-shadow: 0 1px 1px rgba(18, 20, 43, .04) !important;
+}
+html body .jg-back::before { font-size: 20px !important; margin: -2px 0 0 !important; color: var(--d-t1); content: "\2039" !important; }
+html body .jg-back:hover { background: var(--d-s2) !important; }
+html body .jg-back + h2.jg-group-title { margin: 0 0 16px 44px !important; line-height: 32px !important; min-height: 32px; }
+
+/* card titles: same size and weight everywhere, whatever layer made them */
+html body :is(.jg-card, .jg-block, .fu-card) > :is(h3.jg-card-title, h3.jg-sub, .fu-card-title, .jg-card-title):not(#jgNone) {
+  font-size: 14px !important; font-weight: 650 !important; color: var(--d-t1) !important; text-transform: none !important;
+  letter-spacing: -.005em !important; margin: 0 0 10px !important; padding: 0 !important; border: 0 !important; box-shadow: none !important; background: none !important;
+}
+html body :is(.jg-card, .jg-block, .fu-card) > :is(h3.jg-card-title, h3.jg-sub, .fu-card-title, .jg-card-title):not(#jgNone)::after { display: none !important; }
+
+/* rows inside a card: label left, switch right, a hairline between rows */
+html body .jg-block > .setting-help + :not(.setting-help):not([hidden]),
+html body .jg-block > .location-setting + :not([hidden]),
+html body #jgApplyingCard > label + label {
+  margin-top: 14px !important; padding-top: 14px !important; border-top: 1px solid var(--d-line) !important;
+}
+html body .jg-block .toggle-row { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 12px !important; margin: 0 !important; padding: 0 !important; }
+html body .jg-block .toggle-label { font-size: 13.5px !important; font-weight: 600 !important; color: var(--d-t1) !important; }
+html body #jgApplyingCard > label.setting-help { display: flex !important; flex-direction: row-reverse !important; justify-content: space-between !important; align-items: center !important; gap: 12px !important; margin: 0 !important; padding-left: 0 !important; }
+html body .jg-sw-name { font-size: 13.5px !important; font-weight: 600 !important; color: var(--d-t1) !important; display: block; }
+html body .jg-sw-help { font-size: 12px !important; color: var(--d-t3) !important; display: block; margin-top: 3px !important; }
+html body .setting-help { font-size: 12px !important; line-height: 1.5 !important; color: var(--d-t3) !important; }
+html body .setting-help:empty { display: none !important; }
+
+/* one switch size everywhere */
+html body input[type=checkbox]:is(#autoTriggerToggle, #autoTailorToggle, #jgApplyAfterTailor, #jgCaptchaTick, #followupAttachToggle):not(#jgNone) {
+  width: 36px !important; height: 20px !important; min-width: 36px !important; margin: 0 !important;
+}
+
+/* fields: white, solid, one look; selects carry a chevron */
+html body :is(input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]):not([type=file]), textarea, select):not(#jgNone) {
+  background-color: #fff !important; border: 1px solid var(--d-line-2) !important; border-radius: var(--r-ctl) !important; color: var(--d-t1) !important;
+}
+html body select:not(#jgNone) {
+  -webkit-appearance: none !important; appearance: none !important; padding-right: 32px !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235d6278' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important; background-position: right 10px center !important; background-size: 14px !important;
+}
+html body :is(input, textarea)::placeholder { color: #7c8197 !important; }
+html body #jgLocationValue, html body .location-setting :is(input, .jg-readonly, output):not(#jgNone) {
+  background: var(--d-s2) !important; border: 1px solid var(--d-line) !important; border-style: solid !important; color: var(--d-t1) !important;
+}
+html body #followupBody { max-height: 260px !important; }
+
+/* buttons: disabled keeps its shape, only fades */
+html body :is(button, .btn, .fu-btn):disabled:not(#jgNone) { opacity: .45 !important; cursor: not-allowed !important; filter: none !important; }
+html body .btn-primary:disabled:not(#jgNone), html body .fu-btn-primary:disabled:not(#jgNone) { background: var(--d-acc) !important; color: #fff !important; }
+html body .btn-secondary:disabled:not(#jgNone), html body .fu-btn:not(.fu-btn-primary):disabled:not(#jgNone) { background: #fff !important; color: var(--d-t1) !important; border: 1px solid var(--d-line-2) !important; }
+html body #followupDeleteBtn:not(#jgNone), html body #traceClearBtn:not(#jgNone) { color: var(--d-bad) !important; }
+html body :is(#traceCopyBtn, #traceSaveBtn, #traceClearBtn) { padding: 0 8px !important; white-space: nowrap; }
+
+/* "Insert a variable" is a button like Save beside it */
+html body .jg-tplbar > summary, html body .fu-card details > summary {
+  background: #fff !important; color: var(--d-t1) !important; border: 1px solid var(--d-line-2) !important;
+  border-radius: 8px !important; box-shadow: 0 1px 1px rgba(18, 20, 43, .04) !important;
+}
+
+/* template picker: four equal choices, the chosen one in the accent */
+html body .jg-seg-wrap { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 4px !important; }
+html body .jg-seg-wrap button { height: 32px !important; }
+html body .jg-seg-wrap button[aria-pressed="true"] { background: #fff !important; color: var(--d-acc-t) !important; box-shadow: var(--sh-raise), inset 0 0 0 1.5px var(--d-acc) !important; }
+
+/* switches between two to four options split the width evenly */
+html body .ls-seg, html body .documents-card .jg-seg { display: grid !important; grid-auto-flow: column !important; grid-auto-columns: 1fr !important; }
+html body .ls-seg-btn, html body .documents-card .jg-seg button { text-align: center !important; justify-content: center !important; }
+html body .documents-card .jg-seg, html body .jg-seg { -webkit-mask-image: none !important; mask-image: none !important; overflow: visible !important; }
+
+/* signature styles: three tiles in a row */
+html body .ls-fonts { display: grid !important; grid-template-columns: repeat(3, 1fr) !important; gap: 8px !important; }
+html body .ls-font:not(#jgNone) {
+  height: 46px !important; background: #fff !important; border: 1px solid var(--d-line-2) !important; box-shadow: none !important;
+  border-radius: 10px !important; font-size: 17px !important; color: var(--d-t1) !important; padding: 0 6px !important; text-overflow: ellipsis;
+}
+html body .ls-font.on:not(#jgNone) { border-color: var(--d-acc) !important; background: var(--d-acc-soft) !important; box-shadow: inset 0 0 0 1px var(--d-acc) !important; color: var(--d-t1) !important; }
+html body .jg-accent-row .jg-hex { font-size: 12.5px; color: var(--d-t2); font-variant-numeric: tabular-nums; }
+
+/* status pills: one shape; On in green, the rest neutral and outlined */
+html body .jg-conn-row .jg-conn-state:not(#jgNone) { background: #fff !important; color: var(--d-t2) !important; box-shadow: inset 0 0 0 1px var(--d-line-2) !important; height: 22px !important; line-height: 22px !important; font-size: 11.5px !important; }
+html body .jg-conn-row[data-on="yes"] .jg-conn-state:not(#jgNone) { background: var(--d-ok-soft) !important; color: var(--d-ok) !important; box-shadow: none !important; }
+
+/* Follow-up: "Services it uses" is a card like its neighbours */
+html body #jgPanel-followup > .jg-group:not(:first-child) {
+  background: #fff !important; border: 1px solid var(--d-line) !important; border-radius: var(--r-card) !important; box-shadow: var(--sh-card) !important; padding: 16px 16px 0 !important; overflow: hidden;
+}
+html body #jgPanel-followup > .jg-group:not(:first-child) > .jg-group-title:not(#jgNone) {
+  font-size: 14px !important; font-weight: 650 !important; color: var(--d-t1) !important; text-transform: none !important; letter-spacing: -.005em !important; margin: 0 0 10px !important;
+}
+html body #jgPanel-followup > .jg-group:not(:first-child) > .jg-conn:not(#jgNone) {
+  border: 0 !important; border-top: 1px solid var(--d-line) !important; border-radius: 0 !important; box-shadow: none !important; margin: 0 -16px !important;
+}
+html body #jgPanel-followup > .jg-group:first-child::after { color: #6b4500 !important; }
+
+/* disclosure rows inside cards: a line of text and a chevron, no grey slab */
+html body .fu-card details:not(#jgNone), html body .jg-setup:not(#jgNone) { background: transparent !important; border: 1px solid var(--d-line) !important; border-radius: 10px !important; padding: 0 !important; }
+html body .fu-card details > summary:not(#jgNone), html body .jg-setup > summary:not(#jgNone) {
+  background: transparent !important; border: 0 !important; box-shadow: none !important; color: var(--d-t1) !important;
+  font-size: 13px !important; font-weight: 600 !important; padding: 10px 12px !important; border-radius: 10px !important;
+}
+html body .fu-card details[open]:not(#jgNone) { padding: 0 12px 12px !important; }
+html body .fu-card details[open] > summary:not(#jgNone) { margin: 0 -12px 8px !important; }
+html body .jg-tplbar > summary:not(#jgNone) { border: 1px solid var(--d-line-2) !important; padding: 0 12px !important; }
+html body .jg-tplbar:not(#jgNone) { border: 0 !important; }
+html body .fu-badge, html body .fu-optional, html body [class*="badge"]:not(.badge-text) { text-transform: none !important; letter-spacing: 0 !important; }
+
+/* Account: one card with the person, then the version, small and quiet */
+html body #jgSec-account .user-bar {
+  display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 12px;
+  background: #fff !important; border: 1px solid var(--d-line) !important; border-radius: var(--r-card) !important; box-shadow: var(--sh-card) !important; padding: 14px 16px !important;
+}
+html body #jgSec-account .user-info { display: flex !important; align-items: center !important; gap: 12px !important; min-width: 0; }
+html body #jgSec-account .user-avatar { width: 36px !important; height: 36px !important; border-radius: 50% !important; background: var(--d-acc) !important; color: #fff !important; font-weight: 700 !important; font-size: 15px !important; display: flex !important; align-items: center; justify-content: center; }
+html body #jgSec-account .user-email { color: var(--d-t1) !important; font-size: 13.5px !important; font-weight: 600 !important; }
+html body #jgSec-account #logoutBtn:not(#jgNone) {
+  background: #fff !important; border: 1px solid var(--d-line-2) !important; color: var(--d-bad) !important; height: 32px !important; padding: 0 12px !important; border-radius: 8px !important; font-weight: 600 !important;
+}
+html body .jg-version { text-align: center !important; color: var(--d-t3) !important; font-size: 11.5px !important; margin-top: 16px !important; }
+
+/* More tools: one list, a row per tool with a chevron */
+html body .jg-links:not(#jgNone) { display: flex !important; flex-direction: column !important; padding: 0 !important; gap: 0 !important; overflow: hidden; }
+html body .jg-links > :is(a, button):not([hidden]):not(#jgNone) {
+  display: flex !important; align-items: center !important; justify-content: space-between !important; width: 100% !important;
+  height: 46px !important; padding: 0 16px !important; margin: 0 !important; border-radius: 0 !important; text-align: left !important;
+  color: var(--d-t1) !important; font-size: 13.5px !important; font-weight: 600 !important; text-decoration: none !important; background: #fff !important;
+}
+html body .jg-links > :is(a, button):not([hidden]) + :is(a, button):not([hidden]) { border-top: 1px solid var(--d-line) !important; }
+html body .jg-links > :is(a, button):not([hidden]):hover { background: var(--d-s2) !important; }
+html body .jg-links > button:not([hidden])::after { content: "\203A"; font-size: 18px; color: var(--d-t3); font-weight: 400; }
+html body .jg-links .link-arrow { font-size: 0 !important; }
+html body .jg-links .link-arrow::after { content: "\2197"; font-size: 14px; color: var(--d-t3); }
+html body #jgSec-more .jg-tool:not(#jgNone) { background: #fff !important; border: 1px solid var(--d-line) !important; border-radius: var(--r-card) !important; box-shadow: var(--sh-card) !important; }
+html body #jgSec-more .jg-tool > summary:not(#jgNone) { height: 46px; display: flex !important; align-items: center; padding: 0 16px !important; font-size: 13.5px !important; font-weight: 600 !important; color: var(--d-t1) !important; background: transparent !important; }
+html body #jgSec-more .bulk-content:not(#jgNone) { border: 0 !important; box-shadow: none !important; border-top: 1px solid var(--d-line) !important; border-radius: 0 !important; }
+
+/* Automation details */
+html body .jg-mailnote { display: flex !important; align-items: center; gap: 8px; color: var(--d-ok) !important; font-weight: 600 !important; }
+html body .jg-mailnote:not(:empty)::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
+html body #jgCodesCard > .btn { width: auto !important; margin-top: 10px !important; }
+html body #jgSec-automation .jg-block > div:has(> #linkedinRunNowBtn) { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px !important; }
+html body .audit-btn:not(#jgNone) { background: transparent !important; }
+html body .audit-btn:not(#jgNone):hover { background: rgba(255, 255, 255, .16) !important; }
+
+/* ==== round 4 ============================================================== */
+
+/* Settings pages: the title sits beside the back button, never under it */
+html body #jgPanel-settings > .jg-group > .jg-back + h2.jg-group-title:not(#jgNone) {
+  margin: 0 0 16px !important; padding: 0 0 0 44px !important; line-height: 34px !important; min-height: 34px !important;
+  font-size: 19px !important; font-weight: 700 !important; letter-spacing: -.015em !important; text-transform: none !important; color: var(--d-t1) !important;
+}
+html body #jgPanel-settings > .jg-group > .jg-back:not(#jgNone) { top: 0 !important; width: 34px !important; height: 34px !important; }
+html body #jgPanel-settings > .jg-group:not(#jgNone) { margin-top: 4px !important; }
+
+/* one status pill: soft fill, no outline; green when on, grey when off */
+html body .jg-conn-row .jg-conn-state:not(#jgNone), html body .jg-conn-row[data-on] .jg-conn-state:not(#jgNone) {
+  background: var(--d-s3) !important; color: var(--d-t2) !important; box-shadow: none !important; border: 0 !important;
+  height: 22px !important; line-height: 22px !important; font-size: 11.5px !important; font-weight: 650 !important; padding: 0 10px !important; border-radius: 999px !important;
+}
+html body .jg-conn-row[data-on="yes"] .jg-conn-state:not(#jgNone) { background: var(--d-ok-soft) !important; color: var(--d-ok) !important; }
+
+/* header button reads as a button */
+html body .audit-btn:not(#jgNone) { background: transparent !important; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .45) !important; border-radius: 999px !important; padding: 0 14px !important; }
+html body .audit-btn:not(#jgNone):hover { background: rgba(255, 255, 255, .22) !important; }
+
+/* switches: off tracks visible on white (3:1) */
+html body .toggle-switch input:not(:checked) + .toggle-slider:not(#jgNone),
+html body .toggle-row input[type=checkbox]:not(:checked):not(#jgNone),
+html body .jg-panel input[type=checkbox]:not(.toggle-switch input):not(:checked):not(#jgNone) { background: #8f95aa !important; }
+html body .toggle-switch input:checked + .toggle-slider:not(#jgNone),
+html body .jg-panel input[type=checkbox]:not(.toggle-switch input):checked:not(#jgNone) { background: var(--d-acc) !important; }
+
+/* disabled buttons: one look everywhere, readable */
+html body button:disabled:not(#jgNone), html body .btn:disabled:not(#jgNone), html body .btn-primary:disabled:not(#jgNone), html body .fu-btn:disabled:not(#jgNone) {
+  background: var(--d-s3) !important; color: #5f647a !important; box-shadow: none !important; border-color: transparent !important; opacity: 1 !important; cursor: not-allowed !important; filter: none !important;
+}
+
+/* accent swatch: one filled circle, ringed, whatever the colour */
+html body .jg-accent-row input[type=color]:not(#jgNone) {
+  -webkit-appearance: none !important; appearance: none !important; width: 26px !important; height: 26px !important; min-width: 26px !important;
+  padding: 0 !important; border: 0 !important; border-radius: 50% !important; background: transparent !important; cursor: pointer;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--d-line-2) !important; overflow: hidden;
+}
+html body .jg-accent-row input[type=color]::-webkit-color-swatch-wrapper { padding: 0 !important; }
+html body .jg-accent-row input[type=color]::-webkit-color-swatch { border: 0 !important; border-radius: 50% !important; }
+html body .jg-accent-row .jg-hex { font-variant-numeric: tabular-nums; color: var(--d-t2) !important; font-size: 12.5px !important; }
+
+/* signature tiles: the name stays on one line */
+html body .ls-font:not(#jgNone) { white-space: nowrap !important; font-size: 15px !important; overflow: hidden; text-overflow: clip; padding: 0 6px !important; }
+
+/* screening answers: heading flush with its card like every other card */
+html body .jg-block > .screening-answers-setting:not(#jgNone) { padding: 0 !important; min-height: 0 !important; border: 0 !important; margin: 0 0 4px !important; }
+html body .jg-block > .screening-answers-setting .toggle-label { font-size: 14px !important; font-weight: 650 !important; color: var(--d-t1) !important; }
+
+/* scrollbars: thin and light, everywhere */
+html body *::-webkit-scrollbar { width: 8px; height: 8px; }
+html body *::-webkit-scrollbar-button { display: none; height: 0; width: 0; }
+html body *::-webkit-scrollbar-track { background: transparent; }
+html body *::-webkit-scrollbar-thumb { background: #cdd0db; border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+html body *::-webkit-scrollbar-thumb:hover { background: #aeb2c2; background-clip: padding-box; border: 2px solid transparent; }
+
+/* More tools: one list, one row style, chevrons on all */
+html body #jgSec-more .jg-links:not(#jgNone) {
+  display: flex !important; flex-direction: column !important; padding: 4px 0 !important; gap: 0 !important;
+  background: #fff !important; border: 1px solid var(--d-line) !important; border-radius: var(--r-card) !important; box-shadow: var(--sh-card) !important;
+}
+html body #jgSec-more .jg-links > :is(a, button):not([hidden]):not(#jgNone) {
+  display: flex !important; align-items: center !important; justify-content: space-between !important; width: 100% !important;
+  height: 46px !important; padding: 0 16px !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important;
+  background: transparent !important; box-shadow: none !important; color: var(--d-t1) !important; font-size: 13.5px !important; font-weight: 600 !important;
+  text-align: left !important; text-decoration: none !important;
+}
+html body #jgSec-more .jg-links > :is(a, button):not([hidden]) + :is(a, button):not([hidden]) { border-top: 1px solid var(--d-line) !important; }
+html body #jgSec-more .jg-links > :is(a, button):not([hidden]):hover { background: var(--d-s2) !important; }
+html body #jgSec-more .jg-links > button:not([hidden])::after, html body #jgSec-more .jg-links .link-arrow::after { content: "\203A" !important; font-size: 18px !important; color: var(--d-t3) !important; font-weight: 400; }
+html body #jgSec-more .jg-links .link-arrow { font-size: 0 !important; }
+html body #jgSec-more details.jg-tool > summary { list-style: none; }
+html body #jgSec-more details.jg-tool > summary::-webkit-details-marker { display: none; }
+html body #jgSec-more details.jg-tool > summary { display: flex !important; align-items: center; justify-content: space-between; cursor: pointer; font-size: 13.5px !important; font-weight: 600 !important; color: var(--d-t1) !important; }
+html body #jgSec-more details.jg-tool > summary::after { content: "\203A"; font-size: 18px; color: var(--d-t3); transition: transform .15s; }
+html body #jgSec-more details.jg-tool[open] > summary::after { transform: rotate(90deg); }
+
+/* Follow-up while off: Send is not the main action */
+html body #jgPanel-followup.jg-fu-off :is(#followupSendBtn, .fu-btn-primary):not(#jgNone) {
+  background: var(--d-s3) !important; color: #5f647a !important; box-shadow: none !important;
+}
+html body .audit-btn:not(#jgNone) { padding: 0 14px 0 30px !important; }
+html body #jgSec-more .jg-links > :is(a, button):not([hidden]) + :is(a, button):not([hidden]):not(#jgNone) { border-top: 1px solid var(--d-line) !important; }
+html body #jgSec-more .jg-links > [hidden]:not(#jgNone) { display: none !important; }

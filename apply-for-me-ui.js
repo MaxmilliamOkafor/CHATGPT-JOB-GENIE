@@ -212,7 +212,13 @@
     row.append(showBtn, genBtn, saveBtn);
     const note = el('p', 'setting-help');
     note.setAttribute('aria-live', 'polite');
-    card.append(email, pw, row, note);
+    const lab = (forId, text) => { const l = el('label', 'jg-field-label', text); l.htmlFor = forId; return l; };
+    card.append(lab('jgAtsEmail', 'Email'), email, lab('jgAtsPassword', 'Password'), pw, row, note);
+    // Applying and the Gmail codes are their own cards: one subject per card.
+    const applying = el('div', 'jg-card');
+    applying.id = 'jgApplyingCard';
+    const codes = el('div', 'jg-card');
+    codes.id = 'jgCodesCard';
 
     // Tailor & Review, then Apply for me, in one go.
     const chainRow = el('label', 'setting-help');
@@ -220,8 +226,8 @@
     chain.type = 'checkbox'; chain.id = 'jgApplyAfterTailor';
     const chainText = el('span', 'jg-sw-text'); chainText.append(el('span', 'jg-sw-name', 'Apply straight after tailoring'), el('span', 'jg-sw-help', 'The tailored CV and cover letter are attached.'));
     chainRow.append(chain, chainText);
-    card.appendChild(el('h3', 'jg-card-title', 'Applying'));
-    card.appendChild(chainRow);
+    applying.appendChild(el('h3', 'jg-card-title', 'Applying'));
+    applying.appendChild(chainRow);
     try { chain.checked = (await chrome.storage.local.get(['jg_apply_after_tailor'])).jg_apply_after_tailor !== false; } catch (e) { chain.checked = true; }
     chain.addEventListener('change', () => chrome.storage.local.set({ jg_apply_after_tailor: chain.checked }));
 
@@ -235,7 +241,7 @@
     capRow.append(cap, capText);
     const capNote = el('p', 'setting-help');
     capNote.setAttribute('aria-live', 'polite');
-    card.append(capRow, capNote);
+    applying.append(capRow, capNote);
     try { cap.checked = (await chrome.storage.local.get(['jg_captcha_tick'])).jg_captcha_tick === true; } catch (e) { cap.checked = false; }
     cap.addEventListener('change', async () => {
       if (cap.checked && !chrome.debugger) {
@@ -250,14 +256,14 @@
     });
 
     // Gmail verification codes, read-only.
-    card.appendChild(el('h3', 'jg-card-title', 'Verification codes from Gmail'));
-    card.appendChild(el('p', 'setting-help', 'Some sites email a code after you sign up. Once connected, Job Genie reads that one email and carries on. It can only read: it never sends, deletes or changes anything.'));
+    codes.appendChild(el('h3', 'jg-card-title', 'Verification codes from Gmail'));
+    codes.appendChild(el('p', 'setting-help', 'Some sites email a code after you sign up. Once connected, Job Genie reads that one email and carries on. It can only read: it never sends, deletes or changes anything.'));
     const mailBtn = el('button', 'btn btn-secondary btn-small', 'Connect');
     mailBtn.type = 'button';
     const mailNote = el('p', 'setting-help');
     mailNote.classList.add('jg-mailnote');
-    card.append(mailNote, mailBtn);
-    panel.appendChild(card);
+    codes.append(mailNote, mailBtn);
+    panel.append(card, applying, codes);
 
     // Sealed (vault.js): opened here only to show it in the box.
     const saved = window.JGVault ? await window.JGVault.loadAccount().catch(() => ({})) : {};

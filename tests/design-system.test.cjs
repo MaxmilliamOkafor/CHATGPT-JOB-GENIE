@@ -10,7 +10,7 @@ const html = read('popup.html');
 const css = read('popup-design.css');
 const nav = read('popup-navigation.js');
 const links = [...html.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map((m) => m[1]);
-t('popup-design.css is the last stylesheet', links[links.length - 1] === 'popup-design.css', links.join(', '));
+t('popup-revamp.css is the last stylesheet, right after popup-design.css', links.slice(-2).join(',') === 'popup-design.css,popup-revamp.css', links.join(', '));
 t('the font is bundled with the extension', fs.existsSync(path.join(root, 'fonts/Inter.woff2')) && /url\("fonts\/Inter\.woff2"\)/.test(css));
 t('one accent colour', /--d-acc: #5b5bf0/.test(css) && !/#4f46e5/i.test(css));
 t('no emoji icons left in the Settings rows', !/class="setting-icon"/.test(html));
