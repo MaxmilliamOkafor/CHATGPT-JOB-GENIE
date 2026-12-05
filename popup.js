@@ -2621,7 +2621,7 @@ class ATSTailor {
     const jdPreviewEl = document.getElementById('snapshotJDPreview');
     
     if (badge) {
-      badge.textContent = 'Captured ✓';
+      badge.textContent = 'Captured';
       badge.classList.add('captured');
     }
     if (titleEl) titleEl.textContent = jobInfo.title || '-';
@@ -2902,7 +2902,7 @@ class ATSTailor {
       country: profile.country || '',
       headline: (this.generatedDocuments?.applyVerdict?.score >= 75)
         ? 'a close match for this role on the requirements you listed'
-        : 'a candidate whose background maps onto the core requirements you listed',
+        : 'a candidate whose background lines up with the core requirements you listed',
       jobUrl: this.currentJob?.url || job.url || '',
       attachmentNames: this.followupAttachments().map((a) => a.filename),
       // Who reads it (recruiter or hiring manager), and the one result from
@@ -3471,10 +3471,16 @@ class ATSTailor {
       let cls = 'is-warn';
       let title = 'Not connected';
       let sub = 'Click Connect Gmail to authorise.';
-      if (ok) {
+      const live = ok && typeof FollowupEmail.hasLiveToken === 'function' ? await FollowupEmail.hasLiveToken() : ok;
+      if (ok && live) {
         cls = 'is-ok';
         title = 'Connected';
-        sub = 'Sends from your own Gmail account' + (via ? ' · ' + via : '');
+        let acct = '';
+        try { acct = ((await FollowupEmail.senderAccount()) || {}).account || ''; } catch (e) {}
+        sub = acct ? 'Sends from ' + acct : 'Sends from your own Gmail account';
+      } else if (ok) {
+        title = 'Sign in again';
+        sub = 'Google asked for your sign-in again. Until then, follow-ups open in Gmail for you to send.';
       } else if (mode === 'unconfigured') {
         title = 'Not configured';
         sub = 'Paste a client ID below, then Connect.';
@@ -3926,7 +3932,10 @@ class ATSTailor {
       // documents already in it: one press of Send. The anti-spam policy
       // applies either way.
       let gmailReady = false;
-      try { gmailReady = !!(await FollowupEmail.isConnected()); } catch (e) { gmailReady = false; }
+      // Linked is not enough: the token must renew without a window, or
+      // the unattended send fails at the last step. Otherwise Gmail opens
+      // with everything ready, one press of Send.
+      try { gmailReady = !!(await FollowupEmail.isConnected({ verify: true })); } catch (e) { gmailReady = false; }
       if (needsReview || !gmailReady) {
         const opened = await this.followupCompose({ auto: true });
         if (opened === 'skipped') {
@@ -4126,7 +4135,7 @@ class ATSTailor {
       ctx = await this.followupContext();
       const who = (hm.contactName ? hm.contactName + ' (' + email + ')' : email);
       let gmailReady = false;
-      try { gmailReady = !!(await FollowupEmail.isConnected()); } catch (e) {}
+      try { gmailReady = !!(await FollowupEmail.isConnected({ verify: true })); } catch (e) {}
       if (gmailReady && hm.verified === true && !hm.personal) {
         const sent = await this.followupSend({ test: false });
         if (sent && sent.state === 'sent') { await report('Also sent to the hiring manager, ' + who + '.', 'success', 'sent'); return; }
@@ -4347,7 +4356,7 @@ class ATSTailor {
         this.auditSend('Test follow-up sent through Gmail', ctx.myEmail, subject, testFiles, gmail);
         setMsg('Test sent to ' + ctx.myEmail
           + (testFiles.length ? ' with ' + testFiles.length + ' attachment(s)' : ' (no documents generated yet, so nothing attached)')
-          + ' ✓', 'var(--success)');
+          + '', 'var(--success)');
         return { state: 'test-sent' };
       }
 
@@ -4396,7 +4405,7 @@ class ATSTailor {
       });
       // A bounce comes back within minutes: look once, a few minutes on.
       try { chrome.alarms.create('jg_bounce_check', { delayInMinutes: 6 }); } catch (e) {}
-      setMsg('Follow-up sent to ' + ctx.email + ' ✓', 'var(--success)');
+      setMsg('Follow-up sent to ' + ctx.email + '', 'var(--success)');
       this.showToast('Follow-up email sent', 'success');
       return { state: 'sent' };
     } catch (e) {
@@ -4464,7 +4473,7 @@ class ATSTailor {
       }
       if (info) {
         if (detected.hasPublishedEmail) {
-          info.textContent = '✓ Published in the posting: ' + detected.email +
+          info.textContent = 'Published in the posting: ' + detected.email +
             (detected.contactName ? ' (' + detected.contactName + ')' : '') +
             (detected.jobId ? ' · Job ID ' + detected.jobId : '');
           info.style.color = 'var(--success)';
@@ -4916,9 +4925,10 @@ class ATSTailor {
           gmailLive = await FollowupEmail.hasLiveToken();
         }
       } catch (e) { gmailReady = false; }
-      if (gmailReady) {
-        ok('Gmail connected', (gmailMode ? 'via ' + gmailMode + ' client' : '')
-          + (gmailLive ? '' : ' (token expired - it will be reissued silently on the next send)'));
+      if (gmailReady && gmailLive) {
+        ok('Gmail connected', gmailMode ? 'via ' + gmailMode + ' client' : '');
+      } else if (gmailReady) {
+        bad('Gmail needs you to sign in again', 'press "Reconnect Gmail" above; until then each follow-up opens in Gmail for you to send');
       }
       else if (gmailMode === 'unconfigured') {
         // No OAuth client at all: the API send cannot work, but the compose
@@ -5471,7 +5481,7 @@ class ATSTailor {
       const toEl = document.getElementById('followupTo');
       if (toEl && !this.followupToTaken()) { toEl.value = resp.email; toEl.dataset.autofilled = '1'; delete toEl.dataset.fallback; }
       if (info) {
-        info.textContent = '✓ Company\'s published recruiting address: ' + resp.email +
+        info.textContent = 'The company\'s published recruiting address: ' + resp.email +
           (detected && detected.jobId ? ' · Job ID ' + detected.jobId : '') +
           ' (found on ' + (resp.source || 'their site') + ')';
         info.style.color = 'var(--success)';

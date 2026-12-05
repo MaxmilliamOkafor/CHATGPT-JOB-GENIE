@@ -44,7 +44,7 @@ t('hiring manager: why the proof matters to the role', /That is the AWS and migr
 t('hiring manager: a short call', /happy to talk for 15 minutes whenever suits you\./.test(hm));
 t('both carry the proof', rec.includes(p1.line) && hm.includes(p1.line));
 t('both under 130 words', words(rec) < 130 && words(hm) < 130, words(rec) + ' / ' + words(hm));
-t('your sign-off, as in Standard', /Kind regards,\n\nMaxmilliam\n\+353 874 261 508\nMaxokafordev@gmail\.com\nhttps:\/\/www\.linkedin\.com\/in\/maxokafor\/$/.test(hm));
+t('your sign-off, as in Standard', /Kind regards,\n\nMaxmilliam\n\+353 87 426 1508\nmaxokafordev@gmail\.com\nhttps:\/\/www\.linkedin\.com\/in\/maxokafor\/$/.test(hm));
 t('no filler or AI phrasing', !/hope you|reaching out|excited|passionate|aligns|leverage|I wanted to/i.test(rec + hm));
 t('no em dashes', !/—/.test(rec + hm + smart.subject));
 t('no unfilled tokens', !F.findUnfilledTokens(rec + hm).length);

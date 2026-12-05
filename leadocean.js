@@ -49,6 +49,10 @@
     const where = F && F.placeOf ? F.placeOf(location) : { country: '' };
     const byName = ISO[clean(where.country).toLowerCase()];
     if (byName) return byName;
+    // A bare code, as boards write it: "GB", "Paris, FR", "Remote - UK".
+    const codes = clean(location).split(/[\s,|/()-]+/).filter((x) => /^[A-Z]{2}$/.test(x)).map((x) => (x === 'UK' ? 'GB' : x));
+    const code = codes.reverse().find((x) => NAME_OF[x]);
+    if (code) return code;
     const text = clean(location).toLowerCase();
     for (const name of Object.keys(ISO).sort((a, b) => b.length - a.length)) {
       if (name.length > 3 && new RegExp('(?:^|[^a-z])' + name + '(?![a-z])').test(text)) return ISO[name];
@@ -57,8 +61,12 @@
   }
 
   // What a recruiter is called, as a job title.
+  const CAMPUS_TITLES = ['university', 'campus', 'early careers', 'early talent', 'graduate recruit', 'emerging talent'];
   const RECRUITER_TITLES = ['recruiter', 'talent acquisition', 'talent partner', 'sourcer', 'recruiting', 'recruitment', 'people partner'];
   const LEADER_TITLES = {
+    product: ['head of product', 'vp product', 'director of product', 'chief product officer', 'cpo', 'head of growth', 'group product manager', 'co-founder', 'founder'],
+    data: ['head of data', 'director of data', 'head of ai', 'head of machine learning', 'chief data officer', 'cto', 'co-founder'],
+    security: ['ciso', 'head of security', 'director of security', 'security manager', 'cto'],
     tech: ['engineering manager', 'head of engineering', 'director of engineering', 'vp engineering', 'cto', 'head of data', 'head of it', 'technical director'],
     gtm: ['head of sales', 'sales director', 'head of marketing', 'vp sales', 'head of customer success'],
     finance: ['finance director', 'head of finance', 'financial controller', 'cfo'],
@@ -212,7 +220,7 @@
       || /\bremote[- ]first\b|\bfully remote\b|\b100% remote\b|\bwe(?:'re| are) hiring remotely\b/i.test(jd);
     const cc = countryCode(loc);
     const city = clean(loc.split(/[,|/(]/)[0]);
-    const isPlace = city && !/^(?:remote|hybrid|anywhere|worldwide|global|europe|emea|eu)$/i.test(city) && clean(NAME_OF[cc] || '').toLowerCase() !== city.toLowerCase() && !ISO[city.toLowerCase()];
+    const isPlace = city && !/^(?:remote|hybrid|anywhere|worldwide|global|europe|emea|eu)$/i.test(city) && clean(NAME_OF[cc] || '').toLowerCase() !== city.toLowerCase() && !ISO[city.toLowerCase()] && !(/^[A-Z]{2}$/.test(city) && (NAME_OF[city] || city === 'UK'));
     const continent = cc ? (CONTINENT[cc] || '') : /\b(?:europe|emea|eu)\b/i.test(loc + ' ' + jd.slice(0, 4000)) ? 'Europe' : /\b(?:north america|usa|united states)\b/i.test(loc) ? 'North America' : '';
     return { title, area: areaOfJob(title), level: levelOfJob(title), cc, country: where.country || '', city: isPlace ? city : '', continent, remote, reportsTo: reportsTo(jd) };
   }
@@ -242,8 +250,9 @@
     for (const c of clauses) {
       // A clause about hiring, or a bare desk tag ("Tech", "GTM"); never
       // an award or a bio line ("30 Most Influential Voices in Tech").
-      const deskTag = c.split(/\s+/).length <= 6 && /\b(?:roles|positions|openings|hires|requisitions)\s*$/i.test(c.trim());
-      if (!HIRE_WORD.test(c) && !deskTag && !(c.split(/\s+/).length <= 3 && /^(?:tech|technical|engineering|gtm|sales|product|data|finance|legal|r&d)(?:\s*(?:&|and|\/)\s*\w+)?$/i.test(c.trim()))) continue;
+      const deskTag = (c.split(/\s+/).length <= 6 && /\b(?:roles|positions|openings|hires|requisitions)\s*$/i.test(c.trim()))
+        || /^(?:(?:engineering|product|security|design|data|sre|infrastructure|sales|gtm|marketing|finance|legal|ai|ml)(?:\s*(?:,|&|and|\/)\s*|$)){2,5}$/i.test(c.trim());
+      if (!HIRE_WORD.test(c) && !deskTag && !(c.split(/\s+/).length <= 3 && /^(?:tech|technical|engineering|gtm|sales|product|data|finance|legal|r&d|security|sre|devops|infrastructure|design|marketing|ai|ml|research|campus|university|early careers)(?:\s*(?:&|and|\/)\s*\w+)?$/i.test(c.trim()))) continue;
       const bare = c.replace(/\b(?:talent acquisition|talent partner|people partner)\b/gi, ' ').replace(/@\s*\S+|\bat\s+\S+/gi, ' ');
       const found = areasIn(bare).filter((a) => a !== 'ops' || /\b(?:g&a|corporate|business functions|operations)\b/i.test(bare));
       if (!found.length) continue;
@@ -253,6 +262,9 @@
     }
     // A bare "(Tech)" or "- Engineering" after the title is a strong signal.
     if (/\((?:tech|technical|engineering|r&d)\)/i.test(title)) strong.add('engineering');
+    // "Technical Sourcer (AI Research)": the brackets name the desk.
+    const br = /\(([^)]{2,40})\)/.exec(title);
+    if (br) areasIn(br[1]).filter((a) => a !== 'ops').forEach((a) => strong.add(a));
     const areas = strong.size ? [...strong] : [...weak];
     return { areas, strong: strong.size > 0 };
   }
@@ -273,16 +285,24 @@
       if (F && F.atAnother && F.atAnother(row, row.company)) return { score: -Infinity, why: ['works elsewhere now'], away: true };
     }
     let s = 0;
-    const r = recruitsFor(row);
+    const r0 = recruitsFor(row);
+    // Campus and executive search are levels, not desks: an early-careers
+    // recruiter hires interns in every area.
+    const r = { areas: r0.areas.filter((a) => a !== 'campus' && a !== 'exec'), strong: r0.strong };
     const job = brief.area;
-    if (!r.areas.length) { s += 3; why.push('recruits across the company'); }
+    if (!r.areas.length && r0.areas.includes('campus')) { /* scored by level below */ }
+    else if (!r.areas.length) { s += 3; why.push('recruits across the company'); }
     else if (r.areas.includes(job) || (job === 'engineering' && r.areas.some((a) => a === 'engineering'))) { s += 10; why.push('recruits ' + label(job)); }
-    else if (TECH.has(job) && r.areas.some((a) => TECH.has(a))) { s += job === 'product' || r.areas.every((a) => a === 'product') ? 4 : 6; why.push('recruits ' + r.areas.filter((a) => TECH.has(a)).map(label).join(' and ')); }
+    else if (TECH.has(job) && r.areas.some((a) => TECH.has(a))) {
+      // A specialist for another tech desk (AI research for a security
+      // role) fits less than a general technical recruiter.
+      const other = r.areas.some((a) => a !== 'engineering' && TECH.has(a) && a !== job);
+      s += job === 'product' || r.areas.every((a) => a === 'product') ? 4 : other ? 3 : 6; why.push('recruits ' + r.areas.filter((a) => TECH.has(a)).map(label).join(' and ')); }
     else if (job === 'other') { s += 1; }
     else { s -= 10; why.push('recruits ' + r.areas.map(label).join(' and ') + ', not ' + label(job)); }
     // Campus and executive search only for the jobs they fill.
-    if (r.areas.includes('campus')) { if (brief.level === 'entry') { s += 6; why.push('early careers'); } else s -= 8; }
-    if (r.areas.includes('exec') || /\bexecutive search\b/i.test(head)) { if (brief.level === 'leader') s += 4; else s -= 8; }
+    if (r0.areas.includes('campus')) { if (brief.level === 'entry') { s += 14; why.push('hires interns and graduates'); } else s -= 8; }
+    if (r0.areas.includes('exec') || /\bexecutive search\b/i.test(head)) { if (brief.level === 'leader') s += 4; else s -= 8; }
     // Where they are.
     const F = Flow();
     const there = F && F.placeOf ? F.placeOf(row.location) : { country: '' };
@@ -380,7 +400,16 @@
       } else if (n !== 0) {
         const place = brief.remote && brief.continent ? { continent: brief.continent } : brief.cc ? { country: brief.cc } : {};
         const words = KEYWORDS[brief.area];
-        if (words && Object.keys(place).length) { add(await search(Object.assign({ title: RECRUITER_TITLES, keywords: words, limit: 15 }, place))); }
+        // Interns and graduates: the university recruiters first.
+        if (brief.level === 'entry') {
+          add(await search(Object.assign({ title: CAMPUS_TITLES, limit: 15 }, brief.continent ? { continent: brief.continent } : {})));
+          rerank();
+        }
+        // Every recruiter where the job is, when that team is small enough
+        // to read whole; the specialist is never lost to a page break.
+        const np = Object.keys(place).length ? await total(Object.assign({ title: RECRUITER_TITLES }, place)) : -1;
+        if (np > 0 && np <= 60) { add(await search(Object.assign({ title: RECRUITER_TITLES, limit: np }, place))); rerank(); }
+        if (!(ranked[0] && ranked[0].score >= GOOD + 4) && words && Object.keys(place).length) { add(await search(Object.assign({ title: RECRUITER_TITLES, keywords: words, limit: 15 }, place))); }
         if (!(rerank() && ranked[0].score >= GOOD) && Object.keys(place).length) { add(await search(Object.assign({ title: RECRUITER_TITLES, limit: 25 }, place))); }
         if (!(rerank() && ranked[0].score >= GOOD)) { add(await search(Object.assign({ title: RECRUITER_TITLES, limit: 25 }, words ? { keywords: words } : {}))); }
         rerank();
@@ -402,8 +431,11 @@
       if (!out && top) out = { person: top.row, role: 'recruiter', pool: ranked.map((x) => x.row), why: top.why.concat('the closest fit there') };
     }
     if (!out && F.pickLeader) {
-      const desk = F.deskOfJob ? F.deskOfJob(job.title) : 'other';
-      const rows = await search(Object.assign({ title: LEADER_TITLES[desk] || LEADER_TITLES.other, limit: 10 }, brief.cc ? { country: brief.cc } : {}));
+      const desk = LEADER_TITLES[brief.area] ? brief.area : (F.deskOfJob ? F.deskOfJob(job.title) : 'other');
+      const titles = [...new Set((LEADER_TITLES[desk] || LEADER_TITLES.other).concat(['co-founder', 'founder']))];
+      let rows = await search(Object.assign({ title: titles, limit: 10 }, brief.cc && !brief.remote ? { country: brief.cc } : {}));
+      // Nobody there in that country: the team sits elsewhere.
+      if (!rows.length && brief.cc) rows = await search({ title: titles, limit: 10 });
       const o = { company, named, jobTitle: job.title, jobLocation: job.location, filtered: true, small: rows.length + pool.length <= 5 };
       const all = rows.concat(pool).filter((r) => !AWAY.test(r.headline));
       const p = F.pickLeader(all.filter(emailable), o) || F.pickLeader(all, o);

@@ -321,3 +321,31 @@ test('the email walks down the same ranking, never to a dead address', async () 
   assert.ok(r.email.endsWith('@acme.com'));
   assert.ok(!n.calls.some((c) => c.q.get('contact_id') === 'a4'), 'no email record spent on an invalid address');
 });
+
+// Live checks on 5 Dec 2026 (Datadog, Stripe, Soda, HSI) found these four
+// misses; people below are made up but follow those real profiles.
+test('a bare country code is the country, not a city', () => {
+  const b = L.briefOf({ title: 'Sr. Pre-Sales Solutions Engineer', location: 'GB' });
+  assert.equal(b.cc, 'GB'); assert.equal(b.city, '');
+  assert.equal(L.briefOf({ title: 'PM', location: 'Remote - UK' }).cc, 'GB');
+});
+test('a security role goes to the security recruiter, not the AI research sourcer', () => {
+  const b = L.briefOf({ title: 'Security Engineer, Detection & Response', location: 'Dublin, Ireland' });
+  const rows = [
+    { name: 'Rae Research', title: 'Senior Technical Sourcer (AI Research)', headline: 'Senior AI Research Sourcer at Acme', location: 'Dublin, Ireland', has_email: true, email_status: 'catch_all' },
+    { name: 'Sol Secure', title: 'Senior Tech Recruiter', headline: 'Senior Technical Recruiter @ Acme | Security & SRE', location: 'Ireland', has_email: true, email_status: 'catch_all' },
+  ];
+  assert.equal(L.rankRecruiters(rows, b)[0].row.name, 'Sol Secure');
+  assert.ok(L.recruitsFor(rows[0]).areas.includes('data'), 'the bracketed desk is read');
+});
+test('an internship goes to the university recruiter', () => {
+  const b = L.briefOf({ title: 'Software Engineer Intern 2027', location: 'Dublin, Ireland' });
+  const rows = [
+    { name: 'Tom Tech', title: 'Technical Sourcer', headline: 'Technical Sourcer at Acme', location: 'Dublin, Ireland', has_email: true, email_status: 'verified' },
+    { name: 'Una Uni', title: 'EMEA University Recruitment', headline: 'University Recruitment & Programs @ Acme', location: 'Dublin, Ireland' },
+  ];
+  assert.equal(L.rankRecruiters(rows, b)[0].row.name, 'Una Uni');
+  // ...and never for a senior role.
+  const s = L.briefOf({ title: 'Senior Software Engineer', location: 'Dublin, Ireland' });
+  assert.equal(L.rankRecruiters(rows, s)[0].row.name, 'Tom Tech');
+});
