@@ -40,6 +40,7 @@
     thailand: 'TH', vietnam: 'VN', pakistan: 'PK', cyprus: 'CY', malta: 'MT', serbia: 'RS', slovakia: 'SK', slovenia: 'SI' };
   const NAME_OF = {};
   for (const [name, code] of Object.entries(ISO)) if (!NAME_OF[code] || name.length > NAME_OF[code].length) NAME_OF[code] = name;
+  Object.assign(NAME_OF, { GB: 'united kingdom', US: 'united states', AE: 'united arab emirates', CZ: 'czech republic', DE: 'germany' });
   const titleCase = (s) => String(s || '').replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
   /** The job's country as LeadOcean wants it, or ''. */
@@ -150,13 +151,188 @@
 
   const found = new Map();
 
+  // ---- the job, read for who should hear about it --------------------------
+
+  // The areas a job sits in and a recruiter hires for. "tech" on a
+  // recruiter covers the whole engineering family.
+  const AREAS = [
+    ['campus', /\b(?:campus|early careers?|graduates?|internships?|interns?|university)\b/i],
+    ['exec', /\b(?:executive search|executive hiring|executive recruit\w*|leadership hiring)\b/i],
+    ['gtm', /\b(?:gtm|go.to.market|sales|commercial|revenue|account (?:executive|manager)|business development|bdr|sdr|marketing|customer success|partnerships?|solutions? (?:engineer|consultant|architect)|pre.?sales)\b/i],
+    ['security', /\b(?:security|cyber\w*|appsec|infosec)\b/i],
+    ['data', /\b(?:data|analytics?|analyst|machine learning|ml|ai|scientists?|research(?:er)?)\b/i],
+    ['product', /\b(?:product (?:manager|owner|lead|management|design\w*|ops)|head of product|product|designers?|design|ux|ui)\b/i],
+    ['engineering', /\b(?:engineer\w*|developers?|software|platform|infrastructure|devops|sre|backend|back.end|frontend|front.end|full.?stack|mobile|ios|android|tech|technical|technology|r&d|qa)\b/i],
+    ['finance', /\b(?:finance|financial|accounting|accountants?|controller|treasury|tax|audit\w*|fp&a|payroll)\b/i],
+    ['legal', /\b(?:legal|counsel|paralegal|compliance|privacy)\b/i],
+    ['ops', /\b(?:g&a|corporate functions?|business functions?|operations|ops|admin\w*|office|facilities|people|hr|human resources)\b/i],
+  ];
+  const TECH = new Set(['engineering', 'data', 'security', 'product']);
+  const areasIn = (s) => AREAS.filter(([, re]) => re.test(s || '')).map(([a]) => a);
+
+  /** The job's own area: the first one its title names. */
+  function areaOfJob(title) {
+    const t = clean(title);
+    for (const [a, re] of AREAS) {
+      if (a === 'campus' || a === 'exec') continue;   // a level, not an area: levelOfJob
+      if (re.test(t)) return a;
+    }
+    return 'other';
+  }
+
+  function levelOfJob(title) {
+    const t = clean(title);
+    if (/\b(?:intern|internship|graduate|new grad|apprentice|trainee)\b/i.test(t)) return 'entry';
+    if (/\b(?:chief|vp|vice president|svp|evp|head of|director|general manager)\b/i.test(t)) return 'leader';
+    if (/\b(?:staff|principal|senior|sr\.?|lead|manager|architect)\b/i.test(t)) return 'senior';
+    return 'mid';
+  }
+
+  /** Who the posting says the hire reports to ("reporting to the VP of Engineering"). */
+  function reportsTo(text) {
+    const t = String(text || '').replace(/\s+/g, ' ');
+    const out = [];
+    const re = /\b[Rr]eport(?:s|ing)?\s+(?:directly\s+)?(?:in)?to\s+(?:the|our|a|an)?\s*([A-Z][A-Za-z&/,' -]{2,60}?)(?=\s*(?:[.;:(\n]|,\s|\bwho\b|\band\b|\bwith\b|\bin\b|\bon\b|\bat\b|$))/g;
+    let m;
+    while ((m = re.exec(t))) {
+      const v = clean(m[1]).replace(/^(?:the|our)\s+/i, '');
+      if (/\b(?:head|director|vp|vice president|chief|cto|ceo|cfo|coo|cpo|manager|lead|founder)\b/i.test(v) && v.split(' ').length <= 7 && !out.includes(v)) out.push(v);
+    }
+    return out.slice(0, 2);
+  }
+
+  /** Who should hear about this job: area, level, place and reporting line. */
+  function briefOf(job) {
+    const F = Flow();
+    const title = clean(job && job.title);
+    const loc = clean(job && job.location);
+    const jd = String((job && (job.description || job.jdText)) || '');
+    const where = F && F.placeOf ? F.placeOf(loc) : { country: '', region: '' };
+    const remote = /\bremote\b/i.test(loc) || /\bremote\b/i.test(clean(job && (job.work_arrangement || job.workArrangement || job.remote)))
+      || /\bremote[- ]first\b|\bfully remote\b|\b100% remote\b|\bwe(?:'re| are) hiring remotely\b/i.test(jd);
+    const cc = countryCode(loc);
+    const city = clean(loc.split(/[,|/(]/)[0]);
+    const isPlace = city && !/^(?:remote|hybrid|anywhere|worldwide|global|europe|emea|eu)$/i.test(city) && clean(NAME_OF[cc] || '').toLowerCase() !== city.toLowerCase() && !ISO[city.toLowerCase()];
+    const continent = cc ? (CONTINENT[cc] || '') : /\b(?:europe|emea|eu)\b/i.test(loc + ' ' + jd.slice(0, 4000)) ? 'Europe' : /\b(?:north america|usa|united states)\b/i.test(loc) ? 'North America' : '';
+    return { title, area: areaOfJob(title), level: levelOfJob(title), cc, country: where.country || '', city: isPlace ? city : '', continent, remote, reportsTo: reportsTo(jd) };
+  }
+
+  const CONTINENT = {};
+  ['IE', 'GB', 'DE', 'FR', 'ES', 'PT', 'IT', 'NL', 'BE', 'LU', 'CH', 'AT', 'SE', 'NO', 'DK', 'FI', 'PL', 'CZ', 'RO', 'HU', 'GR', 'BG', 'HR', 'EE', 'LV', 'LT', 'UA', 'CY', 'MT', 'RS', 'SK', 'SI'].forEach((c) => { CONTINENT[c] = 'Europe'; });
+  ['US', 'CA', 'MX'].forEach((c) => { CONTINENT[c] = 'North America'; });
+  ['BR', 'AR', 'CO', 'CL'].forEach((c) => { CONTINENT[c] = 'South America'; });
+  ['IN', 'SG', 'JP', 'KR', 'CN', 'HK', 'PH', 'MY', 'ID', 'TH', 'VN', 'PK', 'IL', 'AE', 'SA', 'TR'].forEach((c) => { CONTINENT[c] = 'Asia'; });
+  ['AU', 'NZ'].forEach((c) => { CONTINENT[c] = 'Oceania'; });
+  ['ZA', 'NG', 'KE', 'EG'].forEach((c) => { CONTINENT[c] = 'Africa'; });
+
+  // ---- what a recruiter hires for -----------------------------------------
+
+  const HIRE_WORD = /\b(?:hiring|recruit\w*|sourc(?:ing|er)|talent (?:acquisition|partner)|ta)\b/i;
+  const NOW_HIRING = /\b(?:currently|now)\s+(?:hiring|recruiting)\b|\bhiring\s+(?:world.class\s+|top\s+|amazing\s+|great\s+)?\w|\brecruiting\s+(?:for\s+)?\w|\b(?:focus(?:ed)? on|supporting|partnering with)\b/i;
+  /**
+   * The areas a recruiter hires for, from their job title and headline.
+   * What they say they hire NOW ("Currently hiring GTM") outranks their
+   * background ("for tech start-ups"). { areas, strong }.
+   */
+  function recruitsFor(row) {
+    const title = clean(row && row.title);
+    const head = clean(row && row.headline);
+    const clauses = (title + ' | ' + head).split(/\s*(?:[|•·;]|\s-\s|\s–\s|\(|\))\s*/).filter(Boolean);
+    const strong = new Set(), weak = new Set();
+    for (const c of clauses) {
+      // A clause about hiring, or a bare desk tag ("Tech", "GTM"); never
+      // an award or a bio line ("30 Most Influential Voices in Tech").
+      const deskTag = c.split(/\s+/).length <= 6 && /\b(?:roles|positions|openings|hires|requisitions)\s*$/i.test(c.trim());
+      if (!HIRE_WORD.test(c) && !deskTag && !(c.split(/\s+/).length <= 3 && /^(?:tech|technical|engineering|gtm|sales|product|data|finance|legal|r&d)(?:\s*(?:&|and|\/)\s*\w+)?$/i.test(c.trim()))) continue;
+      const bare = c.replace(/\b(?:talent acquisition|talent partner|people partner)\b/gi, ' ').replace(/@\s*\S+|\bat\s+\S+/gi, ' ');
+      const found = areasIn(bare).filter((a) => a !== 'ops' || /\b(?:g&a|corporate|business functions|operations)\b/i.test(bare));
+      if (!found.length) continue;
+      const target = deskTag || NOW_HIRING.test(c) || /^\s*(?:tech|technical|engineering|gtm|sales|product|data|finance|legal|security|campus|executive)\b/i.test(c)
+        || /\b(?:recruiter|recruiting|hiring)\s*$/i.test(c.trim()) || clauses.indexOf(c) === 0 || /^\(?(?:tech|engineering|gtm|product)\)?$/i.test(c.trim());
+      found.forEach((a) => (target ? strong : weak).add(a));
+    }
+    // A bare "(Tech)" or "- Engineering" after the title is a strong signal.
+    if (/\((?:tech|technical|engineering|r&d)\)/i.test(title)) strong.add('engineering');
+    const areas = strong.size ? [...strong] : [...weak];
+    return { areas, strong: strong.size > 0 };
+  }
+
+  const AWAY = /\b(?:maternity|paternity|parental|adoption)\s+leave\b|\bon\s+(?:leave|sabbatical)\b|\bcareer break\b|\bout of office\b/i;
+  const LEFT_JOB = /\b(?:former(?:ly)?|ex-|previously|until \d{4}|open to work|seeking new|looking for (?:new|my next))\b/i;
+
+  /**
+   * How well one recruiter fits the brief, with the reasons in words.
+   * { score, why: [...], away } — away means never write to them.
+   */
+  function scoreRecruiter(row, brief) {
+    const why = [];
+    const head = clean(row.headline) + ' ' + clean(row.title);
+    if (AWAY.test(head)) return { score: -Infinity, why: ['on leave'], away: true };
+    if (LEFT_JOB.test(clean(row.headline))) {
+      const F = Flow();
+      if (F && F.atAnother && F.atAnother(row, row.company)) return { score: -Infinity, why: ['works elsewhere now'], away: true };
+    }
+    let s = 0;
+    const r = recruitsFor(row);
+    const job = brief.area;
+    if (!r.areas.length) { s += 3; why.push('recruits across the company'); }
+    else if (r.areas.includes(job) || (job === 'engineering' && r.areas.some((a) => a === 'engineering'))) { s += 10; why.push('recruits ' + label(job)); }
+    else if (TECH.has(job) && r.areas.some((a) => TECH.has(a))) { s += job === 'product' || r.areas.every((a) => a === 'product') ? 4 : 6; why.push('recruits ' + r.areas.filter((a) => TECH.has(a)).map(label).join(' and ')); }
+    else if (job === 'other') { s += 1; }
+    else { s -= 10; why.push('recruits ' + r.areas.map(label).join(' and ') + ', not ' + label(job)); }
+    // Campus and executive search only for the jobs they fill.
+    if (r.areas.includes('campus')) { if (brief.level === 'entry') { s += 6; why.push('early careers'); } else s -= 8; }
+    if (r.areas.includes('exec') || /\bexecutive search\b/i.test(head)) { if (brief.level === 'leader') s += 4; else s -= 8; }
+    // Where they are.
+    const F = Flow();
+    const there = F && F.placeOf ? F.placeOf(row.location) : { country: '' };
+    const theirCc = ISO[clean(there.country).toLowerCase()] || '';
+    const theirCont = CONTINENT[theirCc] || '';
+    const sameCity = brief.city && new RegExp('\\b' + brief.city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b', 'i').test(row.location || '');
+    if (brief.remote) {
+      if (brief.continent && theirCont === brief.continent) { s += 3; why.push('in ' + brief.continent + ', like this remote role'); }
+      else if (theirCont && brief.continent) s -= 3;
+      if (brief.cc && theirCc === brief.cc) s += 1;
+    } else if (sameCity) { s += 7; why.push('in ' + brief.city); }
+    else if (brief.cc && theirCc === brief.cc) { s += 5; why.push('in ' + titleCase(NAME_OF[brief.cc] || brief.country)); }
+    else if (brief.continent && theirCont === brief.continent) { s += 1; }
+    else if (theirCont) s -= 4;
+    // Seniority and what they do.
+    if (/\bcoordinator|scheduler|scheduling|operations specialist\b/i.test(head)) { s -= 6; why.push('coordinates interviews'); }
+    // A People Partner is HR, not the person who owns the opening.
+    if (/\bpeople partner|hr business partner|hrbp\b/i.test(clean(row.title)) && !/\b(?:recruit\w*|talent acquisition|hiring)\b/i.test(head)) s -= 4;
+    if (/\b(?:head of|director|vp|vice president|chief)\b/i.test(clean(row.title)) && brief.level !== 'leader') s -= 2;
+    if (brief.level === 'senior' || brief.level === 'leader') { if (/\b(?:senior|sr|lead|principal|staff|manager)\b/i.test(clean(row.title))) s += 1; }
+    if (/\(via [^)]+\)|\bvia\s+\w+/i.test(head)) s -= 1;
+    // An address that will reach them at this employer.
+    const st = clean(row.email_status).toLowerCase(), ty = clean(row.email_type).toLowerCase();
+    // Only a tie-break: the right person keeps the LinkedIn note, and the
+    // email walks down this same ranking to the next usable address.
+    if (!row.has_email || st === 'none' || !st || /^(?:invalid|bounced|undeliverable)$/.test(st) || ty === 'work_other') s -= 1;
+    else if (st === 'verified' || st === 'catch_all_valid') { s += 1; why.push('checked work email'); }
+    return { score: s, why, away: false };
+  }
+  const label = (a) => ({ engineering: 'engineering', data: 'data and AI', security: 'security', product: 'product', gtm: 'go-to-market', finance: 'finance', legal: 'legal', ops: 'operations', campus: 'early careers', exec: 'leadership', other: 'this role' })[a] || a;
+
+  /** Recruiters ranked best first, each with its score and reasons. */
+  function rankRecruiters(rows, brief) {
+    return (rows || []).map((row) => Object.assign({ row }, scoreRecruiter(row, brief)))
+      .filter((x) => !x.away && x.score > -Infinity)
+      .sort((a, b) => b.score - a.score);
+  }
+  // Recruits this job's area, or the whole company, and sits where it should.
+  const GOOD = 9;
+
   /**
    * Who to write to for this job, or { person: null, reason }.
    * 1. The person the posting names, at the employer.
-   * 2. Recruiters there in the job's country, ranked by desk.
-   * 3. Recruiters there anywhere.
+   * 2. The recruiter who hires for this job's area, where the job is:
+   *    every recruiter there when the employer has a team of up to 40
+   *    (one count, then one page), otherwise searched by place and area.
+   * 3. No recruiter who fits: the manager the posting says the hire
+   *    reports to.
    * 4. Nobody recruits there: the lead of the job's own area.
-   * Each step runs only when the one before found nobody.
+   * { person, role, pool, why, brief }.
    */
   async function findPerson({ job, contact, domain, fetchImpl, call } = {}) {
     const F = Flow();
@@ -171,45 +347,84 @@
     // otherwise, never a phrase match ("Meta" is not "Metabase").
     const at = d ? { domain: d } : { companyName: '[' + company + ']' };
     const named = clean(contact && contact.contactName);
-    const opts = { company, named, jobTitle: job.title, jobLocation: job.location, filtered: true };
-    const cc = countryCode(job.location);
+    const brief = briefOf(job);
     const search = async (params) => {
       const r = await call('/v1/people/search', Object.assign({ slim: true }, at, params));
       return (Array.isArray(r.data) ? r.data : []).map(toRow).filter((x) => x.name && x.public_identifier);
     };
-    const best = (rows, pick, extra) => {
-      const o = Object.assign({}, opts, extra || {});
-      return pick(rows.filter(emailable), o) || pick(rows, o);
+    const total = async (params) => {
+      try {
+        const r = await call('/v1/people/search', Object.assign({}, at, params, { limit: 1, count: true }));
+        const t = r && r.meta && r.meta.total;
+        return typeof t === 'number' ? t : -1;
+      } catch (e) { if (e && (e.status === 401 || e.status === 403 || e.status === 429)) throw e; return -1; }
     };
     let out;
-    const seen = [];
     if (named) {
       const rows = await search({ q: named, limit: 5 });
       const want = named.toLowerCase();
       const p = rows.find((r) => r.name.toLowerCase() === want);
-      if (p) out = { person: p, role: /recruit|talent|sourc|people/i.test(p.title) ? 'recruiter' : 'hiring-manager' };
+      if (p) out = { person: p, role: /recruit|talent|sourc|people/i.test(p.title) ? 'recruiter' : 'hiring-manager', why: ['named in the posting'] };
     }
-    if (!out && cc) {
-      const rows = await search({ title: RECRUITER_TITLES, country: cc, limit: 10 });
-      seen.push(...rows);
-      const p = best(rows, F.pickPerson);
-      if (p) out = { person: p, role: 'recruiter', pool: rows };
-    }
+    const pool = [];
+    const add = (rows) => rows.forEach((r) => { if (!pool.some((x) => x.public_identifier === r.public_identifier)) pool.push(r); });
+    let ranked = [];
+    const rerank = () => { ranked = rankRecruiters(pool, brief); return ranked[0]; };
     if (!out) {
-      const rows = await search({ title: RECRUITER_TITLES, limit: 15 });
-      seen.push(...rows);
-      const p = best(rows, F.pickPerson);
-      if (p) out = { person: p, role: 'recruiter', pool: rows };
+      const n = await total({ title: RECRUITER_TITLES });
+      if (n > 0 && n <= 40) {
+        // A team this size is read whole and ranked here: the right person
+        // is never lost to a country filter or a page break.
+        add(await search({ title: RECRUITER_TITLES, limit: n }));
+        rerank();
+      } else if (n !== 0) {
+        const place = brief.remote && brief.continent ? { continent: brief.continent } : brief.cc ? { country: brief.cc } : {};
+        const words = KEYWORDS[brief.area];
+        if (words && Object.keys(place).length) { add(await search(Object.assign({ title: RECRUITER_TITLES, keywords: words, limit: 15 }, place))); }
+        if (!(rerank() && ranked[0].score >= GOOD) && Object.keys(place).length) { add(await search(Object.assign({ title: RECRUITER_TITLES, limit: 25 }, place))); }
+        if (!(rerank() && ranked[0].score >= GOOD)) { add(await search(Object.assign({ title: RECRUITER_TITLES, limit: 25 }, words ? { keywords: words } : {}))); }
+        rerank();
+      }
+      const top = ranked[0];
+      // A leadership hire: the person they will report to decides.
+      if (brief.level === 'leader' && brief.reportsTo.length) {
+        const rows = await search(Object.assign({ title: brief.reportsTo, limit: 5 }, brief.cc && !brief.remote ? { country: brief.cc } : {}));
+        const m = rows.find((r) => !AWAY.test(r.headline) && emailable(r)) || rows.find((r) => !AWAY.test(r.headline));
+        if (m) out = { person: m, role: 'hiring-manager', pool: [m].concat(ranked.map((x) => x.row)), why: ['the ' + brief.reportsTo[0] + ' this role reports to'] };
+      }
+      if (!out && top && top.score >= GOOD) out = { person: top.row, role: 'recruiter', pool: ranked.map((x) => x.row), why: top.why };
+      // The manager the posting names beats a recruiter for another desk.
+      if (!out && brief.reportsTo.length) {
+        const rows = await search(Object.assign({ title: brief.reportsTo, limit: 5 }, brief.cc && !brief.remote ? { country: brief.cc } : {}));
+        const m = rows.find((r) => !AWAY.test(r.headline) && emailable(r)) || rows.find((r) => !AWAY.test(r.headline));
+        if (m) out = { person: m, role: 'hiring-manager', pool: ranked.map((x) => x.row), why: ['the ' + brief.reportsTo[0] + ' this role reports to'] };
+      }
+      if (!out && top) out = { person: top.row, role: 'recruiter', pool: ranked.map((x) => x.row), why: top.why.concat('the closest fit there') };
     }
     if (!out && F.pickLeader) {
       const desk = F.deskOfJob ? F.deskOfJob(job.title) : 'other';
-      const rows = await search(Object.assign({ title: LEADER_TITLES[desk] || LEADER_TITLES.other, limit: 10 }, cc ? { country: cc } : {}));
-      const p = best(rows.concat(seen), F.pickLeader, { small: rows.length + seen.length <= 5 });
-      if (p) out = { person: p, role: 'hiring-manager' };
+      const rows = await search(Object.assign({ title: LEADER_TITLES[desk] || LEADER_TITLES.other, limit: 10 }, brief.cc ? { country: brief.cc } : {}));
+      const o = { company, named, jobTitle: job.title, jobLocation: job.location, filtered: true, small: rows.length + pool.length <= 5 };
+      const all = rows.concat(pool).filter((r) => !AWAY.test(r.headline));
+      const p = F.pickLeader(all.filter(emailable), o) || F.pickLeader(all, o);
+      if (p) out = { person: p, role: 'hiring-manager', why: ['leads this area; nobody recruits there'] };
     }
     out = out || { person: null, reason: 'LeadOcean holds no recruiter or team lead at ' + company + '.' };
+    out.brief = brief;
     found.set(jk, out);
     return out;
+  }
+
+  // Profile words that mark a recruiter for each area, for big employers.
+  const KEYWORDS = {
+    engineering: ['engineering', 'technical', 'tech'], data: ['data', 'machine learning', 'AI'], security: ['security', 'technical'],
+    product: ['product', 'design'], gtm: ['sales', 'GTM', 'go-to-market'], finance: ['finance'], legal: ['legal'], campus: ['early careers', 'campus', 'graduate'],
+  };
+
+  /** One line saying who was chosen and why, for the activity list. */
+  function whyLine(person, why) {
+    const head = clean(person.title || person.headline).slice(0, 60);
+    return person.name + (head ? ', ' + head : '') + (person.location ? ' (' + person.location + ')' : '') + (why && why.length ? ': ' + why.join(', ') : '');
   }
 
   /**
@@ -220,8 +435,8 @@
     const out = await findEmailInner(args);
     if (out && out.reason !== 'off') {
       await note(args.job, out.email
-        ? 'Found ' + out.name + (out.headline ? ' (' + clean(out.headline).slice(0, 60) + ')' : '') + ' and their work email' + (out.verified ? ', checked.' : ', not checked, so you see it first.')
-        : (out.person ? 'Found ' + out.person.name + ' for the LinkedIn note. ' : '') + (out.reason || 'Nobody found.'), !!(out.email || out.person));
+        ? 'Chose ' + whyLine(out.person, out.why) + '. Work email ' + out.email + (out.verified ? ', checked.' : ', not checked, so you see it first.')
+        : (out.person ? 'Chose ' + whyLine(out.person, out.why) + ' for the LinkedIn note. ' : '') + (out.reason || 'Nobody found.'), !!(out.email || out.person));
     }
     return out;
   }
@@ -241,7 +456,7 @@
     try {
       const got = await findPerson({ job, contact, domain, fetchImpl });
       if (got.person) await remember(job, got.person, got.role);
-      await note(job, got.person ? 'Found ' + got.person.name + (got.person.headline ? ' (' + clean(got.person.headline).slice(0, 60) + ')' : '') + ' for the LinkedIn note.' : (got.reason || 'Nobody found.'), !!got.person);
+      await note(job, got.person ? 'Chose ' + whyLine(got.person, got.why) + ' for the LinkedIn note.' : (got.reason || 'Nobody found.'), !!got.person);
       return got;
     } catch (e) {
       const reason = clean(e && e.message);
@@ -267,9 +482,7 @@
     try {
       const got = await findPerson({ job, contact, domain, call });
       if (!got.person) return { email: '', reason: got.reason };
-      const F = Flow();
       const want = clean(domain).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
-      const opts = { company: clean(job.company), named: '', jobTitle: job.title, jobLocation: job.location, filtered: true };
       // The first choice, then up to two more recruiters from the same
       // search: one whose address turns out to be unusable does not end it.
       const tried = [];
@@ -277,6 +490,7 @@
       for (let n = 0; n < 3 && person; n++) {
         tried.push(person);
         if (!person.has_email || !person.person_id) why = 'LeadOcean has no email on record for ' + person.name + '.';
+        else if (!emailable(person)) why = 'The address LeadOcean holds for ' + person.name + ' is marked ' + (person.email_type === 'personal' ? 'personal' : person.email_status) + ', so it was not used.';
         else {
           const r = await call('/v2/people/email/work', { contact_id: person.person_id });
           const rec = r && r.data;
@@ -298,15 +512,15 @@
             // see it first.
             const verified = status === 'verified' || status === 'catch_all_valid';
             await remember(job, person, got.role, email);
-            return { email, person, role: got.role || 'recruiter', name: person.name, headline: person.headline, personal: false, verified, status };
+            return { email, person, role: got.role || 'recruiter', name: person.name, headline: person.headline, personal: false, verified, status, why: person === got.person ? got.why : ['next best after ' + got.person.name] };
           }
         }
-        const rest = (got.pool || []).filter((x) => !tried.includes(x) && emailable(x));
-        person = rest.length && F && F.pickPerson ? F.pickPerson(rest, opts) : null;
+        // The next best from the same ranking, never someone on leave.
+        person = (got.pool || []).find((x) => !tried.includes(x) && emailable(x)) || null;
       }
       // No usable address: the first choice still gets the LinkedIn note.
       await remember(job, got.person, got.role);
-      return { email: '', person: got.person, reason: why };
+      return { email: '', person: got.person, why: got.why, reason: why };
     } catch (e) {
       return { email: '', reason: clean(e && e.message) };
     }
@@ -387,7 +601,7 @@
     if (global.document.readyState === 'loading') global.document.addEventListener('DOMContentLoaded', go); else go();
   }
 
-  const api = { findEmail, findPerson, ensurePerson, activity, ACTIVITY, personFor, toRow, countryCode, isKey, isOn, loadConfig, saveConfig, clearKey, testKey, jobKey,
+  const api = { findEmail, findPerson, briefOf, recruitsFor, scoreRecruiter, rankRecruiters, reportsTo, areaOfJob, ensurePerson, activity, ACTIVITY, personFor, toRow, countryCode, isKey, isOn, loadConfig, saveConfig, clearKey, testKey, jobKey,
     RECRUITER_TITLES, LEADER_TITLES, KEY, FOUND, _found: found };
   global.LeadOcean = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
