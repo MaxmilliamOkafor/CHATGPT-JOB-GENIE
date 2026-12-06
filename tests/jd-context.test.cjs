@@ -286,6 +286,24 @@ const THIN = { title: 'Apply', company: '', location: '', description: '', url: 
   t('reconcile with no context returns the page as-is',
     (await JC.reconcile({ title: 'X', url: 'https://example.test/x' }, { url: 'https://example.test/x', tabId: 1 })).title === 'X');
 
+  console.log('\nA COOKIE NOTICE IS NEVER THE POSTING (McKesson Workday sign-in page)');
+  STORE = {};
+  const MK_POST = 'https://mckesson.wd3.myworkdayjobs.com/en-US/External_Careers/job/Cork/Sr-Java-Software-Engineer_JR0157700';
+  const MK_APPLY = MK_POST + '/apply/applyManually';
+  const COOKIES = ('Skip to main content Effective Date: February 22, 2017 We use cookies and similar tracking technologies on www.mckesson.com. '
+    + 'What are Cookies? Cookies are small text files that are created when you visit a website. We use cookies to enhance your user experience '
+    + 'by remembering your login. Your Consent By using our website, you consent to cookies in accordance with our Privacy Notice. ').repeat(12);
+  const REAL = require('fs').readFileSync(require('path').join(__dirname, 'fixtures', 'mckesson-jd.txt'), 'utf8');
+  t('a cookie notice reads as noise', JC.isNoise(COOKIES));
+  t('the real posting is not noise', !JC.isNoise(REAL));
+  await JC.reconcile({ title: 'Sr. Java Software Engineer', company: 'McKesson', description: COOKIES, url: MK_APPLY }, { url: MK_APPLY, tabId: 9 });
+  const mk = await JC.reconcile({ title: 'Sr. Java Software Engineer', company: 'McKesson', description: REAL, url: MK_POST }, { url: MK_POST, tabId: 9 });
+  t('the posting page wins over a longer cookie notice remembered from the sign-in page',
+    mk.description === REAL, String(mk.description).slice(0, 80));
+  const back = await JC.reconcile({ title: 'Create Account', description: COOKIES, url: MK_APPLY }, { url: MK_APPLY, tabId: 9 });
+  t('back on the sign-in page the remembered posting is used, not the cookie text',
+    back.description === REAL, String(back.description).slice(0, 80));
+
   console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
   process.exit(FAIL ? 1 : 0);
 })();
