@@ -1528,6 +1528,16 @@
     // --- location / working pattern ----------------------------------
     const askedPart = String(question).split('?')[0].toLowerCase();
     if (_ASKS_RESIDENCE.test(askedPart)) return _residenceAnswer(question, P);
+    // "Are you for tax purposes residing in the country where this vacancy
+    // is based?" (AVEVA, 6 Dec 2026): the country is the job's own, so the
+    // answer is whether home is there. Unknown job country: unanswered.
+    if (/\b(?:based|live|living|reside|residing|located|resident)\b/.test(askedPart)
+        && /\b(?:the|this) country (?:where|in which) (?:this|the) (?:vacancy|position|job|role|opening) is (?:based|located)\b|\bthe (?:vacancy|position|job|role)'?s? country\b|\bthis country\b/.test(askedPart)
+        && !/willing|able to|relocat|commut|prepared|open to|eligib|authori|permit|visa/.test(askedPart)) {
+      const where = jobCountry(P._jobLocation || '');
+      const home = _toIso(P.country || '');
+      return where && home ? (where === home ? 'Yes' : 'No') : '';
+    }
     // "Are you currently based in Ireland?", "Do you live in Dublin?"
     if (/\b(?:based|live|living|reside|residing|located|resident)\b.{0,20}\b(?:in|within)\b/.test(askedPart)
         && !/willing|able to|relocat|commut|prepared|open to|eligib|authori/.test(askedPart)) {
