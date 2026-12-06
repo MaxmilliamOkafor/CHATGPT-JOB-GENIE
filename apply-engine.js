@@ -771,6 +771,44 @@
     return '';
   }
 
+  // ORACLE'S POSTCODE IS A LOOKUP LIST (Dell, 6 Dec 2026): typed text
+  // that is not one of its entries leaves "The Postal Code field is
+  // required". Your Eircode when the list has it, else the Oracle postcode
+  // you chose, else the first code of your own routing area (D04 …), which
+  // the run reports so you can change it.
+  let postcodeNote = '';
+  async function oraclePostcode(P) {
+    if (!/\/hcmUI\/CandidateExperience\//i.test(location.pathname)) return false;
+    const box = deepAll('input[name="postalCode"][role="combobox"]', 4).find(visible);
+    if (!box) return false;
+    const list = () => document.getElementById(box.getAttribute('aria-controls') || '');
+    const rows = () => { const l = list(); return l ? Array.from(l.querySelectorAll('[role="row"],[role="option"]')).filter(visible) : []; };
+    const picked = () => box.getAttribute('aria-invalid') !== 'true' && !!norm(box.value) && !/required/i.test((document.getElementById(box.getAttribute('aria-describedby') || '') || {}).textContent || '');
+    if (picked() && box.dataset.jgPostcode) return false;
+    const own = String(P.postal_code || P.zip_code || P.zip || '').trim().toUpperCase();
+    const chosen = String(P.oracle_postal_code || 'SW1W 0RH').trim().toUpperCase();
+    const area = (own.match(/^[A-Z]\d[\dW]/) || [])[0] || '';
+    const tries = [[own, 'exact'], [chosen, 'exact'], [area, 'first']].filter((x) => x[0]);
+    for (const [q, how] of tries) {
+      box.focus();
+      nativeSet(box, '');
+      nativeSet(box, q);
+      let r = [];
+      for (let i = 0; i < 12 && !r.length; i++) { await sleep(250); r = rows(); }
+      const tight = (x) => norm(x).replace(/\s+/g, '').toUpperCase();
+      const hit = how === 'exact' ? r.find((x) => tight(x.textContent) === tight(q)) : r[0];
+      if (!hit) continue;
+      realClick(hit);
+      await sleep(600);
+      box.dataset.jgPostcode = '1';
+      postcodeNote = how === 'first' ? 'Postcode set to ' + norm(hit.textContent) + ': the site\'s list has no ' + (own || 'entry for your postcode') + '. Change it on the page if you prefer another.' : '';
+      return true;
+    }
+    nativeSet(box, '');
+    postcodeNote = 'The site\'s postcode list has none of your postcodes. Pick one on the page.';
+    return false;
+  }
+
   async function fillStep(o) {
     const core = C();
     if (!core) return { state: 'needs-you', code: 'engine', reason: 'The form filler did not load on this page.' };
@@ -797,6 +835,7 @@
     const forHere = !to || pageText.includes(to.toLowerCase()) || pageText.includes(to.toLowerCase().split(/\s+/)[0]);
     if (letter.trim() && forHere) { const at = letter.search(/^\s*(?:dear|hello|hi)\b/im); fo.coverLetter = (at > 0 ? letter.slice(at) : letter).trim(); }
     const res = await core.fillContainer(document, profile, fo);
+    try { const pc = await oraclePostcode(profile); if (pc) res.filled = (res.filled || 0) + 1; } catch (e) {}
     // A QUESTION THAT APPEARS ONCE ANOTHER IS ANSWERED. Greenhouse shows
     // "Please identify your race" only after "Are you Hispanic/Latino?"
     // is answered (GitLab, 6 Nov), so the one pass left it empty. A second
@@ -869,6 +908,7 @@
     await sleep(400);
     const check = checkPage(written);
     check.composed = composed;
+    if (postcodeNote) check.notes = [postcodeNote];
     return { filled: res.filled + fromSaved + fromSchema + composed.length, check };
   }
 
@@ -1021,5 +1061,5 @@
     return { state, filled: f.filled, check: k };
   }
 
-  global.JGApplyEngine = { __v: 1, _tickConsents: tickConsents, probe, step, classify, isSubmitLabel, similarity, savedAnswerFor, refusedByBrowser, captchaBox, captchaSolved, captchaPuzzle };
+  global.JGApplyEngine = { __v: 1, _tickConsents: tickConsents, _oraclePostcode: oraclePostcode, _postcodeNote: () => postcodeNote, probe, step, classify, isSubmitLabel, similarity, savedAnswerFor, refusedByBrowser, captchaBox, captchaSolved, captchaPuzzle };
 })(typeof window !== 'undefined' ? window : globalThis);

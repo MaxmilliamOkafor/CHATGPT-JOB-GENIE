@@ -405,6 +405,9 @@
     const w = (k.written || []).filter((x) => x.required);
     if (w.length) bits.push(w.length + ' written question' + (w.length === 1 ? '' : 's') + ' for you: ' + w.slice(0, 2).map((x) => '"' + x.label.slice(0, 60) + '"' + (x.max ? ' (max ' + x.max + ' characters)' : '')).join(', '));
     if (k.captcha) bits.push('a captcha to tick');
+    // What the run chose for you and you may want to change (a postcode
+    // picked from the site's list).
+    (k.notes || []).forEach((n) => bits.push(String(n).replace(/\.$/, '')));
     if (k.composed && k.composed.length) bits.unshift(k.composed.length + ' written answer' + (k.composed.length === 1 ? '' : 's') + ' drawn from your CV and cover letter');
     const end = (t) => (/[.?!]$/.test(t) ? t : t + '.');
     if (r.state === 'ready') {
