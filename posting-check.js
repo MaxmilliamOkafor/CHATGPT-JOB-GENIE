@@ -42,7 +42,7 @@
     // /<locale>/<site>/job/<path> is /wday/cxs/<tenant>/<site>/job/<path>.
     if (/\.myworkdayjobs\.com$/.test(h)) {
       m = u.pathname.replace(/\/(?:apply|applyManually)\/?$/i, '').match(/^\/(?:[a-z]{2}-[A-Z]{2}\/)?([^/]+)\/job\/(.+)$/);
-      if (m) return { board: 'workday', api: 'https://' + h + '/wday/cxs/' + h.split('.')[0] + '/' + m[1] + '/job/' + m[2] };
+      if (m) return { board: 'workday', api: 'https://' + h + '/wday/cxs/' + h.split('.')[0].replace(/-/g, '_') + '/' + m[1] + '/job/' + m[2] };
       return null;
     }
     if (h === 'apply.workable.com' && /^\/[^/]+\/j\/[A-Za-z0-9]+/.test(u.pathname)) return { board: 'workable', page: u.origin + u.pathname };
@@ -308,7 +308,7 @@
     try {
       const u = new URL(url);
       if (!/\.myworkdayjobs\.com$/i.test(u.hostname)) return null;
-      const tenant = u.hostname.split('.')[0];
+      const tenant = u.hostname.split('.')[0].replace(/-/g, '_');
       const parts = u.pathname.split('/').filter(Boolean);
       if (/^[a-z]{2}(?:-[A-Z]{2})?$/.test(parts[0] || '')) parts.shift();
       const at = parts.indexOf('job');

@@ -309,6 +309,10 @@
   // Application" re-sends an old one; both are links into /apply/, which
   // the matcher below would otherwise accept as the application.
   const WD_NOT_MANUAL = /autofill ?with ?resume|use ?my ?last ?application|autofillWithResume|useMyLastApplication|^autofill application$/i;
+  // NOT THIS JOB'S APPLY (EPRI, 6 Dec 2026): the header's "Apply for Future
+  // Consideration" is a talent-pool sign-up, and was pressed while
+  // Workday's Apply Manually box was still drawing.
+  const NOT_THIS_JOB = /future consideration|talent (community|pool|network)|join our (talent|team network)|job alerts?|general application|navigationItem-|utilityButton/i;
   function workdayManual() {
     const byAid = deepAll('[data-automation-id="applyManually"]', 3).find(enabled);
     if (byAid) return byAid;
@@ -326,6 +330,7 @@
     // A link straight to the application on a known ATS, or the site's own
     // apply path: followed in this tab.
     const links = deepAll('a[href]', 400).filter((a) => visible(a))
+      .filter((a) => !NOT_THIS_JOB.test(controlText(a) + ' ' + (a.getAttribute('data-automation-id') || '')))
       .filter((a) => !WD_NOT_MANUAL.test(controlText(a) + ' ' + (a.getAttribute('href') || '') + ' ' + (a.getAttribute('data-automation-id') || '')));
     const ats = links.find((a) => {
       const h = a.getAttribute('href') || '';
@@ -337,11 +342,15 @@
     // Workday names its Apply button, in every language.
     const wd = deepAll('[data-automation-id="adventureButton"],[data-automation-id="applyButton"],[data-automation-id="jobPostingApplyButton"]', 5).find(enabled);
     if (wd) return wd;
+    // On Workday only its own Apply button counts: anything else named
+    // "Apply…" there is the site's header or a talent pool.
+    if (/myworkday(jobs|site)\.com$/i.test(location.hostname) && deepAll('[data-automation-id="adventureButton"]', 2).length) return null;
     return deepAll('button,a,[role="button"]', 300).filter(enabled).find((el) => {
       const t = controlText(el);
       return t.length <= 40 && /^(apply( now| for this (job|position|role)| to this job| here| online)?|start (your )?application|begin application|i'?m interested|(jetzt )?bewerben|postuler|candidater|solicitar|aplicar|candidatarse|candidati|solliciteren|aplikuj)\b/i.test(t)
         && !/submit|applied|withdraw|save|easy apply|linkedin|indeed/i.test(t)
-        && !WD_NOT_MANUAL.test(t + ' ' + (el.getAttribute('href') || '') + ' ' + (el.getAttribute('data-automation-id') || ''));
+        && !WD_NOT_MANUAL.test(t + ' ' + (el.getAttribute('href') || '') + ' ' + (el.getAttribute('data-automation-id') || ''))
+        && !NOT_THIS_JOB.test(t + ' ' + (el.getAttribute('data-automation-id') || ''));
     }) || null;
   }
 

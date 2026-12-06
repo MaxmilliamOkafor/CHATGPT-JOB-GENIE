@@ -1072,7 +1072,9 @@
     workday(u) {
       // {tenant}.wd{N}.myworkdayjobs.com/{lang}/{site}/job/{...}
       //   -> /wday/cxs/{tenant}/{site}/job/{...}
-      const tenant = u.hostname.split('.')[0];
+      // A dash in the address is an underscore in the feed: vhr-epri ->
+      // /wday/cxs/vhr_epri/ (EPRI, 6 Dec 2026; the dash answers 422).
+      const tenant = u.hostname.split('.')[0].replace(/-/g, '_');
       if (!tenant) return null;
       const seg = u.pathname.split('/').filter(Boolean);
       // The language segment is optional and looks like en-US or en_GB.

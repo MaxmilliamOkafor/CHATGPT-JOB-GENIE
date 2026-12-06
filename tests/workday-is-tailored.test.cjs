@@ -72,6 +72,13 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
   t('a dash left from a split heading never starts the employer ("Dear - Genesys team")', (P.match(/\\u2013\\u2014\|:\\u00b7\\u2022\]\+\|\[/g) || []).length >= 2, 'missing');
   t('a lone dash in the legal entity is no word of the brand', (P.match(/\.filter\(\(w\) => \/\[A-Za-z0-9\]\/\.test\(w\)\)/g) || []).length >= 2, 'missing');
   t('filling after tailoring submits unless switched off', /jg_auto_submit !== false;\s*r = await ApplyDriver\.run\(tab\.id, \{\s*submit: autoSubmit,/.test(P), 'still submit:false');
+  t('a dash in the Workday address is an underscore in the feed', api('https://vhr-epri.wd1.myworkdayjobs.com/epricareers/job/EEU/App_REQ-4192-1') === 'https://vhr-epri.wd1.myworkdayjobs.com/wday/cxs/vhr_epri/epricareers/job/EEU/App_REQ-4192-1', api('https://vhr-epri.wd1.myworkdayjobs.com/epricareers/job/EEU/App_REQ-4192-1'));
+  const AE = read('apply-engine.js');
+  t('"Apply for Future Consideration" is never this job\'s Apply', /future consideration\|talent \(community\|pool\|network\)/.test(AE) && /!NOT_THIS_JOB\.test\(t \+/.test(AE), 'missing');
+  const ENG = require(path.join(DIR, 'aiapply-engine.js'));
+  const kw = ENG.keywords('Key Responsibilities and Requirements:\n-Performs advanced analysis.\n-Making presentations at conferences.\n-Presents technical work to EPRI members.\nAgentic AI agents for transmission.', { title: 'Application Engineer - Agentic AI for Transmission', company: 'EPRI Europe DAC' });
+  t('"Application Engineer" gives Application Engineering, not "Application"', kw.includes('Application Engineering') && !kw.includes('Application'), JSON.stringify(kw));
+  t('the employer\'s short name is no keyword', !kw.includes('EPRI'), JSON.stringify(kw));
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   process.exit(FAIL ? 1 : 0);
 })();

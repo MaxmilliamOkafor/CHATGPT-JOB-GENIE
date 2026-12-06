@@ -194,7 +194,9 @@
         const cap = (x) => x.replace(/\b[a-z]/g, (c) => c.toUpperCase());
         if (GENERIC_FIELD.test(field) && ROLE_NOUN[last]) out.push(cap(field) + ' ' + ROLE_NOUN[last]);
         else if (GENERIC_FIELD.test(field) || (!ROLE_NOUN[last] && GENERIC_FIELD.test(lastField))) { /* "Account Executive": no discipline in the words */ }
-        else if (ROLE_NOUN[last] && /(?:ed|solution|data|technical)$/i.test(lastField)) out.push(cap(field) + ' ' + ROLE_NOUN[last]);
+        // "Application Engineer" is Application Engineering, never the bare
+        // word "Application" (EPRI, 6 Dec 2026).
+        else if (ROLE_NOUN[last] && /(?:ed|solution|data|technical|applications?|systems?|product|field)$/i.test(lastField)) out.push(cap(field) + ' ' + ROLE_NOUN[last]);
         else out.push(cap(field));
       }
     }
@@ -243,9 +245,13 @@
     const reqStart = body.split('\n').findIndex((l) => l.length < 70 && REQ.test(l));
     const reqText = reqStart >= 0 ? body.split('\n').slice(reqStart).join('\n') : body;
     const score = new Map();
+    // The employer's own short name too: "EPRI" for "EPRI Europe DAC".
+    const coHead = company.split(/\s+/)[0] || '';
     const add = (t, w) => {
+      // "Presentation" alone reads as a subject; the ask is presenting work.
+      if (/^presentations?$/i.test(String(t).trim())) t = 'Technical Presentations';
       const key = lc(t).trim();
-      if (!key || NOISE.has(key) || (company && (key === company || key.includes(company))) || owners.includes(key)) return;
+      if (!key || NOISE.has(key) || (company && (key === company || key.includes(company) || (coHead.length >= 3 && key === coHead))) || owners.includes(key)) return;
       if (GUARD[key] && !GUARD[key].test(body)) return;
       // A two-letter name ("Go") counts only when the posting writes it as one.
       if (key.length <= 2 && !new RegExp('(?:[,(/]\\s*|\\band\\s+|\\bin\\s+)' + t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(body)) return;
