@@ -158,7 +158,7 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     const L = F.letter('', { cv: read('tests/fixtures/mckesson-cv.txt'), jobTitle: 'Sr. Java Software Engineer', company: 'McKesson', jobDescription: read('tests/fixtures/mckesson-jd.txt'), needs: ['Java', 'API', 'CI/CD'] }).text;
     t('Java role: the letter proves backend services and CI/CD', /backend services/.test(L) && /GitHub Actions/.test(L), L.slice(0, 600));
     t('...never an ISO audit or on-call duty', !/ISO 27001|on-call/.test(L), L.slice(0, 600));
-    t('...and writes Java with its capital', /centres on Java, API and CI\/CD/.test(L), L.slice(0, 300));    // PTC Senior Software Engineer, Dublin (6 Dec 2026): Citi's IFRS 9
+    t('...and writes Java with its capital', /centres on Java, APIs and CI\/CD/.test(L), L.slice(0, 300));    // PTC Senior Software Engineer, Dublin (6 Dec 2026): Citi's IFRS 9
     // review was the second proof ("testing it across loan data"), and the
     // opener said the job centres on "software engineering".
     const PL = F.letter('', { cv: read('tests/fixtures/ptc-cv.txt'), jobTitle: 'Senior Software Engineer', company: 'PTC', jobDescription: read('tests/fixtures/ptc-jd.txt'), needs: ['Software Engineering', 'Infrastructure as Code', 'Backend', 'CI/CD'] }).text;
