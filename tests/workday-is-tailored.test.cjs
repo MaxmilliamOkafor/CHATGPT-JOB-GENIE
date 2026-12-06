@@ -93,6 +93,9 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     t('two roles at Citi each get their own bullets', c1.length === 4 && c2.length === 3 && /credit risk/.test(c1[0]) && /Excel/.test(c2[0]), c1[0] + ' / ' + c2[0]);
     t('a saved bullet loses its keyword asides', WS.plainBullet('Cut response times by running calls in parallel (MLOps) (distributed systems at scale, model serving, latency p99, throughput).') === 'Cut response times by running calls in parallel.', WS.plainBullet('x (a) (b, c).'));
     t('...but keeps a bracket inside the sentence', WS.plainBullet('Defined role based access control (RBAC) for clinicians.') === 'Defined role based access control (RBAC) for clinicians.', 'cut');
+    const IE = ['Irish', 'Irish Traveller', 'Any other white background (Ireland)', 'African (Ireland)', 'Any other black background (Ireland)', 'Chinese (Ireland)', 'Prefer not to say'];
+    t('a US ethnicity answer finds the specific Irish census option (McKesson, 6 Dec 2026)', WS.closestEeoOption('Black or African American', IE) === 'African (Ireland)', WS.closestEeoOption('Black or African American', IE));
+    t('...and never a decline option or a guess on a tie', WS.closestEeoOption('Prefer not', IE) === '' && WS.closestEeoOption('Pacific Islander', IE) === '', WS.closestEeoOption('Pacific Islander', IE));
     t('an MSc is a Master of Science, first', WS.degreeForms('MSc Artificial Intelligence and Machine Learning', "Master's Degree")[0] === 'Master of Science (M.S.)', JSON.stringify(WS.degreeForms('MSc AI', "Master's Degree")));
     t('a BSc is a Bachelor of Science, first', WS.degreeForms('BSc Computer Science', "Bachelor's Degree")[0] === 'Bachelor of Science (B.S.)', 'no');
     t('"Master of Arts (M.A.)" is the other kind of degree', WS.degreeKind('Master of Arts (M.A.)') === 'arts' && WS.degreeKind('MSc AI') === 'science', 'kinds');

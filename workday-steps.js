@@ -766,6 +766,21 @@
     if (!a || (C._isDecline && C._isDecline(a)) || D().DECLINE_RX.test(a)) return 'decline';
     return a;
   }
+  function closestEeoOption(wanted, options) {
+    const STOP = /^(?:or|and|of|the|a|an|american|background|any|other|origin|descent|ireland|irish|uk|us|usa)$/i;
+    const words = (t) => String(t || '').toLowerCase().match(/[a-z]+/g) || [];
+    const want = words(wanted).filter((w) => !STOP.test(w));
+    if (!want.length) return '';
+    const scored = (options || []).map((o) => {
+      const ow = words(o);
+      let n = want.filter((w) => ow.includes(w)).length;
+      if (n && /\b(?:any other|other)\b/i.test(o)) n -= 0.5;
+      if (/decline|prefer not|not wish|rather not/i.test(o)) n = 0;
+      return [o, n];
+    }).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
+    if (!scored.length || (scored[1] && scored[1][1] === scored[0][1])) return '';
+    return scored[0][0];
+  }
   async function eeo(ctx, key, label) {
     const d = D();
     const el = d.field(key);
@@ -779,6 +794,17 @@
     if (d.kindOf(c) === 'multiselect') {
       for (const w of wanted === 'decline' ? ['decline', 'not wish', 'prefer not', 'do not want', 'keine angabe'] : [wanted]) if ((ok = await d.multiselectPick(c, w, { min: 0.5 }))) break;
     } else ok = await d.writeValue(c, wanted).catch(() => false);
+    // The saved answer is worded for a US form ("Black or African
+    // American") but the list is another country's (McKesson Ireland:
+    // "African (Ireland)", "Any other black background (Ireland)"). Take
+    // the one option that shares the most words with it, a specific
+    // option before an "any other" one; nothing when it is a tie.
+    if (!ok && wanted !== 'decline') {
+      try {
+        const best = closestEeoOption(wanted, await d.optionsOf(c));
+        if (best) ok = await d.writeValue(c, best).catch(() => false);
+      } catch (e) {}
+    }
     if (ok) ctx.filled++;
     else flag(ctx, label, 'could not choose ' + (wanted === 'decline' ? '"decline to answer"' : '"' + wanted + '"'), d.isRequired(c));
   }
@@ -972,5 +998,5 @@
     return null;
   }
 
-  global.JGWorkday = { __v: 1, plainBullet, degreeKind, degreeForms, withJobDocs, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
+  global.JGWorkday = { __v: 1, plainBullet, degreeKind, degreeForms, withJobDocs, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, closestEeoOption, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
 })(typeof window !== 'undefined' ? window : globalThis);
