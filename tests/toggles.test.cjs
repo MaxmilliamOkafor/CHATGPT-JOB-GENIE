@@ -61,5 +61,8 @@ t('popup refuses an unprompted run when off', (js.match(/sw\.autofill_enabled ==
 t('popup mirrors stored switches', js.includes('watchAutoSwitches()'), 'popup can show a stale state');
 t('no dead switches left', !html.includes('id="autoTailorToggle"') && !html.includes('id="workdayAutoToggle"'), 'a switch nothing reads');
 t('switch labels in plain words', !/Kimi|🤖|AI-Powered/.test(html.slice(html.indexOf('workdayAutofillToggle')-300, html.indexOf('workdayAutofillToggle')+400)), 'jargon');
+t('the page hears how the run ended', /message\.action === 'UPDATE_BANNER'/.test(content), 'banner stuck on Tailoring');
+t('the same job on its apply page is not tailored again', /const jobOf = \(u\) =>/.test(js) && /jobOf\(last\.url\) === url/.test(js), 'apply page re-tailored');
+t('the end of a run goes to the job tab', /this\._autoRunStopped \? 'Stopped\. Nothing was attached\.'/.test(js), 'sent to the front tab');
 console.log('\n'+PASS+' passed, '+FAIL+' failed');
 process.exit(FAIL?1:0);

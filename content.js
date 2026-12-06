@@ -959,6 +959,16 @@
     }
 
     // ============ TOGGLE AUTOFILL ============
+    // The popup's word on how the run ended. Nothing listened for it, so
+    // the page said "Tailoring for …" for ever after every automatic run.
+    if (message.action === 'UPDATE_BANNER') {
+      try {
+        if (message.status === 'hide') hideBanner();
+        else { createStatusBanner(); updateBanner(String(message.text || ''), message.status === 'error' ? 'error' : message.status === 'success' ? 'success' : 'working'); }
+      } catch (e) {}
+      sendResponse({ ok: true });
+      return false;
+    }
     if (message.action === 'TOGGLE_AUTOFILL') {
       (async () => {
         try {

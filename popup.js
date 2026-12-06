@@ -1290,17 +1290,20 @@ class ATSTailor {
               const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
               if (active && active.id !== tab.id) { sendResponse({ status: 'not-the-active-tab' }); return; }
             }
-            const url = String((message.jobInfo && message.jobInfo.url) || (tab && tab.url) || '').split('#')[0];
+            // The job, not the page of it: .../job/210766085/apply/email
+            // is the posting .../job/210766085 (Oracle, Workday, Lever).
+            const jobOf = (u) => String(u || '').split('#')[0].split('?')[0].replace(/\/(?:apply|application|applyManually)(?:\/.*)?$/i, '').replace(/\/$/, '');
+            const url = jobOf((message.jobInfo && message.jobInfo.url) || (tab && tab.url) || '');
             const r = await chrome.storage.local.get(['jg_last_tailored_for']);
             const last = r && r.jg_last_tailored_for;
-            const same = last && url && String(last.url || '').split('#')[0].replace(/\/application$/, '') === url.replace(/\/application$/, '');
+            const same = last && url && jobOf(last.url) === url;
             if (same && Date.now() - (last.at || 0) < 30 * 60000 && this.generatedDocuments && this.generatedDocuments.cv) {
               sendResponse({ status: 'already-tailored' }); return;
             }
             // The page asks twice (directly and through the background):
             // the same job already running is "triggered", not "busy".
             if (this._tailoringInProgress) {
-              const cur = String((this.currentJob && this.currentJob.url) || '').split('#')[0];
+              const cur = jobOf(this.currentJob && this.currentJob.url);
               sendResponse({ status: cur && url && cur === url ? 'triggered' : 'busy' });
               return;
             }
@@ -2048,15 +2051,19 @@ class ATSTailor {
       this.showToast(`Attached! Match: ${this.generatedDocuments.matchScore || 95}%`, 'success');
       
       // Notify content script to show green success banner (on PAGE, not extension)
-      chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
+      (async () => {
+        // The job's own tab, not whichever tab is in front.
+        let tab = null;
+        if (this._jobTabId) { try { tab = await chrome.tabs.get(this._jobTabId); } catch (e) { tab = null; } }
+        if (!tab) [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
         if (tab?.id) {
           chrome.tabs.sendMessage(tab.id, { 
             action: 'UPDATE_BANNER',
-            text: 'Tailored CV and Cover Letter attached successfully',
+            text: this._autoRunStopped ? 'Stopped. Nothing was attached.' : 'Tailored CV and cover letter ready',
             status: 'success'
           }).catch(() => {});
         }
-      });
+      })();
       
       // Notify background that extraction is complete
       chrome.runtime.sendMessage({ action: 'EXTRACT_APPLY_COMPLETE' }).catch(() => {});
@@ -2066,6 +2073,12 @@ class ATSTailor {
       // Into the persisted log as well, because the console is gone the
       // moment the popup closes and this is the failure the user is
       // asked to send back.
+      // The page's banner says it ended, not "Tailoring for …" for ever.
+      (async () => {
+        let tab = null;
+        if (this._jobTabId) { try { tab = await chrome.tabs.get(this._jobTabId); } catch (e) { tab = null; } }
+        if (tab?.id) chrome.tabs.sendMessage(tab.id, { action: 'UPDATE_BANNER', text: 'Tailoring did not finish. Open Job Genie to see why.', status: 'error' }).catch(() => {});
+      })();
       jgLog('error', 'extract_and_apply_failed',
         (error && error.message) || String(error), {
           stack: error && error.stack,
