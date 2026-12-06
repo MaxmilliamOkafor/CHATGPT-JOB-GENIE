@@ -1,0 +1,14 @@
+# Every text file is checked out with LF endings, on Windows too.
+# Several tests lift a function out of popup.js, content.js or background.js
+# by searching for text that contains "\n"; with core.autocrlf on, Windows
+# checked those files out as CRLF and ten tests failed there while passing
+# on CI.
+* text=auto eol=lf
+
+# Committed with CRLF; kept byte-for-byte as they are.
+fonts/OFL.txt -text
+world-cities-raw.json -text
+
+*.png binary
+*.ico binary
+*.woff2 binary

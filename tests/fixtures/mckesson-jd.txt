@@ -1,0 +1,62 @@
+McKesson is an impact-driven, Fortune 10 company that touches virtually every aspect of healthcare. We are known for delivering insights, products, and services that make quality care more accessible and affordable. Here, we focus on the health, happiness, and well-being of you and those we serve – we care.
+
+What you do at McKesson matters. We foster a culture where you can grow, make an impact, and are empowered to bring new ideas. Together, we thrive as we shape the future of health for patients, our communities, and our people. If you want to be part of tomorrow’s health today, we want to hear from you.
+
+Job Summary
+ 
+About the Role 
+McKesson is seeking a Senior Java Software Engineer to design, build, and modernize enterprise healthcare technology solutions that improve outcomes across the healthcare ecosystem. In this role, you&#39;ll leverage expertise in software engineering, cloud-native development, and modern application architecture to deliver scalable, secure, and high-performing solutions. You will collaborate closely with Product Leads, Technical Product Owners, and engineering teams to solve complex business problems while driving technical excellence and continuous improvement. 
+What You&#39;ll Do 
+Design, develop, test, and maintain enterprise applications using Java or related technologies. 
+Architect and implement scalable APIs and microservices that support modern cloud-native solutions. 
+Translate business and product requirements into technical designs and production-ready software. 
+Lead technical problem solving, debugging, root cause analysis, and performance optimization efforts. 
+Participate in architecture discussions and contribute to engineering standards, coding practices, and technical strategy. 
+Conduct code reviews and mentor engineers to drive quality, maintainability, and knowledge sharing. 
+Build and support CI/CD pipelines while integrating DevSecOps best practices throughout the software lifecycle. 
+Collaborate with cross-functional teams to ensure reliable and timely delivery of software solutions. 
+Basic Requirements 
+7&#43; years of professional software engineering experience developing enterprise applications. 
+Bachelor’s degree in Computer Science, Engineering, Information Technology, or equivalent practical experience. 
+Hands-on development experience with Java, .NET, Node.js, or comparable object-oriented programming languages. 
+Experience designing and developing REST APIs and microservices. 
+Experience with cloud platforms such as Azure or AWS. 
+Experience with CI/CD pipelines and Agile software development practices. 
+Application Deployment experience with Kubernetes is must. 
+Experience conducting code reviews and applying software design patterns. 
+Experience working with relational and/or NoSQL databases. 
+Preferred Skills/Experience 
+Experience with Docker, Kubernetes, and containerized application deployment. 
+Experience implementing DevSecOps and automated security controls. 
+Experience optimizing application performance, scalability, and reliability. 
+Experience designing distributed systems and event-driven architectures. 
+Experience in highly regulated industries such as healthcare, financial services, or life sciences. 
+Familiarity with observability, monitoring, logging, and incident management practices. 
+Experience mentoring engineers and influencing technical direction across teams. 
+Knowledge of modern software architecture and application modernization initiatives. 
+Travel / Work Environment / Physical Requirements 
+Limited travel may be required based on business needs. 
+Position may be remote, hybrid, or office-based depending on organizational requirements. 
+Ability to work on a computer and participate in virtual and in-person meetings for extended periods. 
+
+At McKesson, we care about the well-being of the patients and communities we serve, and that starts with caring for our people. That’s why we have a Total Rewards package that includes comprehensive benefits to support physical, mental, and financial well-being. Our Total Rewards offerings serve the different needs of our diverse employee population and ensure they are the healthiest versions of themselves. 
+
+As part of Total Rewards, we are proud to offer a competitive compensation package at McKesson. This is determined by several factors, including performance, experience and skills, equity, regular job market evaluations, and geographical markets.  The pay range shown below is aligned with McKesson&#39;s pay philosophy, and pay will always be compliant with any applicable regulations.  In addition to base pay, other compensation, such as an annual bonus or long-term incentive opportunities may be offered. 
+
+Our Base Pay Range for this position
+
+€73,500 - €122,500&#xa;&#xa;Career Level:
+IC-Professional-P4&#xa;&#xa;Online Recruiting-related Scams
+
+McKesson has become aware of online recruiting-related scams in which individuals who are not affiliated with or authorized by McKesson are using McKesson’s (or affiliated entities, like CoverMyMeds or RxCrossroads) name in fraudulent emails, job postings or social media messages. In light of these scams, please bear the following in mind:
+
+McKesson Talent Advisors will never solicit money or credit card information in connection with a McKesson job application.
+ 
+McKesson job postings are posted on our career site: careers.mckesson.com.
+
+AI Disclosure
+
+Candidates are not dispositioned based on AI-generated assessments or autonomous decision-making. Disposition outcomes are based on pre-defined, job-related eligibility criteria and screening requirements established by the organization. When an applicant does not meet mandatory role qualifications or fails required prescreening questions, the system applies the corresponding disposition in accordance with those human-defined criteria.
+
+
+

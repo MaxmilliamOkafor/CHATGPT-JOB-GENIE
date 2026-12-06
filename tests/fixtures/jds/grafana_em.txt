@@ -1,0 +1,29 @@
+Engineering Manager, Observability (Mimir)
+Grafana Labs - Remote (EMEA)
+
+About the role
+Grafana Labs is looking for an Engineering Manager to lead the Mimir team, the horizontally scalable, highly available, multi-tenant time series database behind Grafana Cloud Metrics. You will manage a distributed team of 6-8 engineers across Europe and own delivery, reliability and the growth of the people on your team.
+
+What you'll do
+- Lead, mentor and grow a team of backend engineers working in Go on large-scale distributed systems
+- Partner with Product Management to define the roadmap and prioritise work
+- Own the operational health of Mimir in Grafana Cloud, including on-call, incident response and SLOs
+- Run hiring, performance reviews and career development conversations
+- Foster a culture of psychological safety, continuous improvement and code review
+- Drive adoption of AI-assisted development and AI coding assistants within the team
+
+What we're looking for
+- 2+ years of experience managing software engineering teams
+- Strong background in backend development, ideally with Go
+- Experience with observability tooling such as Prometheus, Grafana, Loki, Tempo or Pyroscope
+- Experience operating services on Kubernetes in a public cloud (AWS, GCP or Azure)
+- Excellent written and verbal communication skills in English
+- Experience working in a remote-first, asynchronous environment
+
+Nice to have
+- Contributions to open source projects
+- Experience with OpenTelemetry and instrumentation
+- Experience with fleet management
+
+Compensation & Benefits
+We offer a competitive salary, equity, 401k matching (US only), paid time off, parental leave, a home office stipend and a learning & development budget. Grafana Labs is an equal opportunity employer. We are committed to diversity, equity and inclusion.
