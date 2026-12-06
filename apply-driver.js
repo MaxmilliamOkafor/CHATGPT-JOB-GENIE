@@ -193,7 +193,7 @@
     let attached = null;
     let code = '';
     let lastSig = '', sameCount = 0;
-    let blankRetries = 0;
+    let reloadedBlank = false, blankRetries = 0;
     const tickOn = await canTickCaptcha();
     let captchaTicks = 0;
     const captchaTried = new Set();
@@ -352,6 +352,17 @@
         blankRetries++;
         steps.pop();
         await sleep(2000);
+        continue;
+      }
+      // Still blank after that (PTC's applyManually page, 6 Dec 2026): one
+      // reload draws it, signed in and filled as before.
+      if (r.state === 'blocked' && (r.code === 'listing-page' || r.code === 'no-form') && !reloadedBlank && /myworkday(?:jobs|site)?\.com|workday\.com/i.test(String(r.url || (await chrome.tabs.get(tabId).catch(() => ({}))).url || ''))) {
+        reloadedBlank = true;
+        blankRetries = 0;
+        steps.pop();
+        await chrome.tabs.reload(tabId);
+        await settle(tabId);
+        await sleep(4000);
         continue;
       }
       if (r.state === 'ready' || r.state === 'needs-you' || r.state === 'blocked') {
