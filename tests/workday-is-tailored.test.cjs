@@ -81,6 +81,25 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
   t('the employer\'s short name is no keyword', !kw.includes('EPRI'), JSON.stringify(kw));
   t('a job title is never what the letter says the job centres on', /ROLEN\.test\(String\(k\)\.trim\(\)\)/.test(read('aiapply-format.js')), 'missing');
   t('Workday: the legal entity holding the account\'s name is cut to the brand', /THE BRAND ON WORKDAY \(McKesson/.test(P) && /replace\(\/\^vhr-\/, ''\)/.test(P), 'missing');
+  { const AD2 = read('apply-driver.js'); const m = /ENGINE_FILES = \[([^\]]+)\]/.exec(AD2); const L2 = m ? m[1] : '';
+    t('Apply for me injects JobKey before the Workday steps (PTC lost the job\'s place, 6 Dec 2026)', L2.indexOf("'job-key.js'") !== -1 && L2.indexOf("'job-key.js'") < L2.indexOf("'workday-steps.js'"), L2); }
+  {
+    global.window = global; if (!global.document) global.document = {};
+    require(path.join(DIR, 'workday-steps.js'));
+    const WS = global.JGWorkday, PCV = read('tests/fixtures/ptc-cv.txt');
+    const mb = WS.tailoredBullets(PCV, 'Meta', 'Software Engineer');
+    t('PTC: Meta\'s bullets come from its role, not the summary naming every employer', mb.length === 7 && /^Rewrote the internal campaign/.test(mb[0]), JSON.stringify(mb.slice(0, 1)));
+    const c1 = WS.tailoredBullets(PCV, 'Citi', 'Data Analyst'), c2 = WS.tailoredBullets(PCV, 'Citi', 'Junior Analyst');
+    t('two roles at Citi each get their own bullets', c1.length === 4 && c2.length === 3 && /credit risk/.test(c1[0]) && /Excel/.test(c2[0]), c1[0] + ' / ' + c2[0]);
+    t('a saved bullet loses its keyword asides', WS.plainBullet('Cut response times by running calls in parallel (MLOps) (distributed systems at scale, model serving, latency p99, throughput).') === 'Cut response times by running calls in parallel.', WS.plainBullet('x (a) (b, c).'));
+    t('...but keeps a bracket inside the sentence', WS.plainBullet('Defined role based access control (RBAC) for clinicians.') === 'Defined role based access control (RBAC) for clinicians.', 'cut');
+    t('an MSc is a Master of Science, first', WS.degreeForms('MSc Artificial Intelligence and Machine Learning', "Master's Degree")[0] === 'Master of Science (M.S.)', JSON.stringify(WS.degreeForms('MSc AI', "Master's Degree")));
+    t('a BSc is a Bachelor of Science, first', WS.degreeForms('BSc Computer Science', "Bachelor's Degree")[0] === 'Bachelor of Science (B.S.)', 'no');
+    t('"Master of Arts (M.A.)" is the other kind of degree', WS.degreeKind('Master of Arts (M.A.)') === 'arts' && WS.degreeKind('MSc AI') === 'science', 'kinds');
+    t('an MEng is never filed as a Master of Science', !/Science/.test(WS.degreeForms('MEng Software Engineering', "Master's Degree")[0]), WS.degreeForms('MEng Software Engineering', "Master's Degree")[0]);
+    const WSRC = read('workday-steps.js');
+    t('only this job\'s PDFs stay: an old .docx with the same name is removed', /ONLY THIS JOB'S PDFs STAY/.test(WSRC) && /wanted\.includes\(n\)/.test(WSRC), 'missing');
+  }
   t('a page with password boxes is the account step, never a form question', /if \(passwordFields\(\)\.length && !\(W && W\.isWizard && W\.isWizard\(\)\)\) return authStep\(o\);/.test(read('apply-engine.js')), 'missing');
   {
     global.window = global; require(path.join(DIR, 'aiapply-engine.js'));

@@ -107,13 +107,46 @@
   const listOf = (v) => (Array.isArray(v) ? v : String(v || '').split(/\n+/)).map((x) => String((x && (x.text || x.bullet || x)) || '').replace(/^[\s•\-*▪◦]+/, '').trim()).filter(Boolean);
   const first = (o, keys) => { for (const k of keys) if (o && o[k] != null && String(o[k]).trim()) return String(o[k]).trim(); return ''; };
 
+  // A saved bullet ending in keyword asides ("...in parallel (MLOps)
+  // (distributed systems at scale, model serving, latency p99)") reads as
+  // the sentence alone: those asides are not what the role did (PTC, 6 Dec 2026).
+  function plainBullet(b) {
+    let x = String(b || '').trim();
+    for (let i = 0; i < 4; i++) {
+      const y = x.replace(/\s*\([^()]{2,160}\)\s*([.;]?)\s*$/, '$1');
+      if (y === x) break;
+      x = y;
+    }
+    return x.replace(/\s+([.;])$/, '$1');
+  }
+  function degreeKind(t) {
+    const x = String(t || '');
+    if (/\b(?:m\.?sc|b\.?sc|m\.s\.|b\.s\.|ms|bs|science)\b/i.test(x)) return 'science';
+    if (/\b(?:m\.?a\.?|b\.?a\.?|arts)\b/i.test(x)) return 'arts';
+    return '';
+  }
+  function degreeForms(degree, level) {
+    const x = String(degree || ''), k = degreeKind(x);
+    const master = /\bm\.?sc\b|\bm\.?a\b|\bm\.s\.|master/i.test(x), bachelor = /\bb\.?sc\b|\bb\.?a\b|\bb\.s\.|bachelor/i.test(x);
+    const named = k === 'science' ? (master ? ['Master of Science (M.S.)', 'Master of Science', 'MSc'] : bachelor ? ['Bachelor of Science (B.S.)', 'Bachelor of Science', 'BSc'] : [])
+      : k === 'arts' ? (master ? ['Master of Arts (M.A.)', 'Master of Arts', 'MA'] : bachelor ? ['Bachelor of Arts (B.A.)', 'Bachelor of Arts', 'BA'] : []) : [];
+    return named.concat([x, level, String(level || '').replace(/'s degree$/i, '')]).filter((v, i, a) => v && a.indexOf(v) === i);
+  }
   /** Each role's bullets as written in the CV tailored for this job. */
   function tailoredBullets(cvText, company, title) {
     const lines = String(cvText || '').split('\n');
     const f = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     const co = f(company), ti = f(title);
     if (!co) return [];
-    const at = lines.findIndex((l) => co && f(l).indexOf(co) !== -1 && !/^\s*[•\-*▪◦]/.test(l));
+    // The role's heading in the experience section, never the summary line
+    // that names every employer ("...at Meta, Solim Health, Accenture"):
+    // that sent PTC the profile's old bullets (6 Dec 2026). Two roles at
+    // one employer (Citi) are told apart by the title under the heading.
+    const expAt = lines.findIndex((l) => /^\s*(?:professional |work |relevant )?(?:experience|employment(?: history)?)\s*$/i.test(l));
+    const heads = [];
+    lines.forEach((l, i) => { if (i > expAt && !/^\s*[•\-*▪◦]/.test(l) && f(l).indexOf(co) === 0) heads.push(i); });
+    const titled = heads.find((i) => ti && lines.slice(i, i + 3).some((x) => f(x).indexOf(ti) !== -1 && !/^\s*[•\-*▪◦]/.test(x)));
+    const at = titled != null ? titled : (heads.length ? heads[0] : -1);
     if (at < 0) return [];
     const out = [];
     for (let i = at + 1; i < lines.length && i < at + 40; i++) {
@@ -178,7 +211,7 @@
       const company = first(j, ['company', 'employer', 'organisation', 'organization', 'companyName']);
       const tb = tailoredBullets(o.docs && o.docs.cv, company, title);
       return Object.assign({ title, company, location: first(j, ['location', 'city']),
-        bullets: tb.length ? tb : listOf(j.bullets || j.achievements || j.responsibilities || j.description || j.highlights) }, rangeOf(j));
+        bullets: tb.length ? tb : listOf(j.bullets || j.achievements || j.responsibilities || j.description || j.highlights).map(plainBullet) }, rangeOf(j));
     }).filter((w) => w.title && w.company);
     const edu = (Array.isArray(P.education) ? P.education : []).map((e) => {
       const r = rangeOf(e);
@@ -438,6 +471,12 @@
       const anchor = d.q(d.anyOf('schoolF'), edu) ? 'schoolF' : 'degreeF';
       const same = (b, e) => d.similarity(valueIn('schoolF', b), e.school) >= 0.6;
       const bs = await ensureBlocks(ctx, edu, anchor, me.edu, same);
+      const fieldForms = (f) => {
+        const x = String(f || '').trim();
+        const out = [x];
+        if (/artificial intelligence|machine learning|data science|software engineering|computing|informatics|cyber ?security|computer science/i.test(x)) out.push('Computer Science', 'Computer and Information Science', 'Computer Science and Engineering');
+        return out.filter((v, i, a) => v && a.indexOf(v) === i);
+      };
       for (let i = 0; i < Math.min(bs.length, me.edu.length); i++) {
         const b = bs[i], e = me.edu[i];
         const sc = d.field('schoolF', b);
@@ -471,9 +510,16 @@
           ctx.handled.add(c);
           const level = D().C()._degreeLevel ? D().C()._degreeLevel(e.degree) : '';
           let ok = false;
-          for (const v of [e.degree, level, level.replace(/'s degree$/i, '')].filter((x, i, a) => x && a.indexOf(x) === i)) {
+          // An MSc is a Master of Science, never "Master of Arts (M.A.)"
+          // (PTC, 6 Dec 2026): the named form first, and a pick of the other
+          // kind is not taken.
+          const kind = degreeKind(e.degree);
+          for (const v of degreeForms(e.degree, level)) {
             await pace();
-            if ((ok = await d.writeValue(c, v).catch(() => false))) break;
+            if (!(ok = await d.writeValue(c, v).catch(() => false))) continue;
+            const picked = String(d.readValue(c) || '');
+            if (!kind || !picked || degreeKind(picked) !== (kind === 'science' ? 'arts' : 'science')) break;
+            ok = false;
           }
           if (ok) ctx.filled++; else flag(ctx, 'Degree: ' + e.degree, 'not in this employer\'s list', d.isRequired(c));
         }
@@ -481,7 +527,23 @@
         if (fos) {
           const c = d.containerOf(fos);
           ctx.handled.add(c);
-          if (e.field) { await pace(); if (await d.writeValue(c, e.field).catch(() => false)) ctx.filled++; else flag(ctx, 'Field of study: ' + e.field, 'not in this employer\'s list', d.isRequired(c)); }
+          // "Artificial Intelligence and Machine Learning" is not on PTC's
+          // list (6 Dec 2026); its parent field, Computer Science, is. Never
+          // a field that adds a subject you did not study ("... and Robotics").
+          if (e.field) {
+            const forms = fieldForms(e.field);
+            const mine = (picked) => forms.some((f) => String(picked).trim().toLowerCase() === f.toLowerCase());
+            let ok = false;
+            for (const f of forms) {
+              await pace();
+              if (!(ok = await d.writeValue(c, f).catch(() => false))) continue;
+              const picked = d.readValue ? String(d.readValue(c) || '') : f;
+              if (!picked || picked.split(/,\s*/).every(mine)) break;
+              ok = false;
+              if (d.kindOf(c) === 'multiselect' && d.unpick) await d.unpick(c, mine);
+            }
+            if (ok) ctx.filled++; else flag(ctx, 'Field of study: ' + e.field, 'not in this employer\'s list', d.isRequired(c));
+          }
         }
         if (e.gpa) await fill(ctx, 'gpaF', e.gpa, b);
         const s = dateBox(b, 'start'); if (s) { ctx.handled.add(s); if (e.start) await d.setDate(s, e.start); }
@@ -560,7 +622,20 @@
       const root = cvInput.closest('section, fieldset, [data-automation-id^="formField-"]') || document;
       // The whole name: the CV and the letter share their first words.
       const stem = (f) => f.name.replace(/\.[a-z]+$/i, '').toLowerCase();
-      if (!d.uploadedNames(root).some((n) => n.toLowerCase().includes(stem(cv)))) {
+      // ONLY THIS JOB'S PDFs STAY (PTC, 6 Dec 2026): an old
+      // "..._CV.docx" with the same stem passed for the tailored CV and
+      // went out beside it. Any other file is removed, by its own delete.
+      const wanted = [cv, cl].filter(Boolean).map((f) => f.name.toLowerCase());
+      const fileOf = (el) => ((d.text(el).match(/[^\s\/\\]+\.(?:pdf|docx?|rtf|txt|odt|pages)\b/i) || [])[0] || '').toLowerCase();
+      const items = () => { const inRoot = d.qa('[data-automation-id="file-upload-item"]', root).filter(d.isVisible); return inRoot.length ? inRoot : d.qa('[data-automation-id="file-upload-item"]').filter(d.isVisible); };
+      for (const it of items()) {
+        const n = fileOf(it);
+        if (!n || wanted.includes(n)) continue;
+        const del = d.q(d.sel('fileDelete'), it);
+        if (del) { await d.humanClick(del); await d.sleep(400); await d.waitStable(300, 4000); }
+      }
+      const have = (f) => items().some((it) => fileOf(it) === f.name.toLowerCase());
+      if (!have(cv) && !d.uploadedNames(root).some((n) => n.toLowerCase().includes(stem(cv) + '.pdf'))) {
         for (const del of d.qa(d.sel('fileDelete'), root).filter(d.isVisible)) { await d.humanClick(del); await d.sleep(300); }
         if (await d.uploadFile(cvInput, cv)) { ctx.attached.cv = true; ctx.filled++; }
         else flag(ctx, 'Resume/CV', 'the upload did not confirm');
@@ -568,7 +643,7 @@
       } else ctx.attached.cv = true;
       if (cl) {
         const target = clInput || (cvInput.multiple ? cvInput : null);
-        if (target && !d.uploadedNames().some((n) => n.toLowerCase().includes(stem(cl)))) {
+        if (target && !have(cl)) {
           if (await d.uploadFile(target, cl)) { ctx.attached.cover = true; ctx.filled++; }
           await d.waitStable(400, 10000);
         } else if (target) ctx.attached.cover = true;
@@ -884,5 +959,5 @@
     return null;
   }
 
-  global.JGWorkday = { __v: 1, withJobDocs, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
+  global.JGWorkday = { __v: 1, plainBullet, degreeKind, degreeForms, withJobDocs, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
 })(typeof window !== 'undefined' ? window : globalThis);
