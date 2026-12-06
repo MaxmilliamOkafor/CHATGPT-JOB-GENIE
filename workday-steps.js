@@ -728,6 +728,16 @@
         const english = options.map(englishOption);
         let want = '';
         try { want = C.isYesNoOptions && C.isYesNoOptions(english) ? C.yesNoFor(en, P) : C.answerFor(en, P, {}); } catch (e) {}
+        // "Yes, I work for a partner..." / "No, I do not use the Workday
+        // system" (Workday, 6 Dec 2026): a yes/no question with long
+        // options. Taken only when one option alone starts with the answer.
+        if (!want) {
+          try {
+            const yn = C.yesNoFor(en, P);
+            const starts = (w) => english.filter((o) => new RegExp('^' + w + '\\b', 'i').test(String(o).trim()));
+            if (yn && starts('yes').length && starts('no').length && starts(yn).length === 1) { want = starts(yn)[0]; }
+          } catch (e) {}
+        }
         let pick = '';
         try { pick = (C.chooseOption && C.chooseOption(en, english, P, want || '')) || ''; } catch (e) {}
         const at = pick ? english.indexOf(pick) : -1;

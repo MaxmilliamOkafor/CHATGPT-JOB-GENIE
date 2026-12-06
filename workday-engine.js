@@ -466,9 +466,14 @@
     await sleep(80);
     if (openListbox(btn)) { await humanClick(btn); await sleep(80); }
   }
+  // The list of the box before is still fading out when the next opens
+  // (Workday, 6 Dec 2026: the export-control question read the Workday-
+  // system choices): wait until no other list shows.
+  const otherListGone = (btn) => waitFor(() => !qa('[role="listbox"]').some((l) => isVisible(l) && l.id !== (btn.getAttribute('aria-controls') || '#')), 1500, 100);
   async function dropdownOptions(t) {
     const btn = dropdownButton(t);
     if (!btn) return [];
+    if (btn.getAttribute('aria-expanded') !== 'true') await otherListGone(btn);
     if (!openListbox(btn)) await humanClick(btn);
     await waitFor(() => openListbox(btn), 3000);
     const list = openListbox(btn);
@@ -482,6 +487,7 @@
     const cur = dropdownValue(t);
     if (cur && (wanted === 'decline' ? DECLINE_RX.test(cur) : similarity(wanted, cur) >= 0.92)) return true;
     if (cur && editedByYou(btn, cur)) return true;
+    if (btn.getAttribute('aria-expanded') !== 'true') await otherListGone(btn);
     if (!openListbox(btn)) await humanClick(btn);
     const list = await waitFor(() => openListbox(btn), 4000);
     if (!list) return false;

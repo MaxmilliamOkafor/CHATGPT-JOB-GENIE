@@ -145,6 +145,8 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     t('...Yes when it does', C2.yesNoFor(SYS, C2.normaliseProfile({ professional_experience: [{ company: 'X', description: 'Ran the Workday HCM rollout' }] })) === 'Yes', 'x');
     t('...and unanswered with no history at all', C2.yesNoFor(SYS, C2.normaliseProfile({})) === '', 'x');
   }
+  t('a yes/no question with long "No, I do not..." options takes the one option that starts with the answer', /starts\(yn\)\.length === 1/.test(read('workday-steps.js')), 'missing');
+  t('a list still fading out is never read as the next box\'s options', /await otherListGone\(btn\);\n    if \(!openListbox\(btn\)\) await humanClick\(btn\);/.test(read('workday-engine.js')), 'missing');
   t('a page with password boxes is the account step, never a form question', /if \(passwordFields\(\)\.length && !\(W && W\.isWizard && W\.isWizard\(\)\)\) return authStep\(o\);/.test(read('apply-engine.js')), 'missing');
   {
     global.window = global; require(path.join(DIR, 'aiapply-engine.js'));
