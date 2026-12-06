@@ -132,6 +132,15 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     const WE2 = read('workday-engine.js');
     t('"EU Citizen" never picks "EU Citizen (Lithuania)": a country you never named is not close', /A COUNTRY YOU NEVER NAMED/.test(WE2) && /citizen\|national\|passport\|resident/.test(WE2), 'missing');
   }
+  {
+    global.document = global.document || { querySelectorAll: () => [], querySelector: () => null };
+    require(path.join(DIR, 'workday-engine.js'));
+    const sim = global.JGWorkdayDom.similarity;
+    t('"EU Citizen" is far from "Non EU Citizen (Lithuania)"', sim('EU Citizen', 'Non EU Citizen (Lithuania)') < 0.6, sim('EU Citizen', 'Non EU Citizen (Lithuania)'));
+    t('"EU Citizen" is far from "EU Citizen (Lithuania)"', sim('EU Citizen', 'EU Citizen (Lithuania)') < 0.6, sim('EU Citizen', 'EU Citizen (Lithuania)'));
+    t('"No" still picks "No, I don\'t have an agreement"', sim('No', "No, I don't have an agreement") >= 0.6, sim('No', "No, I don't have an agreement"));
+    t('"Ireland" still picks "Ireland (+353)"', sim('Ireland', 'Ireland (+353)') >= 0.85, sim('Ireland', 'Ireland (+353)'));
+  }
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   process.exit(FAIL ? 1 : 0);
 })();

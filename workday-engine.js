@@ -371,9 +371,12 @@
         // "White (Ireland)" for "White" on an Irish form is still the same
         // answer when every option carries the form's own country: only a
         // citizenship-like option is held back.
-        if (/citizen|national|passport|resident/i.test(rest) && (rest === norm(w) || rest.startsWith(norm(w)) || norm(w).startsWith(rest))) return 0.4;
+        if (/citizen|national|passport|resident/i.test(rest)) return 0.4;
       }
     }
+    // "Non EU Citizen" is the opposite of "EU Citizen", never close to it.
+    const neg = (v) => /^(?:non|not|no)\b|\bnon[- ]/i.test(String(v || '').trim());
+    if (neg(a) !== neg(b) && (y.includes(x) || x.includes(y))) return 0.3;
     // "AWS" is "Amazon Web Services (AWS)", its own short form, before it
     // is "AWS Lambda", which only starts with it.
     const alias = (s) => norm((String(s || '').match(/\(([^()]{2,30})\)\s*$/) || [])[1] || '');
