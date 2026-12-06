@@ -128,27 +128,6 @@
       <!-- Settings Panel -->
       <details class="settings-panel workspace-settings">
         <summary>Automation &amp; preferences <span>Manage</span></summary>
-        <!-- Auto-Trigger Toggle (NEW) -->
-        <div class="setting-row auto-trigger-setting">
-          <label class="toggle-row" for="autoTriggerToggle">
-            <span class="toggle-label">
-              Auto-trigger on ATS detection
-            </span>
-            <input type="checkbox" id="autoTriggerToggle" checked />
-          </label>
-        </div>
-        <p class="setting-help">Tailors your CV and cover letter when you open a job posting.</p>
-        
-        <div class="setting-row">
-          <label class="toggle-row" for="autoTailorToggle">
-            <span class="toggle-label">
-              Automatic ATS tailoring
-            </span>
-            <input type="checkbox" id="autoTailorToggle" />
-          </label>
-        </div>
-        <p class="setting-help">Tailors once per job when a form asks for your CV. Covers jobs that were not tailored when you opened them.</p>
-
         <!-- Career focus: the one track every CV is written for -->
         <div class="setting-row career-focus-setting">
           <label class="toggle-label" for="careerFocus">
@@ -213,15 +192,27 @@
         <div class="setting-row autofill-setting">
           <div class="toggle-row">
             <span class="toggle-label">
-              AI ATS Page Autofill
+              Fill application forms automatically
             </span>
-            <label class="toggle-switch" for="autofillEnabledToggle" aria-label="Toggle AI Page Autofill">
+            <label class="toggle-switch" for="autofillEnabledToggle" aria-label="Fill application forms automatically">
               <input type="checkbox" id="autofillEnabledToggle" />
               <span class="toggle-slider"></span>
             </label>
           </div>
         </div>
-        <p class="setting-help">Fills application forms on Workday, Greenhouse, Lever and other job sites from your profile.</p>
+        <p class="setting-help">Fills application forms on Workday, Oracle, Greenhouse, Lever and other job sites from your profile. Off: nothing happens until you press a button.</p>
+        <div class="setting-row autofill-setting autofill-sub-setting" id="autoTailorRow">
+          <div class="toggle-row">
+            <span class="toggle-label">
+              Also tailor my CV and cover letter
+            </span>
+            <label class="toggle-switch" for="autoTriggerToggle" aria-label="Also tailor my CV and cover letter">
+              <input type="checkbox" id="autoTriggerToggle" />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+        <p class="setting-help" id="autoTailorHelp">Writes a CV and cover letter for each job you open and attaches them to the form. Works while form filling is on.</p>
 
         <!-- LinkedIn Easy Apply Toggle - independent of the master switch,
              because the heavy engine is denylisted on linkedin.com -->
@@ -1141,22 +1132,13 @@
               </div>
             </details>
             
-            <!-- Auto-Flow Toggle -->
-            <div class="workday-auto-row">
-              <label class="toggle-row" for="workdayAutoToggle">
-                <span class="toggle-label">Auto-fill on page changes</span>
-                <input type="checkbox" id="workdayAutoToggle" checked />
-              </label>
-            </div>
-            
-            <!-- NEW: Automatic Autofill Toggle -->
             <div class="workday-auto-row">
               <label class="toggle-row" for="workdayAutofillToggle">
-                <span class="toggle-label">🤖 Automatic Autofill (AI-Powered)</span>
+                <span class="toggle-label">Fill each Workday page automatically</span>
                 <input type="checkbox" id="workdayAutofillToggle" />
               </label>
             </div>
-            <p class="setting-help">Uses Kimi K2 AI to intelligently answer screening questions that pass knockout filters.</p>
+            <p class="setting-help">The same switch as “Fill application forms automatically” in Settings.</p>
             
             <!-- Saved Responses Panel -->
             <details class="saved-responses-section">

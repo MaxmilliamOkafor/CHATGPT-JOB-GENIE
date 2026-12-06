@@ -1100,7 +1100,35 @@
           resumeParsingEnabled: 'jobPostingInfo.includeResumeParsing' },
       };
     },
+    oracle(u) {
+      // {tenant}.fa.{dc}.oraclecloud.com/hcmUI/CandidateExperience/{lang}/sites/{site}/job/{id}
+      // (and .../job/{id}/apply/..., the form). The candidate site's own
+      // feed, unauthenticated, verified live on JPMorgan Chase 6 Dec 2026.
+      // The page is drawn by script: read early, its title was "." and its
+      // description the privacy notice.
+      const m = u.pathname.match(/\/hcmUI\/CandidateExperience\/[^/]+\/sites\/([^/]+)\/(?:job|requisitions\/preview)\/(\d+)/i);
+      if (!m) return null;
+      return {
+        url: u.origin + '/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id=%22' + m[2] + '%22,siteNumber=' + encodeURIComponent(m[1]),
+        headers: { Accept: 'application/json' },
+        map: { root: 'items.0', title: 'Title',
+          descriptionHtml: ['ExternalDescriptionStr', 'ExternalResponsibilitiesStr', 'ExternalQualificationsStr'],
+          location: 'PrimaryLocation', company: 'LegalEmployer',
+          // No employer field is filled on most sites; the company blurb
+          // opens with its name ("JPMorganChase, one of the oldest...").
+          companyFromText: 'CorporateDescriptionStr', jobId: 'Id' },
+      };
+    },
   };
+
+  /** "JPMorganChase, one of the oldest..." -> "JPMorganChase". */
+  function _nameOpening(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    const m = t.match(/^(?:At\s+)?([A-Z][\w&.'’-]*(?:\s+(?:&\s+)?[A-Z][\w&.'’-]*){0,3})(?=\s*(?:,|\(|\s+is\b|\s+offers\b|\s+was\b|\s+has\b|\s+helps\b|\s+builds\b))/);
+    if (!m) return '';
+    const n = m[1].trim();
+    return /^(?:We|Our|The|This|About|Join|As|At|In)$/.test(n) ? '' : n;
+  }
 
   /**
    * What this platform does with an uploaded CV.
@@ -1151,7 +1179,13 @@
     const out = { title: '', company: '', location: '', description: '', jobId: '',
       resumeParsingEnabled: null, found: false };
     if (!json || !map) return out;
-    const html = pluck(json, map.descriptionHtml);
+    if (map.root) json = pluck(json, map.root);
+    if (!json) return out;
+    // Several parts (Oracle: description, responsibilities, qualifications),
+    // each kept when it has text, in that order.
+    const html = Array.isArray(map.descriptionHtml)
+      ? map.descriptionHtml.map((k) => pluck(json, k)).filter((x) => x && String(x).replace(/<[^>]*>|&nbsp;|\s/g, '')).join('\n<br>\n')
+      : pluck(json, map.descriptionHtml);
     const description = _stripHtml(html);
     // A response that carries no description is not worth preferring
     // over the page: something changed, and the ladder should fall
@@ -1162,6 +1196,7 @@
     // Workday names the legal entity with its code ("8396 Ireland - Genesys
     // Cloud Services Ireland Limited"): the code and the country go.
     out.company = String(pluck(json, map.company) || '').trim().replace(/^\d{2,}\s+[^-–]{0,40}\s[-–]\s+/, '');
+    if (!out.company && map.companyFromText) out.company = _nameOpening(_stripHtml(pluck(json, map.companyFromText)));
     const loc = pluck(json, map.location);
     out.location = String((loc && loc.name) || loc || '').trim();
     out.jobId = String(pluck(json, map.jobId) || '').trim();

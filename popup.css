@@ -3300,3 +3300,7 @@ html.jg-panel body {
 .screening-answers .fu-textarea { width: 100%; box-sizing: border-box; font-weight: 400; height: 32px; min-height: 32px; padding: 4px 8px; resize: none; }
 .screening-saved { font-size: 11px; color: #15803d; min-height: 14px; }
 #screeningAnswers input.fu-textarea, #screeningAnswers select.fu-textarea { height: 32px; min-height: 32px; }
+
+/* Tailoring works under form filling: shown indented, dimmed while it is off. */
+.autofill-sub-setting { border-top: 0; margin-top: 0; padding-left: 14px; }
+.autofill-sub-setting.is-inactive, #autoTailorHelp.is-inactive { opacity: .5; }

@@ -691,6 +691,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const ALLOWED = [
         /^https:\/\/boards-api\.greenhouse\.io\/v1\/boards\//,
         /^https:\/\/[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com\/wday\/cxs\//i,
+        /^https:\/\/[a-z0-9-]+\.fa(?:\.[a-z0-9-]+)?\.oraclecloud\.(?:com|eu)\/hcmRestApi\/resources\/latest\/recruitingCEJobRequisitionDetails\?/i,
       ];
       if (!ALLOWED.some((re) => re.test(message.url))) {
         sendResponse({ ok: false, error: 'url not allowed' });
@@ -814,15 +815,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     });
     
+    // The popup's answer goes back to the page, so its banner says what
+    // really happened (started, already done, another tab) rather than
+    // "Tailoring…" for ever.
     chrome.runtime.sendMessage({
       action: 'POPUP_TRIGGER_EXTRACT_APPLY',
       jobInfo: message.jobInfo,
       showButtonAnimation: message.showButtonAnimation !== false
+    }).then((r) => {
+      sendResponse({ status: (r && r.status) || 'queued' });
     }).catch(() => {
       console.log('[ATS Tailor Background] Popup not open, stored pending trigger');
+      sendResponse({ status: 'queued' });
     });
-    
-    sendResponse({ status: 'queued' });
     return true;
   }
   

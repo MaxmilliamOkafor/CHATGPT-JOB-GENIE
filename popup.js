@@ -990,30 +990,17 @@ class ATSTailor {
       };
       boxes.forEach((b) => { b.addEventListener('input', save); b.addEventListener('change', save); });
     }
-    // Auto Tailor Toggle
-    document.getElementById('autoTailorToggle')?.addEventListener('change', (e) => {
-      const enabled = !!e.target?.checked;
-      this.autoTailorEnabled = enabled;
-      chrome.storage.local.set({ ats_autoTailorEnabled: enabled });
-      this.showToast(enabled ? 'Auto tailor enabled' : 'Auto tailor disabled', 'success');
-    });
-    
-    // Auto-Trigger Toggle (NEW)
+    // TAILORING SWITCH (6 Dec 2026): one key, autoTriggerEnabled, read by
+    // the page before anything starts on its own. Works under form filling.
     document.getElementById('autoTriggerToggle')?.addEventListener('change', (e) => {
       const enabled = !!e.target?.checked;
-      chrome.runtime.sendMessage({ action: 'SET_AUTO_TRIGGER', enabled }, (response) => {
-        if (response?.success) {
-          this.showToast(enabled ? '⚡ Auto-trigger enabled' : 'Auto-trigger disabled', 'success');
-        }
-      });
+      chrome.storage.local.set({ autoTriggerEnabled: enabled }, () => this.syncAutoModeUI());
+      this.showToast(enabled ? 'CV and cover letter will be tailored automatically' : 'Automatic tailoring is off', 'success');
     });
-    
-    // Load auto-trigger setting and set checkbox
     chrome.storage.local.get(['autoTriggerEnabled'], (result) => {
       const toggle = document.getElementById('autoTriggerToggle');
-      if (toggle) {
-        toggle.checked = result.autoTriggerEnabled !== false; // Default enabled
-      }
+      if (toggle) toggle.checked = result.autoTriggerEnabled !== false;
+      this.syncAutoModeUI();
     });
     
     // Bulk CSV Automation
@@ -1039,11 +1026,6 @@ class ATSTailor {
 
     // Workday Full Flow with Multi-Page State
     document.getElementById('runWorkdayFlow')?.addEventListener('click', () => this.runWorkdayFlow());
-    document.getElementById('workdayAutoToggle')?.addEventListener('change', (e) => {
-      const enabled = !!e.target?.checked;
-      chrome.storage.local.set({ workday_auto_enabled: enabled });
-      this.showToast(enabled ? 'Workday automation enabled' : 'Workday automation disabled', 'success');
-    });
     document.getElementById('saveWorkdayCreds')?.addEventListener('click', () => this.saveWorkdayCredentials());
     document.getElementById('clearWorkdayState')?.addEventListener('click', () => {
       this.clearWorkdayState();
@@ -1058,7 +1040,8 @@ class ATSTailor {
     document.getElementById('autofillEnabledToggle')?.addEventListener('change', (e) => {
       const enabled = !!e.target?.checked;
       chrome.storage.local.set({ autofill_enabled: enabled });
-      this.showToast(enabled ? '🤖 AI Autofill enabled' : 'AI Autofill disabled', 'success');
+      this.showToast(enabled ? 'Forms will be filled automatically' : 'Automatic form filling is off', 'success');
+      this.syncAutoModeUI();
 
       // Sync Workday panel toggle
       const workdayToggle = document.getElementById('workdayAutofillToggle');
@@ -1227,11 +1210,13 @@ class ATSTailor {
     document.getElementById('workdayAutofillToggle')?.addEventListener('change', (e) => {
       const enabled = !!e.target?.checked;
       chrome.storage.local.set({ autofill_enabled: enabled });
-      this.showToast(enabled ? '🤖 AI Autofill enabled' : 'AI Autofill disabled', 'success');
+      this.showToast(enabled ? 'Forms will be filled automatically' : 'Automatic form filling is off', 'success');
+      this.syncAutoModeUI();
 
       // Sync Settings panel toggle
       const settingsToggle = document.getElementById('autofillEnabledToggle');
       if (settingsToggle) settingsToggle.checked = enabled;
+      this.syncAutoModeUI();
 
       // Notify content script
       chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
@@ -1297,6 +1282,9 @@ class ATSTailor {
         // in the last 30 minutes, starts nothing; the button always works.
         (async () => {
           try {
+            // Unprompted: only with both switches on (the page checks too).
+            const sw = await chrome.storage.local.get(['autofill_enabled', 'autoTriggerEnabled']);
+            if (!(sw && sw.autofill_enabled === true && sw.autoTriggerEnabled !== false)) { sendResponse({ status: 'switched-off' }); return; }
             const tab = sender && sender.tab;
             if (tab && tab.id) {
               const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -1309,10 +1297,16 @@ class ATSTailor {
             if (same && Date.now() - (last.at || 0) < 30 * 60000 && this.generatedDocuments && this.generatedDocuments.cv) {
               sendResponse({ status: 'already-tailored' }); return;
             }
-            if (this._tailoringInProgress) { sendResponse({ status: 'busy' }); return; }
+            // The page asks twice (directly and through the background):
+            // the same job already running is "triggered", not "busy".
+            if (this._tailoringInProgress) {
+              const cur = String((this.currentJob && this.currentJob.url) || '').split('#')[0];
+              sendResponse({ status: cur && url && cur === url ? 'triggered' : 'busy' });
+              return;
+            }
           } catch (e) {}
           console.log('[ATS Tailor Popup] Received trigger message:', message.action, 'with animation:', message.showButtonAnimation);
-          this.triggerExtractApplyWithUI(message.jobInfo, message.showButtonAnimation !== false);
+          this.runAutomatic(() => this.triggerExtractApplyWithUI(message.jobInfo, message.showButtonAnimation !== false));
           sendResponse({ status: 'triggered' });
         })();
         return true;
@@ -1909,8 +1903,10 @@ class ATSTailor {
       const pendingTrigger = result.pending_extract_apply;
       const age = Date.now() - (pendingTrigger.timestamp || 0);
 
-      // Only process if trigger is recent (within 30 seconds)
-      if (age < 30000) {
+      const sw = await chrome.storage.local.get(['autofill_enabled', 'autoTriggerEnabled']);
+      const allowed = !!(sw && sw.autofill_enabled === true && sw.autoTriggerEnabled !== false);
+      // Only process if trigger is recent (within 30 seconds) and still switched on
+      if (age < 30000 && allowed) {
         console.log('[ATS Tailor Popup] Found pending automation trigger, executing...');
 
         // Clear the pending trigger first (prevents double-runs)
@@ -1918,7 +1914,7 @@ class ATSTailor {
 
         // Trigger immediately (visible button animation)
         requestAnimationFrame(() => {
-          this.triggerExtractApplyWithUI(pendingTrigger.jobInfo, true);
+          this.runAutomatic(() => this.triggerExtractApplyWithUI(pendingTrigger.jobInfo, true));
         });
       } else {
         // Clear stale trigger
@@ -2202,6 +2198,61 @@ class ATSTailor {
     }).catch(() => this.showToast('Could not save the login', 'error'));
   }
   
+  /**
+   * The switches always show what is stored: a change made in another
+   * window, the Workday panel or the side panel is reflected here at once,
+   * so a switch never reads on while the extension acts as off.
+   */
+  watchAutoSwitches() {
+    if (this._watchingSwitches) return;
+    this._watchingSwitches = true;
+    try {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area !== 'local') return;
+        if (changes.autofill_enabled) {
+          const on = changes.autofill_enabled.newValue === true;
+          ['autofillEnabledToggle', 'workdayAutofillToggle'].forEach((id) => { const el = document.getElementById(id); if (el) el.checked = on; });
+        }
+        if (changes.autoTriggerEnabled) {
+          const el = document.getElementById('autoTriggerToggle');
+          if (el) el.checked = changes.autoTriggerEnabled.newValue !== false;
+        }
+        if (changes.autofill_enabled || changes.autoTriggerEnabled) {
+          this.syncAutoModeUI();
+          if (this._autoRunActive && !this._autoRunStopped) {
+            chrome.storage.local.get(['autofill_enabled', 'autoTriggerEnabled'], (sw) => {
+              if (sw && sw.autofill_enabled === true && sw.autoTriggerEnabled !== false) return;
+              this._autoRunStopped = true;
+              this.setStatus('Stopped. Automatic tailoring is off.', 'idle');
+              this.showToast('Stopped. Nothing will be attached.', 'success');
+            });
+          }
+        }
+      });
+    } catch (e) {}
+  }
+
+  /**
+   * An automatic run (not a button press). Switching either switch off
+   * while it works stops it: nothing is attached to the page.
+   */
+  runAutomatic(fn) {
+    this._autoRunActive = true;
+    this._autoRunStopped = false;
+    return Promise.resolve().then(fn).finally(() => { this._autoRunActive = false; });
+  }
+
+  /** The tailoring switch reads as inactive while form filling is off. */
+  syncAutoModeUI() {
+    this.watchAutoSwitches();
+    const main = document.getElementById('autofillEnabledToggle');
+    const on = !!(main && main.checked);
+    ['autoTailorRow', 'autoTailorHelp'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle('is-inactive', !on);
+    });
+  }
+
   // ============ AUTOFILL SETTINGS ============
   async loadAutofillSettings() {
     const result = await new Promise(resolve => {
@@ -2216,6 +2267,7 @@ class ATSTailor {
     if (toggle) toggle.checked = enabled;
     const workdayToggle = document.getElementById('workdayAutofillToggle');
     if (workdayToggle) workdayToggle.checked = enabled;
+    this.syncAutoModeUI();
     // LinkedIn Easy Apply is an independent preference (also default OFF).
     const liToggle = document.getElementById('linkedinAutofillToggle');
     // These four ship ON. An explicit false still wins, so switching one
@@ -2823,10 +2875,6 @@ class ATSTailor {
     if (totalEl) totalEl.textContent = this.stats.total;
     if (avgEl) avgEl.textContent = this.stats.avgTime > 0 ? `${Math.round(this.stats.avgTime)}s` : '0s';
     
-    const autoTailorToggle = document.getElementById('autoTailorToggle');
-    if (autoTailorToggle) {
-      autoTailorToggle.checked = this.autoTailorEnabled;
-    }
     
     const hasDocuments = this.generatedDocuments.cv || 
                          this.generatedDocuments.coverLetter || 
@@ -7199,6 +7247,36 @@ class ATSTailor {
       // have a job description to work from.
       const fresh = results?.[0]?.result || null;
 
+      // ORACLE CLOUD (6 Dec 2026, JPMorgan Chase). The page is drawn by
+      // script, so read from the page its title was "." and its
+      // description the privacy notice: "No job here" on a real posting.
+      // The site's own job feed has the whole posting; the page asks it.
+      if (fresh && /(?:^|\.)oraclecloud\.(?:com|eu)$/i.test(url.hostname)) {
+        try {
+          const api = await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: async () => {
+              try {
+                const f = window.__jgExtractJobInfoWithContext;
+                if (typeof f !== 'function') return null;
+                const r = await f();
+                return r && r._via === 'platform-api'
+                  ? { title: r.title, company: r.company, location: r.location, description: r.description, jobId: r.jobId }
+                  : null;
+              } catch (e) { return null; }
+            },
+          });
+          const a = api && api[0] && api[0].result;
+          // The feed names the job and employer better than the page
+          // ("JPMC Candidate Experience page"); its description is taken
+          // when it is the longer one.
+          if (a && a.description) {
+            ['title', 'company', 'location', 'jobId'].forEach((k) => { if (a[k]) fresh[k] = a[k]; });
+            if (a.description.length > String(fresh.description || '').length * 0.8) fresh.description = a.description;
+          }
+        } catch (e) {}
+      }
+
       // A results list is not a job. Refused BEFORE reconcile, so the
       // list is never captured as a context and never handed to a later
       // page: the trace showed LinkedIn's search page stored as a job
@@ -11056,8 +11134,12 @@ class ATSTailor {
       });
       console.log('[ATS Tailor] Stored CV+cover DOCX in chrome.storage (DOCX-only attach)');
       
-      // Auto-attach BOTH CV and Cover Letter to the page
+      // Auto-attach BOTH CV and Cover Letter to the page -- unless this
+      // was an automatic run and the switch went off while it worked.
       try {
+        if (this._autoRunStopped) {
+          console.log('[ATS Tailor] Automatic tailoring was switched off during the run: nothing attached.');
+        } else
         await this.attachBothDocuments();
       } catch (attachError) {
         console.warn('[ATS Tailor] Auto-attach failed:', attachError);

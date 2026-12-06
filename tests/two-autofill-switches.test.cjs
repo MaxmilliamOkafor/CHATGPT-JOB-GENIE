@@ -10,7 +10,7 @@ const fs = require('fs'), path = require('path');
 const html = fs.readFileSync(path.join(__dirname, '..', 'popup.html'), 'utf8');
 const js = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8');
 const rowOf = (id) => { const i = html.indexOf('id="' + id + '"'); return html.slice(html.lastIndexOf('<div class="setting-row', i), i); };
-t('"AI ATS Page Autofill" is shown', /AI ATS Page Autofill/.test(html) && !/hidden/.test(rowOf('autofillEnabledToggle')), '');
+t('"Fill application forms automatically" is shown', /Fill application forms automatically/.test(html) && !/hidden/.test(rowOf('autofillEnabledToggle')), '');
 t('"LinkedIn Easy Apply Autofill" is shown', /LinkedIn Easy Apply Autofill/.test(html) && !/hidden/.test(rowOf('linkedinAutofillToggle')), '');
 t('the auto-advance switch is folded in', /<div class="setting-row autofill-setting" hidden>/.test(rowOf('linkedinAutoAdvanceToggle')), rowOf('linkedinAutoAdvanceToggle'));
 t('the auto-submit switch is folded in', /<div class="setting-row autofill-setting" hidden>/.test(rowOf('linkedinAutoSubmitToggle')), '');

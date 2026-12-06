@@ -511,6 +511,34 @@
   let cvPlainText = '';
   let hasTriggeredTailor = false;
   let tailoringInProgress = false;
+  let _autoStarted = false;
+
+  // SWITCHES TAKE EFFECT AT ONCE, NO RELOAD (6 Dec 2026). Turned on with a
+  // job open: it starts here. Turned off mid-run: the run in progress
+  // ends without attaching anything, and its banner goes.
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local' || (!changes.autofill_enabled && !changes.autoTriggerEnabled)) return;
+      if (isBulkTab) return;
+      autoRunAllowed().then((on) => {
+        if (on) {
+          if (!_autoStarted && !hasTriggeredTailor && !tailoringInProgress) {
+            _bannerDismissed = false;
+            try { initAutoTailor(); } catch (e) {}
+          }
+          return;
+        }
+        if (tailoringInProgress || hasTriggeredTailor || _autoStarted) {
+          jobEpoch++;               // the run in flight drops its files
+          tailoringInProgress = false;
+          hasTriggeredTailor = false;
+          _autoStarted = false;
+          try { hideBanner(); } catch (e) {}
+          console.log('[ATS Tailor] Automatic tailoring switched off: the run on this page is stopped.');
+        }
+      });
+    });
+  } catch (e) {}
 
   // ---- when previously tailored documents stop being usable -------------
   //
@@ -709,10 +737,14 @@
     jobKeyNow = newKey;
     currentJobUrl = newUrl;
     forceResetForNewJob();
-    try {
-      createStatusBanner();
-      updateBanner('🔀 New job on this page. Tailoring your CV and cover letter for it now; nothing made for the previous job will be attached.', 'working');
-    } catch (e) {}
+    _autoStarted = false;
+    autoRunAllowed().then((on) => {
+      if (!on) return;
+      try {
+        createStatusBanner();
+        updateBanner('New job on this page. Tailoring your CV and cover letter for it now; nothing made for the previous job will be attached.', 'working');
+      } catch (e) {}
+    });
     // Re-tailor as soon as the new job's page has settled.
     const epochAtChange = jobEpoch;
     setTimeout(() => {
@@ -1854,7 +1886,7 @@
         }
         #ats-auto-banner.fade-out { opacity: 0; }
       </style>
-      <span class="ats-prefix">🚀 ATS TAILOR</span>
+      <span class="ats-prefix">Job Genie</span>
       <span class="ats-status" id="ats-banner-status">Detecting upload fields...</span>
       <button class="ats-close" title="Dismiss" aria-label="Dismiss">✕</button>
     `;
@@ -1879,7 +1911,8 @@
         _bannerFadeTimer = setTimeout(() => hideBanner(), 8000);
       }
     }
-    if (statusEl) statusEl.textContent = status;
+    // Plain words on the page: no emoji, whichever path wrote the line.
+    if (statusEl) statusEl.textContent = String(status || '').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]\s*/gu, '').trim();
   }
 
   function hideBanner() {
@@ -2649,8 +2682,12 @@
     const getText = (selectors) => {
       for (const sel of selectors) {
         try {
-          const val = elementText(document.querySelector(sel));
-          if (val) return val;
+          // Every match, not just the first: a page drawn by script holds
+          // placeholder headings (".") until it has loaded (Oracle Cloud).
+          for (const el of document.querySelectorAll(sel)) {
+            const val = elementText(el);
+            if (val && /[A-Za-z]/.test(val)) return val;
+          }
         } catch {}
       }
       return '';
@@ -2712,7 +2749,8 @@
     let company = ld.company || (selectors ? getText(selectors.company) : '') || companyFromTab;
     
     // IMPROVED: Multiple fallback strategies for company extraction
-    if (!company) company = getMeta('og:site_name') || '';
+    // Oracle Cloud names its site "<Employer> Candidate Experience page".
+    if (!company) company = (getMeta('og:site_name') || '').replace(/\s*Candidate Experience(?: page)?(?: Careers)?\s*$/i, '').trim();
     if (!company) {
       // Try to extract from title like "Senior Engineer at Bugcrowd"
       const titleMatch = (getMeta('og:title') || document.title || '').match(/\bat\s+([A-Z][A-Za-z0-9\s&.-]+?)(?:\s*[-|]|\s*$)/i);
@@ -2909,12 +2947,20 @@
   // actually asked for passes { manual: true } and is never blocked:
   // turning off background behaviour must not disable the button you
   // came here to press.
+  //
+  // TWO SWITCHES, TWO MODES (6 Dec 2026). "Fill application forms
+  // automatically" (autofill_enabled) is the main switch; "Also tailor my
+  // CV and cover letter" (autoTriggerEnabled) works under it. Main off:
+  // nothing on its own. Main on, tailoring off: forms are filled, no CV is
+  // written. Both on: tailored, attached and filled. The old "Automatic
+  // ATS tailoring" switch was saved and never read, and the tailoring
+  // started on opening a job ignored every switch.
   async function autoRunAllowed() {
     try {
-      const { autofill_enabled } = await new Promise((r) =>
-        chrome.storage.local.get(['autofill_enabled'], r)
+      const { autofill_enabled, autoTriggerEnabled } = await new Promise((r) =>
+        chrome.storage.local.get(['autofill_enabled', 'autoTriggerEnabled'], r)
       );
-      return autofill_enabled === true;
+      return autofill_enabled === true && autoTriggerEnabled !== false;
     } catch (e) {
       // Storage unreadable. Staying quiet is the safer failure: an
       // extension that acts when it cannot confirm permission is the
@@ -2966,7 +3012,7 @@
       return;
     }
     if (!opts.manual && !(await autoRunAllowed())) {
-      console.log('[ATS Tailor] Auto-tailor skipped: AI Page Autofill is OFF');
+      console.log('[ATS Tailor] Auto-tailor skipped: automatic tailoring is off');
       return;
     }
     // ATOMIC guard: set the flags BEFORE any await so a second concurrent
@@ -3780,14 +3826,19 @@
   
   // Open popup and trigger Extract & Apply Keywords button automatically
   async function triggerPopupExtractApply() {
+    if (!(await autoRunAllowed())) return; // only ever unprompted
     if (!looksLikeJobPage()) return;   // see looksLikeJobPage
     if (inWorkdayApplication()) return; // tailored on the ad, not each step
-    const jobInfo = extractJobInfo();
+    // With the platform's own feed where it has one (Oracle, Workday,
+    // Greenhouse): the page alone gave "JPMC Candidate Experience page"
+    // as the employer, which reached the cover letter.
+    let jobInfo = extractJobInfo();
+    try { jobInfo = await extractJobInfoWithContext(jobInfo); } catch (e) {}
     console.log('[ATS Tailor] Triggering popup Extract & Apply for:', jobInfo.title);
     
     // Show banner immediately
     createStatusBanner();
-    updateBanner(`Tailoring for: ${jobInfo.title || 'Unknown Role'}...`, 'working');
+    updateBanner(/[A-Za-z]/.test(jobInfo.title || '') ? `Tailoring for ${jobInfo.title}…` : 'Tailoring your CV and cover letter…', 'working');
     
     // Set badge to indicate automation running
     chrome.runtime.sendMessage({ action: 'openPopup' }).catch(() => {});
@@ -3799,6 +3850,11 @@
       showButtonAnimation: true
     }).then(response => {
       console.log('[ATS Tailor] TRIGGER_EXTRACT_APPLY sent, response:', response);
+      // The banner says what really happened.
+      const st = response && response.status;
+      if (st === 'already-tailored') updateBanner('Your tailored CV and cover letter for this job are ready.', 'success');
+      else if (st === 'switched-off' || st === 'not-the-active-tab') hideBanner();
+      else if (st === 'busy') updateBanner('Another job is being tailored. This one starts when you press Tailor.', 'success');
     }).catch(err => {
       console.log('[ATS Tailor] Could not send to background:', err);
     });
@@ -3895,7 +3951,15 @@
     startOnJobPage();
   }
 
-  function startOnJobPage() {
+  async function startOnJobPage() {
+    // Switched off, the page shows nothing: no banner saying it is
+    // tailoring when it is not.
+    if (!(await autoRunAllowed())) {
+      console.log('[ATS Tailor] Automatic tailoring is off: nothing starts on this page.');
+      return;
+    }
+    if (_autoStarted) return;
+    _autoStarted = true;
     
     // Immediately show banner on ATS detection
     createStatusBanner();
@@ -3970,7 +4034,7 @@
     // this function is reachable from more than one place and a gate that
     // only exists at one call site is one refactor away from being gone.
     if (!opts.manual && !(await autoRunAllowed())) {
-      console.log('[ATS Tailor] Tier 1 pipeline skipped: AI Page Autofill is OFF');
+      console.log('[ATS Tailor] Tier 1 pipeline skipped: automatic tailoring is off');
       return;
     }
     const start = performance.now();
