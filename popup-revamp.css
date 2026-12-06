@@ -1343,3 +1343,13 @@ html body #jgSec-automation .jg-sw-warn + * :is(.jg-sw-help):not(#jgNone), html 
 html body #jgSec-automation .jg-sw-warn + *:not(#jgNone):not(#jgNone2) { border-top: 1px solid var(--d-line) !important; padding-top: 14px !important; }
 html body :is(#downloadCv, #downloadCover):not(#jgNone):not(#jgNone2) { min-width: 128px !important; justify-content: center !important; }
 html body #jgAtsAccount :is(.btn-primary, .btn-secondary).btn-small:not(#jgNone):not(#jgNone2) { flex: 1 1 0 !important; justify-content: center !important; }
+
+/* Tailoring sits under form filling (6 Dec 2026): the whole row indented on a
+   guide line, and while form filling is off it reads as unavailable (grey
+   track, knob at rest), never as a half-on third state. */
+html body .jg-block .setting-row#autoTailorRow { margin: 10px 0 0 18px !important; padding: 2px 0 0 12px !important; border-top: 0 !important; border-left: 2px solid var(--d-line, rgba(255,255,255,.12)) !important; }
+html body .jg-block .setting-help#autoTailorHelp { margin: 0 0 0 18px !important; padding: 4px 0 2px 12px !important; border-left: 2px solid var(--d-line, rgba(255,255,255,.12)) !important; }
+html body .jg-block #autoTailorRow.is-inactive .toggle-label, html body .jg-block #autoTailorHelp.is-inactive { opacity: .5 !important; }
+html body .jg-block .toggle-switch input:disabled + .toggle-slider:not(#jgNone), html body .jg-block .toggle-switch input:disabled:checked + .toggle-slider:not(#jgNone) { background-image: none !important; background: var(--d-off, #3a3f55) !important; border-color: transparent !important; opacity: .7 !important; cursor: not-allowed !important; }
+html body .jg-block .toggle-switch input:disabled + .toggle-slider:not(#jgNone)::before, html body .jg-block .toggle-switch input:disabled:checked + .toggle-slider:not(#jgNone)::before { transform: none !important; background: #9aa0b4 !important; }
+html body .toggle-switch input:disabled:not(#jgNone) { opacity: 0 !important; background: transparent !important; }

@@ -2264,6 +2264,10 @@ class ATSTailor {
       const el = document.getElementById(id);
       if (el) el.classList.toggle('is-inactive', !on);
     });
+    // Off while form filling is off: shown as unavailable, never as a
+    // half-on third state. Its own setting is kept for when it comes back.
+    const sub = document.getElementById('autoTriggerToggle');
+    if (sub) { sub.disabled = !on; sub.setAttribute('aria-disabled', String(!on)); }
   }
 
   // ============ AUTOFILL SETTINGS ============
