@@ -922,6 +922,10 @@
       else { try { if (t.target) t.target = '_self'; } catch (e) {} setTimeout(() => realClick(t), 30); }
       return { state: 'opening', label: controlText(t).slice(0, 40) };
     }
+    // A sign-in or Create Account page read as the form while it was still
+    // drawing (McKesson, 6 Dec 2026: "Password (needs your answer)"): the
+    // password boxes make it the account step, filled from your saved login.
+    if (passwordFields().length && !(W && W.isWizard && W.isWizard())) return authStep(o);
     // The form.
     const up = uploadState();
     if (up.cvEmpty && !o.attachedHere) return { state: 'needs-attach' };
