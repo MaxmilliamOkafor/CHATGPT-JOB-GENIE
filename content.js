@@ -3161,7 +3161,7 @@
       }
 
       console.log('[ATS Tailor] Job detected:', jobInfo.title, 'at', jobInfo.company);
-      updateBanner(`Tailoring for: ${jobInfo.title}...`, 'working');
+      updateBanner(`Tailoring for ${jobInfo.title}…`, 'working');
 
       // The story the cover letter opens with (Settings > My stories).
       let openingStory = null;

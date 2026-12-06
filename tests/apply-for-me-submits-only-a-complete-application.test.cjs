@@ -52,7 +52,7 @@ const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
   // ---- job-site logins only, never social or personal accounts
   t('a social sign-in button is never pressed', /SOCIAL_RE\.test\(controlText\(b\)/.test(engine), 'social buttons pressable');
   t('personal accounts are never signed into', /PERSONAL_HOSTS = \/.*linkedin\|indeed\|glassdoor.*google/.test(engine), 'no personal host guard');
-  t('marketing boxes are never ticked', /!\/marketing\|newsletter\|subscribe/.test(engine), 'marketing consent ticked');
+  t('marketing boxes are never ticked', /!\/marketing\|newsletter\|subscribe/.test(engine) || /\|\| \/marketing\|newsletter\|subscribe[^\n]*\) continue;/.test(engine), 'marketing consent ticked');
   t('a sign-in page is told from a create page by its fields', /isCreate = pws0\.length > 1 \|\| pws0\.some\(confirmish\)/.test(engine), 'decided by page text');
 
   // ---- saved answers: matched by wording, never across employers blindly

@@ -475,10 +475,30 @@
   function tickConsents() {
     // Workday's terms box on Create Account often has no label of its own.
     for (const c of deepAll('input[data-automation-id="createAccountCheckbox"]', 2).filter(visible)) if (!c.checked) realClick(c);
-    for (const c of deepAll('input[type=checkbox]', 40).filter(visible)) {
+    for (const c of deepAll('input[type=checkbox]', 40)) {
       const l = labelOf(c);
-      if (!c.checked && /agree|accept|consent|acknowledge|privacy|terms/i.test(l) && !/marketing|newsletter|subscribe|job alerts?|offers|promotions/i.test(l)) realClick(c);
+      if (c.checked || !/agree|accept|consent|acknowledge|privacy|terms/i.test(l) || /marketing|newsletter|subscribe|job alerts?|offers|promotions/i.test(l)) continue;
+      const target = visible(c) ? c : drawnBoxFor(c);
+      if (target && target._native) target.click();
+      else if (target) realClick(target);
     }
+  }
+
+  // A HIDDEN CHECKBOX WITH A DRAWN ONE IN ITS PLACE (Oracle Cloud, JPMorgan
+  // Chase, 6 Dec 2026): the real input is invisible and the box you see is
+  // a span inside its label. Skipping the hidden input left "I agree with
+  // the terms and conditions" unticked, Next was refused and the site put
+  // up its hCaptcha. The drawn box is clicked; failing that, the label.
+  function drawnBoxFor(c) {
+    const lab = (c.id && document.querySelector('label[for="' + CSS.escape(c.id) + '"]')) || c.closest('label');
+    const scope = lab || c.parentElement;
+    if (!scope) return null;
+    const drawn = Array.from(scope.querySelectorAll('[class*="checkbox__button"], [class*="checkbox-button"], [role="checkbox"], [class*="checkbox"]:not(input)'))
+      .find((e) => e !== c && visible(e) && !e.querySelector('a'));
+    if (drawn) return drawn;
+    // No drawn box: the input's own click, which ticks it and tells the
+    // page (never a click on the label, whose words are often a link).
+    return { click: () => c.click(), _native: true };
   }
 
   async function authStep(o) {
@@ -967,5 +987,5 @@
     return { state, filled: f.filled, check: k };
   }
 
-  global.JGApplyEngine = { __v: 1, probe, step, classify, isSubmitLabel, similarity, savedAnswerFor, refusedByBrowser, captchaBox, captchaSolved, captchaPuzzle };
+  global.JGApplyEngine = { __v: 1, _tickConsents: tickConsents, probe, step, classify, isSubmitLabel, similarity, savedAnswerFor, refusedByBrowser, captchaBox, captchaSolved, captchaPuzzle };
 })(typeof window !== 'undefined' ? window : globalThis);
