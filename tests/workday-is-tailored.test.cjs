@@ -97,6 +97,14 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     t('an ad with every line break lost still gives its real keywords', ['CI/CD', 'Microservices', 'Java', 'Code Review'].every((k) => kw.includes(k)), JSON.stringify(kw));
     t('...and never half the title ("Java Software")', !kw.includes('Java Software'), JSON.stringify(kw));
   }
+  {
+    const E = global.AiApplyEngine;
+    const cv = read('tests/fixtures/mckesson-cv.txt');
+    const r = E.tailor(cv, read('tests/fixtures/mckesson-jd.txt').replace(/\s+/g, ' '), { title: 'Sr. Java Software Engineer', company: 'McKesson', profileText: cv });
+    const sum = (r.text.split('SUMMARY')[1] || '').split('\n').filter(Boolean)[0] || '';
+    t('the summary keeps one tense ("raising ... and adding")', /raising [^.]* and adding /.test(sum), sum);
+    t('...and never leads a Java job with the product roadmap', !/product roadmap/.test(sum), sum);
+  }
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   process.exit(FAIL ? 1 : 0);
 })();

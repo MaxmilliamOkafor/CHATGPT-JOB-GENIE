@@ -572,7 +572,9 @@
           const b = pool.find((x) => proves(x.split(/,\s|;\s|\.\s/)[0], k));
           if (b) {
             const m = /^([A-Z][a-z]+)(\s+(?:up|out)\b)?\s+(.*)$/.exec(b);
-            proof = m && !/^(?:by|and|the|a|an)$/i.test(m[1]) ? 'Track record includes ' + gerund(m[1]) + (m[2] || '') + ' ' + m[3].replace(/\bthe client\b/, 'a client') : b;
+            proof = m && !/^(?:by|and|the|a|an)$/i.test(m[1]) ? 'Track record includes ' + gerund(m[1]) + (m[2] || '') + ' ' + m[3].replace(/\bthe client\b/, 'a client')
+              // One tense: "raising X and adding Y", never "raising X and added Y".
+              .replace(/\b(and|then) (?!(?:need|feed|seed|speed|shed|bed|red|breed|proceed|exceed|succeed)\b)([a-z]{3,}ed)\b(?=\s+[a-z])/, (all, c, v) => { try { return c + ' ' + gerund(v.charAt(0).toUpperCase() + v.slice(1)).toLowerCase(); } catch (e) { return all; } }) : b;
             break;
           }
         }

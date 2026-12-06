@@ -687,7 +687,7 @@
   const LEAD_ROLE = /\b(?:lead|leader|manager|head|director|principal|staff|chief|vp|mentor)\b/i;
   const PEOPLE = /^(?:mentor|mentored|coach|coached|managed a team|hired|line[- ]managed|trained)\b|\bmentor(?:ed|ing)? (?:two|three|four|\d+) (?:junior|engineers)/i;
   // "Monitoring", "Automation": practices, not the names a letter lists.
-  const PRACTICE = /^(?:monitoring|automation|scripting|security|delivery|execution|communication|leadership|collaboration|testing|documentation|analytics|reporting|operations|management|ci\/cd practices|incident management)$/i;
+  const PRACTICE = /^(?:scalability|reliability|performance|maintainability|software engineering|monitoring|automation|scripting|security|delivery|execution|communication|leadership|collaboration|testing|documentation|analytics|reporting|operations|management|ci\/cd practices|incident management)$/i;
   const DOMAIN = [
     { role: /\bsecurity|infosec|soc\b|threat|vulnerab/i, proof: /on-?call|incident|security|vulnerab|access control|encryption|iso 27001|audit|threat|siem|segmentation|credential/i },
     { role: /\b(?:sre|reliability|platform|devops|infrastructure)\b/i, proof: /on-?call|incident|reliab|monitor|alert|kubernetes|terraform|deploy|ci\/cd/i },
@@ -786,7 +786,9 @@
     const skillList = skillSec ? skillSec.lines.filter((l) => !/^\s*(spoken\s+)?languages?\b|citizenship/i.test(l)).map((l) => l.replace(/^\s*[^:]{1,40}:\s*/, '')).join(',').split(/\s*,\s*/).map((s) => s.trim()).filter((s) => s && s.length < 30 && !/language|citizen/i.test(s)) : [];
     const topSkills = skillList.filter(hardSkill).filter((t) => !PRACTICE.test(t)).filter((s) => freq[s.toLowerCase()] || words(s).some((w) => (freq[w] || 0) > 1)).slice(0, 3);
     // "Vulnerability Management" mid-sentence is a practice, not a name.
-    const said = topSkills.map((t) => (/\s/.test(t) && !/[A-Z]{2}/.test(t) ? t.toLowerCase() : t));
+    // "Microservices" mid-sentence is a word, not a name; Java, Kubernetes stay.
+    const NAMED = /^(?:Java|JavaScript|TypeScript|Python|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Kubernetes|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|GraphQL|FastAPI|Jenkins|Helm|ArgoCD|PyTorch|TensorFlow|Airflow|Tableau|Excel|Salesforce|Node\.js)$/;
+    const said = topSkills.map((t) => ((/\s/.test(t) && !/[A-Z]{2}/.test(t)) || (/^[A-Z][a-z]+$/.test(t) && !NAMED.test(t)) ? t.toLowerCase() : t));
     const p4 = said.length
       ? 'With hands-on experience in ' + (said.length > 1 ? said.slice(0, -1).join(', ') + ' and ' + said[said.length - 1] : said[0]) + ', I can take on this work at ' + (company || 'your team') + ' from the start.'
       : '';
