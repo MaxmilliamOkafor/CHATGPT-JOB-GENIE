@@ -668,11 +668,18 @@
     // that does and says more; otherwise it needs a clear margin.
     const offField = roleWords.length && !roleWords.some((w) => named(w, middle));
     let best = null, bestHits = score(middle) + (offField ? 0 : 1);
+    // THE JOB ON THE HEADLINE DECIDES WHAT KIND OF PROOF FITS (McKesson,
+    // 6 Dec 2026): "Owned the product roadmap and wrote requirements" led a
+    // Sr. Java Software Engineer's summary. A product bullet fits a product,
+    // project or analyst job; a security-audit bullet fits a security job.
+    const headline = String((lines.slice(1, 4).find((l) => l.trim() && !/[@|]/.test(l)) || '')).trim();
+    const offKind = (b) => (/\b(?:product roadmap|roadmap|acceptance criteria|requirements)\b/i.test(b) && headline && !/product|project|program|owner|analyst|business|consult|manager/i.test(headline))
+      || (/\b(?:iso 27001|pre-audit|security architecture|segmentation)\b/i.test(b) && headline && !/secur|cyber|risk|compliance|architect/i.test(headline));
     for (const r of experienceRoles(lines)) {
       for (const i of r.bullets) {
         const raw = BULLET.exec(lines[i])[2];
         const b = raw.replace(/\s*\([^)]*\)/g, '').trim();
-        if (b.length > 240) continue;
+        if (b.length > 240 || offKind(b)) continue;
         const n = score(raw);
         if (n > bestHits) { best = b; bestHits = n; }
       }

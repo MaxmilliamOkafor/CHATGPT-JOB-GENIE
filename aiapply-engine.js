@@ -39,7 +39,8 @@
     'responsibilities', 'key responsibilities', 'requirements', 'must-haves', 'must haves', 'nice-to-haves', 'nice to haves',
     'qualifications', 'minimum qualifications', 'preferred qualifications', 'basic qualifications', 'about the role', 'about you',
     'about us', 'the role', 'who you are', 'your role', 'bonus points', 'why join us', 'why join us?', 'benefits', 'what we offer',
-    'perks', 'compensation', 'location disclaimer'];
+    'perks', 'compensation', 'location disclaimer', 'basic requirements', 'minimum requirements', 'job summary', 'job description',
+    'preferred requirements', 'required qualifications', 'what you need', 'skills and experience', 'your experience', 'we are looking for'];
   function reflow(jd) {
     let t = String(jd || '').replace(/\r/g, '');
     if (t.length < 600 || (t.match(/\n/g) || []).length * 400 >= t.length) return t;
@@ -51,6 +52,16 @@
       const re = new RegExp('(^|[^A-Za-z])(' + h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]") + ')(?=[A-Z])', 'gi');
       t = t.replace(re, '$1\n$2\n');
     });
+    // A posting with no line breaks at all, its blocks only spaced (McKesson
+    // on Workday, 6 Dec 2026: "What You'll Do Design, develop..."): each
+    // sentence and each heading goes on its own line.
+    if (!/\n/.test(t.trim())) {
+      t = t.replace(/([.!?;])\s+(?=[A-Z0-9])/g, '$1\n');
+      HEADS.forEach((h) => {
+        const re = new RegExp('(^|\\s)(' + h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]") + ':?)\\s+(?=[A-Z0-9])', 'gi');
+        t = t.replace(re, '$1\n$2\n');
+      });
+    }
     // Two words glued where a block ended ("the outcomeIdentify where").
     t = t.replace(/(\b[a-z]{3,})([A-Z][a-z]{2,})/g, (m, x, y) => (/^(?:type|java|post|my|no|dev|mongo|power|py|pay)$/i.test(x) ? m : x + '\n' + y));
     return t.replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{3,}/g, '\n\n');
@@ -251,6 +262,8 @@
       // "Presentation" alone reads as a subject; the ask is presenting work.
       if (/^presentations?$/i.test(String(t).trim())) t = 'Technical Presentations';
       const key = lc(t).trim();
+      // "Java Software" is half of the title "Java Software Engineer", not a skill.
+      if (/\s(?:software|senior|junior|staff|lead)$/.test(key)) return;
       if (!key || NOISE.has(key) || (company && (key === company || key.includes(company) || (coHead.length >= 3 && key === coHead))) || owners.includes(key)) return;
       if (GUARD[key] && !GUARD[key].test(body)) return;
       // A two-letter name ("Go") counts only when the posting writes it as one.

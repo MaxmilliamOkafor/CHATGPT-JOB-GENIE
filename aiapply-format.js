@@ -720,7 +720,24 @@
     const bi = new Set();
     for (let n = 0; n < jdWords.length - 1; n++) if (!STOP.has(jdWords[n]) && !STOP.has(jdWords[n + 1])) bi.add(jdWords[n] + ' ' + jdWords[n + 1]);
     const NEED_ALIAS = { api: 'apis?|rest|endpoints?', 'ci/cd': 'ci\\/cd|github actions|argocd|jenkins|pipelines?', 'back end': 'back[- ]?end', backend: 'back[- ]?end' };
-    const needTerms = (Array.isArray(x.needs) ? x.needs : []).slice(0, 4).map((k) => String(k || '').trim().toLowerCase()).filter((k) => k.length > 1)
+    // What the job centres on: the opener's needs, else the posting's most
+    // frequent terms the CV also shows.
+    const cvText = String(x.cv || '').toLowerCase();
+    // The role's own keywords the CV proves, from AI Apply's engine, written
+    // as the posting writes them ("platform engineering, CI/CD and developer
+    // productivity", never "CI, automation and GitHub actions").
+    const SOFTN = /^(?:mentoring|mentorship|leadership|technical leadership|technical direction|stakeholder management|communication|design reviews|collaboration)$/i;
+    // A job title is not a skill: "it centres on software engineer, Java
+    // and API" (McKesson, 6 Dec 2026).
+    const ROLEN = /\b(?:engineer|developer|architect|manager|analyst|consultant|scientist|designer|specialist|lead|director)s?$/i;
+    const engineNeeds = Array.isArray(x.needs) ? x.needs.filter((k) => !SOFTN.test(k) && !ROLEN.test(String(k).trim())).slice(0, 3)
+      .map((k) => /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python|Java|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|Salesforce|Workday|SAP|Oracle|Excel|Tableau|Power BI)\b/.test(k) ? k : k.toLowerCase()) : [];
+    const joinN = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+    let need = (engineNeeds.length >= 2 ? joinN(engineNeeds) : '') || jdNeeds(x.jobDescription, x.cv || '', x.jobTitle) || needsOf(oldLetter);
+    // The needs the letter names in its opener are the ones its proof
+    // must show (McKesson, 6 Dec 2026).
+    const givenNeeds = String(need || '').split(/\s*,\s*|\s+and\s+/);
+    const needTerms = givenNeeds.slice(0, 4).map((k) => String(k || '').trim().toLowerCase()).filter((k) => k.length > 1)
       .map((k) => { try { return new RegExp('\\b(?:' + (NEED_ALIAS[k] || k.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')) + ')', 'i'); } catch (e) { return null; } }).filter(Boolean);
     const score = (b) => {
       let s = 0; const seen = new Set();
@@ -749,20 +766,6 @@
     const ranked = roles.map((r, idx) => ({ r, idx, bs: r.bullets.map((b) => ({ b, s: score(b) })).sort((a, b) => b.s - a.s) }));
     const current = ranked[0];
     const others = ranked.slice(1).sort((a, b) => (b.bs[0] ? b.bs[0].s : 0) - (a.bs[0] ? a.bs[0].s : 0)).slice(0, 2);
-    // What the job centres on: the opener's needs, else the posting's most
-    // frequent terms the CV also shows.
-    const cvText = String(x.cv || '').toLowerCase();
-    // The role's own keywords the CV proves, from AI Apply's engine, written
-    // as the posting writes them ("platform engineering, CI/CD and developer
-    // productivity", never "CI, automation and GitHub actions").
-    const SOFTN = /^(?:mentoring|mentorship|leadership|technical leadership|technical direction|stakeholder management|communication|design reviews|collaboration)$/i;
-    // A job title is not a skill: "it centres on software engineer, Java
-    // and API" (McKesson, 6 Dec 2026).
-    const ROLEN = /\b(?:engineer|developer|architect|manager|analyst|consultant|scientist|designer|specialist|lead|director)s?$/i;
-    const engineNeeds = Array.isArray(x.needs) ? x.needs.filter((k) => !SOFTN.test(k) && !ROLEN.test(String(k).trim())).slice(0, 3)
-      .map((k) => /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python|Java|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|Salesforce|Workday|SAP|Oracle|Excel|Tableau|Power BI)\b/.test(k) ? k : k.toLowerCase()) : [];
-    const joinN = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
-    let need = (engineNeeds.length >= 2 ? joinN(engineNeeds) : '') || jdNeeds(x.jobDescription, x.cv || '', x.jobTitle) || needsOf(oldLetter);
     const at = company ? ' at ' + company : '';
     const greet = x.contactName ? 'Dear ' + String(x.contactName).trim().split(/\s+/)[0] + ',' : 'Dear ' + (company ? company + ' team' : 'Hiring Manager') + ',';
     const p1 = 'I am applying for the ' + (title || 'advertised') + ' role' + at + ' because ' +

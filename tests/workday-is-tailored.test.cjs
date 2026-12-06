@@ -90,6 +90,13 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     t('...never an ISO audit or on-call duty', !/ISO 27001|on-call/.test(L), L.slice(0, 600));
     t('...and writes Java with its capital', /centres on Java, API and CI\/CD/.test(L), L.slice(0, 300));
   }
+  {
+    const E = global.AiApplyEngine;
+    const flat = read('tests/fixtures/mckesson-jd.txt').replace(/\s+/g, ' ');
+    const kw = E.keywords(flat, { title: 'Sr. Java Software Engineer', company: 'McKesson' });
+    t('an ad with every line break lost still gives its real keywords', ['CI/CD', 'Microservices', 'Java', 'Code Review'].every((k) => kw.includes(k)), JSON.stringify(kw));
+    t('...and never half the title ("Java Software")', !kw.includes('Java Software'), JSON.stringify(kw));
+  }
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   process.exit(FAIL ? 1 : 0);
 })();
