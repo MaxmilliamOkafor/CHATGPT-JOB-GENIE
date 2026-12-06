@@ -254,13 +254,26 @@
       card.id = 'jgLookupTools';
       const title = document.createElement('div');
       title.className = 'fu-card-title';
-      title.textContent = 'Try it, or find someone yourself';
+      title.textContent = 'Find someone for this job';
       card.appendChild(title);
       const moving = [];
       for (let n = test; n; n = n.nextElementSibling) if (n.id !== 'enrichStatus') moving.push(n);
       moving.forEach((n) => card.appendChild(n));
       lookupCard.after(card);
     }
+    // Find their email waits for a LinkedIn profile address.
+    const url = document.getElementById('enrichProfileUrl'), find = document.getElementById('enrichResolveProfileBtn');
+    if (url && find && !find.dataset.jgGate) {
+      find.dataset.jgGate = '1';
+      const gate = () => { find.disabled = !/linkedin\.com\/in\/[^/?#\s]+/i.test(url.value); };
+      url.addEventListener('input', gate); gate();
+    }
+    // The warning under "Apply straight after tailoring" spans the card.
+    const warn = document.querySelector('.jg-sw-warn');
+    const swRow = warn && warn.closest('.jg-sw, label');
+    if (warn && swRow && !warn.dataset.jgOut) { warn.dataset.jgOut = '1'; swRow.after(warn); }
+    const li = document.getElementById('findPeopleBtn');
+    if (li) li.classList.add('jg-quiet');
     document.querySelectorAll('.fu-card-title > .fu-hint').forEach((h) => { if (/^optional$/i.test(h.textContent.trim())) h.remove(); });
   }
 

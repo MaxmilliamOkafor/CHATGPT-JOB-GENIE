@@ -493,7 +493,7 @@ document.addEventListener('DOMContentLoaded', () => {
       row.after(own);
       color.dataset.jgRow = '1';
       const hex = el('span', 'jg-hex', '');
-      const showHex = () => { hex.textContent = String(color.value || '').toUpperCase(); };
+      const showHex = () => { const v = String(color.value || '').toUpperCase(); const nm = window.LetterStyle && window.LetterStyle.colourName ? window.LetterStyle.colourName(v) : ''; hex.textContent = nm && nm !== 'Custom' ? nm : v; };
       color.after(hex); color.addEventListener('input', showHex); showHex();
       own.classList.add('jg-accent-row');
       // The signature styles show your own name, not the word "Signature".
@@ -521,11 +521,27 @@ document.addEventListener('DOMContentLoaded', () => {
         const t = sp.textContent.trim();
         if (t === 'Size') { sp.textContent = 'Signature size'; sp.parentElement.classList.add('jg-sig-layout'); }
         else if (t === 'Alignment') sp.textContent = 'Signature alignment';
-        else if (t === 'Preview') sp.textContent = 'Signature preview';
+        else if (t === 'Preview') sp.textContent = 'How your letter looks';
+        else if (t === 'Accent') sp.textContent = 'Name colour';
+        else if (t === 'Template' && !sp.parentElement.nextElementSibling?.classList.contains('jg-tpl-help')) {
+          const h = el('p', 'setting-help jg-tpl-help', 'Block puts your name in capitals. Classic adds a coloured line under your details.');
+          sp.parentElement.after(h);
+        }
       });
       // What the screen sets, said first.
       const note = [...card.children].find((n) => n.matches('.setting-help') && /every cover letter uses/i.test(n.textContent));
       if (note) card.prepend(note);
+      // The preview sits at the top, so every change below shows at once.
+      const lift = () => {
+        const pv = card.querySelector('.ls-preview'), lab = card.querySelector('.ls-preview-label');
+        if (!pv || pv.dataset.jgLifted) return !!pv;
+        pv.dataset.jgLifted = '1';
+        const at = note && note.parentElement === card ? note.nextSibling : card.firstChild;
+        if (lab) lab.remove();
+        card.insertBefore(pv, at);
+        return true;
+      };
+      if (!lift()) { let q = 0; const iv = setInterval(() => { if (lift() || ++q > 20) clearInterval(iv); }, 250); }
       relabel(); setTimeout(relabel, 600);
       // The signature settings start their own group under the letter's layout.
       const mark = () => card.querySelectorAll('.ls-row > span:first-child').forEach((sp) => { if (sp.textContent.trim() === 'Signature') sp.parentElement.classList.add('jg-sig-start'); });
@@ -539,7 +555,29 @@ document.addEventListener('DOMContentLoaded', () => {
         color.before(wrap);
         wrap.append(color);
         if (hex) wrap.append(hex);
-        wrap.append(el('span', 'jg-chip-go', 'Change'));
+        wrap.append(el('span', 'jg-chip-go', 'Custom'));
+        // One control: the named colours, then any other colour, in one row
+        // under the label.
+        const sw = card.querySelector('.ls-swatches');
+        if (sw) {
+          sw.appendChild(wrap); wrap.classList.add('ls-swatch');
+          // A colour wheel stands for any other colour; the picker itself is
+          // invisible over the tile, so a click opens it.
+          const wheel = el('span', 'ls-swatch-dot ls-wheel', '');
+          wrap.insertBefore(wheel, color);
+          const paintWheel = () => { wheel.style.background = wrap.classList.contains('on') ? color.value : ''; };
+          color.addEventListener('input', () => setTimeout(paintWheel, 0));
+          new MutationObserver(paintWheel).observe(wrap, { attributes: true, attributeFilter: ['class'] });
+          ['inline-size', 'block-size', 'width', 'height', 'min-width', 'min-height', 'max-height'].forEach((k) => color.style.setProperty(k, '16px', 'important'));
+          color.style.setProperty('padding', '0', 'important');
+          color.style.setProperty('flex', '0 0 16px', 'important');
+          const own = card.querySelector('.jg-accent-row');
+          if (own) own.appendChild(sw);
+          // Any other colour shows its own dot on the custom chip.
+          wrap.classList.toggle('on', !sw.querySelector('.ls-swatch.on[data-hex]'));
+          color.addEventListener('input', () => setTimeout(() => wrap.classList.toggle('on', !sw.querySelector('.ls-swatch.on[data-hex]')), 0));
+        }
+        if (hex) hex.remove();
         return true;
       };
       if (!chip()) { let k = 0; const iv = setInterval(() => { if (chip() || ++k > 20) clearInterval(iv); }, 250); }

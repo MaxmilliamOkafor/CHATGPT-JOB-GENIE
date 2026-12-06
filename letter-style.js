@@ -22,6 +22,9 @@
     { id: 'AlexBrush', label: 'Alex Brush', file: 'fonts/AlexBrush-Regular.woff2' },
   ];
   const W = 600, H = 200;
+  // Named colours for the name on the letter; any other colour stays possible.
+  const COLOURS = [['#111827', 'Ink'], ['#1F4E79', 'Navy'], ['#0F766E', 'Teal'], ['#7F1D1D', 'Wine']];
+  const colourName = (hex) => { const h = String(hex || '').toUpperCase(); const f = COLOURS.find((c) => c[0].toUpperCase() === h); return f ? f[1] : 'Custom'; };
   const DEFAULTS = { template: 'block', accent: '#111827', mode: 'type', font: 'GreatVibes', size: 'M', align: 'left', typed: '' };
 
   // The ink on a canvas, cropped to what was written and scaled into W x H.
@@ -118,11 +121,18 @@
       '.ls-preview{min-height:60px;border:1px solid var(--border-color,#e5e7eb);border-radius:8px;background:#fff;display:flex;align-items:center;padding:6px 10px}' +
       '.ls-preview img{max-height:64px;max-width:100%}.ls-input{flex:1;min-width:140px;padding:5px 8px;border-radius:6px;border:1px solid var(--border-color,#d1d5db);font-size:13px}' +
       '.ls-fonts{display:flex;gap:6px;flex-wrap:wrap}.ls-font{border:1px solid var(--border-color,#d1d5db);background:#fff;color:#111827;border-radius:8px;padding:2px 10px;font-size:22px;cursor:pointer}' +
-      '.ls-font.on{outline:2px solid var(--accent-primary,#4f46e5)}.ls-small{font-size:11px;opacity:.75}';
+      '.ls-font.on{outline:2px solid var(--accent-primary,#4f46e5)}.ls-small{font-size:11px;opacity:.75}' +
+      '.ls-page{width:100%;background:#fff;color:#1f2937;border-radius:8px;padding:16px 18px 14px;box-sizing:border-box;font:400 9px/1.4 system-ui,sans-serif}' +
+      '.ls-page-name{font-weight:700;font-size:13px;line-height:1.2}.ls-page.block .ls-page-name{text-transform:uppercase;font-size:12px}' +
+      '.ls-page-rule{height:1.5px;margin:7px 0 9px}.ls-page.block .ls-page-rule{background:transparent!important;margin:4px 0 8px}' +
+      '.ls-bar{height:4px;border-radius:2px;background:#e3e6ec;margin:0 0 5px}.ls-bar.sub{background:#cfd3dc;width:46%;height:3.5px;margin-top:5px}' +
+      '.ls-page-contact{color:#4b5563;font-size:10.5px;margin-top:3px}.ls-page-close{margin:10px 0 2px;color:#374151;font-size:10.5px}'+
+      '.ls-swatches{display:flex;gap:6px;flex-wrap:wrap}.ls-swatch{display:inline-flex;align-items:center;gap:6px;border:1px solid #d1d5db;border-radius:999px;background:transparent;padding:4px 10px 4px 5px;cursor:pointer;color:inherit;font-size:12px}.ls-swatch-dot{width:16px;height:16px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}.ls-page-sig{display:flex}.ls-page-sig img{max-width:100%}';
     document.head.appendChild(css);
 
     let st = Object.assign({}, DEFAULTS);
     let profileName = '';
+    let profileContact = '';
     const status = el('p', { class: 'setting-help ls-small' });
 
     const ui = {
@@ -137,20 +147,34 @@
       clear: el('button', { type: 'button', class: 'ls-seg-btn', text: 'Clear' }),
       file: el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' }),
       preview: el('div', { class: 'ls-preview' }),
+      swatches: el('div', { class: 'ls-swatches', role: 'radiogroup', 'aria-label': 'Name colour' }),
     };
+    COLOURS.forEach(([hex, label]) => {
+      const b = el('button', { type: 'button', class: 'ls-swatch', 'data-hex': hex, role: 'radio', title: label, 'aria-label': label });
+      // The colour shown as ink on paper, the way it prints on the letter.
+      const dot = el('span', { class: 'ls-swatch-dot ls-ink', text: 'A' }); dot.style.color = hex;
+      b.append(dot, el('span', { class: 'ls-swatch-name', text: label }));
+      ui.swatches.appendChild(b);
+    });
+    ui.swatches.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-hex]');
+      if (!b) return;
+      st.accent = b.dataset.hex; ui.accent.value = b.dataset.hex.toLowerCase();
+      ui.accent.dispatchEvent(new Event('input', { bubbles: true }));
+      if (st.mode === 'type') retype(); else persist();
+    });
     FONTS.forEach((f) => ui.fonts.appendChild(el('button', { type: 'button', class: 'ls-font', 'data-font': f.id, title: f.label, style: 'font-family:"' + f.id + '", cursive !important', text: 'Signature' })));
 
-    const typeRow = el('div', {}, [el('div', { class: 'ls-row' }, [ui.typed]), el('div', { class: 'ls-row' }, [ui.fonts])]);
+    const typeRow = el('div', {}, [el('div', { class: 'ls-row ls-style-label' }, [el('span', { text: 'Name to sign' })]), el('div', { class: 'ls-row' }, [ui.typed]), el('div', { class: 'ls-row ls-style-label' }, [el('span', { text: 'Handwriting' })]), el('div', { class: 'ls-row' }, [ui.fonts])]);
     const drawRow = el('div', {}, [ui.pad, el('div', { class: 'ls-row' }, [ui.clear, el('span', { class: 'ls-small', text: 'Sign with your mouse, trackpad or finger.' })])]);
     const uploadRow = el('div', { class: 'ls-row' }, [ui.file, el('span', { class: 'ls-small', text: 'A photo or scan of your signature on white paper.' })]);
     const layoutRows = el('div', {}, [
       el('div', { class: 'ls-row' }, [el('span', { text: 'Size' }), ui.size]),
       el('div', { class: 'ls-row' }, [el('span', { text: 'Alignment' }), ui.align]),
-      el('div', { class: 'ls-row' }, [el('span', { text: 'Preview' })]),
     ]);
-    const sigRows = el('div', {}, [typeRow, drawRow, uploadRow, layoutRows, ui.preview]);
+    const sigRows = el('div', {}, [layoutRows, typeRow, drawRow, uploadRow, el('div', { class: 'ls-row ls-preview-label' }, [el('span', { text: 'Preview' })]), ui.preview]);
     host.append(
-      el('div', { class: 'ls-row' }, [el('span', { text: 'Template' }), ui.template, el('span', { text: 'Accent' }), ui.accent]),
+      el('div', { class: 'ls-row' }, [el('span', { text: 'Template' }), ui.template, el('span', { text: 'Accent' }), ui.accent, ui.swatches]),
       el('div', { class: 'ls-row' }, [el('span', { text: 'Signature' }), ui.mode]),
       sigRows, status
     );
@@ -216,6 +240,7 @@
       else if (b.dataset.name === 'mode' && st.mode === 'none') persist('Letters go out without a signature.');
       else persist();
     });
+    ui.accent.addEventListener('input', () => { st.accent = ui.accent.value; render(); });
     ui.accent.addEventListener('change', () => { st.accent = ui.accent.value; if (st.mode === 'type') retype(); else persist(); });
 
     function saveFrom(canvas) {
@@ -226,22 +251,38 @@
 
     function render() {
       host.querySelectorAll('.ls-seg-btn[data-name]').forEach((b) => b.classList.toggle('on', st[b.dataset.name] === b.dataset.value));
+      ui.swatches.querySelectorAll('.ls-swatch[data-hex]').forEach((b) => { const on = b.dataset.hex.toUpperCase() === String(st.accent).toUpperCase(); b.classList.toggle('on', on); b.setAttribute('aria-checked', String(on)); });
+      { const custom = ui.swatches.querySelector('.ls-swatch:not([data-hex])'); if (custom) custom.classList.toggle('on', !ui.swatches.querySelector('.ls-swatch.on[data-hex]')); }
       ui.fonts.querySelectorAll('.ls-font').forEach((b) => b.classList.toggle('on', b.dataset.font === st.font));
       typeRow.style.display = st.mode === 'type' ? '' : 'none';
       drawRow.style.display = st.mode === 'draw' ? '' : 'none';
       uploadRow.style.display = st.mode === 'upload' ? '' : 'none';
       layoutRows.style.display = st.mode === 'none' ? 'none' : '';
-      ui.preview.style.display = st.mode === 'none' ? 'none' : '';
       ui.preview.innerHTML = '';
+      // The preview is a small letter: your name in the accent colour, laid
+      // out as the chosen template, and the signature at its size and place.
+      const block = st.template !== 'classic';
+      const page = el('div', { class: 'ls-page ' + (block ? 'block' : 'classic') });
+      const who = (ui.typed.value || '').trim() || profileName || 'Your name';
+      const nm = el('div', { class: 'ls-page-name', text: who });
+      nm.style.color = st.accent || '#111827';
+      const rule = el('div', { class: 'ls-page-rule' });
+      rule.style.background = st.accent || '#1F4E79';
+      page.append(nm, profileContact ? el('div', { class: 'ls-page-contact', text: profileContact }) : el('div', { class: 'ls-bar sub' }), rule);
+      [100, 94, 97, 62].forEach((w) => { const b = el('div', { class: 'ls-bar' }); b.style.width = w + '%'; page.appendChild(b); });
+      if (st.mode !== 'none') page.appendChild(el('div', { class: 'ls-page-close', text: 'Kind regards,' }));
+      const sigBox = el('div', { class: 'ls-page-sig' });
+      sigBox.style.justifyContent = ({ left: 'flex-start', center: 'center', right: 'flex-end' })[st.align] || 'flex-start';
       const sig = st.signature;
       if (sig && sig.png && st.mode !== 'none') {
         const img = el('img', { src: 'data:image/png;base64,' + sig.png, alt: 'Your signature' });
-        img.style.height = ({ S: 34, M: 46, L: 60 })[st.size] + 'px';
-        ui.preview.style.justifyContent = ({ left: 'flex-start', center: 'center', right: 'flex-end' })[st.align];
-        ui.preview.appendChild(img);
+        img.style.height = ({ S: 26, M: 34, L: 44 })[st.size] + 'px';
+        sigBox.appendChild(img);
       } else if (st.mode !== 'none') {
-        ui.preview.appendChild(el('span', { class: 'ls-small', text: st.mode === 'draw' ? 'Sign in the box above.' : 'No signature yet.' }));
+        sigBox.appendChild(el('span', { class: 'ls-small', text: st.mode === 'draw' ? 'Sign in the box above.' : 'No signature yet.' }));
       }
+      page.appendChild(sigBox);
+      ui.preview.appendChild(page);
     }
 
     // What the letter builders read.
@@ -260,6 +301,7 @@
     try {
       chrome.storage.local.get(['jg_letter_style', 'ats_profile'], (r) => {
         const p = (r && r.ats_profile) || {};
+        profileContact = String(p.email || '').trim();
         profileName = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ').trim();
         const saved = r && r.jg_letter_style;
         if (saved) {
@@ -276,7 +318,7 @@
     } catch (e) { render(); }
   }
 
-  const api = { mount, FONTS, DEFAULTS };
+  const api = { mount, FONTS, DEFAULTS, COLOURS, colourName };
   root.LetterStyle = api;
   if (typeof document !== 'undefined') {
     const go = () => mount(document.getElementById('letterStyleSetting'));

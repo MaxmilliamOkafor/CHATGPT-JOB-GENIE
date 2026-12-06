@@ -1231,3 +1231,115 @@ html body #enrichResolveProfileBtn:not(#jgNone):not(#jgNone2):not(#jgNone3):not(
 html body #jgLookupTools div.jg-before:not(#jgNone):not(#jgNone2) { margin-top: 0 !important; padding-top: 0 !important; border-top: 0 !important; }
 html body #jgLookupTools details:not(#jgNone) { margin-top: 14px !important; padding-top: 14px; border-top: 1px solid var(--d-line); }
 html body #jgLookupTools div.jg-before > .fu-label { display: none !important; }
+
+/* ==== round 12: Cover letter look, the preview is a small letter ==== */
+html body #jgSec-letter .ls-preview:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4) { background: transparent !important; border: 0 !important; padding: 0 !important; min-height: 0 !important; display: block !important; }
+html body #jgSec-letter .ls-page:not(#jgNone) { box-shadow: 0 1px 0 rgba(0,0,0,.25) !important; }
+/* the swatch sits on paper, so a dark ink still reads as a colour */
+html body .jg-chip input[type=color]:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4):not(#jgNone5):not(#jgNone6) { padding: 4px !important; background: #eceef3 !important; box-shadow: none !important; inline-size: 26px !important; block-size: 26px !important; border-radius: 50% !important; }
+html body #jgSec-letter .ls-style-label:not(#jgNone):not(#jgNone2) { margin: 14px 0 8px !important; }
+html body #jgSec-letter .ls-preview-label:not(#jgNone):not(#jgNone2) { margin: 18px 0 8px !important; padding-top: 16px !important; border-top: 1px solid var(--d-line) !important; }
+html body #jgSec-letter .ls-swatches:not(#jgNone) { flex-basis: 100%; margin-top: 8px; }
+html body #jgSec-letter .ls-swatch:not(#jgNone):not(#jgNone2) { border-color: var(--d-line-2) !important; color: var(--d-t2) !important; background: var(--d-s1) !important; height: 30px; }
+html body #jgSec-letter .ls-swatch.on:not(#jgNone):not(#jgNone2) { border-color: var(--d-acc) !important; color: var(--d-t1) !important; background: var(--d-acc-soft) !important; box-shadow: inset 0 0 0 1px var(--d-acc) !important; }
+html body #jgSec-letter .ls-swatch-dot { box-shadow: 0 0 0 1.5px #eceef3 !important; }
+html body #jgSec-letter .ls-preview:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4):not(#jgNone5) { margin: 0 0 18px !important; }
+html body #jgSec-letter .jg-chip input[type=color]:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4):not(#jgNone5):not(#jgNone6):not(#jgNone7) { padding: 0 !important; background: transparent !important; inline-size: 18px !important; block-size: 18px !important; box-shadow: 0 0 0 1.5px #eceef3 !important; }
+html body #jgSec-letter .jg-accent-row .ls-swatches:not(#jgNone) { margin-top: 0; }
+html body #jgSec-letter .jg-chip.ls-swatch:not(#jgNone):not(#jgNone2):not(#jgNone3) { padding: 4px 10px 4px 5px !important; gap: 6px !important; border-style: dashed !important; }
+html body #jgSec-letter .jg-chip.ls-swatch .jg-chip-go:not(#jgNone):not(#jgNone2) { color: var(--d-t2) !important; border: 0 !important; padding: 0 !important; margin: 0 !important; font-weight: 500 !important; }
+html body #jgSec-letter .jg-chip.ls-swatch .jg-chip-go::before { content: none !important; display: none !important; }
+html body #jgSec-letter .jg-accent-row:not(#jgNone) { padding-bottom: 16px !important; border-bottom: 1px solid var(--d-line) !important; margin-bottom: 16px !important; }
+html body #jgSec-letter .jg-accent-row:not(#jgNone):not(#jgNone2) { padding-bottom: 0 !important; border-bottom: 0 !important; margin-bottom: 0 !important; }
+html body #jgSec-letter .ls-swatches:not(#jgNone):not(#jgNone2) { gap: 6px !important; flex-wrap: nowrap !important; }
+html body #jgSec-letter .ls-swatch:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4) { height: 30px !important; box-sizing: border-box !important; padding: 0 9px 0 6px !important; gap: 6px !important; border: 1px solid var(--d-line-2) !important; outline: 0 !important; font-size: 12px !important; white-space: nowrap; flex: 0 0 auto; }
+html body #jgSec-letter .ls-swatch.on:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4) { border-color: var(--d-acc) !important; box-shadow: inset 0 0 0 1px var(--d-acc) !important; }
+html body #jgSec-letter .ls-swatch-dot:not(#jgNone) { width: 16px !important; height: 16px !important; flex: 0 0 16px; box-shadow: 0 0 0 1.5px #c9cdd8 !important; }
+html body #jgSec-letter .jg-chip.ls-swatch input[type=color] { box-shadow: 0 0 0 1.5px #c9cdd8 !important; border-radius: 50% !important; margin: 0 !important; }
+html body #jgSec-letter .ls-page-contact:not(#jgNone) { font-size: 10px !important; color: #4b5563 !important; }
+/* name colours: five equal tiles, dot over name */
+html body #jgSec-letter .ls-swatches:not(#jgNone):not(#jgNone2):not(#jgNone3) { display: grid !important; grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 6px !important; width: 100% !important; flex: 1 1 100% !important; }
+html body #jgSec-letter .ls-swatch:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4):not(#jgNone5) { flex-direction: column !important; justify-content: center !important; align-items: center !important; height: 54px !important; padding: 0 2px !important; gap: 6px !important; border-radius: 10px !important; min-width: 0 !important; width: auto !important; font-size: 11.5px !important; }
+html body #jgSec-letter .ls-swatch-name { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+html body #jgSec-letter .jg-accent-row:not(#jgNone):not(#jgNone2):not(#jgNone3) { margin-bottom: 18px !important; }
+html body #jgSec-letter .jg-chip.ls-swatch .jg-chip-go:not(#jgNone):not(#jgNone2):not(#jgNone3) { font-size: 11.5px !important; font-weight: 400 !important; line-height: normal !important; color: inherit !important; }
+/* Custom shows a colour wheel until a custom colour is chosen */
+html body #jgSec-letter .jg-chip.ls-swatch:not(.on) input[type=color] { background: conic-gradient(#ef4444, #f59e0b, #22c55e, #06b6d4, #6366f1, #d946ef, #ef4444) !important; }
+html body #jgSec-letter .jg-chip.ls-swatch:not(.on) input[type=color]::-webkit-color-swatch { opacity: 0; }
+html body #jgSec-letter .ls-page-contact:not(#jgNone):not(#jgNone2) { font-size: 10.5px !important; }
+html body #jgSec-letter .jg-chip.ls-swatch:not(#jgNone) { position: relative !important; }
+html body #jgSec-letter .jg-chip.ls-swatch input[type=color]:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4):not(#jgNone5):not(#jgNone6):not(#jgNone7):not(#jgNone8) { position: absolute !important; inset: 0 !important; opacity: 0 !important; cursor: pointer !important; }
+html body #jgSec-letter .ls-wheel:not(#jgNone) { background: conic-gradient(#ef4444, #f59e0b, #22c55e, #06b6d4, #6366f1, #d946ef, #ef4444); }
+/* every dot sits on a small paper disc, as the colour sits on the letter */
+html body #jgSec-letter .ls-swatch-dot:not(#jgNone):not(#jgNone2) { width: 14px !important; height: 14px !important; flex: 0 0 14px !important; box-shadow: 0 0 0 4px #f4f5f8 !important; margin: 4px 0 2px !important; }
+html body #jgSec-letter .ls-swatches:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4) { gap: 5px !important; }
+html body #jgSec-letter .ls-swatch-name, html body #jgSec-letter .jg-chip.ls-swatch .jg-chip-go:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4) { font-size: 11px !important; line-height: 14px !important; height: 14px !important; display: block !important; }
+html body #jgSec-letter .ls-bar:not(#jgNone) { background: #d5d9e1 !important; }
+html body #jgSec-letter .ls-ink:not(#jgNone):not(#jgNone2):not(#jgNone3) { width: 24px !important; height: 24px !important; flex: 0 0 24px !important; margin: 0 !important; border-radius: 50% !important; background: #f4f5f8 !important; box-shadow: none !important; font: 700 14px/24px Georgia, 'Times New Roman', serif !important; text-align: center !important; }
+html body #jgSec-letter .ls-wheel:not(#jgNone):not(#jgNone2):not(#jgNone3) { width: 24px !important; height: 24px !important; flex: 0 0 24px !important; margin: 0 !important; box-shadow: inset 0 0 0 7px transparent, 0 0 0 0 #000 !important; }
+html body #jgSec-letter .jg-tpl-help:not(#jgNone):not(#jgNone2) { margin: -6px 0 14px !important; }
+/* size and alignment sit straight under the signature choice, near the preview */
+html body #jgSec-letter .jg-sig-layout:not(#jgNone):not(#jgNone2):not(#jgNone3) { border-top: 0 !important; padding-top: 0 !important; margin-top: 14px !important; }
+html body #jgSec-letter .ls-style-label:first-child:not(#jgNone):not(#jgNone2):not(#jgNone3) { border-top: 1px solid var(--d-line) !important; padding-top: 16px !important; margin-top: 18px !important; }
+html body #jgSec-letter .ls-style-label:first-child:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4) { border-top: 0 !important; padding-top: 0 !important; margin-top: 18px !important; }
+html body #jgSec-letter .ls-ink:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4) { font: 800 12px/24px system-ui, -apple-system, 'Segoe UI', sans-serif !important; letter-spacing: .02em; }
+html body #jgSec-letter .ls-font::after { color: var(--d-t2) !important; }
+html body #jgSec-letter .ls-font.on::after { color: var(--d-t1) !important; }
+html body #jgSec-letter .jg-accent-row:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4) { margin-bottom: 0 !important; }
+html body #jgSec-letter .jg-sig-start:not(#jgNone):not(#jgNone2):not(#jgNone3) { margin-top: 18px !important; padding-top: 18px !important; }
+
+/* ==== round 13: Email, one clear action per card ==== */
+html body .fu-btn.jg-btn-soft:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4) { background: var(--d-acc-soft) !important; color: #fff !important; border: 1px solid var(--d-acc) !important; font-weight: 600 !important; }
+html body .fu-btn.jg-btn-soft:hover:not(:disabled):not(#jgNone) { background: var(--d-acc) !important; }
+html body #enrichHint .jg-cost { display: block; margin-top: 6px; color: #f3c27a; font-weight: 500; }
+html body #jgLookupTools details.jg-flat:not(#jgNone) { border-top: 1px solid var(--d-line) !important; padding-top: 14px !important; margin-top: 16px !important; }
+html body #jgLookupTools details.jg-flat > summary { list-style: none; }
+html body #jgLookupTools details.jg-flat > summary::-webkit-details-marker { display: none; }
+html body #jgLookupTools details.jg-flat > summary::after, html body #jgLookupTools details.jg-flat > summary::before { content: none !important; display: none !important; }
+html body .fu-card:last-child:not(#jgNone) { margin-bottom: 20px !important; }
+html body .jg-sr:not(#jgNone):not(#jgNone2) { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important; clip: rect(0 0 0 0) !important; white-space: nowrap !important; margin: 0 !important; padding: 0 !important; }
+html body #jgLookupTools details.jg-flat:not(#jgNone):not(#jgNone2) { padding-top: 16px !important; }
+html body #jgLookupTools details.jg-flat > summary:not(#jgNone):not(#jgNone2) { color: var(--d-t2) !important; font-weight: 500 !important; font-size: 12.5px !important; margin: 0 0 8px !important; padding: 0 !important; }
+html body #jgLookupTools details.jg-flat > .fu-field:not(#jgNone):not(#jgNone2) { margin-top: 0 !important; }
+html body #enrichHint .jg-cost:not(#jgNone) { color: var(--d-t1); font-weight: 600; }
+html body #enrichHint:not(#jgNone):not(#jgNone2) { margin-bottom: 12px !important; }
+html body #enrichProvider, html body select.fu-input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23d5d8e3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 12px center !important; }
+html body #jgLookupTools #enrichFindNowBtn.fu-btn-primary:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4) { background: var(--d-acc) !important; color: #fff !important; border: 1px solid var(--d-acc) !important; font-weight: 600 !important; }
+html body #jgLookupTools #enrichFindNowBtn.fu-btn-primary:hover:not(:disabled):not(#jgNone) { background: var(--d-acc-h) !important; }
+html body #enrichHint .jg-cost:not(#jgNone):not(#jgNone2) { font-weight: 500; color: var(--d-t2); }
+html body #jgSec-email select#enrichProvider.fu-select:not(#jgNone):not(#jgNone2), html body select#enrichProvider.fu-select:not(#jgNone):not(#jgNone2):not(#jgNone3) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23e9ebf1' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important; background-repeat: no-repeat !important; background-position: right 12px center !important; background-size: 14px !important; appearance: none !important; -webkit-appearance: none !important; padding-right: 34px !important; }
+html body #jgLookupTools details.jg-flat > summary.fu-label:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4) { color: var(--d-t2) !important; font-weight: 500 !important; }
+html body #enrichHint .jg-cost:not(#jgNone):not(#jgNone2):not(#jgNone3) { margin-top: 2px; display: inline; }
+html body #enrichHint .jg-cost::before { content: " "; }
+html body #enrichHint .jg-cost:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4) { color: var(--d-t1) !important; font-weight: 500 !important; }
+html body #findPeopleBtn.jg-quiet:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4) { background: transparent !important; border: 0 !important; color: var(--d-acc-t) !important; height: auto !important; min-height: 0 !important; padding: 4px 0 !important; width: auto !important; font-weight: 500 !important; justify-content: flex-start !important; }
+html body #findPeopleBtn.jg-quiet:hover:not(#jgNone) { text-decoration: underline; background: transparent !important; }
+html body .fu-actions:has(> #findPeopleBtn.jg-quiet):not(#jgNone):not(#jgNone2) { margin-top: 8px !important; justify-content: flex-start !important; }
+html body #jgLookupTools details.jg-flat > summary.fu-label:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4):not(#jgNone5) { font-size: 12.5px !important; font-weight: 600 !important; }
+html body #findPeopleBtn.jg-quiet::after { margin-left: 4px !important; }
+html body .fu-actions:has(> #findPeopleBtn.jg-quiet):not(#jgNone):not(#jgNone2):not(#jgNone3) { margin-top: 10px !important; }
+html body #enrichHint .jg-cost:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4):not(#jgNone5) { font-weight: 500 !important; color: var(--d-t1) !important; }
+/* every field label on the Email screen: one style */
+html body :is(#jgSec-email, #jgLookupTools) :is(label.fu-label, summary.fu-label):not(.jg-sr):not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4):not(#jgNone5):not(#jgNone6) { color: var(--d-t1) !important; font-size: 12.5px !important; font-weight: 600 !important; }
+html body .fu-field:has(#enrichEnabledToggle):not(#jgNone):not(#jgNone2) { margin-top: 14px !important; padding-top: 14px !important; border-top: 1px solid var(--d-line) !important; }
+html body .fu-btn:not(.fu-btn-primary):disabled:not(#jgNone):not(#jgNone2):not(#jgNone3) { color: var(--d-t3) !important; border-color: var(--d-line) !important; background: transparent !important; cursor: not-allowed !important; }
+
+/* ==== round 14: Automation warning, Documents labels, Profile states ==== */
+html body .jg-sw-warn:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4) { display: block !important; margin-top: 8px !important; padding: 9px 11px !important; border-radius: 8px !important; background: rgba(243, 166, 64, .09) !important; box-shadow: inset 3px 0 0 #f3a640 !important; color: var(--d-t1) !important; }
+html body .document-item.jg-pick .document-size::after { content: " \00B7  Preview" !important; }
+html body .jg-card:has(#jgAnswerQuestion) > .jg-count:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4):not(#jgNone5) { color: var(--d-t3) !important; font-size: 12px !important; }
+html body .jg-card:has(#jgAnswerQuestion) .btn-primary:disabled:not(#jgNone):not(#jgNone2):not(#jgNone3) { background: var(--d-s2) !important; color: var(--d-t2) !important; border: 1px solid var(--d-line-2) !important; cursor: not-allowed !important; }
+html body :is(#jgApplyingCard, #jgCodesCard) > .jg-card-title + *:not(#jgNone):not(#jgNone2):not(#jgNone3) { margin-top: 0 !important; }
+html body :is(#jgApplyingCard, #jgCodesCard) > .jg-card-title:not(#jgNone):not(#jgNone2):not(#jgNone3) { margin-bottom: 4px !important; }
+html body #jgSec-automation :is(#jgApplyingCard, #jgCodesCard) > h3.jg-card-title:not(#jgNone):not(#jgNone2):not(#jgNone3) { margin-bottom: 4px !important; }
+html body #jgSec-automation :is(.jg-sw-help, .setting-help):not(#jgNone) { text-wrap: wrap !important; }
+html body #jgSec-automation .jg-sw-text:not(#jgNone) { flex: 1 1 auto !important; min-width: 0 !important; }
+html body .document-item.jg-shown .document-size::after { content: " \00B7  Shown below" !important; color: var(--d-t2) !important; }
+html body #jgSec-automation .jg-sw-warn:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4):not(#jgNone5) { margin: 0 0 4px !important; }
+html body #downloadCv::after { content: "Download CV" !important; }
+html body #downloadCover::after { content: "Download letter" !important; }
+html body #jgSec-automation .jg-sw-warn:not(#jgNone):not(#jgNone2):not(#jgNone3):not(#jgNone4):not(#jgNone5):not(#jgNone6) { margin: 0 0 14px !important; }
+html body #jgSec-automation .jg-sw-warn + * :is(.jg-sw-help):not(#jgNone), html body #jgSec-automation .jg-sw-help:not(#jgNone):not(#jgNone2) { max-width: none !important; text-wrap: wrap !important; }
+html body #jgSec-automation .jg-sw-warn + *:not(#jgNone):not(#jgNone2) { border-top: 1px solid var(--d-line) !important; padding-top: 14px !important; }
+html body :is(#downloadCv, #downloadCover):not(#jgNone):not(#jgNone2) { min-width: 128px !important; justify-content: center !important; }
+html body #jgAtsAccount :is(.btn-primary, .btn-secondary).btn-small:not(#jgNone):not(#jgNone2) { flex: 1 1 0 !important; justify-content: center !important; }

@@ -3480,7 +3480,7 @@ class ATSTailor {
         sub = acct ? 'Sends from ' + acct : 'Sends from your own Gmail account';
       } else if (ok) {
         title = 'Signed out';
-        sub = 'Google needs you to sign in again. Until then, Gmail opens each message for you to send.';
+        sub = 'Google signed you out. Until you reconnect, each message opens in Gmail for you to send.';
       } else if (mode === 'unconfigured') {
         title = 'Not configured';
         sub = 'Paste a client ID below, then Connect.';
@@ -4641,7 +4641,13 @@ class ATSTailor {
     await ContactEnrichment.saveConfig({ provider: id });
 
     const hint = document.getElementById('enrichHint');
-    if (hint) hint.textContent = p.hint || '';
+    if (hint) {
+      // A cost is said on its own line, not at the end of a paragraph.
+      const text = p.hint || '';
+      const m = text.match(/^(.*?)\s*(Each [^.]*credits?\.)\s*$/);
+      hint.textContent = m ? m[1] : text;
+      if (m) { const c = document.createElement('span'); c.className = 'jg-cost'; c.textContent = m[2]; hint.appendChild(c); }
+    }
     const getBtn = document.getElementById('enrichGetKeyBtn');
     if (getBtn) getBtn.textContent = p.keyKind === 'browser' ? 'Open Apollo' : p.keyKind === 'account' ? 'Open provider site' : 'Open provider API keys page';
 

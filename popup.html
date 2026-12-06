@@ -207,7 +207,7 @@
           </span>
         </div>
         <div id="letterStyleSetting"></div>
-        <p class="setting-help">Every cover letter uses this look and signature.</p>
+        <p class="setting-help">Every cover letter uses this look and signature. Changes save as you make them.</p>
 
         <!-- AI Page Autofill Toggle - master kill-switch for the autofill engine -->
         <div class="setting-row autofill-setting">
@@ -477,13 +477,13 @@
               <div class="fu-actions">
                 <button id="enrichGetKeyBtn" class="fu-btn fu-btn-wide">Open provider API keys page</button>
               </div>
-              <div class="jg-before"><span class="fu-label">Test the lookup</span><p class="fu-note">See who it finds for the job in this tab.</p></div>
+              <div class="jg-before"><span class="fu-label">Test the lookup</span><p class="fu-note">Runs the lookup on the job in this tab.</p></div>
               <div class="fu-actions">
                 <!-- Runs the real lookup against the job in the current tab
                      and reports every step. Without this, a lookup that
                      silently never fired is indistinguishable from one that
                      ran and found nobody. -->
-                <button id="enrichFindNowBtn" class="fu-btn fu-btn-wide">Test on this job</button>
+                <button id="enrichFindNowBtn" class="fu-btn fu-btn-wide">See who Job Genie finds</button>
               </div>
 
               <!-- Manual override, not the main path. Everything above runs
@@ -494,14 +494,14 @@
                    opens the searches that find them, scoped to this
                    employer and this location. -->
               <div class="fu-actions" style="margin-top:9px;">
-                <button id="findPeopleBtn" class="fu-btn fu-btn-wide">Open LinkedIn searches for this company</button>
+                <button id="findPeopleBtn" class="fu-btn fu-btn-wide">Search LinkedIn for this company</button>
               </div>
               <div id="findPeopleTargets" class="fu-note"></div>
 
               <details style="margin-top:9px;">
-                <summary class="fu-label" style="cursor:pointer;">Already know who to write to?</summary>
+                <summary class="fu-label" style="cursor:pointer;">Have their LinkedIn profile?</summary>
               <div class="fu-field" style="margin-top:9px;">
-                <label class="fu-label" for="enrichProfileUrl">
+                <label class="fu-label jg-sr" for="enrichProfileUrl">
                   Their LinkedIn profile
                 </label>
                 <input type="text" id="enrichProfileUrl" class="fu-input"

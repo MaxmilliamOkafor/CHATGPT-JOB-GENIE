@@ -198,7 +198,7 @@
     const card = el('div', 'jg-card');
     card.id = 'jgAtsAccount';
     card.appendChild(el('h3', 'jg-card-title', 'Job site accounts'));
-    card.appendChild(el('p', 'setting-help', 'Workday and many other job sites ask you to create an account first. Job Genie creates the account or signs in with this login. It stays on this computer and is never used on LinkedIn, Indeed or Google.'));
+    card.appendChild(el('p', 'setting-help', 'For sites that need an account first, such as Workday. Kept on this computer and never used on LinkedIn, Indeed or Google.'));
     const email = el('input', 'fu-input');
     email.type = 'email'; email.id = 'jgAtsEmail'; email.setAttribute('aria-label', 'Job site login email');
     const pw = el('input', 'fu-input');
