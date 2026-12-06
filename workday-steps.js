@@ -739,7 +739,8 @@
           } catch (e) {}
         }
         let pick = '';
-        try { pick = (C.chooseOption && C.chooseOption(en, english, P, want || '')) || ''; } catch (e) {}
+        try { pick = citizenshipStatusOption(en, english, P); } catch (e) {}
+        if (!pick) { try { pick = (C.chooseOption && C.chooseOption(en, english, P, want || '')) || ''; } catch (e) {} }
         const at = pick ? english.indexOf(pick) : -1;
         answer = at !== -1 ? options[at] : (pick || want || '');
       }
@@ -765,6 +766,54 @@
     const C = D().C();
     if (!a || (C._isDecline && C._isDecline(a)) || D().DECLINE_RX.test(a)) return 'decline';
     return a;
+  }
+
+  /**
+   * WORKDAY "CITIZENSHIP STATUS" (McKesson, 6 Dec 2026): one option per
+   * country and status, "Citizen (Ireland)", "EU Citizen (Lithuania)",
+   * "Permanent Resident (Ireland)". A profile that says only "EU Citizen"
+   * names no country, so the field was left blank. The country is the one
+   * the profile names ("Irish", "Ireland"); when it only says EU/EEA
+   * citizen, it is the home country of the address, and only when that
+   * country is itself in the EU/EEA. The plain "Citizen (X)" comes before
+   * "EU Citizen (X)"; nothing is picked when no country can be told.
+   */
+  const NAT_COUNTRY = { irish: 'Ireland', british: 'United Kingdom', english: 'United Kingdom', scottish: 'United Kingdom', welsh: 'United Kingdom', american: 'United States', canadian: 'Canada', german: 'Germany', french: 'France', dutch: 'Netherlands', spanish: 'Spain', italian: 'Italy', portuguese: 'Portugal', belgian: 'Belgium', austrian: 'Austria', swedish: 'Sweden', danish: 'Denmark', finnish: 'Finland', polish: 'Poland', greek: 'Greece', czech: 'Czechia', hungarian: 'Hungary', romanian: 'Romania', bulgarian: 'Bulgaria', croatian: 'Croatia', slovak: 'Slovakia', slovenian: 'Slovenia', lithuanian: 'Lithuania', latvian: 'Latvia', estonian: 'Estonia', maltese: 'Malta', cypriot: 'Cyprus', luxembourgish: 'Luxembourg', nigerian: 'Nigeria', indian: 'India', norwegian: 'Norway', swiss: 'Switzerland', icelandic: 'Iceland' };
+  const EEA_NAMES = ['Austria', 'Belgium', 'Bulgaria', 'Croatia', 'Cyprus', 'Czechia', 'Czech Republic', 'Denmark', 'Estonia', 'Finland', 'France', 'Germany', 'Greece', 'Hungary', 'Ireland', 'Italy', 'Latvia', 'Lithuania', 'Luxembourg', 'Malta', 'Netherlands', 'Poland', 'Portugal', 'Romania', 'Slovakia', 'Slovenia', 'Spain', 'Sweden', 'Norway', 'Iceland', 'Liechtenstein'];
+  const ISO_NAME = { IE: 'Ireland', GB: 'United Kingdom', UK: 'United Kingdom', US: 'United States', DE: 'Germany', FR: 'France', NL: 'Netherlands', ES: 'Spain', IT: 'Italy', PT: 'Portugal', BE: 'Belgium', PL: 'Poland', SE: 'Sweden', DK: 'Denmark', FI: 'Finland', AT: 'Austria', CA: 'Canada', NG: 'Nigeria', IN: 'India' };
+  function citizenshipCountry(P) {
+    P = P || {};
+    const stated = [P.citizenship, P.citizenships, P.nationality, P.nationalities, P.citizenship_status, P.citizenshipStatus].flat().filter((v) => typeof v === 'string' && v.trim());
+    for (const v of stated) {
+      for (const piece of v.split(/[,/;]|\band\b|\bor\b/i)) {
+        const t = piece.replace(/\b(citizen(ship)?|national(ity)?|passport|holder|status|dual)\b/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (!t || /^(eu|eea|european( union| economic area)?)$/.test(t)) continue;
+        if (NAT_COUNTRY[t]) return NAT_COUNTRY[t];
+        if (/^[a-z]{2}$/.test(t) && ISO_NAME[t.toUpperCase()]) return ISO_NAME[t.toUpperCase()];
+        const name = EEA_NAMES.concat(Object.values(NAT_COUNTRY)).find((n) => n.toLowerCase() === t);
+        if (name) return name;
+      }
+    }
+    if (!stated.some((v) => /\b(eu|eea|european)\b/i.test(v))) return '';
+    let home = String(P.country || '').trim();
+    if (home.includes(',')) home = home.split(',').pop().trim();
+    if (/^[A-Za-z]{2}$/.test(home)) home = ISO_NAME[home.toUpperCase()] || '';
+    const hit = EEA_NAMES.find((n) => n.toLowerCase() === home.toLowerCase());
+    return hit || '';
+  }
+  function citizenshipStatusOption(label, options, P) {
+    if (!/citizenship|nationality/i.test(String(label || ''))) return '';
+    const list = (options || []).map((o) => String(o || '').trim());
+    const perCountry = list.filter((o) => /\([^()]+\)\s*$/.test(o)).length;
+    if (list.length && perCountry < 2) return '';
+    const country = citizenshipCountry(P);
+    if (!country) return '';
+    const esc = country.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const mine = list.filter((o) => new RegExp('\\(' + esc + '\\)\\s*$', 'i').test(o) && /citizen|national/i.test(o) && !/^(?:non|not|no)\b|\bnon[- ]/i.test(o));
+    const plain = mine.find((o) => /^(?:citizen|national)\s*\(/i.test(o));
+    if (plain || mine.length) return plain || mine[0];
+    // A long list Workday loads as you type: the option is typed to find it.
+    return list.length ? '' : 'Citizen (' + country + ')';
   }
   function closestEeoOption(wanted, options) {
     const STOP = /^(?:or|and|of|the|a|an|american|background|any|other|origin|descent|ireland|irish|uk|us|usa)$/i;
@@ -818,7 +867,11 @@
     if (terms) {
       const c = d.containerOf(terms);
       ctx.handled.add(c);
-      if (await d.setCheckbox(c, true)) ctx.filled++; else flag(ctx, 'Terms and conditions', 'could not tick it');
+      // Ticked last, after the pick lists have re-drawn the page, and read
+      // again: a box that came back unticked is ticked once more.
+      let ok = await d.setCheckbox(c, true);
+      if (ok) { await new Promise((r) => setTimeout(r, 600)); ok = await d.setCheckbox(d.containerOf(d.field('agreement') || terms), true); }
+      if (ok) ctx.filled++; else flag(ctx, 'Terms and conditions', 'could not tick it', true);
     }
   }
   async function selfIdentify(ctx) {
@@ -998,5 +1051,5 @@
     return null;
   }
 
-  global.JGWorkday = { __v: 1, plainBullet, degreeKind, degreeForms, withJobDocs, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, closestEeoOption, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
+  global.JGWorkday = { __v: 1, plainBullet, degreeKind, degreeForms, withJobDocs, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, closestEeoOption, citizenshipStatusOption, citizenshipCountry, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
 })(typeof window !== 'undefined' ? window : globalThis);

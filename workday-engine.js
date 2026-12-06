@@ -782,8 +782,22 @@
     if (!box) return false;
     const isOn = () => box.checked || box.getAttribute('aria-checked') === 'true';
     if (isOn() === !!on) return true;
-    await humanClick(box);
-    await sleep(80);
+    // THE TERMS BOX (McKesson, 6 Dec 2026): after going back through the
+    // pages it showed unticked while Workday still held it as ticked, so
+    // one click only unticked it in Workday's eyes and 80 ms was too soon
+    // to read it. Each try now waits for the box to settle, then the
+    // native click is tried, and a tick only counts once it holds.
+    const settled = async () => {
+      for (let i = 0; i < 8; i++) { if (isOn() === !!on) break; await sleep(100); }
+      if (isOn() !== !!on) return false;
+      await sleep(400);
+      return isOn() === !!on;
+    };
+    for (const how of ['human', 'native', 'human']) {
+      if (how === 'human') await humanClick(box);
+      else { try { box.focus(); box.click(); } catch (e) {} }
+      if (await settled()) return true;
+    }
     return isOn() === !!on;
   }
   async function checkInGroup(t, wanted) {
