@@ -69,6 +69,9 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
   t('the job key travels with the Workday engine', /'job-key\.js', 'workday-engine\.js', 'workday-steps\.js'/.test(BG), 'missing');
   t('CV and letter told apart by the whole name (they share 12 letters)', !S.includes("''" + ').slice(0, 12).toLowerCase()') && !E.includes("''" + ').slice(0, 12).toLowerCase()'), 'still 12');
 
+  t('a dash left from a split heading never starts the employer ("Dear - Genesys team")', (P.match(/\\u2013\\u2014\|:\\u00b7\\u2022\]\+\|\[/g) || []).length >= 2, 'missing');
+  t('a lone dash in the legal entity is no word of the brand', (P.match(/\.filter\(\(w\) => \/\[A-Za-z0-9\]\/\.test\(w\)\)/g) || []).length >= 2, 'missing');
+  t('filling after tailoring submits unless switched off', /jg_auto_submit !== false;\s*r = await ApplyDriver\.run\(tab\.id, \{\s*submit: autoSubmit,/.test(P), 'still submit:false');
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   process.exit(FAIL ? 1 : 0);
 })();

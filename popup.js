@@ -12944,8 +12944,12 @@ class ATSTailor {
     const g = this.generatedDocuments || {};
     let r = null;
     try {
+      // SUBMIT IS ON (6 Dec 2026, Max: "I would want it submitted"): the
+      // form is filled and sent, unless "Submit for me" is switched off
+      // in Settings. The driver never sends one posting twice.
+      const autoSubmit = (await chrome.storage.local.get(['jg_auto_submit'])).jg_auto_submit !== false;
       r = await ApplyDriver.run(tab.id, {
-        submit: false, checkPosting: true, jobUrl: this.currentJob?.url || tab.url,
+        submit: autoSubmit, checkPosting: true, jobUrl: this.currentJob?.url || tab.url,
         company: this.currentJob?.company || '',
         onStatus: (m) => say(m, false),
         attach: () => this.attachBothDocuments(),
@@ -14094,7 +14098,9 @@ function extractJobInfoFromPageInjected() {
         const heads = Array.from(document.querySelectorAll('header h1, h1, header [data-automation-id*="title" i]')).map((el) => el.innerText || el.textContent || '');
         const titleBits = String(document.title || '').split(/\s+[-|\u2013\u2014]\s+|\s*\|\s*/);
         for (const raw of [site].concat(heads, titleBits)) {
-          const v = String(raw || '').replace(/\s+/g, ' ').trim().replace(/\s*(?:careers?|jobs|karriere|carri[eè]res?|empleo|vacatures)\s*$/i, '').trim();
+          // A dash or bar left from a split heading ("- Genesys", Genesys
+          // 6 Dec 2026) is not part of the name.
+          const v = String(raw || '').replace(/\s+/g, ' ').trim().replace(/\s*(?:careers?|jobs|karriere|carri[eè]res?|empleo|vacatures)\s*$/i, '').replace(/^[\s\-\u2013\u2014|:\u00b7\u2022]+|[\s\-\u2013\u2014|:\u00b7\u2022]+$/g, '').trim();
           const f = fold(v);
           if (v && v.length < 60 && f.length >= 3 && (f === tenant || (f.length >= 4 && tenant.indexOf(f) === 0) || f.indexOf(tenant) === 0)) return v;
         }
@@ -14107,7 +14113,7 @@ function extractJobInfoFromPageInjected() {
       const fromEntity = (() => {
         const fold = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
         const tenant = fold(host.split('.')[0]);
-        const words = String(result.company || '').replace(/^\s*\d{2,}\s+/, '').split(/\s+/).filter(Boolean);
+        const words = String(result.company || '').replace(/^\s*\d{2,}\s+/, '').split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w));
         for (let n = 3; n >= 1; n--) {
           for (let i = 0; i + n <= words.length; i++) {
             const bit = words.slice(i, i + n).join(' ').replace(/[.,]+$/, '');
@@ -14118,7 +14124,7 @@ function extractJobInfoFromPageInjected() {
       })();
       const wdName = wdBrand || fromEntity;
       result.company = wdName || result.company || getText('[data-automation-id="company"]') || '';
-      result.company = String(result.company || '').replace(/^\s*\d{2,}\s+(?=[A-Za-z])/, '').trim();
+      result.company = String(result.company || '').replace(/^\s*\d{2,}\s+(?=[A-Za-z])/, '').replace(/^[\s\-\u2013\u2014|:\u00b7\u2022]+|[\s\-\u2013\u2014|:\u00b7\u2022]+$/g, '').trim();
       if (wdName && result.company === wdName) result.companySource = 'workday-site';
       // "locations" is a label read out to screen readers, before the place.
       const locEl = document.querySelector('[data-automation-id="locations"]');
@@ -14493,7 +14499,9 @@ function extractJobInfoFromPageInjected() {
       const fold = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
       const tenant = fold(location.hostname.split('.')[0]);
       const entity = String(result.company).replace(/^\s*\d{2,}\s+(?=[A-Za-z])/, '').trim();
-      const words = entity.split(/\s+/).filter(Boolean);
+      // A lone dash is no word: "8396 Ireland - Genesys Cloud Services"
+      // gave "- Genesys" (6 Dec 2026).
+      const words = entity.split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w));
       let brand = '';
       for (let n = 3; n >= 1 && !brand; n--) {
         for (let i = 0; i + n <= words.length; i++) {
