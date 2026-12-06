@@ -211,8 +211,10 @@
       at: Date.now(),
       job: Object.assign({}, job, { url: (job && job.url) || url }),
     };
-    // Never remember a cookie notice as the posting.
+    // Never remember a cookie notice as the posting, nor a page heading
+    // ("Forgot Password", "Sign In") as its title.
     if (isNoise(entry.job.description)) entry.job.description = '';
+    if (!_usable(entry.job.title)) entry.job.title = '';
     const list = _fresh(await _read());
     const i = list.findIndex((e) => e.key === key);
     if (i !== -1) {
@@ -251,8 +253,23 @@
     // posting the same tab or path came from; it is kept as a last resort.
     const exact = list.find((e) => e.key === key);
     const hasDesc = (e) => String((e.job || {}).description || '').length >= 200 && !isNoise(e.job.description);
-    if (exact && hasDesc(exact)) return Object.assign({}, exact.job, { _via: 'key' });
+    // ...nor one whose title is a page heading ("Forgot Password", AVEVA
+    // 6 Dec 2026): it named the job "Forgot Password @ Aveva".
+    if (exact && hasDesc(exact) && _usable(exact.job.title)) return Object.assign({}, exact.job, { _via: 'key' });
     const others = exact ? list.filter((e) => e !== exact) : list;
+
+    // 1b. a sign-in page names the page it sends you back to: Workday's
+    // /login?redirect=/en-US/X/job/Y/apply/applyManually is that posting.
+    if (!o._viaRedirect) {
+      try {
+        const u = new URL(url);
+        const red = u.searchParams.get('redirect') || u.searchParams.get('returnUrl') || u.searchParams.get('return_to') || '';
+        if (/^\/[^/]/.test(red)) {
+          const back = await recall(u.origin + red, Object.assign({}, o, { _viaRedirect: true }));
+          if (back && _usable(back.title)) return Object.assign({}, back, { _via: 'redirect' });
+        }
+      } catch (e) {}
+    }
 
     // 2. the same tab, recently -- but ONLY on an application page.
     //

@@ -313,6 +313,20 @@ const THIN = { title: 'Apply', company: '', location: '', description: '', url: 
   const live = JC.merge({ title: 'Staff Engineer', company: 'Acme', description: 'x'.repeat(400) }, POSTED, {});
   t('a real posting page still wins on its own page', live.title === 'Staff Engineer' && live.company === 'Acme', live.title);
 
+  console.log('\nA SIGN-IN PAGE LEADS BACK TO ITS POSTING (AVEVA Workday login?redirect=)');
+  STORE = {};
+  const AV_POST = 'https://aveva.wd3.myworkdayjobs.com/en-US/AVEVA_careers/job/Cambridge-United-Kingdom/Lead-AI-Engineer---Cloud---Platform-Services_R011753';
+  const AV_LOGIN = 'https://aveva.wd3.myworkdayjobs.com/en-US/AVEVA_careers/login?redirect=' + encodeURIComponent('/en-US/AVEVA_careers/job/Cambridge-United-Kingdom/Lead-AI-Engineer---Cloud---Platform-Services_R011753/apply/applyManually');
+  await JC.capture(POSTED, { url: AV_POST, tabId: 9 });
+  await JC.capture({ title: 'Forgot Password', company: 'Aveva', description: POSTED.description }, { url: AV_LOGIN, tabId: 9 });
+  const viaLogin = await JC.recall(AV_LOGIN, { tabId: 9 });
+  t('the login page recalls the posting it redirects to', viaLogin && viaLogin.title === POSTED.title && viaLogin.company === 'AVEVA', JSON.stringify(viaLogin && { t: viaLogin.title, c: viaLogin.company, via: viaLogin._via }));
+  const saved = STORE[JC.KEY] || [];
+  t('a page heading is never saved as the title', saved.length && !saved.some((e) => /forgot password/i.test(e.job.title || '')), saved.map((e) => e.job.title).join(' | '));
+  STORE = {};
+  await JC.capture({ title: 'Forgot Password', company: 'Aveva', description: POSTED.description }, { url: 'https://x.wd3.myworkdayjobs.com/en-US/X/login', tabId: 3 });
+  t('...even when it is the only capture', (STORE[JC.KEY] || [])[0].job.title === '', (STORE[JC.KEY] || [])[0].job.title);
+
   console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
   process.exit(FAIL ? 1 : 0);
 })();
