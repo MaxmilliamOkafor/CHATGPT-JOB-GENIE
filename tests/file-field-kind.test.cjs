@@ -36,10 +36,11 @@ function extract(name) {
 }
 const CV_WORDS_SRC = /const CV_WORDS = .*;/.exec(src)[0];
 const PARSER_BOX_SRC = /const PARSER_BOX = .*;/.exec(src)[0];
+const EXTRA_DOCS_SRC = /const EXTRA_DOCS = .*;/.exec(src)[0];
 const body = [
   extract('_attachedFileNames'), extract('_withoutAttachmentNoise'),
   extract('_fieldOwnText'), CV_WORDS_SRC, PARSER_BOX_SRC, extract('isParserBox'),
-  extract('fileFieldKind'), extract('soleCandidate'),
+  extract('fileFieldKind'), EXTRA_DOCS_SRC, extract('isExtraDocumentsBox'), extract('soleCandidate'),
   extract('isCVField'), extract('isCoverField'),
 ].join('\n');
 

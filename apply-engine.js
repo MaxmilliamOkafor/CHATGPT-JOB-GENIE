@@ -506,7 +506,7 @@
     for (const c of deepAll('input[data-automation-id="createAccountCheckbox"]', 2).filter(visible)) if (!c.checked) realClick(c);
     for (const c of deepAll('input[type=checkbox]', 40)) {
       const l = labelOf(c);
-      if (c.checked || !/agree|accept|consent|acknowledge|privacy|terms/i.test(l) || /marketing|newsletter|subscribe|job alerts?|offers|promotions/i.test(l)) continue;
+      if (c.checked || !/agree|accept|consent|acknowledge|privacy|terms/i.test(l) || /marketing|newsletter|subscribe|job alerts?|offers|promotions|updates about|new (?:job )?opportunities|talent (?:community|network|pool)|communications/i.test(l)) continue;
       const target = visible(c) ? c : drawnBoxFor(c);
       if (target && target._native) target.click();
       else if (target) realClick(target);

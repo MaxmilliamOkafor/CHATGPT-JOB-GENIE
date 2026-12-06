@@ -2217,6 +2217,19 @@
    * as the cover letter, it is the CV. With two, if one is identified,
    * the other is the counterpart.
    */
+  const EXTRA_DOCS = /miscellaneous|additional (?:documents?|files?|attachments?)|other (?:documents?|files?|attachments?)|supporting documents?(?! and websites)|upload attachment|any additional documents|portfolio (?:files?|documents?)/i;
+  function isExtraDocumentsBox(input) {
+    try {
+      if (/attachment-upload|misc|additional|other-?doc/i.test(String(input.name || '') + ' ' + String(input.id || ''))) return true;
+      let node = input && input.parentElement;
+      for (let i = 0; i < 5 && node; i++, node = node.parentElement) {
+        const txt = String(node.textContent || '').slice(0, 400);
+        if (/\b(?:resume|cv|cover letter)\b/i.test(txt) && !EXTRA_DOCS.test(txt)) return false;
+        if (EXTRA_DOCS.test(txt)) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
   function soleCandidate(kind) {
     const inputs = Array.from(document.querySelectorAll('input[type="file"]'))
       .filter((i) => !i.disabled && i.getAttribute('data-ats-tailor-disabled') !== '1');
@@ -2225,6 +2238,12 @@
     if (kinds.indexOf(kind) !== -1) return null;        // a real match exists; use it
     const other = kind === 'cv' ? 'cover' : 'cv';
     if (inputs.length === 1) {
+      // AN "OTHER DOCUMENTS" BOX IS NEVER THE CV (Oracle, Dell, 6 Dec 2026):
+      // once the Resume slot held the CV, the only upload left was
+      // "Miscellaneous Documents / Upload attachment", and every pass
+      // added another copy of the CV there (ten by the end). Nor is a lone
+      // box the CV when the page already shows a CV attached.
+      if (isExtraDocumentsBox(inputs[0])) return null;
       // A lone upload is the CV. The resume is the document every ATS
       // asks for; a form offering only a cover-letter upload does not
       // exist, and claiming it for both kinds would attach the CV and

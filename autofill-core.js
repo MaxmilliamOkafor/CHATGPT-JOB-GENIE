@@ -1719,7 +1719,7 @@
     // Never an opt-in to marketing, newsletters or alerts, nor to text
     // messages (ClearCompany's optional "sms-opt-in", 2026-11-09): "I
     // consent to receive text messages" is not consent to the application.
-    if (/marketing|newsletter|subscribe|promotional|job alerts?|special offers|text messag|\bsms\b/.test(l)) return '';
+    if (/marketing|newsletter|subscribe|promotional|job alerts?|special offers|text messag|\bsms\b|updates about|new (?:job )?opportunities|keep (?:me|you) (?:informed|updated)/.test(l)) return '';
     if (/agree|acknowledge|consent|certif|attest|confirm|understand and accept|terms|privacy|store my data|retain my data/.test(l)) return 'Yes';
     if (/available to start|able to start|can you start|start (?:on|by|immediately|within)/.test(l)) {
       const want = P.notice_period ? _days(P.notice_period) : null;
@@ -2196,7 +2196,7 @@
 
     // Consent: the agreeing option, never a marketing opt-in.
     if (/consent|agree|acknowledge|privacy|terms|gdpr|data (?:protection|processing|storage)|store (?:my|your) data|retain (?:my|your)|background check|drug (?:test|screen)|reference check/.test(q)
-        && !/marketing|newsletter|subscribe|promotional|job alerts?/.test(q)) {
+        && !/marketing|newsletter|subscribe|promotional|job alerts?|updates about|new (?:job )?opportunities|keep (?:me|you) (?:informed|updated)/.test(q)) {
       const hit = _pick(opts, [(t) => /^(?:yes|i agree|i consent|i accept|i acknowledge|i understand|agree|accept|consent|acknowledged?)\b/.test(t) && !/\b(?:not|don't|do not|decline|disagree)\b/.test(t)]);
       if (hit) return hit;
     }
