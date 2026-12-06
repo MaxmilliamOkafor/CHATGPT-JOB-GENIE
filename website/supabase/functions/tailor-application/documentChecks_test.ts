@@ -151,9 +151,9 @@ test('summary ties prefer closest held role then most recent role before figure'
  const roles=[{title:'Solutions Consultant',bullets:[recent]},{title:'Data Analyst',bullets:[unrelated]},{title:'Solutions Consultant',bullets:[older]}];
  equal(pickOutcomes([older,unrelated,recent],['client workshops'],roles,'Solutions Consultant')[0],recent);
 });
-test('summary includes posting responsibilities without changing ATS terms', () => {
+test('summary keeps concrete duties, drops generic labels and does not change ATS terms', () => {
  const terms=['SQL','Power BI'];
- equal(summaryRequirements(terms,'Client workshops, pre-sales delivery and handovers'),['SQL','Power BI','client','pre-sales','workshop','handover','delivery']);
+ equal(summaryRequirements(terms,'Client workshops, pre-sales delivery and handovers'),['SQL','Power BI','workshop','handover']);
  equal(terms,['SQL','Power BI']); equal(summaryRequirements(terms,'SQL and Power BI'),terms);
 });
 test('number-word loss is rejected even when all rewrite words were in source', () => {
