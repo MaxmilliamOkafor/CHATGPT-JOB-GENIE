@@ -12,8 +12,8 @@ function page(list) {
   const box = w.document.getElementById('pc'), lb = w.document.getElementById('pc-listbox');
   box.addEventListener('input', () => {
     const q = box.value.replace(/\s+/g, '').toUpperCase();
-    lb.innerHTML = q ? list.filter((c) => c.replace(/\s+/g, '').startsWith(q)).map((c) => `<div role="row">${c}</div>`).join('') : '';
-    lb.querySelectorAll('[role=row]').forEach((r) => r.addEventListener('click', () => { box.value = r.textContent; box.setAttribute('aria-invalid', 'false'); w.document.getElementById('pc-err').textContent = ''; lb.innerHTML = ''; }));
+    lb.innerHTML = q ? list.filter((c) => c.replace(/\s+/g, '').startsWith(q)).map((c) => `<div role="row"><div role="gridcell">${c}</div></div>`).join('') : '';
+    lb.querySelectorAll('[role=gridcell]').forEach((r) => r.addEventListener('click', () => { box.value = r.textContent; box.setAttribute('aria-invalid', 'false'); w.document.getElementById('pc-err').textContent = ''; lb.innerHTML = ''; }));
   });
   w.eval(fs.readFileSync(path.join(__dirname, '..', 'autofill-core.js'), 'utf8'));
   w.eval(fs.readFileSync(path.join(__dirname, '..', 'apply-engine.js'), 'utf8'));

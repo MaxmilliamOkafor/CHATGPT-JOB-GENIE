@@ -798,8 +798,10 @@
       const tight = (x) => norm(x).replace(/\s+/g, '').toUpperCase();
       const hit = how === 'exact' ? r.find((x) => tight(x.textContent) === tight(q)) : r[0];
       if (!hit) continue;
-      realClick(hit);
+      // The cell inside the row takes the click; the row itself does not.
+      realClick(hit.querySelector('[role="gridcell"],[role="option"]') || hit);
       await sleep(600);
+      if (box.getAttribute('aria-invalid') === 'true' && tight(box.value) !== tight(hit.textContent)) continue;
       box.dataset.jgPostcode = '1';
       postcodeNote = how === 'first' ? 'Postcode set to ' + norm(hit.textContent) + ': the site\'s list has no ' + (own || 'entry for your postcode') + '. Change it on the page if you prefer another.' : '';
       return true;
