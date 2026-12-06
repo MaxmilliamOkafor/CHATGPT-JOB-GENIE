@@ -55,13 +55,20 @@
     // A posting with no line breaks at all, its blocks only spaced (McKesson
     // on Workday, 6 Dec 2026: "What You'll Do Design, develop..."): each
     // sentence and each heading goes on its own line.
-    if (!/\n/.test(t.trim())) {
-      t = t.replace(/([.!?;])\s+(?=[A-Z0-9])/g, '$1\n');
-      HEADS.forEach((h) => {
-        const re = new RegExp('(^|\\s)(' + h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]") + ':?)\\s+(?=[A-Z0-9])', 'gi');
-        t = t.replace(re, '$1\n$2\n');
+    // Workday's own site (6 Dec 2026): the whole posting on one 9,000-
+    // character line, then a few short footer lines. Any line that long is
+    // split the same way, not only a posting with no break at all.
+    const split = (blk) => {
+      let u = blk.replace(/([.!?;])\s+(?=[A-Z0-9])/g, '$1\n');
+      // The longest heading first: "About the Role", never "About" + "the Role".
+      HEADS.slice().sort((x, y) => y.length - x.length).forEach((h) => {
+        const re = new RegExp('(^|\\s)(' + h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]") + ':?)[ \\t]+(?=[A-Z0-9])', 'gi');
+        u = u.replace(re, '$1\n$2\n');
       });
-    }
+      return u;
+    };
+    if (!/\n/.test(t.trim())) t = split(t);
+    else t = t.split('\n').map((l) => (l.length > 1500 ? split(l) : l)).join('\n');
     // Two words glued where a block ended ("the outcomeIdentify where").
     t = t.replace(/(\b[a-z]{3,})([A-Z][a-z]{2,})/g, (m, x, y) => (/^(?:type|java|post|my|no|dev|mongo|power|py|pay)$/i.test(x) ? m : x + '\n' + y));
     return t.replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{3,}/g, '\n\n');
@@ -81,7 +88,8 @@
     const out = [];
     for (let i = from; i < lines.length; i++) {
       const l = lines[i];
-      if (head(l) && STOP.test(l)) break;
+      // "About You" is the asks, not the company (Workday, 6 Dec 2026).
+      if (head(l) && STOP.test(l) && !REQ.test(l)) break;
       if (LEGAL.test(l) || (!/^[-*•]/.test(l) && PERKS.test(l))) continue;
       if (/\b(?:workplace type|track & grade|department|job id|req(?:uisition)? id|job type|employment type)\s*:/i.test(l)) continue; // board metadata
       out.push(l);

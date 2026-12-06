@@ -100,6 +100,20 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     const WSRC = read('workday-steps.js');
     t('only this job\'s PDFs stay: an old .docx with the same name is removed', /ONLY THIS JOB'S PDFs STAY/.test(WSRC) && /wanted\.includes\(n\)/.test(WSRC), 'missing');
   }
+  {
+    // Workday's own site (6 Dec 2026): the posting on one 9,000-character
+    // line plus footer lines gave one keyword, "Software Engineering", and
+    // a 100% match; "About You" was read as the company blurb.
+    const E2 = global.AiApplyEngine || require(path.join(DIR, 'aiapply-engine.js'));
+    const OJ = read('tests/fixtures/workday-jd-oneline.txt');
+    const kw2 = E2.keywords(OJ, { title: 'Senior Software Engineer, Workday Orchestrate AI Engineering', company: 'Workday' });
+    t('one long line: the real keywords come back', ['Java', 'Distributed Systems', 'Backend', 'Code Review'].every((k) => kw2.includes(k)) && kw2.length >= 10, JSON.stringify(kw2));
+    t('...the role starts at "About the Role", whole', /^About the Role\n/.test(E2.roleText(OJ)), JSON.stringify(E2.roleText(OJ).slice(0, 40)));
+    t('..."About You" is the asks, not the end', /JVM-based language/.test(E2.roleText(OJ)), 'cut');
+    const F2 = require(path.join(DIR, 'aiapply-format.js'));
+    const L3 = F2.letter('', { cv: read('tests/fixtures/ptc-cv.txt'), jobTitle: 'Senior Software Engineer, Workday Orchestrate AI Engineering', company: 'Workday', jobDescription: OJ }).text;
+    t('the employer and "availability" are never what the job centres on', !/centres on[^.]*\b(?:workday|availability)\b/i.test(L3), L3.split('\n\n')[1]);
+  }
   t('a page with password boxes is the account step, never a form question', /if \(passwordFields\(\)\.length && !\(W && W\.isWizard && W\.isWizard\(\)\)\) return authStep\(o\);/.test(read('apply-engine.js')), 'missing');
   {
     global.window = global; require(path.join(DIR, 'aiapply-engine.js'));

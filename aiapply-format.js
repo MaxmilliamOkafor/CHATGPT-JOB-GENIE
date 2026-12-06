@@ -642,15 +642,17 @@
   }
   // Words a posting repeats that are not what the work is: "Policy",
   // "Delivery", "Roadmap", "Hiring" (Fin PM and ML postings, 4 Dec 2026).
-  const GENERIC = /^(?:policy|policies|delivery|delivering|roadmap|hiring|innovation|prototypes?|documentation|leadership|strategic planning|performance management|controls?|scalability|operational excellence|trade-?offs|software development|software engineering|customer success|customer support|help desk|collaboration|communication|architecture|ip|dri|bias for action|empathy|storytelling|cross[- ]functional|payments|full stack|salesforce|crm|b2b|saas|excel|microsoft excel|powerpoint|microsoft office|word|jira|confluence)$/i;
-  function jdNeeds(jd, cvText, title) {
+  const GENERIC = /^(?:availability|policy|policies|delivery|delivering|roadmap|hiring|innovation|prototypes?|documentation|leadership|strategic planning|performance management|controls?|scalability|operational excellence|trade-?offs|software development|software engineering|customer success|customer support|help desk|collaboration|communication|architecture|ip|dri|bias for action|empathy|storytelling|cross[- ]functional|payments|full stack|salesforce|crm|b2b|saas|excel|microsoft excel|powerpoint|microsoft office|word|jira|confluence)$/i;
+  function jdNeeds(jd, cvText, title, company) {
+    const co = String(company || '').trim().toLowerCase().split(/\s+/)[0] || '';
     const J = global.JDRequirements, TX = global.KeywordTaxonomy;
     if (!J || typeof J.extract !== 'function' || !jd) return '';
     let reqs = [];
     try { reqs = J.extract(String(jd)).requirements || []; } catch (e) { return ''; }
     const order = { responsibility: 0, required: 1, unknown: 2, preferred: 3 };
     const backed = (l) => { try { return TX && typeof TX.appearsIn === 'function' ? TX.appearsIn(cvText, l) : String(cvText).toLowerCase().includes(String(l).toLowerCase()); } catch (e) { return false; } };
-    const base = (r) => r && r.label && r.section in order && r.label.length > 1 && !GENERIC.test(r.label) && hardSkill(r.label) && backed(r.label)
+    // The employer is never what its job centres on ("AI, workday and availability", Workday 6 Dec 2026).
+    const base = (r) => r && r.label && r.section in order && r.label.length > 1 && !GENERIC.test(r.label) && !(co.length >= 3 && String(r.label).toLowerCase().split(/\s+/)[0] === co) && hardSkill(r.label) && backed(r.label)
       && !/\b(?:engineer|developer|architect|manager|analyst|consultant|scientist|designer|specialist)s?$/i.test(String(r.label).trim());
     // "AI", "security", "reliability" from a company blurb only lead when the
     // title is about them, or when nothing else the posting asks for is shown.
@@ -735,7 +737,7 @@
     const engineNeeds = Array.isArray(x.needs) ? x.needs.filter((k) => !SOFTN.test(k) && !ROLEN.test(String(k).trim()) && !GENERIC.test(String(k).trim()) && !PRACTICE.test(String(k).trim())).slice(0, 3)
       .map((k) => /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python|Java|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|Salesforce|Workday|SAP|Oracle|Excel|Tableau|Power BI)\b/.test(k) ? k : k.toLowerCase()) : [];
     const joinN = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
-    let need = (engineNeeds.length >= 2 ? joinN(engineNeeds) : '') || jdNeeds(x.jobDescription, x.cv || '', x.jobTitle) || needsOf(oldLetter);
+    let need = (engineNeeds.length >= 2 ? joinN(engineNeeds) : '') || jdNeeds(x.jobDescription, x.cv || '', x.jobTitle, company) || needsOf(oldLetter);
     // The needs the letter names in its opener are the ones its proof
     // must show (McKesson, 6 Dec 2026).
     const givenNeeds = String(need || '').split(/\s*,\s*|\s+and\s+/);
