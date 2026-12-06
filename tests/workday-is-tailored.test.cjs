@@ -88,7 +88,15 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     const L = F.letter('', { cv: read('tests/fixtures/mckesson-cv.txt'), jobTitle: 'Sr. Java Software Engineer', company: 'McKesson', jobDescription: read('tests/fixtures/mckesson-jd.txt'), needs: ['Java', 'API', 'CI/CD'] }).text;
     t('Java role: the letter proves backend services and CI/CD', /backend services/.test(L) && /GitHub Actions/.test(L), L.slice(0, 600));
     t('...never an ISO audit or on-call duty', !/ISO 27001|on-call/.test(L), L.slice(0, 600));
-    t('...and writes Java with its capital', /centres on Java, API and CI\/CD/.test(L), L.slice(0, 300));
+    t('...and writes Java with its capital', /centres on Java, API and CI\/CD/.test(L), L.slice(0, 300));    // PTC Senior Software Engineer, Dublin (6 Dec 2026): Citi's IFRS 9
+    // review was the second proof ("testing it across loan data"), and the
+    // opener said the job centres on "software engineering".
+    const PL = F.letter('', { cv: read('tests/fixtures/ptc-cv.txt'), jobTitle: 'Senior Software Engineer', company: 'PTC', jobDescription: read('tests/fixtures/ptc-jd.txt'), needs: ['Software Engineering', 'Infrastructure as Code', 'Backend', 'CI/CD'] }).text;
+    t('PTC: no credit-risk analysis in a software engineering letter', !/IFRS|loan|risk committee/.test(PL), PL.slice(0, 900));
+    t('PTC: the opener never says the job centres on "software engineering"', !/centres on software engineering/i.test(PL) && /centres on infrastructure as code/.test(PL), PL.slice(0, 300));
+    t('PTC: the Terraform work proves infrastructure as code', /Terraform modules/.test(PL), PL.slice(0, 900));
+    const PS = global.AiApplyEngine.tailor(read('tests/fixtures/ptc-cv.txt'), read('tests/fixtures/ptc-jd.txt'), { title: 'Senior Software Engineer', company: 'PTC', profile: JSON.parse(read('tests/fixtures-profile-experience.json')) }).text;
+    t('PTC: the summary never says "experience in software engineering"', !/experience in software engineering/i.test(PS) && /experience in infrastructure as code/.test(PS), PS.slice(0, 400));
   }
   {
     const E = global.AiApplyEngine;

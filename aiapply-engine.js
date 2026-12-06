@@ -551,7 +551,10 @@
         // own keywords; the strongest proof of the first keyword; then the
         // hands-on tools this job names and how the work is led.
         const txt = sec.lines.join(' ').replace(/\s+/g, ' ').trim();
-        const top = backedTerms.filter((k) => !SOFT.has(k)).slice(0, 3).map(prose);
+        // "Software engineer with 9+ years of experience in software
+        // engineering": the job's own name is no skill (PTC, 6 Dec 2026).
+        const SAYSNOTHING = /^(?:software engineering|software development|engineering|development|programming|coding)$/i;
+        const top = backedTerms.filter((k) => !SOFT.has(k) && !SAYSNOTHING.test(String(k).trim())).slice(0, 3).map(prose);
         const own = /^((?:[A-Z][a-z]+ )?(?:[A-Za-z]+ ){0,2}(?:engineer|developer|architect|manager|analyst|scientist|consultant|designer|specialist|lead|leader|professional|administrator|officer|nurse|accountant|executive))\b/i.exec(txt);
         const fromRole = roles.length ? String(roles[0].title || '').replace(/\s*\(.*?\)\s*/g, ' ').trim() : '';
         const nounRaw = own ? own[1] : (fromRole && fromRole.split(' ').length <= 4 ? fromRole : 'Professional');
@@ -566,7 +569,7 @@
         // The proof: the bullet that best proves the first keyword, as one sentence.
         const pool = [].concat(...roles.map((r) => (r.bullets || []).map(cleanBullet))).filter(Boolean);
         if (!pool.length) secs.forEach((x) => x.lines.forEach((l) => { const m = BUL.exec(l); if (m) pool.push(cleanBullet(m[2])); }));
-        const lead = backedTerms.filter((k) => !SOFT.has(k));
+        const lead = backedTerms.filter((k) => !SOFT.has(k) && !SAYSNOTHING.test(String(k).trim()));
         let proof = '';
         for (const k of lead) {
           const b = pool.find((x) => proves(x.split(/,\s|;\s|\.\s/)[0], k));

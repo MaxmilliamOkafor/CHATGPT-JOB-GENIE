@@ -697,7 +697,9 @@
     { role: /architect/i, proof: /architect|migration|microservices|eks|aws|client|ci\/cd|deployment/i },
     // A software or backend engineer proves it with services, APIs and the
     // code path, not on-call duty or an audit (McKesson, 6 Dec 2026).
-    { role: /\b(?:software|backend|back[- ]end|full[- ]?stack|java|python|application) (?:engineer|developer)|\bdeveloper\b/i, proof: /backend|back-end|\bapis?\b|\brest\b|\bjava\b|python|c\+\+|microservices?|requests|latency|response times|github actions|ci\/cd|build pipeline|code review|\btest|pytest|deploy/i },
+    { role: /\b(?:software|backend|back[- ]end|full[- ]?stack|java|python|application) (?:engineer|developer)|\bdeveloper\b/i, // "Testing it across four years of loan data" is analysis, not code
+    // (PTC, 6 Dec 2026): only tests of software count.
+    proof: /backend|back-end|\bapis?\b|\brest\b|\bjava\b|python|c\+\+|microservices?|requests|latency|response times|github actions|ci\/cd|build pipeline|code review|(?:automated|unit|integration|end-to-end) test|test coverage|pytest|deploy|terraform|infrastructure as code|helm/i },
   ];
   /** Rebuilds the letter in AI Apply's format from the CV's own bullets. */
   function letter(oldLetter, ctx) {
@@ -730,7 +732,7 @@
     // A job title is not a skill: "it centres on software engineer, Java
     // and API" (McKesson, 6 Dec 2026).
     const ROLEN = /\b(?:engineer|developer|architect|manager|analyst|consultant|scientist|designer|specialist|lead|director)s?$/i;
-    const engineNeeds = Array.isArray(x.needs) ? x.needs.filter((k) => !SOFTN.test(k) && !ROLEN.test(String(k).trim())).slice(0, 3)
+    const engineNeeds = Array.isArray(x.needs) ? x.needs.filter((k) => !SOFTN.test(k) && !ROLEN.test(String(k).trim()) && !GENERIC.test(String(k).trim()) && !PRACTICE.test(String(k).trim())).slice(0, 3)
       .map((k) => /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python|Java|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|Salesforce|Workday|SAP|Oracle|Excel|Tableau|Power BI)\b/.test(k) ? k : k.toLowerCase()) : [];
     const joinN = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
     let need = (engineNeeds.length >= 2 ? joinN(engineNeeds) : '') || jdNeeds(x.jobDescription, x.cv || '', x.jobTitle) || needsOf(oldLetter);
@@ -763,6 +765,11 @@
       needTerms.forEach((t) => { if (t.test(b)) s += 10; });
       return s;
     };
+    const mineAll = DOMAIN.filter((d) => d.role.test(title)).concat(DOMAIN.some((d) => d.role.test(title)) ? [] : DOMAIN.filter((d) => d.role.test(String(x.jobDescription || '').slice(0, 3000))));
+    // A second earlier proof must prove THIS job (its domain or a need the
+    // opener names), never just share words with the posting: PTC's letter
+    // added Citi's IFRS 9 review to a software engineering job (6 Dec 2026).
+    const proves = (b) => !mineAll.length || mineAll.some((d) => d.proof.test(b)) || needTerms.some((t) => t.test(b));
     const ranked = roles.map((r, idx) => ({ r, idx, bs: r.bullets.map((b) => ({ b, s: score(b) })).sort((a, b) => b.s - a.s) }));
     const current = ranked[0];
     const others = ranked.slice(1).sort((a, b) => (b.bs[0] ? b.bs[0].s : 0) - (a.bs[0] ? a.bs[0].s : 0)).slice(0, 2);
@@ -779,7 +786,7 @@
     const pool = [];
     ranked.slice(1).forEach((z) => z.bs.forEach((q) => pool.push({ company: z.r.company, b: q.b, s: q.s })));
     pool.sort((a, b) => b.s - a.s);
-    const picks = pool.filter((q, n) => n === 0 || q.s >= 6).slice(0, 2);
+    const picks = pool.filter((q, n) => n === 0 || (q.s >= 6 && proves(q.b))).slice(0, 2);
     const p3 = picks.map((q, n) => n === 0 ? 'Previously, at ' + q.company + ', I ' + sentence(q.b) + '.'
       : q.company === picks[0].company ? 'I also ' + sentence(q.b) + '.' : 'At ' + q.company + ', I ' + sentence(q.b) + '.').join(' ');
     const skillSec = cv.sections.find((s) => /SKILL/.test(s.title));
