@@ -103,16 +103,43 @@
     return parts.map(mmyyyy).join(' to ');
   }
 
+  // THE NAME LINE IS THE NAME (ABBYY, 6 Dec 2026): it read "MAXMILLIAM
+  // OKAFOR, Master of Science". A degree or credential after the name goes;
+  // the Education section already states it.
+  const DEGREE_AFTER_NAME = /\s*[,|\u00b7]\s*(?:(?:Master|Bachelor|Doctor)\s+of\s+[A-Za-z ]+|M\.?Sc\.?|B\.?Sc\.?|MBA|MEng|BEng|Ph\.?D\.?|BA|MA|CPA|ACA|ACCA|CFA|PMP|CISSP)(?:\s*[,|\u00b7]\s*.*)?$/;
+  function nameOnly(n) {
+    const v = String(n || '').replace(DEGREE_AFTER_NAME, '').trim();
+    return v || String(n || '').trim();
+  }
+  // A two-letter country after a city, in full: "Budapest, Hu" read as a
+  // typo on the ABBYY CV. Only the codes a header is likely to carry.
+  const COUNTRY = { hu: 'Hungary', ie: 'Ireland', uk: 'United Kingdom', gb: 'United Kingdom', de: 'Germany', fr: 'France', nl: 'Netherlands', es: 'Spain', it: 'Italy', pl: 'Poland', pt: 'Portugal', se: 'Sweden', dk: 'Denmark', fi: 'Finland', no: 'Norway', at: 'Austria', be: 'Belgium', ch: 'Switzerland', cz: 'Czechia', ro: 'Romania', gr: 'Greece', lu: 'Luxembourg', ee: 'Estonia', lt: 'Lithuania', lv: 'Latvia', bg: 'Bulgaria', hr: 'Croatia', sk: 'Slovakia', si: 'Slovenia', mt: 'Malta', cy: 'Cyprus', us: 'United States', ca: 'Canada', au: 'Australia', nz: 'New Zealand', sg: 'Singapore', ae: 'United Arab Emirates', jp: 'Japan', il: 'Israel' };
+  // One clean header item: no unmatched bracket ("(+353 87 ..."), the
+  // country written out on a relocation note.
+  function contactItem(raw) {
+    let v = String(raw || '').trim();
+    const opens = (v.match(/\(/g) || []).length, closes = (v.match(/\)/g) || []).length;
+    if (opens > closes) v = v.replace(/\((?![^(]*\))/g, '');
+    else if (closes > opens) v = v.replace(/(^|[^(]*?)\)/, '$1');
+    v = v.replace(/^\(([^()]*)\)$/, '$1').replace(/^[\s,;|\u00b7]+|[\s,;|\u00b7]+$/g, '').replace(/\s{2,}/g, ' ');
+    v = v.replace(/^(relocating to .+?,\s*)([A-Za-z]{2})$/i, (m, a, cc) => a + (COUNTRY[cc.toLowerCase()] || cc.toUpperCase()));
+    return v;
+  }
+
   function parseCv(text) {
     const lines = String(text || '').replace(/\r/g, '').split('\n');
     const cv = { name: '', headline: '', contact: [], contactLines: [], sections: [] };
     let i = 0;
     while (i < lines.length && !lines[i].trim()) i++;
-    cv.name = (lines[i++] || '').trim();
+    cv.name = nameOnly((lines[i++] || '').trim());
     const head = [];
     while (i < lines.length && lines[i].trim() && !HEAD.test(lines[i].trim())) head.push(lines[i++].trim());
     head.forEach((l, n) => {
-      const segs = l.split(/\s+\|\s+/).map((s) => s.trim()).filter(Boolean);
+      // Items joined by " | ", " · " or a run of spaces are separate items:
+      // the ABBYY CV (6 Dec 2026) printed "Dublin, Ireland · Relocating to
+      // Budapest, Hu · (+353 87 426 1508  maxokafordev@gmail.com  ..." as
+      // one item, then "EU work authorised" alone on a line under it.
+      const segs = l.split(/\s*[\u2502\u2503\u00a6]\s*|\s+[|\u00b7\u2022]\s+|\s{2,}/).map(contactItem).filter(Boolean);
       const looksContact = segs.length > 1 || /@|\+?\d{6,}|linkedin|github|https?:|\.\w{2,}\//i.test(l);
       if (n === 0 && !looksContact) { cv.headline = l; return; }
       segs.forEach((s) => cv.contact.push(s));
@@ -267,15 +294,17 @@
       if (PHONE_RE.test(v) && !/@|\//.test(v)) v = phone(v);
       return v ? ansi(v) : '';
     };
-    const rows = [];
-    (cv.contactLines && cv.contactLines.length ? cv.contactLines : [cv.contact]).forEach((group) => {
-      let line = '';
-      group.map(clean).filter(Boolean).forEach((s) => {
-        const cand = line ? line + SEP + s : s;
-        if (line && hw(cand, SMALL, false) > TW) { rows.push(line); line = s; } else line = cand;
-      });
-      if (line) rows.push(line);
-    });
+    // ONE LAYOUT, CHOSEN (ABBYY, 6 Dec 2026): "EU work authorised" fell
+    // onto a line of its own under a full-width contact line. All items go
+    // on one line when they fit; otherwise where you are, the move and the
+    // right to work on the first line, phone, email and links on the
+    // second, each line wrapping only between items.
+    const items = [];
+    (cv.contactLines && cv.contactLines.length ? cv.contactLines : [cv.contact]).forEach((g) => g.map(clean).filter(Boolean).forEach((s) => { if (!items.includes(s)) items.push(s); }));
+    const reach = (s) => /@/.test(s) || (PHONE_RE.test(s) && !/[a-z]{4,}/i.test(s.replace(/^(?:phone|tel|mobile)/i, ''))) || /^[\w-]+(?:\.[\w-]+)+\/\S*$|^(?:www\.)?[\w-]+\.(?:com|io|dev|app|me|net|org|ai|co)(?:\/\S*)?$/i.test(s);
+    const where = items.filter((s) => !reach(s)), how = items.filter(reach);
+    const packed = (list) => { const out = []; let line = ''; list.forEach((s) => { const cand = line ? line + SEP + s : s; if (line && hw(cand, SMALL, false) > TW) { out.push(line); line = s; } else line = cand; }); if (line) out.push(line); return out; };
+    const rows = hw(items.join(SEP), SMALL, false) <= TW ? [items.join(SEP)] : packed(where).concat(packed(how));
     rows.forEach((r) => { c.text(L, r, SMALL, F_R, B_GREY); c.y += 11; });
     c.y += 4;
 
@@ -648,18 +677,29 @@
     const J = global.JDRequirements, TX = global.KeywordTaxonomy;
     if (!J || typeof J.extract !== 'function' || !jd) return '';
     let reqs = [];
+    // The role's own part of the posting, not the employer's pitch: "AI"
+    // led a treasury letter from ABBYY's company blurb (6 Dec 2026).
+    let roleOnly = '';
+    try { const E = global.AiApplyEngine; const rt = E && typeof E.roleText === 'function' ? E.roleText(jd) : ''; if (rt && rt.length > 200) roleOnly = rt; } catch (e) {}
     try { reqs = J.extract(String(jd)).requirements || []; } catch (e) { return ''; }
     const order = { responsibility: 0, required: 1, unknown: 2, preferred: 3 };
     const backed = (l) => { try { return TX && typeof TX.appearsIn === 'function' ? TX.appearsIn(cvText, l) : String(cvText).toLowerCase().includes(String(l).toLowerCase()); } catch (e) { return false; } };
     // The employer is never what its job centres on ("AI, workday and availability", Workday 6 Dec 2026).
     const base = (r) => r && r.label && r.section in order && r.label.length > 1 && !GENERIC.test(r.label) && !(co.length >= 3 && String(r.label).toLowerCase().split(/\s+/)[0] === co) && hardSkill(r.label) && backed(r.label)
-      && !/\b(?:engineer|developer|architect|manager|analyst|consultant|scientist|designer|specialist)s?$/i.test(String(r.label).trim());
+      && !/\b(?:engineer|developer|architect|manager|analyst|consultant|scientist|designer|specialist)s?$/i.test(String(r.label).trim())
+      // The posting has to write it: "the last control before cash leaves"
+      // came back as Audit (ABBYY, 6 Dec 2026).
+      && (String(r.label).toLowerCase().split(/[\s/]+/).filter((w) => w.length > 1).every((w) => new RegExp('(^|[^a-z0-9])' + w.slice(0, 4).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'i').test(String(jd)))
+        // ...or its initials as a word: "ML" for Machine Learning.
+        || (/\s/.test(String(r.label).trim()) && new RegExp('\\b' + String(r.label).trim().split(/\s+/).map((w) => w[0]).join('').toUpperCase() + '\\b').test(String(jd))));
     // "AI", "security", "reliability" from a company blurb only lead when the
     // title is about them, or when nothing else the posting asks for is shown.
     const blurb = (r) => (/^(?:reliability|security)$/i.test(r.label) && !new RegExp(r.label, 'i').test(String(title || '')))
       || (/^(?:ai|artificial intelligence|llms?)$/i.test(r.label) && !/\b(?:ai|ml|machine learning|llm|nlp|data scien|applied scien)/i.test(String(title || '')));
     let cands = reqs.filter((r) => base(r) && !blurb(r));
-    if (!cands.length) cands = reqs.filter(base);
+    // The fallback still has to be in the role's own text, never only in
+    // the employer's pitch (ABBYY treasury: "AI" from the company blurb).
+    if (!cands.length) cands = reqs.filter(base).filter((r) => !roleOnly || new RegExp('(^|[^a-z0-9])' + String(r.label).toLowerCase().replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '([^a-z0-9]|$)', 'i').test(roleOnly));
     const pick = cands
       .sort((a, b) => (order[a.section] - order[b.section]) || ((b.mentions || 0) - (a.mentions || 0)))
       .slice(0, 3).map((r) => lowerLabel(r.label)).map((l) => (l === 'LLM' ? 'LLMs' : l));
@@ -691,6 +731,11 @@
   // "Monitoring", "Automation": practices, not the names a letter lists.
   const PRACTICE = /^(?:scalability|reliability|performance|maintainability|software engineering|monitoring|automation|scripting|security|delivery|execution|communication|leadership|collaboration|testing|documentation|analytics|reporting|operations|management|ci\/cd practices|incident management|agile|scrum|kanban|lean|waterfall|agile\/scrum|agile methodology|agile software development|roadmaps?|audits?|governance|compliance|strategy|strategic planning|planning|technical debt|technical leadership|people management|team building|mentoring|stakeholder management)$/i;
   const DOMAIN = [
+    // Treasury, finance and risk roles are proved by the finance work the
+    // CV states (credit risk, exposure figures, regulatory submissions,
+    // IFRS 9), not by an ads pipeline (ABBYY Sr. Manager, Treasury, 6 Dec).
+    { label: 'credit risk and regulatory reporting', role: /\btreasur|\bfinanc|\baccount(?:ant|ing)\b|\bcontroller\b|\bfp&a\b|\bcredit\b|\brisk (?:analyst|manager|management)\b|\bpayments?\b|\bliquidity\b/i,
+      proof: /credit risk|exposure|lending|loan|\bfinance\b|financial (?:risk|reporting|close|statements?|controls?)|regulatory|ifrs|anti-money|\baml\b|reconcil|ledger|\bcash\b|liquidity|payment|treasury|risk committee|submissions?/i },
     { role: /\bsecurity|infosec|soc\b|threat|vulnerab/i, proof: /on-?call|incident|security|vulnerab|access control|encryption|iso 27001|audit|threat|siem|segmentation|credential/i },
     { role: /\b(?:sre|reliability|platform|devops|infrastructure)\b/i, proof: /on-?call|incident|reliab|monitor|alert|kubernetes|terraform|deploy|ci\/cd/i },
     { role: /\bdata (?:engineer|platform)|analytics engineer/i, proof: /pipeline|spark|airflow|warehouse|sql|dbt|etl/i },
@@ -796,9 +841,22 @@
     const picks = pool.filter((q, n) => n === 0 || (q.s >= 6 && proves(q.b))).slice(0, 2);
     const p3 = picks.map((q, n) => n === 0 ? 'Previously, at ' + q.company + ', I ' + sentence(q.b) + '.'
       : q.company === picks[0].company ? 'I also ' + sentence(q.b) + '.' : 'At ' + q.company + ', I ' + sentence(q.b) + '.').join(' ');
+    // NO NEED THE CV SHOWS, BUT A PROOF THAT FITS (ABBYY treasury, 6 Dec
+    // 2026): the opener names that work and where it was done, instead of
+    // "it matches the work I do best", which a career change cannot claim.
+    let opener = p1;
+    if (!need && picks[0]) {
+      const d = mineAll.find((z) => z.label && z.proof.test(picks[0].b));
+      if (d) opener = 'I am applying for the ' + (title || 'advertised') + ' role' + at + ' because it builds on the ' + d.label + ' work I did at ' + picks[0].company + '.';
+    }
     const skillSec = cv.sections.find((s) => /SKILL/.test(s.title));
     const skillList = skillSec ? skillSec.lines.filter((l) => !/^\s*(spoken\s+)?languages?\b|citizenship/i.test(l)).map((l) => l.replace(/^\s*[^:]{1,40}:\s*/, '')).join(',').split(/\s*,\s*/).map((s) => s.trim()).filter((s) => s && s.length < 30 && !/language|citizen/i.test(s)) : [];
-    const topSkills = skillList.filter(hardSkill).filter((t) => !PRACTICE.test(t)).filter((s) => freq[s.toLowerCase()] || words(s).some((w) => (freq[w] || 0) > 1)).slice(0, 3);
+    // The whole term has to be in the posting: "access control" was offered
+    // to a treasury job because the posting said "control" (ABBYY, 6 Dec).
+    let jdLow = String(x.jobDescription || '').toLowerCase();
+    try { const E = global.AiApplyEngine; const rt = E && typeof E.roleText === 'function' ? E.roleText(x.jobDescription || '') : ''; if (rt && rt.length > 200) jdLow = rt.toLowerCase(); } catch (e) {}
+    const inJd = (t) => new RegExp('(^|[^a-z0-9])' + String(t).toLowerCase().replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '([^a-z0-9]|$)').test(jdLow);
+    const topSkills = skillList.filter(hardSkill).filter((t) => !PRACTICE.test(t)).filter((s) => inJd(s)).slice(0, 3);
     // "Vulnerability Management" mid-sentence is a practice, not a name.
     // "Microservices" mid-sentence is a word, not a name; Java, Kubernetes stay.
     const NAMED = /^(?:Java|JavaScript|TypeScript|Python|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Kubernetes|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|GraphQL|FastAPI|Jenkins|Helm|ArgoCD|PyTorch|TensorFlow|Airflow|Tableau|Excel|Salesforce|Node\.js)$/;
@@ -809,7 +867,7 @@
       ? 'With hands-on experience in ' + (said.length > 1 ? said.slice(0, -1).join(', ') + ' and ' + said[said.length - 1] : said[0]) + ', I can take on this work at ' + (company || 'your team') + ' from the start.'
       : '';
     const right = /([^.]*\b(?:right to work|work authori[sz]|visa sponsorship|EU citizen)[^.]*\.)/i.exec(oldLetter || '');
-    const paras = [greet, p1, p2, p3, p4].filter(Boolean);
+    const paras = [greet, opener, p2, p3, p4].filter(Boolean);
     if (right) paras.push(right[1].trim());
     paras.push('I would welcome the opportunity to discuss how I can contribute.');
     paras.push('Sincerely,\n' + (x.name || cv.name || 'Maxmilliam Okafor'));
@@ -848,16 +906,26 @@
     // CV's own skills the posting asks for, then the old opener's areas.
     const weak = !lead && (/^\s*(background|experience|expertise|focus|specialis[ez]d?|career)\b/i.test(sentences[0] || '') || (sentences[0] || '').split(/\s+/).length < 7);
     if (weak && roles.length) {
-      const jd = String(x.jobDescription || '').toLowerCase();
+      let jd = String(x.jobDescription || '').toLowerCase();
+      // The role's text, not the employer's pitch ("Machine Learning" in
+      // ABBYY's company blurb is no ask of a treasury role).
+      try { const E = global.AiApplyEngine; const rt = E && typeof E.roleText === 'function' ? E.roleText(x.jobDescription || '') : ''; if (rt && rt.length > 200) jd = rt.toLowerCase(); } catch (e) {}
       const skillSec = cv.sections.find((q) => /SKILL/.test(q.title));
       const skills = skillSec ? skillSec.lines.filter((l) => !/^\s*languages?\b/i.test(l)).map((l) => l.replace(/^[^:]*:\s*/, '')).join(',').split(',').map((a) => a.trim()).filter((a) => a && a.length < 30 && !/\(|fluent|native|advanced/i.test(a)) : [];
       const hit = [];
-      skills.forEach((k) => { const kl = k.toLowerCase(); if (jd && kl.length > 1 && new RegExp('(^|[^a-z])' + kl.replace(/[.+*?^$()[\]{}|\\]/g, '\\$&') + '([^a-z]|$)').test(jd) && !hit.some((h) => h.toLowerCase() === kl)) hit.push(k); });
+      // EXPERIENCE IS CLAIMED ONLY WHERE THE CV SHOWS IT (ABBYY, 6 Dec 2026):
+      // "Cash Management" had been put in Skills to match the posting and
+      // the summary then said "7+ years of experience across ... Cash
+      // Management". An area counts only when the experience, projects or
+      // education say it, never because the Skills line does.
+      const shown = cv.sections.filter((q) => !/SKILL|SUMMARY|PROFILE/.test(q.title)).map((q) => q.lines.join(' ')).join(' ').toLowerCase();
+      skills.forEach((k) => { const kl = k.toLowerCase(); const re = new RegExp('(^|[^a-z])' + kl.replace(/[.+*?^$()[\]{}|\\]/g, '\\$&') + '([^a-z]|$)'); if (jd && kl.length > 1 && re.test(jd) && re.test(shown) && !hit.some((h) => h.toLowerCase() === kl)) hit.push(k); });
       const fromOld = ((/\b(?:background|experience|expertise) in\s+(.+?)\.?$/i.exec(sentences[0] || '') || [])[1] || '').trim();
-      const areas = (fromOld ? [fromOld] : []).concat(hit).slice(0, 3);
       const t0 = String(roles[0].role || 'Software Engineer');
       const who = t0.charAt(0) + t0.slice(1).toLowerCase().replace(/\b(ai|ml|aws|it|qa|ui|ux)\b/g, (m) => m.toUpperCase());
-      out[0] = who + (years >= 2 ? ' with ' + years + '+ years of experience' : '') + (areas.length ? ' across ' + list(areas) : '') + (companies.length ? ', at ' + list(companies) : '') + '.';
+      // "Software engineer ... across software engineering" says it twice.
+      const areas = (fromOld ? [fromOld] : []).concat(hit).filter((a) => !who.toLowerCase().includes(String(a).toLowerCase().replace(/ing$/, ''))).slice(0, 3);
+      out[0] = who + (years >= 2 ? ' with ' + years + '+ years of experience' : '') + (areas.length ? ' across ' + list(areas) : '') + (companies.length ? (areas.length ? ', at ' : ' at ') + list(companies) : '') + '.';
     }
     if (lead) {
       const who = lead[1].charAt(0) + lead[1].slice(1).toLowerCase();
@@ -866,6 +934,53 @@
     }
     // "Bringing this experience to the X role." talks about the CV, not the work.
     out = out.filter((q) => !/^\s*(?:now\s+)?bringing (?:this|that|my) experience\b/i.test(q) && !/\b(?:this|the) (?:cv|resume)\b/i.test(q));
+    // A SUMMARY WORTH READING, AI APPLY'S LENGTH (Max, 6 Dec 2026): AI
+    // Apply's n8n summary ran four sentences, the ABBYY one two. A summary
+    // under 50 words gains the CV's own strongest proof for THIS posting:
+    // the bullets that share most with the role's text, as written in the
+    // CV (no new fact), cut to their first clause, up to about 90 words.
+    {
+      const wc = (a) => a.join(' ').split(/\s+/).filter(Boolean).length;
+      let roleJd = String(x.jobDescription || '');
+      try { const E = global.AiApplyEngine; const rt = E && typeof E.roleText === 'function' ? E.roleText(roleJd) : ''; if (rt && rt.length > 200) roleJd = rt; } catch (e) {}
+      const STOPW = new Set(['about', 'after', 'their', 'there', 'which', 'while', 'would', 'where', 'other', 'these', 'those', 'being', 'every', 'using', 'across', 'within', 'before', 'rather', 'should', 'could', 'company', 'team', 'teams', 'work', 'role', 'years']);
+      const jw = new Map();
+      roleJd.toLowerCase().replace(/[a-z][a-z0-9+#.-]{3,}/g, (w) => { w = w.replace(/[.-]+$/, ''); if (!STOPW.has(w)) jw.set(w, (jw.get(w) || 0) + 1); return w; });
+      const stem = (w) => w.slice(0, 6);
+      const js = new Map(); jw.forEach((n, w) => js.set(stem(w), (js.get(stem(w)) || 0) + n));
+      const have = out.join(' ').toLowerCase();
+      const cands = [];
+      roles.forEach((r, ri) => (r.bullets || []).forEach((b) => {
+        const bw = Array.from(new Set(String(b).toLowerCase().match(/[a-z][a-z0-9+#]{3,}/g) || [])).filter((w) => !STOPW.has(w));
+        let sc = 0; bw.forEach((w) => { sc += Math.min(js.get(stem(w)) || 0, 3); });
+        if (/\d/.test(b)) sc += 1;
+        // The job's own kind of proof first: credit risk for a treasury
+        // role, services and APIs for a backend one (same table as the letter).
+        const ttl = String(x.jobTitle || '');
+        const kinds = DOMAIN.filter((d) => d.role.test(ttl));
+        if (kinds.some((d) => d.proof.test(b))) sc += 8;
+        else if (kinds.length && DOMAIN.some((d) => !kinds.includes(d) && d.proof.test(b))) sc -= 4;
+        sc -= ri * 0.5;
+        cands.push({ b: String(b).trim(), sc });
+      }));
+      cands.sort((a, b) => b.sc - a.sc);
+      const clause = (b) => {
+        let t = b.replace(/^[-•*]\s*/, '').replace(/\.$/, '');
+        const cut = t.search(/,\s+(?:and\s+)?(?:which|so that|so|enabling|ending|taking|making|reducing|cutting)\b/i);
+        if (cut > 40) t = t.slice(0, cut);
+        const w = t.split(/\s+/);
+        if (w.length > 34) t = w.slice(0, 34).join(' ').replace(/[,;:]?\s*\S*$/, '');
+        return t.replace(/[,;:\s]+$/, '') + '.';
+      };
+      for (const c of cands) {
+        if (wc(out) >= 50 || c.sc < 4) break;
+        const sentence = clause(c.b);
+        const key = sentence.toLowerCase().split(/\s+/).slice(0, 5).join(' ');
+        if (have.includes(key) || out.some((q) => q.toLowerCase().includes(key))) continue;
+        if (wc(out) + sentence.split(/\s+/).length > 95) continue;
+        out.push(sentence);
+      }
+    }
     const text = out.map((q) => q.trim()).join(' ');
     if (text === old) return { text: cvText, changed: false };
     const lines = String(cvText).split('\n');

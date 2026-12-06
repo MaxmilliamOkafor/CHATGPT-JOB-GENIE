@@ -1794,7 +1794,7 @@ class ATSTailor {
         if (engineCv) { g.cv = engineCv; g.engineCv = engineCv; }
         if (typeof AiApplyFormat !== 'undefined') {
           const job = this.currentJob || {};
-          try { if (g.cv && !engineCv) g.cv = AiApplyFormat.summary(g.cv, { jobDescription: job.description || job.jdText || '' }).text; } catch (e) { console.warn('[ATS Tailor] AI Apply summary skipped:', e && e.message); }
+          try { if (g.cv && !engineCv) g.cv = AiApplyFormat.summary(g.cv, { jobDescription: job.description || job.jdText || '', jobTitle: job.title || '' }).text; } catch (e) { console.warn('[ATS Tailor] AI Apply summary skipped:', e && e.message); }
           try {
             if (g.coverLetter && g.cv) {
               const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
@@ -10792,11 +10792,16 @@ class ATSTailor {
             /^[\s,;|]*[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ.'\- ]{1,60}(?:,\s*[A-Za-z]{2,30}){0,2}\s*[|,;]\s*/, ''
           );
           cvText = cvText.replace(phoneEmailRe, m[1] + applicationLocation + ' | ' + stripped);
+          // "(+353 87 426 1508" (ABBYY, 6 Dec 2026): a phone tidied from
+          // "(+353) 087 ..." kept its opening bracket. The contact lines
+          // carry the number bare.
+          cvText = cvText.split('\n').map((l, i) => (i < 6 ? l.replace(/\((\+\d{1,3})\)\s*0?(?=\d)/g, '$1 ').replace(/\((\+\d[\d \-]{6,}\d)(?!\s*\))/g, '$1') : l)).join('\n');
           this.generatedDocuments.cv = cvText;
           console.log('[ATS Tailor] CV header location set to:', applicationLocation);
         }
       }
 
+      if (this.generatedDocuments.cv) this.generatedDocuments.cv = this.educationAsProfile(this.nameLineOnly(this.generatedDocuments.cv));
       // TARGET TITLE, DIRECTLY UNDER THE NAME.
       //
       // The first thing a reviewer checks is the candidate's title
@@ -11742,6 +11747,41 @@ class ATSTailor {
   /**
    * Regenerate PDF via Supabase edge function
    */
+  // THE NAME LINE IS THE NAME, NOTHING ELSE (ABBYY, 6 Dec 2026): the CV
+  // opened "MAXMILLIAM OKAFOR, Master of Science". The server's degree
+  // wording turned a post-nominal "MSc" into words beside the name. A
+  // degree belongs in Education; the first line keeps only the name.
+  nameLineOnly(cv) {
+    const text = String(cv || '');
+    const lines = text.split('\n');
+    const i = lines.findIndex((l) => l.trim());
+    if (i < 0) return text;
+    const DEG = /\s*[,|·–-]\s*(?:(?:Master|Bachelor|Doctor) of [A-Za-z ]+|M\.?\s?Sc\.?|B\.?\s?Sc\.?|M\.?\s?A\.?|B\.?\s?A\.?|MBA|Ph\.?\s?D\.?|M\.?\s?Eng\.?|B\.?\s?Eng\.?|MS|BS|CPA|ACCA|CFA|PMP|CISSP|CEng)\b.*$/i;
+    const cut = lines[i].replace(DEG, '').replace(/[\s,|·]+$/, '');
+    if (cut && cut !== lines[i]) lines[i] = cut;
+    return lines.join('\n');
+  }
+
+  // ONE DEGREE STYLE, YOURS (ABBYY, 6 Dec 2026): Education read "Master of
+  // Science Artificial Intelligence and Machine Learning" over "BSc Computer
+  // Science", one spelled out without "in", the other abbreviated. Both
+  // are written as your profile writes them (MSc, BSc). A degree spelled
+  // out on purpose for a posting, "Master of Science (MSc) in ...", stays.
+  educationAsProfile(cv) {
+    const lines = String(cv || '').split('\n');
+    let inEdu = false;
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (/^EDUCATION\b/i.test(t)) { inEdu = true; continue; }
+      if (inEdu && /^[A-Z][A-Z &]{3,}$/.test(t)) inEdu = false;
+      if (!inEdu) continue;
+      lines[i] = lines[i]
+        .replace(/\bMaster of Science(?! \()(?: in)?\s+(?=[A-Z])/, 'MSc ')
+        .replace(/\bBachelor of Science(?! \()(?: in)?\s+(?=[A-Z])/, 'BSc ');
+    }
+    return lines.join('\n');
+  }
+
   async regeneratePDFViaBackend(textFormat, tailoredLocation) {
     try {
       if (!this.session?.access_token) {
@@ -11767,7 +11807,7 @@ class ATSTailor {
 
       console.log('[ATS Tailor] regeneratePDFViaBackend - Summary length:', professionalSummary.length);
 
-      const pdfSafeCvContent = this.dedupeSectionHeaders(this.generatedDocuments.cv || '');
+      const pdfSafeCvContent = this.dedupeSectionHeaders(this.educationAsProfile(this.nameLineOnly(this.generatedDocuments.cv || '')));
 
       const response = await fetch(`${SUPABASE_URL}/functions/v1/generate-pdf`, {
         method: 'POST',

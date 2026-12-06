@@ -3037,7 +3037,12 @@
       nl: 'netherlands', es: 'spain', it: 'italy', pt: 'portugal', br: 'brazil',
       ca: 'canada', au: 'australia', in: 'india', sg: 'singapore', ch: 'switzerland',
       be: 'belgium', at: 'austria', se: 'sweden', dk: 'denmark', fi: 'finland', no: 'norway',
-      pl: 'poland', lu: 'luxembourg', cz: 'czechia' };
+      pl: 'poland', lu: 'luxembourg', cz: 'czechia',
+      // "Budapest, HU" printed "Relocating to Budapest, Hu" (ABBYY, 6 Dec).
+      hu: 'hungary', ro: 'romania', gr: 'greece', bg: 'bulgaria', hr: 'croatia', sk: 'slovakia',
+      si: 'slovenia', ee: 'estonia', lv: 'latvia', lt: 'lithuania', cy: 'cyprus', mt: 'malta',
+      is: 'iceland', rs: 'serbia', ua: 'ukraine', tr: 'turkey', ae: 'united arab emirates',
+      il: 'israel', jp: 'japan', cn: 'china', hk: 'hong kong', nz: 'new zealand', za: 'south africa', mx: 'mexico' };
     const norm = (c) => ISO[c] || c;
     const COUNTRY_NAMES = new Set(Object.values(ISO).concat(['ireland', 'united kingdom', 'united states', 'germany', 'france',
       'netherlands', 'spain', 'italy', 'portugal', 'belgium', 'austria', 'sweden', 'denmark', 'finland', 'norway', 'poland',

@@ -158,6 +158,14 @@
     // GitHub; it led an AVEVA summary through GitHub Actions (6 Dec 2026).
     'github': /\bgithub\b(?!\s+copilot)/i,
     'embeddings': /\bembeddings?\b/i,
+    // "A number moved after a certification window opened" (ABBYY treasury,
+    // 6 Dec 2026) asked for no operating system: Windows is written with
+    // its capital, and never as "window(s)" of time.
+    'windows': /\bWindows\b/,
+    'microsoft windows': /\bWindows\b/,
+    // "The last control before cash leaves" is a payment control, not an
+    // audit: Audit only when the posting writes the word.
+    'audit': /\baudit/i,
     '.net': /(?:^|[\s(,])\.NET\b|\bASP\.NET\b|\bdotnet\b|\bC#/,
     'product design': /\bproduct design(?:er)?\b/i,
     'payments': /\bpayments? (?:industry|platform|processing|systems?|infrastructure|products?)\b|\bfintech\b|\bcard (?:schemes?|payments)\b/i,
@@ -265,6 +273,9 @@
     String(body || '').split('\n').forEach((line) => {
       const letters = line.replace(/[^A-Za-z]/g, '');
       if (letters.length > 6 && letters.replace(/[^A-Z]/g, '').length / letters.length > 0.6) return; // a heading in capitals
+      // The employer's client list ("client names such as DHL, FDA, DMV
+      // ... H&R BLOCK", ABBYY 6 Dec 2026) names customers, not skills.
+      if (/\bnames such as\b|\b(?:clients?|customers?)\b[^.]{0,60}\b(?:such as|including|include)\b|\bfortune\s+500\b/i.test(line)) return;
       const re = /(?:^|[\s(,;:/])((?:[a-z]?[A-Z]{3,6}[a-z]?\+?(?: (?:[A-Z]{2,6}|\d{1,5})(?![\w/]))?)|(?:[A-Z][a-z]+[A-Z][A-Za-z]+))(?=$|[\s),;:./])/g;
       let m;
       while ((m = re.exec(line))) {
