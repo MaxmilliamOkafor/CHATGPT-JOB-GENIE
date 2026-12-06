@@ -563,7 +563,10 @@
         }));
         const flat = [];
         const seen2 = new Set();
-        const put = (x) => { const v = String(x || '').trim(); const k = tight(v).replace(/s$/, ''); if (!v || seen2.has(k)) return; seen2.add(k); flat.push(v); };
+        // "Agile, Scrum, Agile/Scrum" says one thing three times (AVEVA,
+        // 6 Dec 2026): a pair is skipped when both halves are listed.
+        const pairDup = (v) => { const m = /^([^/]+)\/([^/]+)$/.exec(v); return !!m && [...all, ...coreItems].some((y) => tight(y) === tight(m[1])) && [...all, ...coreItems].some((y) => tight(y) === tight(m[2])); };
+        const put = (x) => { const v = String(x || '').trim(); const k = tight(v).replace(/s$/, ''); if (!v || seen2.has(k) || pairDup(v)) return; seen2.add(k); flat.push(v); };
         coreItems.forEach(put);
         all.filter(inJd).forEach(put);
         // The rest kept together by kind: code, cloud, data and ML, tools,
@@ -596,7 +599,7 @@
         // "Software engineer with 9+ years of experience in software
         // engineering": the job's own name is no skill (PTC, 6 Dec 2026).
         const SAYSNOTHING = /^(?:software engineering|software development|engineering|development|programming|coding)$/i;
-        const top = mustFirst(backedTerms.filter((k) => !SOFT.has(k) && !SAYSNOTHING.test(String(k).trim()) && !WAYS.test(String(k).trim())), jd).slice(0, 3).map(prose);
+        const top = mustFirst(backedTerms.filter((k) => !SOFT.has(k) && !SAYSNOTHING.test(String(k).trim()) && !WAYS.test(String(k).trim())), jd).slice(0, 3).map(prose).map((k) => (k === 'API' ? 'APIs' : k));
         const own = /^((?:[A-Z][a-z]+ )?(?:[A-Za-z]+ ){0,2}(?:engineer|developer|architect|manager|analyst|scientist|consultant|designer|specialist|lead|leader|professional|administrator|officer|nurse|accountant|executive))\b/i.exec(txt);
         const fromRole = roles.length ? String(roles[0].title || '').replace(/\s*\(.*?\)\s*/g, ' ').trim() : '';
         const nounRaw = own ? own[1] : (fromRole && fromRole.split(' ').length <= 4 ? fromRole : 'Professional');

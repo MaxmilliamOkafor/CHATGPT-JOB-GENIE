@@ -723,7 +723,7 @@
     // count most: one shared word ("detection") can be a different job.
     const bi = new Set();
     for (let n = 0; n < jdWords.length - 1; n++) if (!STOP.has(jdWords[n]) && !STOP.has(jdWords[n + 1])) bi.add(jdWords[n] + ' ' + jdWords[n + 1]);
-    const NEED_ALIAS = { api: 'apis?|rest|endpoints?', 'ci/cd': 'ci\\/cd|github actions|argocd|jenkins|pipelines?', 'back end': 'back[- ]?end', backend: 'back[- ]?end' };
+    const NEED_ALIAS = { api: 'apis?|rest|endpoints?', apis: 'apis?|rest|endpoints?', 'ci/cd': 'ci\\/cd|github actions|argocd|jenkins|pipelines?', 'back end': 'back[- ]?end', backend: 'back[- ]?end' };
     // What the job centres on: the opener's needs, else the posting's most
     // frequent terms the CV also shows.
     const cvText = String(x.cv || '').toLowerCase();
@@ -740,6 +740,8 @@
       .map((k) => (/^[A-Z]{2,}(?:\s+[A-Z][a-z]+)+$/.test(k) ? k.split(' ')[0] + ' ' + k.split(' ').slice(1).join(' ').toLowerCase() : k))
       .map((k) => /^[A-Z]{2,}\s+[a-z]/.test(k) ? k : /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python|Java|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|Salesforce|Workday|SAP|Oracle|Excel|Tableau|Power BI)\b/.test(k) ? k : k.toLowerCase()) : [];
     const joinN = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+    // "backend and API" reads "backend and APIs" (AVEVA, 6 Dec 2026).
+    engineNeeds.forEach((k, n) => { if (k === 'API') engineNeeds[n] = 'APIs'; });
     let need = (engineNeeds.length >= 2 ? joinN(engineNeeds) : '') || jdNeeds(x.jobDescription, x.cv || '', x.jobTitle, company) || needsOf(oldLetter);
     // The needs the letter names in its opener are the ones its proof
     // must show (McKesson, 6 Dec 2026).

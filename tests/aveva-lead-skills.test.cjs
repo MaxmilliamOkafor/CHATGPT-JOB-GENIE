@@ -25,5 +25,6 @@ t('"backend and API" reads "APIs"', !/\band API,/.test(letter), (letter.match(/W
 const kw = E.keywords(jd, { title: 'Senior Software Engineer, Core AI Services', company: 'AVEVA', limit: 18 });
 t('"GitHub Copilot" is no ask for GitHub', !kw.includes('GitHub'), kw.join(', '));
 t('...but a posting that asks for GitHub still gets it', E.keywords('Requirements\n- Experience with GitHub and pull request workflows, CI/CD and Kubernetes.', { title: 'Software Engineer', limit: 18 }).includes('GitHub'), E.keywords('Requirements\n- Experience with GitHub and pull request workflows, CI/CD and Kubernetes.', { title: 'Software Engineer', limit: 18 }).join(', '));
+t('the opener says APIs, not API', !/\band API, the work/.test(letter), open);
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
 process.exit(FAIL ? 1 : 0);
