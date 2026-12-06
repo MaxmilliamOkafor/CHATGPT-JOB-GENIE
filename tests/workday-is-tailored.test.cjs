@@ -128,6 +128,10 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     t('"Galway, IE" is in Ireland: Yes', AC2.yesNoFor(q, P('Galway, IE')) === 'Yes', AC2.yesNoFor(q, P('Galway, IE')));
     t('a job in Austin, TX is not answered Yes for an EU citizen', AC2.yesNoFor(q, P('Austin, TX')) !== 'Yes', AC2.yesNoFor(q, P('Austin, TX')));
   }
+  {
+    const WE2 = read('workday-engine.js');
+    t('"EU Citizen" never picks "EU Citizen (Lithuania)": a country you never named is not close', /A COUNTRY YOU NEVER NAMED/.test(WE2) && /citizen\|national\|passport\|resident/.test(WE2), 'missing');
+  }
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   process.exit(FAIL ? 1 : 0);
 })();

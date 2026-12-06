@@ -355,10 +355,25 @@
     t = t.normalize('NFD').replace(/\p{M}+/gu, '');
     return t.replace(/[^\p{L}\p{N}+ ]+/gu, ' ').replace(/\s+/g, ' ').trim();
   }
+  // A COUNTRY YOU NEVER NAMED (McKesson, 6 Dec 2026): "EU Citizen" picked
+  // "EU Citizen (Lithuania)", the first of one option per country. An
+  // option that adds a country in brackets is only close when you named it.
+  const COUNTRY_IN_BRACKETS = /\((?:austria|belgium|bulgaria|croatia|cyprus|czech(?:ia| republic)?|denmark|estonia|finland|france|germany|greece|hungary|ireland|italy|latvia|lithuania|luxembourg|malta|netherlands|poland|portugal|romania|slovakia|slovenia|spain|sweden|united kingdom|uk|united states|usa|us|canada|india|china|brazil|mexico|nigeria|switzerland|norway|iceland)\)\s*$/i;
   function similarity(a, b) {
     const x = norm(a), y = norm(b);
     if (!x || !y) return 0;
     if (x === y) return 1;
+    for (const [w, o] of [[a, b], [b, a]]) {
+      const m = COUNTRY_IN_BRACKETS.exec(String(o || ''));
+      if (m && !new RegExp(m[0].replace(/[()\s]/g, '').replace(/[.*+?^${}|[\]\\]/g, '\\$&'), 'i').test(String(w || ''))
+        && norm(String(o).replace(COUNTRY_IN_BRACKETS, '')).length) {
+        const rest = norm(String(o).replace(COUNTRY_IN_BRACKETS, ''));
+        // "White (Ireland)" for "White" on an Irish form is still the same
+        // answer when every option carries the form's own country: only a
+        // citizenship-like option is held back.
+        if (/citizen|national|passport|resident/i.test(rest) && (rest === norm(w) || rest.startsWith(norm(w)) || norm(w).startsWith(rest))) return 0.4;
+      }
+    }
     // "AWS" is "Amazon Web Services (AWS)", its own short form, before it
     // is "AWS Lambda", which only starts with it.
     const alias = (s) => norm((String(s || '').match(/\(([^()]{2,30})\)\s*$/) || [])[1] || '');
