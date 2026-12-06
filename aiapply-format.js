@@ -734,7 +734,8 @@
     // A job title is not a skill: "it centres on software engineer, Java
     // and API" (McKesson, 6 Dec 2026).
     const ROLEN = /\b(?:engineer|developer|architect|manager|analyst|consultant|scientist|designer|specialist|lead|director)s?$/i;
-    const engineNeeds = Array.isArray(x.needs) ? x.needs.filter((k) => !SOFTN.test(k) && !ROLEN.test(String(k).trim()) && !GENERIC.test(String(k).trim()) && !PRACTICE.test(String(k).trim())).slice(0, 3)
+    const MF = (typeof global !== 'undefined' && global.AiApplyEngine && global.AiApplyEngine.mustFirst) || ((t) => t);
+    const engineNeeds = Array.isArray(x.needs) ? MF(x.needs, x.jobDescription || '').filter((k) => !SOFTN.test(k) && !ROLEN.test(String(k).trim()) && !GENERIC.test(String(k).trim()) && !PRACTICE.test(String(k).trim())).slice(0, 3)
       .map((k) => /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python|Java|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|Salesforce|Workday|SAP|Oracle|Excel|Tableau|Power BI)\b/.test(k) ? k : k.toLowerCase()) : [];
     const joinN = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
     let need = (engineNeeds.length >= 2 ? joinN(engineNeeds) : '') || jdNeeds(x.jobDescription, x.cv || '', x.jobTitle, company) || needsOf(oldLetter);

@@ -96,6 +96,26 @@
     }
     return out.join('\n');
   }
+  // THE POSTING'S MUST-HAVES FIRST (Workday, 6 Dec 2026): "incident
+  // response" led a summary for an AI backend role because the blurb talks
+  // of incidents; Java and distributed systems were the basic asks.
+  function basicAsks(jd) {
+    const lines = roleText(jd).split('\n');
+    const at = lines.findIndex((l) => l.length < 70 && /^(?:basic qualifications|minimum qualifications|required qualifications|requirements|must[- ]haves?|what you'?ll need|what we'?re looking for|you have|about you)\b/i.test(l));
+    if (at < 0) return '';
+    const out = [];
+    for (let i = at + 1; i < lines.length; i++) {
+      if (lines[i].length < 70 && /^(?:other|preferred|nice[- ]to[- ]haves?|bonus|desired|additional|pluses)\b/i.test(lines[i])) break;
+      out.push(lines[i]);
+    }
+    return out.join('\n');
+  }
+  function mustFirst(terms, jd) {
+    const basic = lc(basicAsks(jd));
+    if (!basic) return terms.slice();
+    const inBasic = (t) => { const p = (PHRASES.find((x) => x[0] === t) || [])[1]; return p ? p.test(basic) : basic.includes(lc(t)); };
+    return terms.map((t, i) => ({ t, i, b: inBasic(t) ? 0 : 1 })).sort((a, b) => a.b - b.b || a.i - b.i).map((x) => x.t);
+  }
   // The strap-line under the title ("Developer Productivity · AI Coding Agents").
   function strapline(jd) {
     const l = String(jd || '').replace(EMOJI, '').split('\n').map((x) => x.trim())
@@ -353,7 +373,8 @@
   const isPast = (verb) => /ed$/i.test(verb) || PAST_IRREG.has(lc(verb));
   const LEADS_PAST = ['Drove', 'Strengthened', 'Advanced', 'Led'];
   const LEADS_NOW = ['Drive', 'Strengthen', 'Advance', 'Lead'];
-  const prose = (t) => (/^[A-Z0-9/&+.-]{2,8}$|[a-z][A-Z]|^[A-Z][a-z]+[A-Z]|GitHub|TypeScript|JavaScript|Node\.js|Kubernetes|Terraform|AI\b/.test(t) ? t : lc(t));
+  // Names keep their capitals: "incident response, Java and SaaS", never "java".
+  const prose = (t) => (/^[A-Z0-9/&+.-]{2,8}$|[a-z][A-Z]|^[A-Z][a-z]+[A-Z]|GitHub|TypeScript|JavaScript|Node\.js|Kubernetes|Terraform|AI\b|^(?:Java|Kotlin|Scala|Python|Go|Rust|Ruby|Swift|React|Angular|Vue|Azure|Docker|Spark|Kafka|Linux|PyTorch|TensorFlow|Spring(?: Boot)?|Airflow|Snowflake|Databricks|Salesforce|Tableau|Excel|Helm|Jenkins|ArgoCD|Grafana|Prometheus|Datadog|PostgreSQL|MongoDB|Redis|GraphQL|FastAPI|Django|Flask|Rails)\b/.test(t) ? t : lc(t));
   const joinAnd = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
 
   // "Replaced Jenkins with..." -> "Drove CI/CD and developer productivity by replacing Jenkins with..."
@@ -562,7 +583,7 @@
         // "Software engineer with 9+ years of experience in software
         // engineering": the job's own name is no skill (PTC, 6 Dec 2026).
         const SAYSNOTHING = /^(?:software engineering|software development|engineering|development|programming|coding)$/i;
-        const top = backedTerms.filter((k) => !SOFT.has(k) && !SAYSNOTHING.test(String(k).trim())).slice(0, 3).map(prose);
+        const top = mustFirst(backedTerms.filter((k) => !SOFT.has(k) && !SAYSNOTHING.test(String(k).trim())), jd).slice(0, 3).map(prose);
         const own = /^((?:[A-Z][a-z]+ )?(?:[A-Za-z]+ ){0,2}(?:engineer|developer|architect|manager|analyst|scientist|consultant|designer|specialist|lead|leader|professional|administrator|officer|nurse|accountant|executive))\b/i.exec(txt);
         const fromRole = roles.length ? String(roles[0].title || '').replace(/\s*\(.*?\)\s*/g, ' ').trim() : '';
         const nounRaw = own ? own[1] : (fromRole && fromRole.split(' ').length <= 4 ? fromRole : 'Professional');
@@ -577,7 +598,7 @@
         // The proof: the bullet that best proves the first keyword, as one sentence.
         const pool = [].concat(...roles.map((r) => (r.bullets || []).map(cleanBullet))).filter(Boolean);
         if (!pool.length) secs.forEach((x) => x.lines.forEach((l) => { const m = BUL.exec(l); if (m) pool.push(cleanBullet(m[2])); }));
-        const lead = backedTerms.filter((k) => !SOFT.has(k) && !SAYSNOTHING.test(String(k).trim()));
+        const lead = mustFirst(backedTerms.filter((k) => !SOFT.has(k) && !SAYSNOTHING.test(String(k).trim())), jd);
         let proof = '';
         for (const k of lead) {
           const b = pool.find((x) => proves(x.split(/,\s|;\s|\.\s/)[0], k));
@@ -585,13 +606,19 @@
             const m = /^([A-Z][a-z]+)(\s+(?:up|out)\b)?\s+(.*)$/.exec(b);
             proof = m && !/^(?:by|and|the|a|an)$/i.test(m[1]) ? 'Track record includes ' + gerund(m[1]) + (m[2] || '') + ' ' + m[3].replace(/\bthe client\b/, 'a client')
               // One tense: "raising X and adding Y", never "raising X and added Y".
-              .replace(/\b(and|then) (?!(?:need|feed|seed|speed|shed|bed|red|breed|proceed|exceed|succeed)\b)([a-z]{3,}ed)\b(?=\s+[a-z])/, (all, c, v) => { try { return c + ' ' + gerund(v.charAt(0).toUpperCase() + v.slice(1)).toLowerCase(); } catch (e) { return all; } }) : b;
+              .replace(/\b(and|then) (?!(?:need|feed|seed|speed|shed|bed|red|breed|proceed|exceed|succeed)\b)([a-z]{3,}ed)\b(?=\s+[a-z])/, (all, c, v) => { try { return c + ' ' + gerund(v.charAt(0).toUpperCase() + v.slice(1)).toLowerCase(); } catch (e) { return all; } })
+              // "holding X, wrote Y, and led Z" reads "holding X, writing Y,
+              // and leading Z" (Workday, 6 Dec 2026).
+              .replace(/(,\s+(?:and\s+)?|\s+and\s+)(wrote|rewrote|led|built|rebuilt|ran|held|made|took|drove|brought|taught|kept|grew|won)\b(?=\s+[a-z])/g, (all, j, v) => j + gerund(v))
+              .replace(/(,\s+and\s+)(?!(?:need|feed|seed|speed|shed|bed|red|breed|proceed|exceed|succeed|based)\b)([a-z]{3,}ed)\b(?=\s+[a-z])/g, (all, j, v) => j + gerund(v)) : b;
             break;
           }
         }
         proof = proof.split(/(?<=[a-z0-9)])\.\s+(?=[A-Z])/)[0].replace(/\s*\.?\s*$/, '.');
         const jdl = lc(roleText(jd));
-        const tech = skills.filter((x) => x.length > 1 && new RegExp('(?:^|[^a-z0-9])' + lc(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z0-9])').test(jdl)).slice(0, 3);
+        // "Combines hands-on Java, Mentoring and SaaS delivery with mentoring":
+        // a soft skill is never hands-on tech (Workday, 6 Dec 2026).
+        const tech = skills.filter((x) => x.length > 1 && !SOFT.has(x) && ![...SOFT].some((sv) => lc(sv) === lc(x)) && !/^(?:mentoring|mentorship|leadership|communication|collaboration|stakeholder management)$/i.test(x) && new RegExp('(?:^|[^a-z0-9])' + lc(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z0-9])').test(jdl)).slice(0, 3);
         const soft = backedTerms.filter((k) => SOFT.has(k) && !top.includes(prose(k))).slice(0, 3).map(prose);
         const closing = tech.length >= 2 && soft.length ? 'Combines hands-on ' + joinAnd(tech) + ' delivery with ' + joinAnd(soft) + '.' : '';
         const out = top.length ? [s1, proof, closing].filter((x) => x && x !== '.') : [txt];
@@ -620,7 +647,7 @@
     const out = pastOf(m[1]) + rest;
     return out.charAt(0).toUpperCase() + out.slice(1);
   }
-  const api = { roleText, strapline, keywords, cleanBullet, weave, unweave, gerund, tailor };
+  const api = { roleText, basicAsks, mustFirst, strapline, keywords, cleanBullet, weave, unweave, gerund, tailor };
   global.AiApplyEngine = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

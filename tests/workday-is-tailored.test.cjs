@@ -112,6 +112,11 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     t('..."About You" is the asks, not the end', /JVM-based language/.test(E2.roleText(OJ)), 'cut');
     const F2 = require(path.join(DIR, 'aiapply-format.js'));
     const L3 = F2.letter('', { cv: read('tests/fixtures/ptc-cv.txt'), jobTitle: 'Senior Software Engineer, Workday Orchestrate AI Engineering', company: 'Workday', jobDescription: OJ }).text;
+    const WT = E2.tailor(read('tests/fixtures/workday-cv.txt'), OJ, { title: 'Senior Software Engineer, Workday Orchestrate AI Engineering', company: 'Workday', profile: JSON.parse(read('tests/fixtures-profile-experience.json')) });
+    const WSUM = WT.text.split('\n')[WT.text.split('\n').indexOf('PROFESSIONAL SUMMARY') + 1];
+    t('the posting\'s basic asks lead the summary (Java, distributed systems), not the blurb\'s incidents', /experience in Java, distributed systems/.test(WSUM), WSUM);
+    t('...one verb form ("holding X, writing Y, and leading Z")', !/, wrote |, and led /.test(WSUM), WSUM);
+    t('...names keep their capitals and a soft skill is never hands-on tech', !/\bjava\b/.test(WSUM) && !/hands-on[^.]*Mentoring/.test(WSUM), WSUM);
     t('the employer and "availability" are never what the job centres on', !/centres on[^.]*\b(?:workday|availability)\b/i.test(L3), L3.split('\n\n')[1]);
   }
   t('a page with password boxes is the account step, never a form question', /if \(passwordFields\(\)\.length && !\(W && W\.isWizard && W\.isWizard\(\)\)\) return authStep\(o\);/.test(read('apply-engine.js')), 'missing');
