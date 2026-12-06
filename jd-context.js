@@ -308,6 +308,13 @@
     'submit', 'submit application', 'career', 'careers', 'job', 'jobs',
     'login', 'log in', 'sign in', 'signin', 'sign up', 'signup', 'register',
     'create account', 'candidate portal', 'thank you', 'home', 'untitled',
+    // Workday's account and step headings (AVEVA, 6 Dec 2026: the letter
+    // read "I am applying for the Forgot Password role at Aveva").
+    'forgot (?:your )?password\\??', 'reset (?:your )?password', 'password reset', 'change password',
+    'create (?:an )?account', 'sign in to apply', 'my account', 'account', 'welcome back', 'welcome',
+    'verify (?:your )?(?:email|account)', 'email verification', 'verification', 'two-step verification',
+    'my information', 'my experience', 'application questions', 'voluntary disclosures', 'self[- ]identify',
+    'review', 'review and submit', 'start your application', 'autofill with resume', 'apply manually',
   ].join('|') + ')$', 'i');
 
   function _usable(v) {
@@ -326,7 +333,10 @@
     // the job's identity: the form page's own title is "Apply" and its
     // company is guessed from a hostname like recruiting.paylocity.com.
     // On a posting page the live page wins, as it should.
-    const preferRemembered = !!o.isApplicationPage;
+    // A page whose own heading is furniture ("Forgot Password") is no
+    // posting either: the remembered job names it, company included.
+    const furniture = !!String(f.title || '').trim() && PAGE_LABEL.test(String(f.title).trim());
+    const preferRemembered = !!o.isApplicationPage || furniture;
     const pick = (a, b) => {
       const A = _usable(a), B = _usable(b);
       return preferRemembered ? (B || A || '') : (A || B || '');

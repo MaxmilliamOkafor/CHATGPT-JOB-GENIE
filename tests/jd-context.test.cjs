@@ -304,6 +304,15 @@ const THIN = { title: 'Apply', company: '', location: '', description: '', url: 
   t('back on the sign-in page the remembered posting is used, not the cookie text',
     back.description === REAL, String(back.description).slice(0, 80));
 
+  console.log('\nA WORKDAY ACCOUNT HEADING IS NEVER THE JOB (AVEVA "Forgot Password")');
+  const POSTED = { title: 'Senior Software Engineer, Core AI Services', company: 'AVEVA', description: 'Design, build and maintain cloud-native services. '.repeat(10) };
+  for (const h of ['Forgot Password', 'Forgot your password?', 'Create Account', 'Sign In', 'Verify your email', 'My Information', 'Voluntary Disclosures', 'Review']) {
+    const m = JC.merge({ title: h, company: 'Aveva', description: '' }, POSTED, {});
+    t('"' + h + '" keeps the posting title and company', m.title === POSTED.title && m.company === 'AVEVA', m.title + ' @ ' + m.company);
+  }
+  const live = JC.merge({ title: 'Staff Engineer', company: 'Acme', description: 'x'.repeat(400) }, POSTED, {});
+  t('a real posting page still wins on its own page', live.title === 'Staff Engineer' && live.company === 'Acme', live.title);
+
   console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
   process.exit(FAIL ? 1 : 0);
 })();
