@@ -669,7 +669,8 @@
 
   // ── SAVED ANSWERS, MATCHED BY THE QUESTION'S WORDING ─────────────────
   const STOP = new Set('a an the and or of to for in on at is are you your do does have has with this that what why how please describe tell us about be will would can our we'.split(' '));
-  const words = (s) => new Set(String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !STOP.has(w)));
+  // A single digit counts: "Address Line 3" is not "Address Line 1".
+  const words = (s) => new Set(String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => (w.length > 1 || /^\d$/.test(w)) && !STOP.has(w)));
   function similarity(a, b) {
     const A = words(a), B = words(b);
     if (!A.size || !B.size) return 0;
@@ -678,6 +679,9 @@
     return both / (A.size + B.size - both);
   }
   function savedAnswerFor(label, saved) {
+    // Who you are and where you live come from your profile, never from an
+    // answer saved for a look-alike question.
+    if (/password|e-?mail|phone|first name|last name|full name|address|postcode|postal|zip|county|province|city/i.test(String(label || ''))) return null;
     let best = null, score = 0;
     for (const [q, a] of Object.entries(saved || {})) {
       if (!a) continue;

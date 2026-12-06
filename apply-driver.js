@@ -23,7 +23,9 @@
   const K_ACCOUNT = 'jg_ats_account';     // { email, password }
   const K_KNOWN = 'jg_ats_accounts';      // employer key -> when the account was made
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const RANK = { done: 6, form: 5, verify: 4, auth: 3, board: 2, jd: 2, blocked: 1 };
+  // A page kind missing here ranked below "blocked", so an empty sub-frame
+  // won over Oracle's email step on the page itself (Dell, 6 Dec 2026).
+  const RANK = { done: 6, form: 5, verify: 4, 'email-start': 3, auth: 3, board: 2, jd: 2, blocked: 1 };
   const K_SUBMITTED = 'jg_submitted';     // posting -> when Job Genie submitted it
   const K_AUTO = 'jg_auto_submit';        // false turns submitting off
 
@@ -89,7 +91,8 @@
   async function probe(tabId) {
     const all = await inFrames(tabId, () => (window.JGApplyEngine ? window.JGApplyEngine.probe() : null));
     const seen = all.filter((x) => x.result);
-    seen.sort((a, b) => (RANK[b.result.kind] || 0) - (RANK[a.result.kind] || 0) || (a.frameId - b.frameId));
+    const rank = (k) => (k in RANK ? RANK[k] : 1.5); // a known page beats "nothing here"
+    seen.sort((a, b) => rank(b.result.kind) - rank(a.result.kind) || (a.frameId - b.frameId));
     return seen[0] || null;
   }
 

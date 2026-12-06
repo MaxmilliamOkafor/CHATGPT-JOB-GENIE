@@ -31,5 +31,7 @@ const E = w.JGApplyEngine;
   t('Next pressed', nexted >= 1, nexted);
   const r2 = await E.step({ account: { email: '', password: '' } });
   t('no email anywhere: asks for one, never guesses', r2.state === 'moved' || r2.state === 'needs-you', JSON.stringify(r2));
+  const D = fs.readFileSync(path.join(__dirname, '..', 'apply-driver.js'), 'utf8');
+  t('the driver prefers the email step over an empty sub-frame', /'email-start': 3/.test(D) && /k in RANK \? RANK\[k\] : 1\.5/.test(D));
   console.log('\n'+PASS+' passed, '+FAIL+' failed'); process.exit(FAIL?1:0);
 })();

@@ -1030,7 +1030,11 @@
     if (/\b(state|province|region|county)\b/.test(l)
         && !/country|nationality|citizenship/.test(l)
         && !/please state|stated\b|state[sd] (the|your|why|how|what|any)/.test(l)) {
-      return P.state || '';
+      // "Dublin, IE" is a place, not a county: the county alone. An Irish
+      // address has a county and no province (Oracle asks both, Dell).
+      const st = String(P.state || '').replace(/,\s*[A-Z]{2,3}\s*$/, '').trim();
+      if (/\bprovince\b/.test(l) && !/county|state/.test(l) && /^ireland$/i.test(String(_country(P) || ''))) return '';
+      return st;
     }
     // ORACLE CLOUD: postcode SW1W 0RH, as you asked (its postcode list did
     // not find the Eircode). A postcode saved for Oracle in your profile
@@ -1045,6 +1049,10 @@
       && (/united states/i.test(String(P._jobLocation || '')) || /\bU\.?S\.?A?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(String(P._jobLocation || '')))
       && authorisedForQuestion('Are you legally authorised to work in the United States?', P) === 'Yes') return 'United States';
     if (/country/.test(l) && !/code|phone|dial/.test(l)) return _country(P);
+    // Lines 3 and 4 (and any other numbered line) are extra lines, left
+    // empty: the catch-all put the street in all of them (Oracle, Dell,
+    // 6 Dec 2026).
+    if (/address\s*(?:line)?\s*[3-9]\b|\bline [3-9]\b/.test(l)) return '';
     if (/address|street/.test(l) && !/e ?mail/.test(l)) return P.address || '';
     // Location FIELDS only -- not eligibility questions mentioning "location".
     if (/location|where .*(you|do you) (live|based|located|reside)|where are you|based in|current.?residence/.test(l) && !/authoriz|authoris|sponsor|relocat|eligib|stated|willing/.test(l)) {
@@ -2703,7 +2711,10 @@
         for (const x of others) {
           let t = '';
           if (x.tagName === 'SELECT') t = (x.options && x.selectedIndex >= 0 && x.options[x.selectedIndex]) ? (x.options[x.selectedIndex].text + ' ' + x.value) : x.value;
-          else if (x.tagName === 'INPUT') { if (x.type === 'hidden' || /phone|tel/i.test(x.type + ' ' + (x.name || ''))) continue; t = x.value; }
+          // Oracle's code picker is an input named "phoneNumber" holding
+          // "+353" (Dell, 6 Dec 2026): skipped for its name, the number went
+          // in as +353… beside it and Oracle said "Enter a valid number".
+          else if (x.tagName === 'INPUT') { if (x.type === 'hidden' || x.type === 'tel' || (/phone|tel/i.test(x.name || '') && !/^\s*\+\d{1,4}\s*$/.test(x.value || ''))) continue; t = x.value; }
           else t = _ownText(x) || x.getAttribute('aria-label') || x.getAttribute('title') || '';
           const m = String(t || '').match(/(?:^|[^\d+])\+\s?(\d{1,4})(?!\d)/) || String(t || '').trim().match(/^\+?(\d{1,4})$/);
           if (m && x.tagName !== 'INPUT') return '+' + m[1];
