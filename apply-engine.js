@@ -786,7 +786,7 @@
     const picked = () => box.getAttribute('aria-invalid') !== 'true' && !!norm(box.value) && !/required/i.test((document.getElementById(box.getAttribute('aria-describedby') || '') || {}).textContent || '');
     if (picked() && box.dataset.jgPostcode) return false;
     const own = String(P.postal_code || P.zip_code || P.zip || '').trim().toUpperCase();
-    const chosen = String(P.oracle_postal_code || 'SW1W 0RH').trim().toUpperCase();
+    const chosen = String(P.oracle_postal_code || '').trim().toUpperCase();
     const area = (own.match(/^[A-Z]\d[\dW]/) || [])[0] || '';
     const tries = [[own, 'exact'], [chosen, 'exact'], [area, 'first']].filter((x) => x[0]);
     for (const [q, how] of tries) {

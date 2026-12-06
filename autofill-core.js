@@ -1036,10 +1036,10 @@
       if (/\bprovince\b/.test(l) && !/county|state/.test(l) && /^ireland$/i.test(String(_country(P) || ''))) return '';
       return st;
     }
-    // ORACLE CLOUD: postcode SW1W 0RH, as you asked (its postcode list did
-    // not find the Eircode). A postcode saved for Oracle in your profile
-    // (oracle_postal_code) takes its place.
-    if (/zip|postal|eircode|post.?code/.test(l) && typeof location !== 'undefined' && (/(^|\.)oraclecloud\.com$/i.test(location.hostname || '') || /^\/hcmUI\/CandidateExperience\//i.test(location.pathname || ''))) return P.oracle_postal_code || 'SW1W 0RH';
+    // ORACLE CLOUD: the postcode in your profile (Eircode/postcode on the
+    // website) comes first, as you asked (6 Dec 2026). A postcode saved
+    // for Oracle only (oracle_postal_code) is the fallback; no fixed code.
+    if (/zip|postal|eircode|post.?code/.test(l) && typeof location !== 'undefined' && (/(^|\.)oraclecloud\.com$/i.test(location.hostname || '') || /^\/hcmUI\/CandidateExperience\//i.test(location.pathname || ''))) return P.postal_code || P.zip || P.oracle_postal_code || '';
     if (/zip|postal|eircode|post.?code/.test(l)) return P.postal_code || P.zip || '';
     if (/nationality|citizenship/.test(l)) return P.nationality || P.citizenship || '';
     // "Please choose the country in which you are located" on a US role
@@ -1440,6 +1440,44 @@
         && /citizen|national|resident|residency|reside|live|born/.test(l)) {
       const mine = _norm([P.citizenship, P.nationality, P.country, P.state].filter(Boolean).join(' '));
       return /\b(?:cuba|cuban|iran|iranian|north korea|syria|syrian|crimea|donetsk|luhansk|dprk)\b/.test(mine) ? '' : 'No';
+    }
+    // YOUR EMPLOYER'S TIES TO THE HIRING COMPANY (Dell on Oracle, 6 Dec
+    // 2026): "Is your current employer a reseller of Dell?", "...has a
+    // relationship with Dell involving the delivery of services?", "Are
+    // Dell personnel on site at your employer's facilities?". The last
+    // one read as a question about working on site and was answered Yes.
+    // No, unless the hiring company is in your own work history (then it
+    // is yours to answer).
+    if (/\b(?:your|my) (?:current |present |previous |past |former )?employer\b/.test(l)
+        && /\b(?:reseller|resell|partner|supplier|vendor|distributor|relationship|delivery of services|services (?:that|which)|personnel|staff|employees? (?:of|from)|on ?site|facilities|contract(?:or)? with)\b/.test(l)
+        && !/\b(?:aware (?:that|of) (?:you|your application)|know (?:that )?you are (?:applying|looking))\b/.test(l)) {
+      const co = _norm(String(P._company || '').replace(/\b(?:inc|ltd|llc|plc|technologies|corporation|corp|group)\b\.?/gi, ''));
+      const exp = P.professional_experience || P.professionalExperience || [];
+      const mine = Array.isArray(exp) && co && co.length > 2 && exp.some((j) => _norm(j && (j.company || j.employer) || '').indexOf(co) !== -1);
+      return mine ? '' : 'No';
+    }
+    // "Are you a recent graduate (less than 3 years since you completed
+    // your most recent degree)?": from the latest graduation year on the
+    // profile. No year: unanswered.
+    if (/\brecent(?:ly)? (?:graduate|grad|graduated)\b|\bgraduated (?:in|within) the (?:last|past)\b/.test(l)) {
+      const ys = [];
+      const ed = P.education || [];
+      (Array.isArray(ed) ? ed : []).forEach((e) => { const m = String((e && (e.graduation_year || e.end_year || e.endDate || e.end_date)) || '').match(/\b(19|20)\d{2}\b/); if (m) ys.push(+m[0]); });
+      const g = String(P.graduation_year || '').match(/\b(19|20)\d{2}\b/); if (g) ys.push(+g[0]);
+      if (!ys.length) return '';
+      const words = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+      const nm = l.match(/\b(\d|one|two|three|four|five) (?:years?|yrs?)\b/);
+      const n = nm ? (words[nm[1]] || +nm[1]) : 2;
+      const age = new Date().getFullYear() - Math.max.apply(null, ys);
+      return age < n ? 'Yes' : 'No';
+    }
+    // "By selecting YES, you are granting <company> permission to retain
+    // your application information for subsequent job opportunities":
+    // keeping the application on file, not a mailing list. Yes, unless
+    // you chose otherwise.
+    if (/\b(?:retain|keep|store|hold)\b.{0,40}\b(?:application|information|data|details|cv|resume|profile)\b.{0,60}\b(?:subsequent|future|other|later)\b.{0,20}\b(?:job|opportunit|role|position|vacanc|opening)/.test(l)
+        && !/newsletter|marketing|job alerts?|updates? about/.test(l)) {
+      return _pref(P.data_retention_consent, 'Yes');
     }
     // A NAMED FIRM, NOT THIS EMPLOYER (Workday, 6 Dec 2026): "Are you (i)
     // a current or recent former (within the preceding 24 months) employee
@@ -2094,6 +2132,16 @@
     const P = normaliseProfile(profile || {});
     const q = _lower(question);
     const w = _lower(wanted);
+    // "Please confirm your preferred method of communication": the plain
+    // email option (Dell on Oracle offers Email / Email SMS / Email
+    // WhatsApp), or your saved preference when one names a channel.
+    if (/prefer\w* (?:method|mode|way|channel|means) of (?:communication|contact)|how (?:would you|do you|should we)\b.{0,30}\b(?:contact|communicat|reach)/.test(q)) {
+      const want = _lower(P.preferred_contact_method || P.contact_preference || 'email');
+      const exact = opts.find((t) => _lower(t).trim() === want);
+      if (exact) return exact;
+      const starts = opts.filter((t) => _lower(t).indexOf(want) === 0).sort((a, b) => a.length - b.length)[0];
+      return starts || '';
+    }
     // "Would you consider relocating?" with "I am local to where the job
     // is posted" among the answers (Workday): the true answer that keeps
     // you in, when the job is in your city. Picked before a plain Yes.
@@ -3055,6 +3103,47 @@
         answerable++;
         const b = buttons.find((x) => _clean(x.textContent).toLowerCase() === String(value).trim().toLowerCase());
         buttons.forEach((x) => pressed.add(x));
+        b.click();
+        filled++;
+      } catch (e) { /* one bad field must never abort the pass */ }
+    }
+    // CHOICES DRAWN AS BUTTONS IN A RADIO GROUP (Oracle, 6 Dec 2026).
+    //
+    // Oracle Recruiting shows every Yes/No and pick-one question as a
+    // row of <button role="radio"> inside <ul role="radiogroup"
+    // aria-label="question">. No input, no "yesno" class: all twelve of
+    // Dell's required questions were left blank and the step refused to
+    // move on. Each group is answered from its own question, only with a
+    // real answer, and a group already answered is left alone.
+    for (const grp of deepQueryAll(scope, '[role="radiogroup"]')) {
+      if (o.shouldContinue && !o.shouldContinue()) break;
+      try {
+        const opts = Array.prototype.filter.call(grp.querySelectorAll('[role="radio"]'), (b) => b.tagName !== 'INPUT' && !pressed.has(b));
+        if (opts.length < 2 || opts.length > 8 || !isVisible(opts[0])) continue;
+        if (opts.some((b) => b.getAttribute('aria-checked') === 'true')) { alreadySet++; continue; }
+        if (opts.some((b) => b.getAttribute('aria-disabled') === 'true')) continue;
+        let question = _clean(grp.getAttribute('aria-label') || '');
+        const by = grp.getAttribute('aria-labelledby');
+        if (!question && by) question = _clean(by.split(/\s+/).map((id) => { const n = document.getElementById(id); return n ? n.textContent : ''; }).join(' '));
+        if (!question) {
+          const row = grp.closest('.input-row, fieldset, [class*="question" i]');
+          const head = row && row.querySelector('label, legend');
+          question = head && !grp.contains(head) ? _clean(head.textContent) : '';
+        }
+        if (!question) continue;
+        const texts = opts.map((b) => _clean(b.textContent));
+        let pick = '';
+        if (texts.length === 2 && texts.every((t) => /^(yes|no)$/i.test(t))) {
+          const v = String(yesNoFor(_withListedPlaces(grp, question), profile) || '').trim();
+          if (/^(yes|no)$/i.test(v)) pick = texts.find((t) => t.toLowerCase() === v.toLowerCase());
+        } else {
+          pick = chooseOption(question, texts, profile, '');
+        }
+        if (!pick) continue;
+        const b = opts[texts.indexOf(pick)];
+        if (!b) continue;
+        answerable++;
+        opts.forEach((x) => pressed.add(x));
         b.click();
         filled++;
       } catch (e) { /* one bad field must never abort the pass */ }

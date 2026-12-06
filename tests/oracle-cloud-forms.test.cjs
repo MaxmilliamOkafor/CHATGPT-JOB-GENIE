@@ -15,7 +15,9 @@ t('...a second line saved is used', C.answerFor('Address Line 2', C.normalisePro
 t('Address Line 1 is never a country', C.answerFor('Address Line 1', C.normaliseProfile({ address: 'United Kingdom', country: 'United Kingdom' }), {}) === '');
 t('the postcode elsewhere is yours', C.answerFor('Postal Code', P, {}) === 'D04 XY12');
 globalThis.location = { hostname: 'hdpc.fa.us2.oraclecloud.com' };
-t('on Oracle Cloud it is SW1W 0RH, as you asked', C.answerFor('Postal Code', P, {}) === 'SW1W 0RH');
+t('on Oracle Cloud it is your profile postcode (6 Dec: Eircode/postcode on the website)', C.answerFor('Postal Code', C.normaliseProfile({ zip_code: 'K78 Y940', country: 'Ireland' }), {}) === 'K78 Y940');
+t('...never a fixed London code', C.answerFor('Postal Code', C.normaliseProfile({ country: 'Ireland' }), {}) === '');
+t('...a postcode saved for Oracle only is the fallback', C.answerFor('Postal Code', C.normaliseProfile({ oracle_postal_code: 'D04 A002' }), {}) === 'D04 A002');
 delete globalThis.location;
 const src = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const m = src('popup.js').match(/const NOT_A_JOB_TITLE = (\/.*\/i);/);

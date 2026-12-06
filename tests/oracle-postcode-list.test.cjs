@@ -25,8 +25,10 @@ function page(list) {
   { const { w, box } = page(CODES.filter((c) => c !== 'D04 XY12')); await w.JGApplyEngine._oraclePostcode({ zip_code: 'D04 XY12' });
     t('else the first code of your own routing area', box.value === 'D04 A002', box.value);
     t('...and it says so', /D04 A002/.test(w.JGApplyEngine._postcodeNote()), w.JGApplyEngine._postcodeNote()); }
-  { const { w, box } = page(['SW1W 0RH', 'D04 A002']); await w.JGApplyEngine._oraclePostcode({ zip_code: 'D04 XY12' });
-    t('the Oracle postcode you chose comes before the area guess', box.value === 'SW1W 0RH', box.value); }
+  { const { w, box } = page(['SW1W 0RH', 'K78 Y940', 'D04 A002']); await w.JGApplyEngine._oraclePostcode({ zip_code: 'K78 Y940' });
+    t('your website postcode is picked, never the old fixed London code', box.value === 'K78 Y940', box.value); }
+  { const { w, box } = page(['SW1W 0RH', 'K78 A001']); await w.JGApplyEngine._oraclePostcode({ zip_code: 'K78 Y940' });
+    t('not listed: your own routing area, still never SW1W 0RH', box.value === 'K78 A001', box.value); }
   { const { w, box } = page(['T12 A001']); await w.JGApplyEngine._oraclePostcode({ zip_code: 'D04 XY12' });
     t('nothing fitting: left empty, never a stranger\'s code', box.value === '', box.value); }
   console.log('\n'+PASS+' passed, '+FAIL+' failed'); process.exit(FAIL?1:0);
