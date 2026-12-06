@@ -33,7 +33,7 @@ t('a job id parameter does', !K.same('https://careers.acme.com/job?jobId=1', 'ht
 // ── The page follows the job ──────────────────────────────────────────
 const C = fs.readFileSync(path.join(DIR, 'content.js'), 'utf8');
 t('the job on screen is not fixed at page load', /let currentJobUrl = window\.location\.href;/.test(C) && !/const currentJobUrl = /.test(C), 'still const');
-t('an address change for the same job keeps the run', /if \(newKey === jobKeyNow\) \{[\s\S]{0,200}?return;/.test(C), 'missing');
+t('an address change for the same job keeps the run', /if \(newKey === jobKeyNow\) \{[\s\S]{0,900}?return;\s*\}/.test(C) && !/if \(newKey === jobKeyNow\) \{[\s\S]{0,900}?forceResetForNewJob[\s\S]{0,10}return;/.test(C), 'missing');
 t('a different job counts a new epoch and re-tailors at once', /jobEpoch\+\+;[\s\S]{0,400}?forceResetForNewJob\(\);[\s\S]{0,900}?initAutoTailor\(\);[\s\S]{0,200}?\}, 400\);/.test(C), 'missing');
 t('a pushState with no page change is caught within half a second', /setInterval\(\(\) => \{\s*if \(window\.location\.href !== lastProcessedUrl\) handleUrlChange/.test(C), 'missing');
 const run = C.slice(C.indexOf('async function autoTailorDocuments'), C.indexOf('// ============ ULTRA BLAZING REPLACE LOOP'));

@@ -725,6 +725,12 @@
     if (newKey === jobKeyNow) {
       console.log('[ATS Tailor] Same job, next step (' + newKey + '): keeping the tailoring for it');
       currentJobUrl = newUrl;
+      // ITS APPLICATION FORM (Oracle /apply/email, Dell, 6 Dec 2026): the
+      // popup is told, so the form is filled with the documents already
+      // made. Nothing was, and the email step sat empty.
+      if (/\/(?:apply|application)(?:\/|$|\?)/i.test(newUrl) && !/\/(?:apply|application)(?:\/|$|\?)/i.test(previousUrl || '')) {
+        setTimeout(() => { try { triggerPopupExtractApply({ nextStep: true }); } catch (e) {} }, 1500);
+      }
       return;
     }
 
@@ -3835,7 +3841,8 @@
   // ============ INIT - AUTO-DETECT AND TAILOR ============
   
   // Open popup and trigger Extract & Apply Keywords button automatically
-  async function triggerPopupExtractApply() {
+  async function triggerPopupExtractApply(how) {
+    const nextStep = !!(how && how.nextStep);
     if (!(await autoRunAllowed())) return; // only ever unprompted
     if (!looksLikeJobPage()) return;   // see looksLikeJobPage
     if (inWorkdayApplication()) return; // tailored on the ad, not each step
@@ -3846,9 +3853,11 @@
     try { jobInfo = await extractJobInfoWithContext(jobInfo); } catch (e) {}
     console.log('[ATS Tailor] Triggering popup Extract & Apply for:', jobInfo.title);
     
-    // Show banner immediately
+    // Show banner immediately (not on a later step of a job already
+    // tailored, where the popup answers at once).
     createStatusBanner();
-    updateBanner(/[A-Za-z]/.test(jobInfo.title || '') ? `Tailoring for ${jobInfo.title}…` : 'Tailoring your CV and cover letter…', 'working');
+    if (nextStep) updateBanner('Filling the application form…', 'working');
+    else updateBanner(/[A-Za-z]/.test(jobInfo.title || '') ? `Tailoring for ${jobInfo.title}…` : 'Tailoring your CV and cover letter…', 'working');
     
     // Set badge to indicate automation running
     chrome.runtime.sendMessage({ action: 'openPopup' }).catch(() => {});
@@ -3862,7 +3871,7 @@
       console.log('[ATS Tailor] TRIGGER_EXTRACT_APPLY sent, response:', response);
       // The banner says what really happened.
       const st = response && response.status;
-      if (st === 'already-tailored') updateBanner('Your tailored CV and cover letter for this job are ready.', 'success');
+      if (st === 'already-tailored') updateBanner(nextStep ? 'Filling the application form with your tailored CV and cover letter…' : 'Your tailored CV and cover letter for this job are ready.', nextStep ? 'working' : 'success');
       else if (st === 'switched-off' || st === 'not-the-active-tab') hideBanner();
       else if (st === 'busy') updateBanner('Another job is being tailored. This one starts when you press Tailor.', 'success');
     }).catch(err => {

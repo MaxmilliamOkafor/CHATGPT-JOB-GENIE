@@ -187,6 +187,34 @@
       || deepAll('button,[role="button"],a', 120).filter(enabled)
         .find((b) => /^(sign ?in|log ?in|continue|apply) with (your )?e-?mail( address)?$|^use (your )?e-?mail( address)?$/i.test(controlText(b))) || null;
   }
+  // AN EMAIL TO START, NO ACCOUNT (Oracle Cloud: Dell, JPMorgan Chase, 6 Dec
+  // 2026): "Get started right away by simply using your email", one email
+  // box, the terms box and Next. No password, so it was neither a sign-in
+  // nor a form, and the run stopped with "No application form was found".
+  function looksLikeEmailStart() {
+    if (/myworkday(jobs|site)\.com$/i.test(location.hostname)) return false;
+    if (passwordFields().length || hasApplicationForm()) return false;
+    const ef = emailField();
+    if (!ef || !findNext()) return false;
+    const own = fields().filter((el) => visible(el) && !/checkbox|radio/i.test(el.type || '')
+      && !/robots? only|leave (?:this )?(?:field )?blank|honey ?pot/i.test(labelOf(el) + ' ' + (el.name || '') + ' ' + (el.id || '')));
+    if (own.length > 1) return false;
+    return /using your e-?mail|enter your e-?mail|your e-?mail address|get started|to (get )?start/i.test(bodyText(3000))
+      || /\/apply\/email\b/i.test(location.pathname);
+  }
+  async function emailStartStep(o) {
+    const em = String((o.account && o.account.email) || '').trim();
+    if (!em) return { state: 'needs-you', code: 'no-email', reason: 'Add your email address to your profile, then try again.' };
+    const ef = emailField();
+    if (ef && !norm(ef.value)) nativeSet(ef, em);
+    tickConsents();
+    await sleep(700);
+    tickConsents();
+    const btn = findNext();
+    if (!btn) return { state: 'needs-you', code: 'no-next', reason: 'Your email is filled in. Press Next on the tab to continue.' };
+    realClick(btn);
+    return { state: 'moved', did: 'email-start' };
+  }
   function looksLikeAuth() {
     // Workday's sign-in step first offers Google, LinkedIn or "Sign in with
     // email"; the email and password boxes only appear after that click.
@@ -414,6 +442,7 @@
     if (ALREADY.test(bodyText(5000))) return { kind: 'blocked', code: 'already-applied', reason: 'The site says you have already applied to this job.' };
     if (challenge()) return { kind: 'blocked', code: 'bot-challenge', reason: 'The site is asking to check you are human before it shows the form. Open the tab and complete the check.' };
     if (looksLikeVerify()) return { kind: 'verify' };
+    if (looksLikeEmailStart()) return { kind: 'email-start' };
     if (looksLikeAuth()) return { kind: 'auth' };
     // A Workday wizard page is the form, though its fields are buttons
     // and lists rather than inputs.
@@ -936,6 +965,7 @@
       return { state: 'opening', label: controlText(l).slice(0, 40) };
     }
     if (c.kind === 'verify') return verifyStep(o);
+    if (c.kind === 'email-start') return emailStartStep(o);
     if (c.kind === 'auth') return authStep(o);
     if (c.kind === 'jd') {
       const t = applyTrigger();

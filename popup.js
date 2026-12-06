@@ -1298,7 +1298,18 @@ class ATSTailor {
             const last = r && r.jg_last_tailored_for;
             const same = last && url && jobOf(last.url) === url;
             if (same && Date.now() - (last.at || 0) < 30 * 60000 && this.generatedDocuments && this.generatedDocuments.cv) {
-              sendResponse({ status: 'already-tailored' }); return;
+              sendResponse({ status: 'already-tailored' });
+              // THE FORM ON A LATER PAGE OF THE SAME JOB (Dell, Oracle, 6 Dec
+              // 2026): tailored on the ad, then Apply opened /apply/email and
+              // nothing filled it. The documents are ready, so the form is
+              // filled with them, once at a time.
+              const onForm = tab && tab.id && /\/(?:apply|application|applyManually)(?:\/|$|\?)/i.test(String(tab.url || '').split('#')[0]);
+              if (onForm && !this._autoFillRunning) {
+                this._autoFillRunning = true;
+                this._jobTabId = tab.id;
+                this.fillFormAfterTailor().catch(() => {}).finally(() => { this._autoFillRunning = false; });
+              }
+              return;
             }
             // The page asks twice (directly and through the background):
             // the same job already running is "triggered", not "busy".
@@ -13089,12 +13100,17 @@ class ATSTailor {
       n = (frames || []).reduce((a, f) => a + ((f && f.result) || 0), 0);
     } catch (e) {}
     const left = r && r.state === 'needs-you' && r.reason ? ' ' + r.reason : '';
+    // The page's banner ends on what happened, never "Filling…" for ever.
+    const toPage = (text, status) => { try { chrome.tabs.sendMessage(tab.id, { action: 'UPDATE_BANNER', text, status }).catch(() => {}); } catch (e) {} };
+    if (r && (r.state === 'submitted' || r.state === 'confirmed' || r.state === 'already')) toPage(r.state === 'already' ? 'This application was already sent.' : 'Application submitted.', 'success');
+    else if (n > 0) toPage(left ? 'Form filled. One step needs you:' + left : 'Form filled. Check it, then press Submit.', left ? 'error' : 'success');
+    else toPage('The form could not be filled here' + (r && r.reason ? ': ' + String(r.reason).replace(/[.\s]+$/, '') : '') + '.', 'error');
     if (n > 0) {
       say('Form filled: ' + n + ' field(s) from your profile. Check it, then press Submit.' + left, false);
       this.audit('autofill', 'Form filled after tailoring', { filled: n, state: r && r.state, reason: r && r.reason, url: tab.url }, 'success');
       return { state: 'filled', filled: n, driver: r };
     }
-    say('The form could not be filled here' + (r && r.reason ? ': ' + r.reason : '') + '. Your CV and cover letter are attached.', true);
+    say('The form could not be filled here' + (r && r.reason ? ': ' + String(r.reason).replace(/[.\s]+$/, '') : '') + '. Your CV and cover letter are attached.', true);
     this.audit('autofill', 'Form not filled after tailoring', { url: tab.url, result: r }, 'warning');
     return { state: 'not-filled', driver: r };
   }
