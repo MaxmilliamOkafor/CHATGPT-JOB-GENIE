@@ -650,7 +650,8 @@
     try { reqs = J.extract(String(jd)).requirements || []; } catch (e) { return ''; }
     const order = { responsibility: 0, required: 1, unknown: 2, preferred: 3 };
     const backed = (l) => { try { return TX && typeof TX.appearsIn === 'function' ? TX.appearsIn(cvText, l) : String(cvText).toLowerCase().includes(String(l).toLowerCase()); } catch (e) { return false; } };
-    const base = (r) => r && r.label && r.section in order && r.label.length > 1 && !GENERIC.test(r.label) && hardSkill(r.label) && backed(r.label);
+    const base = (r) => r && r.label && r.section in order && r.label.length > 1 && !GENERIC.test(r.label) && hardSkill(r.label) && backed(r.label)
+      && !/\b(?:engineer|developer|architect|manager|analyst|consultant|scientist|designer|specialist)s?$/i.test(String(r.label).trim());
     // "AI", "security", "reliability" from a company blurb only lead when the
     // title is about them, or when nothing else the posting asks for is shown.
     const blurb = (r) => (/^(?:reliability|security)$/i.test(r.label) && !new RegExp(r.label, 'i').test(String(title || '')))
@@ -742,7 +743,10 @@
     // as the posting writes them ("platform engineering, CI/CD and developer
     // productivity", never "CI, automation and GitHub actions").
     const SOFTN = /^(?:mentoring|mentorship|leadership|technical leadership|technical direction|stakeholder management|communication|design reviews|collaboration)$/i;
-    const engineNeeds = Array.isArray(x.needs) ? x.needs.filter((k) => !SOFTN.test(k)).slice(0, 3)
+    // A job title is not a skill: "it centres on software engineer, Java
+    // and API" (McKesson, 6 Dec 2026).
+    const ROLEN = /\b(?:engineer|developer|architect|manager|analyst|consultant|scientist|designer|specialist|lead|director)s?$/i;
+    const engineNeeds = Array.isArray(x.needs) ? x.needs.filter((k) => !SOFTN.test(k) && !ROLEN.test(String(k).trim())).slice(0, 3)
       .map((k) => /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python)/.test(k) ? k : k.toLowerCase()) : [];
     const joinN = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
     let need = (engineNeeds.length >= 2 ? joinN(engineNeeds) : '') || jdNeeds(x.jobDescription, x.cv || '', x.jobTitle) || needsOf(oldLetter);

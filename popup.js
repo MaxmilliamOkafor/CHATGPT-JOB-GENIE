@@ -1555,7 +1555,29 @@ class ATSTailor {
   // "Careers at Eucalyptus"; "Senior Product Designer - CRO", not
   // "... - CRO, London, UK".
   cleanJobNames() {
-    if (typeof CvPolish === 'undefined' || !this.currentJob) return;
+    if (!this.currentJob) return;
+    // THE BRAND ON WORKDAY (McKesson, 6 Dec 2026): the job feed's legal
+    // entity ("MIR McKesson Cork Business Solutions Unlimited Company")
+    // replaced the brand the page gave. When the entity holds the Workday
+    // account's own name (mckesson.wd3...), that name, as written, is the
+    // employer. A dash in the account is a space or nothing in the name.
+    try {
+      const u = new URL(this.currentJob.url || '');
+      if (/\.myworkday(?:jobs|site)\.com$/i.test(u.hostname)) {
+        const fold = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+        const tenant = fold(u.hostname.split('.')[0].replace(/^vhr-/, ''));
+        const words = String(this.currentJob.company || '').replace(/^\s*\d{2,}\s+/, '').split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w));
+        let brand = '';
+        for (let n = 3; n >= 1 && !brand; n--) {
+          for (let i = 0; i + n <= words.length; i++) {
+            const bit = words.slice(i, i + n).join(' ').replace(/[.,]+$/, '');
+            if (tenant.length >= 3 && fold(bit) === tenant) { brand = bit; break; }
+          }
+        }
+        if (brand && words.length > brand.split(' ').length) this.currentJob.company = brand;
+      }
+    } catch (e) {}
+    if (typeof CvPolish === 'undefined') return;
     try {
       this.currentJob.company = CvPolish.cleanEmployerName(this.currentJob.company) || this.currentJob.company;
       this.currentJob.title = CvPolish.cleanJobTitle(this.currentJob.title, this.currentJob.location) || this.currentJob.title;

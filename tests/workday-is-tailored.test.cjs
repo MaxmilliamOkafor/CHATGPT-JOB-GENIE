@@ -79,6 +79,8 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
   const kw = ENG.keywords('Key Responsibilities and Requirements:\n-Performs advanced analysis.\n-Making presentations at conferences.\n-Presents technical work to EPRI members.\nAgentic AI agents for transmission.', { title: 'Application Engineer - Agentic AI for Transmission', company: 'EPRI Europe DAC' });
   t('"Application Engineer" gives Application Engineering, not "Application"', kw.includes('Application Engineering') && !kw.includes('Application'), JSON.stringify(kw));
   t('the employer\'s short name is no keyword', !kw.includes('EPRI'), JSON.stringify(kw));
+  t('a job title is never what the letter says the job centres on', /ROLEN\.test\(String\(k\)\.trim\(\)\)/.test(read('aiapply-format.js')), 'missing');
+  t('Workday: the legal entity holding the account\'s name is cut to the brand', /THE BRAND ON WORKDAY \(McKesson/.test(P) && /replace\(\/\^vhr-\/, ''\)/.test(P), 'missing');
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   process.exit(FAIL ? 1 : 0);
 })();
