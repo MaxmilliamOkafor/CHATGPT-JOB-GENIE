@@ -1,5 +1,12 @@
 # Project architecture rules
 
+- Profile reads never persist repairs; only explicit saves write normalised postcodes, because page visits must not alter saved evidence.
+- Tailoring uses one bounded CV model call with at most one immediate network retry, and an independent pure evidence letter; serial model revisions cannot consume the run budget.
+- Posting repair, literal keyword fallback and mandatory-block parsing share postingText; this keeps extraction, summaries and timing input consistent.
+- Oracle employer-domain links use the shared oracleRecruiting normaliser and same-host feed reader with public HTTPS destinations only; application suffixes identify the same vacancy.
+- Application answers use the caller's saved profile and exact confirmed non-factual answers only; identity, country eligibility and secrets cannot be overridden by learned answers.
+- Verification mail uses owner-scoped server tokens and a fifteen-minute window, returning only code/from/time with no-store responses; message bodies and codes never reach logs.
+
 - Tailoring coverage, required-work-history reporting and revision-gap ordering use shared pure coverage helpers so tests exercise deployed logic.
 - CV plain-wording clean-up uses a pure helper in tailoring guards before letter generation and after review edits so tests exercise the exported wording.
 - Document exports share text sanitisation and candidate-only property helpers under generate-pdf so PDF and Word output follow the same integrity rules.
@@ -18,7 +25,7 @@
 - LeadOcean and Flow keys live only in user_integration_keys, written by the extension under owner-only row security; the website reduces them to their last four characters on read and never adds an input, view, function response or log for them, so a full key is never exposed.
 - Posting-specific CV and letter clean-ups (ability grafts, mid-phrase brackets, languages, word-named tools, home-city relocation, foreign US authorisation, page-title wrappers) live in the pure shared postingLessons helper, run inside finalCvRules/finalLetterRules and are re-checked by review edits, so tests exercise deployed logic and reruns stay idempotent.
 - Education dates in generated documents (CV text, PDF/Word) are the graduation year only, and the Profile page shows the full stored dates; both come from the pure shared educationDates helper, which never alters stored start/end dates, and the website re-exports it so pages and documents cannot drift.
-- Bullet parity, skills evidence, contact header and letter employer checks run through the pure extensionParity helper after finalCvRules/finalLetterRules and before monetary exclusion; every saved bullet survives under its own role (no caps), and the checks are idempotent because the extension re-runs them.
+- Bullet parity restores saved evidence under its own role before the pure limitCvBullets export selector applies newest-first limits while retaining sole requirement carriers; skills/header/letter checks remain idempotent through extensionParity.
 - Saved-job titles, companies and places pass through the pure jobRecords helpers when saved and again in the job and application hooks when read, so every page shows the same tidy record without bulk-rewriting stored rows.
 - Documents and Generation History group versions per job with groupDocumentsByJob, and Overview "Applied" counts only applications with a reported submission date, so tailored-only documents read as prepared.
 - When a Live feed keyword or place is set, useJobSearch reads a capped candidate set from search_job_pool and applies the pure liveFeedFilter checks before paging and counting; the first search waits for saved preferences and older responses are dropped so an unfiltered page can never replace a filtered one.

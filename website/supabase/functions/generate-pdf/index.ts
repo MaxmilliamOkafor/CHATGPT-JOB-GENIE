@@ -2,6 +2,7 @@ import { formatContactPhone } from "../_shared/contactPhone.ts";
 import { renderAtsResume } from "./cvPdfTemplate.ts";
 import { renderAtsCoverLetter } from "./coverLetterPdfTemplate.ts";
 import { documentEnvelope, documentFileName } from "./fileDelivery.ts";
+import { educationWording } from '../_shared/decemberRules.ts';
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { sanitizeText, candidateDocumentProperties, createCandidatePdf } from "./documentIntegrity.ts";
 import { normaliseLocation } from "../_shared/location.ts";
@@ -985,6 +986,7 @@ serve(async (req) => {
 
   try {
     const requestBody = removeMonetaryClaimsFromPayload(await req.json());
+    if (typeof requestBody.content === 'string') requestBody.content = educationWording(requestBody.content);
     const requestType = String(requestBody.type || "").toLowerCase().replace(/[^a-z]/g, "");
     let letterStyle: CoverLetterStyle | undefined;
     if (["coverletter", "letter"].includes(requestType)) {

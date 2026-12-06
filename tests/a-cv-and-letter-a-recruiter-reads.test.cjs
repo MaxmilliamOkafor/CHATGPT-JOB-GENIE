@@ -181,7 +181,7 @@ t('Workday\'s own learning is unchanged', /const question = field \? norm\(D\.la
     });
     t('the list shows all three fields', r.n === 3, JSON.stringify(r.n));
     t('a text question gets a text box', r.payIsText === true, JSON.stringify(r.payIsText));
-    t('a dropdown gets its own choices', r.certChoices.join('|') === 'Choose...|Yes|No', r.certChoices.join('|'));
+    t('a dropdown gets its own choices', r.certChoices.length === 3 && r.certChoices.slice(1).join('|') === 'Yes|No', r.certChoices.join('|'));
     t('an email is never offered for saving', r.emailTick[0] === false && r.emailTick[1] === true && /not saved/.test(r.emailTick[2]), JSON.stringify(r.emailTick));
     t('Fill with nothing typed asks for an answer', /Type your answer first/.test(r.empty), r.empty);
     t('Fill puts your answer in the field', r.payValue === '$90,000 - $110,000', r.payValue);

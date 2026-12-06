@@ -1,3 +1,5 @@
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { fallbackKeywords, postingInput } from '../_shared/postingText.ts';
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { combinedExtractedKeywords, filterJobKeywords } from "../_shared/keywordChecks.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
@@ -25,10 +27,7 @@ import {
  */
 const MODEL_TIMEOUT_MS = 22_000;
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
+
 
 // Resume-Matcher style structured keyword extraction prompt
 const EXTRACT_KEYWORDS_PROMPT = `You are an expert ATS (Applicant Tracking System) keyword extractor. Analyse the job description and LIST EVERY DISTINCT SKILL, TOOL OR CAPABILITY THIS POSTING ASKS FOR, INCLUDING ANY THAT APPEAR ONLY ONCE.
@@ -205,9 +204,15 @@ serve(async (req) => {
       });
     }
 
+    const prepared = postingInput(jobDescription);
+    if (prepared.noticeOnly) return new Response(JSON.stringify({ error: 'This page contains only a cookie, privacy or recruitment-database notice, not the job description.' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    const deterministic = fallbackKeywords(jobDescription);
+    const allowed = filterJobKeywords(deterministic.all, prepared.text, company, excludedKeywords);
+    const fallback = () => new Response(JSON.stringify({ ...deterministic, all: allowed, highPriority: allowed, total: allowed.length, structured: { required_skills: allowed, tools_and_platforms: allowed, priority_keywords: allowed } }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     // Get user's OpenAI API key
     const keyResult = await getUserOpenAIKey(supabase, userId);
 
+    if (!keyResult.ok && allowed.length) return fallback();
     if (!keyResult.ok) {
       return await aiErrorResponse(
         supabase,
@@ -240,7 +245,7 @@ serve(async (req) => {
     // legal/EEO, privacy and application instructions are removed BEFORE the
     // model sees the posting: that is where "Benefits Administration" and
     // "warmth" came from. Shorter input is also a faster response.
-    const sectioned = stripNonRequirementSections(jobDescription);
+    const sectioned = stripNonRequirementSections(prepared.text);
     benchmarks.strippedLength = sectioned.text.length;
     if (sectioned.removedSections.length) {
       console.log(`[User ${userId}] Ignored non-requirement sections: ${sectioned.removedSections.join(" | ")}`);
@@ -273,6 +278,7 @@ serve(async (req) => {
       signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
     });
     } catch (err) {
+      if (allowed.length) return fallback();
       const aborted = (err as any)?.name === 'TimeoutError' || (err as any)?.name === 'AbortError';
       console.error('OpenAI request failed', { aborted, message: (err as any)?.message });
       // NEVER an empty 200: the extension must be able to tell a slow service
@@ -321,14 +327,7 @@ serve(async (req) => {
     const data = await response.json();
     const content = data.choices?.[0]?.message?.content;
 
-    if (!content) {
-      return new Response(JSON.stringify({ 
-        error: "No response from AI model" 
-      }), {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
+    if (!content) return fallback();
 
     // Parse JSON response
     let keywords;
@@ -342,13 +341,7 @@ serve(async (req) => {
       }
       keywords = JSON.parse(cleanContent);
     } catch (parseError) {
-      console.error('Failed to parse AI response:', content);
-      return new Response(JSON.stringify({ 
-        error: "Failed to parse keyword extraction response" 
-      }), {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+      return fallback();
     }
 
     // Benefits, logistics and boilerplate never leave this function, and each
@@ -451,33 +444,18 @@ serve(async (req) => {
     console.log(`[User ${userId}] Extracted ${result.total} keywords (${highPriority.length} high, ${mediumPriority.length} med, ${lowPriority.length} low priority)`);
     console.log(`[BENCHMARK] JD: ${benchmarks.jdLength} chars (truncated: ${benchmarks.truncatedLength}), API: ${benchmarks.apiCallTime}ms, Parse: ${benchmarks.parseTime}ms, Total: ${benchmarks.totalTime}ms, Keywords: ${benchmarks.keywordCount}`);
 
-    // An empty extraction is a FAILURE state, not a successful empty answer:
-    // a 200 with no keywords is indistinguishable from a broken service.
-    if (result.total === 0) {
-      return await aiErrorResponse(
-        supabase,
-        userId,
-        'extract-keywords-ai',
-        {
-          error: rawTotal > 0
-            ? `Model returned ${rawTotal} term(s), all of which were filtered out as boilerplate`
-            : 'No keywords could be extracted from this job description',
-          errorCode: 'ai_upstream',
-          userMessage: rawTotal > 0
-            ? 'The posting was read, but everything in it was benefits, logistics or boilerplate rather than stated requirements.'
-            : 'No keywords could be extracted from this posting. It may hold no stated requirements, or the text may not have loaded fully.',
-          provider: 'OpenAI',
-          providerStatus: 422,
-          retryable: false,
-        },
-        corsHeaders,
-        `model returned ${JSON.stringify(keywords).slice(0, 300)}`,
-        422,
-      );
-    }
+    const hard = [...(keywords.required_skills || []), ...(keywords.tools_and_platforms || []), ...(keywords.education_requirements || []), ...(keywords.industry_keywords || [])];
+    if (!result.total || !hard.length) return fallback();
+    // A bucket name does not turn a soft trait into a technical requirement.
+    // The literal pass must survive even when the model returned only traits.
+    if (allowed.length && !hard.some((term) => allowed.some((literal) => literal.toLowerCase() === String(term).toLowerCase()))) return fallback();
+    result.all = [...new Set([...allowed, ...result.all])];
+    result.highPriority = [...new Set([...allowed, ...result.highPriority])];
+    result.total = result.all.length;
 
     return new Response(JSON.stringify({
       ...result,
+      source: "ai",
       benchmarks
     }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

@@ -37,6 +37,7 @@ test("a secret saved before this rule is dropped and never filled in", () => {
   const old = [{ question: "Password", answer: "hunter2" }, { question: "Phone number", answer: "+353 87 426 1508" }];
   expect(mergeAnswers(old, []).map((a) => a.question)).toEqual(["Phone number"]);
   const payload = buildMemoryPayload(old);
-  expect(payload.screening_answers.map((a) => a.question)).toEqual(["Phone number"]);
+  expect(payload.screening_answers).toEqual([]);
+  expect(payload.application_answers).toEqual({});
   expect(JSON.stringify(payload)).not.toContain("hunter2");
 });

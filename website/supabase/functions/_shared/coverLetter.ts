@@ -11,6 +11,8 @@
 // TITLE. Real output printed the employer's name there, twice.
 // ============================================================
 
+import { handsOnTerm, proseCase } from './decemberRules.ts';
+
 const STOPWORDS = new Set([
   "the", "a", "an", "and", "or", "but", "if", "of", "to", "in", "on", "at", "by", "for", "with",
   "from", "into", "over", "under", "as", "is", "are", "was", "were", "be", "been", "being", "it",
@@ -327,7 +329,7 @@ export interface EvidenceLetterInput {
 }
 
 const SALES_EVIDENCE = /\b(pre[- ]sales|bids?|quota|account executive|business development|selling)\b/i;
-const cleanBullet = (value: unknown) => String(value || "").replace(/^\s*[-•*]\s*/, "").replace(/\s+/g, " ").trim().replace(/[.;]+$/, "");
+const cleanBullet = (value: unknown) => String(value || "").replace(/^\s*[-•*]\s*/, "").replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, " ").trim().replace(/[.;]+$/, "");
 const roleBullets = (role: EvidenceRole): string[] => {
   if (Array.isArray(role?.bullets)) return role.bullets.map(cleanBullet).filter(Boolean);
   return String(role?.description || "").split(/\r?\n/).map(cleanBullet).filter(Boolean);
@@ -355,6 +357,8 @@ function bulletScore(bullet: string, postingWords: Set<string>, postingPairs: Se
   for (const pair of pairs) if (postingPairs.has(pair)) score += 3;
   for (const word of titleWords) if (words.has(word)) score += 4;
   if (!salesRole && SALES_EVIDENCE.test(bullet)) score -= 12;
+  const backend = titleWords.has('backend') || titleWords.has('software');
+  if (backend && /\b(loan|credit|trading|audit|iso 27001|on[- ]call)\b/i.test(bullet) && !/\b(api|java|python|node\.js|backend|microservices|unit tests|integration tests)\b/i.test(bullet)) score -= 30;
   return score;
 }
 
@@ -370,7 +374,7 @@ function termInText(term: string, text: string): boolean {
 export function buildEvidenceLetter(input: EvidenceLetterInput): string {
   const role = String(input.role || "").trim();
   const company = String(input.company || "").trim();
-  const duties = [...new Set(input.requirements.map((r) => r.trim()).filter(Boolean))].slice(0, 3);
+  const duties = [...new Set(input.requirements.map((r) => r.trim()).filter(handsOnTerm))].slice(0, 3);
   if (!role || !company || duties.length < 2 || !input.roles.length) return "";
 
   const postingWords = new Set(contentWords(input.posting));
@@ -383,7 +387,7 @@ export function buildEvidenceLetter(input: EvidenceLetterInput): string {
   });
   const current = input.roles[currentIndex >= 0 ? currentIndex : 0];
   const ranked = (item: EvidenceRole) => roleBullets(item)
-    .map((text, index) => ({ text, index, score: bulletScore(text, postingWords, postingPairs, titleWords, salesRole) }))
+    .map((text, index) => ({ text, index, score: bulletScore(text, postingWords, postingPairs, titleWords, salesRole) + duties.filter((term) => termInText(term, text)).length * 12 - (!salesRole && /\bmentor|junior engineers/i.test(text) && !/\bmentor/i.test(input.posting) ? 12 : 0) }))
     .sort((a, b) => b.score - a.score || a.index - b.index);
   const currentBullets = ranked(current).slice(0, 2);
   if (!currentBullets.length) return "";
@@ -392,15 +396,16 @@ export function buildEvidenceLetter(input: EvidenceLetterInput): string {
     .filter((item) => item !== current)
     .flatMap((item) => ranked(item).map((bullet) => ({ ...bullet, role: item })))
     .sort((a, b) => b.score - a.score)
+    .filter((bullet) => bullet.score > 0)
     .slice(0, 2);
 
-  const opening = sentence(`I am applying for the ${role} role at ${company} because it centres on ${joinWords(duties)}`);
+  const opening = `${sentence(`I am applying for the ${role} role at ${company} because it centres on ${joinWords(duties)}`)} I have selected the examples below from my work history because they relate to the requirements in your posting. Each example describes work I carried out at the employer named.`;
   const currentParagraph = currentBullets.map((bullet, index) => {
     const prefix = index === 0
       ? `At ${String(current.company || "").trim()}, I `
       : "I also ";
-    return sentence(`${prefix}${lowerBullet(bullet.text)}`);
-  }).join(" ");
+    return `- ${sentence(`${prefix}${lowerBullet(bullet.text)}`)}`;
+  }).join("\n");
 
   let previousEmployer = "";
   const earlierParagraph = earlier.map((bullet, index) => {
@@ -411,24 +416,24 @@ export function buildEvidenceLetter(input: EvidenceLetterInput): string {
         ? "I also "
         : `At ${employer}, I `;
     previousEmployer = employer;
-    return sentence(`${prefix}${lowerBullet(bullet.text)}`);
-  }).join(" ");
+    return `- ${sentence(`${prefix}${lowerBullet(bullet.text)}`)}`;
+  }).join("\n");
 
   const selectedText = [...currentBullets.map((b) => b.text), ...earlier.map((b) => b.text)].join("\n");
-  const skills = input.requirements.filter((term) => termInText(term, `${selectedText}\n${input.profileText}`)).slice(0, 4);
+  const skills = input.requirements.filter(handsOnTerm).filter((term) => termInText(term, `${selectedText}\n${input.profileText}`)).slice(0, 4);
   const paragraphs = [opening, currentParagraph];
   if (earlierParagraph) paragraphs.push(earlierParagraph);
   if (skills.length >= 2) {
-    const skillParagraph = sentence(`With hands-on experience in ${joinWords(skills)}, I would bring ${company} someone who has already done this work and can contribute from the first weeks`);
+    const skillParagraph = sentence(`With hands-on experience in ${joinWords(skills)}, I would welcome a discussion about the responsibilities of this position and how the experience described above relates to the work your team needs`);
     paragraphs.push(`${skillParagraph}${input.rightToWork ? ` ${sentence(input.rightToWork)}` : ""}`);
   } else if (input.rightToWork) {
     paragraphs.push(sentence(input.rightToWork));
   }
   paragraphs.push("I would welcome the opportunity to discuss how I can contribute.");
-  return [
+  return proseCase([
     `Dear ${company} team,`,
     ...paragraphs,
     "Sincerely,",
     String(input.candidateName || "").trim(),
-  ].filter(Boolean).join("\n\n");
+  ].filter(Boolean).join("\n\n"));
 }

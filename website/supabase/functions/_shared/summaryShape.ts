@@ -1,5 +1,7 @@
 import { evidencePhraseAppears } from "./documentChecks.ts";
 import { canonicalToolNames } from "./cvFinalQuality.ts";
+import { handsOnTerm } from './decemberRules.ts';
+import { coreRequirements } from './postingText.ts';
 /**
  * THE SUMMARY IS THE LINE THAT DECIDES WHETHER THE REST IS READ.
  *
@@ -43,6 +45,8 @@ export interface SummaryContext {
   targetTitle: string;
   /** Requirement phrases in the posting's own wording. */
   requirements: string[];
+  /** Mandatory core block terms rank ahead of frequency elsewhere in the posting. */
+  coreRequirementTerms?: string[];
   /** Bullet lines from PROFESSIONAL EXPERIENCE (leading "- " optional). */
   experienceBullets: string[];
   /** Original profile bullets, preferred for outcome prose and verbatim figures. */
@@ -564,7 +568,9 @@ function shortenClauseAtBoundaries(clause: string, maxLen: number): string {
 /** Posting responsibilities for summary ranking only, not the ATS denominator. */
 export function summaryRequirements(requirements: string[], posting: string): string[] {
   const responsibilities = ["client", "pre-sales", "workshop", "handover", "stakeholder", "delivery", "presentation", "consulting"];
-  return [...new Set([...requirements, ...responsibilities.filter((term) => evidencePhraseAppears(posting, term))])];
+  const core = coreRequirements(posting);
+  return [...new Set([...requirements, ...responsibilities.filter((term) => evidencePhraseAppears(posting, term))])].filter(handsOnTerm)
+    .sort((a, b) => Number(evidencePhraseAppears(core, b)) - Number(evidencePhraseAppears(core, a)));
 }
 
 export function pickOutcomes(experienceBullets: string[], requirements: string[] = [], roles: { title: string; bullets: string[] }[] = [], targetTitle = ""): string[] {
@@ -823,8 +829,8 @@ export function buildJobSummary(ctx: SummaryContext): string {
     .sort((a, b) => b.fieldFit - a.fieldFit || b.requirements - a.requirements || a.index - b.index);
   if (!field || !ranked.length) return "";
   const relevant = target ? ranked.filter((b) => b.fieldFit).map((b) => b.bullet) : ranked.map((b) => b.bullet);
-  const rankedTerms = ctx.requirements.map((term, index) => ({ term, index, fit: bullets.filter((b) => evidencePhraseAppears(b, term)).length }))
-    .sort((a, b) => b.fit - a.fit || a.index - b.index).map((t) => t.term);
+  const rankedTerms = ctx.requirements.map((term, index) => ({ term, index, core: ctx.coreRequirementTerms?.some((t) => t.toLowerCase() === term.toLowerCase()) ? 1 : 0, fit: bullets.filter((b) => evidencePhraseAppears(b, term)).length }))
+    .sort((a, b) => b.core - a.core || b.fit - a.fit || a.index - b.index).map((t) => t.term);
   // The achievement stays field-specific, but the opener may use evidenced
   // posting skills from the whole CV. Restricting both to the achievement's
   // field discarded real AWS/Terraform evidence on a security application.

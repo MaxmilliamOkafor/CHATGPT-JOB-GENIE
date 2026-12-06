@@ -1,3 +1,8 @@
+import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
+import { postingInput, literalPostingTerms, coreRequirements, restorePostingLines } from '../_shared/postingText.ts';
+import { CV_SYSTEM_PROMPT, cvGenerationPrompt, oneNetworkRetry } from '../_shared/fastTailoring.ts';
+import { employerBrand, handsOnTerm, toolsFirstSkills, uniqueSummaryTools, educationWording, limitCvBullets } from '../_shared/decemberRules.ts';
+import { oracleJob, readOraclePosting } from '../_shared/oracleRecruiting.ts';
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { HARD_LIMIT_MS, keepAliveBody, overBudget, remainingMs, wantsKeepAlive } from "../_shared/timeBudget.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -61,10 +66,7 @@ import { loadSavedProfile } from "./savedProfile.ts";
 // We reuse the existing generate-pdf backend function to keep a single client call per job.
 // This function calls generate-pdf server-side and returns base64 PDFs alongside the tailored text.
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
+
 
 // Input validation limits
 const MAX_STRING_SHORT = 200;
@@ -2233,15 +2235,8 @@ const handleTailor = async (req: Request): Promise<Response> => {
   // THE RUN'S TIME BUDGET (6 Nov): optional passes are skipped once the run
   // is late, and each optional call is cut short before the platform's limit.
   const tailorStartedAt = Date.now();
-  const budgetFetch = (limitMs: number, label: string, url: string, init: RequestInit): Promise<Response> => {
-    if (overBudget(tailorStartedAt, Date.now(), limitMs)) {
-      console.log(`[BUDGET] ${label} skipped at ${Math.round((Date.now() - tailorStartedAt) / 1000)}s`);
-      return Promise.reject(new Error(`${label} skipped: over the time budget`));
-    }
-    const cut = AbortSignal.timeout(remainingMs(tailorStartedAt, Date.now(), HARD_LIMIT_MS));
-    const signal = init.signal ? AbortSignal.any([init.signal, cut]) : cut;
-    return fetch(url, { ...init, signal });
-  };
+  const timings = { server_ms: { keywords: 0, cv: 0, letter: 0, pdf: 0, total: 0 } };
+
 
   try {
     const { userId, supabase } = await verifyAuth(req);
@@ -2266,6 +2261,20 @@ const handleTailor = async (req: Request): Promise<Response> => {
       rawData.jobId = rawData.jobUrl;
     }
 
+    const oracle = oracleJob(String(rawData.jobUrl || rawData.jobId || ''));
+    if (rawData.action === 'read_posting' && oracle) {
+      return new Response(JSON.stringify(await readOraclePosting(oracle.url)), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+    if (oracle) {
+      rawData.jobUrl = oracle.url;
+      if (!String(rawData.description || '').trim()) {
+        const posting = await readOraclePosting(oracle.url);
+        rawData.description = posting.description; rawData.jobTitle = posting.title;
+        rawData.company = posting.company; rawData.location = posting.location;
+      }
+    }
+    rawData.company = employerBrand(String(rawData.company || ''));
+
     // Always replace caller snapshots, even non-empty ones, with saved evidence.
     try {
       rawData.userProfile = await loadSavedProfile(supabase, userId);
@@ -2279,7 +2288,7 @@ const handleTailor = async (req: Request): Promise<Response> => {
     const {
       jobTitle,
       company,
-      description: originalDescription,
+      description: rawDescription,
       requirements,
       requiredTerms: unfilteredRequiredTerms,
       location,
@@ -2292,8 +2301,14 @@ const handleTailor = async (req: Request): Promise<Response> => {
       screenerCriteria,
       careerFocus,
     } = validateRequest(rawData);
-    const description = stripNonRequirementSections(originalDescription).text;
-    const requiredTerms = filterJobKeywords(unfilteredRequiredTerms, originalDescription, company, userProfile.excludedKeywords);
+    const originalDescription = restorePostingLines(rawDescription);
+    const keywordStarted = Date.now();
+    const preparedPosting = postingInput(originalDescription);
+    if (preparedPosting.noticeOnly) return new Response(JSON.stringify({ error: 'This page contains only a cookie, privacy or recruitment-database notice, not the job description.' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    const description = preparedPosting.text;
+    const fallbackTerms = filterJobKeywords(literalPostingTerms(description), description, company, userProfile.excludedKeywords);
+    const coreTerms = literalPostingTerms(coreRequirements(originalDescription));
+    const requiredTerms = filterJobKeywords([...new Set([...coreTerms, ...unfilteredRequiredTerms])], description, company, userProfile.excludedKeywords);
 
     // Validate that profile has required info
     if (!userProfile.firstName || !userProfile.lastName) {
@@ -2361,6 +2376,9 @@ const handleTailor = async (req: Request): Promise<Response> => {
     // Jobscan keyword extraction
     const jdKeywords = filterJobKeywordLists(extractJobscanKeywords(description, mergedRequirements), originalDescription, company, userProfile.excludedKeywords);
 
+    jdKeywords.tools = [...new Set([...fallbackTerms, ...jdKeywords.tools])];
+    jdKeywords.allKeywords = [...new Set([...fallbackTerms, ...jdKeywords.allKeywords])];
+    timings.server_ms.keywords = Date.now() - keywordStarted;
     // ONE FIXED REQUIREMENT LIST, built once here and never rebuilt.
     // Initial, per-revision and final coverage are only comparable when they
     // are measured against the same denominator, so the deduplicated list
@@ -2378,7 +2396,7 @@ const handleTailor = async (req: Request): Promise<Response> => {
     // PROTECTED KEYWORDS: job keywords the original CV already contains.
     const originalRoleList = originalRoles(userProfile.professionalExperience);
     const protectedList = protectedKeywords(jdKeywords.allKeywords, originalCvText(userProfile as any));
-    const topRequirements = (mergedRequirements.length >= 3 ? mergedRequirements : jdKeywords.allKeywords).slice(0, 3);
+    const topRequirements = [...new Set([...requiredTerms, ...(mergedRequirements.length >= 3 ? mergedRequirements : jdKeywords.allKeywords)])].filter(handsOnTerm).slice(0, 3);
     const rightToWork = rightToWorkStatement(userProfile.citizenship || "", userProfile.workAuthorizedCountries || [], location || "");
     console.log(`[RIGHT TO WORK] job location "${location || ""}": ${rightToWork || "none added"}`);
     const guardBlock = [
@@ -3621,150 +3639,30 @@ ${
   }
 }`;
 
-    // Retry logic with exponential backoff for rate limits
-    const maxRetries = 3;
-    let lastError: Error | null = null;
-    let lastRateLimitBody = "";
-
-    let response: Response | null = null;
-    // The reply body is read inside the retry loop: a connection that drops
-    // mid-body ("error reading a body from connection") is retried, not a 500.
-    let responseBody = "";
-
-    // Determine API endpoint and model based on provider
-    const getApiConfig = () => {
-      if (aiProvider === "kimi") {
-        return {
-          endpoint: "https://api.moonshot.ai/v1/chat/completions",
-          model: "kimi-k2-0711-preview",
-          providerName: "Kimi K2",
-          // SPEED: Optimized settings - restored maxTokens to prevent JSON truncation
-          temperature: 0.4,    // Slightly higher for better output quality
-          maxTokens: 3500,     // Restored - 2500 caused JSON truncation errors
-          streamChunks: false,
-        };
-      }
-      return {
-        endpoint: "https://api.openai.com/v1/chat/completions",
-        model: "gpt-4o-mini",
-        providerName: "OpenAI",
-        temperature: 0.4,
-        maxTokens: 3500,
-        streamChunks: false,
-      };
-    };
-
-    const apiConfig = getApiConfig();
-    console.log(`Using ${apiConfig.providerName} with model ${apiConfig.model} (temp: ${apiConfig.temperature})`);
-
-    for (let attempt = 0; attempt < maxRetries; attempt++) {
-      try {
-        if (attempt > 0) {
-          const delay = Math.pow(2, attempt) * 1000 + Math.random() * 1000;
-          console.log(`Rate limit hit, retrying in ${Math.round(delay)}ms (attempt ${attempt + 1}/${maxRetries})`);
-          await new Promise((resolve) => setTimeout(resolve, delay));
-        }
-
-        // Build request body with provider-specific optimizations
-        const requestBody: any = {
-          model: apiConfig.model,
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-            ...(strategyBlock ? [{ role: "user", content: strategyBlock }] : []),
-            { role: "user", content: guardBlock },
-          ],
-          max_tokens: apiConfig.maxTokens,
-          temperature: apiConfig.temperature,
-        };
-
-        // Kimi K2 HYPER SPEED optimizations
-        if (aiProvider === "kimi") {
-          // Aggressive penalties for faster completion
-          requestBody.presence_penalty = 0.2;
-          requestBody.frequency_penalty = 0.1;
-          // Multiple stop tokens for faster termination
-          requestBody.stop = ["\n\n\n", "---END---", "```\n\n", "}\n\n\n"];
-        }
-
-        response = await fetch(apiConfig.endpoint, {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${userApiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(requestBody),
-        });
-
-        if (response.ok) {
-          responseBody = await response.text();
-          break; // Success, exit retry loop
-        }
-
-        if (response.status === 429) {
-          // Rate limit - will retry
-          const errorText = await response.text();
-          console.warn(`${apiConfig.providerName} rate limit (attempt ${attempt + 1}):`, errorText);
-          lastRateLimitBody = errorText;
-          lastError = new Error("Rate limit exceeded");
-
-          // Check for Retry-After header
-          const retryAfter = response.headers.get("Retry-After");
-          if (retryAfter && attempt < maxRetries - 1) {
-            const waitTime = parseInt(retryAfter, 10) * 1000 || 2000;
-            console.log(`Retry-After header suggests waiting ${waitTime}ms`);
-            await new Promise((resolve) => setTimeout(resolve, waitTime));
-          }
-          continue;
-        }
-
-        // Non-retryable errors
-        const errorText = await response.text();
-        console.error(`${apiConfig.providerName} API error:`, response.status, errorText);
-
-        // 401 / 402 / 403 are terminal and are reported verbatim, so a refused
-        // request never surfaces as a generic 500 or a silently empty CV.
-        if (response.status === 401 || response.status === 402 || response.status === 403) {
-          const payload = classifyProviderStatus(apiConfig.providerName, response.status, errorText);
-          return await aiErrorResponse(
-            supabase,
-            userId,
-            "tailor-application",
-            payload,
-            corsHeaders,
-            errorText.slice(0, 1000),
-            response.status === 401 ? 401 : 402,
-          );
-        }
-
-        throw new Error(`${apiConfig.providerName} API error: ${response.status}`);
-      } catch (fetchError) {
-        console.error(`Fetch error (attempt ${attempt + 1}):`, fetchError);
-        lastError = fetchError instanceof Error ? fetchError : new Error(String(fetchError));
-        response = null;
-        if (attempt < maxRetries - 1) await new Promise((resolve) => setTimeout(resolve, 1500 + Math.random() * 1000));
-        if (attempt === maxRetries - 1) {
-          throw lastError;
-        }
-      }
-    }
-
-    // If all retries exhausted due to rate limit
-    if (!response || !response.ok) {
-      const payload = classifyProviderStatus(
-        apiConfig.providerName,
-        response?.status ?? 429,
-        lastRateLimitBody || lastError?.message || "",
-      );
-      return await aiErrorResponse(
-        supabase,
-        userId,
-        "tailor-application",
-        payload,
-        corsHeaders,
-        lastRateLimitBody?.slice(0, 1000),
-        429,
-      );
+    const apiConfig = aiProvider === 'kimi'
+      ? { endpoint: 'https://api.moonshot.ai/v1/chat/completions', model: 'kimi-k2-0711-preview', providerName: 'Kimi K2', temperature: 0.4, maxTokens: 3500 }
+      : { endpoint: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini', providerName: 'OpenAI', temperature: 0.4, maxTokens: 3500 };
+    // CV and letter depend on the saved profile and posting, not on each other.
+    const letterStart = Date.now();
+    const independentLetter = buildEvidenceLetter({ role: shortTitle(jobTitle), company, candidateName, posting: description, requirements: topRequirements.length >= 2 ? topRequirements : jdKeywords.allKeywords.filter(handsOnTerm).slice(0, 3), roles: userProfile.professionalExperience || [], profileText: profileTextOf(userProfile), rightToWork: letterRightToWorkSentence(userProfile.citizenship || '', userProfile.workAuthorizedCountries || [], location || '') });
+    timings.server_ms.letter = Date.now() - letterStart;
+    const cvStarted = Date.now();
+    const deadline = AbortSignal.timeout(remainingMs(tailorStartedAt, Date.now(), HARD_LIMIT_MS));
+    const { response, responseBody } = await oneNetworkRetry(async () => {
+      const response = await fetch(apiConfig.endpoint, {
+        method: 'POST', signal: deadline,
+        headers: { Authorization: `Bearer ${userApiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ model: apiConfig.model, temperature: 0.4, max_tokens: 3500, response_format: { type: 'json_object' }, messages: [
+          { role: 'system', content: CV_SYSTEM_PROMPT },
+          { role: 'user', content: cvGenerationPrompt({ title: jobTitle, company, location: location || '', posting: description, profile: userProfile, requirements: [...new Set([...requiredTerms, ...jdKeywords.allKeywords])] }) },
+        ] }),
+      });
+      return { response, responseBody: await response.text() };
+    });
+    timings.server_ms.cv = Date.now() - cvStarted;
+    if (!response.ok) {
+      const payload = classifyProviderStatus(apiConfig.providerName, response.status, responseBody);
+      return await aiErrorResponse(supabase, userId, 'tailor-application', payload, corsHeaders, responseBody.slice(0, 1000), response.status);
     }
 
     const data = JSON.parse(responseBody);
@@ -3917,211 +3815,6 @@ ${
 
     const coverageTarget = atsStrategy.keywordCoverageTarget ?? 100;
     const revisions: RevisionRecord[] = [];
-
-    if (jdKeywords.allKeywords.length > 0 && result.tailoredResume) {
-      for (let pass = 1; pass <= 2; pass++) {
-        const draftResume: string = result.tailoredResume;
-        // CV TEXT ONLY: cover-letter mentions must not stop a needed CV revision.
-        const before = measureCoverage(draftResume, jdKeywords.allKeywords);
-        if (before.percent >= coverageTarget) {
-          console.log(`[REVISION] Pass ${pass} not needed: coverage ${before.percent}% already at target ${coverageTarget}%`);
-          break;
-        }
-
-        // Only evidenced gaps are targeted, required qualifications first, and
-        // the tier is carried through so the revision prompt can say whether a
-        // term is a recorded tool (belongs in the skills list or a bullet as a
-        // named tool) or a capability the achievement already demonstrates
-        // (belongs inside that achievement's sentence; supported soft skills also
-        // belong on Professional).
-        const requirementText = mergedRequirements.join(" \n ").toLowerCase();
-        const assessed = before.missing.map((term) => {
-          const v = evidenceOf(term);
-          return {
-            term,
-            tier: v.tier,
-            evidence: v.tier === "unsupported" ? null : `${v.source ?? "profile"}: ${v.evidence ?? ""}`,
-          };
-        });
-        if (pass === 1) {
-          for (const a of assessed) {
-            keywordDecisions.push(
-              a.evidence
-                ? {
-                    term: a.term,
-                    decision:
-                      a.tier === "explicit"
-                        ? "revision attempted - explicitly recorded in the saved profile"
-                        : "revision attempted - demonstrated by a saved achievement",
-                    evidence: a.evidence,
-                  }
-                : { term: a.term, decision: "left out - no saved experience or project supports this term" },
-            );
-          }
-        }
-        const gaps = assessed
-          .filter((g): g is { term: string; tier: "explicit" | "demonstrated"; evidence: string } => Boolean(g.evidence))
-          .sort((a, b) => compareRevisionGaps(a, b, requiredTerms, requirementText))
-          .slice(0, 12);
-
-
-        if (gaps.length === 0) {
-          console.log(`[REVISION] Pass ${pass} stopped: none of the ${before.missing.length} missing terms have evidence in this profile`);
-          break;
-        }
-
-        console.log(
-          `[REVISION] Pass ${pass}: coverage ${before.percent}% of ${coverageTarget}%, targeting ${gaps.length} evidenced terms: ${gaps.map((g) => g.term).join(", ")}`,
-        );
-
-        const revisionPrompt = [
-          "Revise the CV below. This is a revision pass, not a rewrite.",
-          "",
-          "WHAT TO CHANGE. Each term listed below is missing from the CV, and the evidence line beside it comes from this candidate's own saved profile. Work the term into the EXISTING bullet that the evidence describes, in plain professional English, so the sentence still reads as one thing the candidate did. Where a term genuinely belongs in the skills list rather than an achievement, put it there instead.",
-          "",
-          gaps
-            .map((g) =>
-              `- ${g.term} (${
-                g.tier === "explicit"
-                  ? "recorded in the profile: may be named as a tool or listed under skills"
-                  : "demonstrated by the achievement below: work it into that achievement's own sentence, never assert it as a listed skill"
-              })\n  evidence: ${g.evidence}`
-            )
-            .join("\n"),
-          "",
-          "WHAT MUST NOT CHANGE. Every section heading, in the same order. Every employer, job title, location and date, character for character. Every existing figure; never introduce a figure that is not already in the draft. Never add a role, qualification, tool or eligibility the evidence above does not support. Never delete a bullet or a section to make room. Do not append terms to the end of a sentence as a keyword tail, and do not repeat a term you have already worked in.",
-          "",
-          "If a term cannot be worked in truthfully, LEAVE IT OUT and leave that bullet exactly as it is. An honest gap is the correct outcome.",
-          "",
-          'Return one JSON object and nothing else: {"tailoredResume": "..."} with newlines escaped as \\n. No markdown, no code fences.',
-          "",
-          "CURRENT CV:",
-          draftResume,
-        ].join("\n");
-
-        let revisionText = "";
-        try {
-          const revisionResponse = await budgetFetch(100_000, "coverage revision", apiConfig.endpoint, {
-            method: "POST",
-            headers: { Authorization: `Bearer ${userApiKey}`, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              model: apiConfig.model,
-              messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: revisionPrompt },
-              ],
-              max_tokens: apiConfig.maxTokens,
-              temperature: 0.3,
-            }),
-          });
-          if (!revisionResponse.ok) {
-            const body = await revisionResponse.text();
-            console.warn(`[REVISION] Pass ${pass} request failed (${revisionResponse.status}): ${body.slice(0, 300)}`);
-            revisions.push({
-              pass,
-              coverageBefore: before.percent,
-              coverageAfter: before.percent,
-              targetedTerms: gaps.map((g) => g.term),
-              accepted: false,
-              rejectedBecause: `revision request failed (${revisionResponse.status})`,
-              changedBullets: [],
-            });
-            break;
-          }
-          const revisionData = await revisionResponse.json();
-          revisionText = revisionData.choices?.[0]?.message?.content || "";
-          await logApiUsage(supabase, userId, usageFunctionName, revisionData.usage?.total_tokens || 0);
-        } catch (revisionError) {
-          console.warn(`[REVISION] Pass ${pass} errored:`, revisionError);
-          revisions.push({
-            pass,
-            coverageBefore: before.percent,
-            coverageAfter: before.percent,
-            targetedTerms: gaps.map((g) => g.term),
-            accepted: false,
-            rejectedBecause: "revision request errored",
-            changedBullets: [],
-          });
-          break;
-        }
-
-        // Parse the revision with the same tolerance as the first draft.
-        let revisedResume = "";
-        let revisedCover = "";
-        try {
-          const cleaned = revisionText.replace(/```json\s*/g, "").replace(/```\s*/g, "");
-          const match = cleaned.match(/\{[\s\S]*\}/);
-          const parsed = JSON.parse(match ? match[0] : cleaned);
-          revisedResume = typeof parsed.tailoredResume === "string" ? parsed.tailoredResume : "";
-          revisedCover = typeof parsed.tailoredCoverLetter === "string" ? parsed.tailoredCoverLetter : "";
-        } catch {
-          const recovered = revisionText.match(
-            /"tailoredResume"\s*:\s*"([\s\S]*?)"\s*(?=,\s*"[A-Za-z0-9_]+"\s*:|\}\s*$)/,
-          );
-          if (recovered) {
-            revisedResume = recovered[1].replace(/\\n/g, "\n").replace(/\\"/g, '"').replace(/\\\\/g, "\\").trim();
-          }
-        }
-
-        if (!revisedResume) {
-          console.warn(`[REVISION] Pass ${pass} returned no usable CV text; keeping the previous draft`);
-          revisions.push({
-            pass,
-            coverageBefore: before.percent,
-            coverageAfter: before.percent,
-            targetedTerms: gaps.map((g) => g.term),
-            accepted: false,
-            rejectedBecause: "no usable text returned",
-            changedBullets: [],
-          });
-          break;
-        }
-
-        // Same post-processing the first draft gets, so the comparison is fair
-        // and the projects section stays verbatim from the profile.
-        revisedResume = applyContentQuality(revisedResume);
-        if (projectsBlock) revisedResume = applyProjectsSection(revisedResume, projectsBlock);
-        const revisedCoverFinal = revisedCover ? applyContentQuality(revisedCover) : result.tailoredCoverLetter || "";
-
-        const verdict = evaluateRevision({
-          draft: draftResume,
-          revised: revisedResume,
-          coverLetterDraft: result.tailoredCoverLetter || "",
-          coverLetterRevised: revisedCoverFinal,
-          terms: jdKeywords.allKeywords,
-        });
-
-        if (!verdict.accept) {
-          console.warn(`[REVISION] Pass ${pass} REJECTED (${verdict.reason}); keeping the previous draft`);
-          revisions.push({
-            pass,
-            coverageBefore: verdict.coverageBefore,
-            coverageAfter: verdict.coverageAfter,
-            targetedTerms: gaps.map((g) => g.term),
-            accepted: false,
-            rejectedBecause: verdict.reason,
-            changedBullets: [],
-          });
-          break;
-        }
-
-        result.tailoredResume = revisedResume;
-        if (revisedCover) result.tailoredCoverLetter = revisedCoverFinal;
-        revisions.push({
-          pass,
-          coverageBefore: verdict.coverageBefore,
-          coverageAfter: verdict.coverageAfter,
-          targetedTerms: gaps.map((g) => g.term),
-          accepted: true,
-          changedBullets: verdict.changedBullets,
-        });
-        console.log(
-          `[REVISION] Pass ${pass} ACCEPTED: coverage ${verdict.coverageBefore}% -> ${verdict.coverageAfter}%, ${verdict.changedBullets.length} bullets changed`,
-        );
-
-        if (verdict.coverageAfter >= coverageTarget) break;
-      }
-    }
 
     // THE REVISION'S OWN HIGH-WATER MARK, KEPT FOR THE FINAL RECONCILIATION.
     // A revision pass can report 100% and the final document still measure 88%,
@@ -4859,7 +4552,8 @@ ${
       field: String((userProfile as any).field || (userProfile as any).profession || (userProfile as any).discipline || "").trim(),
       targetTitle: jobTitle || "",
       careerFocus,
-      requirements: summaryRequirements(jdKeywords.allKeywords, description),
+      requirements: summaryRequirements([...new Set([...requiredTerms, ...jdKeywords.allKeywords])].filter(handsOnTerm), description),
+      coreRequirementTerms: coreTerms,
       experienceBullets: experienceBulletsOf(result.tailoredResume || ""),
       outcomeBullets: profileRoles.flatMap((role: any) =>
         Array.isArray(role?.bullets)
@@ -4970,297 +4664,18 @@ ${
       if (skillsFmt.dropped.length) console.log(`[SKILLS] Dropped non-skills: ${skillsFmt.dropped.join(", ")}`);
       result.tailoredResume = stripSummaryFiller(result.tailoredResume);
 
-      // BULLET LENGTH: one extra request for out-of-range bullets only.
-      const bad = findBadBullets(result.tailoredResume);
-      if (bad.length) {
-        console.log(`[BULLET LENGTH] ${bad.length} bullets out of range`);
-        try {
-          const lenRes = await budgetFetch(85_000, "bullet length", apiConfig.endpoint, {
-            method: "POST",
-            headers: { Authorization: `Bearer ${userApiKey}`, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              model: apiConfig.model,
-              max_tokens: apiConfig.maxTokens,
-              temperature: apiConfig.temperature,
-              messages: [
-                { role: "system", content: "You rewrite CV bullets to an exact length. Never add a fact, number or tool that is not in the bullet. No em dashes." },
-                { role: "user", content: bulletRewritePrompt(bad, jdKeywords.allKeywords) },
-              ],
-            }),
-          });
-          if (lenRes.ok) {
-            const lenData = await lenRes.json();
-            const raw = String(lenData.choices?.[0]?.message?.content || "").replace(/```[a-z]*\s*/gi, "").trim();
-            const arr = JSON.parse(raw.slice(raw.indexOf("["), raw.lastIndexOf("]") + 1));
-            const applied = applyBulletRewrites(result.tailoredResume, bad, Array.isArray(arr) ? arr.map((x: any) => stripDashes(String(x))) : [], jdKeywords.allKeywords);
-            result.tailoredResume = applied.text;
-            console.log(`[BULLET LENGTH] Accepted ${applied.accepted} of ${bad.length} rewrites`);
-          } else {
-            console.log(`[BULLET LENGTH] Rewrite request failed: ${lenRes.status}`);
-          }
-        } catch (e) {
-          console.log(`[BULLET LENGTH] Rewrite error: ${e instanceof Error ? e.message : String(e)}`);
-        }
-      }
     }
 
     if (result.tailoredResume) result.tailoredResume = removeMonetaryClaims(plainCvBullets(result.tailoredResume));
 
-    // COVER LETTER FROM CHECKED SLOTS. The model writes short slots; code checks
-    // each against the profile, the CV and the posting, then assembles the letter.
-    let slotLetterBuilt = false;
-    {
-      const story = String(userProfile.openingStory || "").trim();
-      const slotBullets = profileBullets(userProfile.professionalExperience || []);
-      const slotCtx = {
-        experience: userProfile.professionalExperience || [],
-        bullets: slotBullets,
-        company,
-        story,
-        cvText: String(result.tailoredResume || ""),
-        description: String(description || ""),
-        tools: letterToolList(userProfile.skills || [], jdKeywords.allKeywords),
-        profileText: profileTextOf(userProfile),
-        requirements: jdKeywords.allKeywords,
-      };
-      const askSlots = async (prompt: string): Promise<string | null> => {
-        try {
-          const r = await budgetFetch(105_000, "letter slots", apiConfig.endpoint, {
-            method: "POST",
-            headers: { Authorization: `Bearer ${userApiKey}`, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              model: apiConfig.model,
-              max_tokens: 1500,
-              temperature: apiConfig.temperature,
-              messages: [
-                { role: "system", content: "You write cover-letter slots as JSON. Never add a fact, number or tool the profile does not show. No em dashes." },
-                { role: "user", content: prompt },
-              ],
-            }),
-          });
-          if (!r.ok) { console.log(`[COVER LETTER SLOTS] Request failed: ${r.status}`); return null; }
-          const d = JSON.parse(await r.text());
-          return String(d.choices?.[0]?.message?.content || "");
-        } catch (e) {
-          console.log(`[COVER LETTER SLOTS] Error: ${e instanceof Error ? e.message : String(e)}`);
-          return null;
-        }
-      };
-      // Right to work only when rightToWorkStatement returns one for this job.
-      const rtwSentence = rightToWork ? rightToWorkSentence(userProfile.citizenship || "", userProfile.workAuthorizedCountries || [], location || "") : "";
-      const built = await buildSlotLetter({
-        name: `${userProfile.firstName || ""} ${userProfile.lastName || ""}`.trim(),
-        contact: [smartLocation, userProfile.phone, userProfile.email].filter(Boolean).join(" | "),
-        greeting: "Dear Hiring Team,",
-        story, role: shortTitle(jobTitle), company,
-        rightToWork: rtwSentence,
-        notice: userProfile.noticePeriod || "",
-        signOff: letterSignOff(location || ""),
-        employers: [...new Set(slotBullets.map((b) => b.company))],
-      }, slotCtx, askSlots, (m) => console.log(`[COVER LETTER SLOTS] ${m}`));
-      if (built) {
-        result.tailoredCoverLetter = built.letter;
-        slotLetterBuilt = true;
-        console.log(`[COVER LETTER SLOTS] Used: ${built.used.join(", ") || "none"}; body ${bodyWords(built.parts)} words`);
-      } else {
-        console.log("[COVER LETTER SLOTS] No slots returned; no letter written");
-      }
-    }
-
-    // COVER LETTER CHECK: employer named outside the greeting, 2 of 3 requirements. One retry at most.
-    if (!slotLetterBuilt && result.tailoredCoverLetter) {
-      const selfTalkFail = (l: string) => hasSelfTalk(l) ? ["talks about the document itself (ATS, keywords or resume content); remove every such sentence"] : [];
-      const firstFailed = [...checkCoverLetter(result.tailoredCoverLetter, company, topRequirements), ...selfTalkFail(result.tailoredCoverLetter)];
-      if (firstFailed.length) {
-        console.log(`[COVER LETTER CHECK] Failed: ${firstFailed.join(" | ")}`);
-        try {
-          const retryRes = await budgetFetch(95_000, "letter retry", apiConfig.endpoint, {
-            method: "POST",
-            headers: { Authorization: `Bearer ${userApiKey}`, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              model: apiConfig.model,
-              max_tokens: apiConfig.maxTokens,
-              temperature: apiConfig.temperature,
-              messages: [
-                { role: "system", content: systemPrompt },
-                {
-                  role: "user",
-                  content: `${coverLetterBlock(company, topRequirements)}\n\n${humanWordingBlock(jdKeywords.allKeywords)}\n\nThis cover letter failed these checks:\n- ${firstFailed.join("\n- ")}\n\nCV:\n${result.tailoredResume || ""}\n\nCOVER LETTER:\n${result.tailoredCoverLetter}\n\nReturn only the corrected cover letter as plain text. Keep the same structure and length, change only what fixes the checks, and claim nothing the CV does not show.`,
-                },
-              ],
-            }),
-          });
-          if (retryRes.ok) {
-            const retryData = await retryRes.json();
-            const revised = sanitiseDocument(
-              stripDashes(String(retryData.choices?.[0]?.message?.content || "").replace(/```[a-z]*\s*/gi, "").trim()),
-              yearsContext,
-            ).text;
-            if (revised.length >= 100) {
-              const secondFailed = [...checkCoverLetter(revised, company, topRequirements), ...selfTalkFail(revised)];
-              if (secondFailed.length < firstFailed.length) result.tailoredCoverLetter = revised;
-              console.log(`[COVER LETTER CHECK] Retry failed checks: ${secondFailed.length}; kept ${secondFailed.length < firstFailed.length ? "retry" : "original"}`);
-            }
-          } else {
-            console.log(`[COVER LETTER CHECK] Retry request failed: ${retryRes.status}`);
-          }
-        } catch (e) {
-          console.log(`[COVER LETTER CHECK] Retry error: ${e instanceof Error ? e.message : String(e)}`);
-        }
-      }
-    }
-    // COVER LETTER LENGTH: over 280 words gets one request to shorten to 200 to 280.
-    if (!slotLetterBuilt && result.tailoredCoverLetter && wordCount(result.tailoredCoverLetter) > 280) {
-      const before = wordCount(result.tailoredCoverLetter);
-      const currentFailed = checkCoverLetter(result.tailoredCoverLetter, company, topRequirements).length;
-      try {
-        const shortRes = await budgetFetch(95_000, "letter shorten", apiConfig.endpoint, {
-          method: "POST",
-          headers: { Authorization: `Bearer ${userApiKey}`, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: apiConfig.model,
-            max_tokens: apiConfig.maxTokens,
-            temperature: apiConfig.temperature,
-            messages: [
-              { role: "system", content: systemPrompt },
-              {
-                role: "user",
-                content: `${coverLetterShapeBlock(contactName || "", userProfile.noticePeriod || "", rightToWork, userProfile.openingStory || "", location || "")}\n\n${humanWordingBlock(jdKeywords.allKeywords)}\n\nThis cover letter is ${before} words. Shorten it to 200 to 280 words. Keep the employer's name "${company}" and the requirements it names (${topRequirements.join("; ")}). Add nothing new.\n\nCOVER LETTER:\n${result.tailoredCoverLetter}\n\nReturn only the shortened cover letter as plain text.`,
-              },
-            ],
-          }),
-        });
-        if (shortRes.ok) {
-          const shortData = await shortRes.json();
-          const shorter = sanitiseDocument(
-            stripDashes(String(shortData.choices?.[0]?.message?.content || "").replace(/```[a-z]*\s*/gi, "").trim()),
-            yearsContext,
-          ).text;
-          const after = wordCount(shorter);
-          const failed = checkCoverLetter(shorter, company, topRequirements).length;
-          const keep = after >= 200 && after < before && failed === 0 && currentFailed === 0
-            || (currentFailed > 0 && after >= 200 && after < before && failed <= currentFailed);
-          if (keep) result.tailoredCoverLetter = shorter;
-          console.log(`[COVER LETTER LENGTH] ${before} -> ${after} words, failed checks ${failed}; kept ${keep ? "shorter" : "original"}`);
-        } else {
-          console.log(`[COVER LETTER LENGTH] Shorten request failed: ${shortRes.status}`);
-        }
-      } catch (e) {
-        console.log(`[COVER LETTER LENGTH] Shorten error: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    }
-    if (!slotLetterBuilt && result.tailoredCoverLetter) {
-      // Every CV line counts: no run of 8 or more words may match the tailored CV.
-      const letterBullets = String(result.tailoredResume || "").split("\n").map((l: string) => l.match(/^\s*[•*\-▪·]\s+(.*)$/)?.[1] || l.trim()).filter(Boolean);
-      // Sentences copying a CV bullet are reworded in one extra request, never deleted.
-      const rewordings: Record<string, string> = {};
-      const story = String(userProfile.openingStory || "").trim();
-      const copied = [...findCopiedSentences(result.tailoredCoverLetter, letterBullets), ...findFragments(result.tailoredCoverLetter)]
-        .filter((c, i, a) => a.indexOf(c) === i && !(story && story.includes(c)));
-      if (copied.length) {
-        try {
-          const rwRes = await budgetFetch(95_000, "letter reword", apiConfig.endpoint, {
-            method: "POST",
-            headers: { Authorization: `Bearer ${userApiKey}`, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              model: apiConfig.model,
-              max_tokens: apiConfig.maxTokens,
-              temperature: apiConfig.temperature,
-              messages: [
-                { role: "system", content: "You reword cover-letter sentences. Never add a fact, number or tool. No em dashes." },
-                { role: "user", content: letterRewordPrompt(copied) },
-              ],
-            }),
-          });
-          if (rwRes.ok) {
-            const rwData = await rwRes.json();
-            const raw = String(rwData.choices?.[0]?.message?.content || "").replace(/```[a-z]*\s*/gi, "").trim();
-            const arr = JSON.parse(raw.slice(raw.indexOf("["), raw.lastIndexOf("]") + 1));
-            const cvText = String(result.tailoredResume || "");
-            copied.forEach((c, i) => {
-              const r = Array.isArray(arr) ? stripDashes(String(arr[i] || "")) : "";
-              if (acceptLetterRewording(c, r, cvText)) rewordings[c] = r.trim();
-            });
-            console.log(`[COVER LETTER REWORD] Accepted ${Object.keys(rewordings).length} of ${copied.length}`);
-          } else {
-            console.log(`[COVER LETTER REWORD] Request failed: ${rwRes.status}`);
-          }
-        } catch (e) {
-          console.log(`[COVER LETTER REWORD] Error: ${e instanceof Error ? e.message : String(e)}`);
-        }
-      }
-      const shaped = shapeCoverLetter(result.tailoredCoverLetter, letterBullets, {
-        name: `${userProfile.firstName || ""} ${userProfile.lastName || ""}`.trim(),
-        contact: [smartLocation, userProfile.phone, userProfile.email].filter(Boolean).join(" | "),
-      }, rewordings, { openingStory: story, company, role: jobTitle });
-      result.tailoredCoverLetter = shaped.text;
-      // The opening story is never changed after it is restored.
-      const storySentences = protectedSentences(story);
-      const rtw = enforceLetterRightToWork(result.tailoredCoverLetter, rightToWork, storySentences);
-      if (rtw.removed.length) console.log(`[COVER LETTER RIGHT TO WORK] removed: ${rtw.removed.join(" | ")}`);
-      result.tailoredCoverLetter = rtw.text;
-      const toolNames = letterToolList(userProfile.skills || [], jdKeywords.allKeywords);
-      const badTools = employerToolSentences(result.tailoredCoverLetter, userProfile.professionalExperience || [], toolNames, storySentences);
-      if (badTools.length) console.log(`[COVER LETTER TOOLS] removed: ${badTools.join(" | ")}`);
-      result.tailoredCoverLetter = dropSentences(result.tailoredCoverLetter, badTools, storySentences);
-      if (shaped.notes.length) console.log(`[COVER LETTER SHAPE] ${shaped.notes.join("; ")}`);
-    }
+    // The letter has no dependent model call: it uses only saved evidence.
+    result.tailoredCoverLetter = independentLetter;
     if (result.tailoredCoverLetter) result.tailoredCoverLetter = fixGreeting(result.tailoredCoverLetter, contactName || "");
     if (result.tailoredCoverLetter) result.tailoredCoverLetter = applyLetterDate(applySignOff(stripLetterBanned(result.tailoredCoverLetter, userProfile.openingStory || ""), location || ""), location || "");
     if (result.tailoredResume) result.tailoredResume = stripInvisible(stripDashes(result.tailoredResume));
     if (result.tailoredCoverLetter) result.tailoredCoverLetter = stripInvisible(withProtected(result.tailoredCoverLetter, userProfile.openingStory || "", stripDashes));
 
-    // AI SCREENER + HIRING-MANAGER REVIEW. One extra call grades every
-    // requirement and suggests exact-text edits; code applies only grounded
-    // edits. A failure or timeout leaves both documents as they were and
-    // omits result.screener, so it can never fail a tailoring run.
-    if (result.tailoredResume || result.tailoredCoverLetter) {
-      const story = userProfile.openingStory || "";
-      const criteria = screenerCriteria.length ? screenerCriteria : extractCriteria(description, 10);
-      const stepDown = isStepDown(jobTitle, description, profileYearsSpan(userProfile));
-      const screened = await runScreenerPasses(
-        async (signal, cur, remaining) => {
-          const res = await budgetFetch(90_000, "screener", apiConfig.endpoint, {
-            method: "POST",
-            signal,
-            headers: { Authorization: `Bearer ${userApiKey}`, "Content-Type": "application/json" },
-            body: JSON.stringify({
-              model: apiConfig.model,
-              max_tokens: apiConfig.maxTokens,
-              temperature: apiConfig.temperature,
-              messages: [
-                { role: "system", content: screenerSystemPrompt(jobTitle, company) },
-                { role: "user", content: screenerUserPrompt(description, criteria, cur.cv, cur.letter, JSON.stringify(userProfile), stepDown) + (remaining ? secondPassNote(remaining) : "") },
-              ],
-            }),
-          });
-          if (!res.ok) throw new Error(`screener call returned ${res.status}`);
-          const d = await res.json();
-          return String(d.choices?.[0]?.message?.content || "");
-        },
-        { cv: result.tailoredResume || "", letter: result.tailoredCoverLetter || "" },
-        {
-          profileText: `${profileTextOf(userProfile)}\n${JSON.stringify(userProfile)}`,
-          protectedTerms: [...new Set([...requiredTerms, ...jdKeywords.allKeywords])],
-          criteriaTerms: criteriaTerms(criteria),
-          jobTitle,
-          heldTitles: ((userProfile as any).workExperience || (userProfile as any).professionalExperience || []).map((e: any) => String(e?.title || "")).filter(Boolean),
-        },
-        (doc, text) => doc === "cv"
-          ? plainCvBullets(stripInvisible(stripDashes(text)))
-          : stripInvisible(withProtected(stripLetterBanned(text, story), story, stripDashes)),
-      );
-      if (screened.screener) {
-        result.tailoredResume = screened.cv;
-        result.tailoredCoverLetter = screened.letter;
-        result.review = { applied: screened.screener.applied, rejected: screened.screener.rejected, gaps: screened.screener.gaps };
-        result.screener = screened.screener;
-        const mustGrades = screened.screener.grades.filter((g) => g.kind === "must");
-        const metMust = mustGrades.filter((g) => g.status === "met").length;
-        console.log(`[AI SCREENER] ${metMust}/${mustGrades.length} must-haves met, applied ${screened.screener.applied}, rejected ${screened.screener.rejected.length}, gaps ${screened.screener.gaps.length}, passes ${screened.screener.passes}`);
-      }
-    }
-
+    // Final evidence, coverage and wording checks below are deterministic.
     // Last content gate: review edits, restored profile bullets and protected
     // stories cannot bypass the monetary exclusion. Export repeats this gate.
     result.tailoredResume = removeMonetaryClaims(result.tailoredResume || "");
@@ -5320,8 +4735,11 @@ ${
     const truthful = noAdjacentClaimsInCv(whole.cv, profileTextOf(userProfile));
     if (whole.notes.length || truthful.notes.length) console.log(`[TRUTHFUL AND WHOLE] ${[...whole.notes, ...truthful.notes].join("; ")}`);
     result.tailoredResume = removeMonetaryClaims(tidyHeader(truthful.cv));
+    const capped = limitCvBullets(toolsFirstSkills(educationWording(result.tailoredResume)), [...requiredTerms, ...jdKeywords.allKeywords]);
+    result.layoutNotes = capped.notes;
+    result.tailoredResume = removeMonetaryClaims(tidyHeader(capped.cv));
     summaryContext.experienceBullets = experienceBulletsOf(result.tailoredResume);
-    const finalSummary = buildSummary(summaryContext);
+    const finalSummary = uniqueSummaryTools(buildSummary(summaryContext));
     const finalSummarySection = summarySectionOf(result.tailoredResume);
     const summaryNeedsRebuild = finalCv.summaryChanged && !!finalSummary && !hasSelfTalk(finalSummary);
     if (finalSummary && finalSummarySection && (summaryContext.jobAppliedFor || summaryNeedsRebuild || /consult|client|pre-sales|customer success/i.test(jobTitle))) {
@@ -5351,7 +4769,7 @@ ${
       company,
       candidateName,
       posting: originalDescription,
-      requirements: topRequirements.length >= 2 ? topRequirements : jdKeywords.allKeywords.slice(0, 3),
+      requirements: topRequirements.length >= 2 ? topRequirements : jdKeywords.allKeywords.filter(handsOnTerm).slice(0, 3),
       roles: userProfile.professionalExperience || [],
       profileText: profileTextOf(userProfile),
       rightToWork: letterRightToWorkSentence(userProfile.citizenship || "", userProfile.workAuthorizedCountries || [], location || ""),
@@ -5535,6 +4953,7 @@ ${
       `Successfully tailored application. Match score: ${result.matchScore}, Resume: ${result.resumeGenerationStatus}, Cover Letter: ${result.coverLetterGenerationStatus}`,
     );
 
+    const pdfStarted = Date.now();
     // --- Generate PDFs (server-side) so the extension only needs 1 backend call per job ---
     try {
       const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -5711,6 +5130,7 @@ ${
 
       const generatePdf = async (payload: any): Promise<{ pdf: string | null; fileName: string; docx?: string; docxFileName?: string }> => {
         const pdfRes = await fetch(`${supabaseUrl}/functions/v1/generate-pdf`, {
+          signal: AbortSignal.timeout(remainingMs(tailorStartedAt, Date.now(), HARD_LIMIT_MS)),
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -5800,6 +5220,10 @@ ${
       result.coverLetterPdf = null;
     }
 
+    timings.server_ms.pdf = Date.now() - pdfStarted;
+    timings.server_ms.total = Date.now() - tailorStartedAt;
+    result.timings = timings;
+    result.keywordSource = 'fallback';
     return new Response(JSON.stringify(result), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

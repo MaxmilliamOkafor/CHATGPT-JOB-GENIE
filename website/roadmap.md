@@ -8,6 +8,8 @@
 - [x] 4a. Screening-answer editor storing exact question text, answer, scope and confirmation timestamp; exposed as an `application_answers` question-to-answer map. Never infers work authorisation.
 
 ## Open
+- [ ] Push the completed 6 Dec changes to jobgenie/live-ats-fixes without force; verify the branch's two real checks.
+- [ ] 6 Dec alignment: fix postcode saving without touching existing profile rows; deterministic keywords; faster timed tailoring and document rules; Oracle employer-domain feeds; truthful screening answers; user-only Gmail verification-code function; matching website controls; test and deploy only the five named functions, no site publication.
 - [x] PDF-first tailoring brief (25 Nov): default PDF delivery with secondary Word, requirement-only keywords, target-field summary with one final-CV achievement, bracket placement, duplicate achievements, role tense and evidenced skills; 594 Bun and 31 Deno tests passed; own saved IT Security Analyst before/after and two-page selectable PDF checked locally. User chose Keep undeployed; extension's independent Word-first selectors are unchanged and require a separate extension update.
 - [x] Website brief (13 Nov, F-K): tidy job titles/companies/places on save and display; one Documents and Generation History entry per job; Overview Applied from reported submissions, Top Matches scored from the profile with "Not scored", certifications "Hidden from CV"; Live feed keyword/place/remote checks, counts after filtering, all saved skills, apostrophes kept; Quick Start wording; Profile skills and excluded-company tidy-ups; tests.
 - [ ] Deploy ingest-jobs so new imports keep apostrophes (waiting for the user's go-ahead; not deployed).

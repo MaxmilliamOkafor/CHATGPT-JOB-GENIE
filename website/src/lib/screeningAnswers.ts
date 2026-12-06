@@ -11,6 +11,8 @@
  * and legal attestations always require fresh confirmation.
  */
 
+import { profileIdentityQuestion } from '../../supabase/functions/_shared/applicationAnswers';
+
 export type ScreeningFieldType =
   | 'text'
   | 'textarea'
@@ -228,6 +230,7 @@ export function matchAnswer(
   opts: { scope?: string; now?: Date } = {}
 ): MatchResult {
   const now = opts.now ?? new Date();
+  if (profileIdentityQuestion(question) || isSecretAnswer(question)) return { kind: 'none', confidence: 0, needsConfirmation: true, reason: 'Read this field from the saved profile, never a learned answer.' };
   const askedKey = normaliseQuestion(question);
   const inScope = answers.filter((a) => scopeApplies(a, opts.scope));
 
@@ -361,7 +364,7 @@ export function buildMemoryPayload(
   answers: ScreeningAnswer[],
   now: Date = new Date()
 ): ScreeningMemoryPayload {
-  const usable = answers.filter((a) => a.question.trim() && a.answer.trim() && !isSecretAnswer(a.question, a.answer));
+  const usable = answers.filter((a) => a.question.trim() && a.answer.trim() && !isSecretAnswer(a.question, a.answer) && !profileIdentityQuestion(a.question));
   return {
     application_answers: Object.fromEntries(
       usable.filter((a) => !isStale(a, now)).map((a) => [a.question, a.answer])

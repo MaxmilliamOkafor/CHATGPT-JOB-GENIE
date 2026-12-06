@@ -172,8 +172,8 @@ const Profile = () => {
   // Restore profile from version history
   const handleRestoreFromHistory = async (profileData: Record<string, any>) => {
     // Normalize work experience if present
-    if (profileData.work_experience) {
-      profileData.work_experience = normalizeWorkExperience(profileData.work_experience);
+    if (profileData.professional_experience) {
+      profileData.professional_experience = normalizeWorkExperience(profileData.professional_experience);
     }
     
     // Update local state
@@ -209,15 +209,15 @@ const Profile = () => {
         const profileData = importData.profile;
         
         // Normalize work experience if present
-        if (profileData.work_experience) {
-          profileData.work_experience = normalizeWorkExperience(profileData.work_experience);
+        if (profileData.professional_experience) {
+          profileData.professional_experience = normalizeWorkExperience(profileData.professional_experience);
         }
         
         // Update local state
         setLocalProfile(prev => ({ ...prev, ...profileData }));
         
         // Save to database
-        await updateProfile(profileData);
+        if (!await updateProfile(profileData)) return;
         
         toast.success(`Profile imported successfully! (exported ${new Date(importData.exportedAt).toLocaleDateString()})`);
       } catch (error) {
@@ -326,7 +326,7 @@ const Profile = () => {
     }
 
     setLocalProfile(normalized);
-    await updateProfile(normalized);
+    if (!await updateProfile(normalized)) return;
     setEditMode(false);
 
     if (warnings.length) {
@@ -815,6 +815,17 @@ const Profile = () => {
                 onChange={(e) => updateLocalField('city', e.target.value)}
                 readOnly={!editMode} 
                 className="mt-1" 
+              />
+            </div>
+            <div>
+              <Label htmlFor="profile-postcode">Eircode / postcode</Label>
+              <Input
+                id="profile-postcode"
+                autoComplete="postal-code"
+                value={localProfile.zip_code || ''}
+                onChange={(e) => updateLocalField('zip_code', e.target.value)}
+                readOnly={!editMode}
+                className="mt-1"
               />
             </div>
             <div>
