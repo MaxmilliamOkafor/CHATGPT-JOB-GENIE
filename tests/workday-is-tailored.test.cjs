@@ -132,6 +132,19 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     t('a pill chosen in another box is never read as an option of the open list', /!o\.closest\('\[data-automation-id="selectedItemList"\]/.test(WE), 'missing');
     t('long pick lists are scrolled a page at a time before giving up', /async function scrollChoices/.test(WE) && /const more = await scrollChoices\(input\)/.test(WE), 'missing');
     t('rows that arrive a few at a time are read once the count holds', /options = await settledChoices\(input, options\)/.test(WE), 'missing'); }
+  {
+    const C2 = require(path.join(DIR, 'autofill-core.js'));
+    const P2 = C2.normaliseProfile({ citizenship: 'EU Citizen', country: 'Ireland', city: 'Dublin', professional_experience: [{ company: 'Meta', title: 'Software Engineer' }, { company: 'Accenture' }] });
+    const EXP = 'This information is sought for compliance with U.S. Export Control laws. Are you a current citizen, national or resident of any of the following countries/regions: Iran, Cuba, North Korea, Syria, Crimea, Donetsk People\u2019s Republic (DNR), Luhansk People\u2019s Republic (LNR) regions of Ukraine?';
+    t('export control naming "resident of" is answered No for an Irish resident (Workday)', C2.yesNoFor(EXP, P2) === 'No', C2.yesNoFor(EXP, P2));
+    const EY = 'Are you (i) a current or recent former (within the preceding 24 months) employee of Ernst & Young, LLP, Workday\u2019s independent auditors, or (ii) a current or former (at any time) partner or principal of Ernst & Young, LLP?';
+    t('the auditor question is No when that firm is not in your history', C2.yesNoFor(EY, P2) === 'No', C2.yesNoFor(EY, P2));
+    t('...and left for you when it is', C2.yesNoFor(EY, C2.normaliseProfile({ professional_experience: [{ company: 'Ernst & Young' }] })) === '', 'x');
+    const SYS = 'In your current job, do you use or work on the Workday system?';
+    t('"do you use the Workday system" is No when your history never names it', C2.yesNoFor(SYS, P2) === 'No', C2.yesNoFor(SYS, P2));
+    t('...Yes when it does', C2.yesNoFor(SYS, C2.normaliseProfile({ professional_experience: [{ company: 'X', description: 'Ran the Workday HCM rollout' }] })) === 'Yes', 'x');
+    t('...and unanswered with no history at all', C2.yesNoFor(SYS, C2.normaliseProfile({})) === '', 'x');
+  }
   t('a page with password boxes is the account step, never a form question', /if \(passwordFields\(\)\.length && !\(W && W\.isWizard && W\.isWizard\(\)\)\) return authStep\(o\);/.test(read('apply-engine.js')), 'missing');
   {
     global.window = global; require(path.join(DIR, 'aiapply-engine.js'));

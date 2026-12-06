@@ -1422,6 +1422,46 @@
     const saved = _pref(_savedAnswer(P, question), '');
     if (saved) return saved;
 
+    // EXPORT CONTROL (before residence: "resident of Iran, Cuba..." is no
+    // question about where you live; Workday, 6 Dec 2026):
+    // "Are you a citizen, national or permanent resident of
+    // Cuba, Iran, North Korea, Syria, or the Crimea, DNR or LNR regions of
+    // Ukraine?" (Salesforce on Workday, SmartRecruiters). No, unless your
+    // citizenship or country is one of them.
+    if (/\b(?:cuba|iran|north korea|syria|crimea|donetsk|luhansk|dnr|lnr|sanctioned (?:country|countries))\b/.test(l)
+        && /citizen|national|resident|residency|reside|live|born/.test(l)) {
+      const mine = _norm([P.citizenship, P.nationality, P.country, P.state].filter(Boolean).join(' '));
+      return /\b(?:cuba|cuban|iran|iranian|north korea|syria|syrian|crimea|donetsk|luhansk|dprk)\b/.test(mine) ? '' : 'No';
+    }
+    // A NAMED FIRM, NOT THIS EMPLOYER (Workday, 6 Dec 2026): "Are you (i)
+    // a current or recent former (within the preceding 24 months) employee
+    // of Ernst & Young, LLP, Workday's independent auditors, or (ii) a
+    // partner or principal of Ernst & Young?" No, unless that firm is in
+    // your history.
+    {
+      const firm = (String(question).match(/\b(?:employee|partner|principal|employed by|worked (?:at|for))\s+(?:of|at|with)?\s*((?:[A-Z][\w&'.-]*,?\s?){1,4})/) || [])[1];
+      const exp = P.professional_experience || P.professionalExperience || [];
+      if (firm && /auditor|partner|principal|accounting firm|audit firm/.test(l) && Array.isArray(exp) && exp.length) {
+        const f = _norm(firm.replace(/,?\s*(?:LLP|LLC|Ltd|Inc|PLC)\.?\s*$/i, '').replace(/,\s*$/, ''));
+        if (f && f.length > 2) {
+          const had = exp.some((j) => { const c = _norm(j && (j.company || j.employer || j.organisation || j.organization) || ''); return c && (c === f || c.indexOf(f) === 0 || f.indexOf(c) === 0); });
+          return had ? '' : 'No';
+        }
+      }
+    }
+    // "In your current job, do you use or work on the Workday system?":
+    // Yes only when your history or skills name it, otherwise No.
+    {
+      const m = String(question).match(/\b(?:current|present) (?:job|role|position)\b[^?]*?\b(?:use|work on|work with|work in)\s+(?:the\s+)?([A-Z][\w.+-]*(?:\s[A-Z][\w.+-]*){0,2})\s+(?:system|platform|software|tool|product|application)s?\b/);
+      if (m) {
+        const exp = P.professional_experience || P.professionalExperience || [];
+        if (!(Array.isArray(exp) && exp.length) && !(P.cv_text || P.cvText)) return '';
+        const hay = _norm(JSON.stringify([exp, P.skills || '', P.cv_text || P.cvText || '']));
+        const sys = _norm(m[1]);
+        return sys && new RegExp('\\b' + sys.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(hay) ? 'Yes' : 'No';
+      }
+    }
+
     // "Do you have at least 6 years of experience?" asked as yes/no: the
     // same answer as the years question (7 by default, as chosen).
     if (/experience/.test(l) && _yearsThreshold(l) != null && !/\b(?:age|old)\b/.test(l)) {
@@ -1582,15 +1622,6 @@
       const named = _norm(P._company || '');
       if (latest && named) return latest === named || latest.indexOf(named) === 0 || named.indexOf(latest) === 0 ? 'Yes' : 'No';
       if (named && /^(?:is|are|was|were) /.test(l)) return _pref(P.worked_here_before, '');
-    }
-    // EXPORT CONTROL: "Are you a citizen, national or permanent resident of
-    // Cuba, Iran, North Korea, Syria, or the Crimea, DNR or LNR regions of
-    // Ukraine?" (Salesforce on Workday, SmartRecruiters). No, unless your
-    // citizenship or country is one of them.
-    if (/\b(?:cuba|iran|north korea|syria|crimea|donetsk|luhansk|dnr|lnr|sanctioned (?:country|countries))\b/.test(l)
-        && /citizen|national|resident|residency|reside|live|born/.test(l)) {
-      const mine = _norm([P.citizenship, P.nationality, P.country, P.state].filter(Boolean).join(' '));
-      return /\b(?:cuba|cuban|iran|iranian|north korea|syria|syrian|crimea|donetsk|luhansk|dprk)\b/.test(mine) ? '' : 'No';
     }
     // A public-sector employee: Yes only when an employer in your history
     // is one (a department, ministry, council or the civil service).
