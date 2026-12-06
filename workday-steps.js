@@ -594,8 +594,22 @@
 
     const web = section('webSection', /^(websites?|webseiten?|sites? web|sitios web|siti web|strony)/iu);
     if (web && me.sites.length) {
-      const bs = await ensureBlocks(ctx, web, 'urlF', me.sites, (b, u) => d.similarity(valueIn('urlF', b), u) >= 0.9);
-      for (let i = 0; i < Math.min(bs.length, me.sites.length); i++) await fill(ctx, 'urlF', me.sites[i], bs[i]);
+      const putSites = async () => {
+        const bs = await ensureBlocks(ctx, web, 'urlF', me.sites, (b, u) => d.similarity(valueIn('urlF', b), u) >= 0.9);
+        for (let i = 0; i < Math.min(bs.length, me.sites.length); i++) await fill(ctx, 'urlF', me.sites[i], bs[i]);
+      };
+      await putSites();
+      // "You can't add duplicate website URLs." (AVEVA, 6 Dec 2026): a
+      // draft saved by an earlier run kept entries Workday still counts,
+      // so two different addresses were both refused. Every entry goes,
+      // then the addresses are added once more.
+      await d.sleep(600);
+      const dup = () => /duplicate (?:website|url)/i.test(d.text(web)) || d.qa('[data-automation-id="errorHeading"], [data-automation-id="errorMessage"]').some((e) => /duplicate (?:website|url)/i.test(d.text(e)));
+      if (dup()) {
+        for (let guard = 0; guard < 8; guard++) { const b = blocks(web, 'urlF')[0]; if (!b || !(await deleteBlock(b))) break; }
+        await d.waitStable(300, 4000);
+        await putSites();
+      }
     }
     await fill(ctx, 'linkedin', me.linkedin);
   }

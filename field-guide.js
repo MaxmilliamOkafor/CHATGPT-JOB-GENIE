@@ -370,12 +370,46 @@
     return wrap;
   }
 
+  // THE CARD NEVER COVERS THE FORM'S OWN BUTTONS (AVEVA Workday, 6 Dec
+  // 2026): sitting bottom-right it hid "Save and Continue", so neither you
+  // nor a click could reach it. It rises above any Next, Continue, Save,
+  // Review or Submit button it would overlap, and scrolls inside itself
+  // when that leaves it less room.
+  const ACTION = /^(?:next|continue|save and continue|save & continue|submit|submit application|review|apply|send application|weiter|suivant|siguiente|avanti)$/i;
+  /** How far up the card sits: above any button in its corner. */
+  function clearBottom(rects, vh, left) {
+    let bottom = 16;
+    for (const r of rects || []) {
+      if (!r || !r.width || !r.height || r.top >= vh || r.bottom <= 0) continue;
+      if (r.right < left || r.top < vh * 0.35) continue;
+      bottom = Math.max(bottom, Math.ceil(vh - r.top + 12));
+    }
+    return bottom;
+  }
+  function placeClear() {
+    if (!host || !host.isConnected) return;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1200;
+    const width = Math.min(340, vw - 32);
+    const left = vw - 16 - width;
+    let rects = [];
+    try {
+      const btns = Array.from(document.querySelectorAll('[data-automation-id="pageFooterNextButton"], [data-automation-id="pageFooterBackButton"], button, input[type="submit"], [role="button"]'))
+        .filter((b) => !host.contains(b) && ((b.getAttribute('data-automation-id') || '').indexOf('pageFooter') === 0 || ACTION.test(String(b.innerText || b.textContent || b.value || b.getAttribute('aria-label') || '').trim())));
+      rects = btns.map((b) => b.getBoundingClientRect());
+    } catch (e) {}
+    const bottom = clearBottom(rects, vh, left);
+    host.style.bottom = bottom + 'px';
+    if (box) { box.style.maxHeight = Math.max(160, vh - bottom - 16) + 'px'; box.style.overflowY = 'auto'; }
+  }
+
   function refresh() {
     if (dismissed) return 0;
     const items = collect();
     const keep = new Set(items.map((i) => mark(i.el)));
     for (const t of Array.from(marked.keys())) if (!keep.has(t)) unmark(t);
     if (items.length || (host && host.isConnected)) render(items);
+    placeClear();
     if (!items.length) stopWatching();
     return items.length;
   }
@@ -401,6 +435,6 @@
     host = null; box = null; lastKey = '';
   }
 
-  global.JGFieldGuide = { show, refresh, clear };
+  global.JGFieldGuide = { show, refresh, clear, placeClear, clearBottom };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.JGFieldGuide;
 })(typeof window !== 'undefined' ? window : globalThis);
