@@ -695,6 +695,9 @@
     { role: /\b(?:machine learning|ml|ai|nlp)\b|data scien|applied scien/i, proof: /model|pytorch|tensorflow|ranking|training|inference|llm|natural language|speech|nltk/i },
     { role: /product (?:manager|owner|lead)/i, proof: /roadmap|requirements|acceptance criteria|shipped|launch|clinician|customer|stakeholder/i },
     { role: /architect/i, proof: /architect|migration|microservices|eks|aws|client|ci\/cd|deployment/i },
+    // A software or backend engineer proves it with services, APIs and the
+    // code path, not on-call duty or an audit (McKesson, 6 Dec 2026).
+    { role: /\b(?:software|backend|back[- ]end|full[- ]?stack|java|python|application) (?:engineer|developer)|\bdeveloper\b/i, proof: /backend|back-end|\bapis?\b|\brest\b|\bjava\b|python|c\+\+|microservices?|requests|latency|response times|github actions|ci\/cd|build pipeline|code review|\btest|pytest|deploy/i },
   ];
   /** Rebuilds the letter in AI Apply's format from the CV's own bullets. */
   function letter(oldLetter, ctx) {
@@ -716,6 +719,9 @@
     // count most: one shared word ("detection") can be a different job.
     const bi = new Set();
     for (let n = 0; n < jdWords.length - 1; n++) if (!STOP.has(jdWords[n]) && !STOP.has(jdWords[n + 1])) bi.add(jdWords[n] + ' ' + jdWords[n + 1]);
+    const NEED_ALIAS = { api: 'apis?|rest|endpoints?', 'ci/cd': 'ci\\/cd|github actions|argocd|jenkins|pipelines?', 'back end': 'back[- ]?end', backend: 'back[- ]?end' };
+    const needTerms = (Array.isArray(x.needs) ? x.needs : []).slice(0, 4).map((k) => String(k || '').trim().toLowerCase()).filter((k) => k.length > 1)
+      .map((k) => { try { return new RegExp('\\b(?:' + (NEED_ALIAS[k] || k.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')) + ')', 'i'); } catch (e) { return null; } }).filter(Boolean);
     const score = (b) => {
       let s = 0; const seen = new Set();
       const bw = words(b);
@@ -728,9 +734,16 @@
       if (!LEAD_ROLE.test(title) && PEOPLE.test(b)) s -= 12;
       // The title says what the job is; the posting's company blurb ("AI",
       // "security") only decides when the title names no domain (Fin, 4 Dec).
-      DOMAIN.filter((d) => d.role.test(title)).concat(DOMAIN.some((d) => d.role.test(title)) ? [] : DOMAIN.filter((d) => d.role.test(String(x.jobDescription || '').slice(0, 3000))))
-        .forEach((d) => { if (d.proof.test(b)) s += 8; });
+      const mine = DOMAIN.filter((d) => d.role.test(title)).concat(DOMAIN.some((d) => d.role.test(title)) ? [] : DOMAIN.filter((d) => d.role.test(String(x.jobDescription || '').slice(0, 3000))));
+      mine.forEach((d) => { if (d.proof.test(b)) s += 8; });
+      // Proof of ANOTHER job (an ISO audit for a Java role, McKesson 6 Dec
+      // 2026) goes behind, unless it also proves this one.
+      if (mine.length && !mine.some((d) => d.proof.test(b)) && DOMAIN.some((d) => !mine.includes(d) && d.proof.test(b))) s -= 8;
       if (/\d/.test(b)) s += 2;
+      // THE PROOF OF WHAT THE LETTER SAYS THE JOB CENTRES ON (McKesson,
+      // 6 Dec 2026): "Java, API and CI/CD" was followed by on-call and an
+      // ISO audit. A bullet that shows one of the named needs comes first.
+      needTerms.forEach((t) => { if (t.test(b)) s += 10; });
       return s;
     };
     const ranked = roles.map((r, idx) => ({ r, idx, bs: r.bullets.map((b) => ({ b, s: score(b) })).sort((a, b) => b.s - a.s) }));
@@ -747,7 +760,7 @@
     // and API" (McKesson, 6 Dec 2026).
     const ROLEN = /\b(?:engineer|developer|architect|manager|analyst|consultant|scientist|designer|specialist|lead|director)s?$/i;
     const engineNeeds = Array.isArray(x.needs) ? x.needs.filter((k) => !SOFTN.test(k) && !ROLEN.test(String(k).trim())).slice(0, 3)
-      .map((k) => /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python)/.test(k) ? k : k.toLowerCase()) : [];
+      .map((k) => /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python|Java|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|Salesforce|Workday|SAP|Oracle|Excel|Tableau|Power BI)\b/.test(k) ? k : k.toLowerCase()) : [];
     const joinN = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
     let need = (engineNeeds.length >= 2 ? joinN(engineNeeds) : '') || jdNeeds(x.jobDescription, x.cv || '', x.jobTitle) || needsOf(oldLetter);
     const at = company ? ' at ' + company : '';

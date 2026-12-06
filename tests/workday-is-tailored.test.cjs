@@ -82,6 +82,14 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
   t('a job title is never what the letter says the job centres on', /ROLEN\.test\(String\(k\)\.trim\(\)\)/.test(read('aiapply-format.js')), 'missing');
   t('Workday: the legal entity holding the account\'s name is cut to the brand', /THE BRAND ON WORKDAY \(McKesson/.test(P) && /replace\(\/\^vhr-\/, ''\)/.test(P), 'missing');
   t('a page with password boxes is the account step, never a form question', /if \(passwordFields\(\)\.length && !\(W && W\.isWizard && W\.isWizard\(\)\)\) return authStep\(o\);/.test(read('apply-engine.js')), 'missing');
+  {
+    global.window = global; require(path.join(DIR, 'aiapply-engine.js'));
+    const F = require(path.join(DIR, 'aiapply-format.js'));
+    const L = F.letter('', { cv: read('tests/fixtures/mckesson-cv.txt'), jobTitle: 'Sr. Java Software Engineer', company: 'McKesson', jobDescription: read('tests/fixtures/mckesson-jd.txt'), needs: ['Java', 'API', 'CI/CD'] }).text;
+    t('Java role: the letter proves backend services and CI/CD', /backend services/.test(L) && /GitHub Actions/.test(L), L.slice(0, 600));
+    t('...never an ISO audit or on-call duty', !/ISO 27001|on-call/.test(L), L.slice(0, 600));
+    t('...and writes Java with its capital', /centres on Java, API and CI\/CD/.test(L), L.slice(0, 300));
+  }
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   process.exit(FAIL ? 1 : 0);
 })();
