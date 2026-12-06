@@ -126,6 +126,7 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     const AE2 = read('apply-engine.js');
     t('...a weak "thanks for your interest" counts only after our own Submit', /const strong = AC && AC\.testStrong/.test(AE2) && /sessionStorage\.setItem\('jg_submit_pressed'/.test(AE2) && /\(strong \|\| weakOk \|\| byUrl\)/.test(AE2), 'missing');
   }
+  t('folders inside folders: Socially, then Social Media, then LinkedIn', /opened\.has\(v\)/.test(read('workday-engine.js')) && /LinkedIn: \['Socially', 'Social', 'Social Media'/.test(read('workday-steps.js')), 'missing');
   t('a page with password boxes is the account step, never a form question', /if \(passwordFields\(\)\.length && !\(W && W\.isWizard && W\.isWizard\(\)\)\) return authStep\(o\);/.test(read('apply-engine.js')), 'missing');
   {
     global.window = global; require(path.join(DIR, 'aiapply-engine.js'));

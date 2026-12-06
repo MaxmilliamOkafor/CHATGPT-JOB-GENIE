@@ -614,7 +614,8 @@
     pressEnter(input);
     await sleep(250);
     let usedVia = false;
-    for (let depth = 0; depth < 4; depth++) {
+    const opened = new Set();
+    for (let depth = 0; depth < 5; depth++) {
       // Read the list once it has finished loading, not the first rows of it.
       await waitFor(() => !listLoading(), 6000);
       let options = (await waitFor(() => { const v = promptChoices(input); return v.length ? v : null; }, 4000)) || [];
@@ -632,8 +633,10 @@
       await dropWrong();
       let match = wanted ? bestMatch(options, wanted, min) : null;
       let folder = false;
-      if (!match && !usedVia) {
-        for (const v of via) { if ((match = bestMatch(options, v, 0.8))) { usedVia = folder = true; break; } }
+      // Folders inside folders (Workday's own list, 6 Dec 2026: Socially,
+      // then Social Media, then LinkedIn): each level opens once.
+      if (!match) {
+        for (const v of via) { if (opened.has(v)) continue; if ((match = bestMatch(options, v, 0.8))) { opened.add(v); usedVia = folder = true; break; } }
       }
       if (!match && o && o.fallbackFirst) match = options[0];
       if (!match) break;

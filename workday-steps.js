@@ -281,7 +281,7 @@
         let ok = false;
         // Folder-style lists (Mastercard, Autodesk): LinkedIn sits under
         // Social Media or Job Board, and searching for it finds nothing.
-        const via = { LinkedIn: ['Social Media', 'Social Network', 'Social Networking', 'Job Board', 'Online Job Board', 'Internet'],
+        const via = { LinkedIn: ['Socially', 'Social', 'Social Media', 'Social Network', 'Social Networking', 'Job Board', 'Online Job Board', 'Internet'],
           'Job Board': ['Online Job Board', 'Job Boards', 'Internet', 'Online'] };
         for (const w of [said, 'LinkedIn', 'Job Board', 'Company Website', 'Website', 'Other'].filter(Boolean)) {
           await pace();
