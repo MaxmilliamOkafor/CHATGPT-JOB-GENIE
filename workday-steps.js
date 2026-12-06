@@ -276,6 +276,15 @@
     await fill(ctx, 'firstName', me.first);
     await fill(ctx, 'lastName', me.last);
     await fill(ctx, 'address1', me.address1);
+    // ADDRESS LINES 2 AND 3 (McKesson, 6 Dec 2026): line 3 was answered with
+    // line 1 again. Your address has one line; the others stay empty, and a
+    // copy of line 1 left in one is taken out.
+    for (const box of d.qa('[data-automation-id="formField-addressLine2"], [data-automation-id="formField-addressLine3"], [data-automation-id="formField-address--addressLine2"], [data-automation-id="formField-address--addressLine3"], [data-automation-id^="addressSection_addressLine2"], [data-automation-id^="addressSection_addressLine3"]')) {
+      const c = d.containerOf(box.querySelector('input') || box) || box;
+      ctx.handled.add(c);
+      const inp = c.querySelector ? c.querySelector('input') : null;
+      if (inp && me.address1 && d.similarity(inp.value, me.address1) >= 0.9) { await d.writeValue(c, '').catch(() => false); if (inp.value) { inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); } }
+    }
     await fill(ctx, 'city', me.city);
     {
       // County / Region: yours, else (Dublin, Ireland) the county the
@@ -436,7 +445,19 @@
           const c = d.containerOf(sc);
           ctx.handled.add(c);
           await pace();
-          let ok = await d.writeValue(c, e.school).catch(() => false);
+          // The school as the employer's list may name it: "Imperial College
+          // London" is "Imperial College" on McKesson's (6 Dec 2026).
+          const forms = [e.school, e.school.replace(/[,\s]+(?:london|dublin|paris|berlin|new york|cambridge|oxford|uk|ireland|usa)$/i, ''),
+            e.school.replace(/^the\s+/i, '')].filter((x, i, a) => x && x.length > 3 && a.indexOf(x) === i);
+          const mine = (picked) => forms.some((f) => d.similarity(f, picked) >= 0.6 || picked.toLowerCase().includes(f.toLowerCase()) || f.toLowerCase().includes(picked.toLowerCase()));
+          if (d.kindOf(c) === 'multiselect' && d.unpick) await d.unpick(c, mine);
+          let ok = false;
+          for (const f of forms) { if ((ok = await d.writeValue(c, f).catch(() => false))) break; }
+          // Whatever is selected must be your school, never another one.
+          if (ok && d.kindOf(c) === 'multiselect') {
+            const picked = d.readValue(c);
+            if (picked && !picked.split(/,\s*/).every(mine)) { ok = false; if (d.unpick) await d.unpick(c, mine); }
+          }
           if (!ok && d.kindOf(c) === 'multiselect') {
             for (const other of ['Other', 'Andere', 'Sonstige', 'Autre', 'Otro', 'Outro', 'Altro', 'Overig', 'Inne']) if ((ok = await d.multiselectPick(c, other, { min: 0.8 }))) break;
           }

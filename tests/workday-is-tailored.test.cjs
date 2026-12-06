@@ -105,6 +105,15 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     t('the summary keeps one tense ("raising ... and adding")', /raising [^.]* and adding /.test(sum), sum);
     t('...and never leads a Java job with the product roadmap', !/product roadmap/.test(sum), sum);
   }
+  {
+    const WE = read('workday-engine.js'), WS = read('workday-steps.js');
+    t('a pick counts only once Workday shows it selected, never a ticked radio', /A ticked radio is not a choice until Workday shows it as selected/.test(WE) && !/if \(ticked \|\| added\(\)\)/.test(WE), 'missing');
+    t('the open list\'s rows are never read as selected', /WHAT IS SELECTED, NOT WHAT IS OFFERED/.test(WE) && /selectedItemList"\] \[data-automation-id="selectedItem"\]/.test(WE), 'missing');
+    t('a wrong pill is taken off with Delete, as Workday asks', /key\('Delete', 46\)/.test(WE) && /async function unpick/.test(WE), 'missing');
+    t('the option is found again on the page right before the click', /bestMatch\(fresh2, chosenLabel \|\| wanted, 0\.85\)/.test(WE), 'missing');
+    t('the school must be yours: other forms tried, a wrong one removed', /"Imperial College\s*\/\/ London" is "Imperial College"/.test(WS) && /d\.unpick\(c, mine\)/.test(WS), 'missing');
+    t('address lines 2 and 3 never repeat line 1', /ADDRESS LINES 2 AND 3/.test(WS), 'missing');
+  }
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   process.exit(FAIL ? 1 : 0);
 })();
