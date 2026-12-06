@@ -472,8 +472,11 @@
       company: ['[class*="company"]', 'header img'],
       location: ['[class*="location"]', '.job-location'],
       description: ['.job-details', '.job-description', '[class*="description"]'],
-      jobId: /oraclecloud\.com\/.*?\/job\/(\d+)/i,
+      jobId: /\/hcmUI\/CandidateExperience\/.*?\/job\/(\d+)/i,
       apply: ['button[data-bind*="apply"]', 'a[href*="apply"]'],
+      // On the employer's own domain too (Dell: enterpriseplatform.dell.com,
+      // 6 Dec 2026): Oracle's candidate site always lives under this path.
+      paths: [/\/hcmUI\/CandidateExperience\//i],
     },
     dayforce: {
       label: 'Ceridian Dayforce',
@@ -852,6 +855,13 @@
         if (_hostMatches(h, frag)) return key;
         // Path-bearing entries identify a platform by URL prefix instead.
         if (frag.indexOf('/') !== -1 && u.indexOf('//' + frag) !== -1) return key;
+      }
+    }
+    // A platform known by its page address, whatever the domain (Oracle's
+    // /hcmUI/CandidateExperience/ on enterpriseplatform.dell.com).
+    for (const key of Object.keys(PLATFORMS)) {
+      for (const re of PLATFORMS[key].paths || []) {
+        try { if (re.test(String(href || ''))) return key; } catch (e) {}
       }
     }
     // A platform on the employer's own domain (Phenom on

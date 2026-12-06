@@ -689,7 +689,7 @@
   const LEAD_ROLE = /\b(?:lead|leader|manager|head|director|principal|staff|chief|vp|mentor)\b/i;
   const PEOPLE = /^(?:mentor|mentored|coach|coached|managed a team|hired|line[- ]managed|trained)\b|\bmentor(?:ed|ing)? (?:two|three|four|\d+) (?:junior|engineers)/i;
   // "Monitoring", "Automation": practices, not the names a letter lists.
-  const PRACTICE = /^(?:scalability|reliability|performance|maintainability|software engineering|monitoring|automation|scripting|security|delivery|execution|communication|leadership|collaboration|testing|documentation|analytics|reporting|operations|management|ci\/cd practices|incident management|agile|scrum|kanban|lean|waterfall|agile\/scrum|agile methodology|agile software development)$/i;
+  const PRACTICE = /^(?:scalability|reliability|performance|maintainability|software engineering|monitoring|automation|scripting|security|delivery|execution|communication|leadership|collaboration|testing|documentation|analytics|reporting|operations|management|ci\/cd practices|incident management|agile|scrum|kanban|lean|waterfall|agile\/scrum|agile methodology|agile software development|roadmaps?|audits?|governance|compliance|strategy|strategic planning|planning|technical debt|technical leadership|people management|team building|mentoring|stakeholder management)$/i;
   const DOMAIN = [
     { role: /\bsecurity|infosec|soc\b|threat|vulnerab/i, proof: /on-?call|incident|security|vulnerab|access control|encryption|iso 27001|audit|threat|siem|segmentation|credential/i },
     { role: /\b(?:sre|reliability|platform|devops|infrastructure)\b/i, proof: /on-?call|incident|reliab|monitor|alert|kubernetes|terraform|deploy|ci\/cd/i },

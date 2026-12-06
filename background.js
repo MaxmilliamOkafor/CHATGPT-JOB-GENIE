@@ -426,6 +426,38 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   }
 });
 
+// ORACLE ON AN EMPLOYER'S OWN DOMAIN (Dell, 6 Dec 2026): the job page was
+// enterpriseplatform.dell.com, which no content-script match covers, so
+// Job Genie never loaded there: no job read, no tailoring, no autofill.
+// Oracle's candidate site is known by its path on any domain; the page
+// scripts are loaded there once, the same files the manifest loads.
+const ORACLE_CX_PATH = /^\/hcmUI\/CandidateExperience\//i;
+async function ensureJobGenieOnOwnDomainOracle(tabId, url) {
+  let u;
+  try { u = new URL(url); } catch (e) { return; }
+  if (u.protocol !== 'https:' || !ORACLE_CX_PATH.test(u.pathname)) return;
+  if (/(?:^|\.)(?:oraclecloud\.(?:com|eu)|oracle\.com)$/i.test(u.hostname)) return; // loaded by the manifest
+  if (_isAutofillBlockedUrl(url)) return;
+  try {
+    const [probe] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: () => {
+      if (window.__jgOwnDomainLoaded) return true;
+      window.__jgOwnDomainLoaded = true;
+      return false;
+    } });
+    if (probe && probe.result) return;
+    const main = (chrome.runtime.getManifest().content_scripts || [])[0];
+    if (!main || !main.js) return;
+    if (main.css && main.css.length) await chrome.scripting.insertCSS({ target: { tabId, frameIds: [0] }, files: main.css }).catch(() => {});
+    await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: main.js });
+    console.log('[ATS Tailor] Oracle candidate site on its own domain, page scripts loaded:', u.hostname);
+  } catch (e) {
+    console.warn('[ATS Tailor] Could not load page scripts on', u.hostname, e && e.message);
+  }
+}
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status === 'complete' && tab && tab.url) ensureJobGenieOnOwnDomainOracle(tabId, tab.url);
+});
+
 // Listen for tab activation - Auto-trigger when switching to ATS tab
 chrome.tabs.onActivated.addListener(async (activeInfo) => {
   try {
@@ -692,6 +724,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         /^https:\/\/boards-api\.greenhouse\.io\/v1\/boards\//,
         /^https:\/\/[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com\/wday\/cxs\//i,
         /^https:\/\/[a-z0-9-]+\.fa(?:\.[a-z0-9-]+)?\.oraclecloud\.(?:com|eu)\/hcmRestApi\/resources\/latest\/recruitingCEJobRequisitionDetails\?/i,
+        // The same feed on an employer's own domain (enterpriseplatform.dell.com).
+        /^https:\/\/[a-z0-9.-]+\/hcmRestApi\/resources\/latest\/recruitingCEJobRequisitionDetails\?expand=all&onlyData=true&finder=ById;Id=%22\d+%22,siteNumber=[A-Za-z0-9_%-]+$/i,
       ];
       if (!ALLOWED.some((re) => re.test(message.url))) {
         sendResponse({ ok: false, error: 'url not allowed' });

@@ -124,6 +124,8 @@
     try {
       const host = (window.location.hostname || '').toLowerCase();
       if (!host) return false;
+      // Oracle's candidate site on an employer's own domain (Dell).
+      if (/^\/hcmUI\/CandidateExperience\//i.test(window.location.pathname || '')) return true;
       return ATS_DOMAINS.some((d) => host === d || host.endsWith('.' + d));
     } catch (e) {
       return false;

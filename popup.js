@@ -7240,7 +7240,7 @@ class ATSTailor {
       // entirely. A host outside the list is accepted when the page reads
       // as a posting; the list only decides who needs that check.
       const url = new URL(tab.url);
-      const listedHost = this.isSupportedHost(url.hostname);
+      const listedHost = this.isSupportedHost(url.hostname) || /^\/hcmUI\/CandidateExperience\//i.test(url.pathname);
       // Never a job page: mail, calendars, documents, chat and search. On
       // Gmail the inbox was read as a posting and tailoring started (6 Nov).
       if (ATSTailor.neverAJobHost(url.hostname)) {
@@ -7268,7 +7268,7 @@ class ATSTailor {
       // script, so read from the page its title was "." and its
       // description the privacy notice: "No job here" on a real posting.
       // The site's own job feed has the whole posting; the page asks it.
-      if (fresh && /(?:^|\.)oraclecloud\.(?:com|eu)$/i.test(url.hostname)) {
+      if (fresh && (/(?:^|\.)oraclecloud\.(?:com|eu)$/i.test(url.hostname) || /^\/hcmUI\/CandidateExperience\//i.test(url.pathname))) {
         try {
           const api = await chrome.scripting.executeScript({
             target: { tabId: tab.id },

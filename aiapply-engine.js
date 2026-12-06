@@ -567,8 +567,13 @@
         // 6 Dec 2026): a pair is skipped when both halves are listed.
         const pairDup = (v) => { const m = /^([^/]+)\/([^/]+)$/.exec(v); return !!m && [...all, ...coreItems].some((y) => tight(y) === tight(m[1])) && [...all, ...coreItems].some((y) => tight(y) === tight(m[2])); };
         const put = (x) => { const v = String(x || '').trim(); const k = tight(v).replace(/s$/, ''); if (!v || seen2.has(k) || pairDup(v)) return; seen2.add(k); flat.push(v); };
-        coreItems.forEach(put);
-        all.filter(inJd).forEach(put);
+        // Within the job's own terms, the named tools before the practices:
+        // "Azure, Audit, Roadmap, Python" led a cloud security CV (Dell,
+        // 6 Dec 2026). Order is otherwise kept.
+        const PRACTICEK = /^(?:audits?|roadmaps?|governance|compliance|strategy|strategic planning|planning|scalability|reliability|technical debt|technical leadership|people management|team building|mentoring|leadership|stakeholder management|documentation|agile|scrum|agile\/scrum)$/i;
+        const toolsFirst = (list) => list.map((x, i) => ({ x, i, p: PRACTICEK.test(String(x).trim()) ? 1 : 0 })).sort((a, b) => a.p - b.p || a.i - b.i).map((e) => e.x);
+        toolsFirst(coreItems).forEach(put);
+        toolsFirst(all.filter(inJd)).forEach(put);
         // The rest kept together by kind: code, cloud, data and ML, tools,
         // then ways of working last.
         const SOFTK = /team|agile|scrum|planning|management|leadership|mentor|communication|stakeholder|strateg/i;
@@ -598,7 +603,9 @@
         const txt = sec.lines.join(' ').replace(/\s+/g, ' ').trim();
         // "Software engineer with 9+ years of experience in software
         // engineering": the job's own name is no skill (PTC, 6 Dec 2026).
-        const SAYSNOTHING = /^(?:software engineering|software development|engineering|development|programming|coding)$/i;
+        // Nor a practice: "experience in infrastructure as code, CI/CD and
+        // roadmap" (Dell, 6 Dec 2026).
+        const SAYSNOTHING = /^(?:software engineering|software development|engineering|development|programming|coding|roadmaps?|audits?|governance|compliance|strategy|strategic planning|planning|technical debt|discovery|design reviews)$/i;
         const top = mustFirst(backedTerms.filter((k) => !SOFT.has(k) && !SAYSNOTHING.test(String(k).trim()) && !WAYS.test(String(k).trim())), jd).slice(0, 3).map(prose).map((k) => (k === 'API' ? 'APIs' : k));
         const own = /^((?:[A-Z][a-z]+ )?(?:[A-Za-z]+ ){0,2}(?:engineer|developer|architect|manager|analyst|scientist|consultant|designer|specialist|lead|leader|professional|administrator|officer|nurse|accountant|executive))\b/i.exec(txt);
         const fromRole = roles.length ? String(roles[0].title || '').replace(/\s*\(.*?\)\s*/g, ' ').trim() : '';
@@ -634,7 +641,9 @@
         const jdl = lc(roleText(jd));
         // "Combines hands-on Java, Mentoring and SaaS delivery with mentoring":
         // a soft skill is never hands-on tech (Workday, 6 Dec 2026).
-        const tech = skills.filter((x) => x.length > 1 && !SOFT.has(x) && ![...SOFT].some((sv) => lc(sv) === lc(x)) && !/^(?:mentoring|mentorship|leadership|communication|collaboration|stakeholder management)$/i.test(x) && new RegExp('(?:^|[^a-z0-9])' + lc(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z0-9])').test(jdl)).slice(0, 3);
+        // Never a term the first sentence already named ("in … AWS …
+        // Combines hands-on Python, AWS and Azure", Dell, 6 Dec 2026).
+        const tech = skills.filter((x) => x.length > 1 && !top.some((tp) => lc(tp) === lc(x)) && !SOFT.has(x) && ![...SOFT].some((sv) => lc(sv) === lc(x)) && !/^(?:mentoring|mentorship|leadership|communication|collaboration|stakeholder management)$/i.test(x) && new RegExp('(?:^|[^a-z0-9])' + lc(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![a-z0-9])').test(jdl)).slice(0, 3);
         const soft = backedTerms.filter((k) => SOFT.has(k) && !top.includes(prose(k))).slice(0, 3).map(prose);
         const closing = tech.length >= 2 && soft.length ? 'Combines hands-on ' + joinAnd(tech) + ' delivery with ' + joinAnd(soft) + '.' : '';
         const out = top.length ? [s1, proof, closing].filter((x) => x && x !== '.') : [txt];

@@ -1035,7 +1035,7 @@
     // ORACLE CLOUD: postcode SW1W 0RH, as you asked (its postcode list did
     // not find the Eircode). A postcode saved for Oracle in your profile
     // (oracle_postal_code) takes its place.
-    if (/zip|postal|eircode|post.?code/.test(l) && typeof location !== 'undefined' && /(^|\.)oraclecloud\.com$/i.test(location.hostname || '')) return P.oracle_postal_code || 'SW1W 0RH';
+    if (/zip|postal|eircode|post.?code/.test(l) && typeof location !== 'undefined' && (/(^|\.)oraclecloud\.com$/i.test(location.hostname || '') || /^\/hcmUI\/CandidateExperience\//i.test(location.pathname || ''))) return P.oracle_postal_code || 'SW1W 0RH';
     if (/zip|postal|eircode|post.?code/.test(l)) return P.postal_code || P.zip || '';
     if (/nationality|citizenship/.test(l)) return P.nationality || P.citizenship || '';
     // "Please choose the country in which you are located" on a US role
