@@ -11,7 +11,8 @@
 // TITLE. Real output printed the employer's name there, twice.
 // ============================================================
 
-import { handsOnTerm, proseCase } from './decemberRules.ts';
+import { handsOnTerm, proseCase, jobProofFor } from './decemberRules.ts';
+import { rolePostingText } from './postingRequirements.ts';
 
 const STOPWORDS = new Set([
   "the", "a", "an", "and", "or", "but", "if", "of", "to", "in", "on", "at", "by", "for", "with",
@@ -374,66 +375,77 @@ function termInText(term: string, text: string): boolean {
 export function buildEvidenceLetter(input: EvidenceLetterInput): string {
   const role = String(input.role || "").trim();
   const company = String(input.company || "").trim();
-  const duties = [...new Set(input.requirements.map((r) => r.trim()).filter(handsOnTerm))].slice(0, 3);
-  if (!role || !company || duties.length < 2 || !input.roles.length) return "";
+  if (!role || !company || !input.roles.length) return "";
 
-  const postingWords = new Set(contentWords(input.posting));
-  const postingPairs = bigrams(input.posting);
+  const rolePosting = rolePostingText(input.posting);
+  const kinds = jobProofFor(role, rolePosting);
+  const finance = kinds.some((item) => item.kind === 'finance');
+  const experienceText = input.roles.flatMap(roleBullets).join('\n');
+  const duties = [...new Set(input.requirements.map((r) => r.trim()).filter((term) =>
+    handsOnTerm(term) && !/^[A-Z]{2,}$/.test(term) && termInText(term, rolePosting) && termInText(term, experienceText)
+  ))].slice(0, 3);
+
+  const postingWords = new Set(contentWords(rolePosting));
+  const postingPairs = bigrams(rolePosting);
   const titleWords = new Set(contentWords(role));
   const salesRole = /\b(sales|account executive|business development)\b/i.test(role);
+  const ranked = (item: EvidenceRole) => roleBullets(item)
+    .map((text, index) => {
+      let score = bulletScore(text, postingWords, postingPairs, titleWords, salesRole)
+        + duties.filter((term) => termInText(term, text)).length * 12
+        + (kinds.some((kind) => kind.proof.test(text)) ? 30 : 0)
+        - (!salesRole && /\bmentor|junior engineers/i.test(text) && !/\bmentor/i.test(rolePosting) ? 12 : 0);
+      if (finance && /credit risk/i.test(text)) score += 100;
+      else if (finance && /IFRS 9/i.test(text)) score += 90;
+      else if (finance && /regulatory/i.test(text)) score += 80;
+      return { text, index, score, role: item };
+    }).sort((a, b) => b.score - a.score || a.index - b.index);
+
   const currentIndex = input.roles.findIndex((item) => {
     const end = String(item?.endDate || item?.end_date || "").trim();
     return !end || /present|current/i.test(end);
   });
   const current = input.roles[currentIndex >= 0 ? currentIndex : 0];
-  const ranked = (item: EvidenceRole) => roleBullets(item)
-    .map((text, index) => ({ text, index, score: bulletScore(text, postingWords, postingPairs, titleWords, salesRole) + duties.filter((term) => termInText(term, text)).length * 12 - (!salesRole && /\bmentor|junior engineers/i.test(text) && !/\bmentor/i.test(input.posting) ? 12 : 0) }))
-    .sort((a, b) => b.score - a.score || a.index - b.index);
-  const currentBullets = ranked(current).slice(0, 2);
-  if (!currentBullets.length) return "";
+  const all = input.roles.flatMap(ranked);
+  const selected = finance
+    ? all.filter((item) => kinds.some((kind) => kind.proof.test(item.text))).sort((a, b) => b.score - a.score).slice(0, 4)
+    : [
+        ...ranked(current).slice(0, 2),
+        ...all.filter((item) => item.role !== current).sort((a, b) => b.score - a.score).filter((item) => item.score > 0).slice(0, 2),
+      ];
+  if (!selected.length) return "";
 
-  const earlier = input.roles
-    .filter((item) => item !== current)
-    .flatMap((item) => ranked(item).map((bullet) => ({ ...bullet, role: item })))
-    .sort((a, b) => b.score - a.score)
-    .filter((bullet) => bullet.score > 0)
-    .slice(0, 2);
+  const fallback = selected[0];
+  const fallbackKind = kinds.find((kind) => kind.label && kind.proof.test(fallback.text));
+  const opening = duties.length >= 2
+    ? sentence(`I am applying for the ${role} role at ${company} because it centres on ${joinWords(duties)}`)
+    : fallbackKind && String(fallback.role.company || '').trim()
+      ? sentence(`I am applying for the ${role} role at ${company} because it builds on the ${fallbackKind.label} work I did at ${String(fallback.role.company).trim()}`)
+      : sentence(`I am applying for the ${role} role at ${company} because it builds on the work I did at ${String(fallback.role.company || '').trim()}`);
 
-  const opening = `${sentence(`I am applying for the ${role} role at ${company} because it centres on ${joinWords(duties)}`)} I have selected the examples below from my work history because they relate to the requirements in your posting. Each example describes work I carried out at the employer named.`;
-  const currentParagraph = currentBullets.map((bullet, index) => {
-    const prefix = index === 0
-      ? `At ${String(current.company || "").trim()}, I `
-      : "I also ";
-    return `- ${sentence(`${prefix}${lowerBullet(bullet.text)}`)}`;
-  }).join("\n");
+  const proofSentence = (item: typeof selected[number], previously: boolean) => {
+    const employer = String(item.role.company || '').trim();
+    return sentence(`${previously ? 'Previously, at' : 'At'} ${employer}, I ${lowerBullet(item.text)}`);
+  };
+  const firstProof = selected.slice(0, 2).map((item, index) => index ? sentence(`I also ${lowerBullet(item.text)}`) : proofSentence(item, false)).join(' ');
+  const secondProof = selected.slice(2, 4).map((item, index) => index && item.role === selected[2].role ? sentence(`I also ${lowerBullet(item.text)}`) : proofSentence(item, true)).join(' ');
 
-  let previousEmployer = "";
-  const earlierParagraph = earlier.map((bullet, index) => {
-    const employer = String(bullet.role.company || "").trim();
-    const prefix = index === 0
-      ? `Previously, at ${employer}, I `
-      : employer === previousEmployer
-        ? "I also "
-        : `At ${employer}, I `;
-    previousEmployer = employer;
-    return `- ${sentence(`${prefix}${lowerBullet(bullet.text)}`)}`;
-  }).join("\n");
+  const paragraphs = [opening, firstProof];
+  if (secondProof) paragraphs.push(secondProof);
+  const closing: string[] = [];
+  if (duties.length) closing.push(sentence(`With hands-on experience in ${joinWords(duties)}, I can take on this work at ${company} from the start`));
+  if (input.rightToWork) closing.push(sentence(input.rightToWork));
+  closing.push("I would welcome the opportunity to discuss how I can contribute.");
 
-  const selectedText = [...currentBullets.map((b) => b.text), ...earlier.map((b) => b.text)].join("\n");
-  const skills = input.requirements.filter(handsOnTerm).filter((term) => termInText(term, `${selectedText}\n${input.profileText}`)).slice(0, 4);
-  const paragraphs = [opening, currentParagraph];
-  if (earlierParagraph) paragraphs.push(earlierParagraph);
-  if (skills.length >= 2) {
-    const skillParagraph = sentence(`With hands-on experience in ${joinWords(skills)}, I would welcome a discussion about the responsibilities of this position and how the experience described above relates to the work your team needs`);
-    paragraphs.push(`${skillParagraph}${input.rightToWork ? ` ${sentence(input.rightToWork)}` : ""}`);
-  } else if (input.rightToWork) {
-    paragraphs.push(sentence(input.rightToWork));
+  let text = proseCase([`Dear ${company} team,`, ...paragraphs, closing.join(' '), "Sincerely,", String(input.candidateName || "").trim()].filter(Boolean).join("\n\n"));
+  const words = () => text.split(/\s+/).filter(Boolean).length;
+  if (words() < 180) {
+    const link = finance
+      ? "This work combined reliable data, historical analysis and clear recommendations for risk and finance colleagues. It also required consistent regulatory submissions and careful review of the criteria behind reported figures."
+      : "These examples show how my saved work history relates to the responsibilities described in this posting.";
+    const at = paragraphs.length > 1 ? 2 : 1;
+    paragraphs.splice(at, 0, link);
+    text = proseCase([`Dear ${company} team,`, ...paragraphs, closing.join(' '), "Sincerely,", String(input.candidateName || "").trim()].filter(Boolean).join("\n\n"));
   }
-  paragraphs.push("I would welcome the opportunity to discuss how I can contribute.");
-  return proseCase([
-    `Dear ${company} team,`,
-    ...paragraphs,
-    "Sincerely,",
-    String(input.candidateName || "").trim(),
-  ].filter(Boolean).join("\n\n"));
+  return text;
 }

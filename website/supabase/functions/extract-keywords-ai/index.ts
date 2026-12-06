@@ -18,6 +18,7 @@ import {
   salvageRequirement,
   stripNonRequirementSections,
 } from "../_shared/evidence.ts";
+import { rolePostingText } from "../_shared/postingRequirements.ts";
 
 /**
  * The extension gives up after 40 seconds TOTAL and falls back to local
@@ -33,7 +34,7 @@ const MODEL_TIMEOUT_MS = 22_000;
 const EXTRACT_KEYWORDS_PROMPT = `You are an expert ATS (Applicant Tracking System) keyword extractor. Analyse the job description and LIST EVERY DISTINCT SKILL, TOOL OR CAPABILITY THIS POSTING ASKS FOR, INCLUDING ANY THAT APPEAR ONLY ONCE.
 
 COMPLETENESS BEFORE IMPORTANCE: frequency and prominence ORDER the result, they do NOT decide what is in it. A requirement stated a single time in the responsibilities is still a requirement and MUST be returned - e.g. "a team that ships well" -> "Delivery"; "two roadmaps with one team" -> "Roadmap Management"; "you can judge a technical tradeoff" -> "Technical Tradeoffs". A requirement you never return can never be matched or counted, so omission is the one failure nothing downstream can repair. When in doubt, include it.
-A word that appears ONLY in the benefits, culture or company-description paragraphs is NOT a requirement - keep excluding those.
+A word that appears ONLY in the benefits, culture or company-description paragraphs is NOT a requirement - keep excluding those. Never take a keyword from a client or customer list. An ALL-CAPS client or note such as BLOCK or NOTE is never a skill. "certification window" is not Windows, "the last control" is not Audit, and "control" alone is not Access Control: return only a complete term the role text actually writes.
 
 
 CRITICAL LANGUAGE RULE - BRITISH ENGLISH ONLY:
@@ -206,8 +207,9 @@ serve(async (req) => {
 
     const prepared = postingInput(jobDescription);
     if (prepared.noticeOnly) return new Response(JSON.stringify({ error: 'This page contains only a cookie, privacy or recruitment-database notice, not the job description.' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-    const deterministic = fallbackKeywords(jobDescription);
-    const allowed = filterJobKeywords(deterministic.all, prepared.text, company, excludedKeywords);
+    const roleText = rolePostingText(prepared.text);
+    const deterministic = fallbackKeywords(roleText);
+    const allowed = filterJobKeywords(deterministic.all, roleText, company, excludedKeywords);
     const fallback = () => new Response(JSON.stringify({ ...deterministic, all: allowed, highPriority: allowed, total: allowed.length, structured: { required_skills: allowed, tools_and_platforms: allowed, priority_keywords: allowed } }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     // Get user's OpenAI API key
     const keyResult = await getUserOpenAIKey(supabase, userId);
@@ -245,7 +247,7 @@ serve(async (req) => {
     // legal/EEO, privacy and application instructions are removed BEFORE the
     // model sees the posting: that is where "Benefits Administration" and
     // "warmth" came from. Shorter input is also a faster response.
-    const sectioned = stripNonRequirementSections(prepared.text);
+    const sectioned = stripNonRequirementSections(roleText);
     benchmarks.strippedLength = sectioned.text.length;
     if (sectioned.removedSections.length) {
       console.log(`[User ${userId}] Ignored non-requirement sections: ${sectioned.removedSections.join(" | ")}`);
@@ -399,7 +401,7 @@ serve(async (req) => {
     for (const key of [...PRIMARY, ...SECONDARY]) {
       const raw = Array.isArray(keywords[key]) ? keywords[key] : [];
       rawTotal += raw.length;
-      keywords[key] = filterJobKeywords(clean(raw), jobDescription, company, excludedKeywords);
+      keywords[key] = filterJobKeywords(clean(raw), roleText, company, excludedKeywords);
     }
 
     // Skills, tools and industry standards all belong in the ATS list. Prose-

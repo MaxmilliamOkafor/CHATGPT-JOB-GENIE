@@ -1,8 +1,10 @@
-import { formatContactPhone } from "../_shared/contactPhone.ts";
+import { formatContactPhone, normaliseHeaderPhones } from "../_shared/contactPhone.ts";
+import { REGULAR_TTF, BOLD_TTF, ITALIC_TTF, decodeFont } from "./fonts/fontBytes.ts";
+import { nameOnly, cleanContactItem, fullCountryNames, educationWording } from "../_shared/decemberRules.ts";
 import { renderAtsResume } from "./cvPdfTemplate.ts";
 import { renderAtsCoverLetter } from "./coverLetterPdfTemplate.ts";
 import { documentEnvelope, documentFileName } from "./fileDelivery.ts";
-import { educationWording } from '../_shared/decemberRules.ts';
+
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { sanitizeText, candidateDocumentProperties, createCandidatePdf } from "./documentIntegrity.ts";
 import { normaliseLocation } from "../_shared/location.ts";
@@ -13,13 +15,14 @@ import { parseCoverLetterStyle, signatureDimensions, coverLetterClosingSpacing, 
 import {
   PDFDocument,
   rgb,
-  StandardFonts,
   PDFPage,
   PDFFont,
   PDFName,
   PDFString,
   PDFArray,
 } from "https://esm.sh/pdf-lib@1.17.1";
+// @ts-expect-error esm.sh supplies the CommonJS default at runtime.
+import fontkit from "https://esm.sh/@pdf-lib/fontkit@1.1.1?target=denonext";
 import {
   Document as DocxDocument,
   Packer,
@@ -966,14 +969,24 @@ interface StructuredCvRequest {
 // PDF DOC SETUP
 // ============================================================
 
+let timesFontBytes: [Uint8Array, Uint8Array, Uint8Array] | undefined;
+function embeddedTimesFonts(): [Uint8Array, Uint8Array, Uint8Array] {
+  if (!timesFontBytes) timesFontBytes = [decodeFont(REGULAR_TTF), decodeFont(BOLD_TTF), decodeFont(ITALIC_TTF)];
+  return timesFontBytes;
+}
+
 async function setupPdf(
   title: string,
   author: string,
 ): Promise<{ pdfDoc: PDFDocument; fonts: Fonts }> {
   const pdfDoc = await createCandidatePdf(PDFDocument, title, author);
-  const regular = await pdfDoc.embedFont(StandardFonts.TimesRoman);
-  const bold = await pdfDoc.embedFont(StandardFonts.TimesRomanBold);
-  const italic = await pdfDoc.embedFont(StandardFonts.TimesRomanItalic);
+  pdfDoc.registerFontkit(fontkit);
+  const [regularBytes, boldBytes, italicBytes] = embeddedTimesFonts();
+  // Tinos is metrically compatible with Times New Roman and OFL licensed.
+  // Embedding subsets keeps the files selectable and portable on every reader.
+  const regular = await pdfDoc.embedFont(regularBytes, { subset: true });
+  const bold = await pdfDoc.embedFont(boldBytes, { subset: true });
+  const italic = await pdfDoc.embedFont(italicBytes, { subset: true });
   return { pdfDoc, fonts: { regular, bold, italic } };
 }
 
@@ -986,7 +999,7 @@ serve(async (req) => {
 
   try {
     const requestBody = removeMonetaryClaimsFromPayload(await req.json());
-    if (typeof requestBody.content === 'string') requestBody.content = educationWording(requestBody.content);
+    if (typeof requestBody.content === 'string') requestBody.content = normaliseHeaderPhones(educationWording(requestBody.content, requestBody.posting || requestBody.jobDescription || ''));
     const requestType = String(requestBody.type || "").toLowerCase().replace(/[^a-z]/g, "");
     let letterStyle: CoverLetterStyle | undefined;
     if (["coverletter", "letter"].includes(requestType)) {
@@ -1341,6 +1354,8 @@ async function handleRawContentRequest(body: {
   email?: string;
   phone?: string;
   summary?: string;
+  posting?: string;
+  jobDescription?: string;
 }, letterStyle?: CoverLetterStyle): Promise<Response> {
   const {
     content,
@@ -1405,6 +1420,20 @@ async function handleRawContentRequest(body: {
       "RELEVANT PROJECTS",
       "SELECTED PROJECTS",
     ];
+
+    // Read the whole header before section parsing: contacts may use middots,
+    // pipes or scrape-fused double spaces, and relocation/authorisation matter.
+    const firstSection = lines.findIndex((line) => sectionHeaders.includes(line.trim().toUpperCase().replace(/[:\s]+$/, "")));
+    const headerLines = lines.slice(0, firstSection < 0 ? Math.min(lines.length, 8) : firstSection).map((line) => line.trim()).filter(Boolean);
+    if (headerLines.length) nameExtracted = nameOnly(headerLines[0]);
+    const headerParts = headerLines.slice(1)
+      .filter((line) => line !== jobTitle)
+      .flatMap((line) => line.split(/\s*[\u2502\u2503¦|·•]\s*|\s{2,}/))
+      .map(cleanContactItem).filter(Boolean);
+    if (headerParts.length) {
+      contactLine = headerParts.join(" | ");
+      linksLine = headerParts.filter((part) => /https?:|linkedin|github|\.github\.io/i.test(part)).join(" | ");
+    }
 
     for (const line of lines) {
       const trimmed = line.trim();
@@ -1529,15 +1558,15 @@ async function handleRawContentRequest(body: {
       const cleaned = contactLine
         .replace(/\s*\|?\s*open\s+to\s+relocation\s*/gi, "")
         .trim();
-      const parts = cleaned.split("|").map((p) => p.trim()).filter(Boolean);
+      const parts = cleaned.split("|").map((p) => cleanContactItem(p)).filter(Boolean);
+      const places: string[] = [];
       for (const p of parts) {
         if (p.includes("@")) contactEmail = p;
         else if (/^[+\d]/.test(p) || /\d{3}/.test(p)) {
-          if (!contactPhone) contactPhone = p;
-        } else if (!contactLoc) {
-          contactLoc = p;
-        }
+          if (!contactPhone) contactPhone = formatContactPhone(p);
+        } else if (!/https?:|linkedin|github|\.github\.io/i.test(p)) places.push(fullCountryNames(p));
       }
+      contactLoc = places.join(" · ");
     }
     // THE DOCUMENT'S OWN CONTACT LINE WINS.
     // The reviewed text already carries the candidate's saved location, while
@@ -1551,12 +1580,12 @@ async function handleRawContentRequest(body: {
         .replace(/\s*\|?\s*open\s+to\s+relocation\s*/gi, "")
         .trim();
     }
-    contactLoc = normaliseLocation(contactLoc);
+    contactLoc = contactLoc.split(" · ").map(fullCountryNames).filter(Boolean).join(" · ");
 
     // ---- Parse links line ----
     let liUrl = "", ghUrl = "", portUrl = "";
     if (linksLine) {
-      const urls = linksLine.split(/\s*\|\s*|\s+/).filter((u) => /^https?:\/\//i.test(u));
+      const urls = linksLine.split(/\s*\|\s*|\s+/).map((u) => u.trim()).filter(Boolean);
       for (const u of urls) {
         if (/linkedin\.com/i.test(u) && !liUrl) liUrl = u;
         else if (/github\.com/i.test(u) && !ghUrl) ghUrl = u;
@@ -1564,8 +1593,7 @@ async function handleRawContentRequest(body: {
       }
     }
 
-    const displayName =
-      firstName && lastName ? `${firstName} ${lastName}` : nameExtracted || "Applicant";
+    const displayName = nameOnly(firstName && lastName ? `${firstName} ${lastName}` : nameExtracted || "Applicant");
 
     // ---- Convert parsed sections into NormalisedResume ----
     const norm: NormalisedResume = {
@@ -2082,7 +2110,7 @@ function docxHeader(name: string, contact: ContactInfo, targetTitle?: string): P
   return [
     new Paragraph({
       spacing: { after: roleLine ? 40 : 120 },
-      children: [TR({ text: name, font: DOCX_FONT, size: 44, bold: true, color: DOCX_NAVY, characterSpacing: 4 })],
+      children: [TR({ text: nameOnly(name), font: DOCX_FONT, size: 44, bold: true, color: DOCX_NAVY, characterSpacing: 4 })],
     }),
     ...(roleLine
       ? [new Paragraph({
@@ -2090,10 +2118,12 @@ function docxHeader(name: string, contact: ContactInfo, targetTitle?: string): P
           children: [TR({ text: roleLine, font: DOCX_FONT, size: 24, bold: true, color: DOCX_NAVY, characterSpacing: 8 })],
         })]
       : []),
-    new Paragraph({
-      spacing: { after: 60 },
-      children: docxContactChildren(contact),
-    }),
+    ...(contact.location.includes(" · ") && (contact.phone || contact.email || contact.linkedin)
+      ? [
+          new Paragraph({ spacing: { after: 20 }, children: docxContactChildren({ ...contact, phone: "", email: "", linkedin: "", github: "", portfolio: "" }) }),
+          new Paragraph({ spacing: { after: 60 }, children: docxContactChildren({ ...contact, location: "" }) }),
+        ]
+      : [new Paragraph({ spacing: { after: 60 }, children: docxContactChildren(contact) })]),
     docxNavyRule(),
   ];
 }

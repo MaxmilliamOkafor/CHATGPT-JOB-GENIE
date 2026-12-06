@@ -1,7 +1,7 @@
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { postingInput, literalPostingTerms, coreRequirements, restorePostingLines } from '../_shared/postingText.ts';
-import { CV_SYSTEM_PROMPT, cvGenerationPrompt, oneNetworkRetry } from '../_shared/fastTailoring.ts';
-import { employerBrand, handsOnTerm, toolsFirstSkills, uniqueSummaryTools, educationWording, limitCvBullets } from '../_shared/decemberRules.ts';
+import { CV_SYSTEM_PROMPT, cvGenerationPrompt, oneNetworkRetry, needsSecondBulletPass } from '../_shared/fastTailoring.ts';
+import { employerBrand, handsOnTerm, toolsFirstSkills, uniqueSummaryTools, educationWording, limitCvBullets, normaliseCvHeader, bulletTailoringDepth } from '../_shared/decemberRules.ts';
 import { oracleJob, readOraclePosting } from '../_shared/oracleRecruiting.ts';
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { HARD_LIMIT_MS, keepAliveBody, overBudget, remainingMs, wantsKeepAlive } from "../_shared/timeBudget.ts";
@@ -54,7 +54,7 @@ import { criteriaTerms, extractCriteria, isStepDown, profileYearsSpan, runScreen
 import { letterSignOff, letterToolList, protectedSentences, withProtected, applySignOff, dropSentences, employerToolSentences, enforceLetterRightToWork, findFragments, applyBulletRewrites, applyLetterDate, bulletLimits, bulletRewritePrompt, dropClaimSentences, enforceBulletCounts, shapeCoverLetter, findCopiedSentences, letterRewordPrompt, acceptLetterRewording, findBadBullets, formatSkillsSection, markContractRoles, stripLetterBanned, stripSummaryFiller, applyRightToWork, checkCoverLetter, coverLetterBlock, coverLetterShapeBlock, cvContentBlock, fixGreeting, humanWordingBlock, restoreRoleHeadings, rightToWorkStatement, letterRightToWorkSentence, wordCount, isNotAJobTitle, originalCvText, originalRoles, protectedKeywords, protectionBlock, restoreProtected, stripDashes, stripInvisible } from "./guards.ts";
 import { buildEvidenceLetter, chooseHeadline, enforceCoverLetterOriginality, isEmployerNameLine } from "../_shared/coverLetter.ts";
 import { plainCvBullets, polishTailoredDocuments } from "./guards.ts";
-import { stripNonRequirementSections } from "../_shared/postingRequirements.ts";
+import { stripNonRequirementSections, rolePostingText } from "../_shared/postingRequirements.ts";
 import { filterJobKeywords, filterJobKeywordLists } from "../_shared/keywordChecks.ts";
 import { toolChronologyNotes } from "./guards.ts";
 import { jobCountry } from "./guards.ts";
@@ -2235,7 +2235,7 @@ const handleTailor = async (req: Request): Promise<Response> => {
   // THE RUN'S TIME BUDGET (6 Nov): optional passes are skipped once the run
   // is late, and each optional call is cut short before the platform's limit.
   const tailorStartedAt = Date.now();
-  const timings = { server_ms: { keywords: 0, cv: 0, letter: 0, pdf: 0, total: 0 } };
+  const timings = { server_ms: { keywords: 0, cv: 0, cv_second_pass: 0, letter: 0, pdf: 0, total: 0 }, bullets_total: 0, bullets_unchanged: 0, bullets_reworded: 0 };
 
 
   try {
@@ -2305,7 +2305,7 @@ const handleTailor = async (req: Request): Promise<Response> => {
     const keywordStarted = Date.now();
     const preparedPosting = postingInput(originalDescription);
     if (preparedPosting.noticeOnly) return new Response(JSON.stringify({ error: 'This page contains only a cookie, privacy or recruitment-database notice, not the job description.' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-    const description = preparedPosting.text;
+    const description = rolePostingText(preparedPosting.text) || preparedPosting.text;
     const fallbackTerms = filterJobKeywords(literalPostingTerms(description), description, company, userProfile.excludedKeywords);
     const coreTerms = literalPostingTerms(coreRequirements(originalDescription));
     const requiredTerms = filterJobKeywords([...new Set([...coreTerms, ...unfilteredRequiredTerms])], description, company, userProfile.excludedKeywords);
@@ -3644,7 +3644,7 @@ ${
       : { endpoint: 'https://api.openai.com/v1/chat/completions', model: 'gpt-4o-mini', providerName: 'OpenAI', temperature: 0.4, maxTokens: 3500 };
     // CV and letter depend on the saved profile and posting, not on each other.
     const letterStart = Date.now();
-    const independentLetter = buildEvidenceLetter({ role: shortTitle(jobTitle), company, candidateName, posting: description, requirements: topRequirements.length >= 2 ? topRequirements : jdKeywords.allKeywords.filter(handsOnTerm).slice(0, 3), roles: userProfile.professionalExperience || [], profileText: profileTextOf(userProfile), rightToWork: letterRightToWorkSentence(userProfile.citizenship || '', userProfile.workAuthorizedCountries || [], location || '') });
+    const independentLetter = buildEvidenceLetter({ role: jobTitle, company, candidateName, posting: description, requirements: topRequirements.length >= 2 ? topRequirements : jdKeywords.allKeywords.filter(handsOnTerm).slice(0, 3), roles: userProfile.professionalExperience || [], profileText: profileTextOf(userProfile), rightToWork: letterRightToWorkSentence(userProfile.citizenship || '', userProfile.workAuthorizedCountries || [], location || '') });
     timings.server_ms.letter = Date.now() - letterStart;
     const cvStarted = Date.now();
     const deadline = AbortSignal.timeout(remainingMs(tailorStartedAt, Date.now(), HARD_LIMIT_MS));
@@ -3751,6 +3751,38 @@ ${
       result.tailoredCoverLetter = result.tailoredCoverLetter.trim();
     }
 
+    // One optional second pass, only when the first left most evidence verbatim.
+    // It is bounded by the same run budget and every existing fact check follows it.
+    const firstDepth = bulletTailoringDepth(result.tailoredResume, userProfile.professionalExperience || []);
+    if (needsSecondBulletPass(firstDepth) && Date.now() - tailorStartedAt < 9000) {
+      const secondStarted = Date.now();
+      try {
+        const secondResponse = await fetch(apiConfig.endpoint, {
+          method: 'POST',
+          signal: AbortSignal.timeout(Math.min(8000, remainingMs(tailorStartedAt, Date.now(), HARD_LIMIT_MS))),
+          headers: { Authorization: `Bearer ${userApiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: apiConfig.model, temperature: 0.4, max_tokens: 3500, response_format: { type: 'json_object' }, messages: [
+            { role: 'system', content: CV_SYSTEM_PROMPT },
+            { role: 'user', content: `${cvGenerationPrompt({ title: jobTitle, company, location: location || '', posting: description, profile: userProfile, requirements: [...new Set([...requiredTerms, ...jdKeywords.allKeywords])] })}\nFIRST DRAFT TO REWRITE:\n${result.tailoredResume}\nMost source bullets are still verbatim. Rewrite every one toward the posting where its facts allow. Keep every figure, employer, tool and role unchanged; return the complete JSON CV.` },
+          ] }),
+        });
+        if (secondResponse.ok) {
+          const secondData = await secondResponse.json();
+          const secondContent = String(secondData.choices?.[0]?.message?.content || '').replace(/```json\s*|```\s*/g, '');
+          const secondMatch = secondContent.match(/\{[\s\S]*\}/);
+          const secondResult = secondMatch ? JSON.parse(secondMatch[0]) : null;
+          if (typeof secondResult?.tailoredResume === 'string' && secondResult.tailoredResume.length > 500) {
+            result.tailoredResume = secondResult.tailoredResume;
+            if (Array.isArray(secondResult.suggestedImprovements)) result.suggestedImprovements = secondResult.suggestedImprovements;
+          }
+          await logApiUsage(supabase, userId, `${usageFunctionName}-second-pass`, secondData.usage?.total_tokens || 0);
+        }
+      } catch (secondError) {
+        console.warn('Second bullet pass skipped:', secondError instanceof Error ? secondError.message : String(secondError));
+      }
+      timings.server_ms.cv_second_pass = Date.now() - secondStarted;
+      timings.server_ms.cv += timings.server_ms.cv_second_pass;
+    }
 
     // Apply content quality engine - remove banned buzzwords and improve natural language
     if (result.tailoredResume) {
@@ -4551,6 +4583,7 @@ ${
       currentTitle: String(currentRole?.title || "").trim(),
       field: String((userProfile as any).field || (userProfile as any).profession || (userProfile as any).discipline || "").trim(),
       targetTitle: jobTitle || "",
+      posting: description,
       careerFocus,
       requirements: summaryRequirements([...new Set([...requiredTerms, ...jdKeywords.allKeywords])].filter(handsOnTerm), description),
       coreRequirementTerms: coreTerms,
@@ -4562,7 +4595,10 @@ ${
             ? role.description.split("\n").map((bullet: string) => bullet.trim()).filter(Boolean)
             : [],
       ),
-      outcomeRoles: profileRoles.map((role: any) => ({ title: String(role.title || ""), bullets: profileBullets([role]).map((b) => b.text) })),
+      outcomeRoles: profileRoles.map((role: any) => ({ title: String(role.title || ""), company: String(role.company || ""), bullets: profileBullets([role]).map((b) => b.text) })),
+      supportingEvidence: [userProfile.relevantProjects, userProfile.education].flatMap((value: any) => {
+        try { return [JSON.stringify(value || '')]; } catch { return []; }
+      }),
       roleDates: profileRoles.map((role: any) => ({
         startDate: String(role?.startDate || role?.start_date || ""),
         endDate: String(role?.endDate || role?.end_date || role?.dates || ""),
@@ -4606,7 +4642,7 @@ ${
       rebuilt: summaryDecision.rebuilt,
       violations: summaryDecision.violations,
       meaning:
-        "For an application, a weak opener is rebuilt from a held role, years calculated from saved role dates, two or three evidenced posting skills and the candidate's employers, followed by one achievement from the final CV. No unheld title or invented figure is used.",
+        "For an application, a weak opener is rebuilt from a held role, years calculated from saved role dates, evidenced areas and the candidate's employers, followed by two or three job-family-ranked achievements from the final CV. No unheld title, skills-only experience or invented figure is used.",
     };
 
     if (result.tailoredResume) {
@@ -4735,7 +4771,8 @@ ${
     const truthful = noAdjacentClaimsInCv(whole.cv, profileTextOf(userProfile));
     if (whole.notes.length || truthful.notes.length) console.log(`[TRUTHFUL AND WHOLE] ${[...whole.notes, ...truthful.notes].join("; ")}`);
     result.tailoredResume = removeMonetaryClaims(tidyHeader(truthful.cv));
-    const capped = limitCvBullets(toolsFirstSkills(educationWording(result.tailoredResume)), [...requiredTerms, ...jdKeywords.allKeywords]);
+    Object.assign(timings, bulletTailoringDepth(result.tailoredResume, userProfile.professionalExperience || []));
+    const capped = limitCvBullets(toolsFirstSkills(educationWording(result.tailoredResume, description)), [...requiredTerms, ...jdKeywords.allKeywords], jobTitle);
     result.layoutNotes = capped.notes;
     result.tailoredResume = removeMonetaryClaims(tidyHeader(capped.cv));
     summaryContext.experienceBullets = experienceBulletsOf(result.tailoredResume);
@@ -4748,9 +4785,22 @@ ${
       result.tailoredResume = lines.join("\n");
       if (result.resumeStructured) result.resumeStructured.summary = removeMonetaryClaims(finalSummary);
     }
+    result.tailoredResume = normaliseCvHeader(result.tailoredResume, {
+      candidateName,
+      targetTitle: jobTitle,
+      city: userProfile.city || '',
+      country: userProfile.country || '',
+      jobLocation: location || extractedCity || '',
+      phone: userProfile.phone || '',
+      email: userProfile.email || '',
+      linkedin: userProfile.linkedin || '',
+      github: userProfile.github || '',
+      portfolio: userProfile.portfolio || '',
+      rightToWork,
+    });
     const checkedLetter = finalLetterChecks(polished.letter, shortTitle(jobTitle), profileBullets(userProfile.professionalExperience || []).map((b) => b.text), result.tailoredResume);
     const letterRules = finalLetterRules(checkedLetter, {
-      role: shortTitle(jobTitle),
+      role: jobTitle,
       company,
       cv: result.tailoredResume || "",
       postingTerms: jdKeywords.allKeywords,
@@ -4765,7 +4815,7 @@ ${
     const letterTidy = letterParity(tidyHeader(letterRules.letter), { roles: userProfile.professionalExperience || [], jobTitle: shortTitle(jobTitle), company });
     if (letterTidy.notes.length) console.log(`[LETTER PARITY] ${letterTidy.notes.join("; ")}`);
     const evidenceLetter = buildEvidenceLetter({
-      role: shortTitle(jobTitle),
+      role: jobTitle,
       company,
       candidateName,
       posting: originalDescription,
@@ -4819,6 +4869,10 @@ ${
     // not have. Averaging them into one score hides both.
     const dual = reportCoverage(finalText, jdKeywords.allKeywords, evidenceSources, atsStrategy.evidence);
     const unsupportedRequirements = dual.alignment.unsupported;
+    result.suggestedImprovements = [...new Set([
+      ...(Array.isArray(result.suggestedImprovements) ? result.suggestedImprovements.map(String) : []),
+      ...unsupportedRequirements.map((term) => `The posting asks for ${term}, but the saved profile does not evidence it. Add real evidence to your profile before claiming it.`),
+    ])];
     // The denominator is the DE-DUPLICATED term count, so matched + missing
     // always adds up to it. Reporting the raw extracted length made
     // "12 of 18" sit beside seven missing terms.

@@ -63,10 +63,10 @@ test('10: parallel past verb agrees, nested participles stay', () => {
  equal(fixParallelPast('Replaced a 40-tab Excel pack with Power BI and Tableau dashboards and ending the manual rebuild'),'Replaced a 40-tab Excel pack with Power BI and Tableau dashboards and ended the manual rebuild');
  equal(fixParallelPast('Led a team building the platform and running its on-call'),'Led a team building the platform and running its on-call');
 });
-test('11: pointless same-length paraphrases restore source; shorter rewrites stay', () => {
+test('11: factual paraphrases and shorter rewrites stay; damaged openings still restore', () => {
  const source='Migrated services to AWS, delivering all 47 services in 11 months and cutting annual infrastructure cost';
  const rewrite='Migrated services to 47 AWS microservices on EKS, all delivered within 11 months and cut annual infrastructure cost';
- equal(preserveProfileBullet(rewrite,[source]),source); equal(preserveProfileBullet('Migrated 47 services in 11 months',[source]),'Migrated 47 services in 11 months');
+ equal(preserveProfileBullet(rewrite,[source]),rewrite); equal(preserveProfileBullet('Migrated 47 services in 11 months',[source]),'Migrated 47 services in 11 months');
 });
 test('12: list tools require profile evidence, including lower-case-first names', () => {
  equal(removeUnrecordedBulletTools('Built services (Python, Node.js, iOS and C++).','Python Node.js'),'Built services (Python and Node.js).');
@@ -135,8 +135,8 @@ test('live regression: invented problem and subjectless result are never accepte
 
 test('all keyword categories are filtered before prompts and scores', () => {
  const lists = {hardSkills:['Python','Ontario'],tools:['Go','React'],softSkills:['Communication','stakeholders'],titles:['Consulting','engineering managers'],certifications:['AWS','UTC'],responsibilities:['Project Management','clients'],allKeywords:['Python','Go','Ireland']};
- equal(filterJobKeywordLists(lists,'Go-Live support'),{hardSkills:['Python'],tools:['React'],softSkills:['Communication'],titles:['Consulting'],certifications:['AWS'],responsibilities:['Project Management'],allKeywords:['Python']});
- const good={tools:['Go','React'],hardSkills:['Python']}; equal(filterJobKeywordLists(good,'Services written in Go'),good);
+ equal(filterJobKeywordLists(lists,'Go-Live support Python React Communication Consulting AWS Project Management'),{hardSkills:['Python'],tools:['React'],softSkills:['Communication'],titles:['Consulting'],certifications:['AWS'],responsibilities:['Project Management'],allKeywords:['Python']});
+ const good={tools:['Go','React'],hardSkills:['Python']}; equal(filterJobKeywordLists(good,'Services written in Go, React and Python'),good);
 });
 test('summary counts complete requirements before role fit or large figures', () => {
  const client='Led pre-sales client workshops and delivery handovers';

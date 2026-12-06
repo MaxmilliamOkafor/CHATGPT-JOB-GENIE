@@ -1,7 +1,7 @@
 # Project architecture rules
 
 - Profile reads never persist repairs; only explicit saves write normalised postcodes, because page visits must not alter saved evidence.
-- Tailoring uses one bounded CV model call with at most one immediate network retry, and an independent pure evidence letter; serial model revisions cannot consume the run budget.
+- Tailoring uses one bounded primary CV model call with at most one immediate network retry, plus at most one bounded second bullet-rewrite pass when most bullets remain unchanged; an independent pure evidence letter and all fact checks still run within the 20-second target.
 - Posting repair, literal keyword fallback and mandatory-block parsing share postingText; this keeps extraction, summaries and timing input consistent.
 - Oracle employer-domain links use the shared oracleRecruiting normaliser and same-host feed reader with public HTTPS destinations only; application suffixes identify the same vacancy.
 - Application answers use the caller's saved profile and exact confirmed non-factual answers only; identity, country eligibility and secrets cannot be overridden by learned answers.
@@ -18,7 +18,7 @@
 - Final document checks share pure helpers and run after review, followed by monetary exclusion; source restoration cannot reintroduce financial claims.
 - Capability stem matching is separate from literal ATS coverage; only the explicit Go phrase disambiguation changes whole-term coverage.
 - Filter every extracted keyword category and strategy term before prompts or scores; final bullet-tool checks consume candidate evidence only, never posting strategy metadata.
-- Website summary ranking uses the target field before requirement count and CV order, with exactly one achievement from the final CV; legacy callers retain the existing focus shape for compatibility.
+- Website application summaries use the shared job-family evidence table before requirement count and CV order, with two or three achievements from the final CV in a 60-90 word, three-to-four-sentence shape; legacy non-application callers retain the existing focus shape for compatibility.
 - Final keyword placement (MUST tools in backed bullets, three-mention cap, project order) uses the shared pure keywordsAtWork helper after the polish pass and before monetary exclusion.
 - Final CV rules (posting-graft restore, keyword-addition caps, skills tidy-up, unheld qualifications, self-referential wording) run through finalCvRules, and letter rules through finalLetterRules, after keywordsAtWork and before monetary exclusion; both are pure and idempotent because the extension re-runs its own clean-up on every preview and download.
 - The "What changed" lines are computed server-side by the shared whatChanged helper with the coverage gauge's whole-term matcher and returned as plain strings; the website only renders them as text.

@@ -29,3 +29,23 @@ export function stripNonRequirementSections(jobDescription: string): { text: str
   // Never restore removed boilerplate, even when it is most of the posting.
   return { text: kept.join('\n').trim(), removedSections };
 }
+
+/**
+ * Role duties and requirements only. Employer pitches before "About the role"
+ * and everything from salary, benefits or a renewed employer pitch onwards go.
+ */
+export function rolePostingText(jobDescription: string): string {
+  if (!String(jobDescription || '').trim()) return '';
+  const text = String(jobDescription || '').replace(/\r/g, '');
+  const lines = text.split('\n');
+  const startPattern = /^(?:about the role|job responsibilities|job requirements|responsibilities|requirements|qualifications|core skills and qualifications|basic qualifications|the role|what you(?:'|’)ll do|what you will do)\s*:?/i;
+  const endPattern = /^(?:salary range|compensation|benefits?|perks?|here (?:are|is).*benefits?|join\s+\S+|equal employment|eeo|privacy|who we are|about (?:us|the company)|why\s+\S+|love (?:how|whom|what))\b/i;
+  let start = lines.findIndex((line) => startPattern.test(line.trim().replace(/^#{1,6}\s*|\*\*/g, '')));
+  if (start < 0) start = 0;
+  let end = lines.length;
+  for (let i = start + 1; i < lines.length; i++) {
+    if (endPattern.test(lines[i].trim().replace(/^#{1,6}\s*|\*\*/g, ''))) { end = i; break; }
+  }
+  const role = lines.slice(start, end).join('\n');
+  return stripNonRequirementSections(role).text;
+}

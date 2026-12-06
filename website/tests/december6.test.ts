@@ -36,7 +36,10 @@ describe('6 December documents', () => {
   });
   test('each summary tool is named once', () => { expect(uniqueSummaryTools('Java and Python. Built Java APIs using Python.').match(/Java/g)?.length).toBe(1); });
   test('brand names are not legal entities', () => { expect(employerBrand('MIR McKesson Cork Limited')).toBe('McKesson'); expect(employerBrand('- Genesys')).toBe('Genesys'); });
-  test('MSc is Master of Science', () => { expect(educationWording('MSc Computer Science')).toBe('Master of Science Computer Science'); });
+  test('degrees keep the profile abbreviation style unless the posting requests the level', () => {
+    expect(educationWording('EDUCATION\nMSc Computer Science')).toBe('EDUCATION\nMSc Computer Science');
+    expect(educationWording('EDUCATION\nMSc Artificial Intelligence\nBSc Computer Science', "A master's degree is required")).toBe('EDUCATION\nMaster of Science (MSc) in Artificial Intelligence\nBachelor of Science (BSc) in Computer Science');
+  });
   test('five newest-role bullets but sole evidence never goes', () => {
     const cv = 'PROFESSIONAL EXPERIENCE\nMeta\nEngineer\n01-2023 - Present\n' + Array.from({length: 7}, (_, i) => `- Built service ${i}${i === 6 ? ' in Java' : ''}.`).join('\n') + '\nTECHNICAL SKILLS';
     const result = limitCvBullets(cv, ['Java']).cv;

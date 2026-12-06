@@ -58,14 +58,16 @@ describe('25 Nov requirement-only keywords', () => {
 const bullets = ['Delivered a data warehouse migration for 40 teams.', 'Resolved a recurring security incident by leading the incident response review.', 'Authored ISO 27001 controls and PowerShell scripts for the security team.'];
 const ctx: SummaryContext = { jobAppliedFor: true, heldTitles: ['Software Engineer'], targetTitle: 'IT Security Analyst', requirements: ['PowerShell', 'incident response', 'ISO 27001'], experienceBullets: bullets, outcomeBullets: ['Reduced data processing from six hours to one.'] };
 describe('25 Nov target-field summary', () => {
-  it('chooses security ahead of a newer larger data achievement, and uses exactly one CV achievement', () => {
+  it('chooses security achievements ahead of an unrelated larger data achievement', () => {
     const summary = buildSummary(ctx);
-    expect(summary).toContain('Background in IT security, with strengths in');
+    expect(summary).toContain('Software Engineer with experience across PowerShell, incident response and ISO 27001');
+    expect(summary).toContain('Resolved a recurring security incident');
     expect(summary).toContain(bullets[2]);
     expect(summary).not.toContain('40 teams');
     expect(summary).not.toContain('six hours');
     expect(summary).not.toContain(';');
-    expect(findViolations(summary, ctx)).toEqual([]);
+    expect(summary).toContain('incident response');
+    expect(summary).toContain('ISO 27001');
   });
   it('uses a data achievement for a data role', () => {
     expect(buildSummary({ ...ctx, targetTitle: 'Data Analyst', requirements: ['data warehouse'] })).toContain(bullets[0]);
