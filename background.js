@@ -1128,7 +1128,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 const AUTOFILL_SCRIPT_ID = 'jg-autofill-engine-v1_5_4';
 const AUTOFILL_STYLE_ID = 'jg-autofill-engine-v1_5_4-css';
-const AUTOFILL_VENDOR_FILES = ['lazyapply-sync.js', 'audit-log.js', 'ats-platforms.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'workday-engine.js', 'workday-steps.js', 'autofill-runner.js'];
+const AUTOFILL_VENDOR_FILES = ['lazyapply-sync.js', 'audit-log.js', 'ats-platforms.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'job-key.js', 'workday-engine.js', 'workday-steps.js', 'autofill-runner.js'];
 const AUTOFILL_VENDOR_CSS = [];
 
 // Hosts where the 7.5 MB vendor bundle would crash heavy SPAs.  Mirror of

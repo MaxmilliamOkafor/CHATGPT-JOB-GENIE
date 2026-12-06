@@ -1290,11 +1290,6 @@ class ATSTailor {
         // A Bulk Apply runner works on its own job only; a trigger from
         // some other tab is for the popup.
         if (window.JG_BULK_RUNNER || window.JG_FOLLOWUP_RUNNER) return false;
-        // Workday is autofill only: a trigger from a Workday page tailors nothing.
-        try {
-          const u = (message.jobInfo && message.jobInfo.url) || (sender && sender.tab && sender.tab.url) || '';
-          if (u && window.JobKey && window.JobKey.isWorkday(u)) { sendResponse({ status: 'workday-autofill-only' }); return false; }
-        } catch (e) {}
         // ONLY THE JOB YOU ARE LOOKING AT (4 Dec 2026). Every job page that
         // loaded in any tab started a full tailoring: five job tabs open
         // meant five runs in a row, about a minute each, and the one you
@@ -1379,6 +1374,22 @@ class ATSTailor {
       const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
       return AiApplyFormat.buildLetter(text, { name, email: p.email || '', phone: p.phone || '' });
     } catch (e) { console.warn('[ATS Tailor] AI Apply PDF failed, plain PDF used:', e && e.message); return ''; }
+  }
+
+  /** This Workday job's tailored CV and letter, as PDFs, for My Experience. */
+  async _keepWorkdayDocs() {
+    try {
+      const url = this._jobTabUrl || this.currentJob?.url || '';
+      if (!url || !window.JobKey || !window.JobKey.saveWorkdayDocs || !window.JobKey.workdayJobKey(url)) return false;
+      const g = this.generatedDocuments || {};
+      const files = [];
+      const cv = this._pdfOf('cv'), cl = this._pdfOf('cover');
+      if (cv) files.push({ kind: 'cv', name: cv.name, base64: cv.b64, mime: 'application/pdf' });
+      if (cl) files.push({ kind: 'cover', name: cl.name, base64: cl.b64, mime: 'application/pdf' });
+      if (!files.length) return false;
+      return await window.JobKey.saveWorkdayDocs(url, { cv: g.cv || '', coverLetter: g.coverLetter || '', files,
+        title: this.currentJob?.title || '', company: this.currentJob?.company || '', location: this.currentJob?.location || '' });
+    } catch (e) { return false; }
   }
 
   _pdfOf(type) {
@@ -9623,15 +9634,6 @@ class ATSTailor {
     return true;
   }
 
-  /** Workday is autofill only (16 Nov): no CV or cover letter is tailored there. */
-  _onWorkday() {
-    let wd = false;
-    try { wd = !!(this.currentJob && this.currentJob.url && window.JobKey && window.JobKey.isWorkday(this.currentJob.url)); } catch (e) {}
-    if (!wd) return false;
-    this.showToast('Workday is autofill only: no tailoring. Apply for me fills the form with the CV you uploaded.', 'info');
-    return true;
-  }
-
   async tailorDocuments(options = {}) {
     if (!this.currentJob) {
       this.showToast(this._notAJobHeading
@@ -9647,7 +9649,6 @@ class ATSTailor {
       throw new Error('Not a job posting: ' + String(this.currentJob.title || '').slice(0, 60));
     }
     if (this._onNeverAJobHost()) return;
-    if (this._onWorkday()) return;
     // THE GAUGE IS AN ANSWER, NOT A PROGRESS BAR.
     //
     // Coverage is measured four times during a run -- once on the raw
@@ -11061,6 +11062,11 @@ class ATSTailor {
         // Which job these documents are for, so Apply for me can reuse them
         // instead of tailoring (and paying for) the same job twice.
         jg_last_tailored_for: { url: this.currentJob?.url || '', title: this.currentJob?.title || '', at: Date.now() } });
+
+      // WORKDAY (6 Dec 2026): these files are needed pages later, at My
+      // Experience, after Apply, the sign-in and My Information. Kept
+      // against this job so the Workday engine uploads them there.
+      await this._keepWorkdayDocs();
 
       // Documents exist and are stored: the note can now carry them.
       // Same rule as detection -- the follow-up is an extra, and it must
@@ -12944,7 +12950,10 @@ class ATSTailor {
         onStatus: (m) => say(m, false),
         attach: () => this.attachBothDocuments(),
         docs: { cv: g.cv || '', coverLetter: g.coverLetter || '', company: this.currentJob?.company || '',
-          location: this.currentJob?.location || '', description: this.currentJob?.description || '' },
+          location: this.currentJob?.location || '', description: this.currentJob?.description || '',
+          // The tailored files themselves, for Workday's engine (it uploads
+          // them at My Experience): PDF, as everywhere.
+          files: [['cv', this._pdfOf('cv')], ['cover', this._pdfOf('cover')]].filter((x) => x[1]).map(([kind, p]) => ({ kind, name: p.name, base64: p.b64, mime: 'application/pdf' })) },
       });
     } catch (e) { r = { state: 'blocked', reason: e && e.message }; }
     // What the page now holds is the measure.

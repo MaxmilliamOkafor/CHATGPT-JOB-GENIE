@@ -110,6 +110,11 @@
           const d = W.docs[kind];
           // Already holding this file (the popup's attach worked after all).
           if (inputs.some((el) => Array.from(el.files || []).some((f) => namesOf(d).includes(f.name)))) { delete W.docs[kind]; told(kind); continue; }
+          // Workday empties its file box once the file is up and shows the
+          // name instead (6 Dec 2026): a file the page already names is in,
+          // and is never sent a second time.
+          const shown = String((document.body && document.body.innerText) || '');
+          if (/myworkday(jobs|site)\.com$|workday\.com$/i.test(location.hostname) && namesOf(d).some((n) => n && shown.includes(n))) { delete W.docs[kind]; told(kind); continue; }
           const matches = (el) => kindOf(el) === kind || (kind === 'cv' && inputs.length === 1 && kindOf(el) !== 'cover');
           if (!inputs.some(matches)) continue;
           // The field holding the file is the attach, whether or not the

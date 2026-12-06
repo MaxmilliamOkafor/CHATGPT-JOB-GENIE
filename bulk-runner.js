@@ -261,13 +261,12 @@
       const k = (u) => String(u || '').split('#')[0];
       return !!a && !!b && k(a) === k(b);
     };
-    // WORKDAY IS AUTOFILL ONLY (16 Nov): never tailored, never given
-    // tailored files. The form is filled and the CV you uploaded on the
-    // website is attached as it is; with none uploaded, the form is still
-    // filled and the run says a CV is needed.
+    // WORKDAY IS TAILORED (6 Dec 2026, Max): like Greenhouse, each Workday
+    // job gets its own CV and letter, which the Workday engine uploads at
+    // My Experience.
     const onWorkday = !!(window.JobKey && window.JobKey.isWorkday && window.JobKey.isWorkday(app.currentJob.url || ''));
     let reused = false;
-    if (params.get('reuse') === '1' && !onWorkday) {
+    if (params.get('reuse') === '1') {
       try {
         const last = (await chrome.storage.local.get(['jg_last_tailored_for'])).jg_last_tailored_for;
         const g0 = app.generatedDocuments || {};
@@ -285,17 +284,13 @@
       catch (e) { return false; }
     })();
     let uploaded = null;
-    if (!onGreenhouse && !reused && typeof app.loadUploadedCv === 'function') {
+    if (!onGreenhouse && !onWorkday && !reused && typeof app.loadUploadedCv === 'function') {
       step('Getting the CV you uploaded on your website...');
       uploaded = await withTimeout(app.loadUploadedCv(), 30000, null);
     }
-    if (uploaded || onWorkday) {
+    if (uploaded) {
       const profile = app._cachedProfile || (await chrome.storage.local.get(['ats_profile'])).ats_profile || {};
       const attachUploaded = async () => {
-        if (!uploaded) {
-          attach = { success: false, cv: { success: false, message: 'No CV uploaded on your website: Workday is autofill only, so nothing is tailored. Upload your CV on the website, then run it again.' }, cover: { success: false, message: '' } };
-          return attach;
-        }
         const cv = await app.attachUploadedCv(tabId, uploaded);
         attach = { success: !!(cv && cv.success), cv, cover: { success: false, message: 'No upload field needed: your uploaded CV is used as it is.' } };
         return attach;
@@ -348,7 +343,6 @@
         form: { hasForm: false },
         followup,
         usedUploadedCv: uploaded ? uploaded.name : '',
-        autofillOnly: onWorkday,
         apply: applied ? { state: applied.state, reason: applied.reason } : null,
       });
       return;

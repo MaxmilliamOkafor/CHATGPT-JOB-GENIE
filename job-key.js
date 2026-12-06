@@ -62,17 +62,63 @@
     return title ? { title, company } : null;
   }
 
-  // WORKDAY IS AUTOFILL ONLY (16 Nov). No CV or cover letter is tailored
-  // for a Workday job: the form is filled and the CV you uploaded on the
-  // website is attached as it is. One rule for the page, the popup and
-  // Bulk Apply.
+  // A Workday site: one rule for the page, the popup and Bulk Apply.
   function isWorkday(url) {
     let host = '';
     try { host = new URL(String(url || ''), 'https://x.invalid').hostname.toLowerCase(); } catch (e) { return false; }
     return /(^|\.)(myworkdayjobs\.com|myworkdaysite\.com|workday\.com|workdayjobs\.com)$/.test(host);
   }
 
-  const api = { of, same, unwrapTitle, isWorkday };
+  // ONE WORKDAY JOB, ON EVERY PAGE OF ITS APPLICATION (6 Dec 2026).
+  // The ad (…/job/Dublin/Analyst_R123), the form (…/Analyst_R123/apply/
+  // applyManually), the sign-in and "/details/Analyst_R123" are the same
+  // job: its key is the employer's Workday and the job's own slug.
+  const WD_STOP = /^(apply|applyManually|autofillWithResume|useMyLastApplication|login|createAccount|signin)$/i;
+  function workdayJobKey(url) {
+    if (!isWorkday(url)) return '';
+    let u;
+    try { u = new URL(String(url)); } catch (e) { return ''; }
+    const seg = u.pathname.split('/').filter(Boolean);
+    const at = seg.findIndex((x) => x === 'job' || x === 'details');
+    if (at < 0) return '';
+    const cut = seg.findIndex((x, i) => i > at && WD_STOP.test(x));
+    const own = seg.slice(at + 1, cut > 0 ? cut : seg.length);
+    const slug = own.length ? own[own.length - 1] : '';
+    return slug ? (u.hostname.split('.')[0] + '|' + decodeURIComponent(slug)).toLowerCase() : '';
+  }
+
+  // THE TAILORED CV AND LETTER FOR EACH WORKDAY JOB. Tailored on the ad,
+  // they are needed pages later, at My Experience, after Apply, the
+  // sign-in and My Information. Kept against the job for a day (the last
+  // five jobs), so the upload step finds them whoever drives the form:
+  // you, page autofill or Apply for me.
+  const WD_DOCS = 'jg_wd_docs';
+  const WD_TTL = 24 * 3600 * 1000;
+  const store = () => (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) || null;
+  async function saveWorkdayDocs(url, docs) {
+    const key = workdayJobKey(url), st = store();
+    if (!key || !st || !docs) return false;
+    try {
+      const all = (await st.get([WD_DOCS]))[WD_DOCS] || {};
+      all[key] = Object.assign({}, docs, { at: Date.now() });
+      // The job just saved always stays, then the most recent others.
+      const keep = [key].concat(Object.keys(all).filter((k) => k !== key).sort((a, b) => (all[b].at || 0) - (all[a].at || 0))).slice(0, 5);
+      const out = {};
+      for (const k of keep) if (Date.now() - (all[k].at || 0) < WD_TTL) out[k] = all[k];
+      await st.set({ [WD_DOCS]: out });
+      return true;
+    } catch (e) { return false; }
+  }
+  async function workdayDocsFor(url) {
+    const key = workdayJobKey(url), st = store();
+    if (!key || !st) return null;
+    try {
+      const d = ((await st.get([WD_DOCS]))[WD_DOCS] || {})[key];
+      return d && Date.now() - (d.at || 0) < WD_TTL ? d : null;
+    } catch (e) { return null; }
+  }
+
+  const api = { of, same, unwrapTitle, isWorkday, workdayJobKey, saveWorkdayDocs, workdayDocsFor };
   root.JobKey = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

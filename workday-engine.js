@@ -750,7 +750,9 @@
     input.files = dt.files;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    const stem = file.name.replace(/\.[a-z]+$/i, '').slice(0, 12).toLowerCase();
+    // The whole name (6 Dec 2026): your CV and letter both start
+    // "Maxmilliam_Okafor_…", so 12 letters took one for the other.
+    const stem = file.name.replace(/\.[a-z]+$/i, '').toLowerCase();
     // The file's name shown anywhere in its section counts as uploaded
     // (the newer design does not use the old "upload successful" names).
     const area = input.closest('[data-fkit-id], section, fieldset, [data-automation-id^="formField-"]') || document.body;

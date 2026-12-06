@@ -1077,6 +1077,13 @@
       const seg = u.pathname.split('/').filter(Boolean);
       // The language segment is optional and looks like en-US or en_GB.
       if (seg.length && /^[a-z]{2}([-_][A-Za-z]{2})?$/.test(seg[0])) seg.shift();
+      // Inside the application (…/apply/applyManually, …/login) the feed
+      // answers 406 for the whole address (Genesys, 6 Dec 2026): only the
+      // job's own part is asked for, so the ad is read on every page of
+      // the form, not just the ad. "/details/<slug>" is the same job.
+      const cut = seg.findIndex((x, i) => i > 1 && /^(apply|applyManually|autofillWithResume|useMyLastApplication|login|createAccount|signin)$/i.test(x));
+      if (cut > 0) seg.splice(cut);
+      if (seg.length >= 2 && seg[1] === 'details') seg[1] = 'job';
       if (seg.length < 3 || seg[1] !== 'job') return null;
       const site = seg[0];
       const rest = seg.slice(1).join('/');
@@ -1150,7 +1157,9 @@
     if (!description || description.length < 80) return out;
     out.description = description;
     out.title = String(pluck(json, map.title) || '').trim();
-    out.company = String(pluck(json, map.company) || '').trim();
+    // Workday names the legal entity with its code ("8396 Ireland - Genesys
+    // Cloud Services Ireland Limited"): the code and the country go.
+    out.company = String(pluck(json, map.company) || '').trim().replace(/^\d{2,}\s+[^-–]{0,40}\s[-–]\s+/, '');
     const loc = pluck(json, map.location);
     out.location = String((loc && loc.name) || loc || '').trim();
     out.jobId = String(pluck(json, map.jobId) || '').trim();

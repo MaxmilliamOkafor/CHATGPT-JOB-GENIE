@@ -537,7 +537,8 @@
     for (const i of inputs) ctx.handled.add(d.containerOf(i));
     if (cv && cvInput) {
       const root = cvInput.closest('section, fieldset, [data-automation-id^="formField-"]') || document;
-      const stem = (f) => f.name.replace(/\.[a-z]+$/i, '').slice(0, 12).toLowerCase();
+      // The whole name: the CV and the letter share their first words.
+      const stem = (f) => f.name.replace(/\.[a-z]+$/i, '').toLowerCase();
       if (!d.uploadedNames(root).some((n) => n.toLowerCase().includes(stem(cv)))) {
         for (const del of d.qa(d.sel('fileDelete'), root).filter(d.isVisible)) { await d.humanClick(del); await d.sleep(300); }
         if (await d.uploadFile(cvInput, cv)) { ctx.attached.cv = true; ctx.filled++; }
@@ -552,7 +553,7 @@
         } else if (target) ctx.attached.cover = true;
       }
     } else if (cvInput && !d.uploadedNames().length) {
-      flag(ctx, 'Resume/CV', 'no CV to upload: upload your CV on the website (Workday is autofill only, nothing is tailored)');
+      flag(ctx, 'Resume/CV', 'no tailored CV for this job yet: open the job ad, tailor it in Job Genie, then come back to this step');
     }
   }
 
@@ -751,8 +752,29 @@
     return [me.first, me.last].concat(me.work.map((w) => w.company)).filter(Boolean).filter((v) => body.indexOf(String(v).toLowerCase()) === -1);
   }
 
+  // THIS JOB'S TAILORED CV AND LETTER (6 Dec 2026). Tailored on the ad,
+  // kept against the job (JobKey.saveWorkdayDocs): page autofill passed no
+  // documents at all, and Apply for me from the popup passed the text
+  // without the files, so My Experience uploaded nothing tailored. Now
+  // whatever drives the form, the files for THIS job are used, and the
+  // job descriptions on My Experience come from the tailored CV.
+  async function withJobDocs(o) {
+    o = o || {};
+    const has = o.docs && Array.isArray(o.docs.files) && o.docs.files.some((f) => f && f.base64);
+    if (has) return o;
+    const K = global.JobKey;
+    let saved = null;
+    try { saved = K && K.workdayDocsFor ? await K.workdayDocsFor(location.href) : null; } catch (e) {}
+    if (!saved) return o;
+    const own = o.docs || {};
+    return Object.assign({}, o, { docs: Object.assign({}, saved, own, {
+      cv: own.cv || saved.cv || '', files: saved.files || [],
+      company: own.company || saved.company || '', location: own.location || saved.location || '' }) });
+  }
+
   async function step(o) {
     if (global.JGLazy && global.JGLazy.running()) return { state: 'needs-you', filled: 0, reason: 'LazyApply is filling this application.' };
+    o = await withJobDocs(o);
     const d = D();
     await d.waitStable(600, 20000);
     const me = await profileFor(o || {});
@@ -827,6 +849,7 @@
     const withEmail = d.byAid('signInWithEmail') || d.buttonByText(/^(sign in|log ?in|continue|apply) with (e-?mail|email address)$|^mit e-?mail anmelden$|^se connecter avec (l'|un )?e-?mail|^iniciar sesión con (el )?correo/iu);
     if (withEmail && !d.qa('input[type="password"]').some(d.isVisible)) { await d.humanClick(withEmail); return { state: 'opening', label: 'Sign in with email' }; }
     if (onResumePage()) {
+      o = await withJobDocs(o);
       const ctx = newCtx(o || {}, { P: {}, ask: () => '' });
       await uploadDocuments(ctx);
       if (ctx.flags.length) return { state: 'needs-you', filled: ctx.filled, check: check(ctx, false) };
@@ -837,5 +860,5 @@
     return null;
   }
 
-  global.JGWorkday = { __v: 1, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
+  global.JGWorkday = { __v: 1, withJobDocs, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
 })(typeof window !== 'undefined' ? window : globalThis);

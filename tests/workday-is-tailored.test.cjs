@@ -1,0 +1,74 @@
+// WORKDAY IS TAILORED, AND THE FILES GO IN AT MY EXPERIENCE (6 Dec 2026).
+//
+// Max: "perfectly tailor each Workday job, reading the JD, extracting all
+// relevant keywords, fully tailoring, then attach the tailored CV and
+// cover letter on the documents page further ahead". As AI Apply does on
+// Workday: one job, read, tailored, applied with those very files.
+let PASS = 0, FAIL = 0;
+const t = (n, c, x) => { c ? PASS++ : FAIL++; console.log((c ? '  PASS  ' : '  FAIL  ') + n + (c ? '' : '\n           >> ' + x)); };
+const fs = require('fs');
+const path = require('path');
+const DIR = path.join(__dirname, '..');
+const K = require(path.join(DIR, 'job-key.js'));
+const read = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
+
+// Still a Workday site, by the shared rule.
+for (const u of ['https://acme.wd1.myworkdayjobs.com/en-US/careers/job/Dublin/Analyst_R123',
+  'https://wd3.myworkdaysite.com/recruiting/acme/careers/job/x', 'https://acme.workday.com/x']) t('Workday: ' + u, K.isWorkday(u) === true, 'false');
+for (const u of ['https://boards.greenhouse.io/acme/jobs/1234567', 'https://myworkdayjobs.com.evil.io/x', '', 'nonsense']) t('not Workday: ' + u, K.isWorkday(u) === false, 'true');
+
+// One job on the ad, the form, the sign-in and the "details" address.
+const AD = 'https://genesys.wd1.myworkdayjobs.com/en-US/Genesys/job/Galway-Flexible/Senior-Software-Engineer_JR113263-2';
+const key = K.workdayJobKey(AD);
+t('the ad has a job key', key === 'genesys|senior-software-engineer_jr113263-2', key);
+for (const u of [AD + '/apply/applyManually', AD + '/apply/autofillWithResume', AD + '/login', AD + '/apply/createAccount',
+  'https://genesys.wd1.myworkdayjobs.com/Genesys/details/Senior-Software-Engineer_JR113263-2']) t('same job: ' + u.slice(-50), K.workdayJobKey(u) === key, K.workdayJobKey(u));
+t('another job is another key', K.workdayJobKey('https://genesys.wd1.myworkdayjobs.com/Genesys/job/Galway/Other_JR1') !== key, 'same');
+t('another employer is another key', K.workdayJobKey(AD.replace('genesys.wd1', 'acme.wd1')) !== key, 'same');
+t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs/123') === '', 'key');
+
+// The job's files are kept against it, and found from the form's pages.
+(async () => {
+  const mem = {};
+  globalThis.chrome = { storage: { local: { get: async (ks) => { const o = {}; for (const k of ks) if (k in mem) o[k] = JSON.parse(JSON.stringify(mem[k])); return o; }, set: async (o) => Object.assign(mem, o) } } };
+  const files = [{ kind: 'cv', name: 'Maxmilliam_Okafor_CV.pdf', base64: 'JVBERg==' }, { kind: 'cover', name: 'Maxmilliam_Okafor_Cover_Letter.pdf', base64: 'JVBERg==' }];
+  t('saved for the ad', await K.saveWorkdayDocs(AD, { cv: 'CV TEXT', files }) === true, 'not saved');
+  const got = await K.workdayDocsFor(AD + '/apply/applyManually');
+  t('found from the form', !!got && got.files.length === 2 && got.cv === 'CV TEXT', JSON.stringify(got));
+  t('not found for another job', (await K.workdayDocsFor('https://genesys.wd1.myworkdayjobs.com/Genesys/job/Galway/Other_JR1/apply')) === null, 'found');
+  for (let i = 0; i < 7; i++) await K.saveWorkdayDocs('https://acme.wd1.myworkdayjobs.com/c/job/D/J_' + i, { cv: 'x', files });
+  t('only the last five jobs are kept', Object.keys(mem.jg_wd_docs).length === 5, Object.keys(mem.jg_wd_docs).length);
+  mem.jg_wd_docs['acme|j_6'].at = Date.now() - 25 * 3600 * 1000;
+  t('a day old is gone', (await K.workdayDocsFor('https://acme.wd1.myworkdayjobs.com/c/job/D/J_6')) === null, 'found');
+
+  // The ad is read on every page of the form (the feed answered 406 for
+  // the form's address, Genesys 6 Dec 2026).
+  global.window = global; global.document = { querySelectorAll: () => [] };
+  require(path.join(DIR, 'ats-platforms.js'));
+  const AP = global.ATSPlatforms;
+  const api = (u) => (AP.apiRequestFor('workday', u) || {}).url || '';
+  const want = 'https://genesys.wd1.myworkdayjobs.com/wday/cxs/genesys/Genesys/job/Galway-Flexible/Senior-Software-Engineer_JR113263-2';
+  t('ad -> feed', api(AD) === want, api(AD));
+  t('form -> the same feed', api(AD + '/apply/applyManually') === want, api(AD + '/apply/applyManually'));
+  t('sign-in -> the same feed', api(AD + '/login') === want, api(AD + '/login'));
+  t('details -> the job feed', /\/wday\/cxs\/genesys\/Genesys\/job\/Senior-Software-Engineer_JR113263-2$/.test(api('https://genesys.wd1.myworkdayjobs.com/Genesys/details/Senior-Software-Engineer_JR113263-2')), 'no');
+  const AP2 = read('ats-platforms.js');
+  t('the legal entity code is dropped from the employer', /\\d\{2,\}\\s\+\[\^-–\]\{0,40\}/.test(AP2), 'missing');
+
+  // Tailoring is allowed on Workday again, everywhere it was refused.
+  const C = read('content.js'), P = read('popup.js'), B = read('bulk-runner.js'), S = read('workday-steps.js'), E = read('workday-engine.js'), BG = read('background.js');
+  t('no "autofill only" left on the page', !/autofill only/i.test(C), 'still there');
+  t('the page tailors the ad, not each step of the form', /if \(!opts\.manual && inWorkdayApplication\(\)\)/.test(C) && /if \(inWorkdayApplication\(\)\) return;/.test(C), 'missing');
+  t('the page keeps this job\'s files for My Experience', /await keepWorkdayDocs\(currentJobUrl, cvTextOut, coverTextOut/.test(C), 'missing');
+  t('the popup no longer refuses Workday', !/_onWorkday|workday-autofill-only/.test(P), 'still there');
+  t('the popup keeps this job\'s files after tailoring', /await this\._keepWorkdayDocs\(\);/.test(P) && /saveWorkdayDocs\(url/.test(P), 'missing');
+  t('Apply for me from the popup carries the files', /files: \[\['cv', this\._pdfOf\('cv'\)\], \['cover', this\._pdfOf\('cover'\)\]\]/.test(P), 'missing');
+  t('Bulk Apply tailors Workday like Greenhouse', /!onGreenhouse && !onWorkday && !reused/.test(B) && !/Workday is autofill only/.test(B), 'missing');
+  t('the Workday engine falls back to this job\'s files', /o = await withJobDocs\(o\);/.test(S) && /workdayDocsFor\(location\.href\)/.test(S), 'missing');
+  t('...on the CV page of "Autofill with Resume" too', /if \(onResumePage\(\)\) \{\s*o = await withJobDocs\(o\);/.test(S), 'missing');
+  t('the job key travels with the Workday engine', /'job-key\.js', 'workday-engine\.js', 'workday-steps\.js'/.test(BG), 'missing');
+  t('CV and letter told apart by the whole name (they share 12 letters)', !S.includes("''" + ').slice(0, 12).toLowerCase()') && !E.includes("''" + ').slice(0, 12).toLowerCase()'), 'still 12');
+
+  console.log(`\n${PASS} passed, ${FAIL} failed`);
+  process.exit(FAIL ? 1 : 0);
+})();

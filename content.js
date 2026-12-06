@@ -2923,10 +2923,46 @@
     }
   }
 
+  // INSIDE A WORKDAY APPLICATION (the form, its sign-in, its steps): the
+  // job is tailored on its ad, never again on each page of the form.
+  function inWorkdayApplication() {
+    if (!isWorkdayHost()) return false;
+    if (/\/(apply|applyManually|autofillWithResume|useMyLastApplication|login|createAccount)(\/|$|\?)/i.test(window.location.pathname)) return true;
+    try { return !!(window.JGWorkday && window.JGWorkday.isWizard && window.JGWorkday.isWizard()); } catch (e) { return false; }
+  }
+
+  // THE FILES FOR THIS WORKDAY JOB (6 Dec 2026): kept against the job so
+  // My Experience, pages after the ad, uploads them. PDF in AI Apply's
+  // look, as everywhere else.
+  async function keepWorkdayDocs(url, cvText, coverText, jobInfo, baseName) {
+    if (!isWorkdayHost() || !window.JobKey || !window.JobKey.saveWorkdayDocs || !cvText) return;
+    try {
+      const prof = ((await new Promise((r) => chrome.storage.local.get(['ats_profile'], r))) || {}).ats_profile || {};
+      const name = [prof.first_name || prof.firstName, prof.last_name || prof.lastName].filter(Boolean).join(' ');
+      const pdf = (kind, text) => {
+        try {
+          if (typeof AiApplyFormat !== 'undefined') return kind === 'cv' ? AiApplyFormat.buildCv(text) : AiApplyFormat.buildLetter(text, { name, email: prof.email || '', phone: prof.phone || '' });
+        } catch (e) {}
+        try { if (typeof TextPdf !== 'undefined') return kind === 'cv' ? TextPdf.buildCv(text) : TextPdf.build(text); } catch (e) {}
+        return '';
+      };
+      const files = [];
+      const cvBin = pdf('cv', cvText);
+      if (cvBin) files.push({ kind: 'cv', name: baseName + '_CV.pdf', base64: btoa(cvBin), mime: 'application/pdf' });
+      const clBin = coverText ? pdf('cover', coverText) : '';
+      if (clBin) files.push({ kind: 'cover', name: baseName + '_Cover_Letter.pdf', base64: btoa(clBin), mime: 'application/pdf' });
+      if (!files.length) return;
+      await window.JobKey.saveWorkdayDocs(url, { cv: cvText, coverLetter: coverText || '', files,
+        title: (jobInfo && jobInfo.title) || '', company: (jobInfo && jobInfo.company) || '', location: (jobInfo && jobInfo.location) || '' });
+      console.log('[ATS Tailor] Workday: tailored CV and letter kept for My Experience.');
+    } catch (e) { console.warn('[ATS Tailor] Workday files not kept:', e && e.message); }
+  }
+
   async function autoTailorDocuments(opts = {}) {
-    // Workday is autofill only: nothing is tailored there, even on request.
-    if (isWorkdayHost()) {
-      console.log('[ATS Tailor] Workday: autofill only, no tailoring.');
+    // On Workday the ad is tailored; the pages of the form are not, unless
+    // you ask (the job's ad is read from Workday's feed on any page).
+    if (!opts.manual && inWorkdayApplication()) {
+      console.log('[ATS Tailor] Workday application page: tailored on the ad, not here.');
       return;
     }
     if (!opts.manual && !(await autoRunAllowed())) {
@@ -3286,6 +3322,8 @@
           }
         }, resolve);
       });
+
+      await keepWorkdayDocs(currentJobUrl, cvTextOut, coverTextOut, jobInfo, fallbackName);
 
       // Mark this URL as tailored BY THIS BUILD.
       cached[currentJobUrl] = { at: Date.now(), v: TAILOR_CACHE_STAMP() };
@@ -3743,7 +3781,7 @@
   // Open popup and trigger Extract & Apply Keywords button automatically
   async function triggerPopupExtractApply() {
     if (!looksLikeJobPage()) return;   // see looksLikeJobPage
-    if (isWorkdayHost()) return;       // Workday is autofill only
+    if (inWorkdayApplication()) return; // tailored on the ad, not each step
     const jobInfo = extractJobInfo();
     console.log('[ATS Tailor] Triggering popup Extract & Apply for:', jobInfo.title);
     
@@ -3863,14 +3901,12 @@
     createStatusBanner();
     updateBanner('ATS detected! Preparing...', 'working');
     
-    // ============ WORKDAY: AUTOFILL ONLY, NO TAILORING (16 Nov) ============
-    // No CV or cover letter is tailored for a Workday job. Apply for me
-    // fills the form and attaches the CV you uploaded on the website, as
-    // it is. Nothing is snapshotted for tailoring and no tailoring
-    // trigger is sent to the popup.
-    if (isWorkdayHost()) {
-      console.log('[ATS Workday] Workday: autofill only, no tailoring.');
-      updateBanner('Workday: autofill only. Your uploaded CV is used, no tailoring.', 'success');
+    // ============ WORKDAY: TAILORED ON THE AD, UPLOADED AT MY EXPERIENCE (6 Dec) ============
+    // The ad goes through the same pipeline as every other job. Inside the
+    // application nothing is tailored again: the CV and letter made for
+    // this job are uploaded by the Workday engine at My Experience.
+    if (inWorkdayApplication()) {
+      updateBanner('Workday application: your tailored CV and letter go in at My Experience.', 'success');
       return;
     }
     
