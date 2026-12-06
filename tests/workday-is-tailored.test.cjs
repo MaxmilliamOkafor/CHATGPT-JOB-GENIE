@@ -119,6 +119,13 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     t('...names keep their capitals and a soft skill is never hands-on tech', !/\bjava\b/.test(WSUM) && !/hands-on[^.]*Mentoring/.test(WSUM), WSUM);
     t('the employer and "availability" are never what the job centres on', !/centres on[^.]*\b(?:workday|availability)\b/i.test(L3), L3.split('\n\n')[1]);
   }
+  {
+    const AC = require(path.join(DIR, 'application-confirmed.js'));
+    const CREATE = 'Create Account Thanks for your interest in a career with Workday! Please create an account to apply and track your application status. Email Address* Password* Verify New Password*';
+    t('Workday\'s Create Account greeting is no confirmation', AC.testStrong(CREATE) === false, 'strong');
+    const AE2 = read('apply-engine.js');
+    t('...a weak "thanks for your interest" counts only after our own Submit', /const strong = AC && AC\.testStrong/.test(AE2) && /sessionStorage\.setItem\('jg_submit_pressed'/.test(AE2) && /\(strong \|\| weakOk \|\| byUrl\)/.test(AE2), 'missing');
+  }
   t('a page with password boxes is the account step, never a form question', /if \(passwordFields\(\)\.length && !\(W && W\.isWizard && W\.isWizard\(\)\)\) return authStep\(o\);/.test(read('apply-engine.js')), 'missing');
   {
     global.window = global; require(path.join(DIR, 'aiapply-engine.js'));

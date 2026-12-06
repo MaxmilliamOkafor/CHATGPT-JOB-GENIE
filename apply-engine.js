@@ -400,7 +400,13 @@
     const t = bodyText(5000);
     const AC = globalThis.ApplicationConfirmed;
     const byUrl = AC && AC.testUrl ? AC.testUrl(location.href) : /\/(thank-?you|thanks|confirmation|success|submitted)\b/i.test(location.pathname);
-    return (CONFIRMED.test(t) || byUrl) && !findSubmit();
+    // "Thanks for your interest in a career with Workday!" heads Workday's
+    // Create Account page (6 Dec 2026): a weak phrase counts only as the
+    // answer to a Submit pressed in this tab in the last ten minutes.
+    const strong = AC && AC.testStrong ? AC.testStrong(t) : CONFIRMED.test(t);
+    let pressed = 0; try { pressed = Number(sessionStorage.getItem('jg_submit_pressed') || 0); } catch (e) {}
+    const weakOk = pressed && Date.now() - pressed < 600000 && CONFIRMED.test(t);
+    return (strong || weakOk || byUrl) && !findSubmit();
   }
 
   function classify() {
@@ -949,6 +955,7 @@
     if (clean && cvOk && o.submit === true) {
       const submit = findSubmit();
       if (submit) {
+        try { sessionStorage.setItem('jg_submit_pressed', String(Date.now())); } catch (e) {}
         setTimeout(() => realClick(submit), 60);
         return { state: 'submitting', filled: f.filled, check: k, label: controlText(submit).slice(0, 40) };
       }
