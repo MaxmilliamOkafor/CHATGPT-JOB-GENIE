@@ -1,8 +1,103 @@
 # Job Genie Lovable update prompt
 
-## Current prompt (4 December 2026)
+## Current prompt (6 December 2026)
 
-Paste everything in this section into Lovable.
+Paste everything in this section into Lovable. It builds on the 4 December prompt below, which stays in force.
+
+Update my existing Job Genie / AutoApply AI Lovable app (website + Supabase edge functions) so it matches the Job Genie browser extension as of 6 December 2026 (GitHub MaxmilliamOkafor/CHATGPT-JOB-GENIE, branch jobgenie/live-ats-fixes, commit b866f39 or later). Everything in my 4 December prompt (CV and cover letter templates, letter order, summary opener, phone, keyword junk, 23 ATS, interface polish) stays in place: check it is still there and fix anything that slipped. Inspect the existing app, schema and functions first. Keep authentication working. Keep every user's saved data and profile: do NOT edit, migrate or overwrite any profile row yourself. Keep the current dark look and add no new paid service. Implement and test, deploy only the edge functions named in section 10, then report exactly what you changed and what remains.
+
+1. EIRCODE / POSTCODE MUST SAVE (bug, Profile page).
+I typed my Eircode "K78 Y940" into the Eircode/postcode field on the website, but profiles.zip_code still holds the old "D04 XY12" (row last updated 2026-12-06 16:22 UTC). The extension reads zip_code, so every application went out with the wrong postcode.
+- Find the Eircode/postcode input wherever it appears (Profile, Personal details, Address or any other section). Bind it to profiles.zip_code and include zip_code in the update payload that the Save button sends.
+- Label it "Eircode / postcode". On save, trim it and write it in capitals. On reload, show the stored value. Confirm with "Saved" only after the database write succeeds; if the write fails, show the real error.
+- If two different inputs both claim to be the postcode, keep one and remove the other.
+- Profile export and import keep zip_code (export already does; check import).
+- Do not write my value yourself. Once the field saves, I will re-enter K78 Y940.
+- Test: change the field, save, reload the page, read the row back. The value must match.
+
+2. KEYWORD EXTRACTION NEVER FAILS EMPTY (extract-keywords-ai and the keyword step in tailor-application).
+On a Workday posting (Equinix JR-165024) the keyword step returned 422 "No keywords could be extracted". The CV was then tailored to generic soft skills.
+- Never answer 422 for "no keywords". If the AI step returns nothing, fall back to a deterministic pass over the posting's own text: tools, platforms, languages, certifications and named methods that the posting actually writes. Return those with "source": "fallback".
+- Before extracting, put a posting whose line breaks were lost back on separate lines: split it into sentences and headings, and break at real joins only ("roleOur" splits, "MongoDB" does not).
+- A cookie, privacy or recruitment-database notice is never the job description. If that is all the page gave, return an error that says so; do not return keywords taken from cookie vendors.
+- Soft skills (communication, teamwork, ownership) are never the whole keyword list.
+- Add a test with the Equinix posting pasted as one line: it must return real tools and never 422.
+
+3. TAILORING SPEED (tailor-application).
+Measured live: the server took ~46 s of a 55 s run on Workday, and ~110 s on Oracle (Dell). Target: under 20 s for the server.
+- Run keyword extraction, CV and cover letter steps in parallel wherever one does not need the other's output. Make at most one model call per document.
+- Remove fixed sleeps and retry waits. Allow at most one retry, and only on a network error. Keep the existing time budget (_shared/timeBudget.ts) and return a complete result before it runs out.
+- Do not refetch the posting or the profile when the request already carries them.
+- Return a "timings" object in the response with server_ms per step (keywords, cv, letter, total), so the extension can show where the time goes.
+- Find out why an Oracle posting is about twice as slow as a Workday one, and fix it (likely a longer raw description: trim boilerplate like benefits, EEO and privacy text before the model sees it).
+
+4. TAILORING RULES ADDED SINCE 4 DECEMBER (tailor-application prompt and checks, _shared/summaryShape.ts, skillsPlacement.ts, coverLetter.ts). Never add a claim the profile or uploaded CV does not back.
+- A practice is not a skill. Words like roadmap, strategy, governance, audit, stakeholder management and architecture direction are never listed under Skills and never written as hands-on experience. Skills list named tools first (Infrastructure as Code, Azure, Python, REST APIs, AWS, Kubernetes, Terraform…), then practices. Sort the whole matched list this way, not only the first few terms.
+- The summary names each tool once.
+- A way of working (Agile, Scrum) never leads the summary or the letter. Never list "Agile/Scrum" beside "Agile" and "Scrum".
+- "GitHub Copilot" in a posting is not a request for GitHub.
+- "Software engineering", "Scalability" and soft skills are never offered as a hands-on skill or as what the job "centres on". The letter never says a job centres on a job title.
+- When a posting has a "Core Skills and Qualifications" (or "About You") block, that block is the must-haves, up to the next heading. Its basic asks (e.g. Java, distributed systems, APIs, CI/CD) lead the summary and the letter's opening line.
+- Write "APIs" and "API design" in the middle of a sentence. Keep product names capitalised (Java, Node.js). Write common words in lower case (microservices). Use one verb tense across a sentence.
+- Pick the letter's proof bullets by what the job needs. A second proof from an earlier role must also prove this job: "testing" loan data is not software testing, and an ISO audit or on-call bullet is not proof for a backend role.
+- Employer name: use the brand, not a legal entity ("MIR McKesson Cork …" becomes "McKesson"; "- Genesys" becomes "Genesys").
+- The employer's name, junk words and certificates I do not hold never go on the CV. Keep respecting certifications_hidden and excluded_keywords.
+- Education: MSc is written "Master of Science", never M.A. When a field of study is missing, use the degree's own subject (for example Computer Science); never leave a blank.
+- CV on 2 pages (5/4/4/3 bullets by role, newest first). No role is left without its own bullets. Never drop the only bullet that carries a requirement.
+- Letter of at least 180 words, real bullets, no clichés, no duplicated bullets.
+- Documents are delivered as PDF only. DOCX is kept only as a fallback for a site that refuses PDF.
+
+5. ORACLE RECRUITING ON AN EMPLOYER'S OWN DOMAIN (src/lib/jobSites.ts and any function that reads or validates job links).
+Dell's jobs live at enterpriseplatform.dell.com/hcmUI/CandidateExperience/…, not on oraclecloud.com.
+- Recognise Oracle Recruiting by the path /hcmUI/CandidateExperience/ on any host, as well as by *.oraclecloud.com.
+- To read an Oracle posting, call Oracle's own job feed on the same host: /hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id="<job id>",siteNumber=<site>. Take the title, location, description and qualifications from it. Take the company name from the opening of CorporateDescriptionStr (e.g. "JPMorganChase"), not from the host name.
+- Treat …/job/<id>/apply/… links as the same job as …/job/<id>.
+
+6. HONEST ANSWERS TO APPLICATION QUESTIONS (answer-questions function and any saved-answers logic).
+Use these rules wherever the website answers form questions. Each is answered from the profile, and a question is left unanswered rather than guessed.
+- Current employer is a reseller of, has a relationship with, or has staff on site from the hiring company: No, unless my history says otherwise. "Are <company> personnel on site at your employer's facilities?" is about my employer, not about me working on site.
+- Recent graduate (less than N years since my latest degree): compare against the latest education end year (mine is 2021, so No).
+- Non-compete, or "an agreement with your current or a previous employer that might restrict your ability to work for us": No.
+- Export control ("citizen or resident of Cuba, Iran, North Korea, Syria, Crimea…"): No, unless my citizenship or country is one of them.
+- A named auditor or firm (e.g. "employee of Ernst & Young"): No, unless it is in my history.
+- Legally authorised to work, and sponsorship needed, for the country where the job is posted: answer from authorized_countries / work_authorized_countries for that country. A country-less flag never answers a question about a named country.
+- Tax residence in the job's country: compare my home country with the job's country.
+- Keep my application for future roles: Yes. Screenshot or verification consent: I Agree. Preferred contact method: Email.
+- Job-alert, marketing and "updates about new job opportunities" boxes are never ticked.
+- Ethnicity on another country's list: take the one closest option on that list. My profile says "Black or African American", so on an Irish list the answer is "African (Ireland)". Never pick an option that names a country I did not give.
+- Citizenship status: "Citizen (<my country>)" from my stated citizenship. "EU Citizen" never matches "Non EU Citizen" or "EU Citizen (<another country>)".
+- Saved answers (learned_preferences) never fill name, email, phone, address, city, county or postcode boxes: those always come from the profile.
+
+7. EMAIL VERIFICATION CODES FOR APPLICATIONS (gmail-oauth, plus one new function).
+Oracle and Workday send a 6-digit code by email before an application can continue. The extension's Gmail reader loses its token when the browser restarts, so I had to fetch the code by hand.
+- The Gmail connection already asks for gmail.readonly with offline access. Store the refresh token server-side for the signed-in user (it may already be stored; check).
+- Add an edge function get-verification-code. Signed-in user only. Input: sender hint (e.g. oracle, workday, dell, "recruiting") and a since timestamp.
+- It reads only that user's mail from the last 15 minutes from those senders, and returns only { code, from, received_at }. It never returns message bodies and never logs the code.
+- The extension will call it when its own reader says "not connected".
+
+8. INTERFACE NAMES THAT MATCH THE EXTENSION (only where the website shows these settings).
+- "Fill application forms automatically" is the main switch.
+- "Also tailor my CV and cover letter" sits under it, indented, and is greyed out while the main switch is off.
+- "Submit for me" is on unless I switch it off, and never submits the same posting twice.
+- Remove the old "Automatic ATS tailoring" and "Auto-fill on page changes" switches if they appear anywhere.
+- Same design rules as before: no emoji, no jargon, one accent #5b5bf0 on the light screens (keep the existing dark palette where it is used), no card inside a card, nothing cut off.
+
+9. KEEP EVERYTHING ALREADY IN PLACE.
+- Keep the 4 December items 1–9 as they are.
+- Keep the website-only functions (board jobs, contact discovery, live jobs and others not named here) as they are.
+- The repository folder website/supabase/functions is the reference for the tailoring code: where a file there is newer than the deployed one, take it as-is.
+
+10. CHECK BEFORE YOU FINISH, THEN DEPLOY.
+- Profile: save an Eircode, reload, read the row back.
+- Run the Equinix one-line posting through extract-keywords-ai: real tools, no 422.
+- Tailor one saved Workday job and one Oracle job (Dell 297469). Report the timings object; the server should take under 20 s. Check the CV is 2 pages, Skills lead with tools and list no practice words, the summary names each tool once, the letter is at least 180 words, and both files are PDF.
+- The Dell link on enterpriseplatform.dell.com is recognised as Oracle Recruiting and its posting is read from the job feed with the company "Dell Technologies".
+- Deploy only tailor-application, extract-keywords-ai, generate-pdf, answer-questions and the new get-verification-code, and confirm each responds.
+- Report each change with its file, anything you could not do, and why.
+
+## Earlier prompt (4 December 2026, still in force)
+
+The 6 December prompt above asks Lovable to keep all of this.
 
 Update my existing Job Genie / AutoApply AI Lovable app (website + Supabase edge functions) so it matches the Job Genie browser extension as of 4 December 2026. Inspect the existing app, schema and functions first. Preserve working authentication, every user's saved data and profile (do NOT edit, migrate or overwrite any profile row), and the current dark look. Add no new paid service. Implement, test, deploy only tailor-application, generate-pdf and extract-keywords-ai, then report exactly what you changed and what remains.
 
