@@ -127,6 +127,11 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     t('...a weak "thanks for your interest" counts only after our own Submit', /const strong = AC && AC\.testStrong/.test(AE2) && /sessionStorage\.setItem\('jg_submit_pressed'/.test(AE2) && /\(strong \|\| weakOk \|\| byUrl\)/.test(AE2), 'missing');
   }
   t('folders inside folders: Socially, then Social Media, then LinkedIn', /opened\.has\(v\)/.test(read('workday-engine.js')) && /LinkedIn: \['Socially', 'Social', 'Social Media'/.test(read('workday-steps.js')), 'missing');
+  t('a sign-in choice under the step bar is the account step, not a form page (Workday, 6 Dec 2026)', /isVisible\)\) return false;\n    if \(d\.anyAid\('progressBar'\)/.test(read('workday-steps.js')) && /SignInWithEmailButton"\],\[data-automation-id="signInWithEmailButton"\],\[data-automation-id="GoogleSignInButton"/.test(read('workday-steps.js')), 'missing');
+  { const WE = read('workday-engine.js');
+    t('a pill chosen in another box is never read as an option of the open list', /!o\.closest\('\[data-automation-id="selectedItemList"\]/.test(WE), 'missing');
+    t('long pick lists are scrolled a page at a time before giving up', /async function scrollChoices/.test(WE) && /const more = await scrollChoices\(input\)/.test(WE), 'missing');
+    t('rows that arrive a few at a time are read once the count holds', /options = await settledChoices\(input, options\)/.test(WE), 'missing'); }
   t('a page with password boxes is the account step, never a form question', /if \(passwordFields\(\)\.length && !\(W && W\.isWizard && W\.isWizard\(\)\)\) return authStep\(o\);/.test(read('apply-engine.js')), 'missing');
   {
     global.window = global; require(path.join(DIR, 'aiapply-engine.js'));

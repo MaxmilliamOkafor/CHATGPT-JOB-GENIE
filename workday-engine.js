@@ -530,7 +530,32 @@
     return found.length ? found : qa('[data-automation-id="selectedItemList"] [data-automation-id="menuItem"]', t);
   };
   const selectedItems = (t) => pills(t).map(text).filter((v, i, a) => v && a.indexOf(v) === i);
-  const visibleOptions = () => qa(sel('promptOption')).filter(isVisible);
+  // A pill already chosen in another box ("Ireland (+353)" in the phone
+  // code) is no option of the open list (Workday, 6 Dec 2026).
+  const visibleOptions = () => qa(sel('promptOption')).filter((o) => isVisible(o) && !o.closest('[data-automation-id="selectedItemList"], [data-automation-id="selectedItem"]'));
+
+  async function scrollChoices(input) {
+    const opts = promptChoices(input);
+    const any = opts[opts.length - 1];
+    let box = any && any.parentElement;
+    while (box && box !== document.body && !(box.scrollHeight > box.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+    if (!box || box === document.body || box.scrollTop + box.clientHeight >= box.scrollHeight - 2) return null;
+    box.scrollTop = Math.min(box.scrollHeight, box.scrollTop + Math.max(48, box.clientHeight - 24));
+    box.dispatchEvent(new Event('scroll', { bubbles: true }));
+    await sleep(350);
+    return settledChoices(input, promptChoices(input));
+  }
+
+  async function settledChoices(input, first) {
+    let cur = first || [];
+    for (let i = 0; i < 8 && cur.length; i++) {
+      await sleep(250);
+      const next = promptChoices(input);
+      if (next.length === cur.length) return next;
+      cur = next;
+    }
+    return cur;
+  }
 
   // The list that belongs to this search box: Workday ties them together
   // by data-uxi-multiselect-id (a popup anchored to it, or the active list
@@ -619,12 +644,16 @@
       // Read the list once it has finished loading, not the first rows of it.
       await waitFor(() => !listLoading(), 6000);
       let options = (await waitFor(() => { const v = promptChoices(input); return v.length ? v : null; }, 4000)) || [];
+      // The rows arrive a few at a time (Workday's own list, 6 Dec 2026:
+      // four of six read, "Socially" missed): read until the count holds.
+      options = await settledChoices(input, options);
       if (!options.length && via.length && !usedVia && depth === 0) {
         // The search found nothing: the whole list, to walk its folders.
         setNative(input, '');
         await humanClick(input);
         await waitFor(() => !listLoading(), 6000);
         options = (await waitFor(() => { const v = promptChoices(input); return v.length ? v : null; }, 3000)) || [];
+        options = await settledChoices(input, options);
       }
       if (!options.length) break;
       // The Enter that ran the search may already have added it: a second
@@ -637,6 +666,15 @@
       // then Social Media, then LinkedIn): each level opens once.
       if (!match) {
         for (const v of via) { if (opened.has(v)) continue; if ((match = bestMatch(options, v, 0.8))) { opened.add(v); usedVia = folder = true; break; } }
+      }
+      // Long lists draw only the rows in their box: scroll it, a page at a
+      // time, before giving up (Workday's own site, 6 Dec 2026).
+      for (let k = 0; !match && k < 8; k++) {
+        const more = await scrollChoices(input);
+        if (!more) break;
+        options = more;
+        match = wanted ? bestMatch(options, wanted, min) : null;
+        if (!match) { for (const v of via) { if (opened.has(v)) continue; if ((match = bestMatch(options, v, 0.8))) { opened.add(v); usedVia = folder = true; break; } } }
       }
       if (!match && o && o.fallbackFirst) match = options[0];
       if (!match) break;

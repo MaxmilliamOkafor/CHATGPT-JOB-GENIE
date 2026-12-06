@@ -57,6 +57,9 @@
     if (!isWorkday()) return false;
     const d = D();
     if (d.qa('input[type="password"]').some(d.isVisible)) return false;
+    // Workday's own site (6 Dec 2026): the sign-in choice (Candidate
+    // Profile, Apple, Google, "Sign in with email") sits under the step bar.
+    if (d.qa('[data-automation-id="SignInWithEmailButton"],[data-automation-id="signInWithEmailButton"],[data-automation-id="GoogleSignInButton"],[data-automation-id="AppleSignInButton"]').some(d.isVisible)) return false;
     if (d.anyAid('progressBar') || d.anyAid('progressActive')) return true;
     return !!d.byAid('next') && d.qa('[data-automation-id^="formField-"]').some(d.isVisible);
   }
