@@ -154,6 +154,9 @@
     'postmortem': /\bpost-?mortems?\b|\bblameless\b/i,
     'code review': /\bcode reviews?\b|\bpull requests?\b|\bpr reviews?\b/i,
     'agile': /\bagile\b|\bscrum\b|\bkanban\b/i,
+    // "AI-assisted tools (e.g., GitHub Copilot)" asks for Copilot, not
+    // GitHub; it led an AVEVA summary through GitHub Actions (6 Dec 2026).
+    'github': /\bgithub\b(?!\s+copilot)/i,
     'embeddings': /\bembeddings?\b/i,
     '.net': /(?:^|[\s(,])\.NET\b|\bASP\.NET\b|\bdotnet\b|\bC#/,
     'product design': /\bproduct design(?:er)?\b/i,
