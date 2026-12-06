@@ -20,4 +20,9 @@ t('the summary names each tool once', named.length===new Set(named).size, sum);
 const letter=F.letter('',{cv:r.text,jobTitle:title,company:'Dell',jobDescription:jd,needs:['Azure','Roadmap','Python','AWS','Audit']}).text;
 const hands=(letter.match(/With hands-on experience in [^.]+/)||[''])[0];
 t('the letter never claims hands-on roadmap or audit', !/roadmap|audit|governance/i.test(hands), hands);
+// The CV exactly as the server sent it on the live run.
+const live=E.tailor(R('tests/fixtures/dell-live-cv.txt'), jd, { title, company:'Dell', profile }).text.split('\n');
+const sk2=(live[live.findIndex((l)=>/^SKILLS/.test(l))+1]||'').split(/\s*,\s*/);
+const fp2=sk2.findIndex((x)=>/^(roadmap|audit)$/i.test(x));
+t('live CV: AWS, Kubernetes and Terraform come before Audit and Roadmap', fp2<0 || ['AWS','Kubernetes','Terraform'].every((k)=>sk2.indexOf(k)>=0 && sk2.indexOf(k)<fp2), sk2.slice(0,12).join(', '));
 console.log('\n'+PASS+' passed, '+FAIL+' failed'); process.exit(FAIL?1:0);

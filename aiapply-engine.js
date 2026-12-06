@@ -572,8 +572,7 @@
         // 6 Dec 2026). Order is otherwise kept.
         const PRACTICEK = /^(?:audits?|roadmaps?|governance|compliance|strategy|strategic planning|planning|scalability|reliability|technical debt|technical leadership|people management|team building|mentoring|leadership|stakeholder management|documentation|agile|scrum|agile\/scrum)$/i;
         const toolsFirst = (list) => list.map((x, i) => ({ x, i, p: PRACTICEK.test(String(x).trim()) ? 1 : 0 })).sort((a, b) => a.p - b.p || a.i - b.i).map((e) => e.x);
-        toolsFirst(coreItems).forEach(put);
-        toolsFirst(all.filter(inJd)).forEach(put);
+        toolsFirst(coreItems.concat(all.filter(inJd))).forEach(put);
         // The rest kept together by kind: code, cloud, data and ML, tools,
         // then ways of working last.
         const SOFTK = /team|agile|scrum|planning|management|leadership|mentor|communication|stakeholder|strateg/i;
