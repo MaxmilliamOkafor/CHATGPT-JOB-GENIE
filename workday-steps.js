@@ -782,12 +782,15 @@
   async function withJobDocs(o) {
     o = o || {};
     const has = o.docs && Array.isArray(o.docs.files) && o.docs.files.some((f) => f && f.base64);
-    if (has) return o;
+    if (has && o.docs.location && o.docs.company) return o;
     const K = global.JobKey;
     let saved = null;
     try { saved = K && K.workdayDocsFor ? await K.workdayDocsFor(location.href) : null; } catch (e) {}
     if (!saved) return o;
     const own = o.docs || {};
+    // The run's own files stay; the job's place and employer fill what it
+    // lacks ("work in the country where this position is based", McKesson).
+    if (has) return Object.assign({}, o, { docs: Object.assign({}, own, { company: own.company || saved.company || '', location: own.location || saved.location || '' }) });
     return Object.assign({}, o, { docs: Object.assign({}, saved, own, {
       cv: own.cv || saved.cv || '', files: saved.files || [],
       company: own.company || saved.company || '', location: own.location || saved.location || '' }) });

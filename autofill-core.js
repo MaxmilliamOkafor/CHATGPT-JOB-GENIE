@@ -1544,7 +1544,11 @@
     }
     if (/related to|family member|relatives? .{0,30}(?:work|employ)|blood relative|first degree|know anyone who works/.test(l)) return _pref(P.related_to_employee, 'No');
     if (/(?:hold|have|received|pending) any (?:other )?(?:job )?offers|other (?:job )?offers|offers? (?:in hand|from other)|interviewing (?:elsewhere|with other)/.test(l)) return _pref(P.other_offers, 'No');
-    if (/non ?compete|non ?solicit|restrictive covenant|garden leave/.test(l)) return _pref(P.non_compete, 'No');
+    // "An agreement with your current or a previous employer that might
+    // restrict your ability to work for us" (McKesson, 6 Dec 2026) is the
+    // non-compete question in other words: it was answered "Yes, I have an
+    // agreement".
+    if (/non ?compete|non ?solicit|restrictive covenant|garden leave|agreement[^?]{0,120}restrict|restrict[^?]{0,80}(ability|able) to (work|do the job|perform)|bound by (any|an) (agreement|contract)[^?]{0,80}(prevent|restrict|limit)/.test(l)) return _pref(P.non_compete, 'No');
     // Applied here before: your own answer, else Job Genie's record of what
     // it submitted to this employer (a second application is a Yes).
     const appliedHere = P._appliedHere ? 'Yes' : 'No';

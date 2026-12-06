@@ -114,6 +114,11 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     t('the school must be yours: other forms tried, a wrong one removed', /"Imperial College\s*\/\/ London" is "Imperial College"/.test(WS) && /d\.unpick\(c, mine\)/.test(WS), 'missing');
     t('address lines 2 and 3 never repeat line 1', /ADDRESS LINES 2 AND 3/.test(WS), 'missing');
   }
+  {
+    const AC = read('autofill-core.js');
+    t('"an agreement that might restrict your ability to work for us" is the non-compete question (answered No)', /agreement\[\^\?\]\{0,120\}restrict/.test(AC), 'missing');
+    t('the job\'s place reaches the Workday questions even when the run brings its own files', /if \(has\) return Object\.assign\(\{\}, o, \{ docs: Object\.assign\(\{\}, own, \{ company: own\.company \|\| saved\.company/.test(read('workday-steps.js')), 'missing');
+  }
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   process.exit(FAIL ? 1 : 0);
 })();
