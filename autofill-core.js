@@ -519,6 +519,27 @@
   })();
 
   // The country a question is asking about, if it names one.
+  // THE JOB'S COUNTRY FROM ITS PLACE (McKesson and Genesys on Workday,
+  // 6 Dec 2026): "Cork" and "Galway, IE" named no country, and "authorised
+  // to work in the country where this position is based" went unanswered.
+  // The name, then a trailing ISO code, then the city itself.
+  const _CITY_COUNTRY = {
+    dublin: 'IE', cork: 'IE', galway: 'IE', limerick: 'IE', waterford: 'IE', athlone: 'IE', sligo: 'IE', kilkenny: 'IE', shannon: 'IE', letterkenny: 'IE', dundalk: 'IE', drogheda: 'IE', swords: 'IE', blanchardstown: 'IE', sandyford: 'IE', leopardstown: 'IE',
+    london: 'GB', manchester: 'GB', edinburgh: 'GB', glasgow: 'GB', belfast: 'GB', birmingham: 'GB', leeds: 'GB', bristol: 'GB', cambridge: 'GB', oxford: 'GB', reading: 'GB',
+    amsterdam: 'NL', rotterdam: 'NL', eindhoven: 'NL', berlin: 'DE', munich: 'DE', hamburg: 'DE', frankfurt: 'DE', paris: 'FR', lyon: 'FR', madrid: 'ES', barcelona: 'ES', lisbon: 'PT', porto: 'PT', milan: 'IT', rome: 'IT', warsaw: 'PL', krakow: 'PL', prague: 'CZ', vienna: 'AT', zurich: 'CH', geneva: 'CH', stockholm: 'SE', copenhagen: 'DK', oslo: 'NO', helsinki: 'FI', brussels: 'BE', luxembourg: 'LU',
+  };
+  function jobCountry(loc) {
+    const byName = countryInQuestion(loc);
+    if (byName) return byName;
+    const raw = String(loc || '');
+    const code = (/(?:^|[,\s-])([A-Z]{2})\s*$/.exec(raw.trim()) || [])[1];
+    if (code && ISO2_NAMES[code] && code !== 'US' && !/,\s*[A-Z]{2}\s*$/.test(raw.replace(/,\s*(IE|GB|UK|NL|DE|FR|ES|PT|IT|PL|CZ|AT|CH|SE|DK|NO|FI|BE|LU)\s*$/, ''))) return code;
+    if (code === 'UK') return 'GB';
+    const words = raw.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    for (const w of words) if (_CITY_COUNTRY[w]) return _CITY_COUNTRY[w];
+    return '';
+  }
+
   function countryInQuestion(question) {
     // Punctuation stripped to spaces first. Matching on " australia "
     // against "...to work in Australia?" fails on the question mark,
@@ -561,7 +582,7 @@
   function authorisedForQuestion(question, p) {
     // A question that names no country ("Do you require sponsorship?",
     // "...to work in this country?") is about the country the job is in.
-    const iso = countryInQuestion(question) || (p && p._jobLocation ? countryInQuestion(p._jobLocation) : '');
+    const iso = countryInQuestion(question) || (p && p._jobLocation ? jobCountry(p._jobLocation) : '');
     if (!iso) return '';
     const allowed = authorisedCountries(p);
     if (!allowed.length) return '';          // nothing known: do not guess

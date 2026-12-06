@@ -119,6 +119,15 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
     t('"an agreement that might restrict your ability to work for us" is the non-compete question (answered No)', /agreement\[\^\?\]\{0,120\}restrict/.test(AC), 'missing');
     t('the job\'s place reaches the Workday questions even when the run brings its own files', /if \(has\) return Object\.assign\(\{\}, o, \{ docs: Object\.assign\(\{\}, own, \{ company: own\.company \|\| saved\.company/.test(read('workday-steps.js')), 'missing');
   }
+  {
+    global.document = global.document || { querySelectorAll: () => [], querySelector: () => null };
+    const AC2 = require(path.join(DIR, 'autofill-core.js'));
+    const q = 'Are you legally authorized to work in the country where this position is based?';
+    const P = (loc) => ({ citizenship: 'EU Citizen', country: 'Ireland', _jobLocation: loc });
+    t('a job in "Cork" is in Ireland: authorised, Yes', AC2.yesNoFor(q, P('Cork')) === 'Yes', AC2.yesNoFor(q, P('Cork')));
+    t('"Galway, IE" is in Ireland: Yes', AC2.yesNoFor(q, P('Galway, IE')) === 'Yes', AC2.yesNoFor(q, P('Galway, IE')));
+    t('a job in Austin, TX is not answered Yes for an EU citizen', AC2.yesNoFor(q, P('Austin, TX')) !== 'Yes', AC2.yesNoFor(q, P('Austin, TX')));
+  }
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   process.exit(FAIL ? 1 : 0);
 })();
