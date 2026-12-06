@@ -689,7 +689,7 @@
   const LEAD_ROLE = /\b(?:lead|leader|manager|head|director|principal|staff|chief|vp|mentor)\b/i;
   const PEOPLE = /^(?:mentor|mentored|coach|coached|managed a team|hired|line[- ]managed|trained)\b|\bmentor(?:ed|ing)? (?:two|three|four|\d+) (?:junior|engineers)/i;
   // "Monitoring", "Automation": practices, not the names a letter lists.
-  const PRACTICE = /^(?:scalability|reliability|performance|maintainability|software engineering|monitoring|automation|scripting|security|delivery|execution|communication|leadership|collaboration|testing|documentation|analytics|reporting|operations|management|ci\/cd practices|incident management)$/i;
+  const PRACTICE = /^(?:scalability|reliability|performance|maintainability|software engineering|monitoring|automation|scripting|security|delivery|execution|communication|leadership|collaboration|testing|documentation|analytics|reporting|operations|management|ci\/cd practices|incident management|agile|scrum|kanban|lean|waterfall|agile\/scrum|agile methodology|agile software development)$/i;
   const DOMAIN = [
     { role: /\bsecurity|infosec|soc\b|threat|vulnerab/i, proof: /on-?call|incident|security|vulnerab|access control|encryption|iso 27001|audit|threat|siem|segmentation|credential/i },
     { role: /\b(?:sre|reliability|platform|devops|infrastructure)\b/i, proof: /on-?call|incident|reliab|monitor|alert|kubernetes|terraform|deploy|ci\/cd/i },
@@ -736,7 +736,9 @@
     const ROLEN = /\b(?:engineer|developer|architect|manager|analyst|consultant|scientist|designer|specialist|lead|director)s?$/i;
     const MF = (typeof global !== 'undefined' && global.AiApplyEngine && global.AiApplyEngine.mustFirst) || ((t) => t);
     const engineNeeds = Array.isArray(x.needs) ? MF(x.needs, x.jobDescription || '').filter((k) => !SOFTN.test(k) && !ROLEN.test(String(k).trim()) && !GENERIC.test(String(k).trim()) && !PRACTICE.test(String(k).trim())).slice(0, 3)
-      .map((k) => /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python|Java|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|Salesforce|Workday|SAP|Oracle|Excel|Tableau|Power BI)\b/.test(k) ? k : k.toLowerCase()) : [];
+      // "API Design" mid-sentence is "API design" (AVEVA, 6 Dec 2026).
+      .map((k) => (/^[A-Z]{2,}(?:\s+[A-Z][a-z]+)+$/.test(k) ? k.split(' ')[0] + ' ' + k.split(' ').slice(1).join(' ').toLowerCase() : k))
+      .map((k) => /^[A-Z]{2,}\s+[a-z]/.test(k) ? k : /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python|Java|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|Salesforce|Workday|SAP|Oracle|Excel|Tableau|Power BI)\b/.test(k) ? k : k.toLowerCase()) : [];
     const joinN = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
     let need = (engineNeeds.length >= 2 ? joinN(engineNeeds) : '') || jdNeeds(x.jobDescription, x.cv || '', x.jobTitle, company) || needsOf(oldLetter);
     // The needs the letter names in its opener are the ones its proof
@@ -798,7 +800,9 @@
     // "Vulnerability Management" mid-sentence is a practice, not a name.
     // "Microservices" mid-sentence is a word, not a name; Java, Kubernetes stay.
     const NAMED = /^(?:Java|JavaScript|TypeScript|Python|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Kubernetes|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|GraphQL|FastAPI|Jenkins|Helm|ArgoCD|PyTorch|TensorFlow|Airflow|Tableau|Excel|Salesforce|Node\.js)$/;
-    const said = topSkills.map((t) => ((/\s/.test(t) && !/[A-Z]{2}/.test(t)) || (/^[A-Z][a-z]+$/.test(t) && !NAMED.test(t)) ? t.toLowerCase() : t));
+    // "backend and API" reads "backend and APIs" (AVEVA, 6 Dec 2026).
+    const said = topSkills.map((t) => ((/\s/.test(t) && !/[A-Z]{2}/.test(t)) || (/^[A-Z][a-z]+$/.test(t) && !NAMED.test(t)) ? t.toLowerCase() : t))
+      .map((t) => (t === 'API' ? 'APIs' : t)).filter((t, n, a) => a.indexOf(t) === n);
     const p4 = said.length
       ? 'With hands-on experience in ' + (said.length > 1 ? said.slice(0, -1).join(', ') + ' and ' + said[said.length - 1] : said[0]) + ', I can take on this work at ' + (company || 'your team') + ' from the start.'
       : '';

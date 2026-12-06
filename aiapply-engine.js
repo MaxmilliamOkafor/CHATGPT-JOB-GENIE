@@ -101,16 +101,26 @@
   // of incidents; Java and distributed systems were the basic asks.
   function basicAsks(jd) {
     const lines = roleText(jd).split('\n');
-    const at = lines.findIndex((l) => l.length < 70 && /^(?:basic qualifications|minimum qualifications|required qualifications|requirements|must[- ]haves?|what you'?ll need|what we'?re looking for|you have|about you)\b/i.test(l));
+    // "Core Skills and Qualifications:" (AVEVA, 6 Dec 2026) was missed, so
+    // "agile" led the summary of a cloud-native API role.
+    const at = lines.findIndex((l) => l.length < 70 && /^(?:basic qualifications|minimum qualifications|required qualifications|requirements|must[- ]haves?|what you'?ll need|what we'?re looking for|you have|about you|(?:core|key|essential|required) (?:skills|qualifications|requirements)(?: (?:and|&) (?:qualifications|experience|skills))?|skills (?:and|&) (?:qualifications|experience)|qualifications)\b/i.test(l));
     if (at < 0) return '';
     const out = [];
     for (let i = at + 1; i < lines.length; i++) {
-      if (lines[i].length < 70 && /^(?:other|preferred|nice[- ]to[- ]haves?|bonus|desired|additional|pluses)\b/i.test(lines[i])) break;
-      out.push(lines[i]);
+      const l = lines[i];
+      if (l.length < 70 && /^(?:other|preferred|nice[- ]to[- ]haves?|bonus|desired|additional|pluses)\b/i.test(l)) break;
+      // The next heading ("R&D at AVEVA", "Benefits") ends the list.
+      if (out.length >= 2 && l.length < 45 && !/^[-*•]/.test(l) && !/[.,;:)]$/.test(l) && !/\b(?:years?|experience|knowledge|degree)\b/i.test(l) && /^[A-Z0-9&][\w&'’/-]*(?:\s+(?:[A-Z0-9&][\w&'’/-]*|at|of|and|the|for|to|in|with|our)){0,5}$/.test(l)) break;
+      out.push(l);
     }
     return out.join('\n');
   }
+  // A way of working is never what a job centres on: "experience in
+  // Kubernetes, agile and backend" (AVEVA, 6 Dec 2026). It stays in Skills.
+  const WAYS = /^(?:agile|scrum|kanban|lean|waterfall|agile\/scrum|agile methodolog(?:y|ies)|agile software development)$/i;
   function mustFirst(terms, jd) {
+    const ways = terms.filter((t) => WAYS.test(String(t).trim()));
+    terms = terms.filter((t) => !WAYS.test(String(t).trim())).concat(ways);
     const basic = lc(basicAsks(jd));
     if (!basic) return terms.slice();
     const inBasic = (t) => { const p = (PHRASES.find((x) => x[0] === t) || [])[1]; return p ? p.test(basic) : basic.includes(lc(t)); };
@@ -583,7 +593,7 @@
         // "Software engineer with 9+ years of experience in software
         // engineering": the job's own name is no skill (PTC, 6 Dec 2026).
         const SAYSNOTHING = /^(?:software engineering|software development|engineering|development|programming|coding)$/i;
-        const top = mustFirst(backedTerms.filter((k) => !SOFT.has(k) && !SAYSNOTHING.test(String(k).trim())), jd).slice(0, 3).map(prose);
+        const top = mustFirst(backedTerms.filter((k) => !SOFT.has(k) && !SAYSNOTHING.test(String(k).trim()) && !WAYS.test(String(k).trim())), jd).slice(0, 3).map(prose);
         const own = /^((?:[A-Z][a-z]+ )?(?:[A-Za-z]+ ){0,2}(?:engineer|developer|architect|manager|analyst|scientist|consultant|designer|specialist|lead|leader|professional|administrator|officer|nurse|accountant|executive))\b/i.exec(txt);
         const fromRole = roles.length ? String(roles[0].title || '').replace(/\s*\(.*?\)\s*/g, ' ').trim() : '';
         const nounRaw = own ? own[1] : (fromRole && fromRole.split(' ').length <= 4 ? fromRole : 'Professional');
@@ -647,7 +657,7 @@
     const out = pastOf(m[1]) + rest;
     return out.charAt(0).toUpperCase() + out.slice(1);
   }
-  const api = { roleText, basicAsks, mustFirst, strapline, keywords, cleanBullet, weave, unweave, gerund, tailor };
+  const api = { roleText, basicAsks, mustFirst, WAYS, strapline, keywords, cleanBullet, weave, unweave, gerund, tailor };
   global.AiApplyEngine = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
