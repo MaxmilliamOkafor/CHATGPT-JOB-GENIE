@@ -346,10 +346,12 @@
       // A single-page site (Workday) swaps the page after a click while the
       // tab already reads as loaded: for a moment there is no form and no
       // Apply button. That is a page still drawing, not a dead end.
-      if (r.state === 'blocked' && (r.code === 'listing-page' || r.code === 'no-form') && blankRetries < 4) {
+      // Workday after sign-in drew My Information about 8 s later (6 Dec
+      // 2026): up to 16 s, not 6.
+      if (r.state === 'blocked' && (r.code === 'listing-page' || r.code === 'no-form') && blankRetries < 8) {
         blankRetries++;
         steps.pop();
-        await sleep(1500);
+        await sleep(2000);
         continue;
       }
       if (r.state === 'ready' || r.state === 'needs-you' || r.state === 'blocked') {
