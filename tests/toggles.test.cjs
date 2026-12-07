@@ -50,14 +50,16 @@ t('turning auto-advance off clears auto-submit', js.includes('patch.linkedin_aut
 // TWO MODES (6 Dec 2026): form filling is the main switch, tailoring works
 // under it, and nothing starts on its own unless the switches say so.
 const content=fs.readFileSync(path.join(DIR,'content.js'),'utf8');
-const gate=content.slice(content.indexOf('async function autoRunAllowed'), content.indexOf('async function autoRunAllowed')+400);
-t('page gate reads both switches', /autofill_enabled === true && autoTriggerEnabled !== false/.test(gate), gate.slice(0,200));
+const gate=content.slice(content.indexOf('async function autoRunAllowed'), content.indexOf('async function autoRunAllowed')+1000);
+// 7 Dec 2026 (Max): tailoring fires on opening a job on its own switch,
+// like the old extension; form filling keeps its own switch.
+t('page gate reads the tailoring switch alone', /return autoTriggerEnabled !== false;/.test(gate) && !/autofill_enabled === true &&/.test(gate), gate.slice(0,300));
 const start=content.slice(content.indexOf('async function startOnJobPage'), content.indexOf('async function startOnJobPage')+700);
 t('nothing shows before the gate', start.indexOf('autoRunAllowed') > -1 && start.indexOf('autoRunAllowed') < start.indexOf('createStatusBanner'), 'banner before gate');
 const trig=content.slice(content.indexOf('async function triggerPopupExtractApply'), content.indexOf('async function triggerPopupExtractApply')+200);
 t('opening a job tailors only when switched on', trig.includes('autoRunAllowed'), 'ungated');
 t('switches act at once, no reload', /storage\.onChanged\.addListener\(\(changes, area\) => \{\s*if \(area !== 'local' \|\| \(!changes\.autofill_enabled && !changes\.autoTriggerEnabled\)\)/.test(content), 'no live listener');
-t('popup refuses an unprompted run when off', (js.match(/sw\.autofill_enabled === true && sw\.autoTriggerEnabled !== false/g)||[]).length >= 2, 'popup ungated');
+t('popup refuses an unprompted run when off', (js.match(/sw && sw\.autoTriggerEnabled !== false/g)||[]).length >= 2, 'popup ungated');
 t('popup mirrors stored switches', js.includes('watchAutoSwitches()'), 'popup can show a stale state');
 t('no dead switches left', !html.includes('id="autoTailorToggle"') && !html.includes('id="workdayAutoToggle"'), 'a switch nothing reads');
 t('switch labels in plain words', !/Kimi|🤖|AI-Powered/.test(html.slice(html.indexOf('workdayAutofillToggle')-300, html.indexOf('workdayAutofillToggle')+400)), 'jargon');

@@ -764,7 +764,10 @@
         && !/(?:al|ive|ic|ous|ful|able|ible)$/.test(x) && !/^(?:and|or|the|stakeholder|stakeholders)$/i.test(x)
         // One plain word is a real name only when it is a known tool or an
         // acronym: "Vulnerability" was half of "Vulnerability Management".
-        && (/\s/.test(x) || /^[A-Z0-9][A-Z0-9+#./-]+$/.test(x) || knownTool(x)));
+        && (/\s/.test(x) || /^[A-Z0-9][A-Z0-9+#./-]+$/.test(x) || knownTool(x))
+        // ...or a plain area of work in two to four words: "credit risk
+        // reporting", "regulatory reporting" (ABBYY live, 7 Dec 2026).
+        || /^[a-z][a-z0-9]+(?: [a-z0-9]+){1,3}$/.test(x) && !/(?:al|ive|ic|ous|ful|able|ible)$/.test(x.split(' ').pop()));
       if (good.length === items.length && good.length > 1) return m0;
       // One name left of a list ("across Python, at Meta") reads as a slip:
       // the employers carry the sentence on their own.

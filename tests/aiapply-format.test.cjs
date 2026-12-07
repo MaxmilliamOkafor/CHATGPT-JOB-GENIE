@@ -38,7 +38,9 @@ t('a role block gives role, company and dates', r.role === 'Software Engineer' &
 
 // Summary
 const S = A.summary(CV, { now: new Date(2026, 11, 3) });
-t('the summary says who, how long and where', /Software engineer with 7\+ years of experience across incident response, AI and AWS, at Meta, Accenture and Citi\./.test(S.text), S.text.split('\n')[6]);
+// AWS is only in this CV's Skills line, so it is not claimed as experience
+// (Max's rule, Ketch 7 Dec 2026).
+t('the summary says who, how long and where', /Software engineer with 7\+ years of experience across incident response and AI, at Meta, Accenture and Citi\./.test(S.text), S.text.split('\n')[6]);
 t('the summary no longer talks about bringing the experience', !/Bringing this experience/.test(S.text));
 t('the rest of the CV is untouched', S.text.includes('PROFESSIONAL EXPERIENCE') && S.text.includes('- Replaced a 40 tab Excel'));
 

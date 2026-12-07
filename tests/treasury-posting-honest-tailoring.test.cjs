@@ -56,5 +56,28 @@ t('"Budapest, HU" is Budapest, Hungary', /Relocating to Budapest, Hungary/.test(
   t('dots and double spaces split into items', dotted.contact.length === 6, dotted.contact);
   t('a real name with a hyphen stays', F2.parseCv('Mary-Ann Smith-Jones\nx@y.com\n\nPROFILE\nx\n').name === 'Mary-Ann Smith-Jones');
 }
+
+// THE LIVE PAGE (ABBYY, 7 Dec 2026): the browser reads the posting as one
+// run of text ("...Spotify, and H&R BLOCK.About the role: ..."), the letter
+// opened "it centres on BLOCK", the sweep added BLOCK and SZ ("SZÉP Card"),
+// and the server's 49-word summary was cut to about 30.
+{
+  const FL = require('../aiapply-format.js');
+  const CPL = require('../cv-polish.js');
+  const liveJd = fs.readFileSync(__dirname + '/fixtures/abbyy-treasury-live-jd.txt', 'utf8');
+  const liveCv = fs.readFileSync(__dirname + '/fixtures/abbyy-live-cv.txt', 'utf8');
+  t('BLOCK from a client list is not a term the role writes', FL.capsWritten('BLOCK', liveJd) === false);
+  t('SZ from "SZÉP Card" is not a term either', FL.capsWritten('SZ', liveJd) === false);
+  const open = FL.letter('', { cv: liveCv, jobTitle: 'Sr. Manager, Treasury', company: 'ABBYY', jobDescription: liveJd }).text.split('\n\n').find((p) => /applying/.test(p)) || '';
+  t('live letter opener names the Citi credit risk work', /builds on the credit risk and regulatory reporting work I did at Citi/.test(open) && !/BLOCK|centres on AI|matches the work/.test(open), open);
+  const fin = CPL.recruiterFinish(liveCv, { keep: ['Payments'], jobDescription: liveJd, jobTitle: 'Sr. Manager, Treasury' });
+  const sum = (FL.summary(fin, { jobDescription: liveJd, jobTitle: 'Sr. Manager, Treasury' }).text.match(/SUMMARY\n([^\n]+)/) || [])[1] || '';
+  const n = sum.split(/\s+/).length;
+  t('live summary keeps its areas of work', /across credit risk reporting, regulatory reporting and IFRS 9/.test(sum), sum);
+  t('live summary is 55 to 95 words', n >= 55 && n <= 95, n);
+  t('live summary says each achievement once', (sum.match(/credit risk reporting suite/g) || []).length === 1, sum);
+  t('live summary claims no BLOCK, Audit or Cash Management', !/BLOCK|Audit|Cash Management/.test(sum), sum);
+}
+
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 if (FAIL) process.exit(1);

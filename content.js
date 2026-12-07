@@ -2995,7 +2995,13 @@
       const { autofill_enabled, autoTriggerEnabled } = await new Promise((r) =>
         chrome.storage.local.get(['autofill_enabled', 'autoTriggerEnabled'], r)
       );
-      return autofill_enabled === true && autoTriggerEnabled !== false;
+      // TAILORING ON ITS OWN SWITCH (Max, 7 Dec 2026: "just like my old
+      // extension, tailoring should fire when I enter a supported ATS job").
+      // Opening a job tailors and attaches the CV and letter whenever
+      // "Tailor automatically" is on; filling the rest of the form still
+      // waits for "Fill application forms automatically". Never submits.
+      void autofill_enabled;
+      return autoTriggerEnabled !== false;
     } catch (e) {
       // Storage unreadable. Staying quiet is the safer failure: an
       // extension that acts when it cannot confirm permission is the

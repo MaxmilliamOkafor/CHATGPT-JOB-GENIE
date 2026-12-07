@@ -811,7 +811,7 @@ class ATSTailor {
   async loadSession() {
     return new Promise((resolve) => {
       chrome.storage.local.get(
-        ['ats_session', 'ats_stats', 'ats_todayDate', 'ats_autoTailorEnabled', 'ats_lastGeneratedDocuments', 'ats_lastJob', 'ats_defaultLocation'],
+        ['ats_session', 'ats_stats', 'ats_todayDate', 'ats_autoTailorEnabled', 'ats_lastGeneratedDocuments', 'ats_lastJob', 'ats_defaultLocation', 'jg_last_tailored_for'],
         (result) => {
           this.session = result.ats_session || null;
           this.autoTailorEnabled = typeof result.ats_autoTailorEnabled === 'boolean' ? result.ats_autoTailorEnabled : true;
@@ -825,6 +825,12 @@ class ATSTailor {
           if (result.ats_lastGeneratedDocuments) {
             this.generatedDocuments = { ...this.generatedDocuments, ...result.ats_lastGeneratedDocuments };
           }
+          // Stored after they were finished: not finished again on opening.
+          if (result.ats_lastGeneratedDocuments && result.ats_lastGeneratedDocuments.cv) {
+            this._preparedSig = (this.generatedDocuments.cv || '') + '\u0000' + (this.generatedDocuments.coverLetter || '');
+          }
+          // Which job the restored documents belong to (see docsForThisJob).
+          this._docsForUrl = (result.jg_last_tailored_for && result.jg_last_tailored_for.url) || (result.ats_lastJob && result.ats_lastJob.url) || '';
 
           if (result.ats_stats) {
             this.stats = result.ats_stats;
@@ -1284,7 +1290,7 @@ class ATSTailor {
           try {
             // Unprompted: only with both switches on (the page checks too).
             const sw = await chrome.storage.local.get(['autofill_enabled', 'autoTriggerEnabled']);
-            if (!(sw && sw.autofill_enabled === true && sw.autoTriggerEnabled !== false)) { sendResponse({ status: 'switched-off' }); return; }
+            if (!(sw && sw.autoTriggerEnabled !== false)) { sendResponse({ status: 'switched-off' }); return; }
             const tab = sender && sender.tab;
             if (tab && tab.id) {
               const [active] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
@@ -1614,6 +1620,12 @@ class ATSTailor {
 
   prepareDocumentText() {
     if (!this.generatedDocuments || typeof DocxGenerator === 'undefined') return;
+    // ALREADY FINISHED TEXT IS NOT FINISHED AGAIN (Max, 7 Dec 2026: "the
+    // popup lags to open"). Every opening re-ran this whole pass over the
+    // last CV and letter, already finished when they were stored: 1.7 s
+    // with the popup frozen. Same text in, same text out, so it is skipped.
+    const sigOf = () => (this.generatedDocuments.cv || '') + '\u0000' + (this.generatedDocuments.coverLetter || '');
+    if (this._preparedSig && this._preparedSig === sigOf()) return;
     // THE LAST PASS FOR THE READER RUNS LAST (cv-polish.js). It ran where
     // the text first arrived, and later passes (the audit, the projects
     // restore) put back what it had fixed. Here nothing comes after it but
@@ -1794,7 +1806,9 @@ class ATSTailor {
         if (engineCv) { g.cv = engineCv; g.engineCv = engineCv; }
         if (typeof AiApplyFormat !== 'undefined') {
           const job = this.currentJob || {};
-          try { if (g.cv && !engineCv) g.cv = AiApplyFormat.summary(g.cv, { jobDescription: job.description || job.jdText || '', jobTitle: job.title || '' }).text; } catch (e) { console.warn('[ATS Tailor] AI Apply summary skipped:', e && e.message); }
+          // Every path, the engine's included: a summary under 50 words grows from
+          // your own best-matching bullets (ABBYY live, 7 Dec 2026: 30 words).
+          try { if (g.cv) g.cv = AiApplyFormat.summary(g.cv, { jobDescription: job.description || job.jdText || '', jobTitle: job.title || '' }).text; } catch (e) { console.warn('[ATS Tailor] AI Apply summary skipped:', e && e.message); }
           try {
             if (g.coverLetter && g.cv) {
               const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
@@ -1823,6 +1837,7 @@ class ATSTailor {
       if (key === 'cv' && this.generatedDocuments.engineCv && this.generatedDocuments.cv === this.generatedDocuments.engineCv) this.generatedDocuments.engineCv = text;
       this.generatedDocuments[key] = text;
     }
+    this._preparedSig = sigOf();
   }
 
   buildDocxArtifact() {
@@ -1918,7 +1933,7 @@ class ATSTailor {
       const age = Date.now() - (pendingTrigger.timestamp || 0);
 
       const sw = await chrome.storage.local.get(['autofill_enabled', 'autoTriggerEnabled']);
-      const allowed = !!(sw && sw.autofill_enabled === true && sw.autoTriggerEnabled !== false);
+      const allowed = !!(sw && sw.autoTriggerEnabled !== false);
       // Only process if trigger is recent (within 30 seconds) and still switched on
       if (age < 30000 && allowed) {
         console.log('[ATS Tailor Popup] Found pending automation trigger, executing...');
@@ -2245,7 +2260,7 @@ class ATSTailor {
           this.syncAutoModeUI();
           if (this._autoRunActive && !this._autoRunStopped) {
             chrome.storage.local.get(['autofill_enabled', 'autoTriggerEnabled'], (sw) => {
-              if (sw && sw.autofill_enabled === true && sw.autoTriggerEnabled !== false) return;
+              if (sw && sw.autoTriggerEnabled !== false) return;
               this._autoRunStopped = true;
               this.setStatus('Stopped. Automatic tailoring is off.', 'idle');
               this.showToast('Stopped. Nothing will be attached.', 'success');
@@ -2269,8 +2284,8 @@ class ATSTailor {
   /** The tailoring switch reads as inactive while form filling is off. */
   syncAutoModeUI() {
     this.watchAutoSwitches();
-    const main = document.getElementById('autofillEnabledToggle');
-    const on = !!(main && main.checked);
+    // Tailoring has its own switch now (7 Dec 2026): never greyed out.
+    const on = true;
     ['autoTailorRow', 'autoTailorHelp'].forEach((id) => {
       const el = document.getElementById(id);
       if (el) el.classList.toggle('is-inactive', !on);
@@ -6492,7 +6507,23 @@ class ATSTailor {
     }
   }
 
+  // THE SCORE IS FOR THIS JOB'S CV, OR NOT SHOWN (Max, 7 Dec 2026): Ketch
+  // "CX Engineer" opened at "50%, the same as your own CV" before any
+  // tailoring. The popup had measured Ketch's keywords against the CV it
+  // kept from the last job (ABBYY). Until this job is tailored there is no
+  // CV for it, so there is no score and no "What changed".
+  docsForThisJob() {
+    const key = (u) => String(u || '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase();
+    const now = key(this.currentJob && this.currentJob.url);
+    if (!now || this._docsForUrl === undefined) return true;
+    return !!this._docsForUrl && key(this._docsForUrl) === now;
+  }
+
   _renderMatchAnalysis() {
+    if (typeof this.docsForThisJob === 'function' && !this.docsForThisJob()) {
+      ['aiMatchAnalysis', 'tailorChanges'].forEach((id) => document.getElementById(id)?.classList.add('hidden'));
+      return;
+    }
     this.prepareDocumentText();
     // ONE REQUIREMENT SET, MEASURED ONCE, SHOWN ONCE.
     //
@@ -7923,12 +7954,43 @@ class ATSTailor {
     const added = [];
     // Section-aware where the module is available: a requirement is only
     // added from a statement that states requirements.
+    // ONLY THE ROLE'S OWN TEXT, ONLY TERMS IT WRITES (ABBYY treasury, 6 Dec
+    // 2026): the sweep added BLOCK (client list "H&R BLOCK"), SZ (benefits
+    // "SZÉP Card"), AI and Automation (company pitch) and Audit (written
+    // nowhere), and they reached the summary, Skills and the letter.
+    const fullJd = String(jobDescription || '');
+    let roleJd = fullJd;
+    try { const E = window.AiApplyEngine; const rt = E && typeof E.roleText === 'function' ? E.roleText(roleJd) : ''; if (rt && rt.length > 200) roleJd = rt; } catch (e) {}
+    const writes = (label) => {
+      const l = String(label || '').trim();
+      if (!l) return false;
+      const esc = (w) => w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+      const words = l.toLowerCase().split(/[\s/]+/).filter((w) => w.length > 1);
+      // Written in the posting at all ("Audit" was written nowhere)...
+      if (words.length && words.every((w) => new RegExp('(^|[^a-z0-9])' + esc(w.replace(/s$/, '')), 'i').test(fullJd))) {
+        // ...and a pitch word (AI, Automation, Innovation) only when the
+        // role's own text writes it, not just the "About us" paragraph.
+        if (/^(?:ai|artificial intelligence|automation|intelligent automation|innovation|digital transformation)$/i.test(l)
+          && roleJd !== fullJd && !new RegExp('(^|[^a-z0-9])' + esc(l.toLowerCase()) + '([^a-z0-9]|$)', 'i').test(roleJd)) return false;
+        // An ALL-CAPS word counts only as an acronym the role text writes
+        // in capitals, never a shouted client name (BLOCK).
+        return !/^[A-Z]{4,}$/.test(l) || new RegExp('\\b' + l + '\\b').test(fullJd.replace(/\b[A-Z][A-Za-z&]*\s*&\s*[A-Z]+\b/g, ''));
+      }
+      // A synonym the taxonomy knows ("ships" is Delivery) still counts,
+      // except the ones an everyday word sets off: "the last control" is not
+      // Audit, "a certification window" is not Windows (ABBYY, 6 Dec 2026).
+      if (!/^(?:audits?|auditing|windows|microsoft windows|access control|internal controls?)$/i.test(l)
+        && !/^[A-Z]{2,}$/.test(l) && TX && typeof TX.appearsIn === 'function') { try { if (TX.appearsIn(roleJd, l)) return true; } catch (e) {} }
+      // "ML" for Machine Learning.
+      return /\s/.test(l) && new RegExp('\\b' + l.split(/\s+/).map((w) => w[0]).join('').toUpperCase() + '\\b').test(roleJd);
+    };
     const swept = (JDR && typeof JDR.extract === 'function')
       ? JDR.extract(jobDescription).requirements.map((r) => ({ label: r.label, hits: r.mentions }))
       : TX.sweep(jobDescription, 60);
     for (const { label, hits } of swept) {
       const key = TX.keyOf(label);
-      if (!key || held.has(key) || isEmployer(label)) continue;
+      if (!key || held.has(key) || isEmployer(label) || !writes(label)
+        || (window.AiApplyFormat && typeof window.AiApplyFormat.capsWritten === 'function' && !window.AiApplyFormat.capsWritten(label, jobDescription))) continue;
       // The sweep reads the posting, not the panel, so it would put an
       // excluded requirement straight back.
       if (!ATSTailor.dropExcluded([label]).length) continue;
@@ -9789,6 +9851,7 @@ class ATSTailor {
     //
     // It stays colourless and blank until the run ends. Everything is
     // still computed and logged on the way through.
+    this._preparedSig = '';
     this._coverageFinal = false;
     // The job's tab, as it is now. Tailoring takes a minute or two, and
     // "the active tab" at the end can be another one you switched to.
@@ -10393,6 +10456,8 @@ class ATSTailor {
 
       updateProgress(50, 'Step 2/3: Validating tailored documents...');
       console.log('[ATS Tailor] API response keys:', Object.keys(result).join(', '));
+      // From here the documents being built are this job's.
+      this._docsForUrl = this.currentJob?.url || '';
 
       // Unquantified bullets the model could not honestly put a number on.
       // Kept on generatedDocuments as well as rendered, because the panel
@@ -11185,6 +11250,7 @@ class ATSTailor {
 
       // The document is final, so the number now describes something
       // that will not change. Show it.
+      this._docsForUrl = this.currentJob?.url || '';
       this._coverageFinal = true;
       this.updateMatchAnalysisUI();
 
@@ -11199,6 +11265,7 @@ class ATSTailor {
         // Which job these documents are for, so Apply for me can reuse them
         // instead of tailoring (and paying for) the same job twice.
         jg_last_tailored_for: { url: this.currentJob?.url || '', title: this.currentJob?.title || '', at: Date.now() } });
+      this._docsForUrl = this.currentJob?.url || '';
 
       // WORKDAY (6 Dec 2026): these files are needed pages later, at My
       // Experience, after Apply, the sign-in and My Information. Kept

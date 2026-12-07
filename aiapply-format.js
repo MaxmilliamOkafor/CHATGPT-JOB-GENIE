@@ -672,6 +672,17 @@
   // Words a posting repeats that are not what the work is: "Policy",
   // "Delivery", "Roadmap", "Hiring" (Fin PM and ML postings, 4 Dec 2026).
   const GENERIC = /^(?:availability|policy|policies|delivery|delivering|roadmap|hiring|innovation|prototypes?|documentation|leadership|strategic planning|performance management|controls?|scalability|operational excellence|trade-?offs|software development|software engineering|customer success|customer support|help desk|collaboration|communication|architecture|ip|dri|bias for action|empathy|storytelling|cross[- ]functional|payments|full stack|salesforce|crm|b2b|saas|excel|microsoft excel|powerpoint|microsoft office|word|jira|confluence)$/i;
+  // A CAPITALISED TERM IS A NAME THE ROLE WRITES, NOT A SHOUTED CLIENT
+  // (ABBYY, 6 Dec 2026): "H&R BLOCK" in the client list became "it centres
+  // on BLOCK", and "SZÉP Card" in the benefits became the skill "SZ". An
+  // all-caps label counts only as a whole word outside client lists.
+  function capsWritten(label, jd) {
+    const l = String(label || '').trim();
+    if (!/^[A-Z]{2,}$/.test(l)) return true;
+    const clean = String(jd || '').split(/(?<=[.!?])\s*|\n+/)
+      .filter((q) => !/\b(?:clients?|customers?|brands?|partners?)\b[^.]{0,60}\b(?:such as|including|include|like)\b|\bnames such as\b|\bfortune 500\b/i.test(q)).join(' ');
+    return new RegExp('(?<![\\p{L}\\p{N}&])' + l + 's?(?![\\p{L}\\p{N}])', 'u').test(clean);
+  }
   function jdNeeds(jd, cvText, title, company) {
     const co = String(company || '').trim().toLowerCase().split(/\s+/)[0] || '';
     const J = global.JDRequirements, TX = global.KeywordTaxonomy;
@@ -687,6 +698,7 @@
     // The employer is never what its job centres on ("AI, workday and availability", Workday 6 Dec 2026).
     const base = (r) => r && r.label && r.section in order && r.label.length > 1 && !GENERIC.test(r.label) && !(co.length >= 3 && String(r.label).toLowerCase().split(/\s+/)[0] === co) && hardSkill(r.label) && backed(r.label)
       && !/\b(?:engineer|developer|architect|manager|analyst|consultant|scientist|designer|specialist)s?$/i.test(String(r.label).trim())
+      && capsWritten(r.label, jd)
       // The posting has to write it: "the last control before cash leaves"
       // came back as Audit (ABBYY, 6 Dec 2026).
       && (String(r.label).toLowerCase().split(/[\s/]+/).filter((w) => w.length > 1).every((w) => new RegExp('(^|[^a-z0-9])' + w.slice(0, 4).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'i').test(String(jd)))
@@ -780,7 +792,7 @@
     // and API" (McKesson, 6 Dec 2026).
     const ROLEN = /\b(?:engineer|developer|architect|manager|analyst|consultant|scientist|designer|specialist|lead|director)s?$/i;
     const MF = (typeof global !== 'undefined' && global.AiApplyEngine && global.AiApplyEngine.mustFirst) || ((t) => t);
-    const engineNeeds = Array.isArray(x.needs) ? MF(x.needs, x.jobDescription || '').filter((k) => !SOFTN.test(k) && !ROLEN.test(String(k).trim()) && !GENERIC.test(String(k).trim()) && !PRACTICE.test(String(k).trim())).slice(0, 3)
+    const engineNeeds = Array.isArray(x.needs) ? MF(x.needs, x.jobDescription || '').filter((k) => capsWritten(k, x.jobDescription || '') && !SOFTN.test(k) && !ROLEN.test(String(k).trim()) && !GENERIC.test(String(k).trim()) && !PRACTICE.test(String(k).trim())).slice(0, 3)
       // "API Design" mid-sentence is "API design" (AVEVA, 6 Dec 2026).
       .map((k) => (/^[A-Z]{2,}(?:\s+[A-Z][a-z]+)+$/.test(k) ? k.split(' ')[0] + ' ' + k.split(' ').slice(1).join(' ').toLowerCase() : k))
       .map((k) => /^[A-Z]{2,}\s+[a-z]/.test(k) ? k : /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python|Java|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|Salesforce|Workday|SAP|Oracle|Excel|Tableau|Power BI)\b/.test(k) ? k : k.toLowerCase()) : [];
@@ -934,6 +946,54 @@
     }
     // "Bringing this experience to the X role." talks about the CV, not the work.
     out = out.filter((q) => !/^\s*(?:now\s+)?bringing (?:this|that|my) experience\b/i.test(q) && !/\b(?:this|the) (?:cv|resume)\b/i.test(q));
+    // EXPERIENCE IN WHAT THE EXPERIENCE SHOWS, WHOEVER WROTE IT (Ketch CX
+    // Engineer, 7 Dec 2026): the website's summary said "9+ years of
+    // experience in Kubernetes, JavaScript and APIs" while JavaScript and
+    // APIs were only in Skills. Every opener ("in", "across", "with") keeps
+    // only areas the experience, projects or education show; Kubernetes
+    // counts through EKS. With none left, the clause goes.
+    if (out[0]) {
+      const shown = cv.sections.filter((q) => !/SKILL|SUMMARY|PROFILE/.test(q.title)).map((q) => q.lines.join(' ')).join(' ').toLowerCase();
+      const ALIAS = { kubernetes: 'kubernetes|\\beks\\b|\\baks\\b|\\bgke\\b', apis: '\\bapis?\\b|\\brest\\b|graphql', api: '\\bapis?\\b|\\brest\\b|graphql', 'machine learning': 'machine learning|\\bml\\b|pytorch|tensorflow|model', nlp: '\\bnlp\\b|natural language', ai: '\\bai\\b|artificial intelligence|machine learning|\\bnlp\\b|\\bllm' };
+      const isShown = (a) => {
+        const k = String(a).trim().toLowerCase();
+        if (!k) return false;
+        const re = ALIAS[k] || ('(^|[^a-z0-9])' + k.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '([^a-z0-9]|$)');
+        try { if (new RegExp(re, 'i').test(shown)) return true; } catch (e) { return true; }
+        // An area of several words is shown when each of its words is:
+        // "regulatory reporting" from "regulatory data feed" and "credit
+        // risk reporting"; "IT security" from the security work.
+        const ws = k.split(/\s+/).filter((w) => w.length > 2);
+        return k.indexOf(' ') > 0 && ws.length > 0 && ws.every((w) => new RegExp('(^|[^a-z0-9])' + w.slice(0, 5).replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'i').test(shown));
+      };
+      out[0] = out[0].replace(/(\d+\+? years of experience) (in|across|with) ([^.]+?)(, at |\s+at\s+|\.)/, (m0, yrs, prep, items, tail) => {
+        const parts = items.split(/\s*,\s*|\s+and\s+/).map((q) => q.trim()).filter(Boolean);
+        const keep = parts.filter(isShown);
+        if (keep.length === parts.length) return m0;
+        if (!keep.length) return yrs + (tail === '.' ? '.' : ' at ');
+        return yrs + ' ' + prep + ' ' + list(keep) + tail;
+      });
+    }
+    // ...and the same for "Combines hands-on X, Y and Z delivery with W"
+    // and "Hands-on experience in X and Y" ("with stakeholder management",
+    // in no line of the Ketch CV).
+    {
+      const shownAll = cv.sections.filter((q) => !/SKILL|SUMMARY|PROFILE/.test(q.title)).map((q) => q.lines.join(' ')).join(' ').toLowerCase();
+      const ok = (a) => { const k = String(a).trim().toLowerCase(); if (!k) return false; try { return new RegExp('(^|[^a-z0-9])' + k.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '([^a-z0-9]|$)', 'i').test(shownAll) || (k === 'kubernetes' && /\beks\b/.test(shownAll)); } catch (e) { return true; } };
+      const split = (t) => t.split(/\s*,\s*|\s+and\s+/).map((q) => q.trim()).filter(Boolean);
+      out = out.map((q, n) => {
+        if (!n) return q;
+        let m = /^(\s*Combines hands-on )(.+?)( delivery)(?: with (.+?))?\.\s*$/i.exec(q);
+        if (m) {
+          const a = split(m[2]).filter(ok); const b = m[4] ? split(m[4]).filter(ok) : [];
+          if (!a.length) return '';
+          return m[1] + list(a) + m[3] + (b.length ? ' with ' + list(b) : '') + '.';
+        }
+        m = /^(\s*Hands-on experience (?:in|with) )(.+?)\.\s*$/i.exec(q);
+        if (m) { const a = split(m[2]).filter(ok); return a.length >= 2 ? m[1] + list(a) + '.' : ''; }
+        return q;
+      }).filter(Boolean);
+    }
     // A SUMMARY WORTH READING, AI APPLY'S LENGTH (Max, 6 Dec 2026): AI
     // Apply's n8n summary ran four sentences, the ABBYY one two. A summary
     // under 50 words gains the CV's own strongest proof for THIS posting:
@@ -977,6 +1037,15 @@
         const sentence = clause(c.b);
         const key = sentence.toLowerCase().split(/\s+/).slice(0, 5).join(' ');
         if (have.includes(key) || out.some((q) => q.toLowerCase().includes(key))) continue;
+        // The same achievement in other words is still the same one: the
+        // server's "Rebuilt credit risk reporting suite" and the bullet's
+        // "Rebuilt the credit risk reporting suite" (ABBYY live, 7 Dec 2026).
+        {
+          const cw = (t) => new Set((String(t).toLowerCase().match(/[a-z][a-z0-9+#]{3,}/g) || []).filter((w) => !STOPW.has(w)).map(stem));
+          const mine = cw(sentence); const said = cw(out.join(' '));
+          let shared = 0; mine.forEach((w) => { if (said.has(w)) shared++; });
+          if (mine.size && (shared / mine.size >= 0.5 || shared >= 5)) continue;
+        }
         if (wc(out) + sentence.split(/\s+/).length > 95) continue;
         out.push(sentence);
       }
@@ -1006,7 +1075,7 @@
   }
   function buildCv(text, opts) { return opts && opts.style === 'classic' ? buildCvClassic(text) : fitBlue(text); }
 
-  const api = { summary, buildCv, buildCvBlue, buildCvClassic, buildLetter, letter, parseCv, roleOf, phone, dates, width };
+  const api = { capsWritten, summary, buildCv, buildCvBlue, buildCvClassic, buildLetter, letter, parseCv, roleOf, phone, dates, width };
   global.AiApplyFormat = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
