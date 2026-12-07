@@ -314,7 +314,7 @@
   async function humanClick(el) {
     if (!el) return;
     try { el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (e) {}
-    await sleep(60);
+    await sleep(25);
     const r = el.getBoundingClientRect();
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     let target = document.elementFromPoint(x, y) || el;
@@ -496,7 +496,7 @@
     if (!match) { await closeListbox(btn); return false; }
     await humanClick(match);
     await sleep(120);
-    await waitStable(250, 4000);
+    await waitStable(150, 4000);
     if (!dropdownValue(t)) { try { match.click(); } catch (e) {} await sleep(150); }
     if (!dropdownValue(t)) await keyboardPick(btn, opts, match);
     const got = dropdownValue(t);
@@ -555,7 +555,7 @@
   async function settledChoices(input, first) {
     let cur = first || [];
     for (let i = 0; i < 8 && cur.length; i++) {
-      await sleep(250);
+      await sleep(150);
       const next = promptChoices(input);
       if (next.length === cur.length) return next;
       cur = next;
@@ -608,6 +608,11 @@
    * the folder-style lists ("How did you hear": Social Media, then
    * LinkedIn). Tried only after the search found nothing close.
    */
+  // Which way of adding a choice this site takes (Enter, a click, the
+  // option's own tick, the leaf row), kept for the tab's session.
+  const PICK_KEY = 'jgWdPickWay';
+  const pickWay = () => { try { return sessionStorage.getItem(PICK_KEY) || ''; } catch (e) { return ''; } };
+  const learnWay = (w) => { try { sessionStorage.setItem(PICK_KEY, w); } catch (e) {} };
   async function multiselectPick(t, wanted, o) {
     const min = (o && o.min) != null ? o.min : 0.6;
     const via = (o && o.via) || [];
@@ -643,7 +648,7 @@
     await humanClick(input);
     setNative(input, wanted);
     pressEnter(input);
-    await sleep(250);
+    await sleep(120);
     let usedVia = false;
     const opened = new Set();
     for (let depth = 0; depth < 5; depth++) {
@@ -690,12 +695,25 @@
       // which is how a person adds a skill; a click on the result's tick
       // box is not always taken. Down arrow moves the highlight to the
       // match first. A folder is opened by its click, below.
+      // SPEED (Max, 7 Dec 2026: "Workday needs to be lightning fast"): the
+      // way that added the last choice on this site is tried first, so only
+      // the first pick of a site pays for the ones that do not take there.
+      if (!folder && pickWay() && pickWay() !== 'enter') {
+        const w = pickWay();
+        const target = w === 'leaf'
+          ? (match.closest('[role="option"]') || match).querySelector('[data-automation-id="promptLeafNode"]')
+          : w === 'click' ? ((match.matches && match.matches(sel('promptOption'))) ? match : (q(sel('promptOption'), match.closest('[role="option"]') || match) || match)) : match;
+        if (target) {
+          if (w === 'choose') await choose(target); else await humanClick(target);
+          if (await waitFor(added, 1200, 60)) { await done(); return true; }
+        }
+        if (added()) { await done(); return true; }
+      }
       if (!folder) {
         const at = options.indexOf(match);
-        for (let i = 0; i < at; i++) { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, bubbles: true, cancelable: true })); await sleep(40); }
+        for (let i = 0; i < at; i++) { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, bubbles: true, cancelable: true })); await sleep(20); }
         pressEnter(input);
-        await sleep(250);
-        if (await waitFor(added, 1500, 100)) { await done(); return true; }
+        if (await waitFor(added, 1000, 60)) { learnWay('enter'); await done(); return true; }
       }
       // A ticked radio is not a choice until Workday shows it as selected
       // (McKesson, 6 Dec 2026: the box ticked, no pill, the page refused to
@@ -711,12 +729,12 @@
       if (again) match = again;
       const label = (match.matches && match.matches(sel('promptOption'))) ? match : (q(sel('promptOption'), match.closest('[role="option"]') || match) || match);
       await humanClick(label);
-      if (await waitFor(added, 2000, 100)) { await done(); return true; }
+      if (await waitFor(added, 1200, 60)) { learnWay('click'); await done(); return true; }
       if (!label.isConnected || !isVisible(label)) { setNative(input, wanted); pressEnter(input); await sleep(600); continue; }
       await choose(match);
-      if (await waitFor(added, 1500, 100)) { await done(); return true; }
+      if (await waitFor(added, 1200, 60)) { learnWay('choose'); await done(); return true; }
       const leaf = (match.closest('[role="option"]') || match).querySelector('[data-automation-id="promptLeafNode"]');
-      if (leaf) { await humanClick(leaf); if (await waitFor(added, 2000, 100)) { await done(); return true; } }
+      if (leaf) { await humanClick(leaf); if (await waitFor(added, 1200, 60)) { learnWay('leaf'); await done(); return true; } }
     }
     await dropWrong();
     await done();

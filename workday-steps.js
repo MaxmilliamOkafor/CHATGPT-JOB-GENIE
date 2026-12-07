@@ -256,7 +256,7 @@
     return { o, me, filled: 0, flags: [], handled: new WeakSet(), attached: { cv: false, cover: false } };
   }
   const flag = (ctx, label, reason, required) => { if (required !== false) ctx.flags.push({ label: String(label).slice(0, 120), reason }); };
-  const pace = () => D().sleep(40);
+  const pace = () => D().sleep(15);
 
   async function fill(ctx, key, value, root) {
     const d = D();
@@ -929,8 +929,8 @@
       if (activeStepName() !== before) return 'moved';
       if (errorsShown().length) return 'errors';
       return null;
-    }, 15000, 200);
-    await d.waitStable(500, 10000);
+    }, 15000, 100);
+    await d.waitStable(300, 10000);
     if (res === 'moved') return { moved: true };
     return { moved: false, errors: errorsShown() };
   }
@@ -981,7 +981,7 @@
     if (global.JGLazy && global.JGLazy.running()) return { state: 'needs-you', filled: 0, reason: 'LazyApply is filling this application.' };
     o = await withJobDocs(o);
     const d = D();
-    await d.waitStable(600, 20000);
+    await d.waitStable(350, 20000);
     const me = await profileFor(o || {});
     const ctx = newCtx(o || {}, me);
     const kind = pageKind();
@@ -1058,7 +1058,7 @@
       const ctx = newCtx(o || {}, { P: {}, ask: () => '' });
       await uploadDocuments(ctx);
       if (ctx.flags.length) return { state: 'needs-you', filled: ctx.filled, check: check(ctx, false) };
-      await d.waitStable(1200, 30000);
+      await d.waitStable(700, 30000);
       const btn = d.byAid('next');
       if (btn && !isSubmitButton(btn)) { await d.humanClick(btn); return { state: 'next', filled: ctx.filled, attached: ctx.attached, label: 'Continue' }; }
     }

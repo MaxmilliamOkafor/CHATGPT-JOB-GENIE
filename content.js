@@ -2175,7 +2175,26 @@
    * see an empty field, but a CV sitting in the cover-letter slot looks
    * done and reaches the recruiter that way.
    */
+  // A PICTURE UPLOAD IS NEVER THE CV OR THE LETTER (Max, 7 Dec 2026: "an
+  // alert that the file size is too big"). A form whose only upload was a
+  // profile photo took the CV as its "sole candidate"; photo boxes take
+  // pictures only, often up to 1-2 MB, and the site answered with a size or
+  // format alert. A box is a picture box when it accepts images and no
+  // documents, or its own label asks for a photo and not a CV.
+  const PICTURE_WORDS = /(^|[^a-z])(photo|photograph|picture|headshot|avatar|portrait|selfie|profile image|profile pic)([^a-z]|$)/;
+  function isPictureBox(input) {
+    const acc = String((input && input.getAttribute && input.getAttribute('accept')) || '').toLowerCase();
+    if (acc) {
+      const docs = /pdf|doc|rtf|odt|txt|application\/|\*\/\*/.test(acc);
+      const pics = /image\/|\.(png|jpe?g|gif|webp|heic|bmp)\b/.test(acc);
+      if (pics && !docs) return true;
+    }
+    const own = _fieldOwnText(input);
+    return PICTURE_WORDS.test(own) && !CV_WORDS.test(own) && own.indexOf('cover') === -1;
+  }
+
   function fileFieldKind(input) {
+    if (isPictureBox(input)) return 'picture';
     const own = _fieldOwnText(input);
     const ownCover = own.indexOf('cover') !== -1;
     const ownCv = CV_WORDS.test(own);
@@ -2232,7 +2251,7 @@
   }
   function soleCandidate(kind) {
     const inputs = Array.from(document.querySelectorAll('input[type="file"]'))
-      .filter((i) => !i.disabled && i.getAttribute('data-ats-tailor-disabled') !== '1');
+      .filter((i) => !i.disabled && i.getAttribute('data-ats-tailor-disabled') !== '1' && !isPictureBox(i));
     if (!inputs.length) return null;
     const kinds = inputs.map(fileFieldKind);
     if (kinds.indexOf(kind) !== -1) return null;        // a real match exists; use it

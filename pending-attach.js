@@ -65,7 +65,14 @@
       }
       return parts.join(' ').toLowerCase();
     };
-    const kindOf = (el) => { const t = labelOf(el); return /cover/.test(t) ? 'cover' : /resume|résumé|\bcv\b|curriculum|lebenslauf/.test(t) ? 'cv' : ''; };
+    // A picture upload (profile photo) is never the CV or the letter.
+    const picture = (el) => {
+      const acc = String(el.getAttribute('accept') || '').toLowerCase();
+      if (acc && /image\/|\.(png|jpe?g|gif|webp|heic|bmp)\b/.test(acc) && !/pdf|doc|rtf|odt|txt|application\/|\*\/\*/.test(acc)) return true;
+      const t = labelOf(el);
+      return /(^|[^a-z])(photo|photograph|picture|headshot|avatar|portrait|selfie)([^a-z]|$)/.test(t) && !/resume|résumé|\bcv\b|curriculum|cover/.test(t);
+    };
+    const kindOf = (el) => { if (picture(el)) return ''; const t = labelOf(el); return /cover/.test(t) ? 'cover' : /resume|résumé|\bcv\b|curriculum|lebenslauf/.test(t) ? 'cv' : ''; };
     const fileOf = (d) => {
       const bin = atob(String(d.b64).split(',').pop());
       const bytes = new Uint8Array(bin.length);
@@ -115,7 +122,7 @@
           // and is never sent a second time.
           const shown = String((document.body && document.body.innerText) || '');
           if (/myworkday(jobs|site)\.com$|workday\.com$/i.test(location.hostname) && namesOf(d).some((n) => n && shown.includes(n))) { delete W.docs[kind]; told(kind); continue; }
-          const matches = (el) => kindOf(el) === kind || (kind === 'cv' && inputs.length === 1 && kindOf(el) !== 'cover');
+          const matches = (el) => kindOf(el) === kind || (kind === 'cv' && inputs.length === 1 && kindOf(el) !== 'cover' && !picture(el));
           if (!inputs.some(matches)) continue;
           // The field holding the file is the attach, whether or not the
           // page shows a sign of it, and the note goes the moment it does:
@@ -174,7 +181,14 @@
       }
       return parts.join(' ').toLowerCase();
     };
-    const kindOf = (el) => { const t = labelOf(el); return /cover/.test(t) ? 'cover' : /resume|résumé|\bcv\b|curriculum|lebenslauf/.test(t) ? 'cv' : ''; };
+    // A picture upload (profile photo) is never the CV or the letter.
+    const picture = (el) => {
+      const acc = String(el.getAttribute('accept') || '').toLowerCase();
+      if (acc && /image\/|\.(png|jpe?g|gif|webp|heic|bmp)\b/.test(acc) && !/pdf|doc|rtf|odt|txt|application\/|\*\/\*/.test(acc)) return true;
+      const t = labelOf(el);
+      return /(^|[^a-z])(photo|photograph|picture|headshot|avatar|portrait|selfie)([^a-z]|$)/.test(t) && !/resume|résumé|\bcv\b|curriculum|cover/.test(t);
+    };
+    const kindOf = (el) => { if (picture(el)) return ''; const t = labelOf(el); return /cover/.test(t) ? 'cover' : /resume|résumé|\bcv\b|curriculum|lebenslauf/.test(t) ? 'cv' : ''; };
     const fileOf = (d) => {
       const bin = atob(String(d.b64).split(',').pop());
       const bytes = new Uint8Array(bin.length);
@@ -195,7 +209,7 @@
         for (const kind of Object.keys(K.docs)) {
           const d = K.docs[kind];
           if ((K.tries[kind] || 0) >= 2) continue;
-          const matches = (el) => kindOf(el) === kind || (kind === 'cv' && inputs.length === 1 && kindOf(el) !== 'cover');
+          const matches = (el) => kindOf(el) === kind || (kind === 'cv' && inputs.length === 1 && kindOf(el) !== 'cover' && !picture(el));
           const field = inputs.filter(matches);
           if (!field.length) continue;
           const holds = field.some((el) => Array.from(el.files || []).some((f) => namesOf(d).includes(f.name)));

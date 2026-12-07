@@ -151,13 +151,15 @@
   }
 
   /** Wait for the page to finish changing after a click. */
+  // The next step waits for the page to go quiet itself, so this only
+  // waits for a load the click started (it was a flat 2.4 s a page).
   async function settle(tabId) {
-    await sleep(1500);
-    for (let i = 0; i < 40; i++) {
+    await sleep(350);
+    for (let i = 0; i < 100; i++) {
       try { const t = await chrome.tabs.get(tabId); if (t.status === 'complete') break; } catch (e) { return false; }
-      await sleep(500);
+      await sleep(200);
     }
-    await sleep(900);
+    await sleep(150);
     return true;
   }
 
