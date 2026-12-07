@@ -1963,11 +1963,11 @@ async function handleRawContentRequest(body: {
       const signOff = content.match(/^(?:sincerely|yours sincerely|yours faithfully|kind regards|best regards|regards)[^\n]*$/im)?.[0];
       const headerLines = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
       const headerRole = headerLines[1] && !headerLines[1].includes("@") && !headerLines[1].includes("|") && !/^Dear\b/i.test(headerLines[1]) ? headerLines[1] : "";
-      const letterRole = shortTitle(headerRole || jobTitle || "");
+      void headerRole;
 
       docxBytes = await buildCoverLetterDocxBytes({
         personalInfo: norm.personalInfo,
-        jobTitle: letterRole,
+        jobTitle: "", // The letter header carries name and contacts only.
         paragraphs,
         style: letterStyle,
         greeting,

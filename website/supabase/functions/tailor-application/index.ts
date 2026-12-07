@@ -37,7 +37,8 @@ import {
   normaliseSkillsSection,
   placeSkillsInSection,
 } from "../_shared/skillsPlacement.ts";
-import { buildSummary, cleanCareerFocus, enforceSummaryShape, focusOpener, summaryRequirements, type SummaryContext } from "../_shared/summaryShape.ts";
+import { keywordEvidence, profileEvidenceText, stripUnevidencedKeywords } from "../_shared/keywordEvidence.ts";
+import { buildSummary, buildJobSummary, findViolations, cleanCareerFocus, enforceSummaryShape, focusOpener, summaryRequirements, type SummaryContext } from "../_shared/summaryShape.ts";
 import { enforceBulletParity, tidySkills, tidyHeader, letterParity } from "../_shared/extensionParity.ts";
 import { educationDisplayDate } from "../_shared/educationDates.ts";
 import { sanitiseDocument } from "../_shared/truthfulness.ts";
@@ -3754,7 +3755,10 @@ ${
     // One optional second pass, only when the first left most evidence verbatim.
     // It is bounded by the same run budget and every existing fact check follows it.
     const firstDepth = bulletTailoringDepth(result.tailoredResume, userProfile.professionalExperience || []);
-    if (needsSecondBulletPass(firstDepth) && Date.now() - tailorStartedAt < 9000) {
+    (timings as any).first_pass = firstDepth;
+    (timings as any).second_pass = needsSecondBulletPass(firstDepth) ? (Date.now() - tailorStartedAt < 10000 ? "ran" : "skipped: over time budget") : "not needed: most bullets already reworded";
+    console.log(`[SECOND PASS] first depth ${JSON.stringify(firstDepth)}; ${(timings as any).second_pass}`);
+    if (needsSecondBulletPass(firstDepth) && Date.now() - tailorStartedAt < 10000) {
       const secondStarted = Date.now();
       try {
         const secondResponse = await fetch(apiConfig.endpoint, {
@@ -4603,6 +4607,8 @@ ${
         startDate: String(role?.startDate || role?.start_date || ""),
         endDate: String(role?.endDate || role?.end_date || role?.dates || ""),
         dates: String(role?.dates || ""),
+        title: String(role?.title || ""),
+        employmentType: String(role?.employment_type || role?.employmentType || ""),
       })),
       employers: profileRoles.map((r: any) => String(r?.company || "").trim()).filter(Boolean),
       places: [
@@ -4785,6 +4791,23 @@ ${
       result.tailoredResume = lines.join("\n");
       if (result.resumeStructured) result.resumeStructured.summary = removeMonetaryClaims(finalSummary);
     }
+    {
+      // The reported shape is the shape of the summary actually returned.
+      const shipped = summarySectionOf(result.tailoredResume || "")?.body?.trim() || "";
+      let violations = shipped ? findViolations(shipped, summaryContext) : ["empty"];
+      if (violations.length && finalSummarySection) {
+        const fallback = removeMonetaryClaims(buildJobSummary(summaryContext));
+        const lines = result.tailoredResume.split("\n");
+        const sec = summarySectionOf(result.tailoredResume)!;
+        lines.splice(sec.start + 1, sec.end - sec.start - 1, fallback, "");
+        result.tailoredResume = lines.join("\n");
+        if (result.resumeStructured) result.resumeStructured.summary = fallback;
+        violations = findViolations(fallback, summaryContext);
+      }
+      const final = summarySectionOf(result.tailoredResume || "")?.body?.trim() || "";
+      result.summaryShape = { ...(result.summaryShape || {}), summary: final, words: final.split(/\s+/).filter(Boolean).length, violations };
+      if (violations.length) console.error(`[SUMMARY] Still failing after fallback: ${violations.join("; ")}`);
+    }
     result.tailoredResume = normaliseCvHeader(result.tailoredResume, {
       candidateName,
       targetTitle: jobTitle,
@@ -4798,6 +4821,16 @@ ${
       portfolio: userProfile.portfolio || '',
       rightToWork,
     });
+    {
+      const backing = profileEvidenceText({ professional_experience: userProfile.professionalExperience, relevant_projects: userProfile.relevantProjects, education: userProfile.education });
+      const stripped = stripUnevidencedKeywords(result.tailoredResume || "", [...new Set([...requiredTerms, ...jdKeywords.allKeywords])], backing);
+      result.tailoredResume = stripped.cv;
+      result.keywordEvidence = keywordEvidence([...new Set([...requiredTerms, ...jdKeywords.allKeywords])], backing);
+      if (stripped.removed.length) {
+        console.log(`[UNEVIDENCED] Removed from CV: ${stripped.removed.join(", ")}`);
+        result.unevidencedKeywords = stripped.removed;
+      }
+    }
     const checkedLetter = finalLetterChecks(polished.letter, shortTitle(jobTitle), profileBullets(userProfile.professionalExperience || []).map((b) => b.text), result.tailoredResume);
     const letterRules = finalLetterRules(checkedLetter, {
       role: jobTitle,
@@ -4871,6 +4904,7 @@ ${
     const unsupportedRequirements = dual.alignment.unsupported;
     result.suggestedImprovements = [...new Set([
       ...(Array.isArray(result.suggestedImprovements) ? result.suggestedImprovements.map(String) : []),
+      ...((result.keywordEvidence?.missing || []) as string[]).map((term) => `The posting asks for ${term}, but the saved profile does not evidence it, so it was left out. Add real evidence to your profile before claiming it.`),
       ...unsupportedRequirements.map((term) => `The posting asks for ${term}, but the saved profile does not evidence it. Add real evidence to your profile before claiming it.`),
     ])];
     // The denominator is the DE-DUPLICATED term count, so matched + missing

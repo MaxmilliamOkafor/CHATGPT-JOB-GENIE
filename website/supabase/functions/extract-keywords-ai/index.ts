@@ -1,3 +1,4 @@
+import { keywordEvidence, profileEvidenceText } from "../_shared/keywordEvidence.ts";
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { fallbackKeywords, postingInput } from '../_shared/postingText.ts';
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
@@ -189,11 +190,13 @@ serve(async (req) => {
     const { userId, supabase } = await verifyAuth(req);
     const { data: exclusionProfile, error: exclusionError } = await supabase
       .from("profiles")
-      .select("excluded_keywords")
+      .select("excluded_keywords, professional_experience, relevant_projects, education")
       .eq("user_id", userId)
       .maybeSingle();
     if (exclusionError) throw new Error("Your excluded keywords could not be loaded.");
     const excludedKeywords = exclusionProfile?.excluded_keywords || [];
+    const profileEvidence = profileEvidenceText(exclusionProfile as any);
+    const withEvidence = (body: Record<string, any>) => ({ ...body, ...keywordEvidence(Array.isArray(body.all) ? body.all : [], profileEvidence) });
     const { jobDescription, jobTitle, company } = await req.json() as ExtractRequest;
 
     if (!jobDescription || jobDescription.length < 50) {
@@ -210,7 +213,7 @@ serve(async (req) => {
     const roleText = rolePostingText(prepared.text);
     const deterministic = fallbackKeywords(roleText);
     const allowed = filterJobKeywords(deterministic.all, roleText, company, excludedKeywords);
-    const fallback = () => new Response(JSON.stringify({ ...deterministic, all: allowed, highPriority: allowed, total: allowed.length, structured: { required_skills: allowed, tools_and_platforms: allowed, priority_keywords: allowed } }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    const fallback = () => new Response(JSON.stringify(withEvidence({ ...deterministic, all: allowed, highPriority: allowed, total: allowed.length, structured: { required_skills: allowed, tools_and_platforms: allowed, priority_keywords: allowed } })), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     // Get user's OpenAI API key
     const keyResult = await getUserOpenAIKey(supabase, userId);
 
@@ -455,11 +458,11 @@ serve(async (req) => {
     result.highPriority = [...new Set([...allowed, ...result.highPriority])];
     result.total = result.all.length;
 
-    return new Response(JSON.stringify({
+    return new Response(JSON.stringify(withEvidence({
       ...result,
       source: "ai",
       benchmarks
-    }), {
+    })), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
     });
 
