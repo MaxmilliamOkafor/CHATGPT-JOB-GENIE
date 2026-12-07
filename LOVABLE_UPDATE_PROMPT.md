@@ -1,4 +1,61 @@
-# Lovable prompt, 6 December 2026 (evening): paste this one
+# Lovable prompt, 7 December 2026: paste this one
+
+Update my existing Job Genie / AutoApply AI Lovable app (website + Supabase edge functions) to match the Job Genie extension as of 7 December 2026 (GitHub MaxmilliamOkafor/CHATGPT-JOB-GENIE, branch jobgenie/live-ats-fixes, commit da4a84f or later). My 4 December prompt and both 6 December prompts stay in force, except where this one replaces a rule. Inspect the existing app, schema and functions first. Keep authentication working. Do NOT edit, migrate or overwrite any profile row yourself, mine included. Keep the current look and add no new paid service. Implement and test, deploy only the functions named in section 9, then report exactly what you changed and what remains.
+
+Thank you for the 6 December evening work: the header, education, ABBYY regression tests and embedded PDF fonts are in. I then ran ABBYY "Sr. Manager, Treasury" (https://job-boards.eu.greenhouse.io/abbyy/jobs/5055289101) and Greenhouse Ketch "CX Engineer" live through the extension against your deployed functions. This prompt is what those live runs still got wrong.
+
+1. NEVER DELETE FILES FROM THE GITHUB BRANCH (most important)
+- Your mirror commit 975f1aa ("Website: embed PDF fonts…") kept only the 24 files you changed and DELETED 1,035 others: the whole Chrome extension, its tests, the CI workflow (.github/workflows/validate.yml) and most of website/. I restored them in commit f2afe3f.
+- From now on, a sync to GitHub only adds or modifies the files you changed. Never remove a file you did not deliberately delete, never push a tree that holds only website/, never force-push.
+- Before pushing, compare the file count with the branch head (it is about 1,060 files) and stop if it drops by more than the files you meant to delete. Say in your report how many files you added, changed and deleted.
+
+2. THE SUMMARY THAT CAME BACK FROM THE HOSTED SERVICE (tailor-application, _shared/summaryShape.ts)
+ABBYY, hosted run, the summary returned:
+"Software Engineer with 9+ years of experience across credit risk reporting, regulatory reporting and IFRS 9, at Meta, Solim Health, Accenture and Citi. Rebuilt credit risk reporting suite in SQL and Python, consolidating data sources for improved accuracy. Automated regulatory data feeds, ensuring compliance and timely submissions."
+Your own summaryShape object came back with "rebuilt": true and these violations still listed: "under 55 words", "does not use the closest evidenced field and CV achievements", "area not evidenced outside Skills: various sectors". Fix all of this:
+- Never return a summary that still has violations. Rebuild it from the CV's own bullets until it passes, or fall back to the deterministic builder. A response whose summaryShape.violations is not empty is a bug.
+- Keep the figures. "consolidating data sources for improved accuracy" lost "four conflicting sources" and "a single agreed set of exposure figures used daily by risk and finance". "ensuring compliance and timely submissions" lost "after three late submissions in a single year… met every deadline thereafter". A reworded achievement keeps every number and concrete result of the bullet it comes from; vague endings ("for improved accuracy", "improving operational efficiency", "ensuring compliance") are not allowed.
+- 60 to 90 words, 3 to 4 sentences, as in my evening prompt. The ABBYY summary above is 48 words.
+- Years: 9+ came from counting my Citi internship (2017). Count years from my first non-internship role (Citi Data Analyst, 2019), so "7+ years", unless the posting asks for internship experience. Use the same rule everywhere years appear.
+- Ketch "CX Engineer", hosted run: the summary said "9+ years of experience in Kubernetes, JavaScript and APIs… with stakeholder management". JavaScript and stakeholder management appear nowhere in my experience, projects or education, only in Skills or nowhere. Every area named in the summary ("in", "across", "with", "Combines hands-on X with Y", "Hands-on experience in X") must be shown by my experience, projects or education. Kubernetes counts through EKS. An area with no evidence is removed; if none is left, the clause goes.
+
+3. KEYWORDS: SAY WHICH ONES MY PROFILE BACKS (extract-keywords-ai)
+- For ABBYY the hosted keyword step returned: required Cash Management, Covenant Reporting, Payment Authorization; experience Treasury; responsibilities Rolling Forecast, Second Authorization on Payment Release. As posting requirements those are correct. The problem is that nothing tells the extension they are not mine, so its coverage pass put "Payment Authorization" into my CV.
+- Return, with each keyword, whether my saved profile backs it: add `evidenced: true|false` per keyword (or `backed: []` and `missing: []` lists next to `all`), checked against experience, projects and education, never the Skills list alone. Keep the existing fields so older extension builds still work.
+- tailor-application must never write an unevidenced keyword into the CV or letter; list it in suggestedImprovements instead.
+- The client-list and capitals rules from the evening prompt apply here and in coverLetter.ts too: "H&R BLOCK", "SZÉP Card" (benefits), "DHL", "PwC" in a client list are never keywords or letter needs. An all-capitals term counts only as a whole word outside client, customer or partner lists. Company-pitch words (AI, intelligent automation, innovation) count only when the role's own text writes them.
+
+4. CV HEADER AS THE HOSTED SERVICE RETURNED IT (tailor-application, generate-pdf)
+- Hosted ABBYY CV text: "Dublin, Ireland | Relocating to Budapest, Hungary (EU citizen) | +353 87 426 1508 | maxokafordev@gmail.com | www.linkedin.com/in/maxokafor | github.com/MaxmilliamOkafor | maxmilliamlabs-ai.web.app". That is pipes instead of " · ", "(EU citizen)" in brackets instead of "EU work authorised" as its own item, and seven items on one line. Apply the evening rule to the text you return, not just the PDF: " · " between items; line 1 = my city · Relocating to <job city> · EU work authorised; line 2 = phone · email · LinkedIn · other links.
+- Cover letter header: it read "Sr. Manager" under my name, a cut-down job title. The letter header carries my name and contacts only, no job title.
+
+5. TAILORING DEPTH AND TIMINGS IN THE RESPONSE
+- The extension did not receive a `timings` object in the hosted tailor-application response (the response keys it logged did not include it). Return it at the top level of the JSON: server_ms per step (keywords, cv, cv_second_pass, letter, pdf, total), bullets_total, bullets_unchanged, bullets_reworded.
+- Measured from the extension on the hosted service: the CV answer arrived about 12 to 14 seconds after the request. Keep the whole run under 20 seconds.
+- The second bullet pass must actually run when most bullets are unchanged, and the reworded bullets must keep every figure, employer and tool (same rule as section 2).
+
+6. PDF ONLY
+- I want the CV and cover letter only as PDF. Where the website or a function still produces or offers DOCX as the main file, make PDF the default and only offered format; DOCX may stay as an internal fallback for an upload field that refuses PDF, never shown as the main download.
+
+7. SWITCH NAMES (website settings, only if the website shows them)
+- The extension now tailors and attaches the CV and cover letter as soon as I open a supported job page, on its own switch, named "Tailor my CV and cover letter automatically" (storage key autoTriggerEnabled). Filling the rest of the form keeps its own switch ("Fill application forms automatically", autofill_enabled), and nothing is ever submitted unless "Submit for me" (jg_auto_submit) is on. If the website shows or saves these switches, use the same names and the same meaning. Do not change my saved values.
+
+8. TESTS TO ADD
+- ABBYY (website/tests/fixtures/abbyy-treasury-jd.txt): summaryShape.violations is empty; summary 60 to 90 words and contains "four conflicting sources" or "single agreed set of exposure figures"; "7+ years"; no "for improved accuracy" / "ensuring compliance"; keywords mark Cash Management, Covenant Reporting, Payment Authorization and Treasury as evidenced: false; none of them appear in the CV's Skills or bullets; contact lines use " · " and "EU work authorised"; letter header has no job title; no "BLOCK", "SZ", "DHL" or "PwC" anywhere.
+- Ketch CX Engineer (CV text is in the repository at tests/fixtures/ketch-cx-cv.txt): summary names no JavaScript and no stakeholder management; Kubernetes may stay.
+- A repository check: a sync that would delete more than the intended files fails.
+- Keep the Equinix, Dell, n8n and McKesson checks passing.
+
+9. CHECK BEFORE YOU FINISH, THEN DEPLOY
+- Tailor ABBYY 5055289101, Ketch CX Engineer (https://job-boards.greenhouse.io/ketch/jobs/4536755009) and n8n "Staff Platform Engineer, Agentic Engineering" on the hosted functions with a temporary test user carrying a copy of my profile (never my own row). For each, report the timings object exactly as returned, bullets_reworded out of bullets_total, the header lines, the full summary with its word count and violations list, the keywords with their evidenced flags, the letter's first paragraph and word count, page counts, and that both files are PDF.
+- Deploy only tailor-application, extract-keywords-ai and generate-pdf, and confirm each responds.
+- Delete the temporary test user. Confirm my profile row is unchanged.
+- Push to jobgenie/live-ats-fixes as a normal commit that only adds or modifies files (section 1), then report each change with its file, the file counts, anything you could not do, and why.
+
+
+---
+
+# Lovable prompt, 6 December 2026 (evening)
 
 Update my existing Job Genie / AutoApply AI Lovable app (website + Supabase edge functions) to match the Job Genie extension as of the evening of 6 December 2026 (GitHub MaxmilliamOkafor/CHATGPT-JOB-GENIE, branch jobgenie/live-ats-fixes, commit e376e79 or later). My 4 December prompt and my earlier 6 December prompt stay in force, except where this one replaces a rule (section 3 replaces the old "MSc is written Master of Science" rule). Inspect the existing app, schema and functions first. Keep authentication working. Do NOT edit, migrate or overwrite any profile row yourself, mine included. Keep the current look and add no new paid service. Implement and test, deploy only the functions named in section 10, then report exactly what you changed and what remains.
 
