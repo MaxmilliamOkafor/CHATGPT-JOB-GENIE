@@ -1121,6 +1121,19 @@
       const byCountry = authorisedForQuestion(label, P);
       return byCountry || P.work_authorized || DEFAULTS.authorized;
     }
+    // "What is your visa / immigration status?" as free text: a sentence from
+    // the citizenship, never a bare "No" (8 Dec 2026).
+    if (/^(what is |please state |please describe |describe )?(your )?(current )?(visa|immigration|work authori[sz]ation|right to work|work permit|residency) status( in [a-z ]+)?$/.test(l)) {
+      const codes = _citizenshipCodes(P);
+      const EUC = ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','NO','IS','LI'];
+      const cit = String(P.citizenship || P.nationality || '').split(/[,/;]|\band\b/i)[0].replace(/\b(citizen(ship)?|national(ity)?)\b/gi, '').trim();
+      if (codes.length && cit) {
+        const eu = codes.some((c) => EUC.includes(c));
+        const uk = codes.includes('IE') || codes.includes('GB');
+        const nice = cit.charAt(0).toUpperCase() + cit.slice(1);
+        return nice + ' citizen' + (eu ? ': free to work in the EU' + (uk ? ' and the UK' : '') : '') + '. No visa sponsorship needed' + (eu ? ' there.' : '.');
+      }
+    }
     if (/sponsor|visa|immigration|work.?permit/.test(l)) {
       // Sponsorship is the same fact asked the other way round.
       const byCountry = authorisedForQuestion(label, P);
@@ -1145,7 +1158,23 @@
     // the unit, not an amount (8 Dec 2026, as LazyApply).
     if (_PAY.CURRENCY_Q.test(_PAY.norm(raw)) && !/\d/.test(raw)) return _PAY.currencyFor(P);
     if (_PAY.UNIT_Q.test(_PAY.norm(raw)) && /salary|compensation|pay|rate|remuneration/.test(l)) return 'Annual';
-    if (/salary|compensation|desired pay|expected pay|\b(?:day|daily|hourly|contract|pay) rate\b|^rate\b/.test(l)) return payAnswer(raw, P);
+    if (/salary|compensation|desired pay|expected pay|\b(?:day|daily|hourly|contract|pay) rate\b|^rate\b/.test(l)) {
+      const base = payAnswer(raw, P);
+      const n = Number(String(base || '').replace(/[^\d.]/g, ''));
+      // A range in two boxes: the minimum is the figure, the maximum 10% above it.
+      const isMax = /\b(maximum|max|upper (end|limit|bound)|highest)\b|\bto\s*$/.test(l) && !/\b(min|minimum|lower|lowest)\b/.test(l);
+      if (isMax && n && /^\D*[\d,.]+\D*$/.test(String(base))) {
+        const step = n >= 10000 ? 1000 : n >= 1000 ? 100 : 1;
+        return String(base).replace(/[\d,.]+/, String(Math.round(n * 1.1 / step) * step));
+      }
+      // "Please explain / tell us about your salary expectations": one plain sentence.
+      if (n && /^(please )?(explain|describe|tell us (about|more about)|elaborate on)\b|\b(explain|elaborate|justify)\b/.test(l)) {
+        const cur = (_PAY && typeof _PAY.forQuestion === 'function' && (_PAY.forQuestion(raw, P) || {}).code) || 'EUR';
+        const per = /\b(month|monthly)\b/.test(l) ? 'per month' : /\b(hour|hourly)\b/.test(l) ? 'per hour' : /\b(day|daily)\b/.test(l) ? 'per day' : 'per year';
+        return 'My expectation is ' + n.toLocaleString('en-GB') + (cur ? ' ' + cur : '') + ' gross ' + per + ', depending on the full package. I am happy to discuss it.';
+      }
+      return base;
+    }
     if (HOW_HEARD.test(l) && !/open source/.test(l)) return P.how_heard || DEFAULTS.howHeard;
     // Pronouns are not a gender: "Preferred Pronouns" got "Male" (Ashby,
     // Paddle, 4 Dec 2026). Your saved pronouns, else the ones your gender

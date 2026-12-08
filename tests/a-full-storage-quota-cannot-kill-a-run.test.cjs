@@ -66,9 +66,11 @@ console.log('\nTHE WRITE DEGRADES INSTEAD OF THROWING');
     /await this\._setStorageOrTrim\(\{\s*\n\s*\/\/ CV \(DOCX is the attached file/.test(src)
       || /await this\._setStorageOrTrim\(\{/.test(src),
     'the write that failed is still unguarded');
-  t('  it drops the PDF blobs first, not the DOCX',
-    /delete lean\.cvPDF; delete lean\.coverPDF;/.test(src)
-      && !/delete lean\.cvDocx/.test(src),
+  // PDF ONLY (Max, 3 Dec 2026): the PDF is the attached file, so the
+  // Word copies are what a full store gives up.
+  t('  it drops the Word copies first, not the PDF',
+    /if \(lean\.cvPDF\) \{ delete lean\.cvDocx;/.test(src)
+      && !/delete lean\.cvPDF/.test(src),
     'the attached format would be the thing discarded');
   t('  it clears previous-run keys as a last resort',
     /chrome\.storage\.local\.remove\(\[\s*\n?\s*'ats_lastGeneratedDocuments'/.test(src),
@@ -125,10 +127,10 @@ console.log('\nTHE HELPER BEHAVES, RUN AGAINST A FULL FAKE STORE');
       JSON.stringify(clean.stored));
 
     const once = await run(1);
-    t('  one quota failure drops the PDFs and succeeds',
+    t('  one quota failure drops the Word copies and succeeds',
       once.ok === true && once.calls === 2, JSON.stringify(once));
-    t('  ...keeping the DOCX, which is the attached file',
-      JSON.stringify(once.stored[0].sort()) === JSON.stringify(['coverDocx', 'cvDocx']),
+    t('  ...keeping the PDF, which is the attached file',
+      JSON.stringify(once.stored[0].sort()) === JSON.stringify(['coverPDF', 'cvPDF']),
       JSON.stringify(once.stored));
 
     const twice = await run(2);

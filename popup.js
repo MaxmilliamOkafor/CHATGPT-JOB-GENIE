@@ -8,6 +8,54 @@ const SUPABASE_URL = 'https://wntpldomgjutwufphnpg.supabase.co';
 try { if (/[?&]view=panel\b/.test(location.search)) document.documentElement.classList.add('jg-panel'); } catch (e) {}
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndudHBsZG9tZ2p1dHd1ZnBobnBnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjY2MDY0NDAsImV4cCI6MjA4MjE4MjQ0MH0.vOXBQIg6jghsAby2MA1GfE-MNTRZ9Ny1W2kfUHGUzNM';
 
+// ============ ONE PROFILE READ PER OPENING ============
+// Opening the popup read the same saved profile 4 times (settings, AI
+// provider, documents, tailoring), each a full round trip to the website.
+// Reads of the profile row now share one answer for 15 seconds; a write
+// (PATCH/POST) clears it so the next read is fresh.
+(function jgProfileReadOnce() {
+  if (typeof window === 'undefined' || typeof window.fetch !== 'function' || window.__jgProfileOnce) return;
+  window.__jgProfileOnce = true;
+  const raw = window.fetch.bind(window);
+  const TTL = 15000;
+  const cache = new Map(); // key -> { at, p: Promise<Response> }
+  const ROW = /\/rest\/v1\/profiles\?user_id=eq\.([^&]+)/;
+  const keyOf = (url) => {
+    const m = ROW.exec(url);
+    if (!m) return null;
+    const sel = /[?&]select=([^&]*)/.exec(url);
+    return m[1] + '|' + decodeURIComponent(sel ? sel[1] : '*');
+  };
+  window.fetch = function (input, init) {
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    if (!url || url.indexOf(SUPABASE_URL) !== 0 || !ROW.test(url)) return raw(input, init);
+    if (method !== 'GET') { cache.clear(); return raw(input, init); }
+    const key = keyOf(url);
+    const uid = key.split('|')[0];
+    const now = Date.now();
+    // A read of a few columns is served by a fresh read of every column.
+    let hit = cache.get(key);
+    if (!(hit && now - hit.at < TTL)) { const all = cache.get(uid + '|*'); if (all && now - all.at < TTL) hit = all; }
+    if (!(hit && now - hit.at < TTL)) {
+      const noSignal = Object.assign({}, init || {});
+      delete noSignal.signal;
+      const p = raw(input, noSignal).then((r) => { if (!r.ok) cache.delete(key); return r; }, (e) => { cache.delete(key); throw e; });
+      hit = { at: now, p };
+      cache.set(key, hit);
+    }
+    const signal = init && init.signal;
+    const shared = hit.p.then((r) => r.clone());
+    if (!signal) return shared;
+    if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+    return new Promise((resolve, reject) => {
+      const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+      signal.addEventListener('abort', onAbort, { once: true });
+      shared.then((r) => { signal.removeEventListener('abort', onAbort); resolve(r); }, (e) => { signal.removeEventListener('abort', onAbort); reject(e); });
+    });
+  };
+})();
+
 // ============ GLOBAL ERROR HANDLER: Prevent extension crashes ============
 // These used to console.error and nothing else. The popup's console is
 // wiped every time the popup closes, and the debug export only carries the
@@ -1538,15 +1586,18 @@ class ATSTailor {
       return true;
     } catch (e) {
       if (!isQuota(e)) { jgLog('error', 'storage_write_failed', (e && e.message) || String(e)); throw e; }
-      jgLog('error', 'storage_quota', 'chrome.storage.local is full; dropping PDF blobs', {
+      jgLog('error', 'storage_quota', 'chrome.storage.local is full; dropping the Word copies', {
         keys: Object.keys(items),
       });
     }
+    // The PDF is what employers get (Max, 3 Dec 2026): the Word copies go
+    // first. The PDFs are dropped only when no PDF exists to keep anyway.
     const lean = Object.assign({}, items);
-    delete lean.cvPDF; delete lean.coverPDF;
+    if (lean.cvPDF) { delete lean.cvDocx; delete lean.cvDocxFileName; }
+    if (lean.coverPDF) { delete lean.coverDocx; delete lean.coverDocxFileName; }
     try {
       await chrome.storage.local.set(lean);
-      jgLog('info', 'storage_quota_recovered', 'Stored without the PDF blobs');
+      jgLog('info', 'storage_quota_recovered', 'Stored the PDFs without the Word copies');
       return true;
     } catch (e2) {
       if (!isQuota(e2)) throw e2;
@@ -1559,7 +1610,7 @@ class ATSTailor {
       ]);
       await chrome.storage.local.set(lean);
       jgLog('info', 'storage_quota_recovered',
-        'Cleared previous run data and stored the DOCX');
+        'Cleared previous run data and stored the PDFs');
       return true;
     } catch (e3) {
       jgLog('error', 'storage_quota_fatal', (e3 && e3.message) || String(e3));
@@ -1869,7 +1920,7 @@ class ATSTailor {
           this.generatedDocuments.cvExportText = result.text;
           this.generatedDocuments.cvDocx = result.base64;
           this.generatedDocuments.cvDocxFileName = result.filename || `${baseName}.docx`;
-          console.log('[ATS Tailor] CV DOCX ready:', this.generatedDocuments.cvDocxFileName);
+          console.log('[ATS Tailor] CV Word copy ready (kept for fields that refuse a PDF):', this.generatedDocuments.cvDocxFileName);
           // THE SCORE HAS TO DESCRIBE THE FILE THAT IS SENT.
           //
           // Every coverage number in this extension has been measured
@@ -1894,7 +1945,7 @@ class ATSTailor {
           this.generatedDocuments.coverExportText = result.text;
           this.generatedDocuments.coverDocx = result.base64;
           this.generatedDocuments.coverDocxFileName = result.filename || `${baseName}.docx`;
-          console.log('[ATS Tailor] Cover Letter DOCX ready:', this.generatedDocuments.coverDocxFileName);
+          console.log('[ATS Tailor] Cover letter Word copy ready (kept for fields that refuse a PDF):', this.generatedDocuments.coverDocxFileName);
         }
       }
     } catch (e) {
@@ -11267,7 +11318,7 @@ class ATSTailor {
         // only for a field that refuses a PDF.
         attach_format: 'pdf',
       });
-      console.log('[ATS Tailor] Stored CV+cover DOCX in chrome.storage (DOCX-only attach)');
+      console.log('[ATS Tailor] Stored CV + cover letter in chrome.storage (attached as PDF)');
       
       // Auto-attach BOTH CV and Cover Letter to the page -- unless this
       // was an automatic run and the switch went off while it worked.
@@ -12501,7 +12552,11 @@ class ATSTailor {
     //
     // So: hand back the DOCX that was attached. The PDF path below stays
     // reachable only when no DOCX exists at all.
-    const docx = type === 'cv' ? this.generatedDocuments.cvDocx : this.generatedDocuments.coverDocx;
+    // PDF ONLY (Max, 3 Dec 2026): the PDF is what gets attached, so the
+    // download is the PDF too. The Word copy is handed out only when no
+    // PDF was made.
+    const pdfMade = type === 'cv' ? this.generatedDocuments.cvPdf : this.generatedDocuments.coverPdf;
+    const docx = pdfMade ? null : (type === 'cv' ? this.generatedDocuments.cvDocx : this.generatedDocuments.coverDocx);
     if (docx) {
       const docxName = (type === 'cv'
         ? this.generatedDocuments.cvDocxFileName : this.generatedDocuments.coverDocxFileName)
@@ -12549,6 +12604,27 @@ class ATSTailor {
 
     // CRITICAL: Prevent duplicated section headers in any generated output
     const pdfSafeTextDoc = this.dedupeSectionHeaders(textDoc);
+
+    // THE DOWNLOAD IS THE ATTACHED PDF: the cached PDF is the very file the
+    // form got (the 8 Dec CV/letter fixes are in it). A server-side rebuild
+    // here made a different document from an older engine.
+    if (doc) {
+      try {
+        const blob = await this.base64ToBlob(doc, 'application/pdf');
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = /\.pdf$/i.test(filename) ? filename : filename.replace(/\.\w+$/, '') + '.pdf';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        this.showToast('Downloaded!', 'success');
+        return;
+      } catch (e) {
+        console.warn('[ATS Tailor] Cached PDF download failed, rebuilding:', e && e.message);
+      }
+    }
 
     try {
       // Always prefer deterministic server-side generation for consistent PDF layout.
@@ -13016,8 +13092,8 @@ class ATSTailor {
       }
       const KEY = 'jg_followup_handoff';
       let id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-      // DOCX is what gets attached; the PDFs are dropped when DOCX exists,
-      // to keep the handoff small.
+      // The PDF is what gets attached; the Word copies are dropped when a
+      // PDF exists, to keep the handoff small.
       const g = Object.assign({}, this.generatedDocuments || {});
       if (g.cvPdf) delete g.cvDocx;
       if (g.coverPdf) delete g.coverDocx;
