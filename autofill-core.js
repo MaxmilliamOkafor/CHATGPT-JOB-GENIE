@@ -1161,12 +1161,7 @@
     if (/salary|compensation|desired pay|expected pay|\b(?:day|daily|hourly|contract|pay) rate\b|^rate\b/.test(l)) {
       const base = payAnswer(raw, P);
       const n = Number(String(base || '').replace(/[^\d.]/g, ''));
-      // A range in two boxes: the minimum is the figure, the maximum 10% above it.
-      const isMax = /\b(maximum|max|upper (end|limit|bound)|highest)\b|\bto\s*$/.test(l) && !/\b(min|minimum|lower|lowest)\b/.test(l);
-      if (isMax && n && /^\D*[\d,.]+\D*$/.test(String(base))) {
-        const step = n >= 10000 ? 1000 : n >= 1000 ? 100 : 1;
-        return String(base).replace(/[\d,.]+/, String(Math.round(n * 1.1 / step) * step));
-      }
+      // A range in two boxes: both the minimum and the maximum get the same figure.
       // "Please explain / tell us about your salary expectations": one plain sentence.
       if (n && /^(please )?(explain|describe|tell us (about|more about)|elaborate on)\b|\b(explain|elaborate|justify)\b/.test(l)) {
         const cur = (_PAY && typeof _PAY.forQuestion === 'function' && (_PAY.forQuestion(raw, P) || {}).code) || 'EUR';
