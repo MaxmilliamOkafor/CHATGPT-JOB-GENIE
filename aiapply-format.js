@@ -276,6 +276,43 @@
     }).join(' \x96 ');
   }
 
+
+  // ONE SKILLS LIST, READ AS ONE (Appian CV, 8 Dec 2026): the server split
+  // a 21-item list into "Tools & technologies:", "Tools & technologies
+  // continued:" twice, the last holding only "Power BI". Continued lines
+  // join their list; one long list under a generic label is grouped by
+  // kind; a tool the experience names but Skills left out (Tableau) joins.
+  const SKILL_KINDS = [
+    ['Languages', /^(?:python|sql|typescript|javascript|java|c\+\+|c#|go|golang|rust|ruby|scala|kotlin|swift|r|bash|php|html|css)$/i],
+    ['Frameworks & APIs', /^(?:node\.?js|react|angular|vue|graphql|fastapi|django|flask|spring(?: boot)?|rest(?: apis?)?|\.net|express)$/i],
+    ['Cloud & DevOps', /^(?:aws|azure|google cloud(?: platform)?|gcp|kubernetes|docker|terraform|ci\/cd|jenkins|github actions|helm|argocd|linux|prometheus|grafana|datadog|ansible)$/i],
+    ['Data & AI', /^(?:apache spark|spark|pyspark|airflow|kafka|presto|snowflake|dbt|machine learning|deep learning|nlp|pytorch|tensorflow|scikit-learn|llms?|mlflow|power bi|tableau|excel|pandas|hadoop|databricks)$/i],
+  ];
+  const EXTRA_TOOLS = ['Tableau', 'PyTorch', 'GraphQL', 'Prometheus', 'Grafana', 'Datadog', 'PySpark', 'Presto'];
+  function regroupSkills(groups, cvText) {
+    for (let n = groups.length - 1; n > 0; n--) {
+      const m = /^(.*?)\s+continued$/i.exec(groups[n][0] || '');
+      if (!m) continue;
+      const base = groups.findIndex((g, k) => k < n && String(g[0]).trim().toLowerCase() === m[1].trim().toLowerCase());
+      if (base >= 0) { groups[base][1] = groups[base][1].replace(/[,\s]+$/, '') + ', ' + groups[n][1]; groups.splice(n, 1); }
+      else groups[n][0] = m[1];
+    }
+    const split = (l) => String(l).split(/\s*,\s*/).map((v) => v.trim()).filter(Boolean);
+    const all = [].concat(...groups.map((g) => split(g[1])));
+    const lower = new Set(all.map((v) => v.toLowerCase()));
+    const exp = (() => { const t = String(cvText || ''); const a = t.search(/^\s*(?:PROFESSIONAL\s+)?(?:EXPERIENCE|EMPLOYMENT)/im); const b = t.search(/^\s*(?:TECHNICAL\s+)?SKILLS/im); return a >= 0 ? t.slice(a, b > a ? b : undefined) : ''; })();
+    const extra = EXTRA_TOOLS.filter((k) => !lower.has(k.toLowerCase()) && new RegExp('(^|[^A-Za-z])' + k.replace(/[.+]/g, '\\$&') + '([^A-Za-z]|$)').test(exp));
+    const generic = groups.length === 1 && /^(?:|tools?(?: &| and) technologies|technical skills|skills|technologies|tools)$/i.test(String(groups[0][0]).trim());
+    if (generic && all.length + extra.length > 10) {
+      const out = SKILL_KINDS.map(([k]) => [k, []]); const other = [];
+      all.concat(extra).forEach((v) => { const i = SKILL_KINDS.findIndex(([, re]) => re.test(v)); (i >= 0 ? out[i][1] : other).push(v); });
+      if (other.length) out.push(['Other', other]);
+      groups.splice(0, groups.length, ...out.filter((g) => g[1].length).map((g) => [g[0], g[1].join(', ')]));
+    } else if (extra.length) {
+      extra.forEach((v) => { const i = SKILL_KINDS.findIndex(([, re]) => re.test(v)); const g = groups.find((q) => i >= 0 && new RegExp(SKILL_KINDS[i][0].split(' ')[0], 'i').test(q[0])) || groups[groups.length - 1]; g[1] = g[1].replace(/[,\s]+$/, '') + ', ' + v; });
+    }
+    return groups;
+  }
   function buildCvBlue(text, fit) {
     const F = fit || { body: 9.4, lead: 12.6, gap: 3.4, role: 14 };
     const cv = parseCv(text);
@@ -301,8 +338,12 @@
     // second, each line wrapping only between items.
     const items = [];
     (cv.contactLines && cv.contactLines.length ? cv.contactLines : [cv.contact]).forEach((g) => g.map(clean).filter(Boolean).forEach((s) => { if (!items.includes(s)) items.push(s); }));
-    const reach = (s) => /@/.test(s) || (PHONE_RE.test(s) && !/[a-z]{4,}/i.test(s.replace(/^(?:phone|tel|mobile)/i, ''))) || /^[\w-]+(?:\.[\w-]+)+\/\S*$|^(?:www\.)?[\w-]+\.(?:com|io|dev|app|me|net|org|ai|co)(?:\/\S*)?$/i.test(s);
-    const where = items.filter((s) => !reach(s)), how = items.filter(reach);
+    const reach = (s) => /@/.test(s) || (PHONE_RE.test(s) && !/[a-z]{4,}/i.test(s.replace(/^(?:phone|tel|mobile)/i, ''))) || /^[\w-]+(?:\.[\w-]+)+\/\S*$|^(?:www\.)?[\w-]+(?:\.[\w-]+)*\.(?:com|io|dev|app|me|net|org|ai|co|site|page|tech|xyz)(?:\/\S*)?$/i.test(s);
+    // Phone, email, LinkedIn, GitHub, then any other site (Appian CV, 8 Dec
+    // 2026: the portfolio site led the line, ahead of the phone).
+    const rank = (s) => /@/.test(s) ? 1 : PHONE_RE.test(s) && !/[a-z]{4,}/i.test(s) ? 0 : /linkedin/i.test(s) ? 2 : /github/i.test(s) ? 3 : 4;
+    const where = items.filter((s) => !reach(s)), how = items.filter(reach).map((s, n) => [s, n]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((z) => z[0]);
+    items.splice(0, items.length, ...where, ...how);
     const packed = (list) => { const out = []; let line = ''; list.forEach((s) => { const cand = line ? line + SEP + s : s; if (line && hw(cand, SMALL, false) > TW) { out.push(line); line = s; } else line = cand; }); if (line) out.push(line); return out; };
     const rows = hw(items.join(SEP), SMALL, false) <= TW ? [items.join(SEP)] : packed(where).concat(packed(how));
     rows.forEach((r) => { c.text(L, r, SMALL, F_R, B_GREY); c.y += 11; });
@@ -370,6 +411,7 @@
           groups.push(m ? [m[1], m[2]] : ['', l.trim()]);
         });
         if (!groups.length) return;
+        regroupSkills(groups, text);
         heading('Skills');
         groups.forEach(([label, list]) => {
           const lab = label ? ansi(label) + ': ' : '';
@@ -391,10 +433,26 @@
           const ls = b.map((x) => x.trim());
           const year = ls.find((x) => DATE_RANGE.test(x)) || '';
           const rest = ls.filter((x) => x !== year);
+          // Each "Degree | School 2021" line is its own entry, the year on the
+          // right like the job dates (Appian CV, 8 Dec 2026: "Imperial
+          // College London 2021" ran the year into the school).
+          const piped = rest.filter((x) => / \| /.test(x));
+          if (n) c.y += 5;
+          if (piped.length > 1 || (piped.length && !year)) {
+            piped.forEach((x, k) => {
+              let [deg, school] = x.split(/\s+\|\s+/); school = school || '';
+              let yr = year;
+              const m = /^(.*?)[\s,·-]+((?:19|20)\d{2})\s*$/.exec(school) || /^(.*?)[\s,·-]+((?:19|20)\d{2})\s*$/.exec(deg);
+              if (m) { if (m.input === school) school = m[1]; else deg = m[1]; yr = m[2]; }
+              if (k) c.y += 5;
+              roleLine(deg, school, yr ? wordDates(yr) : '');
+            });
+            rest.filter((x) => !piped.includes(x)).forEach((x) => para(x, L, false, B_SOFT));
+            return;
+          }
           let deg = rest[0] || '', school = '';
           if (/ \| /.test(deg)) [deg, school] = deg.split(/\s+\|\s+/);
           else if (rest.length >= 2) school = rest[1];
-          if (n) c.y += 5;
           roleLine(deg, school, year ? wordDates(year) : '');
           rest.slice(rest.length >= 2 && !/ \| /.test(rest[0]) ? 2 : 1).forEach((x) => para(x, L, false, B_SOFT));
         });
@@ -534,6 +592,7 @@
           groups.push(m ? [m[1], m[2]] : ['', l.trim()]);
         });
         if (!groups.length) return;
+        regroupSkills(groups, text);
         heading('SKILLS');
         groups.forEach(([label, list]) => {
           const lab = label ? ansi(label) + ': ' : '';
@@ -591,7 +650,7 @@
   const SIGNOFF = /^\s*(?:sincerely|kind regards|best regards|warm regards|regards|best wishes|yours\s+(?:sincerely|faithfully|truly))\s*,?\s*$/i;
   function longDate(d) {
     const M = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-    return M[d.getMonth()] + ' ' + d.getDate() + ', ' + d.getFullYear();
+    return d.getDate() + ' ' + M[d.getMonth()] + ' ' + d.getFullYear();
   }
   function buildLetter(text, opts) {
     const o = opts || {};
@@ -742,7 +801,15 @@
   const PEOPLE = /^(?:mentor|mentored|coach|coached|managed a team|hired|line[- ]managed|trained)\b|\bmentor(?:ed|ing)? (?:two|three|four|\d+) (?:junior|engineers)/i;
   // "Monitoring", "Automation": practices, not the names a letter lists.
   const PRACTICE = /^(?:scalability|reliability|performance|maintainability|software engineering|monitoring|automation|scripting|security|delivery|execution|communication|leadership|collaboration|testing|documentation|analytics|reporting|operations|management|ci\/cd practices|incident management|agile|scrum|kanban|lean|waterfall|agile\/scrum|agile methodology|agile software development|roadmaps?|audits?|governance|compliance|strategy|strategic planning|planning|technical debt|technical leadership|people management|team building|mentoring|stakeholder management)$/i;
+  // PRE-SALES IS THE JOB, NOT A SIDE LINE (Appian Associate Solutions
+  // Consultant, 8 Dec 2026): the letter penalised the pre-sales bids as
+  // "sales" and led with ranking models and on-call, because the company
+  // pitch said "AI". A solutions consultant, solutions or sales engineer
+  // is proved by client-facing work: bids, presentations, requirements.
+  const PRESALES_ROLE = /\b(?:solutions? (?:consultant|engineer|specialist)|sales engineer|pre-?sales|technical (?:consultant|account manager)|customer engineer|value engineer|forward deployed (?:engineer|solutions?))\b/i;
   const DOMAIN = [
+    { label: 'pre-sales and client-facing solution', role: PRESALES_ROLE,
+      proof: /pre-?sales|(?:led|won|wrote|on|five|\d+) (?:\w+ ){0,2}bids\b|\bclients?\b|\bcustomers?\b|present|\bdemos?\b|workshop|stakeholder|requirements|prototyp|proof of concept|sales engineers|acceptance testing/i },
     // Treasury, finance and risk roles are proved by the finance work the
     // CV states (credit risk, exposure figures, regulatory submissions,
     // IFRS 9), not by an ads pipeline (ABBYY Sr. Manager, Treasury, 6 Dec).
@@ -771,16 +838,17 @@
     const UW = (typeof global !== 'undefined' && global.AiApplyEngine && global.AiApplyEngine.unweave) || null;
     if (!roles.length) return { text: oldLetter, rebuilt: false };
     const title = cleanTitle(x.jobTitle || cv.headline || '');
-    const company = (x.company || '').trim();
+    // "Dear Appian Corporation team" reads "Dear Appian team" (8 Dec 2026).
+    const company = (x.company || '').trim().replace(/[\s,]+(?:corporation|corp\.?|incorporated|inc\.?|limited|ltd\.?|llc|l\.l\.c\.|plc|gmbh|s\.a\.|ag|b\.v\.|co\.)$/i, '').trim();
     const jdWords = words(x.jobDescription);
     const freq = {}; jdWords.forEach((w) => { if (!STOP.has(w)) freq[w] = (freq[w] || 0) + 1; });
     const titleWords = new Set(words(title).filter((w) => !STOP.has(w)));
-    const salesRole = SALES.test(title);
+    const salesRole = SALES.test(title) || PRESALES_ROLE.test(title);
     // Two-word phrases of the posting ("incident response", "access control")
     // count most: one shared word ("detection") can be a different job.
     const bi = new Set();
     for (let n = 0; n < jdWords.length - 1; n++) if (!STOP.has(jdWords[n]) && !STOP.has(jdWords[n + 1])) bi.add(jdWords[n] + ' ' + jdWords[n + 1]);
-    const NEED_ALIAS = { api: 'apis?|rest|endpoints?', apis: 'apis?|rest|endpoints?', 'ci/cd': 'ci\\/cd|github actions|argocd|jenkins|pipelines?', 'back end': 'back[- ]?end', backend: 'back[- ]?end' };
+    const NEED_ALIAS = { 'technical presentations': 'present', 'requirements analysis': 'requirements', 'customer workshops': 'workshop', prototypes: 'prototyp|proof of concept', 'software demos': 'demos?\\b', api: 'apis?|rest|endpoints?', apis: 'apis?|rest|endpoints?', 'ci/cd': 'ci\\/cd|github actions|argocd|jenkins|pipelines?', 'back end': 'back[- ]?end', backend: 'back[- ]?end' };
     // What the job centres on: the opener's needs, else the posting's most
     // frequent terms the CV also shows.
     const cvText = String(x.cv || '').toLowerCase();
@@ -795,11 +863,20 @@
     const engineNeeds = Array.isArray(x.needs) ? MF(x.needs, x.jobDescription || '').filter((k) => capsWritten(k, x.jobDescription || '') && !SOFTN.test(k) && !ROLEN.test(String(k).trim()) && !GENERIC.test(String(k).trim()) && !PRACTICE.test(String(k).trim())).slice(0, 3)
       // "API Design" mid-sentence is "API design" (AVEVA, 6 Dec 2026).
       .map((k) => (/^[A-Z]{2,}(?:\s+[A-Z][a-z]+)+$/.test(k) ? k.split(' ')[0] + ' ' + k.split(' ').slice(1).join(' ').toLowerCase() : k))
-      .map((k) => /^[A-Z]{2,}\s+[a-z]/.test(k) ? k : /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python|Java|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|Salesforce|Workday|SAP|Oracle|Excel|Tableau|Power BI)\b/.test(k) ? k : k.toLowerCase()) : [];
+      .map((k) => /^[A-Z0-9]{2,}s?$/.test(k) || /^[A-Z]{2,}\s+[a-z]/.test(k) ? k : /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python|Java|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|Salesforce|Workday|SAP|Oracle|Excel|Tableau|Power BI)\b/.test(k) ? k : k.toLowerCase()) : [];
     const joinN = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
     // "backend and API" reads "backend and APIs" (AVEVA, 6 Dec 2026).
     engineNeeds.forEach((k, n) => { if (k === 'API') engineNeeds[n] = 'APIs'; });
     let need = (engineNeeds.length >= 2 ? joinN(engineNeeds) : '') || jdNeeds(x.jobDescription, x.cv || '', x.jobTitle, company) || needsOf(oldLetter);
+    // A pre-sales role centres on pre-sales work the CV shows, named as the
+    // posting names it; never the product's own pitch ("AI").
+    if (PRESALES_ROLE.test(title)) {
+      const jdL = String(x.jobDescription || '').toLowerCase();
+      const ps = [['pre-sales', /pre-?sales/, /pre-?sales/], ['technical presentations', /presentation/, /present/], ['requirements analysis', /requirements/, /requirements/],
+        ['customer workshops', /workshop/, /workshop/], ['prototypes', /prototyp|proof of concept|\bpocs?\b/, /prototyp|proof of concept/], ['software demos', /\bdemo/, /\bdemo/]]
+        .filter(([, j, c]) => j.test(jdL) && c.test(cvText)).map((z) => z[0]).slice(0, 3);
+      if (ps.length >= 2) need = joinN(ps);
+    }
     // The needs the letter names in its opener are the ones its proof
     // must show (McKesson, 6 Dec 2026).
     const givenNeeds = String(need || '').split(/\s*,\s*|\s+and\s+/);
@@ -909,7 +986,17 @@
     const old = sec.lines.join(' ').replace(/\s+/g, ' ').trim();
     const sentences = old.match(/[^.!?]+(?:\.(?=\s|$)|[!?])+/g) || [old];
     const lead = /^(.+?)\s+working across\s+(.+?)\.?$/i.exec((sentences[0] || '').trim());
-    const years = yearsOf(roles, x.now);
+    let years = yearsOf(roles, x.now);
+    // Every start date the experience shows counts, whatever block it sits
+    // in (Appian CV, 8 Dec 2026: "7+ years" over dates from August 2017).
+    {
+      const all = exp.lines.join(' ').match(/\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+|\d{1,2}\/)?(?:19|20)\d{2}\b/gi) || [];
+      const MO = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+      let first = null;
+      all.forEach((d) => { const y = +(/(?:19|20)\d{2}/.exec(d)[0]); const mm = /^(\d{1,2})\//.exec(d); const mn = /^([a-z]{3})/i.exec(d); const mo = mm ? +mm[1] : mn ? (MO[mn[1].toLowerCase()] || 1) : 1; const v = y + (mo - 1) / 12; if (first === null || v < first) first = v; });
+      const dd = x.now || new Date();
+      if (first !== null) { const yy = Math.floor(dd.getFullYear() + dd.getMonth() / 12 - first); if (yy > years && yy < 50) years = yy; }
+    }
     const companies = Array.from(new Set(roles.map((r) => r.company))).slice(0, 4);
     const list = (a) => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0];
     let out = sentences.slice();
@@ -940,8 +1027,14 @@
       out[0] = who + (years >= 2 ? ' with ' + years + '+ years of experience' : '') + (areas.length ? ' across ' + list(areas) : '') + (companies.length ? (areas.length ? ', at ' : ' at ') + list(companies) : '') + '.';
     }
     if (lead) {
-      const who = lead[1].charAt(0) + lead[1].slice(1).toLowerCase();
-      const areas = lead[2].split(/\s*,\s*|\s+and\s+/).map((a) => a.trim().split(' ').map((w) => /^[A-Z0-9]{2,}$|[a-z][A-Z]|\d/.test(w) ? w : w.toLowerCase()).join(' ')).filter(Boolean);
+      const who = lead[1].charAt(0) + lead[1].slice(1).toLowerCase().replace(/\b(ai|ml|aws|it|qa|ui|ux)\b/g, (m) => m.toUpperCase());
+      // A name stays a name: "across python" was "Python" (Appian, 8 Dec 2026).
+      const named = (w) => /^[A-Z0-9]{2,}$|[a-z][A-Z]|\d/.test(w) || (/^[A-Z]/.test(w) && new RegExp('[a-z,] ' + w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '\\b').test(String(cvText)));
+      // A one-word tool keeps its capitals (Python); a phrase keeps them only
+      // when it is a product (Power BI, Google Cloud), never a skill area
+      // written in title case (Incident Response -> incident response).
+      const product = (a) => /[A-Z]{2,}|[a-z][A-Z]|\d/.test(a) || (typeof EXTRA_TOOLS !== 'undefined' && EXTRA_TOOLS.some((k) => k.toLowerCase() === a.toLowerCase())) || /^(?:Google|Microsoft|Amazon|Apache|Azure|Adobe|Salesforce|Oracle|SAP|Power)\b/.test(a);
+      const areas = lead[2].split(/\s*,\s*|\s+and\s+/).map((a) => a.trim()).map((a) => a.includes(' ') ? (product(a) ? a : a.split(' ').map((w) => /^[A-Z0-9]{2,}$|[a-z][A-Z]/.test(w) ? w : w.toLowerCase()).join(' ')) : (named(a) ? a : a.toLowerCase())).filter(Boolean);
       out[0] = who + (years >= 2 ? ' with ' + years + '+ years of experience' : '') + ' across ' + list(areas) + (companies.length ? ', at ' + list(companies) : '') + '.';
     }
     // "Bringing this experience to the X role." talks about the CV, not the work.
@@ -1026,10 +1119,12 @@
       cands.sort((a, b) => b.sc - a.sc);
       const clause = (b) => {
         let t = b.replace(/^[-•*]\s*/, '').replace(/\.$/, '');
-        const cut = t.search(/,\s+(?:and\s+)?(?:which|so that|so|enabling|ending|taking|making|reducing|cutting)\b/i);
-        if (cut > 40) t = t.slice(0, cut);
+        // A highlight, not the bullet again (Appian CV, 8 Dec 2026: two
+        // whole bullets were repeated word for word under Experience).
+        const cut = t.search(/,\s+(?:and\s+)?(?:which|so that|so|enabling|ending|taking|making|reducing|cutting|[a-z]+ing)\b|\s+(?:so that|so the|so it|which)\b/i);
+        if (cut > 30) t = t.slice(0, cut);
         const w = t.split(/\s+/);
-        if (w.length > 34) t = w.slice(0, 34).join(' ').replace(/[,;:]?\s*\S*$/, '');
+        if (w.length > 18) t = w.slice(0, 18).join(' ').replace(/\s+(?:and|or|with|to|of|in|on|for|the|a|an|by|from|across)$/i, '').replace(/[,;:]?\s*$/, '');
         return t.replace(/[,;:\s]+$/, '') + '.';
       };
       for (const c of cands) {
