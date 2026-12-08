@@ -568,6 +568,18 @@
     };
   }
 
+  // With no job open the title and company fall back to "the advertised
+  // role" and "your team", which most templates wrap again ("the {{job_title}}
+  // role at {{company}}"): "the the advertised role role at your team".
+  function _tidyFallbacks(s) {
+    return String(s || '')
+      .replace(/\bthe\s+the advertised role(?:\s+role)?\b/gi, 'the advertised role')
+      .replace(/\bthe advertised role\s+role\b/gi, 'the advertised role')
+      .replace(/\b(a|an)\s+the advertised role\b/gi, 'the advertised role')
+      .replace(/\b(?:at|with|for)\s+your team\b/gi, 'on your team')
+      .replace(/\bon your team\s+on your team\b/gi, 'on your team');
+  }
+
   function render(str, tokens) {
     return String(str || '').replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (m, k) => {
       const v = tokens[k.toLowerCase()];
@@ -622,7 +634,7 @@
       out.push(line);
     }
 
-    return out.join('\n')
+    return _tidyFallbacks(out.join('\n'))
       // Empty parenthetical/bracket left by a missing value.
       .replace(/\(\s*\)/g, '')
       .replace(/\[\s*\]/g, '')
@@ -647,7 +659,7 @@
   async function compose(ctx) {
     const tpl = await loadTemplate();
     const tokens = buildTokens(ctx);
-    let body = render(tpl.body, tokens);
+    let body = _tidyFallbacks(render(tpl.body, tokens));
     // Collapse blank lines left by empty tokens (e.g. no phone on file).
     body = body.replace(/[ \t]+$/gm, '')
       // A heading whose lines all came out empty ("Details to locate my
@@ -656,7 +668,7 @@
       .replace(/\n{3,}/g, '\n\n').trim();
     return {
       to: (ctx && ctx.email) || '',
-      subject: render(tpl.subject, tokens).replace(/\s{2,}/g, ' ').trim(),
+      subject: _tidyFallbacks(render(tpl.subject, tokens)).replace(/\s{2,}/g, ' ').trim(),
       body,
     };
   }

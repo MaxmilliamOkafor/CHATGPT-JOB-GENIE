@@ -4480,7 +4480,7 @@ class ATSTailor {
         this.auditSend('Test follow-up sent through Gmail', ctx.myEmail, subject, testFiles, gmail);
         setMsg('Test sent to ' + ctx.myEmail
           + (testFiles.length ? ' with ' + testFiles.length + ' attachment(s)' : ' (no documents generated yet, so nothing attached)')
-          + '', 'var(--success)');
+          + (ctx.title ? '' : '. No job is open, so the job title and company read as general wording'), 'var(--success)');
         return { state: 'test-sent' };
       }
 
