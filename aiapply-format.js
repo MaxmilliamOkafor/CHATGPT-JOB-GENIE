@@ -371,11 +371,15 @@
       }
       return best ? best[1] : packed(list);
     };
-    const rows = hw(items.join(SEP), SMALL, false) <= TW ? [items.join(SEP)] : packed(where).concat(balanced(how));
+    // One line when it fits at a touch smaller size, rather than two
+    // uneven ones (Appian review, 8 Dec 2026).
+    let CS = SMALL;
+    if (hw(items.join(SEP), SMALL, false) > TW && hw(items.join(SEP), SMALL - 0.7, false) <= TW) CS = SMALL - 0.7;
+    const rows = hw(items.join(SEP), CS, false) <= TW ? [items.join(SEP)] : packed(where).concat(balanced(how));
     rows.forEach((r) => {
-      c.text(L, r, SMALL, F_R, B_GREY);
+      c.text(L, r, CS, F_R, B_GREY);
       let lx = L;
-      r.split(SEP).forEach((it, n) => { if (n) lx += hw(SEP, SMALL, false); c.link(lx, hw(it, SMALL, false), SMALL, urlOf(it)); lx += hw(it, SMALL, false); });
+      r.split(SEP).forEach((it, n) => { if (n) lx += hw(SEP, CS, false); c.link(lx, hw(it, CS, false), CS, urlOf(it)); lx += hw(it, CS, false); });
       c.y += 11;
     });
     c.y += 4;
@@ -390,11 +394,16 @@
     const para = (s, x, bold, colour) => {
       hwrap(s, R - x, BODY, bold).forEach((ln) => { c.need(LEAD); c.text(x, ln, BODY, bold ? F_B : F_R, colour || B_INK); c.y += LEAD; });
     };
+    // A role split over two pages names itself again at the top of the
+    // next one, so its bullets do not open page 2 without a header (Appian
+    // review, 8 Dec 2026).
+    let curRole = '';
+    const carry = () => { if (!curRole) return; c.text(L, ansi(curRole) + ' (continued)', SMALL + 0.4, F_I, B_GREY); c.y += LEAD + 1; };
     const bullet = (s) => {
       const lines = hwrap(s, R - (L + 11), BODY, false);
-      c.need(LEAD * Math.min(lines.length, 2));
+      if (c.need(LEAD * Math.min(lines.length, 2))) carry();
       c.dot(L + 3, c.y - 3.1, 1.5, B_INK);
-      lines.forEach((ln, n) => { if (n) c.need(LEAD); c.text(L + 11, ln, BODY, F_R, B_INK); c.y += LEAD; });
+      lines.forEach((ln, n) => { if (n && c.need(LEAD)) carry(); c.text(L + 11, ln, BODY, F_R, B_INK); c.y += LEAD; });
       c.y += F.gap;
     };
     // "Role · Company" left (company in italics), dates right in grey
@@ -429,7 +438,9 @@
           const r = roleOf(b);
           if (n) c.y += F.role;
           roleLine(r.role, r.company, r.when ? wordDates(r.when) : '');
+          curRole = [r.role, r.company].filter(Boolean).join(' \xB7 ');
           r.bullets.forEach(bullet);
+          curRole = '';
         });
       } else if (/SKILL|COMPETENC|TECHNOLOG/.test(t)) {
         const groups = [];
@@ -444,9 +455,13 @@
         if (!groups.length) return;
         regroupSkills(groups, text);
         heading('Skills');
+        // One column for every list, so the skills start level (Appian
+        // review, 8 Dec 2026: each line began where its label ended).
+        const labW = Math.max(0, ...groups.map(([lb]) => lb ? hw(ansi(lb) + ': ', BODY, true) : 0));
+        const col = labW && labW <= TW * 0.3 ? labW + 8 : 0;
         groups.forEach(([label, list]) => {
           const lab = label ? ansi(label) + ': ' : '';
-          const lw = hw(lab, BODY, true);
+          const lw = col || hw(lab, BODY, true);
           hwrap(list, TW - lw, BODY, false).forEach((ln, n) => {
             c.need(LEAD);
             if (!n && lab) c.text(L, lab, BODY, F_B, B_INK);
@@ -706,15 +721,19 @@
     const joined = head.join(' | ');
     const email = o.email || ((/[\w.+-]+@[\w-]+\.[\w.]+/.exec(joined) || [])[0] || '');
     const tel = phone(o.phone || ((PHONE_RE.exec(joined.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '')) || [])[0] || ''));
-    const L = 28.35, R = W - 28.35, TW = R - L, SIZE = 11, LEAD = 16;
+    // Left-aligned, not justified: no wide gaps, and a little more air so
+    // a short letter does not sit in the top half of the page (Appian
+    // review, 8 Dec 2026).
+    const L = 56.7, R = W - 56.7, TW = R - L, SIZE = 12, LEAD = 19;
     const c = canvas(40, 40);
-    c.y = 48; c.text(L, name, 24, 2, BLUE);
-    c.y = 76;
+    const T = 22;
+    c.y = 48 + T; c.text(L, name, 24, 2, BLUE);
+    c.y = 76 + T;
     if (tel) { c.text(L, 'P:', SIZE, 2, GREY); c.text(L + width('P: ', SIZE, true), ansi(tel), SIZE, 1, GREY); }
-    c.y = 94;
+    c.y = 94 + T;
     if (email) { c.text(L, 'E:', SIZE, 2, GREY); c.text(L + width('E: ', SIZE, true), ansi(email), SIZE, 1, GREY); }
-    c.rect(L, 112, TW, 0.6, '0.867 0.867 0.867');
-    c.y = 146;
+    c.rect(L, 112 + T, TW, 0.6, '0.867 0.867 0.867');
+    c.y = 146 + T;
     c.text(L, longDate(o.date || new Date()), SIZE, 1, GREY);
     c.y += 30;
     // Paragraphs: runs of lines; the sign-off and the name are not justified.
@@ -726,18 +745,11 @@
       const isShort = pp.length > 1 || /^dear\b/i.test(pp[0]) || isSign;
       if (isShort) {
         pp.forEach((ln) => { c.need(LEAD); c.text(L, ansi(ln), SIZE, 1, DARK); c.y += LEAD; });
-        if (isSign && tel && !pp.some((x) => phone(x) === tel)) { c.text(L, ansi(tel), SIZE, 1, DARK); c.y += LEAD; }
       } else {
         const lines = wrapWords(pp[0], TW, SIZE, false);
-        lines.forEach((ln, k) => {
-          c.need(LEAD);
-          const gaps = (ln.match(/ /g) || []).length;
-          const ws = k < lines.length - 1 && gaps ? (TW - width(ln, SIZE, false)) / gaps : 0;
-          c.text(L, ln, SIZE, 1, DARK, ws > 6 ? 0 : ws);
-          c.y += LEAD;
-        });
+        lines.forEach((ln) => { c.need(LEAD); c.text(L, ln, SIZE, 1, DARK); c.y += LEAD; });
       }
-      c.y += 10;
+      c.y += 14;
     });
     return pdfDoc(c.pages, ['Times-Roman', 'Times-Bold']);
   }
@@ -1011,7 +1023,15 @@
       // The bullet has to prove THIS job too: ranking models are no proof
       // for a pre-sales role, whatever language they were written in.
       const sp = spare.find((q) => proves(q.b));
+      // Otherwise the strongest place the tools were used, its first clause,
+      // so the employer comes with what was done there ("at Citi, I rebuilt
+      // the credit risk reporting suite in SQL and Python for a £2.6bn
+      // portfolio"), not a bare list of employers (Appian review, 8 Dec).
+      // Model research is no example for a job that never asks for it.
+      const mlJob = /machine learning|\bml\b|pytorch|tensorflow|deep learning|ranking|recommend/.test(jdLow);
+      const sp2 = !sp && spare.find((q) => { const cl = q.b.split(/,\s+(?=[a-z])/)[0]; return cl.split(' ').length >= 7 && q.ts.every((t) => usesTool(cl, t)) && (mlJob || !/\b(?:ranking|recommend\w*|pytorch|tensorflow|neural|model training)\b/i.test(cl)); });
       if (sp) p4 = 'The role also calls for ' + join(sp.ts) + ': at ' + sp.company + ', I ' + sentence(sp.b) + '.';
+      else if (sp2) p4 = 'The role also calls for ' + join(sp2.ts) + ': at ' + sp2.company + ', I ' + sentence(sp2.b.split(/,\s+(?=[a-z])/)[0]) + '.';
       else if (said.length) {
         // No such bullet: where the CV shows those tools used, said plainly.
         const where = []; ranked.forEach((z) => { if (z.r.bullets.some((b) => said.some((t) => usesTool(b, t))) && !where.includes(z.r.company)) where.push(z.r.company); });
@@ -1021,8 +1041,9 @@
     }
     const right = /([^.]*\b(?:right to work|work authori[sz]|visa sponsorship|EU citizen)[^.]*\.)/i.exec(oldLetter || '');
     const paras = [greet, opener, p2, p3, p4].filter(Boolean);
-    if (right) paras.push(right[1].trim());
-    paras.push('I would welcome the opportunity to discuss how I can contribute.');
+    // The right to work and the close share one paragraph: two one-line
+    // paragraphs in a row read choppy (Appian review, 8 Dec 2026).
+    paras.push((right ? right[1].trim() + ' ' : '') + 'I would welcome the opportunity to discuss how I can contribute.');
     paras.push('Sincerely,\n' + (x.name || cv.name || 'Maxmilliam Okafor'));
     // The header the letter came with (name, contact, date) stays on top:
     // the PDF reads its name, phone and email from it.
@@ -1058,6 +1079,29 @@
     const one = /^([A-Za-z]+)\b/.exec(b);
     if (one && presentVerb(one[1])) return cap(pastOf(presentVerb(one[1])), one[1]) + b.slice(one[0].length);
     return b;
+  }
+  // "Built and owned X" -> "Build and own X": the duties Max still does.
+  const PRESENT_IRREG = Object.keys(PAST_IRREG).reduce((m, k) => { m[PAST_IRREG[k]] = k; return m; }, {});
+  const ONGOING = new Set(['own', 'hold', 'maintain', 'manage', 'oversee', 'run', 'serve']);
+  function presentOf(w) {
+    const lw = String(w).toLowerCase();
+    let p = PRESENT_IRREG[lw] || (BULLET_VERBS.has(lw) ? lw : '');
+    if (!p && /ied$/.test(lw)) p = lw.slice(0, -3) + 'y';
+    if (!p && /ed$/.test(lw)) { const a = lw.slice(0, -2), b = lw.slice(0, -1); p = BULLET_VERBS.has(b) ? b : BULLET_VERBS.has(a) ? a : BULLET_VERBS.has(a.slice(0, -1)) && /(.)\1$/.test(a) ? a.slice(0, -1) : ''; }
+    return p ? (/^[A-Z]/.test(w) ? p.charAt(0).toUpperCase() + p.slice(1) : p) : '';
+  }
+  function ongoingPresent(b) {
+    const two = /^([A-Za-z]+)(\s+(?:and|&)\s+)([A-Za-z]+)\b/.exec(b);
+    const one = /^([A-Za-z]+)\b/.exec(b);
+    const firsts = two && presentOf(two[1]) && presentOf(two[3]) ? [two[1], two[3]] : one ? [one[1]] : [];
+    if (!firsts.length || !firsts.some((w) => ONGOING.has(presentOf(w).toLowerCase()))) return b;
+    // A later finished act in the same sentence ("..., wrote the runbook,
+    // and led the review") keeps the whole bullet in the past.
+    const rest = b.slice((two && firsts.length === 2 ? two[0] : one[0]).length);
+    const later = (rest.match(/,\s*(?:and\s+)?([a-z]+)\b/g) || []).map((z) => z.replace(/^,\s*(?:and\s+)?/, ''));
+    if (later.some((w) => pastVerb(w) && presentOf(w) && presentOf(w) !== w)) return b;
+    if (firsts.length === 2) return presentOf(two[1]) + two[2] + presentOf(two[3]).toLowerCase() + rest;
+    return presentOf(one[1]) + rest;
   }
   // A generic tail adds nothing a reader can check ("Trained analysts in SQL
   // and Power BI, enhancing team capabilities and efficiency").
@@ -1097,7 +1141,7 @@
       if (HEAD.test(t)) { sec = t; role = null; continue; }
       const m = BULLET.exec(lines[i]);
       if (/EXPERIENCE|EMPLOYMENT/.test(sec)) {
-        if (!m && /(?:19|20)\d{2}/.test(t) && /(?:19|20)\d{2}|present|current/i.test(t) && t.length < 80) { role = { current: /present|current/i.test(t), idx: [] }; roleBullets.push(role); continue; }
+        if (!m && /(?:19|20)\d{2}/.test(t) && /(?:19|20)\d{2}|present|current/i.test(t) && t.length < 80) { role = { current: /present|current/i.test(t), idx: [], title: (i > 0 && lines[i - 1].trim() && !BULLET.test(lines[i - 1]) && !/\t/.test(lines[i - 1]) && !HEAD.test(lines[i - 1].trim())) ? i - 1 : -1, months: spanMonths(t, x.now) }; roleBullets.push(role); continue; }
         if (m && role) role.idx.push(i);
       }
       if (!m) continue;
@@ -1129,8 +1173,14 @@
     roleBullets.forEach((r) => {
       const firsts = r.idx.map((i) => (BULLET.exec(lines[i])[1].match(/^[A-Za-z]+/) || [''])[0]);
       const anyPast = firsts.some(pastVerb), anyPresent = firsts.some((w) => presentVerb(w));
-      if (!anyPresent || (r.current && !anyPast)) return;
-      r.idx.forEach((i) => { const m = BULLET.exec(lines[i]); const lead = lines[i].slice(0, lines[i].indexOf(m[1])); lines[i] = lead + toPast(m[1].trim()); });
+      if (anyPresent && !(r.current && !anyPast)) r.idx.forEach((i) => { const m = BULLET.exec(lines[i]); const lead = lines[i].slice(0, lines[i].indexOf(m[1])); lines[i] = lead + toPast(m[1].trim()); });
+      // The current role: what Max still does reads in the present ("Build
+      // and own the ads backend", "Hold primary on-call"), what he finished
+      // in the past (Appian review, 8 Dec 2026).
+      if (r.current) r.idx.forEach((i) => { const m = BULLET.exec(lines[i]); const lead = lines[i].slice(0, lines[i].indexOf(m[1])); lines[i] = lead + ongoingPresent(m[1].trim()); });
+      // A short role his own bullet calls a contract says so on the title,
+      // so five months reads as planned, not as a short stay.
+      if (!r.current && r.title >= 0 && r.idx.some((i) => /\bcontract\b/i.test(lines[i])) && !/contract/i.test(lines[r.title]) && r.months > 0 && r.months <= 9) lines[r.title] = lines[r.title].replace(/\s*$/, ' (Contract)');
     });
     // 4. Projects: the tools Max listed for each one. A tool his CV names
     // nowhere ("REST API documentation (OpenAPI/Swagger)" on LedgerLens)
@@ -1184,6 +1234,14 @@
       }
     }
     return lines.join('\n').replace(/\n{3,}/g, '\n\n');
+  }
+  // Months a date line covers ("August 2022 - December 2022" is 5).
+  function spanMonths(t, now) {
+    const MON = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ');
+    const ds = []; const re = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+((?:19|20)\d{2})\b/gi; let m;
+    while ((m = re.exec(t))) ds.push(+m[2] * 12 + MON.indexOf(m[1].toLowerCase()));
+    if (/present|current/i.test(t)) { const d = now ? new Date(now) : new Date(); ds.push(d.getFullYear() * 12 + d.getMonth()); }
+    return ds.length >= 2 ? ds[ds.length - 1] - ds[0] + 1 : 0;
   }
   // Years since the first start date the experience shows.
   function careerYears(text, now) {

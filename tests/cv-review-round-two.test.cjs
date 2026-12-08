@@ -18,8 +18,8 @@ const meta = S.slice(S.indexOf('January 2023 - Present'), S.indexOf('Solim Healt
 const firsts = meta.split('\n').filter((l) => /^- /.test(l)).map((l) => l.slice(2).split(' ')[0]);
 
 t('the headline drops "Associate" over 9+ years', /\nSolutions Consultant\n/.test(S) && !/Associate Solutions Consultant/.test(S.split('PROFESSIONAL SUMMARY')[0]), S.split('\n')[1]);
-t('the Meta bullets read in one tense', firsts.length === 5 && firsts.every((w) => /ed$|^(?:Built|Rebuilt|Rewrote|Held|Led|Wrote|Ran)$/.test(w)), firsts.join(' '));
-t('"Build and own" reads "Built and owned"', /^- Built and owned Python and C\+\+ backend services/m.test(S));
+t('the Meta role: what Max still does in the present, what he finished in the past', firsts.length === 5 && firsts[0] === 'Build' && firsts.slice(1).every((w) => /ed$|^(?:Built|Rebuilt|Rewrote|Held|Led|Wrote|Ran)$/.test(w)), firsts.join(' '));
+t('"Build and own" stays present in the current role (ongoing duty)', /^- Build and own Python and C\+\+ backend services/m.test(S));
 t('a past role keeps its own past tense untouched', /^- Acted as technical lead on five pre-sales bids/m.test(S));
 t('his own figures come back from his CV', /Trained 24 analysts across the London and Belfast offices in SQL and Power BI/.test(S));
 t('no filler tail left', !/enhancing team capabilities|and efficiency\./.test(S));
