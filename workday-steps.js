@@ -1021,6 +1021,23 @@
     const shown = d.qa('[role="alert"], [role="dialog"], ' + d.sel('errorBanner') + ', [data-automation-id="errorMessage"], h1, h2, p, div[data-automation-id]')
       .filter(d.isVisible).slice(0, 200).some((e) => e.children.length < 6 && WENT_WRONG.test(d.text(e)));
     if (!shown) return null;
+    // A banner over a form you already filled ("Errors Found: Something
+    // went wrong"): a reload would throw the answers away, so Save and
+    // Continue is pressed once more first (LazyApply, 8 Dec 2026: 8 of the
+    // 43 error pages of the 7 Dec run were this kind).
+    const filledForm = d.qa('[data-automation-id^="formField-"]').filter(d.isVisible).length >= 2;
+    const nextBtn0 = filledForm && d.byAid('next');
+    // Never a second Submit: on the last page this button submits.
+    const nextBtn = nextBtn0 && !isSubmitButton(nextBtn0) ? nextBtn0 : null;
+    if (nextBtn && d.isVisible(nextBtn)) {
+      const k2 = 'jg_wd_retry_next|' + location.pathname + '|' + (d.text(d.byAid('pageHeader') || document.body).slice(0, 40));
+      let tried = false;
+      try { tried = !!sessionStorage.getItem(k2); sessionStorage.setItem(k2, '1'); } catch (e) { tried = true; }
+      if (!tried) {
+        setTimeout(() => { try { d.humanClick(nextBtn); } catch (e) {} }, 60);
+        return { state: 'next', label: 'Save and Continue again (Workday: Something went wrong)' };
+      }
+    }
     const key = 'jg_wd_reload|' + location.pathname;
     let n = 0;
     try { n = Number(sessionStorage.getItem(key) || 0); sessionStorage.setItem(key, String(n + 1)); } catch (e) { n = 2; }

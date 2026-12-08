@@ -55,7 +55,11 @@ t('a time zone that is not yours is never guessed', A.yesNoFor(est, dub) === '',
 t('...your setting answers it', A.yesNoFor(est, Object.assign({}, dub, { other_timezones: 'Yes' })) === 'Yes' && A.yesNoFor('Can you overlap with US Pacific working hours?', Object.assign({}, dub, { other_timezones: 'No' })) === 'No', 'unset');
 t('your own time zone is Yes', A.yesNoFor('Are you comfortable working GMT hours?', dub) === 'Yes', A.yesNoFor('Are you comfortable working GMT hours?', dub));
 const set = A.normaliseProfile(Object.assign({ expected_salary: '95000', notice_period: '1 month', willing_to_relocate: 'No', drivers_license: 'Yes' }, base, { _jobLocation: 'New York, NY' }));
-t('expected salary comes from your setting', /95,?000/.test(A.answerFor('What are your salary expectations?', set)), A.answerFor('What are your salary expectations?', set));
+// A US job with no posted range answers 130,000 USD, so a "higher than our
+// range" knockout never rejects you (8 Dec 2026); elsewhere your setting.
+t('a US job with no posted range answers 130,000 USD', A.answerFor('What are your salary expectations?', set) === '130000', A.answerFor('What are your salary expectations?', set));
+const setIE = A.normaliseProfile(Object.assign({}, set, { _jobLocation: 'Dublin, Ireland' }));
+t('expected salary comes from your setting', /95,?000/.test(A.answerFor('What are your salary expectations?', setIE)), A.answerFor('What are your salary expectations?', setIE));
 t('notice period comes from your setting', A.answerFor('What is your notice period?', set) === '1 month', A.answerFor('What is your notice period?', set));
 t('relocation comes from your setting', A.yesNoFor('Are you willing to relocate?', set) === 'No', A.yesNoFor('Are you willing to relocate?', set));
 t('driver\'s licence comes from your setting', A.yesNoFor('Do you have a valid driver\'s license?', set) === 'Yes', A.yesNoFor('Do you have a valid driver\'s license?', set));

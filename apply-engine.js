@@ -283,7 +283,10 @@
   const CAPTCHA_BOXES = [
     { kind: 'recaptcha', sel: 'iframe[src*="recaptcha/api2/anchor"], iframe[src*="recaptcha/enterprise/anchor"]' },
     { kind: 'hcaptcha', sel: 'iframe[src*="hcaptcha"][src*="frame=checkbox"], iframe[data-hcaptcha-widget-id][title*="checkbox" i]' },
-    { kind: 'turnstile', sel: '.cf-turnstile, iframe[src*="challenges.cloudflare.com"]' },
+    // Workable draws its Turnstile in a div#turnstile-container-* whose
+    // frame sits in a closed shadow root, so .cf-turnstile never matched
+    // (8 Dec 2026).
+    { kind: 'turnstile', sel: '.cf-turnstile, [id^="turnstile-container"], iframe[src*="challenges.cloudflare.com"]' },
   ];
   /** A box ticked already: the widget wrote its token into the form. */
   function captchaSolved() {
@@ -321,7 +324,7 @@
   function interactiveCaptcha() {
     if (captchaSolved() && !captchaPuzzle()) return false;
     const sels = ['iframe[src*="recaptcha/api2/anchor"]', '.g-recaptcha[data-size="normal"]', 'iframe[src*="hcaptcha"]',
-      '.cf-turnstile', 'iframe[src*="turnstile"]', 'iframe[src*="arkoselabs"]', 'iframe[src*="funcaptcha"]', '.geetest_holder'];
+      '.cf-turnstile', '[id^="turnstile-container"]', 'iframe[src*="turnstile"]', 'iframe[src*="arkoselabs"]', 'iframe[src*="funcaptcha"]', '.geetest_holder'];
     for (const s of sels) {
       for (const el of deepAll(s, 20)) {
         const r = el.getBoundingClientRect();
@@ -330,6 +333,42 @@
     }
     return false;
   }
+  // AFTER SUBMIT ON WORKABLE (8 Dec 2026, from LazyApply's 7 Dec run).
+  // A "Verify you are human" box opens under the form and Submit greys
+  // out, with no error text: 14 applications sat there unsent. And after
+  // about 40 applications in an hour Workable answers "Something went
+  // wrong. Please try again later": nothing was sent.
+  const SITE_REFUSED = /something went wrong\.?\s*we are working on (this|it)|please try again later/i;
+  function humanCheck() {
+    for (const e of deepAll('[id^="turnstile-container"], .cf-turnstile, iframe[src*="challenges.cloudflare.com"]', 10)) {
+      if (e.hidden || (e.parentElement && e.parentElement.closest('[hidden]'))) continue;
+      const r = e.getBoundingClientRect();
+      if (r.height >= 40 && r.width >= 120 && visible(e)) return true;
+    }
+    return false;
+  }
+  function isWorkable() { return /(^|\.)workable\.com$/i.test(location.hostname); }
+
+  // WORKDAY'S "VERIFY YOUR ACCOUNT BEFORE YOU SIGN IN OR REQUEST A
+  // VERIFICATION EMAIL": Workday sends nothing until that link is pressed,
+  // so the inbox stayed empty (Nexperia, Ipsen, kCura, 7 Dec 2026). It is
+  // pressed once per site in 30 minutes, before the inbox is read.
+  const RESEND_RE = /request a (new )?verification (e-?mail|link)|resend (the )?(account )?(verification|activation)( e-?mail| link)?|send (the |a )?(verification|activation) (e-?mail|link) again|send (verification|activation) (e-?mail|link)/i;
+  function requestVerificationEmail() {
+    const W = global.JGWorkday;
+    if (!(W && W.isWorkday && W.isWorkday())) return '';
+    const key = 'jg_verify_asked|' + location.hostname;
+    try { if (Date.now() - Number(localStorage.getItem(key) || 0) < 30 * 60000) return ''; } catch (e) {}
+    const els = deepAll('button, a, [role="button"], [role="link"], [data-automation-id]', 300).filter(visible);
+    const auto = (el) => el.getAttribute('data-automation-id') || '';
+    const hit = els.find((el) => /resend|verification/i.test(auto(el)) && !/^(email|password|verifyPassword)$/i.test(auto(el)) && /^(button|a)$/i.test(el.tagName))
+      || els.find((el) => { const t = controlText(el); return t.length < 120 && RESEND_RE.test(t); });
+    if (!hit) return '';
+    try { localStorage.setItem(key, String(Date.now())); } catch (e) {}
+    setTimeout(() => realClick(hit), 30);
+    return controlText(hit).slice(0, 60) || 'verification email';
+  }
+
   const CLOSED = /no longer accepting|position has been filled|posting (is|has been) closed|job (is )?no longer available|this (job|position|posting|role) (is |has )?(closed|expired|been filled|no longer)|applications? (are|is) (now )?closed/i;
 
   // WORKDAY'S START CHOICES: only "Apply Manually". "Autofill with Resume"
@@ -664,7 +703,8 @@
       if (go) setTimeout(() => realClick(go), 300);
       return { state: 'verify-entered' };
     }
-    return { state: 'verify', hasCodeBox: !!box, host: location.hostname, length: codeLength() };
+    const asked = box ? '' : requestVerificationEmail();
+    return { state: 'verify', hasCodeBox: !!box, host: location.hostname, length: codeLength(), asked };
   }
 
   // ── SAVED ANSWERS, MATCHED BY THE QUESTION'S WORDING ─────────────────
@@ -984,6 +1024,16 @@
     if (cookie) { realClick(cookie); await new Promise((r) => setTimeout(r, 400)); }
     const c = classify();
     if (c.kind === 'done') return { state: 'confirmed' };
+    // After Submit, Workable's human check and its refusal come first:
+    // the form behind them is still there and would be read as unchanged.
+    if (o.afterSubmit) {
+      if (humanCheck() && !captchaSolved()) return { state: 'needs-you', code: 'human-check', reason: 'The site is asking you to confirm you are human. Tick "Verify you are human" on the tab, then press Submit if it does not send on its own.' };
+      if (isWorkable() && SITE_REFUSED.test(bodyText(6000))) {
+        let pressed = 0, was = '0';
+        try { pressed = Number(sessionStorage.getItem('jg_submit_pressed') || 0); was = sessionStorage.getItem('jg_refused_before') || '0'; } catch (e) {}
+        if (was !== '1' || Date.now() - pressed > 5000) return { state: 'site-refused', code: 'site-refused', reason: 'Workable answered "Something went wrong. Please try again later."' };
+      }
+    }
     // Workday's "Something went wrong, refresh": reloaded before the page
     // is judged, since the error box hides the form behind it.
     const W = global.JGWorkday;
@@ -1051,7 +1101,7 @@
     if (clean && cvOk && o.submit === true) {
       const submit = findSubmit();
       if (submit) {
-        try { sessionStorage.setItem('jg_submit_pressed', String(Date.now())); } catch (e) {}
+        try { sessionStorage.setItem('jg_submit_pressed', String(Date.now())); sessionStorage.setItem('jg_refused_before', SITE_REFUSED.test(bodyText(6000)) ? '1' : '0'); } catch (e) {}
         setTimeout(() => realClick(submit), 60);
         return { state: 'submitting', filled: f.filled, check: k, label: controlText(submit).slice(0, 40) };
       }
@@ -1063,5 +1113,5 @@
     return { state, filled: f.filled, check: k };
   }
 
-  global.JGApplyEngine = { __v: 1, _tickConsents: tickConsents, _oraclePostcode: oraclePostcode, _postcodeNote: () => postcodeNote, probe, step, classify, isSubmitLabel, similarity, savedAnswerFor, refusedByBrowser, captchaBox, captchaSolved, captchaPuzzle };
+  global.JGApplyEngine = { __v: 1, _tickConsents: tickConsents, _oraclePostcode: oraclePostcode, _postcodeNote: () => postcodeNote, probe, step, classify, isSubmitLabel, similarity, savedAnswerFor, refusedByBrowser, captchaBox, captchaSolved, captchaPuzzle, humanCheck, requestVerificationEmail, SITE_REFUSED };
 })(typeof window !== 'undefined' ? window : globalThis);

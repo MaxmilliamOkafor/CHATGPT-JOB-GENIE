@@ -12,7 +12,8 @@ const q = 'On a scale of 1-10, how would you rate your proficiency in Unix/Linux
 const ans = A.answerFor(q, prof);
 t('a 1-10 self-rating never gets the salary', !/60/.test(String(ans || '')), ans);
 t('a salary question still gets the salary', /60/.test(String(A.answerFor('What are your salary expectations?', prof) || '')));
-t('a day rate is still pay', /60/.test(String(A.answerFor('What is your expected day rate?', prof) || '')));
+// A day rate is your yearly figure over 220 working days, to the nearest 10 (8 Dec 2026): 60,000 -> 270.
+t('a day rate is still pay, as a day rate', String(A.answerFor('What is your expected day rate?', prof) || '') === '270', A.answerFor('What is your expected day rate?', prof));
 const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'autofill-core.js'), 'utf8');
 t('a "which tools do you have experience with" checkbox list is answered from the profile', /WHICH SCRIPTING LANGUAGES DO YOU HAVE EXPERIENCE WITH/.test(src) && /_toolEvidence\(profile\)/.test(src));
 const line = (l) => P.polishCv('Max\nEngineer\n\nPROFESSIONAL SUMMARY\n' + l + '\n\nSKILLS\nProgramming: Python', {}).text.split('\n')[4];
