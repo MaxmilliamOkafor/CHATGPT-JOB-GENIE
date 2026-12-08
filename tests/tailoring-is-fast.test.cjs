@@ -10,6 +10,6 @@ const b = src.slice(src.indexOf('  buildDocxArtifact() {'), src.indexOf('  build
 t('the files are built once per text', /this\._builtFor/.test(b) && /return;/.test(b.slice(b.indexOf('_builtFor'))), 'no memo');
 const l = src.slice(src.indexOf("message.action === 'TRIGGER_EXTRACT_APPLY'"), src.indexOf("message.action === 'TRIGGER_EXTRACT_APPLY'") + 3600);
 t('a background tab starts no tailoring', /not-the-active-tab/.test(l), 'missing');
-t('a job tailored in the last 30 minutes is not tailored again by itself', /already-tailored/.test(l) && /30 \* 60000/.test(l), 'missing');
+t('a job tailored in the last 30 minutes is not tailored again by itself', /already-tailored/.test(l) && (/30 \* 60000/.test(l) || (/alreadyDoneFor\(/.test(l) && /async alreadyDoneFor[\s\S]{0,1600}30 \* 60000/.test(src))), 'missing');
 t('a run in progress is not queued behind', /'busy'/.test(l), 'missing');
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed'); process.exit(FAIL ? 1 : 0);

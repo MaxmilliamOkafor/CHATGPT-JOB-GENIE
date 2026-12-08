@@ -1303,14 +1303,16 @@ class ATSTailor {
             const r = await chrome.storage.local.get(['jg_last_tailored_for']);
             const last = r && r.jg_last_tailored_for;
             const same = last && url && jobOf(last.url) === url;
-            if (same && Date.now() - (last.at || 0) < 30 * 60000 && this.generatedDocuments && this.generatedDocuments.cv) {
+            const doneState = await this.alreadyDoneFor(url);
+            if (doneState === 'submitted') { sendResponse({ status: 'already-applied' }); this.showAlreadyDone(doneState); return; }
+            if (same && doneState === 'tailored') {
               sendResponse({ status: 'already-tailored' });
               // THE FORM ON A LATER PAGE OF THE SAME JOB (Dell, Oracle, 6 Dec
               // 2026): tailored on the ad, then Apply opened /apply/email and
               // nothing filled it. The documents are ready, so the form is
               // filled with them, once at a time.
               const onForm = tab && tab.id && /\/(?:apply|application|applyManually)(?:\/|$|\?)/i.test(String(tab.url || '').split('#')[0]);
-              if (onForm && !this._autoFillRunning) {
+              if (onForm && !this._autoFillRunning && this.generatedDocuments && this.generatedDocuments.cv) {
                 this._autoFillRunning = true;
                 this._jobTabId = tab.id;
                 this.fillFormAfterTailor().catch(() => {}).finally(() => { this._autoFillRunning = false; });
@@ -1919,6 +1921,39 @@ class ATSTailor {
   }
   
   /**
+   * ALREADY DONE FOR THIS JOB? (Max, 8 Dec 2026: AlphaSense showed
+   * "Tailoring... Step 2/3" with the tailored CV and letter already attached
+   * on the form.) Read from storage, not from this popup's memory: a popup
+   * that has just opened has no documents loaded yet, so the old check
+   * always said "not tailored" and started a second run.
+   * Returns 'submitted', 'tailored' or ''.
+   */
+  async alreadyDoneFor(rawUrl) {
+    const jobOf = (u) => String(u || '').split('#')[0].split('?')[0]
+      .replace(/\/(?:apply|application|applyManually)(?:\/.*)?$/i, '').replace(/\/$/, '').toLowerCase();
+    const url = jobOf(rawUrl);
+    if (!url) return '';
+    try {
+      const r = await chrome.storage.local.get(['jg_submitted', 'jg_last_tailored_for', 'ats_lastGeneratedDocuments']);
+      for (const k of Object.keys(r.jg_submitted || {})) if (jobOf(k) === url) return 'submitted';
+      const last = r.jg_last_tailored_for;
+      const docs = r.ats_lastGeneratedDocuments;
+      const hasDocs = !!((docs && (docs.cv || docs.cvPdf)) || (this.generatedDocuments && this.generatedDocuments.cv));
+      if (last && jobOf(last.url) === url && Date.now() - (last.at || 0) < 30 * 60000 && hasDocs) return 'tailored';
+    } catch (e) {}
+    return '';
+  }
+
+  /** Says the job is done instead of showing a run that is not happening. */
+  showAlreadyDone(state) {
+    document.getElementById('progressContainer')?.classList.add('hidden');
+    document.getElementById('pipelineSteps')?.classList.add('hidden');
+    this.setStatus(state === 'submitted'
+      ? 'Already applied to this job'
+      : 'Tailored for this job: CV and cover letter ready', 'ready');
+  }
+
+  /**
    * Check for pending automation trigger when popup opens
    * If automation triggered while popup was closed, execute it now
    */
@@ -1940,6 +1975,8 @@ class ATSTailor {
 
         // Clear the pending trigger first (prevents double-runs)
         await chrome.storage.local.remove(['pending_extract_apply']);
+        const done = await this.alreadyDoneFor((pendingTrigger.jobInfo && pendingTrigger.jobInfo.url) || (this.currentJob && this.currentJob.url));
+        if (done) { this.showAlreadyDone(done); return; }
 
         // Trigger immediately (visible button animation)
         requestAnimationFrame(() => {

@@ -3915,7 +3915,8 @@
       console.log('[ATS Tailor] TRIGGER_EXTRACT_APPLY sent, response:', response);
       // The banner says what really happened.
       const st = response && response.status;
-      if (st === 'already-tailored') updateBanner(nextStep ? 'Filling the application form with your tailored CV and cover letter…' : 'Your tailored CV and cover letter for this job are ready.', nextStep ? 'working' : 'success');
+      if (st === 'already-applied') updateBanner('You have already applied to this job.', 'success');
+      else if (st === 'already-tailored') updateBanner(nextStep ? 'Filling the application form with your tailored CV and cover letter…' : 'Your tailored CV and cover letter for this job are ready.', nextStep ? 'working' : 'success');
       else if (st === 'switched-off' || st === 'not-the-active-tab') hideBanner();
       else if (st === 'busy') updateBanner('Another job is being tailored. This one starts when you press Tailor.', 'success');
     }).catch(err => {
