@@ -36,7 +36,7 @@ t('ranking models are not the proof for pre-sales', !/ranking model/.test(L), L)
 t('the right to work line is kept', /right to work in Spain/.test(L));
 const raw = A.buildCv(S); const pdf = typeof raw === 'string' ? raw : Buffer.from(raw).toString('binary');
 t('no "continued" skills line', !/continued/.test(pdf));
-t('skills grouped by kind', /Languages: /.test(pdf) && /Cloud & DevOps: /.test(pdf));
+t('skills grouped by kind', /languages: /i.test(pdf) && /Cloud & DevOps: /.test(pdf));
 t('a tool the experience names joins Skills (Tableau)', /Tableau/.test(pdf.slice(pdf.indexOf('Data & AI'))));
 t('the school stands apart from its year', !/Imperial College London 2021/.test(pdf) && /Imperial College London/.test(pdf));
 const hdr = pdf.slice(0, pdf.indexOf('PROFILE') > 0 ? pdf.indexOf('PROFILE') : 4000);

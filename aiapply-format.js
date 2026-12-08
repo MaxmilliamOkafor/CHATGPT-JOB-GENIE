@@ -189,7 +189,7 @@
   }
 
   // ---- PDF writer ----------------------------------------------------------
-  function pdfDoc(pages, fonts) {
+  function pdfDoc(pages, fonts, annots) {
     const objs = [];
     const add = (s) => { objs.push(s); return objs.length; };
     const catalog = add(''); const pagesObj = add('');
@@ -199,7 +199,8 @@
     pages.forEach((ops) => {
       const stream = ops.join('\n');
       const c = add('<< /Length ' + stream.length + ' >>\nstream\n' + stream + '\nendstream');
-      kids.push(add('<< /Type /Page /Parent ' + pagesObj + ' 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources ' + res + ' /Contents ' + c + ' 0 R >>'));
+      const links = ((annots || [])[kids.length] || []).map((a) => add('<< /Type /Annot /Subtype /Link /Rect [' + a.slice(0, 4).map((v) => v.toFixed(2)).join(' ') + '] /Border [0 0 0] /A << /S /URI /URI (' + esc(a[4]) + ') >> >>'));
+      kids.push(add('<< /Type /Page /Parent ' + pagesObj + ' 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources ' + res + ' /Contents ' + c + ' 0 R' + (links.length ? ' /Annots [' + links.map((k) => k + ' 0 R').join(' ') + ']' : '') + ' >>'));
     });
     objs[catalog - 1] = '<< /Type /Catalog /Pages ' + pagesObj + ' 0 R >>';
     objs[pagesObj - 1] = '<< /Type /Pages /Kids [' + kids.map((k) => k + ' 0 R').join(' ') + '] /Count ' + kids.length + ' >>';
@@ -215,9 +216,12 @@
   // A page cursor working from the top, in points.
   function canvas(top, bottom) {
     const pages = [[]];
-    const c = { y: top, pages };
+    const annots = [[]];
+    const c = { y: top, pages, annots };
     const ops = () => pages[pages.length - 1];
-    c.need = (h) => { if (c.y + h > H - bottom) { pages.push([]); c.y = top; return true; } return false; };
+    c.need = (h) => { if (c.y + h > H - bottom) { pages.push([]); annots.push([]); c.y = top; return true; } return false; };
+    // A clickable area over text drawn at the current line (links, 8 Dec 2026).
+    c.link = (x, w, size, url) => { if (url) annots[annots.length - 1].push([x, H - c.y - size * 0.25, x + w, H - c.y + size * 0.85, url]); };
     c.text = (x, s, size, font, colour, wordSpace, charSpace) => {
       if (!s) return;
       ops().push('BT ' + colour + ' rg /F' + font + ' ' + size + ' Tf ' + (wordSpace || 0).toFixed(3) + ' Tw ' + (charSpace || 0).toFixed(2) + ' Tc ' + x.toFixed(2) + ' ' + (H - c.y).toFixed(2) + ' Td (' + esc(s) + ') Tj ET');
@@ -283,7 +287,7 @@
   // join their list; one long list under a generic label is grouped by
   // kind; a tool the experience names but Skills left out (Tableau) joins.
   const SKILL_KINDS = [
-    ['Languages', /^(?:python|sql|typescript|javascript|java|c\+\+|c#|go|golang|rust|ruby|scala|kotlin|swift|r|bash|php|html|css)$/i],
+    ['Programming languages', /^(?:python|sql|typescript|javascript|java|c\+\+|c#|go|golang|rust|ruby|scala|kotlin|swift|r|bash|php|html|css)$/i],
     ['Frameworks & APIs', /^(?:node\.?js|react|angular|vue|graphql|fastapi|django|flask|spring(?: boot)?|rest(?: apis?)?|\.net|express)$/i],
     ['Cloud & DevOps', /^(?:aws|azure|google cloud(?: platform)?|gcp|kubernetes|docker|terraform|ci\/cd|jenkins|github actions|helm|argocd|linux|prometheus|grafana|datadog|ansible)$/i],
     ['Data & AI', /^(?:apache spark|spark|pyspark|airflow|kafka|presto|snowflake|dbt|machine learning|deep learning|nlp|pytorch|tensorflow|scikit-learn|llms?|mlflow|power bi|tableau|excel|pandas|hadoop|databricks)$/i],
@@ -313,6 +317,14 @@
     }
     return groups;
   }
+  // Where a contact item or project link goes when clicked.
+  function urlOf(item) {
+    const v = String(item || '').trim().replace(/^(?:live demo|demo|code|repo|link|site|portfolio)\s*:\s*/i, '');
+    if (/^[\w.+-]+@[\w-]+\.[\w.-]+$/.test(v)) return 'mailto:' + v;
+    if (PHONE_RE.test(v) && !/[a-z]/i.test(v)) return 'tel:' + v.replace(/[^\d+]/g, '');
+    if (/^(?:https?:\/\/)?(?:www\.)?[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:\/\S*)?$/i.test(v)) return /^https?:/i.test(v) ? v : 'https://' + v;
+    return '';
+  }
   function buildCvBlue(text, fit) {
     const F = fit || { body: 9.4, lead: 12.6, gap: 3.4, role: 14 };
     const cv = parseCv(text);
@@ -327,7 +339,7 @@
     if (cv.headline) { hwrap(cv.headline, TW, 9.6, true).forEach((ln) => { c.text(L, ln, 9.6, F_B, B_NAVY); c.y += 12; }); }
     const SEP = ' \xB7 ';
     const clean = (s) => {
-      let v = s.replace(/^(?:e-?mail|phone|tel|mobile)\s*:\s*/i, '').replace(/^https?:\/\/(?:www\.)?/i, '').replace(/\/$/, '');
+      let v = s.replace(/^(?:e-?mail|phone|tel|mobile)\s*:\s*/i, '').replace(/^https?:\/\//i, '').replace(/^www\.(?=[\w-]+\.[a-z])/i, '').replace(/\/$/, '');
       if (PHONE_RE.test(v) && !/@|\//.test(v)) v = phone(v);
       return v ? ansi(v) : '';
     };
@@ -345,8 +357,27 @@
     const where = items.filter((s) => !reach(s)), how = items.filter(reach).map((s, n) => [s, n]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map((z) => z[0]);
     items.splice(0, items.length, ...where, ...how);
     const packed = (list) => { const out = []; let line = ''; list.forEach((s) => { const cand = line ? line + SEP + s : s; if (line && hw(cand, SMALL, false) > TW) { out.push(line); line = s; } else line = cand; }); if (line) out.push(line); return out; };
-    const rows = hw(items.join(SEP), SMALL, false) <= TW ? [items.join(SEP)] : packed(where).concat(packed(how));
-    rows.forEach((r) => { c.text(L, r, SMALL, F_R, B_GREY); c.y += 11; });
+    // Two lines of contact read as a choice, not an overflow (Appian CV,
+    // 8 Dec 2026: the website fell alone onto a second line): when they
+    // need two, the split that makes both lines closest in width.
+    const balanced = (list) => {
+      if (hw(list.join(SEP), SMALL, false) <= TW || list.length < 2) return packed(list);
+      let best = null;
+      for (let k = 1; k < list.length; k++) {
+        const a = list.slice(0, k).join(SEP), b = list.slice(k).join(SEP);
+        const wa = hw(a, SMALL, false), wb = hw(b, SMALL, false);
+        if (wa > TW || wb > TW) continue;
+        if (!best || Math.max(wa, wb) < best[0]) best = [Math.max(wa, wb), [a, b]];
+      }
+      return best ? best[1] : packed(list);
+    };
+    const rows = hw(items.join(SEP), SMALL, false) <= TW ? [items.join(SEP)] : packed(where).concat(balanced(how));
+    rows.forEach((r) => {
+      c.text(L, r, SMALL, F_R, B_GREY);
+      let lx = L;
+      r.split(SEP).forEach((it, n) => { if (n) lx += hw(SEP, SMALL, false); c.link(lx, hw(it, SMALL, false), SMALL, urlOf(it)); lx += hw(it, SMALL, false); });
+      c.y += 11;
+    });
     c.y += 4;
 
     const heading = (title) => {
@@ -469,8 +500,20 @@
             const m = BULLET.exec(l);
             if (m) { bullet(m[1]); return; }
             const v = l.trim().replace(/https?:\/\/(?:www\.)?/gi, '').replace(/\/(\s|$)/g, '$1');
-            if (k === 0) { c.need(LEAD + 20); c.text(L, ansi(v), BODY, F_B, B_INK); c.y += LEAD + 1; }
-            else para(v, L, false, B_GREY);
+            if (k === 0) { c.need(LEAD + 20); c.text(L, ansi(v), BODY, F_B, B_INK); c.y += LEAD + 1; return; }
+            const parts = v.split(/\s+\|\s+/);
+            if (parts.length > 1 && parts.every((q) => urlOf(q))) {
+              const row = parts.map((q) => ansi(q)).join(SEP);
+              if (hw(row, SMALL + 0.2, false) <= TW) {
+                c.need(LEAD);
+                c.text(L, row, SMALL + 0.2, F_R, B_GREY);
+                let lx = L;
+                parts.forEach((q, n) => { const a = ansi(q); if (n) lx += hw(SEP, SMALL + 0.2, false); const lab = (/^([^:]+:\s*)/.exec(a) || ['', ''])[1]; c.link(lx + hw(lab, SMALL + 0.2, false), hw(a.slice(lab.length), SMALL + 0.2, false), SMALL + 0.2, urlOf(q)); lx += hw(a, SMALL + 0.2, false); });
+                c.y += LEAD;
+                return;
+              }
+            }
+            para(v, L, false, B_GREY);
           });
         });
       } else {
@@ -478,7 +521,8 @@
         body.filter((l) => l.trim()).forEach((l) => { const m = BULLET.exec(l); if (m) bullet(m[1]); else para(l.trim(), L); });
       }
     });
-    return fit && fit.count ? c.pages.length : pdfDoc(c.pages, ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique']);
+    if (fit && fit.count) return c.pages.length - 1 + Math.min(1, (c.y - 40) / (H - 76));
+    return pdfDoc(c.pages, ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique'], c.annots);
   }
 
   // ---- the CV, the older Times template (kept as 'classic') ---------------
@@ -809,7 +853,7 @@
   const PRESALES_ROLE = /\b(?:solutions? (?:consultant|engineer|specialist)|sales engineer|pre-?sales|technical (?:consultant|account manager)|customer engineer|value engineer|forward deployed (?:engineer|solutions?))\b/i;
   const DOMAIN = [
     { label: 'pre-sales and client-facing solution', role: PRESALES_ROLE,
-      proof: /pre-?sales|(?:led|won|wrote|on|five|\d+) (?:\w+ ){0,2}bids\b|\bclients?\b|\bcustomers?\b|present|\bdemos?\b|workshop|stakeholder|requirements|prototyp|proof of concept|sales engineers|acceptance testing/i },
+      proof: /pre-?sales|(?:led|won|wrote|on|five|\d+) (?:\w+ ){0,2}bids\b|\bclients?\b|\bcustomers?\b|present(?:ed|ing|s)?\s+(?:\w+\s+){0,3}(?:to\s+(?:clients?|customers?|executives?|ctos?|prospects?|buyers?)|solutions?|demos?|proposals?)|\bdemos?\b|workshop|stakeholder|requirements|prototyp|proof of concept|sales engineers|acceptance testing/i },
     // Treasury, finance and risk roles are proved by the finance work the
     // CV states (credit risk, exposure figures, regulatory submissions,
     // IFRS 9), not by an ads pipeline (ABBYY Sr. Manager, Treasury, 6 Dec).
@@ -952,9 +996,29 @@
     // "backend and API" reads "backend and APIs" (AVEVA, 6 Dec 2026).
     const said = topSkills.map((t) => ((/\s/.test(t) && !/[A-Z]{2}/.test(t)) || (/^[A-Z][a-z]+$/.test(t) && !NAMED.test(t)) ? t.toLowerCase() : t))
       .map((t) => (t === 'API' ? 'APIs' : t)).filter((t, n, a) => a.indexOf(t) === n);
-    const p4 = said.length
-      ? 'With hands-on experience in ' + (said.length > 1 ? said.slice(0, -1).join(', ') + ' and ' + said[said.length - 1] : said[0]) + ', I can take on this work at ' + (company || 'your team') + ' from the start.'
-      : '';
+    // THE TOOLS THE POSTING NAMES, SHOWN AT WORK (Appian, 8 Dec 2026):
+    // "With hands-on experience in Python and SQL, I can take on this work
+    // from the start" claimed without showing. The line now names the
+    // tools with a bullet not yet told that uses them; with none, it goes.
+    const told = new Set(current.bs.filter((z, n) => n === 0 || z.s >= 5).slice(0, 2).map((z) => z.b).concat(picks.map((q) => q.b)));
+    const usesTool = (b, t) => new RegExp('(^|[^a-z0-9])' + String(t).toLowerCase().replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '([^a-z0-9]|$)').test(String(b).toLowerCase());
+    let p4 = '';
+    {
+      const spare = [];
+      ranked.forEach((z) => z.bs.forEach((q) => { if (!told.has(q.b)) { const ts = said.filter((t) => usesTool(q.b, t)); if (ts.length) spare.push({ company: z.r.company, b: q.b, ts, s: q.s + ts.length * 4 }); } }));
+      spare.sort((a, b) => b.s - a.s);
+      const join = (a) => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0];
+      // The bullet has to prove THIS job too: ranking models are no proof
+      // for a pre-sales role, whatever language they were written in.
+      const sp = spare.find((q) => proves(q.b));
+      if (sp) p4 = 'The role also calls for ' + join(sp.ts) + ': at ' + sp.company + ', I ' + sentence(sp.b) + '.';
+      else if (said.length) {
+        // No such bullet: where the CV shows those tools used, said plainly.
+        const where = []; ranked.forEach((z) => { if (z.r.bullets.some((b) => said.some((t) => usesTool(b, t))) && !where.includes(z.r.company)) where.push(z.r.company); });
+        const used = said.filter((t) => ranked.some((z) => z.r.bullets.some((b) => usesTool(b, t))));
+        if (used.length && where.length) p4 = 'The role also calls for ' + join(used) + (used.length > 1 ? (used.length > 2 ? ', all of which' : ', both of which') : ', which') + ' I have used at ' + join(where.slice(0, 3)) + '.';
+      }
+    }
     const right = /([^.]*\b(?:right to work|work authori[sz]|visa sponsorship|EU citizen)[^.]*\.)/i.exec(oldLetter || '');
     const paras = [greet, opener, p2, p3, p4].filter(Boolean);
     if (right) paras.push(right[1].trim());
@@ -964,8 +1028,171 @@
     // the PDF reads its name, phone and email from it.
     const lines0 = String(oldLetter || '').replace(/\r/g, '').split('\n');
     const d0 = lines0.findIndex((l) => /^\s*dear\b/i.test(l));
-    const head = d0 > 0 ? lines0.slice(0, d0).join('\n').replace(/\s+$/, '') + '\n\n' : '';
+    // The date as the PDF prints it: "8 December 2026", not "December 8, 2026".
+    const MONTHS_L = 'January|February|March|April|May|June|July|August|September|October|November|December';
+    const head = d0 > 0 ? lines0.slice(0, d0).join('\n').replace(new RegExp('^(\\s*)(' + MONTHS_L + ')\\s+(\\d{1,2}),\\s*((?:19|20)\\d{2})\\s*$', 'm'), '$1$3 $2 $4').replace(/\s+$/, '') + '\n\n' : '';
     return { text: head + paras.filter(Boolean).join('\n\n'), rebuilt: true };
+  }
+
+  // ---- the CV text, tidied before the summary reads it (Appian, 8 Dec 2026) --
+  // Each step keeps to what Max's own CV says: no fact, number or tool is
+  // added that his base CV does not hold.
+  const PAST_IRREG = { build: 'built', hold: 'held', lead: 'led', write: 'wrote', run: 'ran', drive: 'drove', set: 'set', cut: 'cut', grow: 'grew', make: 'made', take: 'took', give: 'gave', teach: 'taught', bring: 'brought', keep: 'kept', win: 'won', spend: 'spent', send: 'sent', speak: 'spoke', begin: 'began', meet: 'met', oversee: 'oversaw', ship: 'shipped', plan: 'planned', put: 'put', sit: 'sat', lend: 'lent', find: 'found', stand: 'stood', understand: 'understood', sell: 'sold', tell: 'told', think: 'thought', buy: 'bought', fight: 'fought', seek: 'sought', show: 'showed' };
+  const BULLET_VERBS = new Set(('build own deliver hold lead write run design develop manage maintain drive partner support create mentor coordinate collaborate work implement define architect analyse analyze automate operate oversee review ship plan test deploy monitor migrate optimise optimize improve reduce increase present prepare produce provide train teach research prototype translate contribute engineer establish facilitate guide handle launch model scale serve set use advise assess audit coach configure consult conduct curate debug document evaluate execute extend forecast gather integrate investigate lead liaise negotiate onboard organise organize own pilot prioritise prioritize publish recruit refactor report resolve run scope secure simplify spearhead standardise standardize streamline supervise sustain tune upgrade validate win oversee champion craft cut grow make keep bring').split(' '));
+  function pastOf(v) {
+    const lw = v.toLowerCase();
+    let p = PAST_IRREG[lw];
+    if (!p) p = /e$/.test(lw) ? lw + 'd' : /[^aeiou]y$/.test(lw) ? lw.slice(0, -1) + 'ied' : lw + 'ed';
+    return /^[A-Z]/.test(v) ? p.charAt(0).toUpperCase() + p.slice(1) : p;
+  }
+  // "Builds" and "Build" are a present verb the bullet starts with; "Built",
+  // "Rewrote", "Led" a past one.
+  const presentVerb = (w) => { const lw = String(w || '').toLowerCase(); return BULLET_VERBS.has(lw) ? lw : (/s$/.test(lw) && BULLET_VERBS.has(lw.replace(/e?s$/, ''))) ? lw.replace(/e?s$/, '') : (/s$/.test(lw) && BULLET_VERBS.has(lw.slice(0, -1))) ? lw.slice(0, -1) : ''; };
+  const PAST_WORDS = new Set(Object.values(PAST_IRREG).concat(['led', 'wrote', 'built', 'ran', 'drove', 'held', 'grew', 'won', 'took', 'made', 'gave', 'taught', 'brought', 'kept', 'oversaw', 'sold', 'found']));
+  const pastVerb = (w) => { const lw = String(w || '').toLowerCase(); return PAST_WORDS.has(lw) || (/ed$/.test(lw) && lw.length > 4) || Array.from(PAST_WORDS).some((p) => p.length > 2 && lw.length > p.length && lw.endsWith(p) && /^(?:re|co|over|under|out|up|mis|pre)-?$/.test(lw.slice(0, lw.length - p.length))); };
+  function toPast(b) {
+    // "Build and own X" -> "Built and owned X".
+    const cap = (p, like) => /^[A-Z]/.test(like) ? p.charAt(0).toUpperCase() + p.slice(1) : p;
+    const two = /^([A-Za-z]+)(\s+(?:and|&)\s+)([A-Za-z]+)\b/.exec(b);
+    if (two && presentVerb(two[1]) && presentVerb(two[3])) return cap(pastOf(presentVerb(two[1])), two[1]) + two[2] + pastOf(presentVerb(two[3])) + b.slice(two[0].length);
+    const one = /^([A-Za-z]+)\b/.exec(b);
+    if (one && presentVerb(one[1])) return cap(pastOf(presentVerb(one[1])), one[1]) + b.slice(one[0].length);
+    return b;
+  }
+  // A generic tail adds nothing a reader can check ("Trained analysts in SQL
+  // and Power BI, enhancing team capabilities and efficiency").
+  const FILLER_TAIL = /,\s*(?:thereby\s+|while\s+)?(?:enhancing|improving|boosting|increasing|ensuring|driving|fostering|streamlining|strengthening|supporting|promoting)\s+(?:the\s+)?(?:overall\s+|team(?:'s)?\s+|operational\s+|organi[sz]ational\s+|business\s+)?(?:capabilit\w*|efficien\w*|productivity|collaboration|performance|effectiveness|quality|skills|knowledge|growth|success|outcomes)(?:\s+(?:and|&)\s+(?:capabilit\w*|efficien\w*|productivity|collaboration|performance|effectiveness|quality|skills|knowledge|growth|success|outcomes))*\s*\.?\s*$/i;
+  const JUNIOR_TITLE = /^\s*(?:associate|junior|jr\.?|graduate|grad|entry[- ]level|trainee|intern|apprentice)\s+/i;
+
+  // Bullets of a CV as plain units, wrapped lines joined (a base CV read
+  // from a PDF carries one bullet over two or three lines).
+  function cvUnits(text) {
+    const out = []; let cur = '';
+    String(text || '').replace(/\r/g, '').split('\n').forEach((raw) => {
+      const l = raw.trim();
+      const m = BULLET.exec(raw);
+      if (!l || HEAD.test(l)) { if (cur) out.push(cur); cur = ''; return; }
+      if (m) { if (cur) out.push(cur); cur = m[1].trim(); return; }
+      if (cur && !/[.!?]$/.test(cur) && /^[a-z0-9(]/.test(l)) { cur += ' ' + l; return; }
+      if (cur) out.push(cur);
+      cur = l;
+    });
+    if (cur) out.push(cur);
+    return out.map((u) => u.replace(/\s+/g, ' ').trim()).filter((u) => u.split(' ').length >= 6);
+  }
+  const TIDY_STOP = new Set(['with', 'from', 'that', 'this', 'into', 'across', 'their', 'which', 'were', 'have', 'over', 'than', 'they', 'them', 'more', 'most', 'each', 'every', 'team', 'teams']);
+  const stems = (t) => new Set((String(t).toLowerCase().match(/[a-z][a-z0-9+#]{3,}/g) || []).filter((w) => !TIDY_STOP.has(w)).map((w) => w.slice(0, 5)));
+
+  function tidyCv(cvText, ctx) {
+    const x = ctx || {};
+    const base = String(x.baseCv || '');
+    const lines = String(cvText || '').replace(/\r/g, '').split('\n');
+    const baseUnits = base.length > 200 ? cvUnits(base) : [];
+    const baseLow = base.toLowerCase();
+    let sec = '';
+    // Roles: each date line opens one; bullets after it belong to it.
+    const roleBullets = []; let role = null;
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (HEAD.test(t)) { sec = t; role = null; continue; }
+      const m = BULLET.exec(lines[i]);
+      if (/EXPERIENCE|EMPLOYMENT/.test(sec)) {
+        if (!m && /(?:19|20)\d{2}/.test(t) && /(?:19|20)\d{2}|present|current/i.test(t) && t.length < 80) { role = { current: /present|current/i.test(t), idx: [] }; roleBullets.push(role); continue; }
+        if (m && role) role.idx.push(i);
+      }
+      if (!m) continue;
+      let b = m[1].trim();
+      const lead = lines[i].slice(0, lines[i].indexOf(m[1]));
+      if (FILLER_TAIL.test(b)) b = b.replace(FILLER_TAIL, '.');
+      // 1. Max's own numbers back, when the posting's rewrite lost them:
+      // "Trained analysts in SQL and Power BI, enhancing team capabilities"
+      // was "Trained 24 analysts across the London and Belfast offices in
+      // SQL and Power BI, reducing turnaround on routine data requests to
+      // same day" in his CV.
+      if (baseUnits.length && !/\d/.test(b) && /EXPERIENCE|EMPLOYMENT|PROJECT/.test(sec)) {
+        const mine = stems(b);
+        let best = null, bestScore = 0;
+        baseUnits.forEach((u) => {
+          if (!/\d/.test(u)) return;
+          const theirs = stems(u); let shared = 0; mine.forEach((w) => { if (theirs.has(w)) shared++; });
+          const sc = mine.size ? shared / mine.size : 0;
+          if (sc > bestScore) { bestScore = sc; best = u; }
+        });
+        if (best && bestScore >= 0.6 && b.split(' ')[0].toLowerCase().slice(0, 4) === best.split(' ')[0].toLowerCase().slice(0, 4)) b = best.replace(/\s*\.?$/, '.');
+      }
+      // 2. No filler tail.
+      if (FILLER_TAIL.test(b)) b = b.replace(FILLER_TAIL, '.');
+      lines[i] = lead + b;
+    }
+    // 3. One tense per role. A past role reads in the past; a current role
+    // whose bullets mix "Build" and "Rebuilt" reads in the past throughout.
+    roleBullets.forEach((r) => {
+      const firsts = r.idx.map((i) => (BULLET.exec(lines[i])[1].match(/^[A-Za-z]+/) || [''])[0]);
+      const anyPast = firsts.some(pastVerb), anyPresent = firsts.some((w) => presentVerb(w));
+      if (!anyPresent || (r.current && !anyPast)) return;
+      r.idx.forEach((i) => { const m = BULLET.exec(lines[i]); const lead = lines[i].slice(0, lines[i].indexOf(m[1])); lines[i] = lead + toPast(m[1].trim()); });
+    });
+    // 4. Projects: the tools Max listed for each one. A tool his CV names
+    // nowhere ("REST API documentation (OpenAPI/Swagger)" on LedgerLens)
+    // brings back his own line for that project.
+    if (base.length > 200) {
+      const baseLines = base.replace(/\r/g, '').split('\n').map((l) => l.trim());
+      let inProj = false, title = '';
+      for (let i = 0; i < lines.length; i++) {
+        const t = lines[i].trim();
+        if (HEAD.test(t) && !/PROJECT/.test(t)) { inProj = false; continue; }
+        if (/^PROJECTS?$/.test(t)) { inProj = true; title = ''; continue; }
+        if (!inProj) continue;
+        if (!t) { title = ''; continue; }
+        if (BULLET.test(lines[i]) || /^(?:live demo|demo|code|link|repo)\b/i.test(t)) continue;
+        if (!title) { title = t; continue; }
+        if (!/,/.test(t)) continue;
+        const bi = baseLines.findIndex((l) => l.toLowerCase() === title.toLowerCase());
+        const own = bi >= 0 ? baseLines[bi + 1] : '';
+        if (!own || !/,/.test(own) || BULLET.test(own)) continue;
+        const items = t.split(/\s*,\s*/);
+        const unknown = items.filter((it) => { const k = it.replace(/\s*\(.*$/, '').trim().toLowerCase(); return k && baseLow.indexOf(k) < 0; });
+        if (unknown.length) lines[i] = own;
+      }
+    }
+    // 5. The headline: "Associate Solutions Consultant" sits oddly over 9+
+    // years; the level word goes, the role stays.
+    {
+      const cv = parseCv(lines.join('\n'));
+      const exp = cv.sections.find((q) => /EXPERIENCE|EMPLOYMENT/.test(q.title));
+      const yrs = exp ? careerYears(exp.lines.join(' '), x.now) : 0;
+      if (cv.headline && yrs >= 5 && JUNIOR_TITLE.test(cv.headline)) {
+        const hi = lines.findIndex((l) => l.trim() === cv.headline.trim());
+        if (hi >= 0) lines[hi] = lines[hi].replace(JUNIOR_TITLE, (m0) => m0.replace(/\S+\s+$/, '')).replace(/^(\s*)([a-z])/, (m0, s, c) => s + c.toUpperCase());
+      }
+    }
+    // 6. Skills as the PDF draws them: no "Tools & technologies continued"
+    // lines in the text either.
+    {
+      const si = lines.findIndex((l) => /^(?:TECHNICAL\s+)?SKILLS(?:\s+&\s+\w+)?$/.test(l.trim()));
+      if (si >= 0) {
+        let end = si + 1; while (end < lines.length && !HEAD.test(lines[end].trim())) end++;
+        const body = lines.slice(si + 1, end);
+        const groups = []; const rest = [];
+        body.forEach((l) => { const m = /^\s*([A-Z][\w &/+().-]{1,40}):\s*(.+)$/.exec(l); if (m) groups.push([m[1].trim(), m[2].trim()]); else if (l.trim()) rest.push(l); });
+        if (groups.some((g) => /\bcontinued$/i.test(g[0]))) {
+          regroupSkills(groups, lines.join('\n'));
+          const keepLang = groups.filter((g) => /^languages?$/i.test(g[0]));
+          const out = groups.filter((g) => !keepLang.includes(g)).concat(keepLang).map((g) => g[0] + ': ' + g[1]);
+          lines.splice(si + 1, end - si - 1, ...out.concat(rest), '');
+        }
+      }
+    }
+    return lines.join('\n').replace(/\n{3,}/g, '\n\n');
+  }
+  // Years since the first start date the experience shows.
+  function careerYears(text, now) {
+    const all = String(text).match(/\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+|\d{1,2}\/)?(?:19|20)\d{2}\b/gi) || [];
+    const MO = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+    let first = null;
+    all.forEach((d) => { const y = +(/(?:19|20)\d{2}/.exec(d)[0]); const mm = /^(\d{1,2})\//.exec(d); const mn = /^([a-z]{3})/i.exec(d); const mo = mm ? +mm[1] : mn ? (MO[mn[1].toLowerCase()] || 1) : 1; const v = y + (mo - 1) / 12; if (first === null || v < first) first = v; });
+    const dd = now || new Date();
+    return first === null ? 0 : Math.max(0, Math.floor(dd.getFullYear() + dd.getMonth() / 12 - first));
   }
 
   // ---- the summary, AI Apply's way: who, how long, where, then the proof ----
@@ -978,10 +1205,13 @@
   }
   function summary(cvText, ctx) {
     const x = ctx || {};
+    const raw0 = cvText;
+    try { cvText = tidyCv(cvText, x); } catch (e) { cvText = raw0; }
+    const tidied = cvText !== raw0;
     const cv = parseCv(cvText);
     const sec = cv.sections.find((q) => /SUMMARY|PROFILE/.test(q.title));
     const exp = cv.sections.find((q) => /EXPERIENCE|EMPLOYMENT/.test(q.title));
-    if (!sec || !exp) return { text: cvText, changed: false };
+    if (!sec || !exp) return { text: cvText, changed: tidied };
     const roles = blocks(exp.lines).map(roleOf).filter((r) => r.company);
     const old = sec.lines.join(' ').replace(/\s+/g, ' ').trim();
     const sentences = old.match(/[^.!?]+(?:\.(?=\s|$)|[!?])+/g) || [old];
@@ -1111,7 +1341,11 @@
         // role, services and APIs for a backend one (same table as the letter).
         const ttl = String(x.jobTitle || '');
         const kinds = DOMAIN.filter((d) => d.role.test(ttl));
-        if (kinds.some((d) => d.proof.test(b))) sc += 8;
+        // Another labelled kind of work (IFRS 9 for a pre-sales job, Appian
+        // 8 Dec 2026) is not this job's proof, whatever words it shares.
+        const elsewhere = kinds.length && DOMAIN.some((d) => d.label && !kinds.includes(d) && d.proof.test(b));
+        if (kinds.some((d) => d.proof.test(b)) && !elsewhere) sc += 8;
+        else if (elsewhere) sc -= 6;
         else if (kinds.length && DOMAIN.some((d) => !kinds.includes(d) && d.proof.test(b))) sc -= 4;
         sc -= ri * 0.5;
         cands.push({ b: String(b).trim(), sc });
@@ -1146,7 +1380,7 @@
       }
     }
     const text = out.map((q) => q.trim()).join(' ');
-    if (text === old) return { text: cvText, changed: false };
+    if (text === old) return { text: cvText, changed: tidied };
     const lines = String(cvText).split('\n');
     const start = lines.findIndex((l) => l.trim() === sec.title);
     let end = start + 1;
@@ -1164,8 +1398,20 @@
     { body: 9.2, lead: 11.8, gap: 2.2, role: 10 },
     { body: 9.0, lead: 11.5, gap: 2.0, role: 9 },
   ];
+  // ...and a short one a little roomier, so page 2 is not a third empty
+  // (Appian CV, 8 Dec 2026: text stopped 63% down page 2).
+  const ROOMY = [
+    { body: 10.0, lead: 14.2, gap: 5.0, role: 19 },
+    { body: 9.8, lead: 13.8, gap: 4.6, role: 17.5 },
+    { body: 9.6, lead: 13.2, gap: 4.0, role: 16 },
+  ];
   function fitBlue(text) {
-    for (const f of FITS) if (buildCvBlue(text, Object.assign({ count: true }, f)) <= 2) return buildCvBlue(text, f);
+    const pages = (f) => buildCvBlue(text, Object.assign({ count: true }, f));
+    const first = pages(FITS[0]);
+    if (first > 1 && first <= 1.8) {
+      for (const f of ROOMY) { const n = pages(f); if (n > 1 && n <= 1.95) return buildCvBlue(text, f); }
+    }
+    for (const f of FITS) if (pages(f) <= 2) return buildCvBlue(text, f);
     return buildCvBlue(text, FITS[FITS.length - 1]);
   }
   function buildCv(text, opts) { return opts && opts.style === 'classic' ? buildCvClassic(text) : fitBlue(text); }

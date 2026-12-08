@@ -1810,7 +1810,7 @@ class ATSTailor {
           const job = this.currentJob || {};
           // Every path, the engine's included: a summary under 50 words grows from
           // your own best-matching bullets (ABBYY live, 7 Dec 2026: 30 words).
-          try { if (g.cv) g.cv = AiApplyFormat.summary(g.cv, { jobDescription: job.description || job.jdText || '', jobTitle: job.title || '' }).text; } catch (e) { console.warn('[ATS Tailor] AI Apply summary skipped:', e && e.message); }
+          try { if (g.cv) g.cv = AiApplyFormat.summary(g.cv, { jobDescription: job.description || job.jdText || '', jobTitle: job.title || '', baseCv: this._ownCvText || '' }).text; } catch (e) { console.warn('[ATS Tailor] AI Apply summary skipped:', e && e.message); }
           try {
             if (g.coverLetter && g.cv) {
               const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
