@@ -17,14 +17,14 @@ const w = dom.window; w.CSS = w.CSS || { escape: (s) => s };
 Object.defineProperty(w.HTMLElement.prototype, 'offsetParent', { get() { return this.parentNode; } });
 w.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 100, height: 20, top: 0, left: 0, right: 100, bottom: 20 });
 w.eval(fs.readFileSync(path.join(__dirname, '..', 'autofill-core.js'), 'utf8'));
-const P = { first_name: 'Maxmilliam', last_name: 'Okafor', phone: '+353 87 426 1508', address: '37 Newnham Rd', city: 'Dublin', state: 'Dublin, IE', zip_code: 'D04 XY12', country: 'Ireland' };
+const P = { first_name: 'Maxmilliam', last_name: 'Okafor', phone: '+353 87 426 1508', address: '21 Mount Andrew Crescent', city: 'Dublin', state: 'Dublin, IE', zip_code: 'K78 Y940', country: 'Ireland' };
 (async () => {
   await w.AutofillCore.fillContainer(w.document, P, {});
   const v = (s) => w.document.querySelector(s).value;
   const tel = v('input[type=tel]');
   t('the number goes in without +353 beside a "+353" code box', /^0?87\s?426\s?1508$/.test(tel.replace(/-/g, ' ')) && !/\+/.test(tel), tel);
   t('the code box keeps +353', v('#country-codes-dropdownphoneNumber') === '+353', v('#country-codes-dropdownphoneNumber'));
-  t('line 1 is the street', v('#a1') === '37 Newnham Rd', v('#a1'));
+  t('line 1 is the street', v('#a1') === '21 Mount Andrew Crescent', v('#a1'));
   t('lines 3 and 4 stay empty', v('#a3') === '' && v('#a4') === '', v('#a3') + ' | ' + v('#a4'));
   t('County is "Dublin", not "Dublin, IE"', v('#r1') === 'Dublin', v('#r1'));
   t('no Province for an Irish address', v('#r3') === '', v('#r3'));

@@ -14,9 +14,9 @@ t('board fetches give up after 8 seconds', /AbortSignal\.timeout\(8000\)/.test(c
 t('a stuck attach is dropped after 45 seconds, each upload capped at 30', /ONE STUCK ATTACH NEVER BLOCKS THE NEXT/.test(pop) && /did not answer in time/.test(pop));
 t('the background watcher is started, not waited on', /Started, not waited on/.test(pend));
 t('"Fill this form now" waits for this job\'s files', /NEVER THE LAST JOB'S FILES/.test(pop));
-const P = { address: '37 Newnham Rd, Dublin, D04 XY12, Ireland', city: 'Dublin', zip_code: 'D04 XY12', country: 'Ireland',
+const P = { address: '21 Mount Andrew Crescent, Lucan, K78 Y940, Ireland', city: 'Lucan', zip_code: 'K78 Y940', country: 'Ireland',
   _docText: 'Max\n\nPROFESSIONAL SUMMARY\nSoftware Engineer with 9+ years of experience at Meta and Citi, building backend services.\n\nEXPERIENCE\n', cover_letter: 'Dear Hiring Manager,\n\nHello.' };
-t('one Address box gets the whole address once', C.answerFor('Address (Optional)', P) === '37 Newnham Rd, Dublin, D04 XY12, Ireland', C.answerFor('Address (Optional)', P));
+t('one Address box gets the whole address once', C.answerFor('Address (Optional)', P) === '21 Mount Andrew Crescent, Lucan, K78 Y940, Ireland', C.answerFor('Address (Optional)', P));
 t('Summary is the CV summary, not the letter', /^Software Engineer with 9\+ years/.test(C.answerFor('Summary (Optional)', P)), C.answerFor('Summary (Optional)', P));
 t('aria-hidden helper boxes out of the tab order are never filled', /HIDDEN FROM YOU AND FROM THE KEYBOARD/.test(core));
 t('a drawn tick box is clicked once and never unticked', /a second click would untick it/.test(core));
