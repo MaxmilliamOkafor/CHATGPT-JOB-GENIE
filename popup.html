@@ -3,22 +3,30 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>QuantumHire AI - ATS Tailor</title>
+  <title>Job Genie — Application workspace</title>
   <link rel="stylesheet" href="popup.css">
+  <link rel="stylesheet" href="popup-readability.css">
+  <link rel="stylesheet" href="popup-tabs.css">
+  <link rel="stylesheet" href="popup-polish.css">
+  <link rel="stylesheet" href="popup-aplus.css">
+  <link rel="stylesheet" href="popup-design.css">
+  <link rel="stylesheet" href="popup-revamp.css">
 </head>
 <body>
   <div class="container">
     <!-- Premium Header -->
     <header class="header">
       <div class="logo">
-        <img src="icons/icon48.png" alt="QuantumHire AI" class="logo-icon">
+        <img src="icons/icon48.png" alt="Job Genie" class="logo-icon">
         <div class="logo-text">
-          <h1>QuantumHire AI</h1>
-          <span class="tagline">ATS Optimisation Engine v2.5</span>
+          <h1>Job Genie</h1>
+          <span class="tagline"></span>
         </div>
       </div>
       <div class="header-controls">
-        <div class="status-indicator" id="statusIndicator">
+        <!-- One click: every log, in one place, and one file with everything (audit.html) -->
+        <button id="openAudit" class="audit-btn" type="button" title="Audit: everything Job Genie did, every log, and one-click export">Audit</button>
+        <div class="status-indicator" id="statusIndicator" role="status" aria-live="polite">
           <span class="status-dot"></span>
           <span class="status-text">Ready</span>
         </div>
@@ -31,7 +39,7 @@
         <div class="login-header">
           <div class="login-icon">🔐</div>
           <h2>Sign In</h2>
-          <p class="login-subtitle">Use your QuantumHire account</p>
+          <p class="login-subtitle">Use your Job Genie account</p>
         </div>
         <div class="input-group">
           <label for="email">Email</label>
@@ -59,34 +67,35 @@
         <button id="logoutBtn" class="btn-link">Logout</button>
       </div>
 
+
       <!-- AI Provider Settings - Compact Toggle -->
       <div class="ai-provider-panel" id="aiSettingsPanel">
         <div class="ai-provider-toggle-row">
           <div class="ai-provider-left">
-            <span class="ai-provider-icon">🤖</span>
+            
             <span class="ai-provider-title">AI Provider</span>
           </div>
           <div class="ai-provider-right">
             <div class="ai-toggle-group">
-              <button class="ai-toggle-btn selected" id="btnKimi" data-provider="kimi">
-                <span class="toggle-icon">🚀</span>
-                <span class="toggle-name">Kimi K2</span>
-              </button>
-              <button class="ai-toggle-btn" id="btnOpenAI" data-provider="openai">
-                <span class="toggle-icon">🧠</span>
+              <button class="ai-toggle-btn selected" id="btnOpenAI" data-provider="openai">
+                
                 <span class="toggle-name">OpenAI</span>
+              </button>
+              <button class="ai-toggle-btn" id="btnKimi" data-provider="kimi">
+                
+                <span class="toggle-name">Kimi K2</span>
               </button>
             </div>
           </div>
         </div>
         <div class="ai-provider-info-bar">
           <span class="ai-active-badge" id="activeProviderBadge">
-            <span class="badge-dot kimi"></span>
-            <span class="badge-text">Kimi K2</span>
+            <span class="badge-dot openai"></span>
+            <span class="badge-text">OpenAI</span>
           </span>
-          <span class="ai-model-label" id="activeModelLabel">kimi-k2-0711-preview</span>
+          <span class="ai-model-label" id="activeModelLabel">gpt-4o-mini</span>
           <span class="ai-saved-indicator hidden" id="aiSettingsSaved">✓</span>
-          <button class="ai-test-btn" id="testConnectionBtn" title="Test API Key Connection">🔗 Test</button>
+          <button class="ai-test-btn" id="testConnectionBtn" title="Test the AI connection">Test</button>
         </div>
         <!-- Connection Test Panel (hidden by default) -->
         <div class="connection-test-panel hidden" id="connectionTestPanel">
@@ -117,51 +126,99 @@
       </div>
 
       <!-- Settings Panel -->
-      <div class="settings-panel">
-        <!-- Auto-Trigger Toggle (NEW) -->
-        <div class="setting-row auto-trigger-setting">
-          <label class="toggle-row" for="autoTriggerToggle">
-            <span class="toggle-label">
-              <span class="setting-icon">⚡</span>
-              Auto-trigger on ATS detection
-            </span>
-            <input type="checkbox" id="autoTriggerToggle" checked />
+      <details class="settings-panel workspace-settings">
+        <summary>Automation &amp; preferences <span>Manage</span></summary>
+        <!-- Career focus: the one track every CV is written for -->
+        <div class="setting-row career-focus-setting">
+          <label class="toggle-label" for="careerFocus">
+            Career focus
           </label>
         </div>
-        <p class="setting-help">Automatically runs "Extract & Apply" when Workday, Greenhouse, etc. are detected.</p>
-        
-        <div class="setting-row">
-          <label class="toggle-row" for="autoTailorToggle">
-            <span class="toggle-label">
-              <span class="setting-icon">⚙️</span>
-              Automatic ATS tailoring
-            </span>
-            <input type="checkbox" id="autoTailorToggle" />
+        <input id="careerFocus" class="fu-textarea" type="text" list="careerFocusOptions" maxlength="80" spellcheck="true"
+          placeholder="e.g. Senior Backend Engineer">
+        <datalist id="careerFocusOptions">
+          <option value="Senior Software Engineer (backend)"></option>
+          <option value="Machine Learning Engineer"></option>
+          <option value="Solutions Architect"></option>
+          <option value="Data Engineer"></option>
+          <option value="AI Product Manager"></option>
+        </datalist>
+        <p class="setting-help">The role you want next. Your CV summary is tailored to it. Leave empty to match each job’s title.</p>
+
+        <!-- My stories: the cover letter opens with one of these when it fits the job -->
+        <div class="setting-row my-stories-setting">
+          <label class="toggle-label" for="myStories">
+            Your stories
           </label>
         </div>
-        <p class="setting-help">Runs once per job when upload fields are detected.</p>
+        <textarea id="myStories" class="fu-textarea" rows="7" spellcheck="true"
+          placeholder="For example:&#10;[risk, fraud, banking]&#10;At Citigroup, the anti-money-laundering team had a two-year backlog of alerts, most of them false. I reworked how the alerts were grouped and scored in Python, and the team cleared the backlog."></textarea>
+        <p class="setting-help" id="myStoriesHelp">Write 4 to 6 true moments from your work, with a blank line between them. An optional first line of [topics] helps match a story to the job. Each cover letter opens with the one that fits best.</p>
         
+        <!-- Screening answers: the questions only you can answer, set once -->
+        <div class="setting-row screening-answers-setting">
+          <span class="toggle-label">
+            Screening answers
+          </span>
+        </div>
+        <div id="screeningAnswers" class="screening-answers">
+          <label>Expected yearly salary <input data-key="expected_salary" class="fu-textarea" type="text" maxlength="40" placeholder="e.g. 95,000"></label>
+          <label>Notice period
+            <select data-key="notice_period" class="fu-textarea">
+              <option value="">Ask me on each form</option>
+              <option>Immediately</option><option>1 week</option><option>2 weeks</option>
+              <option>1 month</option><option>2 months</option><option>3 months</option>
+            </select></label>
+          <label>Willing to relocate
+            <select data-key="willing_to_relocate" class="fu-textarea"><option value="">Ask me on each form</option><option>Yes</option><option>No</option></select></label>
+          <label>Driving licence
+            <select data-key="drivers_license" class="fu-textarea"><option value="">Ask me on each form</option><option>Yes</option><option>No</option></select></label>
+          <label>Open to other time zones
+            <select data-key="other_timezones" class="fu-textarea"><option value="">Ask me on each form</option><option>Yes</option><option>No</option></select></label>
+          <span class="screening-saved" id="screeningSaved" aria-live="polite"></span>
+        </div>
+        <p class="setting-help">Forms use these answers. Anything left on “Ask me on each form” is never guessed.</p>
+
+        <!-- Cover letter: template and signature (letter-style.js) -->
+        <div class="setting-row letter-style-setting">
+          <span class="toggle-label">
+            Cover letter template and signature
+          </span>
+        </div>
+        <div id="letterStyleSetting"></div>
+        <p class="setting-help">Every cover letter uses this look and signature. Changes save as you make them.</p>
+
         <!-- AI Page Autofill Toggle - master kill-switch for the autofill engine -->
         <div class="setting-row autofill-setting">
           <div class="toggle-row">
             <span class="toggle-label">
-              <span class="setting-icon">🤖</span>
-              AI Page Autofill
+              Fill application forms automatically
             </span>
-            <label class="toggle-switch" for="autofillEnabledToggle" aria-label="Toggle AI Page Autofill">
+            <label class="toggle-switch" for="autofillEnabledToggle" aria-label="Fill application forms automatically">
               <input type="checkbox" id="autofillEnabledToggle" />
               <span class="toggle-slider"></span>
             </label>
           </div>
         </div>
-        <p class="setting-help">When ON, the autofill engine fills application forms automatically. When OFF, the engine is fully disabled - no API calls, no form interaction.</p>
+        <p class="setting-help">Fills application forms on Workday, Oracle, Greenhouse, Lever and other job sites from your profile. When it is off, nothing happens until you press a button.</p>
+        <div class="setting-row autofill-setting autofill-sub-setting" id="autoTailorRow">
+          <div class="toggle-row">
+            <span class="toggle-label">
+              Tailor my CV and cover letter automatically
+            </span>
+            <label class="toggle-switch" for="autoTriggerToggle" aria-label="Tailor my CV and cover letter automatically">
+              <input type="checkbox" id="autoTriggerToggle" />
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+        </div>
+        <p class="setting-help" id="autoTailorHelp">Writes a CV and cover letter as soon as you open a job on a supported site and attaches them to the form. It never submits an application.</p>
 
         <!-- LinkedIn Easy Apply Toggle - independent of the master switch,
              because the heavy engine is denylisted on linkedin.com -->
         <div class="setting-row autofill-setting">
           <div class="toggle-row">
             <span class="toggle-label">
-              <span class="setting-icon">💼</span>
               LinkedIn Easy Apply Autofill
             </span>
             <label class="toggle-switch" for="linkedinAutofillToggle" aria-label="Toggle LinkedIn Easy Apply Autofill">
@@ -170,13 +227,14 @@
             </label>
           </div>
         </div>
-        <p class="setting-help">When ON, fills the LinkedIn Easy Apply dialog from your profile as each step appears. Runs only on linkedin.com.</p>
+        <p class="setting-help">Fills each Easy Apply step from your profile. Stops at any question it cannot answer.</p>
 
-        <!-- Auto-advance: fills AND clicks through the steps -->
-        <div class="setting-row autofill-setting">
+        <!-- Auto-advance and auto-submit are part of the one LinkedIn switch
+             above; their rows stay in the page, hidden, for the code that
+             reads them. -->
+        <div class="setting-row autofill-setting" hidden>
           <div class="toggle-row">
             <span class="toggle-label">
-              <span class="setting-icon">⏩</span>
               Auto-advance Easy Apply steps
             </span>
             <label class="toggle-switch" for="linkedinAutoAdvanceToggle" aria-label="Toggle auto-advance through Easy Apply steps">
@@ -185,13 +243,12 @@
             </label>
           </div>
         </div>
-        <p class="setting-help">Presses Easy Apply on the job, fills each step, then clicks Next/Review through to the end, with no clicking from you. It stops on its own at the final Submit, or earlier if a required question has no answer in your profile. Each job is attempted once.</p>
+        <p class="setting-help" hidden>Clicks Next through every step and stops at the final Submit.</p>
 
-        <!-- Auto-submit: the irreversible one, deliberately separate -->
-        <div class="setting-row autofill-setting">
+        <!-- Auto-submit: folded into the LinkedIn switch. -->
+        <div class="setting-row autofill-setting" hidden>
           <div class="toggle-row">
             <span class="toggle-label">
-              <span class="setting-icon">🚀</span>
               Auto-submit the application
             </span>
             <label class="toggle-switch" for="linkedinAutoSubmitToggle" aria-label="Toggle automatic submission of the application">
@@ -200,7 +257,7 @@
             </label>
           </div>
         </div>
-        <p class="setting-help" id="linkedinAutoSubmitHelp">Also presses Submit, so an application is sent end to end with no input from you. Sending cannot be undone and goes to a real employer, so this is separate from auto-advance. Requires auto-advance to be ON.</p>
+        <p class="setting-help" id="linkedinAutoSubmitHelp" hidden>Also presses Submit. Sending cannot be undone. Needs auto-advance on.</p>
 
         <div style="display:flex;gap:6px;margin:0 0 8px;">
           <button id="linkedinRunNowBtn" class="btn-secondary" style="flex:1;">💼 Fill Easy Apply now</button>
@@ -212,7 +269,6 @@
         <div class="setting-row autofill-setting">
           <div class="toggle-row">
             <span class="toggle-label">
-              <span class="setting-icon">✉️</span>
               Application Follow-up Email
             </span>
             <label class="toggle-switch" for="followupEnabledToggle" aria-label="Toggle application follow-up email">
@@ -223,6 +279,7 @@
         </div>
         <p class="setting-help">After you submit, if the job posting <strong>published</strong> a recruiter email, offers to send a short note from your Gmail with the job title and Job ID so they can find your application. Nothing sends without your click.</p>
 
+        <p class="setting-help">Hiring contacts are suggestions for this listing. Review the recipient and draft before sending. API lookups require a configured provider account and may consume credits.</p>
         <details id="followupPanel" class="fu-panel">
           <summary>✉️ Gmail &amp; email template - setup and test</summary>
           <div class="fu-body">
@@ -276,7 +333,7 @@
               </div>
               <div class="fu-field" style="margin-top:9px;">
                 <label class="fu-label" for="followupRedirectUri">
-                  Redirect URI <span class="fu-hint">must be registered on your Google client, exactly</span>
+                  Redirect URI <span class="fu-hint">add it to your Google client</span>
                 </label>
                 <input type="text" id="followupRedirectUri" class="fu-input fu-input-mono" readonly />
               </div>
@@ -284,12 +341,11 @@
                 <button id="followupCopyRedirectBtn" class="fu-btn fu-btn-wide">Copy redirect URI</button>
               </div>
               <div class="fu-actions">
-                <button id="followupOpenConsoleBtn" class="fu-btn fu-btn-wide">Open Google Console credentials ↗</button>
+                <button id="followupOpenConsoleBtn" class="fu-btn fu-btn-wide">Open Google Console credentials</button>
               </div>
-              <p class="fu-note">Never committed to your repo. Use a <strong>Web application</strong>
-                OAuth client, and paste the redirect URI under
-                <strong>Authorised redirect URIs</strong> - not Authorised JavaScript origins.
-                See GMAIL_SETUP.md.</p>
+              <p class="fu-note">Stored on this device only. Use a <strong>Web application</strong>
+                client and paste the redirect URI under
+                <strong>Authorised redirect URIs</strong> (not JavaScript origins).</p>
             </div>
 
             <!-- 2. Recipient -->
@@ -297,24 +353,41 @@
               <div class="fu-card-title">Recipient</div>
               <div class="fu-field">
                 <label class="fu-label" for="followupTo">
-                  To <span class="fu-hint">auto-filled when the posting publishes one</span>
+                  To
                 </label>
                 <input type="email" id="followupTo" class="fu-input" placeholder="recruiter@company.com" />
+                <p class="fu-note">Filled in when the job posting lists an address.</p>
               </div>
               <div id="followupDetected" class="fu-note"></div>
+
+              <!-- WHEN NOBODY PUBLISHED AN ADDRESS.
+                   Every source can come back empty and the run goes
+                   quiet: the follow-up is skipped, correctly, and the
+                   panel says nothing you can act on. The poster's name
+                   and the employer's own careers page were harvested on
+                   the way through and were simply thrown away. They are
+                   a route to a human, so they are shown here. Nothing
+                   is sent from this block; each row is a link. -->
+              <div id="followupManualRoutes" class="fu-manual hidden">
+                <div class="fu-manual-title">No address published. Routes to a human:</div>
+                <ul id="followupManualList" class="fu-manual-list"></ul>
+                <p class="fu-note" id="followupManualNote"></p>
+              </div>
             </div>
 
             <!-- 2b. Contact lookup (opt-in) -->
             <div class="fu-card">
-              <div class="fu-card-title">Contact lookup <span class="fu-hint">optional</span></div>
+              <div class="fu-card-title">Contact lookup</div>
               <p class="fu-note" style="margin-top:0;">
-                Finds a recruiter for this role only when nothing is published anywhere.
-                Always shown for review before sending.
+                When a job ad gives no contact email, Job Genie finds the recruiter.
+                You see who it found before anything is sent.
                 <!-- The GDPR point is a real obligation on the sender, so it stays
                      reachable, but it does not need to be the first thing read. -->
                 <a href="#" class="fu-more" id="enrichMoreLink">How it works</a>
               </p>
               <div id="enrichMore" class="fu-note" style="display:none;">
+                If it finds nobody, no follow-up goes out.
+                <br /><br />
                 Runs only after the posting, its structured data and the employer's
                 careers page all publish no address. Searches <strong>your own</strong>
                 provider account for this company, role and location, and never
@@ -327,7 +400,7 @@
 
               <div class="fu-field">
                 <label class="fu-label" for="enrichEnabledLabel">
-                  Enable lookup <span class="fu-hint">on by default</span>
+                  Automatic lookup
                 </label>
                 <label class="toggle-switch" for="enrichEnabledToggle" id="enrichEnabledLabel"
                        aria-label="Toggle contact lookup">
@@ -344,6 +417,11 @@
 
               <!-- Providers that issue a key from their dashboard. -->
               <div id="enrichKeyFields">
+                <div class="fu-field">
+                  <label class="fu-label" for="enrichEmployerDomain">Employer website for this listing</label>
+                  <input type="text" id="enrichEmployerDomain" class="fu-input" placeholder="company.com" aria-describedby="enrichDomainHelp" />
+                  <p class="fu-note" id="enrichDomainHelp">Optional if detected from the listing. Apollo needs the employer’s own domain, especially on job boards. Applies to this employer while this popup is open.</p>
+                </div>
                 <div class="fu-field">
                   <label class="fu-label" for="enrichApiKey">
                     API key <span class="fu-hint">stored on this device only</span>
@@ -388,18 +466,16 @@
                 <button id="enrichSwitchBtn" class="fu-btn fu-btn-wide">Sign in with a different account</button>
               </div>
               <div class="fu-actions">
-                <button id="enrichGetKeyBtn" class="fu-btn fu-btn-wide">Open provider API keys page ↗</button>
+                <button id="enrichGetKeyBtn" class="fu-btn fu-btn-wide">Open provider API keys page</button>
               </div>
+              <div class="jg-before"><span class="fu-label">Test the lookup</span><p class="fu-note">Runs the lookup on the job in this tab.</p></div>
               <div class="fu-actions">
                 <!-- Runs the real lookup against the job in the current tab
                      and reports every step. Without this, a lookup that
                      silently never fired is indistinguishable from one that
                      ran and found nobody. -->
-                <button id="enrichFindNowBtn" class="fu-btn fu-btn-wide">Test the lookup on this job (diagnostic)</button>
+                <button id="enrichFindNowBtn" class="fu-btn fu-btn-wide">See who Job Genie finds</button>
               </div>
-              <p class="fu-note">The lookup runs <strong>automatically</strong> during tailoring - this
-                button is only for checking what it does and why. If nothing is found anywhere,
-                the follow-up is skipped for that application rather than sent to a guess.</p>
 
               <!-- Manual override, not the main path. Everything above runs
                    without it; this exists for the case where the automatic
@@ -409,25 +485,77 @@
                    opens the searches that find them, scoped to this
                    employer and this location. -->
               <div class="fu-actions" style="margin-top:9px;">
-                <button id="findPeopleBtn" class="fu-btn fu-btn-wide">Find the right people on LinkedIn</button>
+                <button id="findPeopleBtn" class="fu-btn fu-btn-wide">Search LinkedIn for this company</button>
               </div>
               <div id="findPeopleTargets" class="fu-note"></div>
 
               <details style="margin-top:9px;">
-                <summary class="fu-label" style="cursor:pointer;">Manual override: resolve a specific person</summary>
+                <summary class="fu-label" style="cursor:pointer;">Have their LinkedIn profile?</summary>
               <div class="fu-field" style="margin-top:9px;">
-                <label class="fu-label" for="enrichProfileUrl">
-                  LinkedIn profile URL <span class="fu-hint">only needed if the automatic search found nobody</span>
+                <label class="fu-label jg-sr" for="enrichProfileUrl">
+                  Their LinkedIn profile
                 </label>
                 <input type="text" id="enrichProfileUrl" class="fu-input"
                        placeholder="https://www.linkedin.com/in/their-handle" />
               </div>
               <div class="fu-actions">
-                <button id="enrichResolveProfileBtn" class="fu-btn fu-btn-wide">Get this person's email</button>
+                <button id="enrichResolveProfileBtn" class="fu-btn fu-btn-wide">Find their email</button>
               </div>
               </details>
               <pre id="enrichDiagnostics" class="fu-diagnostics"></pre>
               <div id="enrichStatus" class="fu-note"></div>
+            </div>
+
+            <!-- 2c. Flow: the recruiter, their email and one LinkedIn note. -->
+            <div class="fu-card">
+              <div class="fu-card-title">The right person through LeadOcean <span class="fu-hint">optional</span></div>
+              <p class="fu-note" style="margin-top:0;">
+                Finds the recruiter for each role, with their LinkedIn profile and a checked work email.
+                Your follow-up email and Flow's LinkedIn note both go to that person. About 10 to 25 search
+                records and 1 to 2 email records per job.
+              </p>
+              <div class="fu-field">
+                <label class="fu-label" for="leadOceanEnabledLabel">On</label>
+                <label class="toggle-switch" for="leadOceanEnabledToggle" id="leadOceanEnabledLabel" aria-label="Toggle LeadOcean">
+                  <input type="checkbox" id="leadOceanEnabledToggle" />
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+              <div class="fu-field" style="margin-top:9px;">
+                <label class="fu-label" for="leadOceanApiKey">LeadOcean API key <span class="fu-hint">kept with your account when signed in</span></label>
+                <input type="password" id="leadOceanApiKey" class="fu-input fu-input-mono" placeholder="lo_live_..." autocomplete="off" />
+              </div>
+              <div class="fu-actions">
+                <button id="leadOceanSaveBtn" class="fu-btn fu-btn-primary">Save and check key</button>
+                <button id="leadOceanClearBtn" class="fu-btn">Clear</button>
+              </div>
+              <div id="leadOceanStatus" class="fu-note"></div>
+              <div id="leadOceanActivity" class="jg-activity" aria-live="polite"></div>
+            </div>
+
+            <div class="fu-card">
+              <div class="fu-card-title">LinkedIn through Flow <span class="fu-hint">optional</span></div>
+              <p class="fu-note" style="margin-top:0;">
+                Once the job site confirms your application, sends the recruiter one LinkedIn connection
+                request with a note (a message if you are already connected), from the account you linked in
+                Flow, at Flow's pace. One note per job, and never twice to the same person.
+              </p>
+              <div class="fu-field">
+                <label class="fu-label" for="flowEnabledLabel">On</label>
+                <label class="toggle-switch" for="flowEnabledToggle" id="flowEnabledLabel" aria-label="Toggle LinkedIn through Flow">
+                  <input type="checkbox" id="flowEnabledToggle" />
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+              <div class="fu-field" style="margin-top:9px;">
+                <label class="fu-label" for="flowApiKey">Flow API key <span class="fu-hint">kept with your account when signed in</span></label>
+                <input type="password" id="flowApiKey" class="fu-input fu-input-mono" placeholder="flow_live_..." autocomplete="off" />
+              </div>
+              <div class="fu-actions">
+                <button id="flowSaveBtn" class="fu-btn fu-btn-primary">Save and check key</button>
+                <button id="flowClearBtn" class="fu-btn">Clear</button>
+              </div>
+              <div id="flowStatus" class="fu-note"></div>
             </div>
 
             <!-- 3. Message -->
@@ -447,11 +575,11 @@
                 <button id="followupDupBtn" class="fu-btn">Duplicate</button>
                 <button id="followupDeleteBtn" class="fu-btn fu-btn-danger">Delete</button>
               </div>
-              <p class="fu-note">Editing a built-in preset saves it as your own copy - the originals stay available.</p>
+              <p class="fu-note">Editing a built-in template saves your own copy; the original stays.</p>
 
               <div class="fu-field" style="margin-top:10px;">
                 <label class="fu-label" for="followupSubject">Subject</label>
-                <input type="text" id="followupSubject" class="fu-input" />
+                <textarea id="followupSubject" class="fu-input fu-subject" rows="1" spellcheck="true"></textarea>
               </div>
               <div class="fu-field">
                 <label class="fu-label" for="followupBody">
@@ -481,30 +609,21 @@
                 <button id="followupSaveBtn" class="fu-btn">Save</button>
                 <button id="followupResetBtn" class="fu-btn">Reset presets</button>
               </div>
-              <div class="fu-field" style="margin-top:4px;">
+              <div class="fu-field jg-attach">
                 <label class="fu-check">
                   <input type="checkbox" id="followupAttachToggle" checked />
                   <span>Attach my tailored CV and cover letter</span>
                 </label>
               </div>
-              <p class="fu-note" id="followupAttachNote">Attaches the documents generated for
-                this job. Works on both send paths: the Gmail API attaches them directly,
-                and "Open in Gmail" drops them into the compose window for you. If Gmail
-                refuses the drop, the files are downloaded so you can drag them in.</p>
-              <div class="fu-actions">
-                <button id="followupComposeBtn" class="fu-btn fu-btn-primary fu-btn-wide">
-                  Open in Gmail (no setup needed)
-                </button>
-              </div>
-              <p class="fu-note">Opens Gmail with the note already written, ready to send.
-                Needs no Google client ID, no OAuth and no Cloud Console: you are already
-                signed in to Gmail. Press Send yourself.</p>
-              <div class="fu-actions">
+              <div class="fu-actions jg-send">
+                <button id="followupSendBtn" class="fu-btn fu-btn-primary">Send follow-up</button>
                 <button id="followupTestBtn" class="fu-btn">Send test to me</button>
-                <button id="followupSendBtn" class="fu-btn">Send follow-up</button>
               </div>
-              <p class="fu-note">These two send silently through the Gmail API and need the
-                connection above to be set up.</p>
+              <p class="fu-note">Sends through your connected Gmail.</p>
+              <div class="fu-actions">
+                <button id="followupComposeBtn" class="fu-btn fu-btn-wide">Open in Gmail instead</button>
+              </div>
+              <p class="fu-note">Opens the note in Gmail with the documents, ready for you to press Send.</p>
               <div id="followupResult" class="fu-result"></div>
             </div>
 
@@ -514,24 +633,23 @@
         <!-- User Location (always shown in CV header as "Dublin, IE | phone | email | extracted location") -->
         <div class="location-setting">
           <label class="setting-label">
-            <span class="setting-icon">📍</span>
             Your Location (CV Header)
           </label>
-          <p class="setting-help" style="margin-top:2px">Adapts to each job's location so geo-filters don't knock you out (misspelled or malformed job locations are ignored). Falls back to your profile location (Dublin, IE).</p>
+          <p class="setting-help" style="margin-top:2px">Your CV header and application forms use this. If you would move for a job, set “Willing to relocate” under Screening answers.</p>
         </div>
-      </div>
+      </details>
 
       <!-- Detected Job Card -->
       <div class="job-card" id="jobCard">
         <div class="job-header">
           <div class="job-header-left">
-            <span class="job-label">Detected Job</span>
+            <span class="job-label">Current tab</span>
             <span class="tier-badge hidden" id="tierBadge">Tier 1</span>
           </div>
           <div class="job-header-actions">
             <span id="companyIndicator" class="company-indicator hidden" title="Company detection source">🏢</span>
             <button id="editJobTitle" class="btn-icon btn-edit hidden" title="Edit job title" aria-label="Edit job title">✏️</button>
-            <button id="refreshJob" class="btn-icon" title="Refresh" aria-label="Refresh job detection">🔄</button>
+            <button id="refreshJob" class="btn-icon" title="Scan this page again" aria-label="Refresh job detection">↻</button>
           </div>
         </div>
         <div class="job-title-row">
@@ -542,6 +660,8 @@
         <p id="jobLocation" class="job-location"></p>
         <span id="noJobBadge" class="no-job-badge hidden">No job detected</span>
       </div>
+
+      <aside class="ats-guidance"><strong>Application quality first</strong><p>Use relevant skills you can demonstrate. Keep a simple, text-based CV and follow the employer’s file requirements. Keyword coverage is a guide, not an ATS score or hiring prediction.</p></aside>
 
       <!-- History Panel -->
       <details class="history-panel" id="historyPanel">
@@ -554,14 +674,25 @@
         </div>
       </details>
 
+      <p class="workspace-guidance">Tailor to the role. Review your facts. Export and check before applying.</p>
+
       <!-- Main Actions Card -->
       <div class="actions-card">
         <!-- Primary Action Button -->
         <button id="tailorBtn" class="btn btn-primary btn-large btn-gradient">
           <span class="btn-icon-left">⚡</span>
-          <span class="btn-text">Extract & Apply Keywords to CV</span>
-          <span class="btn-time">~5s</span>
+          <span class="btn-text">Tailor CV and cover letter</span>
+          <span class="btn-time"></span>
         </button>
+        <!-- The follow-up runs in a background tab: what it did, always in view. -->
+        <div id="followupStatusLine" class="fu-status-line hidden">
+          <span id="followupStatusText"></span>
+          <button id="followupSendNowBtn" class="fu-btn hidden">I submitted it: send the email now</button>
+        </div>
+        <div id="formFillLine" class="fu-status-line hidden">
+          <span id="formFillText"></span>
+          <button id="formFillOnBtn" class="fu-btn hidden">Fill this form now</button>
+        </div>
         
           <div class="progress-container hidden" id="progressContainer">
             <div class="progress-bar">
@@ -577,7 +708,7 @@
             </div>
             <div class="pipeline-step" id="step2">
               <span class="step-icon">⏳</span>
-              <span class="step-text">Step 2/3: Boosting CV to 95-100% match...</span>
+              <span class="step-text">Step 2/3: Tailoring to your experience...</span>
             </div>
             <div class="pipeline-step" id="step3">
               <span class="step-icon">⏳</span>
@@ -632,13 +763,13 @@
 
       <!-- Generated Documents Card -->
       <div class="documents-card hidden" id="documentsCard">
-        <!-- AI Match Analysis Panel -->
+        <!-- Keyword Coverage Panel -->
         <div class="ai-match-analysis" id="aiMatchAnalysis">
           <div class="match-panel-header">
             <div class="panel-logo">
               <span class="logo-icon">🎯</span>
               <div class="logo-text">
-                <span class="panel-title">AI Match Analysis</span>
+                <span class="panel-title">Keyword Coverage</span>
                 <span class="panel-subtitle">Powered by <span id="matchPanelProvider">Kimi K2</span></span>
               </div>
             </div>
@@ -649,26 +780,31 @@
               <div class="gauge-circle">
                 <svg viewBox="0 0 100 100" class="gauge-svg">
                   <circle class="gauge-bg" cx="50" cy="50" r="45" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="8"/>
-                  <circle class="gauge-progress" id="matchGaugeCircle" cx="50" cy="50" r="45" fill="none" stroke="#00d4ff" stroke-width="8" stroke-linecap="round" stroke-dasharray="283" stroke-dashoffset="283" transform="rotate(-90 50 50)"/>
+                  <circle class="gauge-progress" id="matchGaugeCircle" cx="50" cy="50" r="45" fill="none" stroke="#4f46e5" stroke-width="8" stroke-linecap="round" stroke-dasharray="283" stroke-dashoffset="283" transform="rotate(-90 50 50)"/>
                 </svg>
                 <div class="gauge-text">
                   <span class="gauge-percentage" id="matchPercentage">0%</span>
                 </div>
               </div>
               <div class="gauge-label">
-                <span class="gauge-title">Profile Match</span>
-                <span class="gauge-subtitle" id="matchSubtitle">Click "Tailor" to analyse your match score</span>
+                <span class="gauge-title">Keyword coverage</span>
                 <span class="keyword-count-badge" id="keywordCountBadge">0 of 0 keywords matched</span>
+                <span class="keyword-count-badge hidden" id="jobFitLine" aria-live="polite"></span>
               </div>
             </div>
           </div>
           
+          <div class="tailor-changes hidden" id="tailorChanges" aria-live="polite">
+            <div class="tailor-changes-title">What changed</div>
+            <ul class="tailor-changes-list" id="tailorChangesList"></ul>
+          </div>
+
           <div class="keywords-container" id="keywordsContainer">
             <div class="keyword-match-header">
               <span class="keyword-icon">🔍</span>
-              <span class="keyword-title">Keyword Match</span>
+              <span class="keyword-title">Keywords</span>
             </div>
-            <p class="keyword-description">See which job keywords match your profile and what's missing to improve your score.</p>
+            <p class="keyword-description">Check missing terms. Include them only when supported by your experience.</p>
             
             <div class="keyword-section priority-high" id="highPrioritySection">
               <div class="keyword-section-header">
@@ -693,6 +829,21 @@
               </div>
               <div class="keyword-chips" id="lowPriorityChips"></div>
             </div>
+
+            <div class="keyword-section exclusions is-empty" id="exclusionsSection">
+              <div class="keyword-section-header">
+                <span class="section-title">Excluded</span>
+                <span class="section-count" id="excludedCount">0</span>
+              </div>
+              <div class="exclusion-add">
+                <input type="text" id="excludeInput" class="exclusion-input" maxlength="60"
+                       placeholder="Never add this keyword" aria-label="Keyword to exclude">
+                <button type="button" id="excludeAddBtn" class="exclusion-btn">Exclude</button>
+              </div>
+              <div class="keyword-chips" id="excludedChips"></div>
+              <p class="keyword-description" id="exclusionsHint">Kept on this device. Sign in to keep them if the extension is removed.</p>
+            </div>
+
           </div>
 
           <!-- Keyword Coverage Report -->
@@ -700,11 +851,11 @@
             <div class="coverage-header">
               <div class="coverage-header-left">
                 <span class="coverage-icon">🧪</span>
-                <span class="coverage-title">Keyword Coverage (Injected)</span>
+                <span class="coverage-title">Keyword evidence</span>
               </div>
               <button id="copyCoverageBtn" class="btn-icon" title="Copy coverage report" aria-label="Copy coverage report">📋</button>
             </div>
-            <p class="coverage-description">Debug view showing which keywords were injected and where they appear in your CV.</p>
+            <p class="coverage-description">Review where tracked keywords appear in your CV.</p>
 
             <div class="coverage-section coverage-high">
               <div class="coverage-section-header">
@@ -815,7 +966,8 @@
             </div>
           </div>
           <div class="document-actions">
-            <button id="downloadCv" class="btn btn-small btn-icon-only" title="Download CV (DOCX)" aria-label="Download CV as DOCX">⬇️</button>
+            <button id="downloadCv" class="btn btn-small btn-icon-only" title="Download CV (PDF)" aria-label="Download CV as PDF">⬇️</button>
+            <button id="downloadCvDocx" class="btn btn-small btn-icon-only" title="Download Word version (DOCX)" aria-label="Download CV as Word DOCX">W</button>
             <button id="downloadCvText" class="btn btn-small btn-icon-only" title="Download Text" aria-label="Download CV as text">📝</button>
           </div>
         </div>
@@ -829,17 +981,15 @@
             </div>
           </div>
           <div class="document-actions">
-            <button id="downloadCover" class="btn btn-small btn-icon-only" title="Download Cover Letter (DOCX)" aria-label="Download cover letter as DOCX">⬇️</button>
+            <button id="downloadCover" class="btn btn-small btn-icon-only" title="Download Cover Letter (PDF)" aria-label="Download cover letter as PDF">⬇️</button>
+            <button id="downloadCoverDocx" class="btn btn-small btn-icon-only" title="Download Word version (DOCX)" aria-label="Download cover letter as Word DOCX">W</button>
             <button id="downloadCoverText" class="btn btn-small btn-icon-only" title="Download Text" aria-label="Download cover letter as text">📝</button>
           </div>
         </div>
 
         <!-- Preview Tabs -->
-        <div class="preview-tabs">
-          <button id="previewCvTab" class="preview-tab active">Resume</button>
-          <button id="previewCoverTab" class="preview-tab">Cover Letter</button>
-          <button id="previewTextTab" class="preview-tab">Text View</button>
-        </div>
+        <label for="previewDocumentSelect">Preview document</label>
+        <select id="previewDocumentSelect"><option value="cv">CV</option><option value="cover">Cover letter</option></select>
         
         <!-- Preview Content -->
         <div class="preview-content-wrapper">
@@ -848,12 +998,12 @@
         
         <!-- Action Buttons -->
         <button id="copyContent" class="btn btn-secondary btn-copy">
-          <span class="btn-icon-left">📋</span> Copy
+          <span class="btn-icon-left">📋</span> Copy text
         </button>
 
         <button id="attachBoth" class="btn btn-success btn-large">
           <span class="btn-icon-left">📎</span>
-          Attach Both to Application
+          Attach CV and cover letter
         </button>
       </div>
 
@@ -878,7 +1028,7 @@
         <details class="workday-accordion">
           <summary class="workday-header">
             <span class="workday-icon">🔄</span>
-            <span class="workday-title">Workday Multi-Page Flow</span>
+            <span class="workday-title">Workday application steps</span>
             <span class="workday-status" id="workdayFlowStatus">Ready</span>
           </summary>
           
@@ -982,22 +1132,13 @@
               </div>
             </details>
             
-            <!-- Auto-Flow Toggle -->
-            <div class="workday-auto-row">
-              <label class="toggle-row" for="workdayAutoToggle">
-                <span class="toggle-label">Auto-fill on page changes</span>
-                <input type="checkbox" id="workdayAutoToggle" checked />
-              </label>
-            </div>
-            
-            <!-- NEW: Automatic Autofill Toggle -->
             <div class="workday-auto-row">
               <label class="toggle-row" for="workdayAutofillToggle">
-                <span class="toggle-label">🤖 Automatic Autofill (AI-Powered)</span>
+                <span class="toggle-label">Fill each Workday page automatically</span>
                 <input type="checkbox" id="workdayAutofillToggle" />
               </label>
             </div>
-            <p class="setting-help">Uses Kimi K2 AI to intelligently answer screening questions that pass knockout filters.</p>
+            <p class="setting-help">The same switch as “Fill application forms automatically” in Settings.</p>
             
             <!-- Saved Responses Panel -->
             <details class="saved-responses-section">
@@ -1096,77 +1237,23 @@
       </details>
 
       <!-- Preview vs Download Diff Panel -->
-      <details class="diff-panel" id="diffPanel">
-        <summary class="diff-header">
-          <span class="debug-icon">🔍</span>
-          <span>Preview vs Download Diff</span>
-          <span class="smoke-test-badge idle" id="smokeTestBadge">Ready</span>
-        </summary>
-        <div class="diff-content">
-          <!-- Smoke Test Section -->
-          <div class="debug-section">
-            <div class="debug-section-title">🧪 PDF Smoke Test (3-Role Fixture)</div>
-            <div class="debug-row">
-              <span class="debug-label">Status:</span>
-              <span class="debug-value" id="smokeTestStatus">Not run</span>
-            </div>
-            <div class="debug-row">
-              <span class="debug-label">Time:</span>
-              <span class="debug-value" id="smokeTestTime"> - </span>
-            </div>
-            <p class="debug-help">Generates CV using built-in 3-role fixture (Meta, Google, AWS) and validates in under 3 seconds.</p>
-            <button id="runSmokeTest" class="btn btn-accent btn-full">
-              <span class="btn-icon">🚀</span>
-              <span class="btn-text">Run Smoke Test</span>
-            </button>
-          </div>
-          
-          <!-- Structured JSON Section -->
-          <div class="debug-section">
-            <div class="debug-section-title">📊 (1) Structured professional_experience JSON</div>
-            <div class="diff-list" id="diffStructuredJSON">
-              <p class="diff-empty">Run diff analysis or smoke test to see data</p>
-            </div>
-          </div>
-          
-          <!-- Preview Text Section -->
-          <div class="debug-section">
-            <div class="debug-section-title">📝 (2) Rendered Preview Text</div>
-            <div class="diff-preview" id="diffPreviewText">
-              <p class="diff-empty">No preview captured yet</p>
-            </div>
-          </div>
-          
-          <!-- Mismatches Section -->
-          <div class="debug-section">
-            <div class="debug-section-title">⚠️ (3) Mismatches Detected</div>
-            <div class="diff-mismatches" id="diffMismatches">
-              <p class="diff-empty">Run analysis to detect mismatches</p>
-            </div>
-          </div>
-          
-          <!-- Diff Actions -->
-          <div class="debug-actions">
-            <button id="runDiffAnalysis" class="btn btn-small btn-secondary">🔍 Analyse Current CV</button>
-            <button id="copyDiffReport" class="btn btn-small btn-outline">📋 Copy Report</button>
-          </div>
-        </div>
-      </details>
       <!-- Footer with Dashboard Link -->
       <div class="popup-footer">
-        <a href="https://id-preview--2777be38-8dd2-4b20-ad45-fa61a1988fa3.lovable.app" target="_blank" class="dashboard-link">
+        <a href="https://id-preview--2777be38-8dd2-4b20-ad45-fa61a1988fa3.lovable.app" target="_blank" rel="noopener noreferrer" class="dashboard-link">
           <span class="link-icon">📊</span>
-          <span>Open Dashboard</span>
+          <span>Open dashboard</span>
           <span class="link-arrow">→</span>
         </a>
-        <button id="openDebugSettings" class="btn btn-link">🔧 Debug Console</button>
-        <button id="showDebugReportBtn" class="btn btn-link">🐛 Debug Report</button>
-        <button id="openBulkApply" class="btn btn-link">Bulk Apply Dashboard</button>
+        <button id="openBulkApply" class="btn btn-link">Bulk apply</button>
+        <button id="openDailyJobSearch" class="btn btn-link">Daily job search</button>
+        <!-- One Debug entry: the report for this run and the console, as two views of one sheet. -->
+        <button id="openDebugSettings" class="btn btn-link">Debug</button>
+        <button id="showDebugReportBtn" class="btn btn-link" hidden>Debug report</button>
       </div>
     </section>
 
     <!-- Toast Container -->
-    <div class="toast-container" id="toastContainer"></div>
+    <div class="toast-container" id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>
   </div>
 
   <!-- Debug Panel Scripts (MUST load before popup.js) -->
@@ -1177,13 +1264,17 @@
        Every export therefore read "4 entries, 0 errors, 0 successes" no
        matter what had gone wrong. Loaded first so it is available to the
        scripts below. -->
+  <script src="audit-log.js"></script>
   <script src="debug-logger.js"></script>
   <script src="cache-manager.js"></script>
   <script src="strategic-keyword-integration.js"></script>
   <script src="qualification-threshold-engine.js"></script>
   <script src="apply-verdict.js"></script>
+  <script src="email-reveal.js"></script>
   <script src="jd-contact-extractor.js"></script>
   <script src="ats-platforms.js"></script>
+  <script src="autofill-core.js"></script>
+  <script src="posting-gates.js"></script>
   <script src="jd-context.js"></script>
   <script src="jg-trace.js"></script>
   <script src="validation-engine.js"></script>
@@ -1196,7 +1287,11 @@
   <script src="linkedin-voyager.js"></script>
   <script src="linkedin-profile-memory.js"></script>
   <script src="followup-email.js"></script>
+  <script src="mailbox-codes.js"></script>
+  <script src="vault.js"></script>
+  <script src="apply-driver.js"></script>
   <script src="cover-letter-generator.js"></script>
+  <script src="universal-jd-parser.js"></script>
   <script src="jd-skill-extractor.js"></script>
   <script src="recruiter-audit.js"></script>
   <!-- popup.js gates tailoring on CareerBoostEngine.detectArchetype. It was
@@ -1207,11 +1302,47 @@
        docx-generator.js and popup.js, both of which ask it for a region. -->
   <script src="regional-format.js"></script>
   <script src="docx-generator.js"></script>
+  <!-- The PDF a form gets and the download button saves (25 Nov). -->
+  <script src="text-pdf.js"></script>
+  <script src="aiapply-format.js"></script>
   <!-- Location stack: popup.js calls ATSLocationTailor for the job-adaptive
        CV header location; without these it silently no-ops to raw text. -->
   <script src="location-db.js"></script>
   <script src="city-dataset.js"></script>
   <script src="universal-location-strategy.js"></script>
+  <script src="keyword-taxonomy.js"></script>
+  <script src="aiapply-engine.js"></script>
+  <script src="keyword-exclusions.js"></script>
+  <script src="skill-evidence.js"></script>
+  <script src="jd-requirements.js"></script>
+  <script src="job-match.js"></script>
+  <script src="docx-verify.js"></script>
+  <script src="dynamic-score.js"></script>
+  <script src="bulk-queue.js"></script>
+  <script src="quiet-tab.js"></script>
+  <script src="bulk-runner.js"></script>
+  <script src="application-confirmed.js"></script>
+  <script src="followup-runner.js"></script>
+  <script src="letter-story.js"></script>
+  <script src="posting-check.js"></script>
+  <script src="shared-inboxes.js"></script>
+  <script src="warm-contacts.js"></script>
+  <script src="bounces.js"></script>
+  <script src="flow-linkedin.js"></script>
+  <script src="leadocean.js"></script>
+  <script src="key-sync.js"></script>
+  <script src="document-sync.js"></script>
+  <script src="letter-style.js"></script>
+  <script src="pending-attach.js"></script>
+  <script src="job-key.js"></script>
+  <script src="popup-sheet.js"></script>
+  <script src="tailor-changes.js"></script>
+  <script src="plain-wording.js"></script>
+  <script src="cv-polish.js"></script>
   <script src="popup.js"></script>
+  <script src="popup-navigation.js"></script>
+  <script src="apply-for-me-ui.js"></script>
+  <script src="popup-polish.js"></script>
+  <script src="popup-aplus.js"></script>
 </body>
 </html>

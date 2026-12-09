@@ -1,0 +1,71 @@
+IT Security Analyst
+United States of America (USA), Remote
+
+Lumos Fiber is seeking a security-minded engineer to build, run, and maintain various scripts and integrations that keep our systems, identity, secrets, and tooling secure and current. The role owns many automations that interact with Microsoft Active Directory and identity providers, certificate automation, security scanning, and other network and system management technology. The engineer will document and hand off their work so that it stays reliable over time.
+
+Why Lumos:
+
+Lumos is transforming the future of connectivity by building one of the nation's fastest-growing 100% Fiber Optic networks. Through T-Fiber, our joint venture with T-Mobile, we're working toward a shared goal of connecting 12 to 15 million homes by 2030 while expanding access to reliable, high-speed internet in the communities we serve.
+
+Here, you'll find more than a job, you'll have the opportunity to make an impact, take ownership of your work, and help shape how we grow. We move quickly, collaborate across teams, and believe the best ideas come from people who are curious, solutions-oriented, and ready to build what's next.
+
+What You'll Do:
+
+Build and maintain automations written in Python & PowerShell.
+Develop, maintain, and support automated onboarding and offboarding systems.
+Maintain PowerShell scripts for Active Directory, Microsoft 365, and SharePoint administration.
+Maintain PHP scripts used in web development and network and monitoring tooling, such as SNMP query scripts.
+Perform security testing of various web applications, network devices, and systems, including automated security testing of AI platforms.
+Perform security reviews of source code and track remediation of findings.
+Integrate automations with ticketing systems, API gateways, logging systems, and key and password management systems.
+Design scripted changes with dry runs, backups, and reversal paths before running them against production directories.
+Produce security audit reports, runbooks, and project documentation.
+Support various system & application security testing, including guardrail testing and compliance tracking, as assigned.
+Participate in thought leadership in areas of compliance, risk management, and vulnerability management.
+
+What You'll Bring:
+
+Strong Python skills, including REST API integration (authentication, pagination, error handling) and scheduled job design.
+Working proficiency in PHP for maintaining existing scripts and web pages.
+Working proficiency in PowerShell for Active Directory and Microsoft 365 administration.
+Experience with Active Directory and LDAP, including attribute updates and group management.
+Experience with Git (Bitbucket or GitHub) for version control, branching, and handoff.
+Understanding of secrets management and credential hygiene, including keeping credentials out of code and logs.
+Familiarity with networking fundamentals (IP addressing, subnets, firewall rules, SNMP).
+Experience writing clear technical documentation and runbooks.
+
+What Makes You a Great Fit:
+
+2+ years of experience with Freshservice or similar ITSM APIs.
+2+ years of experience with Workato, Splunk, or Secret Server.
+2+ years of experience with Power BI reporting or scripting.
+Familiarity with SAST and DAST tools and vulnerability management.
+2+ years of experience testing AI tools and guardrails for security risks.
+Security certifications such as Security+, GIAC, or Azure security certifications.
+
+Physical Requirements:
+
+Regular use of computers, phones, and standard IT equipment.
+Travel to Lumos locations as needed, including occasional overnight stays.
+
+Pay Range:
+
+The anticipated base salary range for this position is $74,000-$85,000.
+
+Benefits & Perks:
+
+Our commitment to communities includes recruiting and rewarding the Lumos team members who are working together to build a brighter tomorrow.
+
+We have:
+
+Comprehensive health, dental, and vision coverage.
+Competitive compensation packages, including bonus options for eligible positions.
+Paid Time Off & Paid Holidays.
+Health Savings Accounts (HSAs) and Flexible Spending Accounts (FSAs).
+100% employer-paid life and disability insurance.
+Employee Assistance Program (EAP) with access to professional support for life's challenges.
+401K plan w/ up to 5% employer contribution and a self-directed brokerage option.
+Wellness program offering education and cash incentives for gym attendance and nutrition programs.
+Employee referral bonuses.
+Discounts on Lumos Fiber Internet for employees who live in our service areas.
+Discounts on T-Mobile wireless service and select features for lines.

@@ -1,14 +1,160 @@
 // ATS Tailored CV & Cover Letter - Background Service Worker
 // Handles extension lifecycle, Workday full flow coordination, Bulk CSV automation, and Auto-Trigger for ATS
 
+// The audit log first, so it records everything after it (audit-log.js).
+try { importScripts('audit-log.js'); } catch (e) {}
 console.log('[ATS Tailor] Background service worker started');
+try { importScripts('quiet-tab.js'); } catch (e) {}
+// The follow-up window is minimised once the popup closes, never while it
+// is open: taking focus from the popup closes it (6 Nov).
+try {
+  chrome.runtime.onConnect.addListener((port) => {
+    if (!port || port.name !== 'jg-popup') return;
+    port.onDisconnect.addListener(() => {
+      try { if (globalThis.QuietTab && QuietTab.tuckAway) QuietTab.tuckAway(); } catch (e) {}
+    });
+  });
+} catch (e) {}
+try {
+  importScripts('contact-enrichment.js', 'apollo-browser.js');
+} catch (e) {
+  console.warn('[Job Genie] Apollo browser lookup unavailable:', e && e.message);
+}
+
+// The job-site password, sealed (vault.js). One saved in plain text by an
+// earlier version is sealed now, and the plain copy removed.
+try {
+  importScripts('vault.js');
+  chrome.storage.local.get(['jg_ats_account', 'workday_password']).then((r) => {
+    const a = r.jg_ats_account || {};
+    if ((a.password && !a.sealed) || r.workday_password) self.JGVault.loadAccount().catch(() => {});
+  }).catch(() => {});
+} catch (e) {
+  console.warn('[ATS Tailor] vault load failed:', e && e.message);
+}
+
+// 3.9.0 briefly scheduled follow-up nudges. Removed: one email per
+// application, to the right person. Clear what it left behind (its
+// timer and the documents it kept).
+try {
+  if (chrome.alarms) chrome.alarms.clear('jg_outreach').catch(() => {});
+  chrome.storage.local.get(null).then((all) => {
+    const old = Object.keys(all || {}).filter((k) => k === 'jg_outreach' || k === 'jg_outreach_paused' || k.startsWith('jg_outreach_files_'));
+    if (old.length) chrome.storage.local.remove(old);
+  }).catch(() => {});
+} catch (e) {}
+
+// A note that bounced: looked for once, a few minutes after it was sent
+// (the popup sets the one-off alarm). Read-only, with Gmail read access on.
+try {
+  importScripts('followup-email.js', 'mailbox-codes.js', 'shared-inboxes.js', 'warm-contacts.js', 'bounces.js');
+  chrome.alarms.onAlarm.addListener((al) => {
+    if (al && al.name === 'jg_bounce_check' && globalThis.Bounces) globalThis.Bounces.check().catch(() => {});
+  });
+} catch (e) {
+  console.warn('[Job Genie] bounce check unavailable:', e && e.message);
+}
 
 // Cross-origin fetch is only available here, so the published-recruiting-
 // address finder runs in the worker rather than the popup.
 try {
-  importScripts('careers-address-finder.js');
+  importScripts('email-reveal.js', 'careers-address-finder.js', 'email-format-finder.js');
 } catch (e) {
   console.warn('[ATS Tailor] careers-address-finder load failed:', e && e.message);
+}
+
+// Bulk Apply: the queue and the part that keeps it running when the
+// dashboard is closed.
+try {
+  importScripts('bulk-queue.js', 'bulk-controller.js');
+} catch (e) {
+  console.warn('[ATS Tailor] bulk apply load failed:', e && e.message);
+}
+
+// OUTCOMES INTO THE AUDIT LOG. Every part writes its result to storage
+// (a submission, a follow-up sent or not, a late attach, a tailored job,
+// an Autopilot run); each change is recorded here as a step, so the audit
+// shows what happened to every job in order, from one place.
+try {
+  const A = () => self.JGAudit;
+  const newKeys = (o, n) => Object.keys(n || {}).filter((k) => !(o && k in o));
+  chrome.storage.onChanged.addListener((ch, area) => {
+    if (area !== 'local' || !A()) return;
+    try {
+      if (ch.followup_last_outcome && ch.followup_last_outcome.newValue) {
+        const v = ch.followup_last_outcome.newValue;
+        A().event('follow-up', v.message || v.state || 'follow-up update', { state: v.state, job: v.job },
+          /not-submitted|failed|error|no address/i.test((v.state || '') + ' ' + (v.message || '')) ? 'warning' : 'info');
+      }
+      if (ch.followup_sent_log) for (const k of newKeys(ch.followup_sent_log.oldValue, ch.followup_sent_log.newValue)) {
+        A().event('follow-up', 'Follow-up email sent', Object.assign({ posting: k }, ch.followup_sent_log.newValue[k]), 'success');
+      }
+      if (ch.jg_submitted) for (const k of newKeys(ch.jg_submitted.oldValue, ch.jg_submitted.newValue)) {
+        A().event('apply', 'Application submitted and confirmed by the site', { posting: k }, 'success');
+      }
+      if (ch.jg_pa_attached && ch.jg_pa_attached.newValue) {
+        const o = ch.jg_pa_attached.oldValue || {}, n = ch.jg_pa_attached.newValue;
+        for (const tab of Object.keys(n)) for (const kind of Object.keys(n[tab] || {})) {
+          if (!(o[tab] && o[tab][kind])) A().event('attach', (kind === 'cv' ? 'CV' : 'Cover letter') + ' attached when its upload field appeared', { tab }, 'success');
+        }
+      }
+      if (ch.jg_pending_attach) {
+        for (const tab of newKeys(ch.jg_pending_attach.oldValue, ch.jg_pending_attach.newValue)) {
+          const e = ch.jg_pending_attach.newValue[tab];
+          A().event('attach', 'Waiting for the upload field: ' + Object.keys((e && e.docs) || {}).join(' and '), { tab, site: e && e.host }, 'warning');
+        }
+      }
+      if (ch.jg_last_tailored_for && ch.jg_last_tailored_for.newValue) {
+        const v = ch.jg_last_tailored_for.newValue;
+        A().event('tailor', 'Tailored: ' + (v.title || 'a job'), { url: v.url }, 'success');
+      }
+      if (ch.jg_autopilot_last && ch.jg_autopilot_last.newValue) {
+        A().event('autopilot', 'Autopilot run finished', ch.jg_autopilot_last.newValue);
+      }
+    } catch (e) {}
+  });
+} catch (e) {}
+
+// THE TOOLBAR ICON OPENS THE POPUP, as it always did. A side panel was
+// tried on 28 Oct and taken out again on 2 Nov at your request; this
+// undoes the panel setting Chrome kept from that version.
+try {
+  if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
+    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(() => {});
+  }
+} catch (e) {}
+
+// A tailored CV or letter that could not attach yet waits for its upload
+// field on the job's tab.
+try {
+  importScripts('pending-attach.js');
+} catch (e) {
+  console.warn('[ATS Tailor] pending attach load failed:', e && e.message);
+}
+
+// Apply for me: is the posting still open, and Greenhouse's question list.
+try {
+  importScripts('posting-check.js');
+} catch (e) {
+  console.warn('[ATS Tailor] posting check load failed:', e && e.message);
+}
+
+// Daily Job Search: the optional morning fetch from the boards.
+try {
+  importScripts('daily-job-search-engine.js', 'job-board-api.js', 'daily-job-fetch.js', 'euro-top-tech.js', 'daily-job-auto.js', 'search-collect.js');
+} catch (e) {
+  console.warn('[ATS Tailor] daily job search load failed:', e && e.message);
+}
+
+// Autopilot: find jobs that fit, then send them to Bulk Apply.
+try {
+  importScripts('ghost-jobs.js');
+  // Who may apply, languages and closing dates. Its own try: Autopilot
+  // runs without it, only without those checks.
+  try { importScripts('autofill-core.js', 'posting-gates.js'); } catch (e) { console.warn('[ATS Tailor] posting gates load failed:', e && e.message); }
+  importScripts('keyword-taxonomy.js', 'jd-requirements.js', 'job-match.js', 'starter-companies.js', 'named-employers.js', 'my-search-list.js', 'autopilot.js');
+} catch (e) {
+  console.warn('[ATS Tailor] autopilot load failed:', e && e.message);
 }
 
 // ============ AUTO-TRIGGER ATS DETECTION ============
@@ -75,7 +221,16 @@ const ATS_PLATFORMS = {
   'peopleclick.com': 'PeopleClick',
   'ukg.com': 'UKG',
   'jobs.ukg.com': 'UKG',
+  'ukg.net': 'UKG',
+  'eightfold.ai': 'Eightfold',
+  'clearcompany.com': 'ClearCompany',
+  'hrmdirect.com': 'ClearCompany',
   'recruiting.paylocity.com': 'Paylocity',
+  'homerun.co': 'Homerun',
+  'catsone.com': 'CATS',
+  'careerpuck.com': 'CareerPuck',
+  'join.com': 'JOIN',
+  'hire.trakstar.com': 'Trakstar Hire',
   'ceipal.com': 'Ceipal',
   'zohorecruit.com': 'Zoho Recruit',
   'jobs.personio.com': 'Personio',
@@ -197,6 +352,13 @@ async function handleAutoTrigger(tabId, url) {
       return;
     }
 
+    // A Bulk Apply tab is tailored by its runner; a second run here would
+    // race it for the same upload fields.
+    if (typeof BulkController !== 'undefined' && await BulkController.isBulkTab(tabId)) {
+      console.log('[ATS Tailor] Bulk Apply tab, auto-trigger stands aside:', tabId);
+      return;
+    }
+
     // Check if auto-trigger is enabled
     const enabled = await isAutoTriggerEnabled();
     if (!enabled) {
@@ -262,6 +424,38 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === 'complete' && tab.url) {
     handleAutoTrigger(tabId, tab.url);
   }
+});
+
+// ORACLE ON AN EMPLOYER'S OWN DOMAIN (Dell, 6 Dec 2026): the job page was
+// enterpriseplatform.dell.com, which no content-script match covers, so
+// Job Genie never loaded there: no job read, no tailoring, no autofill.
+// Oracle's candidate site is known by its path on any domain; the page
+// scripts are loaded there once, the same files the manifest loads.
+const ORACLE_CX_PATH = /^\/hcmUI\/CandidateExperience\//i;
+async function ensureJobGenieOnOwnDomainOracle(tabId, url) {
+  let u;
+  try { u = new URL(url); } catch (e) { return; }
+  if (u.protocol !== 'https:' || !ORACLE_CX_PATH.test(u.pathname)) return;
+  if (/(?:^|\.)(?:oraclecloud\.(?:com|eu)|oracle\.com)$/i.test(u.hostname)) return; // loaded by the manifest
+  if (_isAutofillBlockedUrl(url)) return;
+  try {
+    const [probe] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: () => {
+      if (window.__jgOwnDomainLoaded) return true;
+      window.__jgOwnDomainLoaded = true;
+      return false;
+    } });
+    if (probe && probe.result) return;
+    const main = (chrome.runtime.getManifest().content_scripts || [])[0];
+    if (!main || !main.js) return;
+    if (main.css && main.css.length) await chrome.scripting.insertCSS({ target: { tabId, frameIds: [0] }, files: main.css }).catch(() => {});
+    await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: main.js });
+    console.log('[ATS Tailor] Oracle candidate site on its own domain, page scripts loaded:', u.hostname);
+  } catch (e) {
+    console.warn('[ATS Tailor] Could not load page scripts on', u.hostname, e && e.message);
+  }
+}
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status === 'complete' && tab && tab.url) ensureJobGenieOnOwnDomainOracle(tabId, tab.url);
 });
 
 // Listen for tab activation - Auto-trigger when switching to ATS tab
@@ -380,8 +574,134 @@ async function processNextBulkJob() {
   }
 }
 
+// GMAIL READ-ONLY CONNECT, run here so it finishes when the popup closes
+// behind Google's sign-in window (23 Nov). Only the extension's own pages.
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || message.action !== 'JG_MAILBOX_CONNECT') return;
+  if (sender.id !== chrome.runtime.id || sender.tab) return;
+  (async () => {
+    try {
+      if (typeof MailboxCodes === 'undefined') { sendResponse({ ok: false, error: 'The Gmail reader did not load: reload Job Genie.' }); return; }
+      await MailboxCodes.connect();
+      sendResponse({ ok: true });
+    } catch (e) { sendResponse({ ok: false, error: String(e && e.message || e) }); }
+  })();
+  return true;
+});
+
 // Keep service worker alive and handle messages
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.action === 'JG_APOLLO_BROWSER_LOOKUP') {
+    // Only our popup may start a lookup, never a website/content script.
+    // popup.html itself or a Bulk Apply runner (popup.html?bulkTab=...).
+    const page = String(sender.url || '').split(/[?#]/)[0];
+    if (sender.id !== chrome.runtime.id || page !== chrome.runtime.getURL('popup.html')) {
+      sendResponse({ ok: false, results: [], reason: 'unauthorized' });
+      return false;
+    }
+    if (typeof ApolloBrowser === 'undefined') {
+      sendResponse({ ok: false, results: [], reason: 'apollo-browser-unavailable' });
+      return false;
+    }
+    const ctx = {};
+    for (const key of ['company', 'title', 'location', 'domain', 'url', 'jobId']) {
+      ctx[key] = String(message.context?.[key] || '').slice(0, 2000);
+    }
+    // Addresses already written to at this employer, never chosen again.
+    ctx.avoid = (Array.isArray(message.context?.avoid) ? message.context.avoid : [])
+      .map((e) => String(e || '').toLowerCase().trim()).filter((e) => /^[^\s@]{1,64}@[^\s@]{1,190}$/.test(e)).slice(0, 60);
+    ApolloBrowser.lookup(ctx).then(sendResponse, () => sendResponse({ ok: false, results: [], reason: 'apollo-browser-unavailable' }));
+    return true;
+  }
+  // ============ APPLY FOR ME: POSTING STILL OPEN? ============
+  if (message && message.action === 'JG_POSTING_CHECK' && typeof PostingCheck !== 'undefined') {
+    PostingCheck.check(message.url, null, { text: typeof message.text === 'string' ? message.text.slice(0, 60000) : '' })
+      .then((r) => sendResponse(r), () => sendResponse({ live: null }));
+    return true;
+  }
+
+  // ============ THE FULL POSTING TEXT, FROM THE BOARD'S FEED ============
+  if (message && message.action === 'JG_POSTING_TEXT' && typeof PostingCheck !== 'undefined') {
+    PostingCheck.text(message.url, message.links).then((r) => sendResponse(r), (e) => sendResponse({ ok: false, reason: String(e && e.message || e) }));
+    return true;
+  }
+
+  // ============ THE EMPLOYER'S NAME, FROM THE JOB BOARD ============
+  if (message && message.action === 'JG_COMPANY_NAME' && typeof PostingCheck !== 'undefined') {
+    PostingCheck.company(message.url, message.links).then((r) => sendResponse(r), () => sendResponse({ name: '' }));
+    return true;
+  }
+
+  // ============ DAILY JOB SEARCH: A SEARCH TAB THAT HAS BEEN READ ============
+  if (message && message.action === 'JG_SEARCH_TAB_DONE') {
+    const tabId = sender && sender.tab && sender.tab.id;
+    chrome.storage.local.get(['jg_daily_search_tabs']).then(async (r) => {
+      const list = (r && r.jg_daily_search_tabs) || [];
+      if (!tabId || !list.includes(tabId)) { sendResponse({ closed: false }); return; }
+      await chrome.storage.local.set({ jg_daily_search_tabs: list.filter((x) => x !== tabId) });
+      try { await chrome.tabs.remove(tabId); } catch (e) {}
+      sendResponse({ closed: true });
+    }, () => sendResponse({ closed: false }));
+    return true;
+  }
+
+  // ============ YOUR PROFILE, FOR A PAGE THAT HAS NONE SAVED ============
+  if (message && message.action === 'JG_PROFILE_GET' && typeof Autopilot !== 'undefined') {
+    chrome.storage.local.get(['ats_session'])
+      .then((r) => Autopilot.loadProfile(null, r && r.ats_session))
+      .then((p) => sendResponse({ profile: p || null }), () => sendResponse({ profile: null }));
+    return true;
+  }
+
+  // ============ AUTOPILOT ============
+  if (message && message.action === 'JG_AUTOPILOT_RUN' && typeof Autopilot !== 'undefined') {
+    const p = Autopilot.run({ limit: message.limit, profile: message.profile });
+    p.then((r) => sendResponse(r || { ok: true }), (e) => sendResponse({ ok: false, reason: String(e && e.message || e) }));
+    return true;
+  }
+
+  // Every search read in the background, and its Stop.
+  if (message && message.action === 'JG_COLLECT_START' && typeof SearchCollect !== 'undefined') {
+    const busy = SearchCollect.isRunning();
+    SearchCollect.run({ searches: message.searches, restart: !!message.restart })
+      .catch((e) => console.warn('[Daily Job Search] collect failed:', e && e.message));
+    sendResponse({ ok: true, busy });
+    return false;
+  }
+  if (message && message.action === 'JG_COLLECT_STOP' && typeof SearchCollect !== 'undefined') {
+    sendResponse({ ok: true, running: SearchCollect.stop() });
+    return false;
+  }
+
+  // Stop for Apply for me: ends the job search, and the applying with it.
+  if (message && message.action === 'JG_AUTOPILOT_STOP') {
+    const searching = typeof Autopilot !== 'undefined' ? Autopilot.stop() : false;
+    sendResponse({ ok: true, searching });
+    return false;
+  }
+
+  // ============ DAILY JOB SEARCH, MORNING FETCH ============
+  if (message && (message.action === 'JG_DAILY_SCHEDULE' || message.action === 'JG_DAILY_RUN_NOW' || message.action === 'JG_DAILY_CLEAR_BADGE')
+    && typeof DailyJobAuto !== 'undefined') {
+    const p = message.action === 'JG_DAILY_SCHEDULE' ? DailyJobAuto.schedule()
+      : message.action === 'JG_DAILY_RUN_NOW' ? DailyJobAuto.run().then(() => ({ ok: true }))
+        : DailyJobAuto.clearBadge().then(() => ({ ok: true }));
+    p.then((r) => sendResponse(r || { ok: true }), (e) => sendResponse({ error: String(e && e.message || e) }));
+    return true;
+  }
+
+  // ============ BULK APPLY ============
+  if (message && typeof message.action === 'string' && message.action.indexOf('JG_BULK_') === 0
+    && typeof BulkController !== 'undefined') {
+    const tabId = sender && sender.tab && sender.tab.id;
+    let p;
+    if (message.action === 'JG_BULK_RESULT') p = BulkController.onResult(message.jobId, message.result, tabId).then(() => ({ ok: true }));
+    else if (message.action === 'JG_BULK_IS_BULK_TAB') p = BulkController.isBulkTab(tabId).then((bulk) => ({ bulk }));
+    else p = BulkController.handle(message);
+    p.then((r) => sendResponse(r || { ok: true }), (e) => sendResponse({ error: String(e && e.message || e) }));
+    return true;
+  }
+
   if (message.action === 'keepAlive') {
     sendResponse({ status: 'alive' });
     return true;
@@ -403,6 +723,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const ALLOWED = [
         /^https:\/\/boards-api\.greenhouse\.io\/v1\/boards\//,
         /^https:\/\/[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com\/wday\/cxs\//i,
+        /^https:\/\/[a-z0-9-]+\.fa(?:\.[a-z0-9-]+)?\.oraclecloud\.(?:com|eu)\/hcmRestApi\/resources\/latest\/recruitingCEJobRequisitionDetails\?/i,
+        // The same feed on an employer's own domain (enterpriseplatform.dell.com).
+        /^https:\/\/[a-z0-9.-]+\/hcmRestApi\/resources\/latest\/recruitingCEJobRequisitionDetails\?expand=all&onlyData=true&finder=ById;Id=%22\d+%22,siteNumber=[A-Za-z0-9_%-]+$/i,
       ];
       if (!ALLOWED.some((re) => re.test(message.url))) {
         sendResponse({ ok: false, error: 'url not allowed' });
@@ -448,6 +771,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   
+  // A form in a frame asks whether LazyApply is filling the page around it.
+  if (message.action === 'JG_LAZY_ASK') {
+    const tabId = sender && sender.tab && sender.tab.id;
+    if (!tabId) { sendResponse({ running: false }); return true; }
+    chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: () => !!(window.JGLazy ? window.JGLazy.running() : Date.now() - Number(document.documentElement.getAttribute('data-lazyapply-run') || 0) < 70000) })
+      .then((r) => sendResponse({ running: !!(r && r[0] && r[0].result) }), () => sendResponse({ running: false }));
+    return true;
+  }
+
   // Open the extension popup when automation starts
   if (message.action === 'openPopup') {
     chrome.action.setBadgeText({ text: '⚙️' });
@@ -494,11 +826,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // Handle Workday credentials update
   if (message.action === 'UPDATE_WORKDAY_CREDENTIALS') {
-    chrome.storage.local.set({
-      workday_email: message.email,
-      workday_password: message.password,
-      workday_verify_password: message.verifyPassword || message.password
-    });
+    // The password is never kept in plain text: it is saved sealed by the
+    // page (vault.js). Only the email is kept here.
+    if (message.email) chrome.storage.local.set({ workday_email: message.email });
     sendResponse({ status: 'updated' });
     return true;
   }
@@ -519,15 +849,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     });
     
+    // The popup's answer goes back to the page, so its banner says what
+    // really happened (started, already done, another tab) rather than
+    // "Tailoring…" for ever.
     chrome.runtime.sendMessage({
       action: 'POPUP_TRIGGER_EXTRACT_APPLY',
       jobInfo: message.jobInfo,
       showButtonAnimation: message.showButtonAnimation !== false
+    }).then((r) => {
+      sendResponse({ status: (r && r.status) || 'queued' });
     }).catch(() => {
       console.log('[ATS Tailor Background] Popup not open, stored pending trigger');
+      sendResponse({ status: 'queued' });
     });
-    
-    sendResponse({ status: 'queued' });
     return true;
   }
   
@@ -809,13 +1143,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   // ============ AI PAGE AUTOFILL INJECTION (Jobright v1.5.4 engine) ============
   if (message.action === 'JG_AUTOFILL_INJECT') {
-    const tabId = sender?.tab?.id;
+    // From a page, its own tab; from the popup (after tailoring), the
+    // job's tab it names.
+    const tabId = sender?.tab?.id || (sender?.id === chrome.runtime.id && !sender?.tab && Number(message.tabId)) || null;
     if (!tabId) {
       sendResponse({ ok: false, error: 'no-tab' });
       return true;
     }
     injectAutofillEngine(tabId)
-      .then((r) => sendResponse({ ok: true, ...r }))
+      .then((r) => sendResponse({ ok: r?.injected === true, ...r }))
       .catch((e) => sendResponse({ ok: false, error: String(e && e.message || e) }));
     return true;
   }
@@ -831,17 +1167,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 const AUTOFILL_SCRIPT_ID = 'jg-autofill-engine-v1_5_4';
 const AUTOFILL_STYLE_ID = 'jg-autofill-engine-v1_5_4-css';
-const AUTOFILL_VENDOR_FILES = [
-  'autofill-engine/jg-gate.js',
-  'autofill-engine/ua-enhancement.js',
-  'autofill-engine/constants.js',
-  'autofill-engine/filler.js',
-  'autofill-engine/contents.js',
-];
-const AUTOFILL_VENDOR_CSS = [
-  'autofill-engine/inter.css',
-  'autofill-engine/contents.css',
-];
+const AUTOFILL_VENDOR_FILES = ['lazyapply-sync.js', 'audit-log.js', 'ats-platforms.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'job-key.js', 'workday-engine.js', 'workday-steps.js', 'autofill-runner.js'];
+const AUTOFILL_VENDOR_CSS = [];
 
 // Hosts where the 7.5 MB vendor bundle would crash heavy SPAs.  Mirror of
 // the EXCLUDE_MATCHES list used for static registration.
@@ -866,7 +1193,12 @@ const AUTOFILL_DENYLIST_HOSTS = [
 function _isAutofillBlockedUrl(url) {
   if (!url) return true;
   try {
-    const host = new URL(url).hostname;
+    const u = new URL(url);
+    const host = u.hostname;
+    // A Google Form may be a job application: the page script decides that
+    // from the form's own title (autofill-controller.js), so its forms are
+    // not refused here. The rest of docs.google.com stays blocked.
+    if (host === 'docs.google.com' && /^\/forms\/(?:u\/\d+\/)?d\//.test(u.pathname)) return false;
     return AUTOFILL_DENYLIST_HOSTS.some((h) => host === h || host.endsWith('.' + h));
   } catch (e) {
     return true;
@@ -906,7 +1238,7 @@ async function injectAutofillEngine(tabId) {
   }
 
   try {
-    await chrome.scripting.insertCSS({
+    if (AUTOFILL_VENDOR_CSS.length) await chrome.scripting.insertCSS({
       target: { tabId, allFrames: true },
       files: AUTOFILL_VENDOR_CSS,
     });
@@ -914,7 +1246,7 @@ async function injectAutofillEngine(tabId) {
     console.warn('[JG-Autofill] CSS insert failed:', e.message);
   }
   await chrome.scripting.executeScript({
-    target: { tabId, allFrames: false },
+    target: { tabId, allFrames: true },
     files: AUTOFILL_VENDOR_FILES,
     world: 'ISOLATED',
   });
@@ -929,6 +1261,7 @@ async function registerAutofillContentScripts() {
     'https://*.greenhouse.io/*',
     'https://*.workday.com/*',
     'https://*.myworkdayjobs.com/*',
+    'https://*.myworkdaysite.com/*',
     'https://*.smartrecruiters.com/*',
     'https://*.bullhornstaffing.com/*',
     'https://*.bullhorn.com/*',
@@ -949,10 +1282,17 @@ async function registerAutofillContentScripts() {
     'https://*.adp.com/*',
     'https://*.csod.com/*',
     'https://*.ukg.com/*',
+    'https://*.ultipro.com/*',
+    'https://*.ukg.net/*',
+    'https://*.eightfold.ai/*',
+    'https://*.clearcompany.com/*',
+    'https://*.hrmdirect.com/*',
     'https://*.paylocity.com/*',
     'https://*.zohorecruit.com/*',
     'https://*.personio.com/*',
     'https://*.metacareers.com/*',
+    'https://*.careerplug.com/*',
+    'https://*.amazon.jobs/*',
     'https://*.netflix.net/*',
     // career sub-paths on major employers
     'https://*.google.com/about/careers/*',
@@ -962,6 +1302,7 @@ async function registerAutofillContentScripts() {
     'https://*.apple.com/careers/*',
     'https://*.salesforce.com/company/careers/*',
     'https://*.stripe.com/jobs/*',
+    'https://*.stripe.com/careers/*',
     'https://*.tiktok.com/careers/*',
     // Generic apply-page heuristic: many ATS embed under /apply or /job paths.
     // We can't safely match these without overmatching, so keep the host list
@@ -996,7 +1337,7 @@ async function registerAutofillContentScripts() {
     matches: ATS_MATCHES,
     excludeMatches: EXCLUDE_MATCHES,
     runAt: 'document_idle',
-    allFrames: false,
+    allFrames: true,
     persistAcrossSessions: true,
   };
 
@@ -1039,7 +1380,7 @@ const LINKEDIN_SCRIPT_ID = 'jg-linkedin-autofill';
 async function _registerSiteFiller(id, files, matches, allFrames) {
   const scriptDef = {
     id,
-    js: ['autofill-core.js'].concat(files),
+    js: ['lazyapply-sync.js', 'audit-log.js', 'autofill-core.js'].concat(files.filter((f) => f !== 'lazyapply-sync.js' && f !== 'autofill-core.js')),
     matches,
     runAt: 'document_idle',
     allFrames: !!allFrames,
@@ -1091,9 +1432,9 @@ async function _injectIntoOpenTabs(files, urlPatterns, allFrames) {
   }
 }
 
-const INDEED_FILES = ['autofill-core.js', 'indeed-autofill.js'];
+const INDEED_FILES = ['lazyapply-sync.js', 'autofill-core.js', 'indeed-autofill.js'];
 const INDEED_MATCHES = ['https://*.indeed.com/*', 'https://smartapply.indeed.com/*'];
-const LINKEDIN_FILES = ['autofill-core.js', 'linkedin-autofill.js'];
+const LINKEDIN_FILES = ['lazyapply-sync.js', 'autofill-core.js', 'linkedin-autofill.js'];
 const LINKEDIN_MATCHES = ['https://*.linkedin.com/*'];
 
 // Indeed rides the MASTER autofill toggle.
@@ -1218,7 +1559,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const r = await CareersAddressFinder.find({
         companyName: message.companyName || '',
         jdUrl: message.jdUrl || '',
-        maxPages: 4,
+        orgUrl: message.orgUrl || '',
+        maxPages: 8,
       });
       console.log('[JG-Careers] lookup:', message.companyName, '->', r.email || '(none)');
       sendResponse({ ok: true, ...r });
@@ -1228,3 +1570,62 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   })();
   return true;   // async response
 });
+
+// A NAMED PERSON'S ADDRESS FROM THE EMPLOYER'S OWN FORMAT. Free, no key.
+// Runs here because it reads the employer's pages and search snippets
+// cross-origin. The learned format is kept per domain for a month, so the
+// next application to the same employer needs no requests at all; a miss
+// is kept for a day, so a company with nothing published is not re-read
+// on every application.
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || message.action !== 'JG_FIND_EMAIL_FORMAT') return;
+  (async () => {
+    try {
+      if (typeof EmailFormatFinder === 'undefined') {
+        sendResponse({ ok: false, error: 'finder-unavailable' });
+        return;
+      }
+      let domain = String(message.domain || '').toLowerCase().replace(/^www\./, '');
+      // On an ATS page the employer's site is declared in the posting's
+      // JSON-LD, never guessed from the company name.
+      if (!domain && message.jdUrl && typeof CareersAddressFinder !== 'undefined') {
+        try {
+          const r = await fetch(message.jdUrl, { credentials: 'omit' });
+          const html = r.ok ? await r.text() : '';
+          const u = CareersAddressFinder.employerUrls(html)[0];
+          if (u) domain = new URL(u).hostname.replace(/^(www|jobs|careers|apply)\./i, '').toLowerCase();
+        } catch (e) {}
+      }
+      if (!domain) { sendResponse({ ok: true, email: '', status: 'no-domain' }); return; }
+
+      const KEY = 'email_format_cache';
+      const store = await new Promise((r) => chrome.storage.local.get([KEY], (x) => r((x && x[KEY]) || {})));
+      const hit = store[domain];
+      const people = Array.isArray(message.people) ? message.people : [];
+      const who = people.find((p) => p && EmailFormatFinder.splitName(p.name));
+      if (hit && hit.format && Date.now() - hit.at < 30 * 86400000 && who) {
+        sendResponse({ ok: true, email: EmailFormatFinder.buildAddress(hit.format, who.name, domain),
+          name: who.name, title: who.title || '', tier: who.tier || '', format: hit.format,
+          evidence: hit.evidence || [], status: 'format-matched', verification: 'format-matched',
+          requiresReview: true, cached: true, domain });
+        return;
+      }
+      if (hit && !hit.format && Date.now() - hit.at < 86400000) {
+        sendResponse({ ok: true, email: '', status: hit.status || 'no-format-evidence', cached: true, domain });
+        return;
+      }
+      const r = await EmailFormatFinder.find({ domain, people, budgetMs: 20000 });
+      if (r.status !== 'no-person') {
+        // One person's Gravatar is not the company's format: only a format
+        // two published addresses agreed on is kept for the next person.
+        store[domain] = { at: Date.now(), format: r.email && r.status === 'format-matched' ? r.format : '', evidence: r.evidence || [], status: r.status };
+        try { await chrome.storage.local.set({ [KEY]: store }); } catch (e) {}
+      }
+      sendResponse({ ok: true, domain, ...r });
+    } catch (e) {
+      sendResponse({ ok: false, error: String((e && e.message) || e) });
+    }
+  })();
+  return true;
+});
+

@@ -35,6 +35,25 @@
     return true;
   }
 
+  // The document or shadow root a field lives in (fields inside page
+  // components have their labels there too).
+  function _rootOf(el) {
+    try { const r = el.getRootNode && el.getRootNode(); if (r && r.querySelector) return r; } catch (e) {}
+    return el.ownerDocument;
+  }
+  // Fields inside page components (open shadow roots) as well as the page.
+  function _deepAll(scope, sel) {
+    const core = global.AutofillCore;
+    if (core && core.deepQueryAll) return core.deepQueryAll(scope, sel);
+    const out = [];
+    const walk = (root) => {
+      try { out.push(...root.querySelectorAll(sel)); } catch (e) {}
+      try { for (const el of root.querySelectorAll('*')) if (el.shadowRoot) walk(el.shadowRoot); } catch (e) {}
+    };
+    walk(scope);
+    return out;
+  }
+
   // ---- is this field required? Check the many ways ATS platforms mark it ----
   function _isRequired(el) {
     if (el.required) return true;
@@ -53,7 +72,7 @@
   function _findLabel(el) {
     // 1. <label for="id">
     if (el.id) {
-      const lbl = el.ownerDocument.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      const lbl = _rootOf(el).querySelector(`label[for="${CSS.escape(el.id)}"]`);
       if (lbl && lbl.textContent.trim()) return lbl.textContent.trim();
     }
     // 2. wrapping <label>
@@ -63,13 +82,13 @@
     if (el.getAttribute('aria-label')) return el.getAttribute('aria-label').trim();
     const labelledBy = el.getAttribute('aria-labelledby');
     if (labelledBy) {
-      const ref = el.ownerDocument.getElementById(labelledBy);
+      const ref = (_rootOf(el).getElementById && _rootOf(el).getElementById(labelledBy)) || el.ownerDocument.getElementById(labelledBy);
       if (ref && ref.textContent.trim()) return ref.textContent.trim();
     }
     // 4. preceding label-ish element
     const prev = el.previousElementSibling;
     if (prev && /label|span|div|p/i.test(prev.tagName) && prev.textContent.trim()) {
-      return prev.textContent.trim().slice(0, 80);
+      return prev.textContent.trim().replace(/\s+/g, ' ').slice(0, 300);
     }
     // 5. placeholder / name as last resort
     return (el.getAttribute('placeholder') || el.name || el.id || 'Unnamed field').trim();
@@ -96,7 +115,7 @@
     // react-select style: an element whose class mentions singleValue /
     // selected shows the chosen option's text.
     const valueEl = box.querySelector(
-      '[class*="singleValue" i], [class*="single-value" i], [class*="selectedValue" i], [class*="selected-option" i]'
+      '[class*="singleValue" i], [class*="single-value" i], [class*="selectedValue" i], [class*="selected-option" i], [class*="multi-value__label" i], [class*="multiValue" i]'
     );
     if (valueEl && valueEl.textContent.trim()) return true;
     // Generic: aria-activedescendant or a non-placeholder rendered value.
@@ -123,7 +142,7 @@
       // for a required radio/checkbox GROUP, check if any in the group is checked
       const name = el.name;
       if (name) {
-        const group = el.ownerDocument.querySelectorAll(
+        const group = _rootOf(el).querySelectorAll(
           `input[name="${CSS.escape(name)}"]`
         );
         return ![...group].some((g) => g.checked);
@@ -142,14 +161,16 @@
     return true;
   }
 
-  function checkRequiredFields(root) {
+  // The required fields still empty, as the elements themselves. Kept
+  // apart from checkRequiredFields so its report stays plain data (it is
+  // passed between pages); the page guide outlines these.
+  function missingElements(root) {
     const doc = root || document;
-    const fields = [...doc.querySelectorAll('input, select, textarea')];
+    const fields = _deepAll(doc, 'input, select, textarea');
     const seenRadioGroups = new Set();
+    const out = [];
     let total = 0;
-    let filled = 0;
-    const missing = [];
-
+    const core = global.AutofillCore;
     for (const el of fields) {
       // de-dupe radio/checkbox groups by name
       if ((el.type === 'radio' || el.type === 'checkbox') && el.name) {
@@ -158,16 +179,20 @@
       }
       if (!_isVisible(el)) continue;
       if (!_isRequired(el)) continue;
+      // A bot trap is not a question: never flagged.
+      if (core && core.isTrapField && core.isTrapField(el, _findLabel(el))) continue;
       total++;
-      if (_isEmpty(el)) {
-        missing.push({
-          label: _findLabel(el).replace(/\s*[*＊]\s*$/, '').slice(0, 80),
-          type: el.type || el.tagName.toLowerCase(),
-        });
-      } else {
-        filled++;
-      }
+      if (_isEmpty(el)) out.push({ el, label: _findLabel(el).replace(/\s+/g, ' ').replace(/\s*[*＊]\s*$/, '').slice(0, 300), type: el.type || el.tagName.toLowerCase() });
     }
+    out.total = total;
+    return out;
+  }
+
+  function checkRequiredFields(root) {
+    const found = missingElements(root);
+    const total = found.total;
+    const missing = found.map((m) => ({ label: m.label, type: m.type }));
+    const filled = total - missing.length;
 
     return {
       complete: missing.length === 0 && total > 0,
@@ -188,7 +213,7 @@
     return `⚠️ ${report.missing.length} required field(s) still empty: ${names}${more}`;
   }
 
-  global.ApplicationValidator = { checkRequiredFields, summarise };
+  global.ApplicationValidator = { checkRequiredFields, missingElements, summarise };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = global.ApplicationValidator;
   }

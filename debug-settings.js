@@ -364,7 +364,7 @@
       chrome.storage.local.get(null, result => {
         // Filter out sensitive data and format
         const safeState = {};
-        const sensitiveKeys = ['ats_session', 'workday_password', 'workday_verify_password'];
+        const sensitiveKeys = ['ats_session', 'workday_password', 'workday_verify_password', 'jg_ats_account', 'ua_profile'];
         
         for (const [key, value] of Object.entries(result)) {
           if (sensitiveKeys.includes(key)) {

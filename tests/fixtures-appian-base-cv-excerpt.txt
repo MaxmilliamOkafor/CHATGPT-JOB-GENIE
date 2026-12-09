@@ -1,0 +1,22 @@
+MAXMILLIAM OKAFOR
+
+PROFESSIONAL EXPERIENCE
+Collected requirements from nine stakeholder groups for a data warehouse migration, authored the
+specification and test scripts, and led acceptance testing across three releases that went live without a
+defect.
+Trained 24 analysts across the London and Belfast offices in SQL and Power BI, reducing turnaround on
+routine data requests to same day.
+
+PROJECTS
+SIGNALDESK
+Python, LLMs (RAG), Kafka, FastAPI, React, AWS
+• Streams live financial news and filings through an LLM that extracts ticker level sentiment.
+Live demo: maxmilliamokafor.github.io/signaldesk | Code: github.com/MaxmilliamOkafor/signaldesk
+DRIFTGUARD
+Python, MLflow, Evidently, Docker, Kubernetes, GitHub Action
+• Open source framework that detects data and concept drift in a deployed model, then retrains.
+Live demo: maxmilliamokafor.github.io/driftguard | Code: github.com/MaxmilliamOkafor/driftguard
+LEDGERLENS
+Python, XGBoost, SHAP, FastAPI, Fairlearn, Docker
+• Credit risk API that returns the reasons behind every score alongside a fairness audit.
+Live demo: maxmilliamokafor.github.io/ledgerlens | Code: github.com/MaxmilliamOkafor/ledgerlens

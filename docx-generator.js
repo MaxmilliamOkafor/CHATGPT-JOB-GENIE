@@ -70,8 +70,16 @@
   const FONT = 'Calibri';
 
   // ---- XML helpers -----------------------------------------------------
+  // INVISIBLE CHARACTERS OUT. Zero-width spaces and joiners, soft
+  // hyphens, direction marks and byte-order marks arrive in AI output and
+  // in text pasted from PDFs and web pages. A reader never sees them, but
+  // an ATS keyword search does: "Py\u200Bthon" is not "Python". Odd
+  // spaces (no-break, narrow, thin) become plain spaces.
   function xmlEscape(s) {
     return String(s == null ? '' : s)
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u00AD]/g, '')
+      .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
@@ -181,29 +189,33 @@
   function normalizePhoneToken(seg) {
     const raw = String(seg || '');
     const cleaned = raw.replace(/[^\d+]/g, '');
-    if (!/\d{7,}/.test(cleaned)) return seg; // not a phone
+    if (!/\d{7,}/.test(cleaned)) return raw.trim();     // not a phone
 
     // MEASURED AGAINST BOTH PARSERS, NOT ONE.
     //
-    // An earlier version of this emitted "+353: 0874261508". The colon
-    // was chosen because OpenResume's rule,
-    // /\(?\d{3}\)?[\s-]?\d{3}[\s-]?\d{4}/, then extracts a clean
-    // "0874261508" instead of running through the country code. That was
-    // right about OpenResume and wrong about everything else:
-    // libphonenumber, which is what Workday and Greenhouse validate
-    // phone fields with, REJECTS that string under IE, DE, GB, US and
-    // with no region set. Optimising for the parser I could read the
-    // source of, and never testing the validator the real portals use.
+    // Passing the number through untouched was defended as never
+    // inventing a digit. It costs the number entirely: a contact line
+    // reading "+353 874261508" is scanned by OpenResume's published
+    // rule, /\(?\d{3}\)?[\s-]?\d{3}[\s-]?\d{4}/, which finds NOTHING --
+    // so the CV goes out with no extractable phone number on it. An
+    // earlier attempt emitted "+353: 0874261508", which OpenResume
+    // reads correctly and libphonenumber -- what Workday and Greenhouse
+    // actually validate phone fields with -- rejects under IE, DE, GB,
+    // US and with no region set.
     //
     //   "+353: 0874261508"     OpenResume "0874261508"   libphonenumber FAILS
     //   "+353 0874261508"      OpenResume "353 0874261"  a WRONG number
+    //   "+353 874261508"       OpenResume no match       no phone at all
     //   "+353 087 426 1508"    OpenResume "087 426 1508" libphonenumber valid
     //
     // Three things are each load-bearing. The TRUNK ZERO makes the
-    // national number ten digits, which a 3-3-4 rule needs. The SPACE
-    // after the country code keeps it readable and dialable. And the
-    // GROUPING inside the national part is what stops the match spanning
-    // the country code: without those spaces the regex takes
+    // national number ten digits, which a 3-3-4 rule needs -- and it is
+    // that country's own national notation, not an invented digit: it
+    // is added only where the country code is known AND the national
+    // part is exactly the length that country's numbers are. The SPACE
+    // after the country code keeps the number readable and dialable.
+    // And the GROUPING inside the national part is what stops the match
+    // spanning the country code: without those spaces the regex takes
     // "353 0874261" and a recruiter calls a number that is not yours.
     const D = { 353: 9, 44: 10, 33: 9, 61: 9, 91: 10 };
 
@@ -212,24 +224,141 @@
       const cc = m[1];
       let national = m[2].replace(/\D/g, '');
       if (national.length >= 7) {
-        if (national.charAt(0) !== '0' && D[cc] === national.length) national = '0' + national;
-        // 3-3-rest, so the first two groups can never merge with the
-        // country code in front of them.
-        const grouped = national.length > 6
-          ? national.slice(0, 3) + ' ' + national.slice(3, 6) + ' ' + national.slice(6)
-          : national;
+        // YOUR NUMBER AS YOU WRITE IT (4 Dec 2026, Max: "+353 87 426 1508"
+        // on every copy). After the country code the trunk zero goes, the
+        // way the number is dialled from abroad and the way the PDF prints
+        // it; nine digits group 2-3-4, ten 3-3-4.
+        void D;
+        if (national.charAt(0) === '0' && national.length > 7) national = national.slice(1);
+        const grouped = national.length === 9
+          ? national.slice(0, 2) + ' ' + national.slice(2, 5) + ' ' + national.slice(5)
+          : national.length > 6
+            ? national.slice(0, 3) + ' ' + national.slice(3, 6) + ' ' + national.slice(6)
+            : national;
         return '+' + cc + ' ' + grouped;
       }
     }
     // Already national and contiguous: leave it exactly as it is.
     if (/^\d{7,}$/.test(cleaned)) return cleaned;
-    return seg;
+    return raw.trim();
   }
 
   // Does this segment look like a phone number? (mostly digits + phone punct)
   function looksLikePhone(seg) {
     const s = String(seg || '').trim();
     return /^[+(]?[\d][\d\s:+()\-.]{6,}$/.test(s) && (s.match(/\d/g) || []).length >= 7;
+  }
+
+  // ---- the header in two lines -------------------------------------------
+  //
+  // The header had three items too many for its lines: "EU citizen, no
+  // visa sponsorship needed" was added to the end of the contact line and
+  // wrapped onto a line of its own, so the first thing a recruiter reads
+  // looked broken. The header now holds at most two lines that each fit
+  // the page:
+  //
+  //   Dublin, Ireland | Relocating to London, UK | +353 ... | Email: ...
+  //   https://linkedin.com/in/... | https://github.com/... | EU citizen, ...
+  //
+  // Measured with Calibri's own letter widths at the header's size, on an
+  // A4 page (the narrower of A4 and Letter). Shortened only as far as it
+  // must be, in this order: the country in the relocation note ("United
+  // Kingdom" to "UK"), the right-to-work wording (always keeping "no
+  // sponsorship needed"), then which line it sits on. The phone format,
+  // the "Email:" label and the links' https:// stay as they are: each is
+  // there so a job site reads the field.
+  const CALIBRI = { ' ': 226, a: 479, b: 525, c: 423, d: 525, e: 498, f: 305, g: 471, h: 525, i: 229, j: 239, k: 455, l: 229, m: 799,
+    n: 525, o: 527, p: 525, q: 525, r: 349, s: 391, t: 335, u: 525, v: 452, w: 715, x: 433, y: 453, z: 395,
+    A: 579, B: 544, C: 533, D: 615, E: 488, F: 459, G: 631, H: 623, I: 252, J: 319, K: 520, L: 420, M: 855, N: 646, O: 662,
+    P: 517, Q: 673, R: 543, S: 459, T: 487, U: 642, V: 567, W: 890, X: 519, Y: 487, Z: 468,
+    '0': 507, '1': 507, '2': 507, '3': 507, '4': 507, '5': 507, '6': 507, '7': 507, '8': 507, '9': 507,
+    '.': 252, ',': 250, ':': 268, ';': 268, '-': 306, '/': 386, '@': 899, '+': 498, '(': 303, ')': 303, '|': 460, '_': 498, '&': 682, "'": 221 };
+  const HEADER_WIDTH_PT = (11906 - 1800) / 20;      // A4 less the 900-twip margins
+  function textWidthPt(text, sz) {
+    let w = 0;
+    for (const ch of String(text || '')) w += CALIBRI[ch] || 520;
+    return w * (sz / 2) / 1000;
+  }
+  const LINKEDIN = /linkedin\.com\//i;
+  function shownSegment(seg, o) {
+    const opt = o || {};
+    const isEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(seg);
+    if (isEmail) return (opt.noEmailLabel === false ? 'Email: ' : '') + seg;
+    if (/^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(seg)) return displayUrl(seg, opt);
+    if (looksLikePhone(seg)) return normalizePhoneToken(seg);
+    return seg;
+  }
+  // The scheme stays on LinkedIn (an ATS profile check looks for it there)
+  // and, unless the header is short of room, on every link.
+  function displayUrl(seg, opt) {
+    const full = (/^https?:\/\//i.test(seg) ? seg : 'https://' + seg).replace(/^(https?:\/\/)www\./i, '$1').replace(/\/+$/, '');
+    return opt && opt.bareLinks && !LINKEDIN.test(full) ? full.replace(/^https?:\/\//i, '') : full;
+  }
+  function lineWidthPt(segs, sz, o) { return textWidthPt(segs.map((x) => shownSegment(x, o)).join((o && o.sep) || '  |  '), sz); }
+
+  const RTW = /\b(citizen|sponsorship|right to work|work permit|visa|work authori[sz]ed|work rights)\b/i;
+  function fitHeaderLines(contactLines, sz) {
+    const max = HEADER_WIDTH_PT * 0.97;
+    const segsOf = (l) => String(l).split(/\s*[|·]\s*/).map((x) => x.trim()).filter(Boolean);
+    const all = [].concat(...contactLines.map(segsOf));
+    if (!all.length) return { lines: contactLines, opts: {} };
+    // A header that already fits is left exactly as it was.
+    if (contactLines.length <= 2 && contactLines.every((l) => lineWidthPt(segsOf(l), sz, {}) <= max)) return { lines: contactLines, opts: {} };
+    const isLink = (x) => !/@/.test(x) && /^(https?:\/\/|www\.)|^[\w-]+\.[\w.-]+\/\S+$|^[\w-]+\.(?:com|io|dev|app|me|net|org|ai|co)(?:\/\S*)?$/i.test(x);
+    let rtw = all.filter((x) => RTW.test(x) && !/^relocating\b/i.test(x)).slice(0, 1);
+    const links = all.filter((x) => isLink(x) && !rtw.includes(x));
+    let main = all.filter((x) => !links.includes(x) && !rtw.includes(x));
+    // One statement of the right to work: "(EU citizen)" on the relocation
+    // note says it again when the statement is there.
+    if (rtw.length) main = main.map((x) => /^relocating\b/i.test(x) ? x.replace(/\s*\((?:eu|irish|british)[^)]*\)\s*$/i, '') : x);
+    const shortCountry = (segs) => segs.map((x) => /^relocating\b/i.test(x)
+      ? x.replace(/\bUnited Kingdom\b/, 'UK').replace(/\bUnited States\b/, 'US').replace(/\bUnited Arab Emirates\b/, 'UAE') : x);
+    // Laid out like wrapped text, but only between items, in order:
+    // where you are, the move, phone, email, links, then the statement.
+    const wrap = (segs, o) => {
+      const out = [[]];
+      for (const seg of segs) {
+        const cur = out[out.length - 1];
+        if (cur.length && lineWidthPt(cur.concat(seg), sz, o) > max) out.push([seg]);
+        else cur.push(seg);
+      }
+      return out.every((l) => lineWidthPt(l, sz, o) <= max) ? out : null;
+    };
+    // THE RIGHT TO WORK IN THREE WORDS. "EU citizen, no visa sponsorship
+    // needed" took a line of its own; "EU work authorised" is the wording
+    // recruiters scan for, and the cover letter keeps the full sentence.
+    const SHORT_RTW = [
+      [/^\s*(?:irish|british) citizen,? (?:with )?full right to work in the uk and ireland\b.*$/i, 'UK & Ireland work authorised'],
+      [/^\s*(?:eu|european union|eea) citizen\b.*$/i, 'EU work authorised'],
+    ];
+    const raw = rtw[0] || '';
+    const short = (SHORT_RTW.find(([re]) => re.test(raw)) || [null, ''])[1];
+    const st = short || raw;
+    const statements = st ? [st].concat(st === 'UK & Ireland work authorised' ? ['UK & Irish work rights'] : [],
+      st === 'No sponsorship needed' ? [] : ['No sponsorship needed']) : [''];
+    // Each step is tried with every wording of the statement before the
+    // next step is taken, so the fewest things change.
+    const steps = [
+      { m: main, o: {} },
+      { m: shortCountry(main), o: {} },
+      { m: shortCountry(main), o: { bareLinks: true } },
+      { m: shortCountry(main), o: { bareLinks: true, noEmailLabel: true } },
+      { m: shortCountry(main), o: { bareLinks: true, noEmailLabel: true, sep: ' | ' } },
+    ];
+    for (const step of steps) {
+      for (const v of statements) {
+        // The statement after the links, or at the end of the first line
+        // when that is where the room is.
+        for (const segs of [step.m.concat(links, v ? [v] : []), step.m.concat(v ? [v] : [], links)]) {
+          const w = wrap(segs, step.o);
+          if (w && w.length <= 2) return { lines: w.map((l) => l.join('  |  ')), opts: step.o };
+        }
+      }
+    }
+    // Nothing fits on two: the statement keeps a line of its own.
+    const last = steps[steps.length - 1];
+    const w = wrap(last.m.concat(links), last.o) || [last.m, links];
+    return { lines: w.concat(st ? [[st]] : []).filter((l) => l.length).map((l) => l.join('  |  ')), opts: last.o };
   }
 
   // ---- contact line with real hyperlinks -------------------------------
@@ -239,8 +368,16 @@
   // parsers (Workday, Greenhouse, Sovren, HireAbility) handle most
   // reliably when splitting a contact line into email/phone/location.
   function contactParagraph(text, relsCollector, opts = {}) {
-    const segs = text.split(/\s*[|·]\s*/).map((s) => s.trim()).filter(Boolean);
-    const sep = '  |  ';
+    const seen = opts.seen || new Set();
+    const segs = text.split(/\s*[|·]\s*/).map(s => s.trim()).filter(Boolean).map(seg => {
+      if (seg.includes('@') || /https?:|www\./i.test(seg) || looksLikePhone(seg)) return seg;
+      return seg.split(/\s*,\s*/).filter(part => {
+        const key = part.toLocaleLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key); return true;
+      }).join(', ');
+    }).filter(Boolean);
+    const sep = opts.sep || '  |  ';
     const pieces = [];
     segs.forEach((seg, i) => {
       if (i > 0) pieces.push(run(sep, { color: C.MUTED, sz: opts.sz || 19 }));
@@ -262,16 +399,13 @@
         // employers require a LinkedIn profile" on a CV that had one.
         // Detection beats tidiness, so only "www." and the trailing slash
         // go: still ~12 characters shorter than the raw value.
-        const display = isEmail ? seg
-          : (/^https?:\/\//i.test(seg) ? seg : 'https://' + seg)
-              .replace(/^(https?:\/\/)www\./i, '$1')
-              .replace(/\/+$/, '');
+        const display = isEmail ? seg : displayUrl(seg, opts);
         // Same reason as the phone: a label identifies the field without
         // the parser having to recognise the value. Email already parses
         // everywhere on its @ shape, so this costs nothing and helps the
         // parsers that key on the label.
-        if (isEmail) pieces.push(run('Email: ', { color: C.MUTED, sz: opts.sz || 19 }));
-        pieces.push(`<w:hyperlink r:id="${id}">${run(display, { color: C.LINK, sz: opts.sz || 19, underline: true })}</w:hyperlink>`);
+        if (isEmail && opts.noEmailLabel === false) pieces.push(run('Email: ', { color: C.MUTED, sz: opts.sz || 19 }));
+        pieces.push(`<w:hyperlink r:id="${id}">${run(display, { color: opts.plainLinks ? C.BODY : C.LINK, sz: opts.sz || 19, underline: !opts.plainLinks })}</w:hyperlink>`);
       } else if (looksLikePhone(seg)) {
         // A PLAIN-TEXT "Phone:" LABEL IN FRONT OF THE NUMBER.
         //
@@ -521,11 +655,14 @@
   // tightest is used and the CV runs to two pages -- which is the
   // honest outcome for a CV with more on it than a page holds, and far
   // better than a page of unreadable 7pt or a silently truncated role.
+  // THE TEXT IS NEVER SHRUNK. Two smaller-font profiles used to squeeze a
+  // long CV onto one page at 9.5pt with almost no spacing, which is the
+  // crammed, small-print look recruiters read as overqualified and skip.
+  // A CV that does not fit one page at full size now runs to two pages at
+  // normal spacing instead.
   const DENSITY = [
     { name: 'comfortable', sz: 0, space: 1.00 },
     { name: 'tight', sz: 0, space: 0.70 },
-    { name: 'compact', sz: -1, space: 0.55 },
-    { name: 'dense', sz: -2, space: 0.45 },
   ];
   // 9pt body is the floor. Below that a document stops reading as a
   // professional CV and starts reading as someone hiding how much they
@@ -589,8 +726,10 @@
       if (lm) lineH = lineH * (parseInt(lm[1], 10) / 240);
 
       // An empty paragraph still occupies a line, and the rule under a
-      // heading is drawn in the same band, so nothing is free.
-      total += wrapped * lineH + before + after;
+      // heading is drawn in the same band, so nothing is free. A picture
+      // (the signature) is as tall as its extent: 635 EMU to the twip.
+      const pic = /<wp:extent cx="\d+" cy="(\d+)"/.exec(p);
+      total += (pic ? Math.round(parseInt(pic[1], 10) / 635) : wrapped * lineH) + before + after;
     }
     return Math.round(total);
   }
@@ -973,7 +1112,12 @@
       // the contact line first still gets its role line emphasised.
       let i = firstNonEmpty + 1;
       let headerLineCount = 0;
-      const looksLikeContact = (s) => /[|@]|https?:\/\/|www\.|\d[\d\s().-]{6,}/.test(s);
+      // An email, a link or a phone number makes a contact line. A "|" on
+      // its own does not: "Software Engineer | AI and Data" is a headline.
+      const looksLikeContact = (s) => /@|https?:\/\/|www\.|\d[\d\s().-]{6,}|\b[\w-]+\.(?:com|io|dev|app|me|net|org|ai|co)\b/i.test(s);
+      // The contact lines are gathered and laid out together (two lines
+      // that fit, see fitHeaderLines), after the headline.
+      const contactLines = [];
       for (; i < lines.length; i++) {
         const t = lines[i].trim();
         if (!t) continue;
@@ -985,9 +1129,13 @@
             { align: 'center', spacingAfter: 50 }
           ));
         } else {
-          out.push(contactParagraph(t, rels, { align: 'center', sz: SZ.date, spacingAfter: 40 }));
+          contactLines.push(t);
         }
         headerLineCount++;
+      }
+      const fitted = contactLines.length ? fitHeaderLines(contactLines, SZ.date) : { lines: [], opts: {} };
+      for (const t of fitted.lines) {
+        out.push(contactParagraph(t, rels, Object.assign({ align: 'center', sz: SZ.date, spacingAfter: 40 }, fitted.opts)));
       }
 
       // Full-width navy hairline under the header block.
@@ -1185,6 +1333,26 @@
           if (isDateLine(t)) {
             out.push(paragraph(run(prettyDateRange(t), { italic: true, color: C.MUTED, sz: SZ.date }), { spacingAfter: 40 }));
             continue;
+          }
+          // A NEW EMPLOYER WITHOUT A BLANK LINE ABOVE IT IS STILL ONE.
+          //
+          // Only a blank line or a heading moved the state back to
+          // "expect a company", so a CV whose roles were not separated
+          // by a blank line rendered every employer after the first as
+          // body text: "SolimHealth", "AI Product Manager" and the dates
+          // as three loose paragraphs, bound to nothing, under the last
+          // bullet of the previous role. A parser then files them into
+          // that role's description. A non-bullet line with a date one
+          // or two lines below it starts a role, whatever came before.
+          if (roleState === 'inRole' && !isDateLine(t) && t.length <= 90) {
+            let j = i + 1; while (j < lines.length && !lines[j].trim()) j++;
+            let k = j + 1; while (k < lines.length && !lines[k].trim()) k++;
+            const l1 = j < lines.length ? lines[j].trim() : '';
+            const l2 = k < lines.length ? lines[k].trim() : '';
+            const notBullet = (x) => !!x && !/^([\-*•]|\d+\.)\s+/.test(x);
+            if (notBullet(l1) && (isDateLine(l1) || (notBullet(l2) && isDateLine(l2)))) {
+              roleState = 'expectCompany';
+            }
           }
           if (roleState === 'expectCompany') {
             // THE ROLE HEADER IS A TWO-LINE GRID, PAIRED THE WAY THE
@@ -1501,7 +1669,8 @@
     const pg = (pageTwips && pageTwips.w && pageTwips.h) ? pageTwips : A4_TWIPS;
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" ` +
-      `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">` +
+      `xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ` +
+      `xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">` +
       `<w:body>${bodyXml}` +
       `<w:sectPr>` +
       `<w:pgSz w:w="${pg.w}" w:h="${pg.h}"/>` +
@@ -1523,8 +1692,9 @@
   }
 
   function wordRelsXml(rels) {
-    const links = (rels || []).map((r) =>
-      `<Relationship Id="${r.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${xmlEscape(r.target)}" TargetMode="External"/>`
+    const links = (rels || []).map((r) => (r.image
+      ? `<Relationship Id="${r.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${r.image}"/>`
+      : `<Relationship Id="${r.id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${xmlEscape(r.target)}" TargetMode="External"/>`)
     ).join('');
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
       `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${links}</Relationships>`;
@@ -1536,6 +1706,8 @@
     `<Default Extension="xml" ContentType="application/xml"/>` +
     `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>` +
     `</Types>`;
+  // Only a signed letter carries a picture, and only it declares one.
+  const CONTENT_TYPES_PNG_XML = CONTENT_TYPES_XML.replace('<Override', '<Default Extension="png" ContentType="image/png"/><Override');
   const ROOT_RELS_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
     `<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>` +
@@ -1566,13 +1738,13 @@
   function u32(n) { return [n & 0xFF, (n >>> 8) & 0xFF, (n >>> 16) & 0xFF, (n >>> 24) & 0xFF]; }
 
   function buildZip(files) {
-    // files: [{ name, content (string) }]
+    // files: [{ name, content (string, or bytes for an image) }]
     const localChunks = [];
     const centralChunks = [];
     let offset = 0;
     for (const f of files) {
       const nameBytes = strToBytes(f.name);
-      const dataBytes = strToBytes(f.content);
+      const dataBytes = f.content instanceof Uint8Array ? f.content : strToBytes(f.content);
       const crc = crc32(dataBytes);
       const size = dataBytes.length;
 
@@ -1643,6 +1815,13 @@
     return out;
   }
 
+  function base64ToBytes(b64) {
+    const bin = atob(String(b64 || '').replace(/^data:[^,]*,/, ''));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
   function bytesToBase64(bytes) {
     // Window has btoa; we chunk to avoid argument-length issues.
     let s = '';
@@ -1664,7 +1843,64 @@
   //   <body paragraphs>
   //   Sincerely,
   //   <name>
-  function buildCoverLetterBodyXml(text) {
+  // ---- THE LETTER'S LOOK: template, accent and signature ----------------
+  //
+  // Settings > Cover letter saves these in chrome.storage (jg_letter_style)
+  // and every page that builds a letter loads this file, so the style is
+  // read here once and kept current, rather than passed through the dozen
+  // call sites that build a letter. opts.style still wins when given.
+  //
+  //   template   'classic' (navy name, hairline) or 'block' (the plain
+  //              business letter: name, title, one contact item per line)
+  //   accent     hex colour of the name
+  //   signature  { png: base64, w, h, size: 'S'|'M'|'L', align }
+  let letterStyle = null;
+  function setLetterStyle(style) { letterStyle = style && typeof style === 'object' ? style : null; }
+  function getLetterStyle() { return letterStyle; }
+  try {
+    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.get(['jg_letter_style'], (r) => { if (r && r.jg_letter_style) setLetterStyle(r.jg_letter_style); });
+      chrome.storage.onChanged && chrome.storage.onChanged.addListener((ch, area) => {
+        if (area === 'local' && ch.jg_letter_style) setLetterStyle(ch.jg_letter_style.newValue);
+      });
+    }
+  } catch (e) {}
+
+  // Sized by height, as ink on a page is: a long name and a short
+  // scribble stand the same height. Never wider than 2.8 inches.
+  const SIG_INCHES = { S: 0.38, M: 0.52, L: 0.68 };
+  const SIG_REL = 'rIdSignature';
+  function signatureExtent(sig) {
+    const w = Number(sig.w) || 600, h = Number(sig.h) || 200;
+    let cy = Math.round((SIG_INCHES[sig.size] || SIG_INCHES.M) * 914400);
+    let cx = Math.round(cy * w / h);
+    const max = Math.round(2.8 * 914400);
+    if (cx > max) { cy = Math.round(cy * max / cx); cx = max; }
+    return { cx, cy };
+  }
+  function signatureParagraph(sig) {
+    const { cx, cy } = signatureExtent(sig);
+    const align = sig.align === 'center' || sig.align === 'right' ? sig.align : 'left';
+    const pic = `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
+      `<wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="1" name="Signature" descr="Signature"/>` +
+      `<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">` +
+      `<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+      `<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+      `<pic:nvPicPr><pic:cNvPr id="0" name="signature.png"/><pic:cNvPicPr/></pic:nvPicPr>` +
+      `<pic:blipFill><a:blip r:embed="${SIG_REL}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+      `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm>` +
+      `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>` +
+      `</wp:inline></w:drawing></w:r>`;
+    // The last of the sign-off block: the lines above keep with it.
+    return paragraph(pic, { align, spacingAfter: 0, keepLines: true });
+  }
+  const LETTER_SIGNOFF = /^(?:sincerely|kind regards|best regards|warm regards|regards|best wishes|yours\s+(?:sincerely|faithfully|truly))\s*,?$/i;
+  const hexColour = (v, d) => (/^#?[0-9a-f]{6}$/i.test(String(v || '')) ? String(v).replace('#', '').toUpperCase() : d);
+
+  function buildCoverLetterBodyXml(text, style) {
+    const st = style || {};
+    const block = st.template === 'block';
+    const sig = st.signature && st.signature.png ? st.signature : null;
     const lines = text.split('\n');
     const out = [];
     const rels = [];
@@ -1676,43 +1912,86 @@
     if (firstNonEmpty < 0) return { bodyXml: '', rels };
 
     // NAME
+    const accent = hexColour(st.accent, block ? '111827' : C.NAVY);
+    const name = normalizeNameForParsing(lines[firstNonEmpty].trim());
     out.push(paragraph(
-      run(normalizeNameForParsing(lines[firstNonEmpty].trim()), { bold: true, color: C.NAVY, sz: 44, spacing: 4 }),
-      { align: 'left', spacingAfter: 40 }
+      // Capitals drawn by Word (w:caps), so the text a parser reads is
+      // still the name as written.
+      block ? run(name, { bold: true, caps: true, color: accent, sz: 40, spacing: 4 })
+        : run(name, { bold: true, color: accent, sz: 44, spacing: 4 }),
+      { align: 'left', spacingAfter: block ? 20 : 40 }
     ));
 
     // Contact / links lines until we hit either a date line, a "Re:" line,
-    // or "Dear" -- those mark the end of the header block.
+    // or "Dear" -- those mark the end of the header block. The line under
+    // the name that is not contact detail is the job title (the CV's
+    // headline, set by the letter polish).
     let i = firstNonEmpty + 1;
+    let headerLine = 0;
+    const headerSeen = new Set();
     for (; i < lines.length; i++) {
       const t = lines[i].trim();
       if (!t) continue;
       if (/^(re:|dear\b|sincerely|yours\s+(sincerely|truly))/i.test(t)) break;
-      // Date line: e.g. "June 10, 2026"
-      if (/^[A-Za-z]+\s+\d{1,2},\s+\d{4}$/.test(t)) break;
+      // Date line: "June 10, 2026", "10 June 2026", with or without "Date:".
+      if (LETTER_DATE.test(t)) break;
+      const isTitle = headerLine++ === 0 && !/[@|·,\d]|https?:|www\./i.test(t);
+      if (isTitle) {
+        out.push(paragraph(run(t, { color: block ? C.BODY : accent, sz: 22 }), { align: 'left', spacingAfter: block ? 80 : 40 }));
+        continue;
+      }
+      if (block) {
+        // One item per line, as a printed business letter has it.
+        for (const seg of t.split(/\s*[|·]\s*/).map((s) => s.trim()).filter(Boolean)) {
+          const para = contactParagraph(seg, rels, { align: 'left', sz: 20, spacingAfter: 0, noEmailLabel: true, plainLinks: true, seen: headerSeen });
+          if (/<w:t[^>]*>[^<]+<\/w:t>/.test(para)) out.push(para);
+        }
+        continue;
+      }
       out.push(contactParagraph(t, rels, { align: 'left', sz: 19, spacingAfter: 40 }));
     }
 
-    // Navy hairline under the header
-    out.push(paragraph('', { bottomBorder: { color: C.NAVY, sz: 8 }, spacingAfter: 200 }));
+    // Navy hairline under the header; the block letter has none.
+    out.push(block ? paragraph('', { spacingAfter: 160 }) : paragraph('', { bottomBorder: { color: accent, sz: 8 }, spacingAfter: 200 }));
 
     // Body
+    let signed = false;
     for (; i < lines.length; i++) {
       const t = lines[i].trim();
       if (!t) { out.push(paragraph('', { spacingAfter: 80 })); continue; }
 
       // Date
-      if (/^[A-Za-z]+\s+\d{1,2},\s+\d{4}$/.test(t)) {
-        out.push(paragraph(run(t, { color: C.MUTED, sz: 21 }), { spacingAfter: 120 }));
+      if (LETTER_DATE.test(t)) {
+        out.push(paragraph(run(t.replace(/^date:\s*/i, ''), { color: block ? C.BODY : C.MUTED, sz: 21 }), { spacingAfter: 120 }));
         continue;
       }
       // "Re: Job Title"
       if (/^re:/i.test(t)) {
-        out.push(paragraph(run(t, { bold: true, color: C.NAVY, sz: 22 }), { spacingAfter: 120 }));
+        out.push(paragraph(run(t, { bold: true, color: block ? C.BODY : C.NAVY, sz: 22 }), { spacingAfter: 120 }));
         continue;
       }
-      // Salutation / closing salutation
-      if (/^dear\b/i.test(t) || /^sincerely|^yours\s+(sincerely|truly)/i.test(t)) {
+      // The sign-off, a line's space, your typed name, a small gap, then
+      // the signature under it. All four held together, so a page break
+      // never parts them.
+      if (LETTER_SIGNOFF.test(t)) {
+        out.push(paragraph(run(t, { color: C.BODY, sz: 21 }), { spacingAfter: sig ? 0 : 120, keepNext: !!sig }));
+        if (sig && !signed) {
+          signed = true;
+          let n = i + 1;
+          while (n < lines.length && !lines[n].trim()) n++;
+          const name = n < lines.length && !LETTER_DATE.test(lines[n].trim()) && lines[n].trim().split(/\s+/).length <= 6 ? lines[n].trim() : '';
+          if (name) {
+            out.push(paragraph('', { spacingAfter: 0, keepNext: true }));
+            out.push(paragraph(run(name, { color: C.BODY, sz: 21 }), { spacingAfter: 180, keepNext: true }));
+            i = n;
+          }
+          out.push(signatureParagraph(sig));
+          rels.push({ id: SIG_REL, image: 'media/signature.png' });
+        }
+        continue;
+      }
+      // Salutation
+      if (/^dear\b/i.test(t)) {
         out.push(paragraph(run(t, { color: C.BODY, sz: 21 }), { spacingAfter: 120 }));
         continue;
       }
@@ -1755,6 +2034,36 @@
     };
   }
 
+  function normalizeText(text) {
+    const lines = foldDashes(String(text || '')).replace(/\r\n?/g, '\n')
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '')
+      .replace(/\\([@.])/g, '$1')
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$2')
+      .split('\n');
+    let header = true;
+    return lines.map(line => {
+      if (/^(PROFESSIONAL SUMMARY|SUMMARY|EXPERIENCE|PROFESSIONAL EXPERIENCE|Dear\b)/i.test(line.trim())) header = false;
+      if (!header || !line.includes('|')) return line.trimEnd();
+      const seen = new Set();
+      return line.split(/\s*\|\s*/).map(segment => {
+        if (/@|https?:|\d/.test(segment)) return segment.trim();
+        const parts = segment.split(/\s*,\s*/);
+        return parts.filter(part => {
+          const key = part.trim().toLowerCase();
+          if (!key || seen.has(key) || (key === 'ie' && /\bIreland\b/i.test(line))) return false;
+          seen.add(key); return true;
+        }).join(', ');
+      }).filter(Boolean).join(' | ');
+    }).join('\n').trim();
+  }
+
+  function exportedText(xml) {
+    const decode = value => value.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+    return (xml.match(/<w:p[ >][\s\S]*?<\/w:p>/g) || []).map(p =>
+      (p.match(/<w:t(?: [^>]*)?>[\s\S]*?<\/w:t>/g) || []).map(t => decode(t.replace(/<[^>]+>/g, ''))).join('')
+    ).join('\n').trim();
+  }
+
   function fromCvText(cvText, opts = {}) {
     try {
       if (!cvText || typeof cvText !== 'string') {
@@ -1787,6 +2096,12 @@
         heightTwips = h;
         if (h <= usableH) break;
       }
+      // Two pages either way: give them normal spacing, not the tight one.
+      if (heightTwips > usableH) {
+        bodyXml = applyDensity(baseXml, DENSITY[0]);
+        density = DENSITY[0].name;
+        heightTwips = estimateHeightTwips(bodyXml, usableW);
+      }
 
       const files = [
         { name: '[Content_Types].xml', content: CONTENT_TYPES_XML },
@@ -1799,7 +2114,7 @@
       const baseName = (opts.name || 'Resume').replace(/\s+/g, '_').replace(/[^A-Za-z0-9_]/g, '');
       const filename = opts.filename || `${baseName}_CV.docx`;
       return {
-        success: true, base64, filename, size: zipBytes.length,
+        success: true, base64, filename, size: zipBytes.length, text: exportedText(bodyXml),
         density, heightTwips, pageHeightTwips: usableH,
         fitsOnePage: heightTwips <= usableH,
       };
@@ -1809,12 +2124,14 @@
     }
   }
 
+  const LETTER_DATE = /^(?:date:\s*)?(?:[A-Za-z]+\s+\d{1,2},\s+\d{4}|\d{1,2}\s+[A-Za-z]+\s+\d{4})$/i;
   function fromCoverLetterText(coverText, opts = {}) {
     try {
       if (!coverText || typeof coverText !== 'string') {
         return { success: false, error: 'empty cover letter text' };
       }
-      const { bodyXml: baseXml, rels } = buildCoverLetterBodyXml(coverText);
+      const style = opts.style || letterStyle || { template: 'block' };
+      const { bodyXml: baseXml, rels } = buildCoverLetterBodyXml(coverText, style);
 
       // A cover letter that runs to two pages does not get its second
       // page read, and unlike the CV there is nothing here worth losing
@@ -1839,11 +2156,15 @@
         { name: 'word/_rels/document.xml.rels', content: wordRelsXml(rels) },
         { name: 'word/document.xml', content: documentXml(bodyXml, pg) },
       ];
+      if (rels.some((r) => r.image)) {
+        files[0] = { name: '[Content_Types].xml', content: CONTENT_TYPES_PNG_XML };
+        files.push({ name: 'word/media/signature.png', content: base64ToBytes(style.signature.png) });
+      }
       const zipBytes = buildZip(files);
       const base64 = bytesToBase64(zipBytes);
       const baseName = (opts.name || 'Cover_Letter').replace(/\s+/g, '_').replace(/[^A-Za-z0-9_]/g, '');
       const filename = opts.filename || `${baseName}_Cover_Letter.docx`;
-      return { success: true, base64, filename, size: zipBytes.length };
+      return { success: true, base64, filename, size: zipBytes.length, text: exportedText(bodyXml) };
     } catch (e) {
       console.warn(TAG, 'cover-letter generation failed:', e);
       return { success: false, error: e.message };
@@ -1898,7 +2219,7 @@
   // this as its last pass, so what is previewed is what is sent. Running
   // it twice changes nothing -- text already in this shape is returned
   // untouched.
-  global.DocxGenerator = { fromCvText, fromCoverLetterText, buildFileBase,
+  global.DocxGenerator = { normalizeText, fromCvText, fromCoverLetterText, buildFileBase, setLetterStyle, getLetterStyle,
     measureCv, normalizeSections: reorderSections,
     normalizePhone: normalizePhoneToken };
   if (typeof module !== 'undefined' && module.exports) {

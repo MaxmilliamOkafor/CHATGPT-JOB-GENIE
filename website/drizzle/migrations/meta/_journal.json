@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1792882770612,
+      "tag": "0000_add_cover_letter_style",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1793881019989,
+      "tag": "0001_eurotoptech_postings",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794408736685,
+      "tag": "0002_user_integration_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794610343310,
+      "tag": "0003_live_feed_places_phrases_sources",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795577740195,
+      "tag": "0004_tighten_job_pool_sources_ingest_reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796309878859,
+      "tag": "0005_add_willing_to_travel_and_how_heard",
+      "breakpoints": true
+    }
+  ]
+}

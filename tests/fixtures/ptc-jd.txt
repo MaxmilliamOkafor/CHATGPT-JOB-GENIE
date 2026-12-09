@@ -1,0 +1,77 @@
+Our world is transforming, and PTC is leading the way. Our software brings the physical and digital worlds together, enabling companies to improve operations, create better products, and empower people in all aspects of their business.
+
+Our people make all the difference in our success. Today, we are a global team of nearly 7,000 and our main objective is to create opportunities for our team members to explore, learn, and grow – all while seeing their ideas come to life and celebrating the differences that make us who we are and the work we do possible.
+
+Build the features that let PTC's customers manage their organisations, users and access in the cloud, from the API to the screen.
+
+About the team
+
+PTC's cloud platform is the foundation for our SaaS products, used by manufacturers to design and build the things around us. User & Customer Management is the group that answers two questions for every request on that platform: who is calling, and what are they allowed to do.
+
+We are two squads. Identity owns sign-in, federation, customer tenants, service and machine identities, and how users delegate access to apps and AI agents. Access & Entitlements owns authorization, permissions and scopes, licensing and entitlements, and the policy that decides every access check. Both squads work in the same codebase and share on-call.
+
+The role
+
+User & Customer Management builds what every customer touches first: signing in, setting up their organisation, inviting users, assigning licences and controlling who can do what. Most of that work is backend services and APIs. Every feature also needs screens in our customer admin portal, and the engineer who builds the feature builds those too.
+
+We are hiring six Senior engineers, three in each squad. You will own features end to end, from API design to the screens customers use, and lead their design. Our work leans backend, so we welcome strong backend engineers who are happy to build frontend, as well as full stack engineers with real backend depth. Success means features that are secure, fast and simple for customers, delivered without hand-offs.
+
+What you'll work on
+
+- Customer and user management: organisations, users, groups, invitations and profiles, through APIs and the admin portal.
+
+- Access and licensing features: assigning licences, roles and permissions, and showing customers clearly who can do what.
+
+- APIs that PTC products and other teams build on, designed to be stable, documented and easy to adopt.
+
+- The screens for your features: product UI in Angular and React, built with PTC's design system components.
+
+- Running what you build: monitoring, performance, on-call and incident follow-ups.
+
+- Raising the bar: design reviews, code reviews and mentoring Specialist engineers.
+
+Your first 6 and 12 months
+
+- First month: ship a change to production, including a screen, and join the on-call rotation with a buddy.
+
+- By 6 months: own a feature area in your squad end to end and lead the design of one significant feature through review and delivery.
+
+- By 12 months: be the person others come to for your area, help shape the squad's roadmap and mentor at least one Specialist.
+
+What you bring
+
+Must-haves:
+
+- 5+ years building and running backend services and APIs in production. We build in TypeScript on Node.js (NestJS); Go, Rust, Java/Spring Boot or similar experience is just as welcome, and you can learn our stack with us.
+
+- Able to build product screens in a modern frontend framework; we use Angular and React. If your background is mainly backend, you are keen to grow here and we will help.
+
+- Solid API design: resource modelling, versioning, pagination, error handling and backwards compatibility.
+
+- Experience with distributed systems and databases on a public cloud; we run on Azure.
+
+- Infrastructure as code (Terraform), CI/CD and automated testing as part of normal delivery.
+
+- A track record of leading a feature's design from problem to production and explaining it in a short doc.
+
+Nice-to-haves:
+
+- Working knowledge of OAuth 2.0 / OpenID Connect, single sign-on or role-based access control.
+
+- Node.js and NestJS, or Angular or React with TypeScript, ideally with a design system.
+
+- Multi-tenant SaaS, B2B admin consoles or user-management products.
+
+- Kubernetes, event-driven systems or message queues.
+
+- Using AI coding tools well in day-to-day work.
+
+Location and PTC
+
+This role is based in Dublin, Ireland. It is hybrid: 2 days a week in the office, in line with PTC policy.
+
+Life at PTC is about more than working with today’s most cutting-edge technologies to transform the physical world. It’s about showing up as you are and working alongside some of today’s most talented industry leaders to transform the world around you.
+
+If you share our passion for problem-solving through innovation, you’ll likely become just as passionate about the PTC experience as we are. Are you ready to explore your next career move with us?
+
+We respect the privacy rights of individuals and are committed to handling Personal Information responsibly and in accordance with all applicable privacy and data protection laws. Review our Privacy Policy here."

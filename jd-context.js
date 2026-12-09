@@ -165,11 +165,26 @@
     return list.filter((e) => e && e.at && (now - e.at) < TTL_MS);
   }
 
+  /**
+   * A "description" that is really the page's cookie or privacy notice.
+   * Workday sign-in pages (McKesson) hold no posting, and reading their
+   * body captured 8,000 characters of cookie policy; being longer than the
+   * real posting, it won the merge and the CV was tailored to "Marketo,
+   * ClickTale, user experience, statistics" for a Java role.
+   */
+  function isNoise(text) {
+    const s = String(text || '').toLowerCase();
+    if (s.length < 200) return false;
+    const notice = (s.match(/cookie|privacy|consent|tracking technolog|personal data|opt[ -]out/g) || []).length;
+    const job = (s.match(/responsibilit|requirement|qualification|experience (?:with|in)|years of|you will|you'll|what you|skills|degree|we are seeking|the role/g) || []).length;
+    return notice >= 5 && notice > job * 2;
+  }
+
   /** How much a captured job is actually worth, for the no-downgrade rule. */
   function richness(job) {
     if (!job) return 0;
     let n = 0;
-    n += Math.min(String(job.description || '').length, 6000) / 100;
+    if (!isNoise(job.description)) n += Math.min(String(job.description || '').length, 6000) / 100;
     if (job.title) n += 5;
     if (job.company) n += 5;
     if (job.location) n += 2;
@@ -196,6 +211,10 @@
       at: Date.now(),
       job: Object.assign({}, job, { url: (job && job.url) || url }),
     };
+    // Never remember a cookie notice as the posting, nor a page heading
+    // ("Forgot Password", "Sign In") as its title.
+    if (isNoise(entry.job.description)) entry.job.description = '';
+    if (!_usable(entry.job.title)) entry.job.title = '';
     const list = _fresh(await _read());
     const i = list.findIndex((e) => e.key === key);
     if (i !== -1) {
@@ -229,8 +248,28 @@
     const dom = _domain(_host(url));
 
     // 1. the same posting, by key (requisition id, or de-applied path)
+    // An entry for this exact page that holds no real description (a
+    // sign-in step whose only text was a cookie notice) must not hide the
+    // posting the same tab or path came from; it is kept as a last resort.
     const exact = list.find((e) => e.key === key);
-    if (exact) return Object.assign({}, exact.job, { _via: 'key' });
+    const hasDesc = (e) => String((e.job || {}).description || '').length >= 200 && !isNoise(e.job.description);
+    // ...nor one whose title is a page heading ("Forgot Password", AVEVA
+    // 6 Dec 2026): it named the job "Forgot Password @ Aveva".
+    if (exact && hasDesc(exact) && _usable(exact.job.title)) return Object.assign({}, exact.job, { _via: 'key' });
+    const others = exact ? list.filter((e) => e !== exact) : list;
+
+    // 1b. a sign-in page names the page it sends you back to: Workday's
+    // /login?redirect=/en-US/X/job/Y/apply/applyManually is that posting.
+    if (!o._viaRedirect) {
+      try {
+        const u = new URL(url);
+        const red = u.searchParams.get('redirect') || u.searchParams.get('returnUrl') || u.searchParams.get('return_to') || '';
+        if (/^\/[^/]/.test(red)) {
+          const back = await recall(u.origin + red, Object.assign({}, o, { _viaRedirect: true }));
+          if (back && _usable(back.title)) return Object.assign({}, back, { _via: 'redirect' });
+        }
+      } catch (e) {}
+    }
 
     // 2. the same tab, recently -- but ONLY on an application page.
     //
@@ -245,14 +284,14 @@
     // page does. That is the whole and only case.
     if (o.isApplicationPage && o.tabId !== undefined && o.tabId !== null) {
       const now = Date.now();
-      const sameTab = list.find((e) => e.tabId === o.tabId && (now - e.at) < TAB_LINEAGE_MS);
+      const sameTab = others.find((e) => e.tabId === o.tabId && (now - e.at) < TAB_LINEAGE_MS);
       if (sameTab) return Object.assign({}, sameTab.job, { _via: 'tab' });
     }
 
     // 3. path lineage on the same domain: /jobs/123/apply under /jobs/123
     let path = '/';
     try { path = new URL(url).pathname.toLowerCase(); } catch (e) {}
-    const under = list.filter((e) => {
+    const under = others.filter((e) => {
       if (_domain(e.host) !== dom) return false;
       let p = '';
       try { p = new URL(e.url).pathname.toLowerCase().replace(/\/+$/, ''); } catch (e2) { return false; }
@@ -267,6 +306,7 @@
       under.sort((a, b) => (b.at - a.at));
       return Object.assign({}, under[0].job, { _via: 'path' });
     }
+    if (exact) return Object.assign({}, exact.job, { _via: 'key' });
     return null;
   }
 
@@ -285,6 +325,13 @@
     'submit', 'submit application', 'career', 'careers', 'job', 'jobs',
     'login', 'log in', 'sign in', 'signin', 'sign up', 'signup', 'register',
     'create account', 'candidate portal', 'thank you', 'home', 'untitled',
+    // Workday's account and step headings (AVEVA, 6 Dec 2026: the letter
+    // read "I am applying for the Forgot Password role at Aveva").
+    'forgot (?:your )?password\\??', 'reset (?:your )?password', 'password reset', 'change password',
+    'create (?:an )?account', 'sign in to apply', 'my account', 'account', 'welcome back', 'welcome',
+    'verify (?:your )?(?:email|account)', 'email verification', 'verification', 'two-step verification',
+    'my information', 'my experience', 'application questions', 'voluntary disclosures', 'self[- ]identify',
+    'review', 'review and submit', 'start your application', 'autofill with resume', 'apply manually',
   ].join('|') + ')$', 'i');
 
   function _usable(v) {
@@ -303,7 +350,10 @@
     // the job's identity: the form page's own title is "Apply" and its
     // company is guessed from a hostname like recruiting.paylocity.com.
     // On a posting page the live page wins, as it should.
-    const preferRemembered = !!o.isApplicationPage;
+    // A page whose own heading is furniture ("Forgot Password") is no
+    // posting either: the remembered job names it, company included.
+    const furniture = !!String(f.title || '').trim() && PAGE_LABEL.test(String(f.title).trim());
+    const preferRemembered = !!o.isApplicationPage || furniture;
     const pick = (a, b) => {
       const A = _usable(a), B = _usable(b);
       return preferRemembered ? (B || A || '') : (A || B || '');
@@ -314,8 +364,9 @@
     // The description is the field this whole module exists for: take
     // whichever is genuinely longer, since an apply page often carries a
     // one-line summary that would otherwise win by being non-empty.
-    const fd = String(f.description || '');
-    const rd = String(r.description || '');
+    // A cookie or privacy notice is never the description, however long.
+    const fd = isNoise(f.description) ? '' : String(f.description || '');
+    const rd = isNoise(r.description) ? '' : String(r.description || '');
     out.description = fd.length >= rd.length ? fd : rd;
     if (!(f.emails || []).length && (r.emails || []).length) out.emails = r.emails;
     if (!(f.keywords || []).length && (r.keywords || []).length) out.keywords = r.keywords;
@@ -351,7 +402,7 @@
   function clear() { return _write([]); }
 
   global.JDContext = {
-    keyFor, isApplicationPage, capture, recall, merge, reconcile, richness, all, clear,
+    keyFor, isApplicationPage, isNoise, capture, recall, merge, reconcile, richness, all, clear,
     KEY, TTL_MS, TAB_LINEAGE_MS, APPLY_TAIL,
     _basePath, _domain,
   };

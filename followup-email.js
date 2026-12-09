@@ -30,6 +30,9 @@
   const KEY_TEMPLATE = 'followup_template';        // legacy single template (migrated)
   const KEY_TEMPLATES = 'followup_templates';      // template library
   const KEY_ACTIVE = 'followup_active_template';   // selected template id
+  const KEY_DEFAULT_SET = 'followup_default_standard_v3';
+  const KEY_SMART_SET = 'followup_default_smart_v1';
+  const KEY_STANDARD_BACK = 'followup_default_standard_v4';
   const KEY_ENABLED = 'followup_enabled';
   const KEY_SENT_LOG = 'followup_sent_log';
   const GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.send';
@@ -43,19 +46,9 @@
   // application rather than a helpful note. Users can edit these, add
   // their own, and switch per application.
   // ===================================================================
-  // Signature block, written out literally rather than as tokens, so the
-  // template editor shows the exact text that will be sent. Tokens are
-  // still available ({{my_first_name}}, {{my_phone}}, {{my_email}},
-  // {{my_linkedin}}) for anyone who prefers the signature to follow their
-  // stored profile automatically.
-  const SIGN_OFF = [
-    'Kind regards,',
-    '',
-    'Maxmilliam',
-    '+353 874 261 508',
-    'Maxokafordev@gmail.com',
-    'https://www.linkedin.com/in/maxokafor/',
-  ].join('\n');
+  // Resolve the signature from the current candidate's profile.
+  // The owner's own sign-off: first name, phone, email, LinkedIn.
+  const SIGN_OFF = ['Kind regards,', '', '{{my_first_name}}', '{{my_phone}}', '{{my_email}}', '{{my_linkedin}}'].join('\n');
 
   const BUILT_IN_TEMPLATES = [
     {
@@ -63,6 +56,7 @@
       name: 'Standard follow-up (recommended)',
       builtIn: true,
       subject: 'Application submitted - {{job_title}}{{job_id_suffix}}',
+      // The owner's template, word for word.
       body: [
         'Dear {{greeting_name}},',
         '',
@@ -71,12 +65,21 @@
         'Details to locate my application:',
         '{{reference_block}}',
         '',
-        'I have submitted my application through the careers page under {{my_name}} ({{my_email}}).',
+        'I submitted my application through the careers page using the email ID: (maxokafordev@gmail.com).',
+        '',
+        // Prints "I have attached my CV and cover letter for convenience."
+        // when both are attached, and nothing when they are not, so the
+        // note never claims a file it does not carry.
         '{{attachment_note}}',
         '',
         'I am {{headline}}, and I would be glad to walk through how that maps to what the team needs. Happy to send anything further that would be useful.',
         '',
-        SIGN_OFF,
+        'Kind regards,',
+        '',
+        'Maxmilliam',
+        '+353 87 426 1508',
+        'maxokafordev@gmail.com',
+        'https://www.linkedin.com/in/maxokafor/',
       ].join('\n'),
     },
     {
@@ -121,6 +124,86 @@
     },
   ];
 
+  // THE NOTE WRITTEN FOR WHO READS IT. A recruiter needs to find the
+  // application and clear it through screening; the hiring manager needs
+  // one reason to look. So the opening and the ask follow the contact's
+  // role, the middle is the one result from this job's tailored CV most
+  // worth reading (with its number), and nothing in it is filler.
+  // Under 130 words, no "I hope you are well", no attachment beyond what
+  // the application already holds.
+  BUILT_IN_TEMPLATES.push({
+    id: 'smart',
+    name: 'Smart (recruiter or hiring manager)',
+    builtIn: true,
+    subject: 'Application for {{job_title}}{{job_id_suffix}}, {{my_name}}',
+    body: [
+      'Dear {{greeting_name}},',
+      '',
+      '{{opening_line}}',
+      '',
+      '{{reference_section}}',
+      '',
+      '{{proof_line}} {{fit_line}}',
+      '',
+      '{{attachment_note}} {{closing_ask}}',
+      '',
+      'Kind regards,',
+      '',
+      'Maxmilliam',
+      '+353 87 426 1508',
+      'maxokafordev@gmail.com',
+      'https://www.linkedin.com/in/maxokafor/',
+    ].join('\n'),
+  });
+
+  // The one result most worth reading, from this job's tailored CV: a
+  // bullet with a figure that names the most of the job's keywords; the
+  // most recent role wins a tie. Retold as "At Citigroup, I rebuilt...".
+  const _escRe = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  function bestProof(cvText, keywords) {
+    const kws = [...new Set([].concat(keywords || []).map((k) => String(k || '').toLowerCase().trim()).filter((k) => k.length > 1))].slice(0, 80);
+    const has = (low, k) => new RegExp('(^|[^a-z0-9+#])' + _escRe(k) + '($|[^a-z0-9+#])').test(low);
+    const cands = [];
+    let inExp = false, employer = '', idx = 0;
+    for (const raw of String(cvText || '').split('\n')) {
+      const t = raw.trim();
+      if (/^(?:PROFESSIONAL EXPERIENCE|EXPERIENCE|WORK EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { inExp = true; continue; }
+      if (/^[A-Z][A-Z &/]{3,}$/.test(t)) { inExp = false; continue; }
+      if (!inExp || !t) continue;
+      const b = /^(?:[•●▪◦‣∙·*]|-)\s+(.+)$/.exec(t);
+      if (!b) {
+        if (/\b(?:19|20)\d{2}\b/.test(t)) {
+          const name = t.split('\t')[0].replace(/\s+(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\b.*$/i, '').replace(/\s+(?:19|20)\d{2}.*$/, '').trim();
+          if (name && name.split(/\s+/).length <= 5) employer = name;
+        }
+        continue;
+      }
+      const text = b[1].trim().replace(/[.\s]+$/, '');
+      const low = text.toLowerCase();
+      const hits = kws.filter((k) => has(low, k));
+      // What the job asks for counts most, then a figure ("47 services",
+      // "£2.6bn", "billions of requests").
+      const figure = /\d|\b(?:hundreds|thousands|millions|billions|million|billion|thousand)\b/i.test(text);
+      cands.push({ text, employer, hits, score: hits.length * 3 + (figure ? 2 : 0) - (idx++) * 0.05 });
+    }
+    cands.sort((a, b) => b.score - a.score);
+    const best = cands[0];
+    if (!best || best.score < 3) return { line: '', keywords: [] };
+    let s = best.text;
+    // Shortened at a clause, never losing its figure.
+    if (s.length > 180) {
+      const cut = s.slice(0, 180);
+      const at = Math.max(cut.lastIndexOf(', '), cut.lastIndexOf('; '));
+      const short = at > 80 ? cut.slice(0, at) : '';
+      const fig = /\d|\b(?:hundreds|thousands|millions|billions|million|billion|thousand)\b/i;
+      if (short && (!fig.test(s) || fig.test(short))) s = short;
+    }
+    const lead = /^[A-Z]{2,}/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1);
+    // The keywords as the CV writes them ("Python", not "python").
+    const shown = best.hits.map((k) => { const m = new RegExp('(?:^|[^A-Za-z0-9+#])(' + _escRe(k) + ')(?![A-Za-z0-9+#])', 'i').exec(best.text); return m ? m[1] : k; });
+    return { line: (best.employer ? 'At ' + best.employer + ', I ' : 'I ') + lead + '.', keywords: shown };
+  }
+
   function _cloneBuiltIns() {
     return BUILT_IN_TEMPLATES.map((t) => Object.assign({}, t));
   }
@@ -139,7 +222,7 @@
   function listTemplates() {
     return new Promise((resolve) => {
       try {
-        chrome.storage.local.get([KEY_TEMPLATES, KEY_ACTIVE, KEY_TEMPLATE], (r) => {
+        chrome.storage.local.get([KEY_TEMPLATES, KEY_ACTIVE, KEY_TEMPLATE, KEY_DEFAULT_SET, KEY_SMART_SET, KEY_STANDARD_BACK], (r) => {
           let templates = (r && Array.isArray(r[KEY_TEMPLATES])) ? r[KEY_TEMPLATES] : null;
           // Upgrade the signature in stored PRESETS only. Without this the
           // new literal block would never appear for anyone who already
@@ -169,6 +252,17 @@
               return body === t.body ? t : Object.assign({}, t, { body });
             });
           }
+          // A stored preset still flagged builtIn has never been edited
+          // (editing one saves a copy), so it takes the current wording
+          // whole. Without this a changed default never reached anyone
+          // who already had the presets saved.
+          if (templates && templates.length) {
+            templates = templates.map((t) => {
+              if (!t || !t.builtIn) return t;
+              const now = BUILT_IN_TEMPLATES.find((b) => b.id === t.id);
+              return now ? Object.assign({}, t, { subject: now.subject, body: now.body, name: now.name }) : t;
+            });
+          }
           if (!templates || !templates.length) {
             templates = _cloneBuiltIns();
             // Migration: preserve a customised single template as "My template".
@@ -177,7 +271,41 @@
               templates.push({ id: _newId(), name: 'My template (imported)', subject: legacy.subject, body: legacy.body });
             }
           }
-          const activeId = (r && r[KEY_ACTIVE]) || templates[0].id;
+          // A built-in template shows its current name, not the one saved
+          // with it ("Smart: written for recruiter or hiring manager
+          // (recommended)" is now "Smart (recruiter or hiring manager)").
+          templates = templates.map((t) => {
+            const b = t && t.builtIn && BUILT_IN_TEMPLATES.find((x) => x.id === t.id);
+            if (!b) return t;
+            // The signature as the owner's details really read; nothing
+            // else in a saved copy changes.
+            const body = String(t.body || '').replace(/^\+353 874 261 508$/m, '+353 87 426 1508').replace(/^Maxokafordev@gmail\.com$/m, 'maxokafordev@gmail.com');
+            return Object.assign({}, t, { name: b.name, body });
+          });
+          // The owner chose Standard as the default. Applied once, so a
+          // template picked after this update is not overridden again.
+          let activeId = (r && r[KEY_ACTIVE]) || templates[0].id;
+          if (!(r && r[KEY_DEFAULT_SET]) && templates.some((t) => t.id === 'standard')) {
+            activeId = 'standard';
+            try { chrome.storage.local.set({ [KEY_ACTIVE]: 'standard', [KEY_DEFAULT_SET]: true }); } catch (e) {}
+          }
+          // The owner asked for the better note: Smart becomes the default
+          // once, from the untouched Standard. A template picked afterwards,
+          // or one the owner wrote, is never overridden.
+          if (!(r && r[KEY_SMART_SET])) {
+            if (!templates.some((t) => t.id === 'smart')) {
+              const smart = BUILT_IN_TEMPLATES.find((b) => b.id === 'smart');
+              if (smart) templates = templates.concat([Object.assign({}, smart)]);
+            }
+            if (activeId === 'standard') activeId = 'smart';
+            try { chrome.storage.local.set({ [KEY_SMART_SET]: true, [KEY_ACTIVE]: activeId, [KEY_TEMPLATES]: templates }); } catch (e) {}
+          }
+          // The owner prefers Standard after all: back to it once, from the
+          // Smart default. A template picked afterwards is never overridden.
+          if (!(r && r[KEY_STANDARD_BACK])) {
+            if (activeId === 'smart' && templates.some((t) => t.id === 'standard')) activeId = 'standard';
+            try { chrome.storage.local.set({ [KEY_STANDARD_BACK]: true, [KEY_ACTIVE]: activeId }); } catch (e) {}
+          }
           const active = templates.find((t) => t.id === activeId) || templates[0];
           resolve({ templates, activeId: active.id, active });
         });
@@ -277,15 +405,23 @@
   }
 
   // ---- token expansion -------------------------------------------------
-  // "0874261508" -> "+353 874 261 508". Only converts a leading 0 when we
+  // Normalize a national Irish number. Only converts a leading 0 when we
   // know the country; otherwise the number is left exactly as the user
   // typed it, because guessing a dialling code is worse than plain digits.
   function _prettyPhone(raw, country) {
     let p = String(raw || '').trim();
     if (!p) return '';
-    // Already written in international form WITH grouping: the user chose
-    // that spacing, so respect it rather than imposing ours.
-    if (/^\+/.test(p) && /\s/.test(p)) return p;
+    // "+353 087 426 1508" carries the national trunk 0 after the country
+    // code, which nobody dials; written the international way it is
+    // "+353 87 426 1508". Italy keeps its leading zero, so it is left alone.
+    const trunk = /^\+(\d{1,3})[\s-]*\(?0\)?[\s-]*(\d[\d\s-]{6,})$/.exec(p);
+    if (trunk && trunk[1] !== '39') {
+      p = '+' + trunk[1] + trunk[2].replace(/\D/g, '');
+    } else if (/^\+/.test(p) && /\s/.test(p)) {
+      // Already written in international form WITH grouping: the user
+      // chose that spacing, so respect it rather than imposing ours.
+      return p;
+    }
     const isIE = !country || /ireland|^ie$/i.test(String(country).trim());
     let digits = p.replace(/[^\d+]/g, '');
     if (!digits.startsWith('+')) {
@@ -295,7 +431,12 @@
     }
     const m = /^\+(\d{1,3})(\d+)$/.exec(digits);
     if (!m) return p;
-    const body = m[2].replace(/(\d{3})(?=\d)/g, '$1 ').trim();
+    // Irish numbers the way they are said: mobile 87 426 1508, Dublin
+    // 1 234 5678. Elsewhere in threes.
+    let body;
+    if (m[1] === '353' && /^8\d{8}$/.test(m[2])) body = m[2].replace(/^(\d{2})(\d{3})(\d{4})$/, '$1 $2 $3');
+    else if (m[1] === '353' && /^1\d{7}$/.test(m[2])) body = m[2].replace(/^(\d)(\d{3})(\d{4})$/, '$1 $2 $3');
+    else body = m[2].replace(/(\d{3})(?=\d)/g, '$1 ').trim();
     return '+' + m[1] + ' ' + body;
   }
 
@@ -307,7 +448,7 @@
     // Canonical LinkedIn profile URLs carry a trailing slash; keep it, so
     // the signature matches what the user copies from their own profile.
     const slash = (u) => (/\/in\/[^/]+$/i.test(u) ? u + '/' : u);
-    if (/^https?:\/\//i.test(v)) return slash(v);
+    if (/^https?:\/\//i.test(v)) return slash(v.replace(/^https?:\/\/(?:[a-z]{2,3}\.)?linkedin\.com/i, 'https://www.linkedin.com'));
     v = v.replace(/^\/+/, '');
     if (/^www\.linkedin\.com/i.test(v)) return slash('https://' + v);
     if (/^linkedin\.com/i.test(v)) return slash('https://www.' + v);
@@ -338,10 +479,30 @@
       .trim();
   }
 
+  const _foldName = (x) => String(x || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z]/g, '');
+  const _cap = (x) => { const v = String(x || ''); return v ? v.charAt(0).toUpperCase() + v.slice(1).toLowerCase() : v; };
+  function _nameOwnsAddress(name, email) {
+    const parts = String(name || '').trim().split(/\s+/).map(_foldName).filter((w) => w.length >= 2);
+    const local = _foldName(String(email || '').split('@')[0]);
+    if (parts.length < 2 || !local) return false;
+    const first = parts[0], last = parts[parts.length - 1];
+    // Both names, or the first initial with the surname (jdoe, j.doe).
+    return (local.indexOf(first) !== -1 && local.indexOf(last) !== -1)
+      || local === first[0] + last || local === last + first[0];
+  }
+
   function buildTokens(ctx) {
     const c = ctx || {};
     const jobId = (c.jobId || '').trim();
-    const first = (c.contactName || '').trim().split(/\s+/)[0] || '';
+    const rawFirst = String(c.contactFirstName || c.contactName || '').trim()
+      .replace(/^(?:(?:mr|mrs|ms|miss|dr|prof)\.?\s+)+/i, '').split(/\s+/)[0] || '';
+    const first = /^[\p{L}][\p{L}\p{M}'’\-]*$/u.test(rawFirst)
+      && !/^(unknown|hidden|unavailable|recruiter|hiring|team|talent|contact|n\/a)$/i.test(rawFirst)
+      ? (rawFirst === rawFirst.toUpperCase() || rawFirst === rawFirst.toLowerCase() ? _cap(rawFirst) : rawFirst) : '';
+    // Name and email from the SAME contact record remain linked, even if
+    // the address is opaque (e.g. employee123@company.com). Editing To
+    // breaks that association, so another recipient cannot inherit it.
+    const linkedContact = c.contactEmail && String(c.contactEmail).trim().toLowerCase() === String(c.email || '').trim().toLowerCase();
     return {
       job_title: _cleanTitle(c.title) || 'the advertised role',
       company: c.company || 'your team',
@@ -352,7 +513,11 @@
       // impression than no name, and a generic greeting is unremarkable in
       // an application. {{recipient_first_name}} stays available for anyone
       // who wants to use a name they trust.
-      greeting_name: 'Hiring Manager',
+      // Unless the address itself is that person's: "Dear Aoife" to
+      // aoife.byrne@ is right, and "Dear Hiring Manager" to her own inbox
+      // reads as a mass mailing. A provider contact record can also link
+      // the name directly to an opaque address through contactEmail.
+      greeting_name: first && (linkedContact || _nameOwnsAddress(c.contactName, c.email)) ? first : 'Hiring Manager',
       // Recipient. recipient_first_name degrades to "Hiring Team" so a
       // greeting never reads "Dear ,".
       recipient_name: (c.contactName || '').trim() || 'Hiring Manager',
@@ -362,7 +527,7 @@
       company_name: c.company || 'your team',
       job_role: _cleanTitle(c.title) || 'the advertised role',
       my_title: c.myTitle || '',
-      highlight: c.highlight || (c.headline || 'a background that maps onto the core requirements you listed'),
+      highlight: c.highlight || (c.headline || 'a background that lines up with the core requirements you listed'),
       job_location: c.location || '',
       job_department: c.department || '',
       job_url: c.url || '',
@@ -378,13 +543,41 @@
       my_first_name: String(c.myName || '').trim().split(/\s+/)[0] || '',
       my_email: c.myEmail || '',
       // Presented, not raw. A signature is the last thing read, so a
-      // bare "0874261508" or a scheme-less profile URL undercuts an
+      // bare "2025550100" or a scheme-less profile URL undercuts an
       // otherwise careful note.
       my_phone: _prettyPhone(c.myPhone, c.country),
       my_linkedin: _prettyLinkedIn(c.myLinkedin),
-      headline: c.headline || 'a candidate whose background maps closely to this role',
+      headline: c.headline || 'a candidate whose background lines up closely with this role',
+      // Written for who reads it: the hiring manager is asked for a short
+      // call, a recruiter is helped to find and screen the application.
+      opening_line: c.contactRole === 'hiring-manager'
+        ? 'I applied for the ' + (_cleanTitle(c.title) || 'advertised') + ' role on your team' + (c.company ? ' at ' + c.company : '') + ' today' + (jobId ? ', reference ' + jobId : '') + '.'
+        : 'I applied for the ' + (_cleanTitle(c.title) || 'advertised') + ' role' + (c.company ? ' at ' + c.company : '') + ' today, through your careers page under ' + (c.myEmail || 'my email') + '.',
+      // What a recruiter types into the ATS to find the application; a
+      // hiring manager does not need it.
+      reference_section: c.contactRole !== 'hiring-manager' && String(c.referenceBlock || '').trim()
+        ? 'Details to locate my application:\n' + String(c.referenceBlock).trim() : '',
+      proof_line: c.proofLine || '',
+      fit_line: c.proofLine && c.contactRole === 'hiring-manager' && (c.proofKeywords || []).length
+        ? 'That is the ' + (c.proofKeywords.length > 1 ? c.proofKeywords[0] + ' and ' + c.proofKeywords[1] : c.proofKeywords[0]) + ' work the role asks for.'
+        : '',
+      closing_ask: c.contactRole === 'hiring-manager'
+        ? 'If it would be useful, I am happy to talk for 15 minutes whenever suits you.'
+        : 'If anything would help your screening, I am happy to answer it straight away.',
       today: new Date().toLocaleDateString('en-GB', { year: 'numeric', month: 'long', day: 'numeric' }),
     };
+  }
+
+  // With no job open the title and company fall back to "the advertised
+  // role" and "your team", which most templates wrap again ("the {{job_title}}
+  // role at {{company}}"): "the the advertised role role at your team".
+  function _tidyFallbacks(s) {
+    return String(s || '')
+      .replace(/\bthe\s+the advertised role(?:\s+role)?\b/gi, 'the advertised role')
+      .replace(/\bthe advertised role\s+role\b/gi, 'the advertised role')
+      .replace(/\b(a|an)\s+the advertised role\b/gi, 'the advertised role')
+      .replace(/\b(?:at|with|for)\s+your team\b/gi, 'on your team')
+      .replace(/\bon your team\s+on your team\b/gi, 'on your team');
   }
 
   function render(str, tokens) {
@@ -441,7 +634,7 @@
       out.push(line);
     }
 
-    return out.join('\n')
+    return _tidyFallbacks(out.join('\n'))
       // Empty parenthetical/bracket left by a missing value.
       .replace(/\(\s*\)/g, '')
       .replace(/\[\s*\]/g, '')
@@ -466,12 +659,16 @@
   async function compose(ctx) {
     const tpl = await loadTemplate();
     const tokens = buildTokens(ctx);
-    let body = render(tpl.body, tokens);
+    let body = _tidyFallbacks(render(tpl.body, tokens));
     // Collapse blank lines left by empty tokens (e.g. no phone on file).
-    body = body.replace(/\n{3,}/g, '\n\n').replace(/[ \t]+$/gm, '').trim();
+    body = body.replace(/[ \t]+$/gm, '')
+      // A heading whose lines all came out empty ("Details to locate my
+      // application:" with no job ID) goes with them.
+      .replace(/^[^\n]{3,80}:\n(?=\n|$)/gm, '')
+      .replace(/\n{3,}/g, '\n\n').trim();
     return {
       to: (ctx && ctx.email) || '',
-      subject: render(tpl.subject, tokens).replace(/\s{2,}/g, ' ').trim(),
+      subject: _tidyFallbacks(render(tpl.subject, tokens)).replace(/\s{2,}/g, ' ').trim(),
       body,
     };
   }
@@ -828,6 +1025,11 @@
   function getAuthTokenFromManifest(interactive) {
     return new Promise((resolve, reject) => {
       try {
+        const clientId = chrome.runtime.getManifest().oauth2?.client_id;
+        if (!clientId || /YOUR_|REPLACE|xxxx/i.test(clientId)) {
+          reject(new Error('Connect Gmail in preferences with your OAuth client ID, or use Open in Gmail to review and send manually.'));
+          return;
+        }
         if (!chrome.identity || !chrome.identity.getAuthToken) {
           reject(new Error('chrome.identity unavailable - add the "identity" permission and an oauth2 client_id to manifest.json'));
           return;
@@ -1075,7 +1277,18 @@
    * Produces text/plain when there is nothing to attach, and
    * multipart/mixed when there is.
    */
+  // Invisible characters out of the note (zero-width spaces, soft
+  // hyphens, direction marks), odd spaces made plain: the same clean-up
+  // as the CV and letter files.
+  function plainText(s) {
+    return String(s == null ? '' : s)
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF\u00AD]/g, '')
+      .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ');
+  }
+
   function buildRaw({ to, subject, body, fromName, attachments }) {
+    subject = plainText(subject);
+    body = plainText(body);
     const files = (attachments || []).filter((a) => a && a.base64 && a.filename);
     const head = [];
     if (fromName) head.push('From: ' + _encodeHeader(fromName));
@@ -1135,26 +1348,48 @@
   // Same mailbox, same Sent folder, same deliverability as the API path.
   // The only difference is one click, and no credentials anywhere.
   //
-  // authuser=0 targets the first signed-in account; Gmail rewrites it if
-  // the user is in a different profile, which is the correct behaviour.
+  // THE ACCOUNT YOU APPLIED WITH. Greenhouse, Lever and Ashby file an
+  // email on a candidate by the address it came from. With no account
+  // named, Gmail opens the first one signed in to Chrome, and a note from
+  // another mailbox is never filed on your application. authuser names
+  // the account (Gmail asks you to sign in to it if it is not).
   // ===================================================================
-  function buildComposeUrl({ to, subject, body }) {
+  function buildComposeUrl({ to, subject, body, account }) {
     const q = new URLSearchParams({
       view: 'cm',
       fs: '1',
       to: String(to || '').trim(),
-      su: String(subject || ''),
-      body: String(body || ''),
+      su: plainText(subject),
+      body: plainText(body),
     });
+    if (_validEmail(account)) q.set('authuser', String(account).trim());
     return 'https://mail.google.com/mail/?' + q.toString();
+  }
+
+  // The Gmail account a draft opens in: the address on your application
+  // when it is a Gmail address, else the mailbox you linked for sending,
+  // else none (Gmail's own choice).
+  function senderAccount() {
+    return new Promise((resolve) => {
+      try {
+        chrome.storage.local.get([KEY_ACCOUNT, 'ats_profile'], (r) => {
+          const p = (r && r.ats_profile) || {};
+          const applied = String(p.email || p.email_address || p.emailAddress || '').trim().toLowerCase();
+          const linked = String((r && r[KEY_ACCOUNT]) || '').trim().toLowerCase();
+          resolve({ applied, account: /@(?:gmail|googlemail)\.com$/.test(applied) ? applied : (_validEmail(linked) ? linked : '') });
+        });
+      } catch (e) {
+        resolve({ applied: '', account: '' });
+      }
+    });
   }
 
   // Opens the prefilled compose tab. Resolves once the tab exists; it
   // deliberately does NOT claim the mail was sent, because the user still
   // has to press Send and may edit or abandon it.
-  function openCompose({ to, subject, body }) {
+  function openCompose({ to, subject, body, account }) {
     if (!_validEmail(to)) throw new Error('A valid recipient address is required');
-    const url = buildComposeUrl({ to, subject, body });
+    const url = buildComposeUrl({ to, subject, body, account });
     return new Promise((resolve) => {
       try {
         chrome.tabs.create({ url }, (tab) => {
@@ -1204,7 +1439,9 @@
     }
     const json = await res.json().catch(() => ({}));
     console.log(TAG, 'sent', json && json.id);
-    return { ok: true, id: json && json.id };
+    // Gmail's own answer: the message id, its thread, and the SENT label,
+    // which is what proves it is in your Sent folder.
+    return { ok: true, id: json && json.id, threadId: (json && json.threadId) || '', labels: (json && json.labelIds) || [] };
   }
 
   // Send the rendered template to the user's own address, so they can see
@@ -1252,6 +1489,10 @@
     // override the gap and impose a month-long wait instead of 5 days.
     perCompanyMaxInWindow: 6,
     perCompanyWindowDays: 30,
+    // One note per PERSON per 30 days, whatever the role. Apply to three
+    // jobs at one employer and the same recruiter is the best contact for
+    // all three: three notes in one inbox read as spam.
+    perPersonWindowDays: 30,
   };
 
   const DAY_MS = 86400000;
@@ -1259,6 +1500,19 @@
   function _normCompany(c) {
     return String(c || '').toLowerCase().replace(/\b(inc|llc|ltd|limited|gmbh|plc|corp|corporation|co|company|group|holdings)\b/g, '')
       .replace(/[^a-z0-9]/g, '');
+  }
+
+  // The full name and each part of a two-part one ("X - Y", "X | Y",
+  // "X (Y)"), normalised the same way.
+  function _companyKeys(c) {
+    const full = String(c || '');
+    const parts = full.split(/\s+[-|\u2013\u2014]\s+|\s*\(|\)/);
+    return [...new Set([full].concat(parts).map(_normCompany).filter((k) => k.length >= 3))];
+  }
+  // An employer's own mail domain; free mailboxes say nothing about who.
+  function _workDomain(email) {
+    const d = String(email || '').toLowerCase().split('@')[1] || '';
+    return /^(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|me|aol|proton|protonmail|gmx|mail|yandex)\./.test(d) ? '' : d;
   }
 
   function _readLog() {
@@ -1273,16 +1527,34 @@
    * Should we send to this recipient/company right now?
    * @returns {{allowed, blocked, reasons:[], warnings:[], history:[]}}
    */
+  function _isHiringInbox(email) {
+    const S = global.SharedInboxes;
+    if (S && S.isHiring) return S.isHiring(email);
+    return /^(?:careers?|jobs?|recruit\w*|talent\w*|hr|people|hiring|apply|applications?)(?:[._-]|@)/i.test(String(email || ''));
+  }
+
   async function checkSendPolicy({ company, email, jobKey } = {}) {
     const log = await _readLog();
+    // A note that bounced never arrived: it counts for nothing here (the
+    // address itself is on the never-again list).
     const entries = Object.keys(log).map((k) => Object.assign({ key: k }, log[k]))
-      .filter((e) => e && e.at);
+      .filter((e) => e && e.at && !e.bounced);
     const now = Date.now();
     const addr = String(email || '').toLowerCase();
     const comp = _normCompany(company);
 
-    const toSameAddress = entries.filter((e) => String(e.to || '').toLowerCase() === addr && addr);
-    const toSameCompany = entries.filter((e) => comp && _normCompany(e.company) === comp);
+    // Notes opened in Gmail were logged under "email", sent ones under "to".
+    const toSameAddress = entries.filter((e) => addr && String(e.to || e.email || '').toLowerCase() === addr);
+    // The same employer under another spelling still counts: "Theadvocates",
+    // "The Advocates" and "The Advocates - Driggs, Bills & Day" are one firm,
+    // and so is anyone else at the same work domain. Their inboxes keep
+    // every note, so a second one under a new name reads as spam.
+    const keys = _companyKeys(company);
+    const dom = _workDomain(addr);
+    const toSameCompany = entries.filter((e) => {
+      if (comp && _companyKeys(e.company).some((k) => keys.indexOf(k) !== -1)) return true;
+      return !!dom && _workDomain(e.to) === dom;
+    });
 
     const reasons = [];
     const warnings = [];
@@ -1291,7 +1563,9 @@
     const history = toSameCompany
       .sort((a, b) => new Date(b.at) - new Date(a.at))
       .slice(0, 8)
-      .map((e) => ({ at: e.at, to: e.to, title: e.title || '', jobId: e.jobId || '' }));
+      .map((e) => ({ at: e.at, to: e.to || e.email, title: e.title || '', jobId: e.jobId || '' }));
+    // Everyone there ever written to, so a lookup never picks one again.
+    const people = [...new Set(toSameCompany.map((e) => String(e.to || e.email || '').toLowerCase()).filter(Boolean))];
 
     // 1. Never twice for the same posting -- that is pure duplication.
     if (jobKey && log[jobKey]) {
@@ -1299,7 +1573,26 @@
         allowed: false, skip: true, sameposting: true,
         reasons: ['Already followed up on this exact posting (' +
           new Date(log[jobKey].at).toLocaleDateString('en-GB') + ') - skipping.'],
-        warnings, history, nextEligibleAt: 0,
+        warnings, history, people, nextEligibleAt: 0,
+      };
+    }
+
+    // 1b. ONE NOTE PER PERSON, EVER. A second note to someone who did not
+    // answer the first, for any role, reads as spam and gets an address
+    // blocked. Only the employer's own hiring inbox (careers@, jobs@,
+    // recruiting@), its official channel for each new role, may hear again,
+    // and not within 30 days.
+    const hiringInbox = _isHiringInbox(addr);
+    const personWindow = SEND_POLICY.perPersonWindowDays * DAY_MS;
+    const toPersonBefore = toSameAddress.filter((e) => !hiringInbox || now - new Date(e.at).getTime() < personWindow)
+      .sort((a, b) => new Date(b.at) - new Date(a.at));
+    if (toPersonBefore.length) {
+      const last = toPersonBefore[0];
+      return {
+        allowed: false, skip: true, samePerson: true,
+        reasons: ['Already contacted ' + (last.name || addr) + ' for the ' + (last.title || 'other') + ' role on '
+          + new Date(last.at).toLocaleDateString('en-GB') + (hiringInbox ? '. One note to a hiring inbox every ' + SEND_POLICY.perPersonWindowDays + ' days' : '. One note per person, ever')],
+        warnings, history, people, nextEligibleAt: hiringInbox ? new Date(last.at).getTime() + personWindow : 0,
       };
     }
 
@@ -1338,7 +1631,7 @@
     return {
       allowed: reasons.length === 0,
       skip: reasons.length > 0,
-      reasons, warnings, history, nextEligibleAt,
+      reasons, warnings, history, people, nextEligibleAt,
       sentToCompany: companyCount,
       burstRemaining: Math.max(0, SEND_POLICY.perCompanyBurst - companyCount),
     };
@@ -1374,12 +1667,12 @@
     loadTemplate, saveTemplate, resetTemplate,
     listTemplates, setActiveTemplate, createTemplate, deleteTemplate,
     BUILT_IN_TEMPLATES,
-    buildTokens, render, renderBlock, findUnfilledTokens, compose, _cleanTitle,
+    buildTokens, render, renderBlock, findUnfilledTokens, compose, _cleanTitle, bestProof,
     isConnected, isLinked, hasLiveToken, connect, disconnect, diagnose, authMode,
-    loadOAuthConfig, saveOAuthConfig, redirectUri, redirectUriVariants, probeRedirect,
+    loadOAuthConfig, saveOAuthConfig, redirectUri, redirectUriVariants, resolveRedirectUri, probeRedirect,
     loadAccountHint, saveAccountHint, buildAuthUrl,
-    buildComposeUrl, openCompose,
-    send, sendTest, buildRaw,
+    buildComposeUrl, openCompose, senderAccount,
+    send, sendTest, buildRaw, plainText,
     alreadySent, markSent, checkSendPolicy, SEND_POLICY,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.FollowupEmail;

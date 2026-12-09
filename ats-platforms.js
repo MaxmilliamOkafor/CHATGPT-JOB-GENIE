@@ -104,8 +104,9 @@
       // myworkdaysite.com is Workday's OTHER tenant domain. Covering
       // only myworkdayjobs.com left half of Workday unsupported while
       // the platform read as done.
-      host: ['workday.com', 'myworkdayjobs.com', 'myworkdaysite.com'],
-      title: ['h1[data-automation-id="jobPostingHeader"]', '[data-automation-id="jobPostingHeader"]', 'h1'],
+      host: ['workday.com', 'myworkdayjobs.com', 'myworkdaysite.com', 'myworkdayjobs-impl.com'],
+      // No plain h1: on a branded Workday site it is the banner ("Corpay Careers").
+      title: ['h1[data-automation-id="jobPostingHeader"]', '[data-automation-id="jobPostingHeader"]'],
       company: ['[data-automation-id="jobPostingCompany"]', '[data-automation-id="company"]'],
       location: ['[data-automation-id="locations"]', '[data-automation-id="jobPostingLocation"]'],
       description: ['[data-automation-id="jobPostingDescription"]', '[data-automation-id="job-posting-details"]'],
@@ -267,12 +268,66 @@
     eightfold: {
       label: 'Eightfold',
       host: ['eightfold.ai'],
-      title: ['h1', '[class*="position-title"]', '[data-test-id*="title"]'],
+      // No plain h1: verified live 2026-11-09 (paypal.eightfold.ai), the
+      // page's only h1 is a screen-reader heading reading "Single
+      // Position", which became the job title. The title is an h2 with a
+      // hashed class (position-title-3TPtN).
+      title: ['h2[class*="position-title"]', '[class*="position-title"]', '[data-test-id*="title"]'],
       company: ['[class*="company"]', 'header img'],
-      location: ['[class*="location"]', '[class*="position-location"]'],
-      description: ['[class*="jobDescription"]', '[class*="job-description"]', '.job-description'],
-      jobId: /eightfold\.ai\/careers\?.*?[?&]pid=(\d+)/i,
-      apply: ['[class*="apply"]', 'button[type="submit"]'],
+      location: ['[class*="position-location"]', '[class*="location"]'],
+      description: ['#job-description-container', '[class*="jobDescription"]', '[class*="job-description"]', '.job-description'],
+      // /careers/job/<id> (current) and /careers?pid=<id> (older links).
+      jobId: /eightfold\.ai\/careers(?:\/job\/|(?:\/apply)?\?(?:.*?&)?pid=)(\d+)/i,
+      apply: ['a[href*="/careers/apply"]', '[class*="apply"]', 'button[type="submit"]'],
+      // Verified live 2026-11-09: no sign-in; one page of labelled
+      // fields (aria-labelledby on its dropdowns) with the CV upload at
+      // the top. Whether it parses the CV into the form is unwatched.
+      autofill: { mode: 'exists-untested', verified: false, note: 'guest form; dropdowns are ARIA comboboxes' },
+    },
+    phenom: {
+      label: 'Phenom',
+      // Phenom career sites live on the employer's own domain
+      // (careers.mastercard.com), so the host list rarely matches; the
+      // page is recognised by `signals` instead.
+      host: ['phenompeople.com'],
+      signals: ['script[src*="phenompeople.com"]', 'link[href*="phenompeople.com"]', '[data-ph-at-id="job-title"]'],
+      // Title and location come from the page's JobPosting JSON-LD, which
+      // content.js reads first. .job-title and .job-location are on the
+      // "similar jobs" cards too, so they are not used.
+      title: ['[data-ph-at-id="job-title"]', 'h1'],
+      company: ['[class*="company"]', 'header img'],
+      location: ['[data-ph-at-id="job-location"]'],
+      // Verified live 2026-11-09. The posting is div.job-description; the
+      // "similar jobs" cards use p.job-description and reuse data-ph-at-id=
+      // "jobdescription-text", so neither the class nor that attribute
+      // alone is the posting.
+      description: ['div.job-description .jd-info', 'div.job-description'],
+      jobId: /\/[a-z]{2}\/[a-z]{2}\/job\/([A-Za-z]{0,6}-?\d{3,}[A-Za-z0-9-]*)(?:\/|$)/,
+      apply: ['a[data-ph-at-id="apply-link"]', 'a[href*="/apply?jobSeqNo="]'],
+      // Every live job page carries a hidden "this position is no longer
+      // available" block (data-ph-at-id="job-expire-block"); see
+      // posting-check.js.
+      closedBlock: '[data-ph-at-id="job-expire-block"]',
+      // Verified live 2026-11-09: no sign-in, a multi-step form
+      // (personalInformation first) with <label for> on every field.
+      autofill: { mode: 'exists-untested', verified: false, note: 'guest multi-step form; often hands off to Workday instead' },
+    },
+    clearcompany: {
+      label: 'ClearCompany',
+      host: ['clearcompany.com', 'hrmdirect.com'],
+      title: ['h1.ccs-job-description-title', 'h1'],
+      company: ['[class*="company"]'],
+      location: ['.ccs-job-description-meta-field-value-custom', '.ccs-job-description-meta-grid'],
+      description: ['.ccs-job-description-text', '.ccs-job-description-body-card', 'article.ccs-job-description-article'],
+      // apply.clearcompany.com/<tenant>?jobId=<guid> and
+      // <tenant>.clearcompany.com/careers/jobs/<guid>/apply; the old
+      // hrmdirect.com job-opening.php?req=<n> pages now redirect there.
+      jobId: /(?:[?&]jobId=|\/careers\/jobs\/|job-opening\.php\?req=)([0-9a-f]{8}-[0-9a-f-]{27}|\d{5,})/i,
+      apply: ['a.ccs-apply-button', 'a[href*="/apply"]'],
+      // Verified live 2026-11-09: name, email twice, mobile and two
+      // yes/no radios on a guest page; the label sits beside the input
+      // in .form-group, not linked by for=.
+      autofill: { mode: 'none', verified: false },
     },
     avature: {
       label: 'Avature',
@@ -306,13 +361,19 @@
     },
     ultipro: {
       label: 'UKG / UltiPro',
-      host: ['ultipro.com', 'ukg.com'],
-      title: ['h1', '[data-automation="job-title"]', '.job-title'],
+      // ukg.net: UKG Pro Recruiting's newer tenants (*.rec.pro.ukg.net).
+      host: ['ultipro.com', 'ukg.com', 'ukg.net'],
+      // Verified live 2026-11-09 (recruiting.ultipro.com). The page is
+      // built from ukg-* web components; these nodes are in the light DOM.
+      title: ['[data-automation="opportunity-title"]', 'h1', '[data-automation="job-title"]'],
       company: ['[class*="company"]', 'header img'],
-      location: ['[data-automation="city-state-location"]', '[class*="location"]'],
+      location: ['[data-automation="city-state-zip-country-label"]', '[data-automation="physical-location"]', '[data-automation="city-state-location"]'],
       description: ['[data-automation="job-description"]', '.job-description', '[class*="description"]'],
-      jobId: /ultipro\.com\/.*?\/JobBoard\/.*?\/OpportunityDetail\?opportunityId=([0-9a-f-]+)/i,
-      apply: ['[data-automation="apply"]', 'button[type="submit"]'],
+      jobId: /(?:ultipro\.com|ukg\.net)\/.*?\/JobBoard\/.*?\/OpportunityDetail\?opportunityId=([0-9a-f-]+)/i,
+      apply: ['[data-automation="apply-now-button"]', '[data-automation="apply"]', 'button[type="submit"]'],
+      // Verified live 2026-11-09: "Apply now" goes to signin-us.ultipro.com
+      // (sign in, sign up or Google) before any application field.
+      autofill: { mode: 'gated', verified: true, gate: 'account-creation' },
     },
     adp: {
       label: 'ADP',
@@ -321,8 +382,24 @@
       company: ['[class*="company"]', 'header img'],
       location: ['[class*="location"]'],
       description: ['[class*="jobDescription"]', '.job-description', '[class*="description"]'],
-      jobId: /adp\.com\/.*?\/job\/([A-Za-z0-9_-]+)/i,
+      // ADP PUBLISHES UNDER TWO SHAPES AND ONLY ONE WAS MATCHED.
+      //
+      //   myjobs.adp.com/<slug>/cx/job/<id>              <- the old pattern
+      //   workforcenow.adp.com/mascsr/default/mdf/recruitment/
+      //     recruitment.html?cid=<guid>&ccId=<id>&jobId=<id>
+      //
+      // The second is the one an employer's careers page links to, and
+      // the requisition id sits in a query parameter, so the path-based
+      // pattern never matched it. A posting with no id is a posting the
+      // follow-up and the duplicate check cannot key on.
+      jobId: [
+        /adp\.com\/.*?\/job\/([A-Za-z0-9_-]+)/i,
+        /adp\.com\/.*?[?&]jobId=([A-Za-z0-9_-]+)/i,
+      ],
       apply: ['button[type="submit"]', 'a[href*="apply"]'],
+      // Selectors above are UNVERIFIED against a live ADP posting. Every
+      // entry in this file that has been checked carries a "Verified
+      // live" note; this one does not, and must not be read as if it had.
     },
     breezy: {
       label: 'Breezy HR',
@@ -360,7 +437,7 @@
     },
     zohorecruit: {
       label: 'Zoho Recruit',
-      host: ['zohorecruit.com'],
+      host: ['zohorecruit.com', 'zohorecruit.eu', 'zohorecruit.in', 'zohorecruit.com.au', 'zohorecruit.ca', 'zohorecruit.uk', 'zohorecruit.jp', 'zohorecruit.sa', 'zohorecruit.com.cn'],
       title: ['h1', '.job-title', '[class*="jobTitle"]'],
       company: ['[class*="company"]', 'header img'],
       location: ['[class*="location"]'],
@@ -390,13 +467,16 @@
     },
     oracle: {
       label: 'Oracle Recruiting',
-      host: ['oraclecloud.com', 'oracle.com'],
+      host: ['oraclecloud.com', 'oraclecloud.eu', 'oracle.com'],
       title: ['h1', '.job-title', '[data-bind*="title"]'],
       company: ['[class*="company"]', 'header img'],
       location: ['[class*="location"]', '.job-location'],
       description: ['.job-details', '.job-description', '[class*="description"]'],
-      jobId: /oraclecloud\.com\/.*?\/job\/(\d+)/i,
+      jobId: /\/hcmUI\/CandidateExperience\/.*?\/job\/(\d+)/i,
       apply: ['button[data-bind*="apply"]', 'a[href*="apply"]'],
+      // On the employer's own domain too (Dell: enterpriseplatform.dell.com,
+      // 6 Dec 2026): Oracle's candidate site always lives under this path.
+      paths: [/\/hcmUI\/CandidateExperience\//i],
     },
     dayforce: {
       label: 'Ceridian Dayforce',
@@ -409,8 +489,46 @@
       // Posting/Apply/<id>, and matching only the first meant the
       // application page carried no requisition id to tie it back to the
       // posting it came from.
-      jobId: /dayforcehcm\.com\/.*?\/Posting\/(?:View|Apply|Detail)\/(\d+)/i,
+      // Posting/View|Apply/<id> on old tenants, .../CANDIDATEPORTAL/jobs/<id> on
+      // the new candidate portal (the links AI Apply applies on, Dec 2026).
+      jobId: /dayforcehcm\.com\/.*?\/(?:Posting\/(?:View|Apply|Detail)|jobs)\/(\d+)/i,
       apply: ['a[href*="Apply"]', 'button[type="submit"]'],
+    },
+    careerplug: {
+      label: 'CareerPlug',
+      // [company].careerplug.com/jobs/<id> and /jobs/<id>/apps/new: one Rails
+      // form, app[applicant_attributes][...], two file fields (CV, cover
+      // letter), a reCAPTCHA on Submit (AI Apply applies here, Dec 2026).
+      host: ['careerplug.com'],
+      title: ['h1', '.job-title', '[class*="job-title" i]'],
+      company: ['.company-name', '[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['.job-description', '[class*="description" i]', 'main'],
+      jobId: /careerplug\.com\/jobs\/(\d+)/i,
+      apply: ['a[href*="/apps/new"]', 'input[type="submit"][name="commit"]', 'button[type="submit"]'],
+    },
+    amazon: {
+      label: 'Amazon Jobs',
+      // www.amazon.jobs/en/jobs/<id>; applying moves to account.amazon.jobs
+      // behind Amazon's own sign-in, which Max does himself.
+      host: ['amazon.jobs'],
+      title: ['h1.title', 'h1'],
+      company: ['meta[property="og:site_name"]'],
+      location: ['.location-icon + *', '[class*="location" i]'],
+      description: ['#job-detail-body', '.section.description', '[class*="description" i]', 'main'],
+      jobId: /amazon\.jobs\/(?:[a-z-]+\/)?jobs\/(\d+)/i,
+      apply: ['a#apply-button', 'a[href*="/applicant/jobs/"]', 'a[href*="apply" i]'],
+    },
+    meta: {
+      label: 'Meta Careers',
+      // www.metacareers.com/profile/job_details/<id> and /jobs/<id>.
+      host: ['metacareers.com'],
+      title: ['h1', '[class*="title" i]'],
+      company: ['meta[property="og:site_name"]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      jobId: /metacareers\.com\/(?:profile\/job_details|jobs|v2\/jobs)\/(\d+)/i,
+      apply: ['a[href*="apply" i]', 'button[type="submit"]'],
     },
     freshteam: {
       label: 'Freshteam',
@@ -462,6 +580,215 @@
       jobId: /jobs\.polymer\.co\/[^/]+\/(\d+)/i,
       apply: ['a[href*="apply"]', 'button[type="submit"]'],
     },
+    // ── From the ATS test of 27 Oct 2026 ─────────────────────────────
+    // Platforms applied on (or filled up to a human check) that had no
+    // entry, so the job was read by the generic fallbacks only. Each
+    // note is what that test saw on the live form.
+    homerun: {
+      label: 'Homerun',
+      // [company].homerun.co/[role]/en/apply (Trustoo, submitted).
+      host: ['homerun.co'],
+      title: ['h1', '[class*="job-title"]', '[class*="vacancy"] h1'],
+      company: ['[class*="company-name"]', 'header img[alt]', '[class*="company"]'],
+      location: ['[class*="location"]', '[class*="meta"] li'],
+      description: ['[class*="job-description"]', '[class*="vacancy-description"]', '[class*="description"]', 'main article'],
+      apply: ['a[href*="/apply"]', 'button[type="submit"]'],
+      autofill: { mode: 'none', verified: true, note: 'One page: name, email, phone, LinkedIn, resume (Select files), free-text questions. No consent boxes.' },
+    },
+    cats: {
+      label: 'CATS',
+      // [company].catsone.com/careers/[id]/jobs/[id]/apply (KOMMLINk, submitted).
+      host: ['catsone.com'],
+      title: ['h1', '.job-title', '[class*="job-title"]'],
+      company: ['[class*="company"]', 'header img[alt]'],
+      location: ['[class*="location"]', '.job-location'],
+      description: ['.job-description', '[class*="description"]', '#job-details'],
+      jobId: /catsone\.com\/careers\/\d+\/jobs\/(\d+)/i,
+      apply: ['a[href*="/apply"]', 'button[type="submit"]'],
+      autofill: { mode: 'none', verified: true, note: 'Resume (drop or browse), name, email, address, city, state, zip, phone, then an hCaptcha a person ticks.' },
+    },
+    careerpuck: {
+      label: 'CareerPuck',
+      // app.careerpuck.com/job-board/[company]/job/[id]/apply (Thyme Care).
+      host: ['careerpuck.com'],
+      title: ['h1', '[class*="job-title"]', '[class*="JobTitle"]'],
+      company: ['[class*="company"]', 'header img[alt]'],
+      location: ['[class*="location"]', '[class*="Location"]'],
+      description: ['[class*="job-description"]', '[class*="JobDescription"]', '[class*="description"]'],
+      jobId: /careerpuck\.com\/job-board\/[^/]+\/job\/([0-9a-f-]{8,})/i,
+      apply: ['a[href*="/apply"]', 'button[type="submit"]'],
+      autofill: { mode: 'exists-untested', verified: false, note: 'Slow to load (about five seconds). Email first, then Autofill from resume; the upload resisted scripted attachment.' },
+    },
+    gem: {
+      label: 'Gem',
+      // jobs.gem.com/[company]/[id] (Hilabs).
+      host: ['jobs.gem.com'],
+      title: ['h1', '[class*="job-title"]', '[class*="JobTitle"]'],
+      company: ['[class*="company"]', 'header img[alt]'],
+      location: ['[class*="location"]', '[class*="Location"]'],
+      description: ['[class*="job-description"]', '[class*="description"]', 'main'],
+      jobId: /jobs\.gem\.com\/[^/]+\/([\w-]{6,})/i,
+      apply: ['button[type="submit"]', 'a[href*="apply"]'],
+      autofill: { mode: 'none', verified: true, note: 'Name, email, LinkedIn URL, resume (click to upload), work-authorisation radios. The upload resisted scripted attachment: pick the file by hand.' },
+    },
+    join: {
+      label: 'JOIN',
+      // join.com/companies/[company]/[id]/apply (Weflow).
+      host: ['join.com'],
+      title: ['h1', '[data-testid*="JobTitle"]', '[class*="JobTitle"]'],
+      company: ['[data-testid*="CompanyName"]', '[class*="CompanyName"]', 'header img[alt]'],
+      location: ['[data-testid*="Location"]', '[class*="Location"]'],
+      description: ['[data-testid*="JobDescription"]', '[class*="JobDescription"]', '[class*="description"]', 'main'],
+      jobId: /join\.com\/companies\/[^/]+\/(\d+)/i,
+      apply: ['a[href*="/apply"]', 'button[type="submit"]'],
+      autofill: { mode: 'gated', verified: true, gate: 'email-magic-link',
+        note: 'Sign-in by emailed link, then Upload your CV and Confirm your CV (a parsed preview). The site\'s content security policy blocks scripted upload.' },
+    },
+    trakstar: {
+      label: 'Trakstar Hire',
+      // [company].hire.trakstar.com (Celtra).
+      host: ['hire.trakstar.com'],
+      title: ['h1', '.js-job-title', '[class*="job-title"]'],
+      company: ['[class*="company"]', 'header img[alt]'],
+      location: ['[class*="location"]', '.js-job-location'],
+      description: ['.js-job-description', '[class*="job-description"]', '[class*="description"]'],
+      apply: ['a[href*="apply"]', 'button[type="submit"]'],
+      autofill: { mode: 'none', verified: true, note: 'Name, email, phone, resume (Choose file), two privacy Yes/No consents, expected salary, reCAPTCHA.' },
+    },
+    // ---- The rest of the ATS LikeRemote fills (its v0.4.100 site list,
+    // 29 Nov). Read from the forms it targets; not yet watched live from
+    // here, so no autofill claim is made for them.
+    heyrecruit: {
+      label: 'HeyRecruit',
+      host: ['heyrecruit.de'],
+      title: ['h1', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="job-description" i]', '[class*="description" i]', 'main'],
+      apply: ['a[href*="bewerb" i]', 'a[href*="apply"]', 'button[type="submit"]'],
+    },
+    hibob: {
+      label: 'HiBob',
+      // [company].careers.hibob.com, an Angular app: lists open in a
+      // .cdk-overlay-pane at body level.
+      host: ['careers.hibob.com'],
+      title: ['h1', '[class*="job-title" i]', '[class*="position-name" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="job-description" i]', '[class*="description" i]', 'main'],
+      apply: ['button#apply-to-job-btn', 'a[href*="apply"]', 'button[type="submit"]'],
+    },
+    hrmanager: {
+      label: 'HR Manager',
+      host: ['hr-manager.net'],
+      title: ['h1', '.jobTitle', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="jobDescription"]', '[class*="description" i]', 'main'],
+      apply: ['a[href*="apply" i]', 'input[type="submit"]', 'button[type="submit"]'],
+    },
+    isolved: {
+      label: 'isolved Hire',
+      // [company].isolvedhire.com: form#apply, then contact info, screening
+      // and source steps; a returning applicant signs in with a code.
+      host: ['isolvedhire.com'],
+      title: ['h1', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['#job_description', '[class*="description" i]', 'main'],
+      apply: ['a[href*="apply"]', 'form#apply button[type="submit"]', 'button[type="submit"]'],
+    },
+    jobylon: {
+      label: 'Jobylon',
+      host: ['jobylon.com'],
+      title: ['h1', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="job-description" i]', '[class*="description" i]', 'main'],
+      apply: ['#submit-id-submit', 'a[href*="apply"]', 'button[type="submit"]'],
+    },
+    manatal: {
+      label: 'Manatal',
+      // [company].careers-page.com
+      host: ['careers-page.com'],
+      title: ['h1', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="job-description" i]', '[class*="description" i]', 'main'],
+      apply: ['button.btn-apply', '#submit-id-submit', 'a[href*="apply"]', 'button[type="submit"]'],
+    },
+    revolutpeople: {
+      label: 'Revolut People',
+      host: ['people-jobs.com', 'revolutpeople.com'],
+      title: ['h1', '[class*="title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      apply: ['a[href*="apply"]', 'form button[type="submit"]', 'form button'],
+    },
+    softgarden: {
+      label: 'softgarden',
+      // [company].softgarden.io: chosen.js lists over hidden selects.
+      host: ['softgarden.io'],
+      title: ['h1', '[class*="job-title" i]', '[class*="jobtitle" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="jobad" i]', '[class*="job-description" i]', '[class*="description" i]', 'main'],
+      apply: ['a[href*="apply" i]', 'a[href*="bewerb" i]', 'button[type="submit"]'],
+    },
+    talemetry: {
+      label: 'Talemetry',
+      // apply.talemetry.com: a step-by-step #apply-app with a "Next"
+      // worklet button. Jobvite's apply.app.jobvite.com is the same app and
+      // reads as Jobvite, which owns it.
+      host: ['talemetry.com'],
+      title: ['h1', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      apply: ['[id^="worklet_button_"]', 'button[type="submit"]'],
+    },
+    teamdash: {
+      label: 'Teamdash',
+      // Custom elements: select-element, multiselect-element, file-element.
+      host: ['teamdash.com'],
+      title: ['h1', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      apply: ['a[href*="apply"]', 'button[type="submit"]'],
+    },
+    traffit: {
+      label: 'TRAFFIT',
+      // Fields are named dynamic_form[...]; the city list loads after the
+      // country is chosen.
+      host: ['traffit.com'],
+      title: ['h1', '[class*="job-title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      apply: ['[name="dynamic_form[submit]"]', 'a[href*="apply"]', 'button[type="submit"]'],
+    },
+    connexys: {
+      label: 'Connexys (Bullhorn)',
+      // Salesforce Sites pages: only the /apex/ application pages.
+      host: ['*.my.salesforce-sites.com/apex/'],
+      title: ['h1', '[class*="title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      apply: ['a[href*="apply" i]', 'input[type="submit"]', 'button[type="submit"]'],
+    },
+    careercockpit: {
+      label: 'SAP Candidate Career Cockpit',
+      // SAP UI5 on candidatecareercockpit-<tenant>.dispatcher.hana.ondemand.com
+      host: ['candidatecareercockpit-*.dispatcher.hana.ondemand.com'],
+      title: ['h1', '.sapMTitle', '[class*="title" i]'],
+      company: ['[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      apply: ['button[type="submit"]', '.sapMBtn'],
+    },
     linkedin: {
       label: 'LinkedIn',
       host: ['linkedin.com'],
@@ -494,25 +821,74 @@
    * exactly the shape of a phishing host -- and this answer is used to
    * decide whether to type a password into a page, so it has to be right.
    */
+  // A wildcard entry ("candidatecareercockpit-*.dispatcher.hana.ondemand.com",
+  // "*.my.salesforce-sites.com/apex/") names a host shape, and a path
+  // when it has one, on a whole-label boundary.
+  function _globMatches(hostname, href, frag) {
+    const esc = (s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
+    const slash = frag.indexOf('/');
+    const hostPart = slash === -1 ? frag : frag.slice(0, slash);
+    const pathPart = slash === -1 ? '' : frag.slice(slash);
+    const re = new RegExp('^' + hostPart.split('*').map(esc).join('[a-z0-9-]+(?:\\.[a-z0-9-]+)*') + '$', 'i');
+    if (!re.test(hostname)) return false;
+    if (!pathPart) return true;
+    let path = '';
+    try { path = new URL(String(href)).pathname.toLowerCase(); } catch (e) { return false; }
+    return path.indexOf(pathPart.toLowerCase()) === 0;
+  }
+
   function _hostMatches(hostname, frag) {
     if (!hostname || !frag) return false;
+    if (frag.indexOf('*') !== -1) return false;     // a host shape: _globMatches
     // A path fragment (jobs.gusto.com style entries never have one, but
     // zoho.com/recruit does) is checked against the full URL by the caller.
     if (frag.indexOf('/') !== -1) return false;
     return hostname === frag || hostname.endsWith('.' + frag);
   }
 
-  function detect(hostname, href) {
+  function detect(hostname, href, doc) {
     const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
     const u = String(href || '').toLowerCase();
     for (const key of Object.keys(PLATFORMS)) {
       for (const frag of PLATFORMS[key].host) {
+        if (frag.indexOf('*') !== -1) { if (_globMatches(h, u, frag)) return key; continue; }
         if (_hostMatches(h, frag)) return key;
         // Path-bearing entries identify a platform by URL prefix instead.
         if (frag.indexOf('/') !== -1 && u.indexOf('//' + frag) !== -1) return key;
       }
     }
+    // A platform known by its page address, whatever the domain (Oracle's
+    // /hcmUI/CandidateExperience/ on enterpriseplatform.dell.com).
+    for (const key of Object.keys(PLATFORMS)) {
+      for (const re of PLATFORMS[key].paths || []) {
+        try { if (re.test(String(href || ''))) return key; } catch (e) {}
+      }
+    }
+    // A platform on the employer's own domain (Phenom on
+    // careers.mastercard.com) is known by what its page loads. Only the
+    // page being asked about: the current document when href is its own.
+    let d = doc || null;
+    try {
+      if (!d && typeof document !== 'undefined' && typeof location !== 'undefined'
+        && String(location.href).toLowerCase() === u) d = document;
+    } catch (e) {}
+    if (d && d.querySelector) {
+      for (const key of Object.keys(PLATFORMS)) {
+        for (const sel of PLATFORMS[key].signals || []) {
+          try { if (d.querySelector(sel)) return key; } catch (e) {}
+        }
+      }
+    }
     return '';
+  }
+
+  /**
+   * The platform's own "this job is closed" block, when the platform
+   * ships one hidden on every live page (Phenom). '' when it has none.
+   */
+  function closedBlockFor(platformKey) {
+    const p = PLATFORMS[platformKey];
+    return (p && p.closedBlock) || '';
   }
 
   /**
@@ -566,18 +942,50 @@
    * This is what makes an unknown ATS, or one of the 73 employer career
    * sites, read as well as Greenhouse does.
    */
+  const _NAMED = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", rsquo: "'", lsquo: "'",
+    rdquo: '"', ldquo: '"', ndash: '-', mdash: '-', hellip: '...', bull: '-', middot: '-' };
+  function _entities(s) {
+    return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
+      if (e[0] === '#') {
+        const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+        try { return n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m; } catch (x) { return m; }
+      }
+      const v = _NAMED[e.toLowerCase()];
+      return v == null ? m : v;
+    });
+  }
+  // A description keeps its paragraphs, headings and list items on their own
+  // lines: flattened, "What you'll do" + "Set direction" read "doSet", and
+  // the keyword step could not tell the role from the company pitch.
+  function _stripHtmlBlocks(html) {
+    let s = String(html || '');
+    if (/&lt;\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^&]*&gt;/i.test(s)) {
+      s = s.replace(/&lt;(\/?(?:p|div|li|ul|ol|br|span|strong|b|em|i|u|h[1-6]|a|table|tr|td)\b[^&]*?)&gt;/gi, '<$1>');
+    }
+    return _entities(s
+      .replace(/<li\b[^>]*>/gi, '\n- ')
+      .replace(/<\/(p|div|li|ul|ol|h[1-6]|tr|section|article|blockquote)[^>]*>/gi, '\n')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]+>/g, ''))
+      .replace(/[ \t\u00a0]+/g, ' ')
+      .replace(/ *\n */g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .replace(/\n{2,}- /g, '\n- ')
+      .trim();
+  }
+
   function _stripHtml(html) {
-    return String(html || '')
+    let s = String(html || '');
+    // Some careers sites escape the markup itself ("&lt;p&gt;"). Unescape
+    // real tags first so they are stripped, not left in the text.
+    if (/&lt;\/?(?:p|div|li|ul|ol|br|span|strong|b|em|i|u|h[1-6]|a|table|tr|td)\b[^&]*&gt;/i.test(s)) {
+      s = s.replace(/&lt;(\/?(?:p|div|li|ul|ol|br|span|strong|b|em|i|u|h[1-6]|a|table|tr|td)\b[^&]*?)&gt;/gi, '<$1>');
+    }
+    return _entities(s
       // Block boundaries first, or textContent runs sentences together.
       .replace(/<\/(p|div|li|h[1-6]|tr|section|br)[^>]*>/gi, '$& ')
       .replace(/<br\s*\/?>/gi, ' ')
-      .replace(/<[^>]+>/g, '')
-      .replace(/&nbsp;/gi, ' ')
-      .replace(/&amp;/gi, '&')
-      .replace(/&lt;/gi, '<')
-      .replace(/&gt;/gi, '>')
-      .replace(/&#39;|&apos;/gi, "'")
-      .replace(/&quot;/gi, '"')
+      .replace(/<[^>]+>/g, ''))
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -585,7 +993,8 @@
   function _walk(node, hits) {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) { node.forEach((n) => _walk(n, hits)); return; }
-    if (String(node['@type'] || '').toLowerCase().indexOf('jobposting') !== -1) hits.push(node);
+    const types = [].concat(node['@type'] || []);
+    if (types.some(t => /^(?:https?:\/\/schema\.org\/)?JobPosting$/i.test(String(t)))) hits.push(node);
     for (const k of Object.keys(node)) {
       if (node[k] && typeof node[k] === 'object') _walk(node[k], hits);
     }
@@ -602,9 +1011,11 @@
         const hits = [];
         _walk(data, hits);
         for (const p of hits) {
+          // Never combine one listing's title with another listing's description.
+          if (!_stripHtml(p.title) || !_stripHtml(p.description)) continue;
           out.found = true;
           if (!out.title) out.title = _stripHtml(p.title);
-          if (!out.description) out.description = _stripHtml(p.description);
+          if (!out.description) out.description = _stripHtmlBlocks(p.description);
           if (!out.company) {
             const ho = p.hiringOrganization;
             out.company = _stripHtml(typeof ho === 'string' ? ho : (ho && ho.name));
@@ -624,7 +1035,7 @@
             const id = p.identifier;
             out.jobId = _stripHtml(typeof id === 'string' ? id : (id && id.value));
           }
-          if (out.title && out.description && out.company) return out;
+          return out;
         }
       }
     } catch (e) {}
@@ -671,11 +1082,20 @@
     workday(u) {
       // {tenant}.wd{N}.myworkdayjobs.com/{lang}/{site}/job/{...}
       //   -> /wday/cxs/{tenant}/{site}/job/{...}
-      const tenant = u.hostname.split('.')[0];
+      // A dash in the address is an underscore in the feed: vhr-epri ->
+      // /wday/cxs/vhr_epri/ (EPRI, 6 Dec 2026; the dash answers 422).
+      const tenant = u.hostname.split('.')[0].replace(/-/g, '_');
       if (!tenant) return null;
       const seg = u.pathname.split('/').filter(Boolean);
       // The language segment is optional and looks like en-US or en_GB.
       if (seg.length && /^[a-z]{2}([-_][A-Za-z]{2})?$/.test(seg[0])) seg.shift();
+      // Inside the application (…/apply/applyManually, …/login) the feed
+      // answers 406 for the whole address (Genesys, 6 Dec 2026): only the
+      // job's own part is asked for, so the ad is read on every page of
+      // the form, not just the ad. "/details/<slug>" is the same job.
+      const cut = seg.findIndex((x, i) => i > 1 && /^(apply|applyManually|autofillWithResume|useMyLastApplication|login|createAccount|signin)$/i.test(x));
+      if (cut > 0) seg.splice(cut);
+      if (seg.length >= 2 && seg[1] === 'details') seg[1] = 'job';
       if (seg.length < 3 || seg[1] !== 'job') return null;
       const site = seg[0];
       const rest = seg.slice(1).join('/');
@@ -690,7 +1110,35 @@
           resumeParsingEnabled: 'jobPostingInfo.includeResumeParsing' },
       };
     },
+    oracle(u) {
+      // {tenant}.fa.{dc}.oraclecloud.com/hcmUI/CandidateExperience/{lang}/sites/{site}/job/{id}
+      // (and .../job/{id}/apply/..., the form). The candidate site's own
+      // feed, unauthenticated, verified live on JPMorgan Chase 6 Dec 2026.
+      // The page is drawn by script: read early, its title was "." and its
+      // description the privacy notice.
+      const m = u.pathname.match(/\/hcmUI\/CandidateExperience\/[^/]+\/sites\/([^/]+)\/(?:job|requisitions\/preview)\/(\d+)/i);
+      if (!m) return null;
+      return {
+        url: u.origin + '/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id=%22' + m[2] + '%22,siteNumber=' + encodeURIComponent(m[1]),
+        headers: { Accept: 'application/json' },
+        map: { root: 'items.0', title: 'Title',
+          descriptionHtml: ['ExternalDescriptionStr', 'ExternalResponsibilitiesStr', 'ExternalQualificationsStr'],
+          location: 'PrimaryLocation', company: 'LegalEmployer',
+          // No employer field is filled on most sites; the company blurb
+          // opens with its name ("JPMorganChase, one of the oldest...").
+          companyFromText: 'CorporateDescriptionStr', jobId: 'Id' },
+      };
+    },
   };
+
+  /** "JPMorganChase, one of the oldest..." -> "JPMorganChase". */
+  function _nameOpening(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    const m = t.match(/^(?:At\s+)?([A-Z][\w&.'’-]*(?:\s+(?:&\s+)?[A-Z][\w&.'’-]*){0,3})(?=\s*(?:,|\(|\s+is\b|\s+offers\b|\s+was\b|\s+has\b|\s+helps\b|\s+builds\b))/);
+    if (!m) return '';
+    const n = m[1].trim();
+    return /^(?:We|Our|The|This|About|Join|As|At|In)$/.test(n) ? '' : n;
+  }
 
   /**
    * What this platform does with an uploaded CV.
@@ -741,7 +1189,13 @@
     const out = { title: '', company: '', location: '', description: '', jobId: '',
       resumeParsingEnabled: null, found: false };
     if (!json || !map) return out;
-    const html = pluck(json, map.descriptionHtml);
+    if (map.root) json = pluck(json, map.root);
+    if (!json) return out;
+    // Several parts (Oracle: description, responsibilities, qualifications),
+    // each kept when it has text, in that order.
+    const html = Array.isArray(map.descriptionHtml)
+      ? map.descriptionHtml.map((k) => pluck(json, k)).filter((x) => x && String(x).replace(/<[^>]*>|&nbsp;|\s/g, '')).join('\n<br>\n')
+      : pluck(json, map.descriptionHtml);
     const description = _stripHtml(html);
     // A response that carries no description is not worth preferring
     // over the page: something changed, and the ladder should fall
@@ -749,7 +1203,10 @@
     if (!description || description.length < 80) return out;
     out.description = description;
     out.title = String(pluck(json, map.title) || '').trim();
-    out.company = String(pluck(json, map.company) || '').trim();
+    // Workday names the legal entity with its code ("8396 Ireland - Genesys
+    // Cloud Services Ireland Limited"): the code and the country go.
+    out.company = String(pluck(json, map.company) || '').trim().replace(/^\d{2,}\s+[^-–]{0,40}\s[-–]\s+/, '');
+    if (!out.company && map.companyFromText) out.company = _nameOpening(_stripHtml(pluck(json, map.companyFromText)));
     const loc = pluck(json, map.location);
     out.location = String((loc && loc.name) || loc || '').trim();
     out.jobId = String(pluck(json, map.jobId) || '').trim();
@@ -765,10 +1222,15 @@
   function jobIdFromUrl(url) {
     const u = String(url || '');
     for (const key of Object.keys(PLATFORMS)) {
-      const re = PLATFORMS[key].jobId;
-      if (!re) continue;
-      const m = u.match(re);
-      if (m && m[1]) return m[1];
+      const spec = PLATFORMS[key].jobId;
+      if (!spec) continue;
+      // A platform may publish under more than one URL shape. ADP does:
+      // a path-based one on myjobs and a query-parameter one on
+      // workforcenow, and only the first was ever matched.
+      for (const re of (Array.isArray(spec) ? spec : [spec])) {
+        const m = u.match(re);
+        if (m && m[1]) return m[1];
+      }
     }
     // Shapes common to several ATS, tried after the specific ones so a
     // platform's own pattern always wins.
@@ -787,7 +1249,7 @@
     PLATFORMS, GENERIC, detect, selectorsFor, descriptionPartsFor,
     apiRequestFor, fromApiResponse, autofillCapability,
     allDescriptionSelectors, jobIdFromUrl, list,
-    fromJobPostingLd,
+    fromJobPostingLd, closedBlockFor,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.ATSPlatforms;
 })(typeof window !== 'undefined' ? window : globalThis);

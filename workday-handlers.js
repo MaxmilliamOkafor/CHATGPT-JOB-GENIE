@@ -91,6 +91,14 @@
     async generateAnswer(question, options = []) {
       await this.init();
       
+      // Pay depends on the job (its country, its posted range), so it is
+      // worked out each time and never saved (8 Dec 2026). An old saved
+      // "Negotiable" is ignored.
+      if (this.isPayQuestion(question)) {
+        const pay = this.payMatch(question, options, await this.getUserProfile());
+        if (pay) return pay;
+      }
+
       // Check saved responses first (fast path)
       const saved = SavedResponses.find(question);
       if (saved) {
@@ -191,12 +199,7 @@
       }
       
       // ============ SALARY / COMPENSATION ============
-      if (q.includes('salary') || q.includes('compensation') || q.includes('pay') || q.includes('expected rate')) {
-        if (q.includes('expectation') || q.includes('requirement') || q.includes('desired')) {
-          return 'Negotiable based on total compensation package';
-        }
-        return 'Negotiable';
-      }
+      if (this.isPayQuestion(question)) return this.payMatch(question, options, profile);
       
       // ============ EDUCATION / DEGREE ============
       if (q.includes('degree') || q.includes('education') || q.includes('highest level')) {
@@ -263,6 +266,26 @@
       return null;
     },
     
+    isPayQuestion(question) {
+      const q = String(question || '').toLowerCase();
+      return /salary|compensation|remuneration|desired pay|expected pay|\b(?:day|daily|hourly|contract|pay) rate\b|expected rate/.test(q) && !/current (?:compensation|salary|pay|base)|present (?:salary|compensation)/.test(q);
+    },
+
+    // The same pay answer as every other form: the local currency, the
+    // bottom of a US posted range, 130,000 USD for a US job with none.
+    payMatch(question, options, profile) {
+      const core = (typeof globalThis !== 'undefined' ? globalThis : window).AutofillCore;
+      if (!core || !core.payAnswer) return null;
+      const opts = (options || []).filter((o) => String(o || '').trim());
+      if (core.payRangeOk && core.payRangeOk(question, profile)) {
+        if (!opts.length) return 'Yes';
+        const yes = opts.find((o) => /^yes\b/i.test(String(o).trim()));
+        if (yes) return yes;
+      }
+      if (opts.length && core.chooseOption) return core.chooseOption(question, opts, profile, '') || null;
+      return core.payAnswer(question, profile) || null;
+    },
+
     async getUserProfile() {
       const result = await new Promise(resolve => {
         chrome.storage.local.get(['ats_profile', 'ats_session'], resolve);
