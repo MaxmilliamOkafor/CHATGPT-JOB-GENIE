@@ -314,7 +314,7 @@
   async function humanClick(el) {
     if (!el) return;
     try { el.scrollIntoView({ block: 'center', inline: 'nearest' }); } catch (e) {}
-    await sleep(60);
+    await sleep(25);
     const r = el.getBoundingClientRect();
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     let target = document.elementFromPoint(x, y) || el;
@@ -355,10 +355,28 @@
     t = t.normalize('NFD').replace(/\p{M}+/gu, '');
     return t.replace(/[^\p{L}\p{N}+ ]+/gu, ' ').replace(/\s+/g, ' ').trim();
   }
+  // A COUNTRY YOU NEVER NAMED (McKesson, 6 Dec 2026): "EU Citizen" picked
+  // "EU Citizen (Lithuania)", the first of one option per country. An
+  // option that adds a country in brackets is only close when you named it.
+  const COUNTRY_IN_BRACKETS = /\((?:austria|belgium|bulgaria|croatia|cyprus|czech(?:ia| republic)?|denmark|estonia|finland|france|germany|greece|hungary|ireland|italy|latvia|lithuania|luxembourg|malta|netherlands|poland|portugal|romania|slovakia|slovenia|spain|sweden|united kingdom|uk|united states|usa|us|canada|india|china|brazil|mexico|nigeria|switzerland|norway|iceland)\)\s*$/i;
   function similarity(a, b) {
     const x = norm(a), y = norm(b);
     if (!x || !y) return 0;
     if (x === y) return 1;
+    for (const [w, o] of [[a, b], [b, a]]) {
+      const m = COUNTRY_IN_BRACKETS.exec(String(o || ''));
+      if (m && !new RegExp(m[0].replace(/[()\s]/g, '').replace(/[.*+?^${}|[\]\\]/g, '\\$&'), 'i').test(String(w || ''))
+        && norm(String(o).replace(COUNTRY_IN_BRACKETS, '')).length) {
+        const rest = norm(String(o).replace(COUNTRY_IN_BRACKETS, ''));
+        // "White (Ireland)" for "White" on an Irish form is still the same
+        // answer when every option carries the form's own country: only a
+        // citizenship-like option is held back.
+        if (/citizen|national|passport|resident/i.test(rest)) return 0.4;
+      }
+    }
+    // "Non EU Citizen" is the opposite of "EU Citizen", never close to it.
+    const neg = (v) => /^(?:non|not|no)\b|\bnon[- ]/i.test(String(v || '').trim());
+    if (neg(a) !== neg(b) && (y.includes(x) || x.includes(y))) return 0.3;
     // "AWS" is "Amazon Web Services (AWS)", its own short form, before it
     // is "AWS Lambda", which only starts with it.
     const alias = (s) => norm((String(s || '').match(/\(([^()]{2,30})\)\s*$/) || [])[1] || '');
@@ -448,9 +466,14 @@
     await sleep(80);
     if (openListbox(btn)) { await humanClick(btn); await sleep(80); }
   }
+  // The list of the box before is still fading out when the next opens
+  // (Workday, 6 Dec 2026: the export-control question read the Workday-
+  // system choices): wait until no other list shows.
+  const otherListGone = (btn) => waitFor(() => !qa('[role="listbox"]').some((l) => isVisible(l) && l.id !== (btn.getAttribute('aria-controls') || '#')), 1500, 100);
   async function dropdownOptions(t) {
     const btn = dropdownButton(t);
     if (!btn) return [];
+    if (btn.getAttribute('aria-expanded') !== 'true') await otherListGone(btn);
     if (!openListbox(btn)) await humanClick(btn);
     await waitFor(() => openListbox(btn), 3000);
     const list = openListbox(btn);
@@ -464,6 +487,7 @@
     const cur = dropdownValue(t);
     if (cur && (wanted === 'decline' ? DECLINE_RX.test(cur) : similarity(wanted, cur) >= 0.92)) return true;
     if (cur && editedByYou(btn, cur)) return true;
+    if (btn.getAttribute('aria-expanded') !== 'true') await otherListGone(btn);
     if (!openListbox(btn)) await humanClick(btn);
     const list = await waitFor(() => openListbox(btn), 4000);
     if (!list) return false;
@@ -472,7 +496,7 @@
     if (!match) { await closeListbox(btn); return false; }
     await humanClick(match);
     await sleep(120);
-    await waitStable(250, 4000);
+    await waitStable(150, 4000);
     if (!dropdownValue(t)) { try { match.click(); } catch (e) {} await sleep(150); }
     if (!dropdownValue(t)) await keyboardPick(btn, opts, match);
     const got = dropdownValue(t);
@@ -503,8 +527,41 @@
     return !!dropdownValue(btn.closest('[data-automation-id^="formField-"]') || btn);
   }
 
-  const selectedItems = (t) => qa(sel('selectedItem'), t).map(text).filter(Boolean);
-  const visibleOptions = () => qa(sel('promptOption')).filter(isVisible);
+  // WHAT IS SELECTED, NOT WHAT IS OFFERED (McKesson, 6 Dec 2026): the open
+  // search list's rows are "menuItem"s too, and "Imperial College" in the
+  // list counted as already chosen. Only the "items selected" list counts.
+  const pills = (t) => {
+    const inList = qa('[data-automation-id="selectedItemList"] [data-automation-id="selectedItem"]', t);
+    const found = inList.length ? inList : qa('[data-automation-id="selectedItem"]', t).filter((e) => !e.closest('[role="listbox"]:not([data-automation-id="selectedItemList"])'));
+    return found.length ? found : qa('[data-automation-id="selectedItemList"] [data-automation-id="menuItem"]', t);
+  };
+  const selectedItems = (t) => pills(t).map(text).filter((v, i, a) => v && a.indexOf(v) === i);
+  // A pill already chosen in another box ("Ireland (+353)" in the phone
+  // code) is no option of the open list (Workday, 6 Dec 2026).
+  const visibleOptions = () => qa(sel('promptOption')).filter((o) => isVisible(o) && !o.closest('[data-automation-id="selectedItemList"], [data-automation-id="selectedItem"]'));
+
+  async function scrollChoices(input) {
+    const opts = promptChoices(input);
+    const any = opts[opts.length - 1];
+    let box = any && any.parentElement;
+    while (box && box !== document.body && !(box.scrollHeight > box.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+    if (!box || box === document.body || box.scrollTop + box.clientHeight >= box.scrollHeight - 2) return null;
+    box.scrollTop = Math.min(box.scrollHeight, box.scrollTop + Math.max(48, box.clientHeight - 24));
+    box.dispatchEvent(new Event('scroll', { bubbles: true }));
+    await sleep(350);
+    return settledChoices(input, promptChoices(input));
+  }
+
+  async function settledChoices(input, first) {
+    let cur = first || [];
+    for (let i = 0; i < 8 && cur.length; i++) {
+      await sleep(150);
+      const next = promptChoices(input);
+      if (next.length === cur.length) return next;
+      cur = next;
+    }
+    return cur;
+  }
 
   // The list that belongs to this search box: Workday ties them together
   // by data-uxi-multiselect-id (a popup anchored to it, or the active list
@@ -551,14 +608,35 @@
    * the folder-style lists ("How did you hear": Social Media, then
    * LinkedIn). Tried only after the search found nothing close.
    */
+  // Which way of adding a choice this site takes (Enter, a click, the
+  // option's own tick, the leaf row), kept for the tab's session.
+  const PICK_KEY = 'jgWdPickWay';
+  const pickWay = () => { try { return sessionStorage.getItem(PICK_KEY) || ''; } catch (e) { return ''; } };
+  const learnWay = (w) => { try { sessionStorage.setItem(PICK_KEY, w); } catch (e) {} };
   async function multiselectPick(t, wanted, o) {
     const min = (o && o.min) != null ? o.min : 0.6;
     const via = (o && o.via) || [];
     if (wanted && selectedItems(t).some((s) => similarity(wanted, s) >= 0.85)) return true;
     const input = q(sel('searchBox'), t) || q('input[data-uxi-widget-type="selectinput"]', t) || q('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])', t);
     if (!input) return false;
-    const before = selectedItems(t).length;
-    const added = () => selectedItems(t).length > before || (!!wanted && selectedItems(t).some((s) => similarity(wanted, s) >= 0.85));
+    const beforeItems = selectedItems(t);
+    const before = beforeItems.length;
+    // ADDED MEANS THE RIGHT ONE WAS ADDED (McKesson, 6 Dec 2026): the Enter
+    // that runs the search added the list's first row, "Universidade
+    // Federal de Ouro Preto", for "Imperial College London", and any new
+    // pill counted as done. A new pill must be the one wanted (or the
+    // option chosen for it); a wrong one is taken off again.
+    let chosenLabel = '';
+    const fits = (s) => !wanted || similarity(wanted, s) >= Math.min(min, 0.6) || (chosenLabel && similarity(chosenLabel, s) >= 0.85);
+    const fresh = () => selectedItems(t).filter((s, i, a) => a.indexOf(s) === i && !beforeItems.includes(s));
+    const added = () => (!!wanted && selectedItems(t).some((s) => similarity(wanted, s) >= 0.85)) || fresh().some(fits);
+    const dropWrong = async () => {
+      for (const pill of pills(t)) {
+        const name = text(pill);
+        if (!name || beforeItems.includes(name) || fits(name)) continue;
+        await removePill(pill);
+      }
+    };
     const done = async () => {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       // A word left in the search box is read by Workday as an
@@ -570,48 +648,124 @@
     await humanClick(input);
     setNative(input, wanted);
     pressEnter(input);
-    await sleep(250);
+    await sleep(120);
     let usedVia = false;
-    for (let depth = 0; depth < 4; depth++) {
+    const opened = new Set();
+    for (let depth = 0; depth < 5; depth++) {
       // Read the list once it has finished loading, not the first rows of it.
       await waitFor(() => !listLoading(), 6000);
       let options = (await waitFor(() => { const v = promptChoices(input); return v.length ? v : null; }, 4000)) || [];
+      // The rows arrive a few at a time (Workday's own list, 6 Dec 2026:
+      // four of six read, "Socially" missed): read until the count holds.
+      options = await settledChoices(input, options);
       if (!options.length && via.length && !usedVia && depth === 0) {
         // The search found nothing: the whole list, to walk its folders.
         setNative(input, '');
         await humanClick(input);
         await waitFor(() => !listLoading(), 6000);
         options = (await waitFor(() => { const v = promptChoices(input); return v.length ? v : null; }, 3000)) || [];
+        options = await settledChoices(input, options);
       }
       if (!options.length) break;
       // The Enter that ran the search may already have added it: a second
       // Enter would untick it again.
       if (added()) { await done(); return true; }
+      await dropWrong();
       let match = wanted ? bestMatch(options, wanted, min) : null;
       let folder = false;
-      if (!match && !usedVia) {
-        for (const v of via) { if ((match = bestMatch(options, v, 0.8))) { usedVia = folder = true; break; } }
+      // Folders inside folders (Workday's own list, 6 Dec 2026: Socially,
+      // then Social Media, then LinkedIn): each level opens once.
+      if (!match) {
+        for (const v of via) { if (opened.has(v)) continue; if ((match = bestMatch(options, v, 0.8))) { opened.add(v); usedVia = folder = true; break; } }
+      }
+      // Long lists draw only the rows in their box: scroll it, a page at a
+      // time, before giving up (Workday's own site, 6 Dec 2026).
+      for (let k = 0; !match && k < 8; k++) {
+        const more = await scrollChoices(input);
+        if (!more) break;
+        options = more;
+        match = wanted ? bestMatch(options, wanted, min) : null;
+        if (!match) { for (const v of via) { if (opened.has(v)) continue; if ((match = bestMatch(options, v, 0.8))) { opened.add(v); usedVia = folder = true; break; } } }
       }
       if (!match && o && o.fallbackFirst) match = options[0];
       if (!match) break;
+      chosenLabel = typeof match === 'string' ? match : text(match);
       // THE SEARCH, THEN ENTER (Skills, "How did you hear"): Workday adds
       // the result it highlights when Enter is pressed in the search box,
       // which is how a person adds a skill; a click on the result's tick
       // box is not always taken. Down arrow moves the highlight to the
       // match first. A folder is opened by its click, below.
+      // SPEED (Max, 7 Dec 2026: "Workday needs to be lightning fast"): the
+      // way that added the last choice on this site is tried first, so only
+      // the first pick of a site pays for the ones that do not take there.
+      if (!folder && pickWay() && pickWay() !== 'enter') {
+        const w = pickWay();
+        const target = w === 'leaf'
+          ? (match.closest('[role="option"]') || match).querySelector('[data-automation-id="promptLeafNode"]')
+          : w === 'click' ? ((match.matches && match.matches(sel('promptOption'))) ? match : (q(sel('promptOption'), match.closest('[role="option"]') || match) || match)) : match;
+        if (target) {
+          if (w === 'choose') await choose(target); else await humanClick(target);
+          if (await waitFor(added, 1200, 60)) { await done(); return true; }
+        }
+        if (added()) { await done(); return true; }
+      }
       if (!folder) {
         const at = options.indexOf(match);
-        for (let i = 0; i < at; i++) { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, bubbles: true, cancelable: true })); await sleep(40); }
+        for (let i = 0; i < at; i++) { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, bubbles: true, cancelable: true })); await sleep(20); }
         pressEnter(input);
-        await sleep(250);
-        if (await waitFor(added, 1500, 100)) { await done(); return true; }
+        if (await waitFor(added, 1000, 60)) { learnWay('enter'); await done(); return true; }
       }
-      const ticked = await choose(match);
-      await sleep(200);
-      if (ticked || added()) { await done(); return true; }
+      // A ticked radio is not a choice until Workday shows it as selected
+      // (McKesson, 6 Dec 2026: the box ticked, no pill, the page refused to
+      // save). The option's own text takes a click the way a person's does.
+      // A folder ("Social Media") is opened by its click; the next round reads
+      // what it holds.
+      if (folder) { await choose(match); await sleep(200); if (added()) { await done(); return true; } continue; }
+      // The list is redrawn by the arrow keys and Enter, and often twice over
+      // (McKesson, 6 Dec 2026): the option is found again, on the page and
+      // visible, right before the click.
+      const fresh2 = promptChoices(input).filter((o) => o.isConnected && isVisible(o));
+      const again = bestMatch(fresh2, chosenLabel || wanted, 0.85) || (match.isConnected ? match : null);
+      if (again) match = again;
+      const label = (match.matches && match.matches(sel('promptOption'))) ? match : (q(sel('promptOption'), match.closest('[role="option"]') || match) || match);
+      await humanClick(label);
+      if (await waitFor(added, 1200, 60)) { learnWay('click'); await done(); return true; }
+      if (!label.isConnected || !isVisible(label)) { setNative(input, wanted); pressEnter(input); await sleep(600); continue; }
+      await choose(match);
+      if (await waitFor(added, 1200, 60)) { learnWay('choose'); await done(); return true; }
+      const leaf = (match.closest('[role="option"]') || match).querySelector('[data-automation-id="promptLeafNode"]');
+      if (leaf) { await humanClick(leaf); if (await waitFor(added, 1200, 60)) { learnWay('leaf'); await done(); return true; } }
     }
+    await dropWrong();
     await done();
     return !!wanted && selectedItems(t).some((s) => similarity(wanted, s) >= 0.6);
+  }
+
+  // A pill is cleared as Workday says ("press delete to clear value"): its
+  // own focus and the Delete key, then its DELETE_charm, then Backspace.
+  async function removePill(pill) {
+    const name = text(pill);
+    const gone = () => !pill.isConnected || text(pill) !== name;
+    const key = (k, code) => { for (const type of ['keydown', 'keyup']) pill.dispatchEvent(new KeyboardEvent(type, { key: k, code: k, keyCode: code, which: code, bubbles: true, cancelable: true })); };
+    try { pill.focus(); } catch (e) {}
+    key('Delete', 46); await sleep(300);
+    if (gone()) return true;
+    const x = q('[data-automation-id="DELETE_charm"], [data-automation-id*="DELETE" i]', pill);
+    if (x) { for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) x.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window })); await sleep(300); }
+    if (gone()) return true;
+    try { pill.focus(); } catch (e) {}
+    key('Backspace', 8); await sleep(300);
+    return gone();
+  }
+
+  /** Takes off every selected pill that keep() rejects (a wrong school left from before). */
+  async function unpick(t, keep) {
+    for (const pill of pills(t)) {
+      const name = text(pill);
+      if (!name || keep(name)) continue;
+      await removePill(pill);
+    }
+    return !selectedItems(t).some((n) => !keep(n));
   }
 
   const radios = (t) => qa('input[type="radio"], [role="radio"]', t);
@@ -646,8 +800,22 @@
     if (!box) return false;
     const isOn = () => box.checked || box.getAttribute('aria-checked') === 'true';
     if (isOn() === !!on) return true;
-    await humanClick(box);
-    await sleep(80);
+    // THE TERMS BOX (McKesson, 6 Dec 2026): after going back through the
+    // pages it showed unticked while Workday still held it as ticked, so
+    // one click only unticked it in Workday's eyes and 80 ms was too soon
+    // to read it. Each try now waits for the box to settle, then the
+    // native click is tried, and a tick only counts once it holds.
+    const settled = async () => {
+      for (let i = 0; i < 8; i++) { if (isOn() === !!on) break; await sleep(100); }
+      if (isOn() !== !!on) return false;
+      await sleep(400);
+      return isOn() === !!on;
+    };
+    for (const how of ['human', 'native', 'human']) {
+      if (how === 'human') await humanClick(box);
+      else { try { box.focus(); box.click(); } catch (e) {} }
+      if (await settled()) return true;
+    }
     return isOn() === !!on;
   }
   async function checkInGroup(t, wanted) {
@@ -750,7 +918,9 @@
     input.files = dt.files;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    const stem = file.name.replace(/\.[a-z]+$/i, '').slice(0, 12).toLowerCase();
+    // The whole name (6 Dec 2026): your CV and letter both start
+    // "Maxmilliam_Okafor_…", so 12 letters took one for the other.
+    const stem = file.name.replace(/\.[a-z]+$/i, '').toLowerCase();
     // The file's name shown anywhere in its section counts as uploaded
     // (the newer design does not use the old "upload successful" names).
     const area = input.closest('[data-fkit-id], section, fieldset, [data-automation-id^="formField-"]') || document.body;
@@ -799,7 +969,7 @@
     sleep, qa, q, text, isVisible, byAid, anyAid, waitFor, waitStable, containerOf, labelOf, isRequired, field,
     humanClick, clickFilterOf, buttonByText, norm, similarity, bestMatch,
     kindOf, setText, selectDropdown, dropdownValue, dropdownOptions, multiselectPick, selectedItems, promptChoices, choiceBox, editedByYou,
-    selectRadio, radioValue, setCheckbox, checkInGroup, setDate, dateValue, fieldErrors, uploadedNames, uploadFile,
+    unpick, selectRadio, radioValue, setCheckbox, checkInGroup, setDate, dateValue, fieldErrors, uploadedNames, uploadFile,
     readValue, optionsOf, writeValue, C,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

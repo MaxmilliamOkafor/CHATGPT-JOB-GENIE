@@ -1,0 +1,72 @@
+Maxmilliam Okafor
+CX Engineer
+Dublin, Ireland | Relocating to London, United Kingdom | +353 87 426 1508 | maxokafordev@gmail.com | www.linkedin.com/in/maxokafor | github.com/MaxmilliamOkafor | maxmilliamlabs-ai.web.app
+
+PROFESSIONAL SUMMARY
+Software engineer with 9+ years of experience in Kubernetes, JavaScript and APIs, at Meta, Solim Health, Accenture and Citi. Track record includes building a UK retail client's move from a legacy application to AWS microservices on EKS, delivering 47 services in 11 months and cutting annual infrastructure cost through right-sizing and reserving instances. Combines hands-on TypeScript, React and Docker delivery with stakeholder management.
+
+PROFESSIONAL EXPERIENCE
+Meta	Dublin, Ireland
+Software Engineer
+January 2023 - Present
+- Rewrote the internal campaign diagnostics tool in React, TypeScript and GraphQL. It had been slow enough that sales engineers raised tickets rather than use it, and the rewrite cleared most of that queue.
+- Mentor two junior engineers and an intern who converted to a permanent role, and author the design documents for cross-team changes, including consolidating three duplicated services behind one interface.
+- Deliver ranking model improvements in Python and PyTorch, including new inputs derived from advertiser bid history, which produced a revenue increase that held across a four-week live test.
+- Build and own Python and C++ backend services for Meta's ads delivery platform, serving billions of requests daily, and cut response times by running downstream calls in parallel.
+- Rebuilt the PySpark and Presto pipeline behind impression reporting, cutting the overnight run from six hours to under one so the data is ready before the reporting team's deadline rather than after it.
+- Hold primary on-call responsibility for two critical services, wrote the incident response documentation the team uses, and led the review that resolved a failure recurring monthly for over a year.
+- Raised automated test coverage with pytest and added build pipeline checks that block unsafe database queries before release, ending routine production rollbacks.
+
+Solim Health	Dallas, Texas, United States
+AI Product Manager
+August 2022 - December 2022
+- Developed a clinician dashboard in React and TypeScript with a TensorFlow.js avatar that ran cognitive screenings in the browser and kept patients engaged through an uncomfortable assessment.
+- Integrated FLUX Kontext with MongoDB for memory reconstruction, so each screening session drew on the patient's own history instead of generic test material.
+- Defined patient data and HIPAA requirements, including audit logging, role-based access control, and de-identification of data used for model training.
+- Designed and delivered artificial intelligence and natural language processing systems for a dementia detection product that identified cognitive decline early enough for clinicians to intervene.
+- Built the speech analysis pipeline with AWS Transcribe and NLTK, converting recorded patient conversations into the language measures clinicians assess, with better accuracy than the manual scoring it replaced.
+- Owned the product roadmap and wrote requirements and acceptance criteria for every release across a five-month contract, all shipped on the dates committed to the clinical team.
+
+Accenture	London, United Kingdom
+Solutions Architect
+April 2021 - July 2022
+- Authored the Terraform modules and Helm charts the client continues to operate, reducing environment provisioning from a multi-week request to a single automated pipeline run.
+- Built a UK retail client's move from a legacy application to AWS microservices on EKS, delivering 47 services in 11 months and cutting annual infrastructure cost through right-sizing and reserved instances.
+- Acted as technical lead on five pre-sales bids, authoring the architecture sections and presenting proposed solutions to client CTOs.
+- Replaced Jenkins with GitHub Actions and ArgoCD across four delivery teams and introduced Go-based deployment tooling, taking the client from a release every two weeks to daily deployment.
+- Set up monitoring and alerting in Prometheus, Grafana and Datadog with formal reliability targets, so the platform detected production issues before customers reported them.
+- Led the security architecture for a regulated financial services client, covering access control, credential rotation, network segmentation and encryption, and closed all but three gaps found in their ISO 27001 pre-audit.
+- Chaired the architecture review board across three client accounts and mentored four consultants through AWS certification.
+
+Citi	London, United Kingdom
+Data Analyst (Internship)
+May 2019 - March 2021
+- Led the analysis behind the IFRS 9 staging criteria review, testing it across four years of loan performance data, and presented the recommendation the risk committee adopted into policy.
+- Rebuilt the credit risk reporting suite in SQL and Python for a consumer lending portfolio, replacing four conflicting sources with a single agreed set of exposure figures used daily by risk and finance.
+- Redesigned the grouping and scoring of anti-money-laundering alerts in Python, cutting the volume of false alerts without missing genuine cases, which enabled the investigations team to clear a two-year backlog.
+- Automated the daily regulatory data feed using Airflow and SQL Server after three late submissions in a single year, and it met every deadline thereafter.
+
+PROJECTS
+
+SignalDesk
+Python, large language models (RAG), Kafka, FastAPI, React, AWS
+- Streams live financial news and filings through an large language models that extracts ticker-level sentiment.
+Live demo: https://maxmilliamokafor.github.io/signaldesk/ | Code: https://github.com/MaxmilliamOkafor/signaldesk
+
+DriftGuard
+Python, MLflow, Evidently, Docker, Kubernetes, GitHub Actions
+- Framework that detects data and concept drift in a deployed model, then retrains.
+Live demo: https://maxmilliamokafor.github.io/driftguard/ | Code: https://github.com/MaxmilliamOkafor/driftguard
+
+EDUCATION
+MSc Artificial Intelligence and Machine Learning
+Imperial College London
+2021
+
+BSc Computer Science
+University of Derby
+2020
+
+SKILLS
+JavaScript, API, Distributed Systems, TypeScript, React, Google Cloud, Kubernetes, Prioritizing, Docker, Helm, MongoDB, Operational Efficiency, Communication, large language models, SQL, Python, C++, Node.js, Java, Frontend, FastAPI, AWS, Azure, Terraform, CI/CD, GitHub Actions, Jenkins, Google Cloud Platform, Machine Learning, NLP, Apache Spark, Airflow, PyTorch, PySpark, TensorFlow.js, Deep Learning, TensorFlow, Kafka, Snowflake, ETL, MLflow, Evidently, Technical Leadership, Team Building, Strategic Planning, Mentoring, Agile/Scrum, SaaS
+Languages: English (Fluent), French (Fluent), Spanish (Advanced), German (Advanced)

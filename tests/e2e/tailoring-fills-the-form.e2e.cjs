@@ -31,7 +31,7 @@ const GH = '<!doctype html><html><head><title>Job Application for Senior Solutio
   const ext = await ctx.newPage();
   await ext.goto('chrome-extension://' + id + '/popup.html');
   await ext.waitForTimeout(1500);
-  await ext.evaluate(async () => chrome.storage.local.set({ autofill_enabled: false,
+  await ext.evaluate(async () => chrome.storage.local.set({ autofill_enabled: false, jg_auto_submit: false,
     ats_profile: { first_name: 'Max', last_name: 'Okafor', email: 'max@example.com', phone: '+353 87 426 1508', city: 'Dublin', country: 'Ireland', citizenship: 'Irish' } }));
   const job = await ctx.newPage();
   await job.goto('https://job-boards.greenhouse.io/elitetechnology/jobs/5473744008');

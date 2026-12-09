@@ -158,7 +158,14 @@
 
   function hasApplicationForm() {
     const fs = fields();
-    if (fs.some((el) => (el.type || '').toLowerCase() === 'file')) return true;
+    // A FORM KEPT BEHIND AN APPLY TAB (Recruitee, Hostaway, 4 Dec 2026):
+    // only its hidden upload inputs counted, so the run "filled" a form it
+    // never opened. Upload inputs alone, with every other field hidden and
+    // an Apply button on screen, are not the form yet.
+    const files = fs.filter((el) => (el.type || '').toLowerCase() === 'file');
+    const shown = fs.filter((el) => (el.type || '').toLowerCase() !== 'file');
+    if (files.length && !shown.length && deepAll('input:not([type=hidden]):not([type=file]),textarea,select', 40).length && applyTrigger()) return false;
+    if (files.length) return true;
     if (document.querySelector('#application_form, #application-form, form.application-form, .application-form, [data-qa="application-form"], #application, form[action*="apply" i]')) {
       return fs.length >= 2;
     }
@@ -174,7 +181,44 @@
     return c.find((el) => /e-?mail|user.?name|user.?id|login/i.test(labelOf(el) + ' ' + (el.name || '') + ' ' + (el.id || '') + ' ' + (el.autocomplete || '') + ' ' + (el.type || '') + ' ' + (el.getAttribute('data-automation-id') || ''))) || null;
   }
   const AUTH_COPY = /(sign|log)\s?in\b|create (an )?(account|profile)|register|welcome back|forgot(ten)? (your )?password|reset (your )?password|enter your email|continue with (your )?email|existing (candidate|user)|returning (candidate|applicant)|already have an account|anmelden|konto erstellen|se connecter|cr[ée]er un compte|iniciar sesi[óo]n|crear (una )?cuenta|inloggen|account aanmaken/i;
+  function emailChoice() {
+    if (emailField() || passwordFields().length) return null;
+    return deepAll('[data-automation-id="SignInWithEmailButton"]', 2).find(enabled)
+      || deepAll('button,[role="button"],a', 120).filter(enabled)
+        .find((b) => /^(sign ?in|log ?in|continue|apply) with (your )?e-?mail( address)?$|^use (your )?e-?mail( address)?$/i.test(controlText(b))) || null;
+  }
+  // AN EMAIL TO START, NO ACCOUNT (Oracle Cloud: Dell, JPMorgan Chase, 6 Dec
+  // 2026): "Get started right away by simply using your email", one email
+  // box, the terms box and Next. No password, so it was neither a sign-in
+  // nor a form, and the run stopped with "No application form was found".
+  function looksLikeEmailStart() {
+    if (/myworkday(jobs|site)\.com$/i.test(location.hostname)) return false;
+    if (passwordFields().length || hasApplicationForm()) return false;
+    const ef = emailField();
+    if (!ef || !findNext()) return false;
+    const own = fields().filter((el) => visible(el) && !/checkbox|radio/i.test(el.type || '')
+      && !/robots? only|leave (?:this )?(?:field )?blank|honey ?pot/i.test(labelOf(el) + ' ' + (el.name || '') + ' ' + (el.id || '')));
+    if (own.length > 1) return false;
+    return /using your e-?mail|enter your e-?mail|your e-?mail address|get started|to (get )?start/i.test(bodyText(3000))
+      || /\/apply\/email\b/i.test(location.pathname);
+  }
+  async function emailStartStep(o) {
+    const em = String((o.account && o.account.email) || '').trim();
+    if (!em) return { state: 'needs-you', code: 'no-email', reason: 'Add your email address to your profile, then try again.' };
+    const ef = emailField();
+    if (ef && !norm(ef.value)) nativeSet(ef, em);
+    tickConsents();
+    await sleep(700);
+    tickConsents();
+    const btn = findNext();
+    if (!btn) return { state: 'needs-you', code: 'no-next', reason: 'Your email is filled in. Press Next on the tab to continue.' };
+    realClick(btn);
+    return { state: 'moved', did: 'email-start' };
+  }
   function looksLikeAuth() {
+    // Workday's sign-in step first offers Google, LinkedIn or "Sign in with
+    // email"; the email and password boxes only appear after that click.
+    if (emailChoice()) return true;
     if (hasApplicationForm() && !passwordFields().length) return false;
     if (passwordFields().length) return true;
     if (!emailField()) return false;
@@ -239,7 +283,10 @@
   const CAPTCHA_BOXES = [
     { kind: 'recaptcha', sel: 'iframe[src*="recaptcha/api2/anchor"], iframe[src*="recaptcha/enterprise/anchor"]' },
     { kind: 'hcaptcha', sel: 'iframe[src*="hcaptcha"][src*="frame=checkbox"], iframe[data-hcaptcha-widget-id][title*="checkbox" i]' },
-    { kind: 'turnstile', sel: '.cf-turnstile, iframe[src*="challenges.cloudflare.com"]' },
+    // Workable draws its Turnstile in a div#turnstile-container-* whose
+    // frame sits in a closed shadow root, so .cf-turnstile never matched
+    // (8 Dec 2026).
+    { kind: 'turnstile', sel: '.cf-turnstile, [id^="turnstile-container"], iframe[src*="challenges.cloudflare.com"]' },
   ];
   /** A box ticked already: the widget wrote its token into the form. */
   function captchaSolved() {
@@ -277,7 +324,7 @@
   function interactiveCaptcha() {
     if (captchaSolved() && !captchaPuzzle()) return false;
     const sels = ['iframe[src*="recaptcha/api2/anchor"]', '.g-recaptcha[data-size="normal"]', 'iframe[src*="hcaptcha"]',
-      '.cf-turnstile', 'iframe[src*="turnstile"]', 'iframe[src*="arkoselabs"]', 'iframe[src*="funcaptcha"]', '.geetest_holder'];
+      '.cf-turnstile', '[id^="turnstile-container"]', 'iframe[src*="turnstile"]', 'iframe[src*="arkoselabs"]', 'iframe[src*="funcaptcha"]', '.geetest_holder'];
     for (const s of sels) {
       for (const el of deepAll(s, 20)) {
         const r = el.getBoundingClientRect();
@@ -286,6 +333,42 @@
     }
     return false;
   }
+  // AFTER SUBMIT ON WORKABLE (8 Dec 2026, from LazyApply's 7 Dec run).
+  // A "Verify you are human" box opens under the form and Submit greys
+  // out, with no error text: 14 applications sat there unsent. And after
+  // about 40 applications in an hour Workable answers "Something went
+  // wrong. Please try again later": nothing was sent.
+  const SITE_REFUSED = /something went wrong\.?\s*we are working on (this|it)|please try again later/i;
+  function humanCheck() {
+    for (const e of deepAll('[id^="turnstile-container"], .cf-turnstile, iframe[src*="challenges.cloudflare.com"]', 10)) {
+      if (e.hidden || (e.parentElement && e.parentElement.closest('[hidden]'))) continue;
+      const r = e.getBoundingClientRect();
+      if (r.height >= 40 && r.width >= 120 && visible(e)) return true;
+    }
+    return false;
+  }
+  function isWorkable() { return /(^|\.)workable\.com$/i.test(location.hostname); }
+
+  // WORKDAY'S "VERIFY YOUR ACCOUNT BEFORE YOU SIGN IN OR REQUEST A
+  // VERIFICATION EMAIL": Workday sends nothing until that link is pressed,
+  // so the inbox stayed empty (Nexperia, Ipsen, kCura, 7 Dec 2026). It is
+  // pressed once per site in 30 minutes, before the inbox is read.
+  const RESEND_RE = /request a (new )?verification (e-?mail|link)|resend (the )?(account )?(verification|activation)( e-?mail| link)?|send (the |a )?(verification|activation) (e-?mail|link) again|send (verification|activation) (e-?mail|link)/i;
+  function requestVerificationEmail() {
+    const W = global.JGWorkday;
+    if (!(W && W.isWorkday && W.isWorkday())) return '';
+    const key = 'jg_verify_asked|' + location.hostname;
+    try { if (Date.now() - Number(localStorage.getItem(key) || 0) < 30 * 60000) return ''; } catch (e) {}
+    const els = deepAll('button, a, [role="button"], [role="link"], [data-automation-id]', 300).filter(visible);
+    const auto = (el) => el.getAttribute('data-automation-id') || '';
+    const hit = els.find((el) => /resend|verification/i.test(auto(el)) && !/^(email|password|verifyPassword)$/i.test(auto(el)) && /^(button|a)$/i.test(el.tagName))
+      || els.find((el) => { const t = controlText(el); return t.length < 120 && RESEND_RE.test(t); });
+    if (!hit) return '';
+    try { localStorage.setItem(key, String(Date.now())); } catch (e) {}
+    setTimeout(() => realClick(hit), 30);
+    return controlText(hit).slice(0, 60) || 'verification email';
+  }
+
   const CLOSED = /no longer accepting|position has been filled|posting (is|has been) closed|job (is )?no longer available|this (job|position|posting|role) (is |has )?(closed|expired|been filled|no longer)|applications? (are|is) (now )?closed/i;
 
   // WORKDAY'S START CHOICES: only "Apply Manually". "Autofill with Resume"
@@ -293,6 +376,10 @@
   // Application" re-sends an old one; both are links into /apply/, which
   // the matcher below would otherwise accept as the application.
   const WD_NOT_MANUAL = /autofill ?with ?resume|use ?my ?last ?application|autofillWithResume|useMyLastApplication|^autofill application$/i;
+  // NOT THIS JOB'S APPLY (EPRI, 6 Dec 2026): the header's "Apply for Future
+  // Consideration" is a talent-pool sign-up, and was pressed while
+  // Workday's Apply Manually box was still drawing.
+  const NOT_THIS_JOB = /future consideration|talent (community|pool|network)|join our (talent|team network)|job alerts?|general application|navigationItem-|utilityButton/i;
   function workdayManual() {
     const byAid = deepAll('[data-automation-id="applyManually"]', 3).find(enabled);
     if (byAid) return byAid;
@@ -310,6 +397,7 @@
     // A link straight to the application on a known ATS, or the site's own
     // apply path: followed in this tab.
     const links = deepAll('a[href]', 400).filter((a) => visible(a))
+      .filter((a) => !NOT_THIS_JOB.test(controlText(a) + ' ' + (a.getAttribute('data-automation-id') || '')))
       .filter((a) => !WD_NOT_MANUAL.test(controlText(a) + ' ' + (a.getAttribute('href') || '') + ' ' + (a.getAttribute('data-automation-id') || '')));
     const ats = links.find((a) => {
       const h = a.getAttribute('href') || '';
@@ -321,11 +409,15 @@
     // Workday names its Apply button, in every language.
     const wd = deepAll('[data-automation-id="adventureButton"],[data-automation-id="applyButton"],[data-automation-id="jobPostingApplyButton"]', 5).find(enabled);
     if (wd) return wd;
+    // On Workday only its own Apply button counts: anything else named
+    // "Apply…" there is the site's header or a talent pool.
+    if (/myworkday(jobs|site)\.com$/i.test(location.hostname) && deepAll('[data-automation-id="adventureButton"]', 2).length) return null;
     return deepAll('button,a,[role="button"]', 300).filter(enabled).find((el) => {
       const t = controlText(el);
       return t.length <= 40 && /^(apply( now| for this (job|position|role)| to this job| here| online)?|start (your )?application|begin application|i'?m interested|(jetzt )?bewerben|postuler|candidater|solicitar|aplicar|candidatarse|candidati|solliciteren|aplikuj)\b/i.test(t)
         && !/submit|applied|withdraw|save|easy apply|linkedin|indeed/i.test(t)
-        && !WD_NOT_MANUAL.test(t + ' ' + (el.getAttribute('href') || '') + ' ' + (el.getAttribute('data-automation-id') || ''));
+        && !WD_NOT_MANUAL.test(t + ' ' + (el.getAttribute('href') || '') + ' ' + (el.getAttribute('data-automation-id') || ''))
+        && !NOT_THIS_JOB.test(t + ' ' + (el.getAttribute('data-automation-id') || ''));
     }) || null;
   }
 
@@ -375,7 +467,13 @@
     const t = bodyText(5000);
     const AC = globalThis.ApplicationConfirmed;
     const byUrl = AC && AC.testUrl ? AC.testUrl(location.href) : /\/(thank-?you|thanks|confirmation|success|submitted)\b/i.test(location.pathname);
-    return (CONFIRMED.test(t) || byUrl) && !findSubmit();
+    // "Thanks for your interest in a career with Workday!" heads Workday's
+    // Create Account page (6 Dec 2026): a weak phrase counts only as the
+    // answer to a Submit pressed in this tab in the last ten minutes.
+    const strong = AC && AC.testStrong ? AC.testStrong(t) : CONFIRMED.test(t);
+    let pressed = 0; try { pressed = Number(sessionStorage.getItem('jg_submit_pressed') || 0); } catch (e) {}
+    const weakOk = pressed && Date.now() - pressed < 600000 && CONFIRMED.test(t);
+    return (strong || weakOk || byUrl) && !findSubmit();
   }
 
   function classify() {
@@ -383,6 +481,7 @@
     if (ALREADY.test(bodyText(5000))) return { kind: 'blocked', code: 'already-applied', reason: 'The site says you have already applied to this job.' };
     if (challenge()) return { kind: 'blocked', code: 'bot-challenge', reason: 'The site is asking to check you are human before it shows the form. Open the tab and complete the check.' };
     if (looksLikeVerify()) return { kind: 'verify' };
+    if (looksLikeEmailStart()) return { kind: 'email-start' };
     if (looksLikeAuth()) return { kind: 'auth' };
     // A Workday wizard page is the form, though its fields are buttons
     // and lists rather than inputs.
@@ -444,10 +543,30 @@
   function tickConsents() {
     // Workday's terms box on Create Account often has no label of its own.
     for (const c of deepAll('input[data-automation-id="createAccountCheckbox"]', 2).filter(visible)) if (!c.checked) realClick(c);
-    for (const c of deepAll('input[type=checkbox]', 40).filter(visible)) {
+    for (const c of deepAll('input[type=checkbox]', 40)) {
       const l = labelOf(c);
-      if (!c.checked && /agree|accept|consent|acknowledge|privacy|terms/i.test(l) && !/marketing|newsletter|subscribe|job alerts?|offers|promotions/i.test(l)) realClick(c);
+      if (c.checked || !/agree|accept|consent|acknowledge|privacy|terms/i.test(l) || /marketing|newsletter|subscribe|job alerts?|offers|promotions|updates about|new (?:job )?opportunities|talent (?:community|network|pool)|communications/i.test(l)) continue;
+      const target = visible(c) ? c : drawnBoxFor(c);
+      if (target && target._native) target.click();
+      else if (target) realClick(target);
     }
+  }
+
+  // A HIDDEN CHECKBOX WITH A DRAWN ONE IN ITS PLACE (Oracle Cloud, JPMorgan
+  // Chase, 6 Dec 2026): the real input is invisible and the box you see is
+  // a span inside its label. Skipping the hidden input left "I agree with
+  // the terms and conditions" unticked, Next was refused and the site put
+  // up its hCaptcha. The drawn box is clicked; failing that, the label.
+  function drawnBoxFor(c) {
+    const lab = (c.id && document.querySelector('label[for="' + CSS.escape(c.id) + '"]')) || c.closest('label');
+    const scope = lab || c.parentElement;
+    if (!scope) return null;
+    const drawn = Array.from(scope.querySelectorAll('[class*="checkbox__button"], [class*="checkbox-button"], [role="checkbox"], [class*="checkbox"]:not(input)'))
+      .find((e) => e !== c && visible(e) && !e.querySelector('a'));
+    if (drawn) return drawn;
+    // No drawn box: the input's own click, which ticks it and tells the
+    // page (never a click on the label, whose words are often a link).
+    return { click: () => c.click(), _native: true };
   }
 
   async function authStep(o) {
@@ -461,6 +580,9 @@
     if (!acct.email || !acct.password) {
       return { state: 'needs-you', code: 'login', reason: 'This site needs an account. Add a job-site login under Settings, Job site accounts, or sign in on the tab.' };
     }
+    // Google / LinkedIn / email: always email. A personal account is never used.
+    const viaEmail = emailChoice();
+    if (viaEmail) { setTimeout(() => realClick(viaEmail), 30); return { state: 'moved', did: 'sign-in-with-email' }; }
     const text = bodyText(4000);
     // A SESSION THAT RAN OUT: the page is reloaded and the step runs again.
     if (/session (has )?(expired|timed out)|your session (is|has) (expired|ended)|signed out due to inactivity/i.test(text) && !o.reloaded) {
@@ -581,12 +703,14 @@
       if (go) setTimeout(() => realClick(go), 300);
       return { state: 'verify-entered' };
     }
-    return { state: 'verify', hasCodeBox: !!box, host: location.hostname, length: codeLength() };
+    const asked = box ? '' : requestVerificationEmail();
+    return { state: 'verify', hasCodeBox: !!box, host: location.hostname, length: codeLength(), asked };
   }
 
   // ── SAVED ANSWERS, MATCHED BY THE QUESTION'S WORDING ─────────────────
   const STOP = new Set('a an the and or of to for in on at is are you your do does have has with this that what why how please describe tell us about be will would can our we'.split(' '));
-  const words = (s) => new Set(String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !STOP.has(w)));
+  // A single digit counts: "Address Line 3" is not "Address Line 1".
+  const words = (s) => new Set(String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => (w.length > 1 || /^\d$/.test(w)) && !STOP.has(w)));
   function similarity(a, b) {
     const A = words(a), B = words(b);
     if (!A.size || !B.size) return 0;
@@ -595,6 +719,9 @@
     return both / (A.size + B.size - both);
   }
   function savedAnswerFor(label, saved) {
+    // Who you are and where you live come from your profile, never from an
+    // answer saved for a look-alike question.
+    if (/password|e-?mail|phone|first name|last name|full name|address|postcode|postal|zip|county|province|city/i.test(String(label || ''))) return null;
     let best = null, score = 0;
     for (const [q, a] of Object.entries(saved || {})) {
       if (!a) continue;
@@ -684,6 +811,46 @@
     return '';
   }
 
+  // ORACLE'S POSTCODE IS A LOOKUP LIST (Dell, 6 Dec 2026): typed text
+  // that is not one of its entries leaves "The Postal Code field is
+  // required". Your Eircode when the list has it, else the Oracle postcode
+  // you chose, else the first code of your own routing area (D04 …), which
+  // the run reports so you can change it.
+  let postcodeNote = '';
+  async function oraclePostcode(P) {
+    if (!/\/hcmUI\/CandidateExperience\//i.test(location.pathname)) return false;
+    const box = deepAll('input[name="postalCode"][role="combobox"]', 4).find(visible);
+    if (!box) return false;
+    const list = () => document.getElementById(box.getAttribute('aria-controls') || '');
+    const rows = () => { const l = list(); return l ? Array.from(l.querySelectorAll('[role="row"],[role="option"]')).filter(visible) : []; };
+    const picked = () => box.getAttribute('aria-invalid') !== 'true' && !!norm(box.value) && !/required/i.test((document.getElementById(box.getAttribute('aria-describedby') || '') || {}).textContent || '');
+    if (picked() && box.dataset.jgPostcode) return false;
+    const own = String(P.postal_code || P.zip_code || P.zip || '').trim().toUpperCase();
+    const chosen = String(P.oracle_postal_code || '').trim().toUpperCase();
+    const area = (own.match(/^[A-Z]\d[\dW]/) || [])[0] || '';
+    const tries = [[own, 'exact'], [chosen, 'exact'], [area, 'first']].filter((x) => x[0]);
+    for (const [q, how] of tries) {
+      box.focus();
+      nativeSet(box, '');
+      nativeSet(box, q);
+      let r = [];
+      for (let i = 0; i < 12 && !r.length; i++) { await sleep(250); r = rows(); }
+      const tight = (x) => norm(x).replace(/\s+/g, '').toUpperCase();
+      const hit = how === 'exact' ? r.find((x) => tight(x.textContent) === tight(q)) : r[0];
+      if (!hit) continue;
+      // The cell inside the row takes the click; the row itself does not.
+      realClick(hit.querySelector('[role="gridcell"],[role="option"]') || hit);
+      await sleep(600);
+      if (box.getAttribute('aria-invalid') === 'true' && tight(box.value) !== tight(hit.textContent)) continue;
+      box.dataset.jgPostcode = '1';
+      postcodeNote = how === 'first' ? 'Postcode set to ' + norm(hit.textContent) + ': the site\'s list has no ' + (own || 'entry for your postcode') + '. Change it on the page if you prefer another.' : '';
+      return true;
+    }
+    nativeSet(box, '');
+    postcodeNote = 'The site\'s postcode list has none of your postcodes. Pick one on the page.';
+    return false;
+  }
+
   async function fillStep(o) {
     const core = C();
     if (!core) return { state: 'needs-you', code: 'engine', reason: 'The form filler did not load on this page.' };
@@ -697,7 +864,20 @@
       // for that country, not guessed.
       _jobLocation: (o.docs && o.docs.location) || pageLocation(),
     });
-    const res = await core.fillContainer(document, profile, { allowConsent: true });
+    // THIS JOB'S LETTER, NOT THE ONE SAVED ON YOUR PROFILE (SmartRecruiters,
+    // SAP, 4 Dec 2026): "Message to the Hiring Team" got the profile's old
+    // letter ("eight years", the old phone). The tailored one goes, from
+    // its greeting on: the contact block is already in the form.
+    const letter = String((o.docs && o.docs.coverLetter) || '');
+    const fo = { allowConsent: true };
+    // Never another employer's letter: one addressed "Dear Paddle team"
+    // stays out of SAP's form (4 Dec 2026).
+    const to = (/^\s*dear\s+(.+?)\s+(?:team|hiring team|recruiting team)\b/im.exec(letter) || [])[1] || '';
+    const pageText = (String(document.title || '') + ' ' + String(location.href) + ' ' + String((document.body && document.body.innerText) || '').slice(0, 20000)).toLowerCase();
+    const forHere = !to || pageText.includes(to.toLowerCase()) || pageText.includes(to.toLowerCase().split(/\s+/)[0]);
+    if (letter.trim() && forHere) { const at = letter.search(/^\s*(?:dear|hello|hi)\b/im); fo.coverLetter = (at > 0 ? letter.slice(at) : letter).trim(); }
+    const res = await core.fillContainer(document, profile, fo);
+    try { const pc = await oraclePostcode(profile); if (pc) res.filled = (res.filled || 0) + 1; } catch (e) {}
     // A QUESTION THAT APPEARS ONCE ANOTHER IS ANSWERED. Greenhouse shows
     // "Please identify your race" only after "Are you Hispanic/Latino?"
     // is answered (GitLab, 6 Nov), so the one pass left it empty. A second
@@ -705,7 +885,7 @@
     // filled, by you or the first pass, is left as it is.
     try {
       await new Promise((r) => setTimeout(r, 700));
-      const again = await core.fillContainer(document, profile, { allowConsent: true });
+      const again = await core.fillContainer(document, profile, fo);
       if (res && again && typeof again.filled === 'number') res.filled = (res.filled || 0) + again.filled;
     } catch (e) {}
 
@@ -742,6 +922,10 @@
     const composed = [];
     for (const el of deepAll('textarea,input[type=text],input:not([type])', 120)) {
       if (!visible(el) || norm(el.value) || el.readOnly || el.disabled) continue;
+      // A DROPDOWN'S SEARCH BOX IS NOT A TEXT FIELD (Greenhouse, Tigera, 4
+      // Dec 2026): once "Yes" was chosen, its emptied search box got the
+      // saved "Yes" typed in again, and the list stood open on "No options".
+      if (el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') || /select__input|-input$/i.test(el.className || '')) continue;
       const label = labelOf(el);
       if (!label) continue;
       if (core.isTrapField && core.isTrapField(el, label)) continue;   // a bot trap: never filled
@@ -766,6 +950,7 @@
     await sleep(400);
     const check = checkPage(written);
     check.composed = composed;
+    if (postcodeNote) check.notes = [postcodeNote];
     return { filled: res.filled + fromSaved + fromSchema + composed.length, check };
   }
 
@@ -839,6 +1024,16 @@
     if (cookie) { realClick(cookie); await new Promise((r) => setTimeout(r, 400)); }
     const c = classify();
     if (c.kind === 'done') return { state: 'confirmed' };
+    // After Submit, Workable's human check and its refusal come first:
+    // the form behind them is still there and would be read as unchanged.
+    if (o.afterSubmit) {
+      if (humanCheck() && !captchaSolved()) return { state: 'needs-you', code: 'human-check', reason: 'The site is asking you to confirm you are human. Tick "Verify you are human" on the tab, then press Submit if it does not send on its own.' };
+      if (isWorkable() && SITE_REFUSED.test(bodyText(6000))) {
+        let pressed = 0, was = '0';
+        try { pressed = Number(sessionStorage.getItem('jg_submit_pressed') || 0); was = sessionStorage.getItem('jg_refused_before') || '0'; } catch (e) {}
+        if (was !== '1' || Date.now() - pressed > 5000) return { state: 'site-refused', code: 'site-refused', reason: 'Workable answered "Something went wrong. Please try again later."' };
+      }
+    }
     // Workday's "Something went wrong, refresh": reloaded before the page
     // is judged, since the error box hides the form behind it.
     const W = global.JGWorkday;
@@ -866,6 +1061,7 @@
       return { state: 'opening', label: controlText(l).slice(0, 40) };
     }
     if (c.kind === 'verify') return verifyStep(o);
+    if (c.kind === 'email-start') return emailStartStep(o);
     if (c.kind === 'auth') return authStep(o);
     if (c.kind === 'jd') {
       const t = applyTrigger();
@@ -878,6 +1074,10 @@
       else { try { if (t.target) t.target = '_self'; } catch (e) {} setTimeout(() => realClick(t), 30); }
       return { state: 'opening', label: controlText(t).slice(0, 40) };
     }
+    // A sign-in or Create Account page read as the form while it was still
+    // drawing (McKesson, 6 Dec 2026: "Password (needs your answer)"): the
+    // password boxes make it the account step, filled from your saved login.
+    if (passwordFields().length && !(W && W.isWizard && W.isWizard())) return authStep(o);
     // The form.
     const up = uploadState();
     if (up.cvEmpty && !o.attachedHere) return { state: 'needs-attach' };
@@ -901,6 +1101,7 @@
     if (clean && cvOk && o.submit === true) {
       const submit = findSubmit();
       if (submit) {
+        try { sessionStorage.setItem('jg_submit_pressed', String(Date.now())); sessionStorage.setItem('jg_refused_before', SITE_REFUSED.test(bodyText(6000)) ? '1' : '0'); } catch (e) {}
         setTimeout(() => realClick(submit), 60);
         return { state: 'submitting', filled: f.filled, check: k, label: controlText(submit).slice(0, 40) };
       }
@@ -912,5 +1113,5 @@
     return { state, filled: f.filled, check: k };
   }
 
-  global.JGApplyEngine = { __v: 1, probe, step, classify, isSubmitLabel, similarity, savedAnswerFor, refusedByBrowser, captchaBox, captchaSolved, captchaPuzzle };
+  global.JGApplyEngine = { __v: 1, _tickConsents: tickConsents, _oraclePostcode: oraclePostcode, _postcodeNote: () => postcodeNote, probe, step, classify, isSubmitLabel, similarity, savedAnswerFor, refusedByBrowser, captchaBox, captchaSolved, captchaPuzzle, humanCheck, requestVerificationEmail, SITE_REFUSED };
 })(typeof window !== 'undefined' ? window : globalThis);

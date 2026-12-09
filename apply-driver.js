@@ -15,7 +15,7 @@
  */
 (function (global) {
   'use strict';
-  const ENGINE_FILES = ['application-confirmed.js', 'lazyapply-sync.js', 'audit-log.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'workday-engine.js', 'workday-steps.js', 'apply-engine.js'];
+  const ENGINE_FILES = ['application-confirmed.js', 'lazyapply-sync.js', 'audit-log.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'job-key.js', 'workday-engine.js', 'workday-steps.js', 'apply-engine.js'];
   // Enough for a six-page Workday wizard after a full account recovery
   // (create, exists, sign in, forgot, reset, sign in again); the same-page
   // check still stops a run that is going nowhere long before this.
@@ -23,9 +23,21 @@
   const K_ACCOUNT = 'jg_ats_account';     // { email, password }
   const K_KNOWN = 'jg_ats_accounts';      // employer key -> when the account was made
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const RANK = { done: 6, form: 5, verify: 4, auth: 3, board: 2, jd: 2, blocked: 1 };
+  // A page kind missing here ranked below "blocked", so an empty sub-frame
+  // won over Oracle's email step on the page itself (Dell, 6 Dec 2026).
+  const RANK = { done: 6, form: 5, verify: 4, 'email-start': 3, auth: 3, board: 2, jd: 2, blocked: 1 };
   const K_SUBMITTED = 'jg_submitted';     // posting -> when Job Genie submitted it
   const K_AUTO = 'jg_auto_submit';        // false turns submitting off
+  // Workable refused twice ("try again later"): its jobs wait 45 minutes.
+  const K_WK_HOLD = 'jg_workable_hold';   // time the wait ends
+  const WK_HOLD_MS = 45 * 60000;
+  // A Workday site still on "Something went wrong" after two refreshes on
+  // two of its jobs within 30 minutes: its jobs wait 30 minutes (Deutsche
+  // Bank failed 8 of 8 this way on 7 Dec 2026).
+  const K_WD_HOLD = 'jg_workday_error_hold'; // host -> { fails: [time], until }
+  const WD_HOLD_MS = 30 * 60000;
+  const hostOf = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
+  const isWorkableUrl = (u) => { try { return /(^|\.)workable\.com$/i.test(new URL(u).hostname); } catch (e) { return false; } };
 
   function postingKey(url) {
     try {
@@ -62,7 +74,15 @@
   }
 
   /** Is the posting still open? Greenhouse also returns its question list. */
-  function postingCheck(url, text) { return send({ action: 'JG_POSTING_CHECK', url, text: text || '' }); }
+  // NEVER WAIT ON THE BOARD (Workable, 4 Dec 2026): its API stopped
+  // answering and "Fill this form now" waited for ever. No answer in 6
+  // seconds is "not known", and the form is filled.
+  function postingCheck(url, text) {
+    return Promise.race([
+      send({ action: 'JG_POSTING_CHECK', url, text: text || '' }),
+      new Promise((resolve) => setTimeout(() => resolve(null), 6000)),
+    ]).catch(() => null);
+  }
 
   async function inject(tabId) {
     try {
@@ -81,7 +101,8 @@
   async function probe(tabId) {
     const all = await inFrames(tabId, () => (window.JGApplyEngine ? window.JGApplyEngine.probe() : null));
     const seen = all.filter((x) => x.result);
-    seen.sort((a, b) => (RANK[b.result.kind] || 0) - (RANK[a.result.kind] || 0) || (a.frameId - b.frameId));
+    const rank = (k) => (k in RANK ? RANK[k] : 1.5); // a known page beats "nothing here"
+    seen.sort((a, b) => rank(b.result.kind) - rank(a.result.kind) || (a.frameId - b.frameId));
     return seen[0] || null;
   }
 
@@ -140,13 +161,15 @@
   }
 
   /** Wait for the page to finish changing after a click. */
+  // The next step waits for the page to go quiet itself, so this only
+  // waits for a load the click started (it was a flat 2.4 s a page).
   async function settle(tabId) {
-    await sleep(1500);
-    for (let i = 0; i < 40; i++) {
+    await sleep(350);
+    for (let i = 0; i < 100; i++) {
       try { const t = await chrome.tabs.get(tabId); if (t.status === 'complete') break; } catch (e) { return false; }
-      await sleep(500);
+      await sleep(200);
     }
-    await sleep(900);
+    await sleep(150);
     return true;
   }
 
@@ -164,6 +187,23 @@
       const live = await postingCheck(tab.url, (o.docs && o.docs.description) || '');
       if (live && live.live === false) return { state: 'closed', reason: 'This posting is closed on ' + (live.board || 'the job board') + (live.said ? ' ("' + String(live.said).slice(0, 80) + '")' : '') + '.', steps };
       if (live && live.schema && Object.keys(live.schema).length) schema = live.schema;
+    }
+
+    if (isWorkableUrl(tab.url)) {
+      const until = Number((await chrome.storage.local.get([K_WK_HOLD]))[K_WK_HOLD] || 0);
+      if (until > Date.now()) {
+        const at = new Date(until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        return { state: 'blocked', code: 'workable-hold', reason: 'Workable turned applications away a short while ago ("please try again later"), so Workable jobs wait until ' + at + '. Nothing was sent; this one stays open for later.', steps };
+      }
+    }
+
+    {
+      const h = hostOf(tab.url);
+      const held = h && ((await chrome.storage.local.get([K_WD_HOLD]))[K_WD_HOLD] || {})[h];
+      if (held && held.until > Date.now()) {
+        const at = new Date(held.until).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+        return { state: 'blocked', code: 'workday-hold', reason: 'This company\'s Workday site kept saying "Something went wrong" even after refreshing, so its jobs wait until ' + at + '. Nothing was sent; this one stays open for later.', steps };
+      }
     }
 
     const { account, known } = await loadAccount();
@@ -185,9 +225,11 @@
     let attached = null;
     let code = '';
     let lastSig = '', sameCount = 0;
+    let reloadedBlank = false, blankRetries = 0;
     const tickOn = await canTickCaptcha();
     let captchaTicks = 0;
     const captchaTried = new Set();
+    let humanWaited = false, refusedOnce = false;
 
     for (let n = 0; n < MAX_STEPS; n++) {
       await inject(tabId);
@@ -209,7 +251,7 @@
 
       // The same page three times in a row without progress is a stall.
       if (p.signature === lastSig) sameCount++; else { sameCount = 0; lastSig = p.signature; }
-      if (sameCount >= 3 && p.kind !== 'verify' && p.kind !== 'auth') {
+      if (sameCount >= 3 && p.kind !== 'verify' && p.kind !== 'auth' && p.kind !== 'blocked') {
         return { state: 'needs-you', reason: submitted
           ? 'Submit was pressed, but the site did not show a confirmation. Check the tab.'
           : 'The page stopped changing. Everything Job Genie could fill is filled; finish it on the tab.', steps };
@@ -224,6 +266,11 @@
           const rec = (await chrome.storage.local.get([K_SUBMITTED]))[K_SUBMITTED] || {};
           rec[jobKey] = Date.now();
           await chrome.storage.local.set({ [K_SUBMITTED]: rec });
+          if (isWorkableUrl(here)) { try { await chrome.storage.local.remove(K_WK_HOLD); } catch (e) {} }
+          try {
+            const all = (await chrome.storage.local.get([K_WD_HOLD]))[K_WD_HOLD] || {};
+            if (all[hostOf(here)]) { delete all[hostOf(here)]; await chrome.storage.local.set({ [K_WD_HOLD]: all }); }
+          } catch (e) {}
           if (global.DocumentSync) global.DocumentSync.markApplied(o.jobUrl || tab.url).catch(() => {});
           return { state: 'submitted', reason: 'Submitted. The site confirmed your application.'
             + (wrote ? ' ' + wrote + ' written answer' + (wrote === 1 ? ' was' : 's were') + ' drawn from your CV and cover letter.' : ''), steps };
@@ -263,6 +310,44 @@
         await sleep(2500);
         lastSig = '';
         continue;
+      }
+      // "Verify you are human" after Submit (Workable's Turnstile): the tab
+      // is brought forward and the run waits 90 s for your tick. Job Genie
+      // never ticks this one for you.
+      if (r.state === 'needs-you' && r.code === 'human-check' && !humanWaited) {
+        humanWaited = true;
+        say('The site asks you to confirm you are human. Tick "Verify you are human" on the tab...');
+        try {
+          await chrome.tabs.update(tabId, { active: true });
+          const t = await chrome.tabs.get(tabId);
+          await chrome.windows.update(t.windowId, { focused: true, drawAttention: true });
+        } catch (e) {}
+        const until = Date.now() + 90000;
+        let moved = false;
+        while (Date.now() < until) {
+          await sleep(3000);
+          await inject(tabId);
+          const b = await probe(tabId);
+          if (b && b.result && (b.result.kind === 'done' || b.result.signature !== p.signature)) { moved = true; break; }
+        }
+        lastSig = ''; sameCount = 0;
+        if (moved) continue;
+        return { state: 'needs-you', code: 'human-check', reason: 'The site asked you to confirm you are human, and the box was not ticked within 90 seconds. The form is filled on the tab: tick "Verify you are human", then press Submit.', steps };
+      }
+      // Workable's "Something went wrong. Please try again later" after
+      // Submit: nothing was sent. Submit once more after 20 s; a second
+      // refusal holds Workable jobs for 45 minutes.
+      if (r.state === 'site-refused') {
+        if (!refusedOnce) {
+          refusedOnce = true;
+          say('Workable said "please try again later". Pressing Submit again in 20 seconds...');
+          await sleep(20000);
+          submitted = false;
+          lastSig = ''; sameCount = 0;
+          continue;
+        }
+        try { await chrome.storage.local.set({ [K_WK_HOLD]: Date.now() + WK_HOLD_MS }); } catch (e) {}
+        return { state: 'needs-you', code: 'site-refused', reason: 'Workable turned the application away twice ("Something went wrong. Please try again later"), which it does after many applications in an hour. Nothing was sent. Workable jobs now wait 45 minutes; press Apply for me again after that.', steps };
       }
       if (r.state === 'submitting') { submitted = true; say('Submitting your application...'); await settle(tabId); continue; }
       if (r.state === 'confirmed') { lastSig = ''; continue; }
@@ -315,7 +400,7 @@
       if (r.state === 'verify-entered') { code = ''; await settle(tabId); continue; }
       if (r.state === 'verify') {
         if (!global.MailboxCodes) return { state: 'needs-you', reason: 'The site emailed you a verification code. Enter it on the tab.', steps };
-        say('Waiting for the verification email...');
+        say(r.asked ? 'Asked the site to send its verification email. Waiting for it...' : 'Waiting for the verification email...');
         const deadline = Date.now() + 90000;
         let found = null;
         while (Date.now() < deadline) {
@@ -334,6 +419,39 @@
         continue;
       }
       if (r.state === 'blocked' && r.code === 'already-applied') return { state: 'already', reason: r.reason, steps };
+      // A single-page site (Workday) swaps the page after a click while the
+      // tab already reads as loaded: for a moment there is no form and no
+      // Apply button. That is a page still drawing, not a dead end.
+      // Workday after sign-in drew My Information about 8 s later (6 Dec
+      // 2026): up to 16 s, not 6.
+      if (r.state === 'blocked' && (r.code === 'listing-page' || r.code === 'no-form') && blankRetries < 8) {
+        blankRetries++;
+        steps.pop();
+        await sleep(2000);
+        continue;
+      }
+      // Still blank after that (PTC's applyManually page, 6 Dec 2026): one
+      // reload draws it, signed in and filled as before.
+      if (r.state === 'blocked' && (r.code === 'listing-page' || r.code === 'no-form') && !reloadedBlank && /myworkday(?:jobs|site)?\.com|workday\.com/i.test(String(r.url || (await chrome.tabs.get(tabId).catch(() => ({}))).url || ''))) {
+        reloadedBlank = true;
+        blankRetries = 0;
+        steps.pop();
+        await chrome.tabs.reload(tabId);
+        await settle(tabId);
+        await sleep(4000);
+        continue;
+      }
+      if (r.code === 'workday-error') {
+        try {
+          const h = hostOf(here);
+          const all = (await chrome.storage.local.get([K_WD_HOLD]))[K_WD_HOLD] || {};
+          const e = all[h] || { fails: [], until: 0 };
+          e.fails = (e.fails || []).filter((x) => Date.now() - x < WD_HOLD_MS).concat(Date.now());
+          if (e.fails.length >= 2) e.until = Date.now() + WD_HOLD_MS;
+          all[h] = e;
+          await chrome.storage.local.set({ [K_WD_HOLD]: all });
+        } catch (e) {}
+      }
       if (r.state === 'ready' || r.state === 'needs-you' || r.state === 'blocked') {
         let reason = r.reason || describe(r);
         if (submitted) {
@@ -371,6 +489,9 @@
     const w = (k.written || []).filter((x) => x.required);
     if (w.length) bits.push(w.length + ' written question' + (w.length === 1 ? '' : 's') + ' for you: ' + w.slice(0, 2).map((x) => '"' + x.label.slice(0, 60) + '"' + (x.max ? ' (max ' + x.max + ' characters)' : '')).join(', '));
     if (k.captcha) bits.push('a captcha to tick');
+    // What the run chose for you and you may want to change (a postcode
+    // picked from the site's list).
+    (k.notes || []).forEach((n) => bits.push(String(n).replace(/\.$/, '')));
     if (k.composed && k.composed.length) bits.unshift(k.composed.length + ' written answer' + (k.composed.length === 1 ? '' : 's') + ' drawn from your CV and cover letter');
     const end = (t) => (/[.?!]$/.test(t) ? t : t + '.');
     if (r.state === 'ready') {

@@ -38,7 +38,10 @@ export const SUPPORTED_JOB_SITE_DOMAINS = [
 
 export function isSupportedJobUrl(url: string): boolean {
   try {
-    const host = new URL(url).hostname.toLowerCase();
+    const parsed = new URL(url);
+    if (!/^https?:$/.test(parsed.protocol)) return false;
+    const host = parsed.hostname.toLowerCase();
+    if (/\/hcmUI\/CandidateExperience\//i.test(parsed.pathname)) return true;
     return SUPPORTED_JOB_SITE_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
   } catch {
     return false;

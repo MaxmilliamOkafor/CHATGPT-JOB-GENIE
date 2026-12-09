@@ -1,6 +1,305 @@
+# Lovable prompt, 7 December 2026: paste this one
+
+Update my existing Job Genie / AutoApply AI Lovable app (website + Supabase edge functions) to match the Job Genie extension as of 7 December 2026 (GitHub MaxmilliamOkafor/CHATGPT-JOB-GENIE, branch jobgenie/live-ats-fixes, commit da4a84f or later). My 4 December prompt and both 6 December prompts stay in force, except where this one replaces a rule. Inspect the existing app, schema and functions first. Keep authentication working. Do NOT edit, migrate or overwrite any profile row yourself, mine included. Keep the current look and add no new paid service. Implement and test, deploy only the functions named in section 9, then report exactly what you changed and what remains.
+
+Thank you for the 6 December evening work: the header, education, ABBYY regression tests and embedded PDF fonts are in. I then ran ABBYY "Sr. Manager, Treasury" (https://job-boards.eu.greenhouse.io/abbyy/jobs/5055289101) and Greenhouse Ketch "CX Engineer" live through the extension against your deployed functions. This prompt is what those live runs still got wrong.
+
+1. NEVER DELETE FILES FROM THE GITHUB BRANCH (most important)
+- Your mirror commit 975f1aa ("Website: embed PDF fonts…") kept only the 24 files you changed and DELETED 1,035 others: the whole Chrome extension, its tests, the CI workflow (.github/workflows/validate.yml) and most of website/. I restored them in commit f2afe3f.
+- From now on, a sync to GitHub only adds or modifies the files you changed. Never remove a file you did not deliberately delete, never push a tree that holds only website/, never force-push.
+- Before pushing, compare the file count with the branch head (it is about 1,060 files) and stop if it drops by more than the files you meant to delete. Say in your report how many files you added, changed and deleted.
+
+2. THE SUMMARY THAT CAME BACK FROM THE HOSTED SERVICE (tailor-application, _shared/summaryShape.ts)
+ABBYY, hosted run, the summary returned:
+"Software Engineer with 9+ years of experience across credit risk reporting, regulatory reporting and IFRS 9, at Meta, Solim Health, Accenture and Citi. Rebuilt credit risk reporting suite in SQL and Python, consolidating data sources for improved accuracy. Automated regulatory data feeds, ensuring compliance and timely submissions."
+Your own summaryShape object came back with "rebuilt": true and these violations still listed: "under 55 words", "does not use the closest evidenced field and CV achievements", "area not evidenced outside Skills: various sectors". Fix all of this:
+- Never return a summary that still has violations. Rebuild it from the CV's own bullets until it passes, or fall back to the deterministic builder. A response whose summaryShape.violations is not empty is a bug.
+- Keep the figures. "consolidating data sources for improved accuracy" lost "four conflicting sources" and "a single agreed set of exposure figures used daily by risk and finance". "ensuring compliance and timely submissions" lost "after three late submissions in a single year… met every deadline thereafter". A reworded achievement keeps every number and concrete result of the bullet it comes from; vague endings ("for improved accuracy", "improving operational efficiency", "ensuring compliance") are not allowed.
+- 60 to 90 words, 3 to 4 sentences, as in my evening prompt. The ABBYY summary above is 48 words.
+- Years: 9+ came from counting my Citi internship (2017). Count years from my first non-internship role (Citi Data Analyst, 2019), so "7+ years", unless the posting asks for internship experience. Use the same rule everywhere years appear.
+- Ketch "CX Engineer", hosted run: the summary said "9+ years of experience in Kubernetes, JavaScript and APIs… with stakeholder management". JavaScript and stakeholder management appear nowhere in my experience, projects or education, only in Skills or nowhere. Every area named in the summary ("in", "across", "with", "Combines hands-on X with Y", "Hands-on experience in X") must be shown by my experience, projects or education. Kubernetes counts through EKS. An area with no evidence is removed; if none is left, the clause goes.
+
+3. KEYWORDS: SAY WHICH ONES MY PROFILE BACKS (extract-keywords-ai)
+- For ABBYY the hosted keyword step returned: required Cash Management, Covenant Reporting, Payment Authorization; experience Treasury; responsibilities Rolling Forecast, Second Authorization on Payment Release. As posting requirements those are correct. The problem is that nothing tells the extension they are not mine, so its coverage pass put "Payment Authorization" into my CV.
+- Return, with each keyword, whether my saved profile backs it: add `evidenced: true|false` per keyword (or `backed: []` and `missing: []` lists next to `all`), checked against experience, projects and education, never the Skills list alone. Keep the existing fields so older extension builds still work.
+- tailor-application must never write an unevidenced keyword into the CV or letter; list it in suggestedImprovements instead.
+- The client-list and capitals rules from the evening prompt apply here and in coverLetter.ts too: "H&R BLOCK", "SZÉP Card" (benefits), "DHL", "PwC" in a client list are never keywords or letter needs. An all-capitals term counts only as a whole word outside client, customer or partner lists. Company-pitch words (AI, intelligent automation, innovation) count only when the role's own text writes them.
+
+4. CV HEADER AS THE HOSTED SERVICE RETURNED IT (tailor-application, generate-pdf)
+- Hosted ABBYY CV text: "Dublin, Ireland | Relocating to Budapest, Hungary (EU citizen) | +353 87 426 1508 | maxokafordev@gmail.com | www.linkedin.com/in/maxokafor | github.com/MaxmilliamOkafor | maxmilliamlabs-ai.web.app". That is pipes instead of " · ", "(EU citizen)" in brackets instead of "EU work authorised" as its own item, and seven items on one line. Apply the evening rule to the text you return, not just the PDF: " · " between items; line 1 = my city · Relocating to <job city> · EU work authorised; line 2 = phone · email · LinkedIn · other links.
+- Cover letter header: it read "Sr. Manager" under my name, a cut-down job title. The letter header carries my name and contacts only, no job title.
+
+5. TAILORING DEPTH AND TIMINGS IN THE RESPONSE
+- The extension did not receive a `timings` object in the hosted tailor-application response (the response keys it logged did not include it). Return it at the top level of the JSON: server_ms per step (keywords, cv, cv_second_pass, letter, pdf, total), bullets_total, bullets_unchanged, bullets_reworded.
+- Measured from the extension on the hosted service: the CV answer arrived about 12 to 14 seconds after the request. Keep the whole run under 20 seconds.
+- The second bullet pass must actually run when most bullets are unchanged, and the reworded bullets must keep every figure, employer and tool (same rule as section 2).
+
+6. PDF ONLY
+- I want the CV and cover letter only as PDF. Where the website or a function still produces or offers DOCX as the main file, make PDF the default and only offered format; DOCX may stay as an internal fallback for an upload field that refuses PDF, never shown as the main download.
+
+7. SWITCH NAMES (website settings, only if the website shows them)
+- The extension now tailors and attaches the CV and cover letter as soon as I open a supported job page, on its own switch, named "Tailor my CV and cover letter automatically" (storage key autoTriggerEnabled). Filling the rest of the form keeps its own switch ("Fill application forms automatically", autofill_enabled), and nothing is ever submitted unless "Submit for me" (jg_auto_submit) is on. If the website shows or saves these switches, use the same names and the same meaning. Do not change my saved values.
+
+8. TESTS TO ADD
+- ABBYY (website/tests/fixtures/abbyy-treasury-jd.txt): summaryShape.violations is empty; summary 60 to 90 words and contains "four conflicting sources" or "single agreed set of exposure figures"; "7+ years"; no "for improved accuracy" / "ensuring compliance"; keywords mark Cash Management, Covenant Reporting, Payment Authorization and Treasury as evidenced: false; none of them appear in the CV's Skills or bullets; contact lines use " · " and "EU work authorised"; letter header has no job title; no "BLOCK", "SZ", "DHL" or "PwC" anywhere.
+- Ketch CX Engineer (CV text is in the repository at tests/fixtures/ketch-cx-cv.txt): summary names no JavaScript and no stakeholder management; Kubernetes may stay.
+- A repository check: a sync that would delete more than the intended files fails.
+- Keep the Equinix, Dell, n8n and McKesson checks passing.
+
+9. CHECK BEFORE YOU FINISH, THEN DEPLOY
+- Tailor ABBYY 5055289101, Ketch CX Engineer (https://job-boards.greenhouse.io/ketch/jobs/4536755009) and n8n "Staff Platform Engineer, Agentic Engineering" on the hosted functions with a temporary test user carrying a copy of my profile (never my own row). For each, report the timings object exactly as returned, bullets_reworded out of bullets_total, the header lines, the full summary with its word count and violations list, the keywords with their evidenced flags, the letter's first paragraph and word count, page counts, and that both files are PDF.
+- Deploy only tailor-application, extract-keywords-ai and generate-pdf, and confirm each responds.
+- Delete the temporary test user. Confirm my profile row is unchanged.
+- Push to jobgenie/live-ats-fixes as a normal commit that only adds or modifies files (section 1), then report each change with its file, the file counts, anything you could not do, and why.
+
+
+---
+
+# Lovable prompt, 6 December 2026 (evening)
+
+Update my existing Job Genie / AutoApply AI Lovable app (website + Supabase edge functions) to match the Job Genie extension as of the evening of 6 December 2026 (GitHub MaxmilliamOkafor/CHATGPT-JOB-GENIE, branch jobgenie/live-ats-fixes, commit e376e79 or later). My 4 December prompt and my earlier 6 December prompt stay in force, except where this one replaces a rule (section 3 replaces the old "MSc is written Master of Science" rule). Inspect the existing app, schema and functions first. Keep authentication working. Do NOT edit, migrate or overwrite any profile row yourself, mine included. Keep the current look and add no new paid service. Implement and test, deploy only the functions named in section 10, then report exactly what you changed and what remains.
+
+The test case for everything below is a real posting I tailored tonight: ABBYY "Sr. Manager, Treasury", Budapest (https://job-boards.eu.greenhouse.io/abbyy/jobs/5055289101). The posting text is in the repository at tests/fixtures/abbyy-treasury-jd.txt. I am a software engineer (Meta, Solim Health, Accenture, Citi), so this is a career-change application: it has to be honest and still be strong.
+
+1. WHAT WENT WRONG ON THE ABBYY CV AND LETTER (fix every one of these)
+- The name line read "MAXMILLIAM OKAFOR, Master of Science".
+- Education mixed styles: "Master of Science Artificial Intelligence and Machine Learning" (spelled out, no "in") above "BSc Computer Science" (abbreviated).
+- The contact line read "Dublin, Ireland · Relocating to Budapest, Hu · (+353 87 426 1508  maxokafordev@gmail.com  linkedin.com/in/maxokafor", and "EU work authorised" was left alone on the next line.
+- The summary was two sentences: "Software engineer with 7+ years of experience across Machine Learning and Cash Management, at Meta, Solim Health, Accenture and Citi. Designed AI and NLP systems for a dementia detection product…". I have no cash management experience. "Cash Management" had only been added to Skills to match the posting, and the summary then claimed it as experience.
+- Skills gained terms my profile does not back: Cash Management, Covenant Reporting, Payments, Treasury, Payment Authorization, Intelligent Automation, Windows.
+- The keyword step returned "Audit" (from "the last control before cash leaves"), "Windows" (from "a certification window") and "BLOCK" (from the client list "H&R BLOCK").
+- The letter opened "because it centres on audit and BLOCK, the work I have been doing", or "because it matches the work I do best". Another version said it "centres on AI", taken from ABBYY's company blurb, not the role. The close said "hands-on experience in machine learning". The proof paragraphs were Meta ads and Accenture security, while my Citi credit risk reporting and IFRS 9 work, the closest thing I have to treasury, was unused.
+- The whole run took about 10 seconds. Of 26 CV bullets, 10 were word-for-word my saved bullets, 10 lightly edited and 6 rewritten. That is not enough tailoring (section 6).
+
+2. FILES TO TAKE FROM THE REPOSITORY AS-IS
+- website/supabase/functions/_shared/contactPhone.ts (normaliseHeaderPhones now swallows the brackets around a phone, so "(+353" never appears).
+- The extension already does the fixes below on its side (aiapply-format.js, popup.js, recruiter-audit.js in commit e376e79). Use them as the reference so the server and the extension produce the same CV.
+
+3. CV HEADER AND EDUCATION (tailor-application, _shared/decemberRules.ts, generate-pdf)
+- The first line is the candidate's name only. Never a degree, credential or comma after it. Strip ", MSc", ", Master of Science", "| MSc" and similar from the name line before export.
+- educationWording() in decemberRules.ts must only touch the EDUCATION section, never the header or any other line.
+- REPLACES the old rule: write every degree in the style the profile uses (MSc, BSc). Never mix one spelled-out degree with one abbreviated degree. Spell degrees out only when the posting asks for that level ("bachelor's degree", "master's degree"), and then write them all the same way, with "in": "Master of Science (MSc) in Artificial Intelligence and Machine Learning", "Bachelor of Science (BSc) in Computer Science". Never "Master of Arts" for an MSc.
+- Contact block: separate every item with the same " · ". No stray brackets. Country codes are written in full ("Budapest, HU" or "Budapest, Hu" becomes "Budapest, Hungary"; same for every ISO code). "Relocating to <city>" only when the job city differs from my city.
+- Layout: if all items fit on one line, use one line. If not, line 1 = my city · relocating to <job city> · work authorisation (e.g. "EU work authorised"), line 2 = phone · email · LinkedIn and other links. A single item is never left alone on a line.
+- The target job title line under the name stays as it is (a subject line, not a claimed title).
+
+4. PROFESSIONAL SUMMARY, AI APPLY QUALITY (tailor-application prompt, _shared/fastTailoring.ts, _shared/summaryShape.ts)
+Target: 3 to 4 sentences, 60 to 90 words, every time, like this n8n summary AI Apply wrote for me:
+"Senior engineer with 8+ years of experience leading platform engineering, data and product initiatives across financial services, healthcare AI and social media platforms. Brings CI/CD and developer productivity work that took four delivery teams from a release every two weeks to daily deployment, plus Terraform and Helm platform foundations that turned multi-week environment requests into a single automated pipeline run. Combines hands-on Python, TypeScript and Kubernetes delivery with security architecture, build pipeline checks that block unsafe changes before release, and design documents that drive cross-team changes. Sets technical direction through architecture review boards, design reviews and mentoring."
+Rules:
+- Sentence 1: a title I have held, years calculated from my dates only, the areas and industries my experience shows that matter to this posting.
+- An area or skill is claimed as experience only when my experience, projects or education show it. A word that appears only in the Skills line never counts. Never "experience across Cash Management" for me.
+- Sentences 2 and 3: my two or three achievements that best fit THIS posting, taken from my own bullets with their figures, reworded to the posting's language without adding a fact. Pick by the kind of job: for treasury, finance, accounting, credit, payments or risk roles, lead with Citi credit risk reporting (the single agreed set of exposure figures), the IFRS 9 staging review and regulatory reporting; for platform/SRE roles, CI/CD and Terraform/Helm; for backend roles, services and APIs; for AI roles, the Solim Health dementia detection work and model work.
+- Sentence 4 (optional): how I work, only from evidence (design reviews, mentoring, documentation).
+- Never the same sentence opening twice, each tool named once, no clichés, no pronouns, no dashes.
+- A summary under 55 words is a failure: rebuild it before returning.
+
+5. KEYWORDS AND SKILLS: ONLY WHAT THE ROLE ASKS AND I HAVE (extract-keywords-ai, tailor-application, _shared/skillsPlacement.ts)
+- Read keywords from the role's own text (responsibilities, requirements, "about the role"), not the employer's pitch ("About ABBYY… AI-powered…"), the benefits, EEO or privacy text.
+- Never take a keyword from a client or customer list ("clients such as H&R BLOCK", "Fortune 500 companies including…").
+- A keyword must appear in the posting as that term: "certification window" is not Windows (Windows needs a capitalised "Windows" as a product), "the last control" is not Audit, "control" is not Access Control.
+- Skills never gain a posting term my profile does not back. Missing requirements are reported to me in suggestedImprovements, never written into the CV. This applies to every role type, not just tech.
+- An ALL-CAPS word (BLOCK, NOTE) is never a skill.
+
+6. REAL TAILORING FOR EVERY POSTING (tailor-application)
+I want each CV truly tailored to each posting, not 10 of 26 bullets left word-for-word.
+- Every bullet is reworded toward the posting's own language and priorities where my facts allow, keeping every figure, employer and tool exactly. No new facts, tools, numbers or titles. A bullet with nothing relevant to say about this posting may stay as it is, but most should change.
+- Order bullets inside each role so the ones that prove this posting's needs come first. The 5/4/4/3 limit keeps the most relevant bullets, never just the first ones.
+- If one model call cannot do this well, add one second pass (e.g. per role, in parallel) that rewrites bullets against the posting's requirement list, with the fact checks after it.
+- Keep the whole server run under 20 seconds. Return in the timings object: server_ms per step, plus bullets_total, bullets_unchanged, bullets_reworded, so I can see the tailoring depth on every run.
+
+7. COVER LETTER (_shared/coverLetter.ts, buildEvidenceLetter)
+- The opener names only needs that the role's own text writes AND my experience shows (not my Skills line alone). Never a company-blurb word ("AI" for a treasury role), never a client name, never a job title.
+- When no need qualifies (a career change), the opener names the closest real work and where I did it: "I am applying for the Sr. Manager, Treasury role at ABBYY because it builds on the credit risk and regulatory reporting work I did at Citi." Never "because it matches the work I do best".
+- Proof paragraphs use the same kind-of-job table as section 4: for ABBYY, Citi credit risk reporting and the IFRS 9 review, not Meta ads or Accenture security.
+- The "hands-on experience in X" close names only skills the role text writes and my experience shows; leave the sentence out otherwise.
+- At least 180 words, one page, no clichés, no duplicated bullets, signed "Maxmilliam Okafor". Keep it fast; one short model call for the linking sentences is fine if it stays within the 20-second budget, with the deterministic letter as the fallback.
+
+8. STILL OPEN FROM THE EARLIER 6 DECEMBER PROMPT (check, do not redo what works)
+- Eircode: the field code is fixed, but my saved row still says D04 XY12. Do not write it; I will re-enter K78 Y940. Just confirm save, reload and read-back work with a temporary test user, then delete that user.
+- Speed: your 7.7 to 7.8 s figures were an isolated handler test. Measure the hosted function end to end this time.
+- PDF: your reader showed stream warnings. Open each generated PDF and confirm it renders (text extractable, 2 pages for the CV, 1 for the letter, fonts embedded).
+- get-verification-code: confirm it is deployed and answers a signed-in request.
+
+9. TESTS TO ADD
+- An ABBYY test with tests/fixtures/abbyy-treasury-jd.txt and my CV text: name line is only the name; education styles match; no "(+353"; "Budapest, Hungary"; "EU work authorised" not alone on a line; summary 60 to 90 words with no "Cash Management", "Treasury" or "Payments" claimed as experience; Skills gain none of Cash Management, Covenant Reporting, Payments, Treasury, Payment Authorization, Intelligent Automation, Windows; keywords contain no Audit, Windows or BLOCK; the letter opener names Citi credit risk work and never "AI", "audit", "BLOCK" or "matches the work I do best"; proof paragraphs mention Citi.
+- Keep the Equinix, Dell, n8n and McKesson checks passing: tech postings must still lead with their real tools (n8n: CI/CD, platform engineering, developer productivity; McKesson: Java, APIs, CI/CD).
+
+10. CHECK BEFORE YOU FINISH, THEN DEPLOY
+- Tailor ABBYY 5055289101, Dell 297469 and n8n "Staff Platform Engineer, Agentic Engineering" on the hosted functions with a temporary test user carrying a copy of my profile (never my own row). For each, report: the timings object (under 20 s), bullets_reworded out of bullets_total, the header lines as rendered, the full summary, the letter's first paragraph and word count, page counts, and that both files are PDF.
+- Deploy only tailor-application, extract-keywords-ai and generate-pdf (plus get-verification-code if it is not live yet) and confirm each responds.
+- Delete the temporary test user. Confirm my profile row is unchanged.
+- Report each change with its file, anything you could not do, and why.
+
+
+---
+
+# Earlier prompts (still in force unless replaced above)
+
 # Job Genie Lovable update prompt
 
-## Current prompt (10 November 2026)
+## Current prompt (6 December 2026)
+
+Paste everything in this section into Lovable. It builds on the 4 December prompt below, which stays in force.
+
+Update my existing Job Genie / AutoApply AI Lovable app (website + Supabase edge functions) so it matches the Job Genie browser extension as of 6 December 2026 (GitHub MaxmilliamOkafor/CHATGPT-JOB-GENIE, branch jobgenie/live-ats-fixes, commit b866f39 or later). Everything in my 4 December prompt (CV and cover letter templates, letter order, summary opener, phone, keyword junk, 23 ATS, interface polish) stays in place: check it is still there and fix anything that slipped. Inspect the existing app, schema and functions first. Keep authentication working. Keep every user's saved data and profile: do NOT edit, migrate or overwrite any profile row yourself. Keep the current dark look and add no new paid service. Implement and test, deploy only the edge functions named in section 10, then report exactly what you changed and what remains.
+
+1. EIRCODE / POSTCODE MUST SAVE (bug, Profile page).
+I typed my Eircode "K78 Y940" into the Eircode/postcode field on the website, but profiles.zip_code still holds the old "D04 XY12" (row last updated 2026-12-06 16:22 UTC). The extension reads zip_code, so every application went out with the wrong postcode.
+- Find the Eircode/postcode input wherever it appears (Profile, Personal details, Address or any other section). Bind it to profiles.zip_code and include zip_code in the update payload that the Save button sends.
+- Label it "Eircode / postcode". On save, trim it and write it in capitals. On reload, show the stored value. Confirm with "Saved" only after the database write succeeds; if the write fails, show the real error.
+- If two different inputs both claim to be the postcode, keep one and remove the other.
+- Profile export and import keep zip_code (export already does; check import).
+- Do not write my value yourself. Once the field saves, I will re-enter K78 Y940.
+- Test: change the field, save, reload the page, read the row back. The value must match.
+
+2. KEYWORD EXTRACTION NEVER FAILS EMPTY (extract-keywords-ai and the keyword step in tailor-application).
+On a Workday posting (Equinix JR-165024) the keyword step returned 422 "No keywords could be extracted". The CV was then tailored to generic soft skills.
+- Never answer 422 for "no keywords". If the AI step returns nothing, fall back to a deterministic pass over the posting's own text: tools, platforms, languages, certifications and named methods that the posting actually writes. Return those with "source": "fallback".
+- Before extracting, put a posting whose line breaks were lost back on separate lines: split it into sentences and headings, and break at real joins only ("roleOur" splits, "MongoDB" does not).
+- A cookie, privacy or recruitment-database notice is never the job description. If that is all the page gave, return an error that says so; do not return keywords taken from cookie vendors.
+- Soft skills (communication, teamwork, ownership) are never the whole keyword list.
+- Add a test with the Equinix posting pasted as one line: it must return real tools and never 422.
+
+3. TAILORING SPEED (tailor-application).
+Measured live: the server took ~46 s of a 55 s run on Workday, and ~110 s on Oracle (Dell). Target: under 20 s for the server.
+- Run keyword extraction, CV and cover letter steps in parallel wherever one does not need the other's output. Make at most one model call per document.
+- Remove fixed sleeps and retry waits. Allow at most one retry, and only on a network error. Keep the existing time budget (_shared/timeBudget.ts) and return a complete result before it runs out.
+- Do not refetch the posting or the profile when the request already carries them.
+- Return a "timings" object in the response with server_ms per step (keywords, cv, letter, total), so the extension can show where the time goes.
+- Find out why an Oracle posting is about twice as slow as a Workday one, and fix it (likely a longer raw description: trim boilerplate like benefits, EEO and privacy text before the model sees it).
+
+4. TAILORING RULES ADDED SINCE 4 DECEMBER (tailor-application prompt and checks, _shared/summaryShape.ts, skillsPlacement.ts, coverLetter.ts). Never add a claim the profile or uploaded CV does not back.
+- A practice is not a skill. Words like roadmap, strategy, governance, audit, stakeholder management and architecture direction are never listed under Skills and never written as hands-on experience. Skills list named tools first (Infrastructure as Code, Azure, Python, REST APIs, AWS, Kubernetes, Terraform…), then practices. Sort the whole matched list this way, not only the first few terms.
+- The summary names each tool once.
+- A way of working (Agile, Scrum) never leads the summary or the letter. Never list "Agile/Scrum" beside "Agile" and "Scrum".
+- "GitHub Copilot" in a posting is not a request for GitHub.
+- "Software engineering", "Scalability" and soft skills are never offered as a hands-on skill or as what the job "centres on". The letter never says a job centres on a job title.
+- When a posting has a "Core Skills and Qualifications" (or "About You") block, that block is the must-haves, up to the next heading. Its basic asks (e.g. Java, distributed systems, APIs, CI/CD) lead the summary and the letter's opening line.
+- Write "APIs" and "API design" in the middle of a sentence. Keep product names capitalised (Java, Node.js). Write common words in lower case (microservices). Use one verb tense across a sentence.
+- Pick the letter's proof bullets by what the job needs. A second proof from an earlier role must also prove this job: "testing" loan data is not software testing, and an ISO audit or on-call bullet is not proof for a backend role.
+- Employer name: use the brand, not a legal entity ("MIR McKesson Cork …" becomes "McKesson"; "- Genesys" becomes "Genesys").
+- The employer's name, junk words and certificates I do not hold never go on the CV. Keep respecting certifications_hidden and excluded_keywords.
+- Education: MSc is written "Master of Science", never M.A. When a field of study is missing, use the degree's own subject (for example Computer Science); never leave a blank.
+- CV on 2 pages (5/4/4/3 bullets by role, newest first). No role is left without its own bullets. Never drop the only bullet that carries a requirement.
+- Letter of at least 180 words, real bullets, no clichés, no duplicated bullets.
+- Documents are delivered as PDF only. DOCX is kept only as a fallback for a site that refuses PDF.
+
+5. ORACLE RECRUITING ON AN EMPLOYER'S OWN DOMAIN (src/lib/jobSites.ts and any function that reads or validates job links).
+Dell's jobs live at enterpriseplatform.dell.com/hcmUI/CandidateExperience/…, not on oraclecloud.com.
+- Recognise Oracle Recruiting by the path /hcmUI/CandidateExperience/ on any host, as well as by *.oraclecloud.com.
+- To read an Oracle posting, call Oracle's own job feed on the same host: /hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id="<job id>",siteNumber=<site>. Take the title, location, description and qualifications from it. Take the company name from the opening of CorporateDescriptionStr (e.g. "JPMorganChase"), not from the host name.
+- Treat …/job/<id>/apply/… links as the same job as …/job/<id>.
+
+6. HONEST ANSWERS TO APPLICATION QUESTIONS (answer-questions function and any saved-answers logic).
+Use these rules wherever the website answers form questions. Each is answered from the profile, and a question is left unanswered rather than guessed.
+- Current employer is a reseller of, has a relationship with, or has staff on site from the hiring company: No, unless my history says otherwise. "Are <company> personnel on site at your employer's facilities?" is about my employer, not about me working on site.
+- Recent graduate (less than N years since my latest degree): compare against the latest education end year (mine is 2021, so No).
+- Non-compete, or "an agreement with your current or a previous employer that might restrict your ability to work for us": No.
+- Export control ("citizen or resident of Cuba, Iran, North Korea, Syria, Crimea…"): No, unless my citizenship or country is one of them.
+- A named auditor or firm (e.g. "employee of Ernst & Young"): No, unless it is in my history.
+- Legally authorised to work, and sponsorship needed, for the country where the job is posted: answer from authorized_countries / work_authorized_countries for that country. A country-less flag never answers a question about a named country.
+- Tax residence in the job's country: compare my home country with the job's country.
+- Keep my application for future roles: Yes. Screenshot or verification consent: I Agree. Preferred contact method: Email.
+- Job-alert, marketing and "updates about new job opportunities" boxes are never ticked.
+- Ethnicity on another country's list: take the one closest option on that list. My profile says "Black or African American", so on an Irish list the answer is "African (Ireland)". Never pick an option that names a country I did not give.
+- Citizenship status: "Citizen (<my country>)" from my stated citizenship. "EU Citizen" never matches "Non EU Citizen" or "EU Citizen (<another country>)".
+- Saved answers (learned_preferences) never fill name, email, phone, address, city, county or postcode boxes: those always come from the profile.
+
+7. EMAIL VERIFICATION CODES FOR APPLICATIONS (gmail-oauth, plus one new function).
+Oracle and Workday send a 6-digit code by email before an application can continue. The extension's Gmail reader loses its token when the browser restarts, so I had to fetch the code by hand.
+- The Gmail connection already asks for gmail.readonly with offline access. Store the refresh token server-side for the signed-in user (it may already be stored; check).
+- Add an edge function get-verification-code. Signed-in user only. Input: sender hint (e.g. oracle, workday, dell, "recruiting") and a since timestamp.
+- It reads only that user's mail from the last 15 minutes from those senders, and returns only { code, from, received_at }. It never returns message bodies and never logs the code.
+- The extension will call it when its own reader says "not connected".
+
+8. INTERFACE NAMES THAT MATCH THE EXTENSION (only where the website shows these settings).
+- "Fill application forms automatically" is the main switch.
+- "Also tailor my CV and cover letter" sits under it, indented, and is greyed out while the main switch is off.
+- "Submit for me" is on unless I switch it off, and never submits the same posting twice.
+- Remove the old "Automatic ATS tailoring" and "Auto-fill on page changes" switches if they appear anywhere.
+- Same design rules as before: no emoji, no jargon, one accent #5b5bf0 on the light screens (keep the existing dark palette where it is used), no card inside a card, nothing cut off.
+
+9. KEEP EVERYTHING ALREADY IN PLACE.
+- Keep the 4 December items 1–9 as they are.
+- Keep the website-only functions (board jobs, contact discovery, live jobs and others not named here) as they are.
+- The repository folder website/supabase/functions is the reference for the tailoring code: where a file there is newer than the deployed one, take it as-is.
+
+10. CHECK BEFORE YOU FINISH, THEN DEPLOY.
+- Profile: save an Eircode, reload, read the row back.
+- Run the Equinix one-line posting through extract-keywords-ai: real tools, no 422.
+- Tailor one saved Workday job and one Oracle job (Dell 297469). Report the timings object; the server should take under 20 s. Check the CV is 2 pages, Skills lead with tools and list no practice words, the summary names each tool once, the letter is at least 180 words, and both files are PDF.
+- The Dell link on enterpriseplatform.dell.com is recognised as Oracle Recruiting and its posting is read from the job feed with the company "Dell Technologies".
+- Deploy only tailor-application, extract-keywords-ai, generate-pdf, answer-questions and the new get-verification-code, and confirm each responds.
+- Report each change with its file, anything you could not do, and why.
+
+## Earlier prompt (4 December 2026, still in force)
+
+The 6 December prompt above asks Lovable to keep all of this.
+
+Update my existing Job Genie / AutoApply AI Lovable app (website + Supabase edge functions) so it matches the Job Genie browser extension as of 4 December 2026. Inspect the existing app, schema and functions first. Preserve working authentication, every user's saved data and profile (do NOT edit, migrate or overwrite any profile row), and the current dark look. Add no new paid service. Implement, test, deploy only tailor-application, generate-pdf and extract-keywords-ai, then report exactly what you changed and what remains.
+
+1. CV PDF TEMPLATE (generate-pdf). Replace the current Helvetica/navy CV layout with this one. It is the template that gets interviews; keep it ATS-safe: real selectable text in the standard Times fonts (StandardFonts.TimesRoman / TimesRomanBold / TimesRomanItalic), one column, read top to bottom, no icons, no images, no tables, no text boxes.
+- Page A4 (595 x 842 pt). Left margin 15 pt, right edge 581 pt.
+- One colour for every word: #2E3D50 (rgb 0.180, 0.239, 0.314).
+- Name: bold 22.5 pt, centred.
+- Contact row under it, 9 pt, centred: location, phone, email, headline, LinkedIn. Separate items with a small drawn dot (a filled circle drawn with drawCircle, not a typed character). If the row is too wide, split it into two balanced centred rows.
+- Section headings in bold 13.5 pt capitals, in this order when present: SUMMARY, EXPERIENCE, EDUCATION, SKILLS, LANGUAGES, CERTIFICATES, TECHNICAL PROJECTS. Draw a light grey line (#E9EAED) above each heading and a #2E3D50 line under it.
+- Body text 10.5 pt, line height 15 pt.
+- Each role: one bold line "Role | Company", with the dates bold and right-aligned at 581 pt, written "MM/YYYY to MM/YYYY" or "MM/YYYY to Present". Bullets are round, at x = 45 pt, with a hanging indent.
+- Education: "Degree | School" in bold, dates right-aligned the same way.
+- Skills: keep the profile's own groups. Show them as a 3-column bold grid at x = 15, 208 and 400 pt.
+- Languages: a bold grid (4 columns when there are 4 languages).
+- Project link lines are indented to x = 45 pt.
+
+2. COVER LETTER PDF TEMPLATE (generate-pdf, coverLetterStyle.ts).
+- A4, margins 28.35 pt (1 cm), Times.
+- Name: bold 24 pt in #1A3D66.
+- Then "P:" (bold) + phone and "E:" (bold) + email, 11 pt, grey #555555, on two lines.
+- A light rule (#DDDDDD, 0.6 pt) across the text width, then the date in grey written "December 4, 2026".
+- "Dear <Company> team," then the body: 11 pt, #333333, justified, line height 16 pt. Set word spacing explicitly on every justified line; never justify the last line of a paragraph, the sign-off or the name.
+- Close with "I would welcome the opportunity to discuss how I can contribute." then "Sincerely," then the name. Exactly one page.
+
+3. COVER LETTER TEXT (tailor-application, _shared/coverLetter.ts). Build the letter only from bullets the candidate's own CV states. Never invent a result, number, tool or employer. Paragraph order:
+  a. "I am applying for the <Role> role at <Company> because it centres on <the posting's two or three main duties, in its own words>."
+  b. The current role's two bullets that best match the posting (rank by posting words, two-word phrases and title words).
+  c. The best matching bullets from earlier roles: first "Previously, at <Company>, I ...", then "I also ..." for the same employer or "At <Company>, I ..." for another one.
+  d. "With hands-on experience in <top 2-4 matched skills>, I would bring <Company> someone who has already done this work and can contribute from the first weeks."
+  e. The right-to-work sentence, only if the profile already states it (for example EU right to work).
+  f. The closing line and sign-off from section 2.
+  Penalise sales sentences (pre-sales, bids, quota, account executive, business development, selling) unless the role itself is a sales role.
+
+4. SUMMARY OPENER (tailor-application, _shared/summaryShape.ts). If the first summary sentence is weak or a label (for example "Background in IT security." or starts with "Frameworks:"), rebuild it as: "<Role> with <N>+ years of experience across <2-3 CV skills the posting asks for>, at <the CV's employers, most recent first>." Years come from the CV dates. Never write "Bringing this experience..." sentences.
+
+5. PHONE. When showing or printing the phone, normalise an Irish number written with a stray trunk zero: "+353 08 742 61508" must print as "+353 87 426 1508". Do this at output time only. Do not change the stored profile.
+
+6. KEYWORD EXTRACTION (extract-keywords-ai and the keyword step in tailor-application). Drop these before they reach the keyword panel or any document:
+  a. Two words a scrape ran together, where the left part is an ordinary heading word (role, do, you, our, team, about, skills, requirements, experience, benefits, what, who, how, why, summary, details, etc.) or the right part is an ordinary sentence starter: "roleOur", "doLead", "ExperienceAt". Real camel-case tools stay: gRPC, MongoDB, OpenTelemetry, pgAdmin, macOS, SentinelOne.
+  b. The employer's own name for its staff or customers: a capitalised word ending in s / ers / ians / ites / ists whose stem is used on its own as a name in the posting ("Paddlers" when the posting says "defend Paddle").
+  c. "Make" only counts as the automation tool when the posting says make.com, Makefile, GNU make or names it beside Zapier/n8n/Workato. "Hiring" only counts when the job really involves hiring (hiring managers, hiring process, recruiting, talent acquisition), never from a privacy or recruitment-database notice.
+  d. Real tools stay even when unusual: Okta, Iru, Island, SentinelOne, SIEM, EDR.
+  e. Keep honouring each user's excluded-keywords list (excluded_keywords) everywhere: panel, documents and coverage score.
+  Add a test with a Paddle "Staff Security Engineer" posting pasted with no line breaks ("The roleOur InfoSec team ... What you'll doLead our incident response ...") and check that roleOur, doLead and Paddlers are not returned while Okta, SentinelOne, Google Workspace, SOC 2 and PCI DSS are.
+
+7. SUPPORTED ATS (src/lib/jobSites.ts and anywhere the app recognises an application site). Recognise all 23: Greenhouse (incl. embedded job boards), Ashby, Workday, Workable, Teamtailor, SmartRecruiters, BambooHR, ApplyToJob (JazzHR), SuccessFactors, Breezy, Recruitee, Oracle Cloud, Dayforce (including /CANDIDATEPORTAL/jobs/<id> links), CareerPlug (*.careerplug.com), Lever, Paylocity, Manatal, UltiPro/UKG, ADP, iCIMS, Amazon Jobs (amazon.jobs), Meta Careers (*.metacareers.com).
+
+8. INTERFACE POLISH, to match the extension:
+- No job open is a neutral grey state ("No job here"), never a red error, and is said once.
+- Results from the previous job are labelled "From your last tailored job" whenever no job is open; the previous job's follow-up line is hidden.
+- One primary action per screen: "Tailor & Review CV" filled; "Apply for me" outlined.
+- Missing keywords are amber, not red. Muted text no darker than #9aa1b5 (WCAG AA). Visible focus outline (2 px) on every button, tab and link. Respect prefers-reduced-motion.
+- No emoji as icons anywhere in the interface.
+- No card inside a card: inner sections use a thin top divider instead of a second border.
+- Every on/off switch shows its real state ("On" / "Off") and names what it controls.
+- Gmail button says "Reconnect Gmail" when Gmail is already connected, "Connect Gmail" otherwise.
+- Follow-up page: the help text under the switch must say "When on, ...", never "On by default", because the switch may be off. Connection rows show their state in full ("Off", "Connected", "Add key") with no truncated subtitles.
+- Built-in follow-up templates cannot be deleted: disable Delete when one is selected and explain it in the button's tooltip.
+- Plain names: "Workday application steps" (not "Workday Multi-Page Flow"), "Attach CV and cover letter" (not "Attach Both to Application"), "Keywords" (not "Keyword Match"), "Test" (no emoji).
+- Remove developer notes from user screens ("Never committed to your repo", "See GMAIL_SETUP.md").
+
+9. CHECK BEFORE YOU FINISH. Generate a CV and a cover letter for one saved job and confirm: the CV is Times in #2E3D50 with the layout above and its text can be selected and copied in reading order; the letter fits one page and ends with the closing line, "Sincerely," and the name; the phone prints as +353 87 426 1508; the Paddle keyword test passes. Then deploy tailor-application, generate-pdf and extract-keywords-ai and confirm each responds.
+
+## Earlier prompt (10 November 2026)
 
 Paste everything in this section into Lovable. It replaces the earlier prompts, which are kept below for reference.
 

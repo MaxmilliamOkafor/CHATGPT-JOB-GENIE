@@ -261,13 +261,12 @@
       const k = (u) => String(u || '').split('#')[0];
       return !!a && !!b && k(a) === k(b);
     };
-    // WORKDAY IS AUTOFILL ONLY (16 Nov): never tailored, never given
-    // tailored files. The form is filled and the CV you uploaded on the
-    // website is attached as it is; with none uploaded, the form is still
-    // filled and the run says a CV is needed.
+    // WORKDAY IS TAILORED (6 Dec 2026, Max): like Greenhouse, each Workday
+    // job gets its own CV and letter, which the Workday engine uploads at
+    // My Experience.
     const onWorkday = !!(window.JobKey && window.JobKey.isWorkday && window.JobKey.isWorkday(app.currentJob.url || ''));
     let reused = false;
-    if (params.get('reuse') === '1' && !onWorkday) {
+    if (params.get('reuse') === '1') {
       try {
         const last = (await chrome.storage.local.get(['jg_last_tailored_for'])).jg_last_tailored_for;
         const g0 = app.generatedDocuments || {};
@@ -285,17 +284,13 @@
       catch (e) { return false; }
     })();
     let uploaded = null;
-    if (!onGreenhouse && !reused && typeof app.loadUploadedCv === 'function') {
+    if (!onGreenhouse && !onWorkday && !reused && typeof app.loadUploadedCv === 'function') {
       step('Getting the CV you uploaded on your website...');
       uploaded = await withTimeout(app.loadUploadedCv(), 30000, null);
     }
-    if (uploaded || onWorkday) {
+    if (uploaded) {
       const profile = app._cachedProfile || (await chrome.storage.local.get(['ats_profile'])).ats_profile || {};
       const attachUploaded = async () => {
-        if (!uploaded) {
-          attach = { success: false, cv: { success: false, message: 'No CV uploaded on your website: Workday is autofill only, so nothing is tailored. Upload your CV on the website, then run it again.' }, cover: { success: false, message: '' } };
-          return attach;
-        }
         const cv = await app.attachUploadedCv(tabId, uploaded);
         attach = { success: !!(cv && cv.success), cv, cover: { success: false, message: 'No upload field needed: your uploaded CV is used as it is.' } };
         return attach;
@@ -348,7 +343,6 @@
         form: { hasForm: false },
         followup,
         usedUploadedCv: uploaded ? uploaded.name : '',
-        autofillOnly: onWorkday,
         apply: applied ? { state: applied.state, reason: applied.reason } : null,
       });
       return;
@@ -395,12 +389,17 @@
           // them (Workday): the same DOCX files the attach step uses.
           // Reused: the very files you reviewed, as they were stored.
           files: await (async () => {
-            const kept = reused ? await chrome.storage.local.get(['cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName']).catch(() => ({})) : {};
-            if (!kept.cvDocx) { try { app.buildDocxArtifact && app.buildDocxArtifact(); } catch (e) {} }
-            const d = kept.cvDocx ? kept : (app.generatedDocuments || g);
+            // As PDFs (3 Dec, Max), built from the final text; Word only
+            // when no PDF exists.
+            const kept = reused ? await chrome.storage.local.get(['cvPDF', 'cvFileName', 'coverPDF', 'coverFileName', 'cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName']).catch(() => ({})) : {};
+            if (!kept.cvPDF && !kept.cvDocx) { try { app.buildDocxArtifact && app.buildDocxArtifact(); } catch (e) {} }
+            const live = app.generatedDocuments || g;
+            const d = (kept.cvPDF || kept.cvDocx) ? kept : { cvPDF: live.cvPdf, cvFileName: live.cvFileName, coverPDF: live.coverPdf, coverFileName: live.coverFileName,
+              cvDocx: live.cvDocx, cvDocxFileName: live.cvDocxFileName, coverDocx: live.coverDocx, coverDocxFileName: live.coverDocxFileName };
+            const pdfName = (n, f) => String(n || f).replace(/\.(pdf|docx|txt)$/i, '') + '.pdf';
             return [
-              d.cvDocx ? { kind: 'cv', name: d.cvDocxFileName || 'CV.docx', base64: d.cvDocx } : null,
-              d.coverDocx ? { kind: 'cover', name: d.coverDocxFileName || 'Cover_Letter.docx', base64: d.coverDocx } : null,
+              d.cvPDF ? { kind: 'cv', name: pdfName(d.cvFileName, 'CV'), base64: d.cvPDF } : d.cvDocx ? { kind: 'cv', name: d.cvDocxFileName || 'CV.docx', base64: d.cvDocx } : null,
+              d.coverPDF ? { kind: 'cover', name: pdfName(d.coverFileName, 'Cover_Letter'), base64: d.coverPDF } : d.coverDocx ? { kind: 'cover', name: d.coverDocxFileName || 'Cover_Letter.docx', base64: d.coverDocx } : null,
             ].filter(Boolean);
           })(),
         },

@@ -89,7 +89,7 @@ export function justifiedWordSpacing(line: string, lineWidth: number, availableW
 
 /** Removes repeated letter furniture before the PDF renderer adds it once. */
 export function coverLetterBodyParagraphs(paragraphs: string[], candidateName: string): string[] {
-  return paragraphs.map((paragraph) => paragraph.trim()).filter((paragraph) => {
+  return paragraphs.map((paragraph) => paragraph.split(LETTER_CLOSING).join('').replace(/\s{2,}/g, ' ').trim()).filter((paragraph) => {
     if (!paragraph || paragraph === LETTER_CLOSING) return false;
     if (/^(?:dear\b|sincerely\s*,|kind regards\s*,|yours\s|re\s*:|date\s*:|subject\s*:)/i.test(paragraph)) return false;
     if (candidateName && paragraph === candidateName.trim()) return false;

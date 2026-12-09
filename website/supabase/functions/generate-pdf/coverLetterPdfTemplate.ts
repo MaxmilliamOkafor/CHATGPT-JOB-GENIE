@@ -43,20 +43,20 @@ export function renderAtsCoverLetter(
     color: rgb(...C.ruleColour),
   });
   y -= 22;
-  const date = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  const date = new Date().toLocaleDateString("en-GB", { year: "numeric", month: "long", day: "numeric" });
   page.drawText(date, { x: C.margin, y, size: C.bodySize, font: fonts.regular, color: contactColour });
   y -= 27;
   const greeting = data.greeting || (data.company ? `Dear ${sanitizeText(data.company)} team,` : "Dear Hiring Manager,");
   page.drawText(greeting, { x: C.margin, y, size: C.bodySize, font: fonts.regular, color: bodyColour });
   y -= 24;
 
-  const wrap = (text: string): string[] => {
+  const wrap = (text: string, availableWidth = width): string[] => {
     const words = sanitizeText(text).split(/\s+/).filter(Boolean);
     const lines: string[] = [];
     let current = "";
     for (const word of words) {
       const candidate = current ? `${current} ${word}` : word;
-      if (current && fonts.regular.widthOfTextAtSize(candidate, C.bodySize) > width) {
+      if (current && fonts.regular.widthOfTextAtSize(candidate, C.bodySize) > availableWidth) {
         lines.push(current);
         current = word;
       } else current = candidate;
@@ -65,20 +65,27 @@ export function renderAtsCoverLetter(
     return lines;
   };
 
-  const drawSpaced = (text: string, spacing: number, font = fonts.regular) => {
+  const drawSpaced = (text: string, spacing: number, font = fonts.regular, x = C.margin) => {
     page.pushOperators(setWordSpacing(spacing));
-    page.drawText(text, { x: C.margin, y, size: C.bodySize, font, color: bodyColour });
+    page.drawText(text, { x, y, size: C.bodySize, font, color: bodyColour });
     page.pushOperators(setWordSpacing(0));
   };
 
   for (const paragraph of coverLetterBodyParagraphs(data.paragraphs, name)) {
-    const lines = wrap(paragraph);
-    lines.forEach((line, index) => {
-      const last = index === lines.length - 1;
-      const spacing = last ? 0 : justifiedWordSpacing(line, fonts.regular.widthOfTextAtSize(line, C.bodySize), width);
-      drawSpaced(line, spacing);
-      y -= C.lineHeight;
-    });
+    const items = /^\s*[-•]\s/m.test(paragraph) ? paragraph.split(/\n(?=\s*[-•]\s)/) : [paragraph];
+    for (const item of items) {
+      const bullet = /^\s*[-•]\s/.test(item);
+      const indent = bullet ? 12 : 0;
+      const lines = wrap(item.replace(/^\s*[-•]\s+/, ''), width - indent);
+      if (bullet) page.drawCircle({ x: C.margin + 3, y: y + 3, size: 1.7, color: bodyColour });
+      lines.forEach((line, index) => {
+        const last = index === lines.length - 1;
+        const spacing = last ? 0 : justifiedWordSpacing(line, fonts.regular.widthOfTextAtSize(line, C.bodySize), width - indent);
+        drawSpaced(line, spacing, fonts.regular, C.margin + indent);
+        y -= C.lineHeight;
+      });
+      if (bullet) y -= 4;
+    }
     y -= 8;
   }
 

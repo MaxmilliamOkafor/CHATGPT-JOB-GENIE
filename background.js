@@ -426,6 +426,38 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   }
 });
 
+// ORACLE ON AN EMPLOYER'S OWN DOMAIN (Dell, 6 Dec 2026): the job page was
+// enterpriseplatform.dell.com, which no content-script match covers, so
+// Job Genie never loaded there: no job read, no tailoring, no autofill.
+// Oracle's candidate site is known by its path on any domain; the page
+// scripts are loaded there once, the same files the manifest loads.
+const ORACLE_CX_PATH = /^\/hcmUI\/CandidateExperience\//i;
+async function ensureJobGenieOnOwnDomainOracle(tabId, url) {
+  let u;
+  try { u = new URL(url); } catch (e) { return; }
+  if (u.protocol !== 'https:' || !ORACLE_CX_PATH.test(u.pathname)) return;
+  if (/(?:^|\.)(?:oraclecloud\.(?:com|eu)|oracle\.com)$/i.test(u.hostname)) return; // loaded by the manifest
+  if (_isAutofillBlockedUrl(url)) return;
+  try {
+    const [probe] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: () => {
+      if (window.__jgOwnDomainLoaded) return true;
+      window.__jgOwnDomainLoaded = true;
+      return false;
+    } });
+    if (probe && probe.result) return;
+    const main = (chrome.runtime.getManifest().content_scripts || [])[0];
+    if (!main || !main.js) return;
+    if (main.css && main.css.length) await chrome.scripting.insertCSS({ target: { tabId, frameIds: [0] }, files: main.css }).catch(() => {});
+    await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, files: main.js });
+    console.log('[ATS Tailor] Oracle candidate site on its own domain, page scripts loaded:', u.hostname);
+  } catch (e) {
+    console.warn('[ATS Tailor] Could not load page scripts on', u.hostname, e && e.message);
+  }
+}
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status === 'complete' && tab && tab.url) ensureJobGenieOnOwnDomainOracle(tabId, tab.url);
+});
+
 // Listen for tab activation - Auto-trigger when switching to ATS tab
 chrome.tabs.onActivated.addListener(async (activeInfo) => {
   try {
@@ -691,6 +723,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       const ALLOWED = [
         /^https:\/\/boards-api\.greenhouse\.io\/v1\/boards\//,
         /^https:\/\/[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com\/wday\/cxs\//i,
+        /^https:\/\/[a-z0-9-]+\.fa(?:\.[a-z0-9-]+)?\.oraclecloud\.(?:com|eu)\/hcmRestApi\/resources\/latest\/recruitingCEJobRequisitionDetails\?/i,
+        // The same feed on an employer's own domain (enterpriseplatform.dell.com).
+        /^https:\/\/[a-z0-9.-]+\/hcmRestApi\/resources\/latest\/recruitingCEJobRequisitionDetails\?expand=all&onlyData=true&finder=ById;Id=%22\d+%22,siteNumber=[A-Za-z0-9_%-]+$/i,
       ];
       if (!ALLOWED.some((re) => re.test(message.url))) {
         sendResponse({ ok: false, error: 'url not allowed' });
@@ -814,15 +849,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       }
     });
     
+    // The popup's answer goes back to the page, so its banner says what
+    // really happened (started, already done, another tab) rather than
+    // "Tailoring…" for ever.
     chrome.runtime.sendMessage({
       action: 'POPUP_TRIGGER_EXTRACT_APPLY',
       jobInfo: message.jobInfo,
       showButtonAnimation: message.showButtonAnimation !== false
+    }).then((r) => {
+      sendResponse({ status: (r && r.status) || 'queued' });
     }).catch(() => {
       console.log('[ATS Tailor Background] Popup not open, stored pending trigger');
+      sendResponse({ status: 'queued' });
     });
-    
-    sendResponse({ status: 'queued' });
     return true;
   }
   
@@ -1128,7 +1167,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 const AUTOFILL_SCRIPT_ID = 'jg-autofill-engine-v1_5_4';
 const AUTOFILL_STYLE_ID = 'jg-autofill-engine-v1_5_4-css';
-const AUTOFILL_VENDOR_FILES = ['lazyapply-sync.js', 'audit-log.js', 'ats-platforms.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'workday-engine.js', 'workday-steps.js', 'autofill-runner.js'];
+const AUTOFILL_VENDOR_FILES = ['lazyapply-sync.js', 'audit-log.js', 'ats-platforms.js', 'autofill-core.js', 'application-validator.js', 'field-guide.js', 'written-answers.js', 'job-key.js', 'workday-engine.js', 'workday-steps.js', 'autofill-runner.js'];
 const AUTOFILL_VENDOR_CSS = [];
 
 // Hosts where the 7.5 MB vendor bundle would crash heavy SPAs.  Mirror of
@@ -1252,6 +1291,8 @@ async function registerAutofillContentScripts() {
     'https://*.zohorecruit.com/*',
     'https://*.personio.com/*',
     'https://*.metacareers.com/*',
+    'https://*.careerplug.com/*',
+    'https://*.amazon.jobs/*',
     'https://*.netflix.net/*',
     // career sub-paths on major employers
     'https://*.google.com/about/careers/*',

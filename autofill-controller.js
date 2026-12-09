@@ -111,6 +111,8 @@
     'comeet.co', 'comeet.com', 'jobs.gem.com', 'join.com', 'recruiting.paylocity.com', 'sapsf.com', 'sapsf.eu',
     'zohorecruit.eu', 'zohorecruit.in', 'zohorecruit.com.au', 'zohorecruit.ca', 'zohorecruit.uk',
     'zohorecruit.jp', 'zohorecruit.sa', 'zohorecruit.com.cn', 'icims.eu',
+    // The rest of the ATS AI Apply applies on (3 Dec 2026).
+    'careerplug.com', 'dayforcehcm.com', 'amazon.jobs',
   ];
   // Application subdomains -- matched only as a leading label (jobs.X /
   // careers.X / apply.X), never mid-domain ("lifecareers.io" won't match).
@@ -122,6 +124,8 @@
     try {
       const host = (window.location.hostname || '').toLowerCase();
       if (!host) return false;
+      // Oracle's candidate site on an employer's own domain (Dell).
+      if (/^\/hcmUI\/CandidateExperience\//i.test(window.location.pathname || '')) return true;
       return ATS_DOMAINS.some((d) => host === d || host.endsWith('.' + d));
     } catch (e) {
       return false;

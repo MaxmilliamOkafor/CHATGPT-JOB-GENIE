@@ -36,10 +36,13 @@ function extract(name) {
 }
 const CV_WORDS_SRC = /const CV_WORDS = .*;/.exec(src)[0];
 const PARSER_BOX_SRC = /const PARSER_BOX = .*;/.exec(src)[0];
+const EXTRA_DOCS_SRC = /const EXTRA_DOCS = .*;/.exec(src)[0];
+const PICTURE_WORDS_SRC = /const PICTURE_WORDS = .*;/.exec(src)[0];
 const body = [
   extract('_attachedFileNames'), extract('_withoutAttachmentNoise'),
   extract('_fieldOwnText'), CV_WORDS_SRC, PARSER_BOX_SRC, extract('isParserBox'),
-  extract('fileFieldKind'), extract('soleCandidate'),
+  PICTURE_WORDS_SRC, extract('isPictureBox'),
+  extract('fileFieldKind'), EXTRA_DOCS_SRC, extract('isExtraDocumentsBox'), extract('soleCandidate'),
   extract('isCVField'), extract('isCoverField'),
 ].join('\n');
 
@@ -221,6 +224,26 @@ console.log('\nUPLOAD CONFIRMATION (input.files is not the only signal)');
   t('a file the page is NOT showing does not count',
     !api.pageShowsAttachment('Someone_Else_CV.docx'));
   t('a too-short name is never matched loosely', !api.pageShowsAttachment('cv.doc'));
+}
+
+// A PROFILE-PHOTO BOX NEVER TAKES THE CV (Max, 7 Dec 2026: "the file size
+// is too big" alert). The lone upload on the form was a photo box, the
+// sole-candidate rule handed it the CV, and the site refused the file.
+{
+  const { doc, api } = build('<label for="p">Profile photo</label><input type="file" id="p">');
+  t('a lone "Profile photo" box is not the CV', !api.isCVField(doc.getElementById('p')), api.fileFieldKind(doc.getElementById('p')));
+}
+{
+  const { doc, api } = build('<div><input type="file" id="p" accept="image/png,image/jpeg"></div>');
+  t('a lone images-only box is not the CV', !api.isCVField(doc.getElementById('p')), api.fileFieldKind(doc.getElementById('p')));
+}
+{
+  const { doc, api } = build('<div><label for="h">Headshot</label><input type="file" id="h"></div><div><input type="file" id="r" accept=".pdf"></div>');
+  t('beside a photo box, the other box is the CV', api.isCVField(doc.getElementById('r')) && !api.isCVField(doc.getElementById('h')));
+}
+{
+  const { doc, api } = build('<label for="r">Resume/CV</label><input type="file" id="r">');
+  t('a labelled resume box is still the CV', api.isCVField(doc.getElementById('r')));
 }
 
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');

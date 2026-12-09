@@ -24,5 +24,7 @@ export function normaliseHeaderPhones(document: string): string {
   const lines = String(document ?? "").split("\n");
   const end = lines.findIndex((l) => /^(?:SUMMARY|PROFESSIONAL SUMMARY|PROFILE|PROFESSIONAL EXPERIENCE|Dear|Hello|Re:)/i.test(l.trim()));
   const limit = end < 0 ? Math.min(lines.length, 10) : end;
-  return lines.map((l, i) => i < limit ? l.replace(/\+\d[\d\s()-]{7,18}\d/g, (m) => formatContactPhone(m)) : l).join("\n");
+  // An opening bracket before the number ("(+353) 087 ...") goes with it,
+  // never left behind as "(+353 87 ..." (ABBYY CV, 6 Dec 2026).
+  return lines.map((l, i) => i < limit ? l.replace(/\(?\+\d[\d\s()-]{7,18}\d\)?/g, (m) => { const f = formatContactPhone(m.replace(/^\(/, "").replace(/\)$/, "")); return f; }) : l).join("\n");
 }

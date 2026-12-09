@@ -57,6 +57,9 @@
     if (!isWorkday()) return false;
     const d = D();
     if (d.qa('input[type="password"]').some(d.isVisible)) return false;
+    // Workday's own site (6 Dec 2026): the sign-in choice (Candidate
+    // Profile, Apple, Google, "Sign in with email") sits under the step bar.
+    if (d.qa('[data-automation-id="SignInWithEmailButton"],[data-automation-id="signInWithEmailButton"],[data-automation-id="GoogleSignInButton"],[data-automation-id="AppleSignInButton"]').some(d.isVisible)) return false;
     if (d.anyAid('progressBar') || d.anyAid('progressActive')) return true;
     return !!d.byAid('next') && d.qa('[data-automation-id^="formField-"]').some(d.isVisible);
   }
@@ -107,13 +110,46 @@
   const listOf = (v) => (Array.isArray(v) ? v : String(v || '').split(/\n+/)).map((x) => String((x && (x.text || x.bullet || x)) || '').replace(/^[\s•\-*▪◦]+/, '').trim()).filter(Boolean);
   const first = (o, keys) => { for (const k of keys) if (o && o[k] != null && String(o[k]).trim()) return String(o[k]).trim(); return ''; };
 
+  // A saved bullet ending in keyword asides ("...in parallel (MLOps)
+  // (distributed systems at scale, model serving, latency p99)") reads as
+  // the sentence alone: those asides are not what the role did (PTC, 6 Dec 2026).
+  function plainBullet(b) {
+    let x = String(b || '').trim();
+    for (let i = 0; i < 4; i++) {
+      const y = x.replace(/\s*\([^()]{2,160}\)\s*([.;]?)\s*$/, '$1');
+      if (y === x) break;
+      x = y;
+    }
+    return x.replace(/\s+([.;])$/, '$1');
+  }
+  function degreeKind(t) {
+    const x = String(t || '');
+    if (/\b(?:m\.?sc|b\.?sc|m\.s\.|b\.s\.|ms|bs|science)\b/i.test(x)) return 'science';
+    if (/\b(?:m\.?a\.?|b\.?a\.?|arts)\b/i.test(x)) return 'arts';
+    return '';
+  }
+  function degreeForms(degree, level) {
+    const x = String(degree || ''), k = degreeKind(x);
+    const master = /\bm\.?sc\b|\bm\.?a\b|\bm\.s\.|master/i.test(x), bachelor = /\bb\.?sc\b|\bb\.?a\b|\bb\.s\.|bachelor/i.test(x);
+    const named = k === 'science' ? (master ? ['Master of Science (M.S.)', 'Master of Science', 'MSc'] : bachelor ? ['Bachelor of Science (B.S.)', 'Bachelor of Science', 'BSc'] : [])
+      : k === 'arts' ? (master ? ['Master of Arts (M.A.)', 'Master of Arts', 'MA'] : bachelor ? ['Bachelor of Arts (B.A.)', 'Bachelor of Arts', 'BA'] : []) : [];
+    return named.concat([x, level, String(level || '').replace(/'s degree$/i, '')]).filter((v, i, a) => v && a.indexOf(v) === i);
+  }
   /** Each role's bullets as written in the CV tailored for this job. */
   function tailoredBullets(cvText, company, title) {
     const lines = String(cvText || '').split('\n');
     const f = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     const co = f(company), ti = f(title);
     if (!co) return [];
-    const at = lines.findIndex((l) => co && f(l).indexOf(co) !== -1 && !/^\s*[•\-*▪◦]/.test(l));
+    // The role's heading in the experience section, never the summary line
+    // that names every employer ("...at Meta, Solim Health, Accenture"):
+    // that sent PTC the profile's old bullets (6 Dec 2026). Two roles at
+    // one employer (Citi) are told apart by the title under the heading.
+    const expAt = lines.findIndex((l) => /^\s*(?:professional |work |relevant )?(?:experience|employment(?: history)?)\s*$/i.test(l));
+    const heads = [];
+    lines.forEach((l, i) => { if (i > expAt && !/^\s*[•\-*▪◦]/.test(l) && f(l).indexOf(co) === 0) heads.push(i); });
+    const titled = heads.find((i) => ti && lines.slice(i, i + 3).some((x) => f(x).indexOf(ti) !== -1 && !/^\s*[•\-*▪◦]/.test(x)));
+    const at = titled != null ? titled : (heads.length ? heads[0] : -1);
     if (at < 0) return [];
     const out = [];
     for (let i = at + 1; i < lines.length && i < at + 40; i++) {
@@ -178,7 +214,7 @@
       const company = first(j, ['company', 'employer', 'organisation', 'organization', 'companyName']);
       const tb = tailoredBullets(o.docs && o.docs.cv, company, title);
       return Object.assign({ title, company, location: first(j, ['location', 'city']),
-        bullets: tb.length ? tb : listOf(j.bullets || j.achievements || j.responsibilities || j.description || j.highlights) }, rangeOf(j));
+        bullets: tb.length ? tb : listOf(j.bullets || j.achievements || j.responsibilities || j.description || j.highlights).map(plainBullet) }, rangeOf(j));
     }).filter((w) => w.title && w.company);
     const edu = (Array.isArray(P.education) ? P.education : []).map((e) => {
       const r = rangeOf(e);
@@ -220,7 +256,7 @@
     return { o, me, filled: 0, flags: [], handled: new WeakSet(), attached: { cv: false, cover: false } };
   }
   const flag = (ctx, label, reason, required) => { if (required !== false) ctx.flags.push({ label: String(label).slice(0, 120), reason }); };
-  const pace = () => D().sleep(40);
+  const pace = () => D().sleep(15);
 
   async function fill(ctx, key, value, root) {
     const d = D();
@@ -248,7 +284,7 @@
         let ok = false;
         // Folder-style lists (Mastercard, Autodesk): LinkedIn sits under
         // Social Media or Job Board, and searching for it finds nothing.
-        const via = { LinkedIn: ['Social Media', 'Social Network', 'Social Networking', 'Job Board', 'Online Job Board', 'Internet'],
+        const via = { LinkedIn: ['Socially', 'Social', 'Social Media', 'Social Network', 'Social Networking', 'Job Board', 'Online Job Board', 'Internet'],
           'Job Board': ['Online Job Board', 'Job Boards', 'Internet', 'Online'] };
         for (const w of [said, 'LinkedIn', 'Job Board', 'Company Website', 'Website', 'Other'].filter(Boolean)) {
           await pace();
@@ -276,6 +312,15 @@
     await fill(ctx, 'firstName', me.first);
     await fill(ctx, 'lastName', me.last);
     await fill(ctx, 'address1', me.address1);
+    // ADDRESS LINES 2 AND 3 (McKesson, 6 Dec 2026): line 3 was answered with
+    // line 1 again. Your address has one line; the others stay empty, and a
+    // copy of line 1 left in one is taken out.
+    for (const box of d.qa('[data-automation-id="formField-addressLine2"], [data-automation-id="formField-addressLine3"], [data-automation-id="formField-address--addressLine2"], [data-automation-id="formField-address--addressLine3"], [data-automation-id^="addressSection_addressLine2"], [data-automation-id^="addressSection_addressLine3"]')) {
+      const c = d.containerOf(box.querySelector('input') || box) || box;
+      ctx.handled.add(c);
+      const inp = c.querySelector ? c.querySelector('input') : null;
+      if (inp && me.address1 && d.similarity(inp.value, me.address1) >= 0.9) { await d.writeValue(c, '').catch(() => false); if (inp.value) { inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); } }
+    }
     await fill(ctx, 'city', me.city);
     {
       // County / Region: yours, else (Dublin, Ireland) the county the
@@ -429,6 +474,12 @@
       const anchor = d.q(d.anyOf('schoolF'), edu) ? 'schoolF' : 'degreeF';
       const same = (b, e) => d.similarity(valueIn('schoolF', b), e.school) >= 0.6;
       const bs = await ensureBlocks(ctx, edu, anchor, me.edu, same);
+      const fieldForms = (f) => {
+        const x = String(f || '').trim();
+        const out = [x];
+        if (/artificial intelligence|machine learning|data science|software engineering|computing|informatics|cyber ?security|computer science/i.test(x)) out.push('Computer Science', 'Computer and Information Science', 'Computer Science and Engineering');
+        return out.filter((v, i, a) => v && a.indexOf(v) === i);
+      };
       for (let i = 0; i < Math.min(bs.length, me.edu.length); i++) {
         const b = bs[i], e = me.edu[i];
         const sc = d.field('schoolF', b);
@@ -436,7 +487,19 @@
           const c = d.containerOf(sc);
           ctx.handled.add(c);
           await pace();
-          let ok = await d.writeValue(c, e.school).catch(() => false);
+          // The school as the employer's list may name it: "Imperial College
+          // London" is "Imperial College" on McKesson's (6 Dec 2026).
+          const forms = [e.school, e.school.replace(/[,\s]+(?:london|dublin|paris|berlin|new york|cambridge|oxford|uk|ireland|usa)$/i, ''),
+            e.school.replace(/^the\s+/i, '')].filter((x, i, a) => x && x.length > 3 && a.indexOf(x) === i);
+          const mine = (picked) => forms.some((f) => d.similarity(f, picked) >= 0.6 || picked.toLowerCase().includes(f.toLowerCase()) || f.toLowerCase().includes(picked.toLowerCase()));
+          if (d.kindOf(c) === 'multiselect' && d.unpick) await d.unpick(c, mine);
+          let ok = false;
+          for (const f of forms) { if ((ok = await d.writeValue(c, f).catch(() => false))) break; }
+          // Whatever is selected must be your school, never another one.
+          if (ok && d.kindOf(c) === 'multiselect') {
+            const picked = d.readValue(c);
+            if (picked && !picked.split(/,\s*/).every(mine)) { ok = false; if (d.unpick) await d.unpick(c, mine); }
+          }
           if (!ok && d.kindOf(c) === 'multiselect') {
             for (const other of ['Other', 'Andere', 'Sonstige', 'Autre', 'Otro', 'Outro', 'Altro', 'Overig', 'Inne']) if ((ok = await d.multiselectPick(c, other, { min: 0.8 }))) break;
           }
@@ -450,9 +513,16 @@
           ctx.handled.add(c);
           const level = D().C()._degreeLevel ? D().C()._degreeLevel(e.degree) : '';
           let ok = false;
-          for (const v of [e.degree, level, level.replace(/'s degree$/i, '')].filter((x, i, a) => x && a.indexOf(x) === i)) {
+          // An MSc is a Master of Science, never "Master of Arts (M.A.)"
+          // (PTC, 6 Dec 2026): the named form first, and a pick of the other
+          // kind is not taken.
+          const kind = degreeKind(e.degree);
+          for (const v of degreeForms(e.degree, level)) {
             await pace();
-            if ((ok = await d.writeValue(c, v).catch(() => false))) break;
+            if (!(ok = await d.writeValue(c, v).catch(() => false))) continue;
+            const picked = String(d.readValue(c) || '');
+            if (!kind || !picked || degreeKind(picked) !== (kind === 'science' ? 'arts' : 'science')) break;
+            ok = false;
           }
           if (ok) ctx.filled++; else flag(ctx, 'Degree: ' + e.degree, 'not in this employer\'s list', d.isRequired(c));
         }
@@ -460,7 +530,23 @@
         if (fos) {
           const c = d.containerOf(fos);
           ctx.handled.add(c);
-          if (e.field) { await pace(); if (await d.writeValue(c, e.field).catch(() => false)) ctx.filled++; else flag(ctx, 'Field of study: ' + e.field, 'not in this employer\'s list', d.isRequired(c)); }
+          // "Artificial Intelligence and Machine Learning" is not on PTC's
+          // list (6 Dec 2026); its parent field, Computer Science, is. Never
+          // a field that adds a subject you did not study ("... and Robotics").
+          if (e.field) {
+            const forms = fieldForms(e.field);
+            const mine = (picked) => forms.some((f) => String(picked).trim().toLowerCase() === f.toLowerCase());
+            let ok = false;
+            for (const f of forms) {
+              await pace();
+              if (!(ok = await d.writeValue(c, f).catch(() => false))) continue;
+              const picked = d.readValue ? String(d.readValue(c) || '') : f;
+              if (!picked || picked.split(/,\s*/).every(mine)) break;
+              ok = false;
+              if (d.kindOf(c) === 'multiselect' && d.unpick) await d.unpick(c, mine);
+            }
+            if (ok) ctx.filled++; else flag(ctx, 'Field of study: ' + e.field, 'not in this employer\'s list', d.isRequired(c));
+          }
         }
         if (e.gpa) await fill(ctx, 'gpaF', e.gpa, b);
         const s = dateBox(b, 'start'); if (s) { ctx.handled.add(s); if (e.start) await d.setDate(s, e.start); }
@@ -508,8 +594,22 @@
 
     const web = section('webSection', /^(websites?|webseiten?|sites? web|sitios web|siti web|strony)/iu);
     if (web && me.sites.length) {
-      const bs = await ensureBlocks(ctx, web, 'urlF', me.sites, (b, u) => d.similarity(valueIn('urlF', b), u) >= 0.9);
-      for (let i = 0; i < Math.min(bs.length, me.sites.length); i++) await fill(ctx, 'urlF', me.sites[i], bs[i]);
+      const putSites = async () => {
+        const bs = await ensureBlocks(ctx, web, 'urlF', me.sites, (b, u) => d.similarity(valueIn('urlF', b), u) >= 0.9);
+        for (let i = 0; i < Math.min(bs.length, me.sites.length); i++) await fill(ctx, 'urlF', me.sites[i], bs[i]);
+      };
+      await putSites();
+      // "You can't add duplicate website URLs." (AVEVA, 6 Dec 2026): a
+      // draft saved by an earlier run kept entries Workday still counts,
+      // so two different addresses were both refused. Every entry goes,
+      // then the addresses are added once more.
+      await d.sleep(600);
+      const dup = () => /duplicate (?:website|url)/i.test(d.text(web)) || d.qa('[data-automation-id="errorHeading"], [data-automation-id="errorMessage"]').some((e) => /duplicate (?:website|url)/i.test(d.text(e)));
+      if (dup()) {
+        for (let guard = 0; guard < 8; guard++) { const b = blocks(web, 'urlF')[0]; if (!b || !(await deleteBlock(b))) break; }
+        await d.waitStable(300, 4000);
+        await putSites();
+      }
     }
     await fill(ctx, 'linkedin', me.linkedin);
   }
@@ -537,8 +637,22 @@
     for (const i of inputs) ctx.handled.add(d.containerOf(i));
     if (cv && cvInput) {
       const root = cvInput.closest('section, fieldset, [data-automation-id^="formField-"]') || document;
-      const stem = (f) => f.name.replace(/\.[a-z]+$/i, '').slice(0, 12).toLowerCase();
-      if (!d.uploadedNames(root).some((n) => n.toLowerCase().includes(stem(cv)))) {
+      // The whole name: the CV and the letter share their first words.
+      const stem = (f) => f.name.replace(/\.[a-z]+$/i, '').toLowerCase();
+      // ONLY THIS JOB'S PDFs STAY (PTC, 6 Dec 2026): an old
+      // "..._CV.docx" with the same stem passed for the tailored CV and
+      // went out beside it. Any other file is removed, by its own delete.
+      const wanted = [cv, cl].filter(Boolean).map((f) => f.name.toLowerCase());
+      const fileOf = (el) => ((d.text(el).match(/[^\s\/\\]+\.(?:pdf|docx?|rtf|txt|odt|pages)\b/i) || [])[0] || '').toLowerCase();
+      const items = () => { const inRoot = d.qa('[data-automation-id="file-upload-item"]', root).filter(d.isVisible); return inRoot.length ? inRoot : d.qa('[data-automation-id="file-upload-item"]').filter(d.isVisible); };
+      for (const it of items()) {
+        const n = fileOf(it);
+        if (!n || wanted.includes(n)) continue;
+        const del = d.q(d.sel('fileDelete'), it);
+        if (del) { await d.humanClick(del); await d.sleep(400); await d.waitStable(300, 4000); }
+      }
+      const have = (f) => items().some((it) => fileOf(it) === f.name.toLowerCase());
+      if (!have(cv) && !d.uploadedNames(root).some((n) => n.toLowerCase().includes(stem(cv) + '.pdf'))) {
         for (const del of d.qa(d.sel('fileDelete'), root).filter(d.isVisible)) { await d.humanClick(del); await d.sleep(300); }
         if (await d.uploadFile(cvInput, cv)) { ctx.attached.cv = true; ctx.filled++; }
         else flag(ctx, 'Resume/CV', 'the upload did not confirm');
@@ -546,13 +660,13 @@
       } else ctx.attached.cv = true;
       if (cl) {
         const target = clInput || (cvInput.multiple ? cvInput : null);
-        if (target && !d.uploadedNames().some((n) => n.toLowerCase().includes(stem(cl)))) {
+        if (target && !have(cl)) {
           if (await d.uploadFile(target, cl)) { ctx.attached.cover = true; ctx.filled++; }
           await d.waitStable(400, 10000);
         } else if (target) ctx.attached.cover = true;
       }
     } else if (cvInput && !d.uploadedNames().length) {
-      flag(ctx, 'Resume/CV', 'no CV to upload: upload your CV on the website (Workday is autofill only, nothing is tailored)');
+      flag(ctx, 'Resume/CV', 'no tailored CV for this job yet: open the job ad, tailor it in Job Genie, then come back to this step');
     }
   }
 
@@ -628,8 +742,19 @@
         const english = options.map(englishOption);
         let want = '';
         try { want = C.isYesNoOptions && C.isYesNoOptions(english) ? C.yesNoFor(en, P) : C.answerFor(en, P, {}); } catch (e) {}
+        // "Yes, I work for a partner..." / "No, I do not use the Workday
+        // system" (Workday, 6 Dec 2026): a yes/no question with long
+        // options. Taken only when one option alone starts with the answer.
+        if (!want) {
+          try {
+            const yn = C.yesNoFor(en, P);
+            const starts = (w) => english.filter((o) => new RegExp('^' + w + '\\b', 'i').test(String(o).trim()));
+            if (yn && starts('yes').length && starts('no').length && starts(yn).length === 1) { want = starts(yn)[0]; }
+          } catch (e) {}
+        }
         let pick = '';
-        try { pick = (C.chooseOption && C.chooseOption(en, english, P, want || '')) || ''; } catch (e) {}
+        try { pick = citizenshipStatusOption(en, english, P); } catch (e) {}
+        if (!pick) { try { pick = (C.chooseOption && C.chooseOption(en, english, P, want || '')) || ''; } catch (e) {} }
         const at = pick ? english.indexOf(pick) : -1;
         answer = at !== -1 ? options[at] : (pick || want || '');
       }
@@ -656,6 +781,69 @@
     if (!a || (C._isDecline && C._isDecline(a)) || D().DECLINE_RX.test(a)) return 'decline';
     return a;
   }
+
+  /**
+   * WORKDAY "CITIZENSHIP STATUS" (McKesson, 6 Dec 2026): one option per
+   * country and status, "Citizen (Ireland)", "EU Citizen (Lithuania)",
+   * "Permanent Resident (Ireland)". A profile that says only "EU Citizen"
+   * names no country, so the field was left blank. The country is the one
+   * the profile names ("Irish", "Ireland"); when it only says EU/EEA
+   * citizen, it is the home country of the address, and only when that
+   * country is itself in the EU/EEA. The plain "Citizen (X)" comes before
+   * "EU Citizen (X)"; nothing is picked when no country can be told.
+   */
+  const NAT_COUNTRY = { irish: 'Ireland', british: 'United Kingdom', english: 'United Kingdom', scottish: 'United Kingdom', welsh: 'United Kingdom', american: 'United States', canadian: 'Canada', german: 'Germany', french: 'France', dutch: 'Netherlands', spanish: 'Spain', italian: 'Italy', portuguese: 'Portugal', belgian: 'Belgium', austrian: 'Austria', swedish: 'Sweden', danish: 'Denmark', finnish: 'Finland', polish: 'Poland', greek: 'Greece', czech: 'Czechia', hungarian: 'Hungary', romanian: 'Romania', bulgarian: 'Bulgaria', croatian: 'Croatia', slovak: 'Slovakia', slovenian: 'Slovenia', lithuanian: 'Lithuania', latvian: 'Latvia', estonian: 'Estonia', maltese: 'Malta', cypriot: 'Cyprus', luxembourgish: 'Luxembourg', nigerian: 'Nigeria', indian: 'India', norwegian: 'Norway', swiss: 'Switzerland', icelandic: 'Iceland' };
+  const EEA_NAMES = ['Austria', 'Belgium', 'Bulgaria', 'Croatia', 'Cyprus', 'Czechia', 'Czech Republic', 'Denmark', 'Estonia', 'Finland', 'France', 'Germany', 'Greece', 'Hungary', 'Ireland', 'Italy', 'Latvia', 'Lithuania', 'Luxembourg', 'Malta', 'Netherlands', 'Poland', 'Portugal', 'Romania', 'Slovakia', 'Slovenia', 'Spain', 'Sweden', 'Norway', 'Iceland', 'Liechtenstein'];
+  const ISO_NAME = { IE: 'Ireland', GB: 'United Kingdom', UK: 'United Kingdom', US: 'United States', DE: 'Germany', FR: 'France', NL: 'Netherlands', ES: 'Spain', IT: 'Italy', PT: 'Portugal', BE: 'Belgium', PL: 'Poland', SE: 'Sweden', DK: 'Denmark', FI: 'Finland', AT: 'Austria', CA: 'Canada', NG: 'Nigeria', IN: 'India' };
+  function citizenshipCountry(P) {
+    P = P || {};
+    const stated = [P.citizenship, P.citizenships, P.nationality, P.nationalities, P.citizenship_status, P.citizenshipStatus].flat().filter((v) => typeof v === 'string' && v.trim());
+    for (const v of stated) {
+      for (const piece of v.split(/[,/;]|\band\b|\bor\b/i)) {
+        const t = piece.replace(/\b(citizen(ship)?|national(ity)?|passport|holder|status|dual)\b/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+        if (!t || /^(eu|eea|european( union| economic area)?)$/.test(t)) continue;
+        if (NAT_COUNTRY[t]) return NAT_COUNTRY[t];
+        if (/^[a-z]{2}$/.test(t) && ISO_NAME[t.toUpperCase()]) return ISO_NAME[t.toUpperCase()];
+        const name = EEA_NAMES.concat(Object.values(NAT_COUNTRY)).find((n) => n.toLowerCase() === t);
+        if (name) return name;
+      }
+    }
+    if (!stated.some((v) => /\b(eu|eea|european)\b/i.test(v))) return '';
+    let home = String(P.country || '').trim();
+    if (home.includes(',')) home = home.split(',').pop().trim();
+    if (/^[A-Za-z]{2}$/.test(home)) home = ISO_NAME[home.toUpperCase()] || '';
+    const hit = EEA_NAMES.find((n) => n.toLowerCase() === home.toLowerCase());
+    return hit || '';
+  }
+  function citizenshipStatusOption(label, options, P) {
+    if (!/citizenship|nationality/i.test(String(label || ''))) return '';
+    const list = (options || []).map((o) => String(o || '').trim());
+    const perCountry = list.filter((o) => /\([^()]+\)\s*$/.test(o)).length;
+    if (list.length && perCountry < 2) return '';
+    const country = citizenshipCountry(P);
+    if (!country) return '';
+    const esc = country.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const mine = list.filter((o) => new RegExp('\\(' + esc + '\\)\\s*$', 'i').test(o) && /citizen|national/i.test(o) && !/^(?:non|not|no)\b|\bnon[- ]/i.test(o));
+    const plain = mine.find((o) => /^(?:citizen|national)\s*\(/i.test(o));
+    if (plain || mine.length) return plain || mine[0];
+    // A long list Workday loads as you type: the option is typed to find it.
+    return list.length ? '' : 'Citizen (' + country + ')';
+  }
+  function closestEeoOption(wanted, options) {
+    const STOP = /^(?:or|and|of|the|a|an|american|background|any|other|origin|descent|ireland|irish|uk|us|usa)$/i;
+    const words = (t) => String(t || '').toLowerCase().match(/[a-z]+/g) || [];
+    const want = words(wanted).filter((w) => !STOP.test(w));
+    if (!want.length) return '';
+    const scored = (options || []).map((o) => {
+      const ow = words(o);
+      let n = want.filter((w) => ow.includes(w)).length;
+      if (n && /\b(?:any other|other)\b/i.test(o)) n -= 0.5;
+      if (/decline|prefer not|not wish|rather not/i.test(o)) n = 0;
+      return [o, n];
+    }).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]);
+    if (!scored.length || (scored[1] && scored[1][1] === scored[0][1])) return '';
+    return scored[0][0];
+  }
   async function eeo(ctx, key, label) {
     const d = D();
     const el = d.field(key);
@@ -669,6 +857,17 @@
     if (d.kindOf(c) === 'multiselect') {
       for (const w of wanted === 'decline' ? ['decline', 'not wish', 'prefer not', 'do not want', 'keine angabe'] : [wanted]) if ((ok = await d.multiselectPick(c, w, { min: 0.5 }))) break;
     } else ok = await d.writeValue(c, wanted).catch(() => false);
+    // The saved answer is worded for a US form ("Black or African
+    // American") but the list is another country's (McKesson Ireland:
+    // "African (Ireland)", "Any other black background (Ireland)"). Take
+    // the one option that shares the most words with it, a specific
+    // option before an "any other" one; nothing when it is a tie.
+    if (!ok && wanted !== 'decline') {
+      try {
+        const best = closestEeoOption(wanted, await d.optionsOf(c));
+        if (best) ok = await d.writeValue(c, best).catch(() => false);
+      } catch (e) {}
+    }
     if (ok) ctx.filled++;
     else flag(ctx, label, 'could not choose ' + (wanted === 'decline' ? '"decline to answer"' : '"' + wanted + '"'), d.isRequired(c));
   }
@@ -682,7 +881,11 @@
     if (terms) {
       const c = d.containerOf(terms);
       ctx.handled.add(c);
-      if (await d.setCheckbox(c, true)) ctx.filled++; else flag(ctx, 'Terms and conditions', 'could not tick it');
+      // Ticked last, after the pick lists have re-drawn the page, and read
+      // again: a box that came back unticked is ticked once more.
+      let ok = await d.setCheckbox(c, true);
+      if (ok) { await new Promise((r) => setTimeout(r, 600)); ok = await d.setCheckbox(d.containerOf(d.field('agreement') || terms), true); }
+      if (ok) ctx.filled++; else flag(ctx, 'Terms and conditions', 'could not tick it', true);
     }
   }
   async function selfIdentify(ctx) {
@@ -726,8 +929,8 @@
       if (activeStepName() !== before) return 'moved';
       if (errorsShown().length) return 'errors';
       return null;
-    }, 15000, 200);
-    await d.waitStable(500, 10000);
+    }, 15000, 100);
+    await d.waitStable(300, 10000);
     if (res === 'moved') return { moved: true };
     return { moved: false, errors: errorsShown() };
   }
@@ -751,10 +954,34 @@
     return [me.first, me.last].concat(me.work.map((w) => w.company)).filter(Boolean).filter((v) => body.indexOf(String(v).toLowerCase()) === -1);
   }
 
+  // THIS JOB'S TAILORED CV AND LETTER (6 Dec 2026). Tailored on the ad,
+  // kept against the job (JobKey.saveWorkdayDocs): page autofill passed no
+  // documents at all, and Apply for me from the popup passed the text
+  // without the files, so My Experience uploaded nothing tailored. Now
+  // whatever drives the form, the files for THIS job are used, and the
+  // job descriptions on My Experience come from the tailored CV.
+  async function withJobDocs(o) {
+    o = o || {};
+    const has = o.docs && Array.isArray(o.docs.files) && o.docs.files.some((f) => f && f.base64);
+    if (has && o.docs.location && o.docs.company) return o;
+    const K = global.JobKey;
+    let saved = null;
+    try { saved = K && K.workdayDocsFor ? await K.workdayDocsFor(location.href) : null; } catch (e) {}
+    if (!saved) return o;
+    const own = o.docs || {};
+    // The run's own files stay; the job's place and employer fill what it
+    // lacks ("work in the country where this position is based", McKesson).
+    if (has) return Object.assign({}, o, { docs: Object.assign({}, own, { company: own.company || saved.company || '', location: own.location || saved.location || '' }) });
+    return Object.assign({}, o, { docs: Object.assign({}, saved, own, {
+      cv: own.cv || saved.cv || '', files: saved.files || [],
+      company: own.company || saved.company || '', location: own.location || saved.location || '' }) });
+  }
+
   async function step(o) {
     if (global.JGLazy && global.JGLazy.running()) return { state: 'needs-you', filled: 0, reason: 'LazyApply is filling this application.' };
+    o = await withJobDocs(o);
     const d = D();
-    await d.waitStable(600, 20000);
+    await d.waitStable(350, 20000);
     const me = await profileFor(o || {});
     const ctx = newCtx(o || {}, me);
     const kind = pageKind();
@@ -794,6 +1021,23 @@
     const shown = d.qa('[role="alert"], [role="dialog"], ' + d.sel('errorBanner') + ', [data-automation-id="errorMessage"], h1, h2, p, div[data-automation-id]')
       .filter(d.isVisible).slice(0, 200).some((e) => e.children.length < 6 && WENT_WRONG.test(d.text(e)));
     if (!shown) return null;
+    // A banner over a form you already filled ("Errors Found: Something
+    // went wrong"): a reload would throw the answers away, so Save and
+    // Continue is pressed once more first (LazyApply, 8 Dec 2026: 8 of the
+    // 43 error pages of the 7 Dec run were this kind).
+    const filledForm = d.qa('[data-automation-id^="formField-"]').filter(d.isVisible).length >= 2;
+    const nextBtn0 = filledForm && d.byAid('next');
+    // Never a second Submit: on the last page this button submits.
+    const nextBtn = nextBtn0 && !isSubmitButton(nextBtn0) ? nextBtn0 : null;
+    if (nextBtn && d.isVisible(nextBtn)) {
+      const k2 = 'jg_wd_retry_next|' + location.pathname + '|' + (d.text(d.byAid('pageHeader') || document.body).slice(0, 40));
+      let tried = false;
+      try { tried = !!sessionStorage.getItem(k2); sessionStorage.setItem(k2, '1'); } catch (e) { tried = true; }
+      if (!tried) {
+        setTimeout(() => { try { d.humanClick(nextBtn); } catch (e) {} }, 60);
+        return { state: 'next', label: 'Save and Continue again (Workday: Something went wrong)' };
+      }
+    }
     const key = 'jg_wd_reload|' + location.pathname;
     let n = 0;
     try { n = Number(sessionStorage.getItem(key) || 0); sessionStorage.setItem(key, String(n + 1)); } catch (e) { n = 2; }
@@ -827,15 +1071,16 @@
     const withEmail = d.byAid('signInWithEmail') || d.buttonByText(/^(sign in|log ?in|continue|apply) with (e-?mail|email address)$|^mit e-?mail anmelden$|^se connecter avec (l'|un )?e-?mail|^iniciar sesión con (el )?correo/iu);
     if (withEmail && !d.qa('input[type="password"]').some(d.isVisible)) { await d.humanClick(withEmail); return { state: 'opening', label: 'Sign in with email' }; }
     if (onResumePage()) {
+      o = await withJobDocs(o);
       const ctx = newCtx(o || {}, { P: {}, ask: () => '' });
       await uploadDocuments(ctx);
       if (ctx.flags.length) return { state: 'needs-you', filled: ctx.filled, check: check(ctx, false) };
-      await d.waitStable(1200, 30000);
+      await d.waitStable(700, 30000);
       const btn = d.byAid('next');
       if (btn && !isSubmitButton(btn)) { await d.humanClick(btn); return { state: 'next', filled: ctx.filled, attached: ctx.attached, label: 'Continue' }; }
     }
     return null;
   }
 
-  global.JGWorkday = { __v: 1, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
+  global.JGWorkday = { __v: 1, plainBullet, degreeKind, degreeForms, withJobDocs, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, closestEeoOption, citizenshipStatusOption, citizenshipCountry, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -511,6 +511,34 @@
   let cvPlainText = '';
   let hasTriggeredTailor = false;
   let tailoringInProgress = false;
+  let _autoStarted = false;
+
+  // SWITCHES TAKE EFFECT AT ONCE, NO RELOAD (6 Dec 2026). Turned on with a
+  // job open: it starts here. Turned off mid-run: the run in progress
+  // ends without attaching anything, and its banner goes.
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local' || (!changes.autofill_enabled && !changes.autoTriggerEnabled)) return;
+      if (isBulkTab) return;
+      autoRunAllowed().then((on) => {
+        if (on) {
+          if (!_autoStarted && !hasTriggeredTailor && !tailoringInProgress) {
+            _bannerDismissed = false;
+            try { initAutoTailor(); } catch (e) {}
+          }
+          return;
+        }
+        if (tailoringInProgress || hasTriggeredTailor || _autoStarted) {
+          jobEpoch++;               // the run in flight drops its files
+          tailoringInProgress = false;
+          hasTriggeredTailor = false;
+          _autoStarted = false;
+          try { hideBanner(); } catch (e) {}
+          console.log('[ATS Tailor] Automatic tailoring switched off: the run on this page is stopped.');
+        }
+      });
+    });
+  } catch (e) {}
 
   // ---- when previously tailored documents stop being usable -------------
   //
@@ -697,6 +725,12 @@
     if (newKey === jobKeyNow) {
       console.log('[ATS Tailor] Same job, next step (' + newKey + '): keeping the tailoring for it');
       currentJobUrl = newUrl;
+      // ITS APPLICATION FORM (Oracle /apply/email, Dell, 6 Dec 2026): the
+      // popup is told, so the form is filled with the documents already
+      // made. Nothing was, and the email step sat empty.
+      if (/\/(?:apply|application)(?:\/|$|\?)/i.test(newUrl) && !/\/(?:apply|application)(?:\/|$|\?)/i.test(previousUrl || '')) {
+        setTimeout(() => { try { triggerPopupExtractApply({ nextStep: true }); } catch (e) {} }, 1500);
+      }
       return;
     }
 
@@ -709,10 +743,14 @@
     jobKeyNow = newKey;
     currentJobUrl = newUrl;
     forceResetForNewJob();
-    try {
-      createStatusBanner();
-      updateBanner('🔀 New job on this page. Tailoring your CV and cover letter for it now; nothing made for the previous job will be attached.', 'working');
-    } catch (e) {}
+    _autoStarted = false;
+    autoRunAllowed().then((on) => {
+      if (!on) return;
+      try {
+        createStatusBanner();
+        updateBanner('New job on this page. Tailoring your CV and cover letter for it now; nothing made for the previous job will be attached.', 'working');
+      } catch (e) {}
+    });
     // Re-tailor as soon as the new job's page has settled.
     const epochAtChange = jobEpoch;
     setTimeout(() => {
@@ -927,6 +965,16 @@
     }
 
     // ============ TOGGLE AUTOFILL ============
+    // The popup's word on how the run ended. Nothing listened for it, so
+    // the page said "Tailoring for …" for ever after every automatic run.
+    if (message.action === 'UPDATE_BANNER') {
+      try {
+        if (message.status === 'hide') hideBanner();
+        else { createStatusBanner(); updateBanner(String(message.text || ''), message.status === 'error' ? 'error' : message.status === 'success' ? 'success' : 'working'); }
+      } catch (e) {}
+      sendResponse({ ok: true });
+      return false;
+    }
     if (message.action === 'TOGGLE_AUTOFILL') {
       (async () => {
         try {
@@ -1854,7 +1902,7 @@
         }
         #ats-auto-banner.fade-out { opacity: 0; }
       </style>
-      <span class="ats-prefix">🚀 ATS TAILOR</span>
+      <span class="ats-prefix">Job Genie</span>
       <span class="ats-status" id="ats-banner-status">Detecting upload fields...</span>
       <button class="ats-close" title="Dismiss" aria-label="Dismiss">✕</button>
     `;
@@ -1879,7 +1927,8 @@
         _bannerFadeTimer = setTimeout(() => hideBanner(), 8000);
       }
     }
-    if (statusEl) statusEl.textContent = status;
+    // Plain words on the page: no emoji, whichever path wrote the line.
+    if (statusEl) statusEl.textContent = String(status || '').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]\s*/gu, '').trim();
   }
 
   function hideBanner() {
@@ -1945,7 +1994,10 @@
       const isLetter = /^\s*dear\b/im.test(text);
       // A CV is laid out as its DOCX is (TextPdf.buildCv); a letter keeps
       // its plain page and signature.
-      const pdf = !isLetter && typeof TextPdf.buildCv === 'function'
+      // AI Apply's template first (Max, 3 Dec), the plain builder if it fails.
+      let aa = '';
+      try { if (typeof AiApplyFormat !== 'undefined') aa = isLetter ? AiApplyFormat.buildLetter(text, {}) : AiApplyFormat.buildCv(text); } catch (e) { aa = ''; }
+      const pdf = aa ? aa : !isLetter && typeof TextPdf.buildCv === 'function'
         ? TextPdf.buildCv(text)
         : TextPdf.build(text, isLetter && style && style.signature ? { signature: style.signature } : {});
       if (!pdf) return null;
@@ -2123,7 +2175,26 @@
    * see an empty field, but a CV sitting in the cover-letter slot looks
    * done and reaches the recruiter that way.
    */
+  // A PICTURE UPLOAD IS NEVER THE CV OR THE LETTER (Max, 7 Dec 2026: "an
+  // alert that the file size is too big"). A form whose only upload was a
+  // profile photo took the CV as its "sole candidate"; photo boxes take
+  // pictures only, often up to 1-2 MB, and the site answered with a size or
+  // format alert. A box is a picture box when it accepts images and no
+  // documents, or its own label asks for a photo and not a CV.
+  const PICTURE_WORDS = /(^|[^a-z])(photo|photograph|picture|headshot|avatar|portrait|selfie|profile image|profile pic)([^a-z]|$)/;
+  function isPictureBox(input) {
+    const acc = String((input && input.getAttribute && input.getAttribute('accept')) || '').toLowerCase();
+    if (acc) {
+      const docs = /pdf|doc|rtf|odt|txt|application\/|\*\/\*/.test(acc);
+      const pics = /image\/|\.(png|jpe?g|gif|webp|heic|bmp)\b/.test(acc);
+      if (pics && !docs) return true;
+    }
+    const own = _fieldOwnText(input);
+    return PICTURE_WORDS.test(own) && !CV_WORDS.test(own) && own.indexOf('cover') === -1;
+  }
+
   function fileFieldKind(input) {
+    if (isPictureBox(input)) return 'picture';
     const own = _fieldOwnText(input);
     const ownCover = own.indexOf('cover') !== -1;
     const ownCv = CV_WORDS.test(own);
@@ -2165,14 +2236,33 @@
    * as the cover letter, it is the CV. With two, if one is identified,
    * the other is the counterpart.
    */
+  const EXTRA_DOCS = /miscellaneous|additional (?:documents?|files?|attachments?)|other (?:documents?|files?|attachments?)|supporting documents?(?! and websites)|upload attachment|any additional documents|portfolio (?:files?|documents?)/i;
+  function isExtraDocumentsBox(input) {
+    try {
+      if (/attachment-upload|misc|additional|other-?doc/i.test(String(input.name || '') + ' ' + String(input.id || ''))) return true;
+      let node = input && input.parentElement;
+      for (let i = 0; i < 5 && node; i++, node = node.parentElement) {
+        const txt = String(node.textContent || '').slice(0, 400);
+        if (/\b(?:resume|cv|cover letter)\b/i.test(txt) && !EXTRA_DOCS.test(txt)) return false;
+        if (EXTRA_DOCS.test(txt)) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
   function soleCandidate(kind) {
     const inputs = Array.from(document.querySelectorAll('input[type="file"]'))
-      .filter((i) => !i.disabled && i.getAttribute('data-ats-tailor-disabled') !== '1');
+      .filter((i) => !i.disabled && i.getAttribute('data-ats-tailor-disabled') !== '1' && !isPictureBox(i));
     if (!inputs.length) return null;
     const kinds = inputs.map(fileFieldKind);
     if (kinds.indexOf(kind) !== -1) return null;        // a real match exists; use it
     const other = kind === 'cv' ? 'cover' : 'cv';
     if (inputs.length === 1) {
+      // AN "OTHER DOCUMENTS" BOX IS NEVER THE CV (Oracle, Dell, 6 Dec 2026):
+      // once the Resume slot held the CV, the only upload left was
+      // "Miscellaneous Documents / Upload attachment", and every pass
+      // added another copy of the CV there (ten by the end). Nor is a lone
+      // box the CV when the page already shows a CV attached.
+      if (isExtraDocumentsBox(inputs[0])) return null;
       // A lone upload is the CV. The resume is the document every ATS
       // asks for; a form offering only a cover-letter upload does not
       // exist, and claiming it for both kinds would attach the CV and
@@ -2617,11 +2707,41 @@
         || el.getAttribute('content') || el.getAttribute('value'))) || '';
       return String(attr).replace(/\s*logo\s*/i, '').trim();
     };
+    // A description read block by block: each paragraph, heading and list
+    // item on its own line. textContent glues them ("What you'll doSet
+    // direction"), which hid the role's sections from the keyword step.
+    const blockText = (el) => {
+      if (!el) return '';
+      const BLOCK = /^(P|DIV|LI|UL|OL|H[1-6]|TR|SECTION|ARTICLE|BLOCKQUOTE|BR|HR|DD|DT|PRE|TABLE)$/;
+      let out = '';
+      const walk = (n) => {
+        if (n.nodeType === 3) { out += n.nodeValue; return; }
+        if (n.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|BUTTON|SVG)$/i.test(n.nodeName)) return;
+        const block = BLOCK.test(n.nodeName);
+        if (block) out += '\n';
+        if (n.nodeName === 'LI') out += '- ';
+        for (const c of n.childNodes) walk(c);
+        if (block) out += '\n';
+      };
+      try { walk(el); } catch (e) { return elementText(el); }
+      const t = out.replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      return t || elementText(el);
+    };
+    const getBlocks = (selectors) => {
+      for (const sel of selectors) {
+        try { const v = blockText(document.querySelector(sel)); if (v) return v; } catch {}
+      }
+      return '';
+    };
     const getText = (selectors) => {
       for (const sel of selectors) {
         try {
-          const val = elementText(document.querySelector(sel));
-          if (val) return val;
+          // Every match, not just the first: a page drawn by script holds
+          // placeholder headings (".") until it has loaded (Oracle Cloud).
+          for (const el of document.querySelectorAll(sel)) {
+            const val = elementText(el);
+            if (val && /[A-Za-z]/.test(val)) return val;
+          }
         } catch {}
       }
       return '';
@@ -2683,7 +2803,8 @@
     let company = ld.company || (selectors ? getText(selectors.company) : '') || companyFromTab;
     
     // IMPROVED: Multiple fallback strategies for company extraction
-    if (!company) company = getMeta('og:site_name') || '';
+    // Oracle Cloud names its site "<Employer> Candidate Experience page".
+    if (!company) company = (getMeta('og:site_name') || '').replace(/\s*Candidate Experience(?: page)?(?: Careers)?\s*$/i, '').trim();
     if (!company) {
       // Try to extract from title like "Senior Engineer at Bugcrowd"
       const titleMatch = (getMeta('og:title') || document.title || '').match(/\bat\s+([A-Z][A-Za-z0-9\s&.-]+?)(?:\s*[-|]|\s*$)/i);
@@ -2787,7 +2908,7 @@
       const seen = [];
       for (const part of parts) {
         let text = '';
-        try { text = elementText(document.querySelector(part.selector)) || ''; } catch (e) {}
+        try { text = blockText(document.querySelector(part.selector)) || ''; } catch (e) {}
         text = text.trim();
         // The same node reached by two selectors, or a container that
         // also holds a part already read.
@@ -2801,7 +2922,7 @@
       return joined;
     })();
 
-    const cssDesc = partsDesc || (selectors ? getText(selectors.description) : '') || '';
+    const cssDesc = partsDesc || (selectors ? getBlocks(selectors.description) : '') || '';
     const ldDesc = ld.description || '';
     const rawDesc = ldDesc.length >= cssDesc.length ? ldDesc : cssDesc;
     const description = rawDesc?.trim()?.length > 80 ? rawDesc.trim().substring(0, 3000) : '';
@@ -2880,12 +3001,26 @@
   // actually asked for passes { manual: true } and is never blocked:
   // turning off background behaviour must not disable the button you
   // came here to press.
+  //
+  // TWO SWITCHES, TWO MODES (6 Dec 2026). "Fill application forms
+  // automatically" (autofill_enabled) is the main switch; "Also tailor my
+  // CV and cover letter" (autoTriggerEnabled) works under it. Main off:
+  // nothing on its own. Main on, tailoring off: forms are filled, no CV is
+  // written. Both on: tailored, attached and filled. The old "Automatic
+  // ATS tailoring" switch was saved and never read, and the tailoring
+  // started on opening a job ignored every switch.
   async function autoRunAllowed() {
     try {
-      const { autofill_enabled } = await new Promise((r) =>
-        chrome.storage.local.get(['autofill_enabled'], r)
+      const { autofill_enabled, autoTriggerEnabled } = await new Promise((r) =>
+        chrome.storage.local.get(['autofill_enabled', 'autoTriggerEnabled'], r)
       );
-      return autofill_enabled === true;
+      // TAILORING ON ITS OWN SWITCH (Max, 7 Dec 2026: "just like my old
+      // extension, tailoring should fire when I enter a supported ATS job").
+      // Opening a job tailors and attaches the CV and letter whenever
+      // "Tailor automatically" is on; filling the rest of the form still
+      // waits for "Fill application forms automatically". Never submits.
+      void autofill_enabled;
+      return autoTriggerEnabled !== false;
     } catch (e) {
       // Storage unreadable. Staying quiet is the safer failure: an
       // extension that acts when it cannot confirm permission is the
@@ -2894,14 +3029,50 @@
     }
   }
 
+  // INSIDE A WORKDAY APPLICATION (the form, its sign-in, its steps): the
+  // job is tailored on its ad, never again on each page of the form.
+  function inWorkdayApplication() {
+    if (!isWorkdayHost()) return false;
+    if (/\/(apply|applyManually|autofillWithResume|useMyLastApplication|login|createAccount)(\/|$|\?)/i.test(window.location.pathname)) return true;
+    try { return !!(window.JGWorkday && window.JGWorkday.isWizard && window.JGWorkday.isWizard()); } catch (e) { return false; }
+  }
+
+  // THE FILES FOR THIS WORKDAY JOB (6 Dec 2026): kept against the job so
+  // My Experience, pages after the ad, uploads them. PDF in AI Apply's
+  // look, as everywhere else.
+  async function keepWorkdayDocs(url, cvText, coverText, jobInfo, baseName) {
+    if (!isWorkdayHost() || !window.JobKey || !window.JobKey.saveWorkdayDocs || !cvText) return;
+    try {
+      const prof = ((await new Promise((r) => chrome.storage.local.get(['ats_profile'], r))) || {}).ats_profile || {};
+      const name = [prof.first_name || prof.firstName, prof.last_name || prof.lastName].filter(Boolean).join(' ');
+      const pdf = (kind, text) => {
+        try {
+          if (typeof AiApplyFormat !== 'undefined') return kind === 'cv' ? AiApplyFormat.buildCv(text) : AiApplyFormat.buildLetter(text, { name, email: prof.email || '', phone: prof.phone || '' });
+        } catch (e) {}
+        try { if (typeof TextPdf !== 'undefined') return kind === 'cv' ? TextPdf.buildCv(text) : TextPdf.build(text); } catch (e) {}
+        return '';
+      };
+      const files = [];
+      const cvBin = pdf('cv', cvText);
+      if (cvBin) files.push({ kind: 'cv', name: baseName + '_CV.pdf', base64: btoa(cvBin), mime: 'application/pdf' });
+      const clBin = coverText ? pdf('cover', coverText) : '';
+      if (clBin) files.push({ kind: 'cover', name: baseName + '_Cover_Letter.pdf', base64: btoa(clBin), mime: 'application/pdf' });
+      if (!files.length) return;
+      await window.JobKey.saveWorkdayDocs(url, { cv: cvText, coverLetter: coverText || '', files,
+        title: (jobInfo && jobInfo.title) || '', company: (jobInfo && jobInfo.company) || '', location: (jobInfo && jobInfo.location) || '' });
+      console.log('[ATS Tailor] Workday: tailored CV and letter kept for My Experience.');
+    } catch (e) { console.warn('[ATS Tailor] Workday files not kept:', e && e.message); }
+  }
+
   async function autoTailorDocuments(opts = {}) {
-    // Workday is autofill only: nothing is tailored there, even on request.
-    if (isWorkdayHost()) {
-      console.log('[ATS Tailor] Workday: autofill only, no tailoring.');
+    // On Workday the ad is tailored; the pages of the form are not, unless
+    // you ask (the job's ad is read from Workday's feed on any page).
+    if (!opts.manual && inWorkdayApplication()) {
+      console.log('[ATS Tailor] Workday application page: tailored on the ad, not here.');
       return;
     }
     if (!opts.manual && !(await autoRunAllowed())) {
-      console.log('[ATS Tailor] Auto-tailor skipped: AI Page Autofill is OFF');
+      console.log('[ATS Tailor] Auto-tailor skipped: automatic tailoring is off');
       return;
     }
     // ATOMIC guard: set the flags BEFORE any await so a second concurrent
@@ -3040,7 +3211,7 @@
       }
 
       console.log('[ATS Tailor] Job detected:', jobInfo.title, 'at', jobInfo.company);
-      updateBanner(`Tailoring for: ${jobInfo.title}...`, 'working');
+      updateBanner(`Tailoring for ${jobInfo.title}…`, 'working');
 
       // The story the cover letter opens with (Settings > My stories).
       let openingStory = null;
@@ -3257,6 +3428,8 @@
           }
         }, resolve);
       });
+
+      await keepWorkdayDocs(currentJobUrl, cvTextOut, coverTextOut, jobInfo, fallbackName);
 
       // Mark this URL as tailored BY THIS BUILD.
       cached[currentJobUrl] = { at: Date.now(), v: TAILOR_CACHE_STAMP() };
@@ -3712,15 +3885,23 @@
   // ============ INIT - AUTO-DETECT AND TAILOR ============
   
   // Open popup and trigger Extract & Apply Keywords button automatically
-  async function triggerPopupExtractApply() {
+  async function triggerPopupExtractApply(how) {
+    const nextStep = !!(how && how.nextStep);
+    if (!(await autoRunAllowed())) return; // only ever unprompted
     if (!looksLikeJobPage()) return;   // see looksLikeJobPage
-    if (isWorkdayHost()) return;       // Workday is autofill only
-    const jobInfo = extractJobInfo();
+    if (inWorkdayApplication()) return; // tailored on the ad, not each step
+    // With the platform's own feed where it has one (Oracle, Workday,
+    // Greenhouse): the page alone gave "JPMC Candidate Experience page"
+    // as the employer, which reached the cover letter.
+    let jobInfo = extractJobInfo();
+    try { jobInfo = await extractJobInfoWithContext(jobInfo); } catch (e) {}
     console.log('[ATS Tailor] Triggering popup Extract & Apply for:', jobInfo.title);
     
-    // Show banner immediately
+    // Show banner immediately (not on a later step of a job already
+    // tailored, where the popup answers at once).
     createStatusBanner();
-    updateBanner(`Tailoring for: ${jobInfo.title || 'Unknown Role'}...`, 'working');
+    if (nextStep) updateBanner('Filling the application form…', 'working');
+    else updateBanner(/[A-Za-z]/.test(jobInfo.title || '') ? `Tailoring for ${jobInfo.title}…` : 'Tailoring your CV and cover letter…', 'working');
     
     // Set badge to indicate automation running
     chrome.runtime.sendMessage({ action: 'openPopup' }).catch(() => {});
@@ -3732,6 +3913,12 @@
       showButtonAnimation: true
     }).then(response => {
       console.log('[ATS Tailor] TRIGGER_EXTRACT_APPLY sent, response:', response);
+      // The banner says what really happened.
+      const st = response && response.status;
+      if (st === 'already-applied') updateBanner('You have already applied to this job.', 'success');
+      else if (st === 'already-tailored') updateBanner(nextStep ? 'Filling the application form with your tailored CV and cover letter…' : 'Your tailored CV and cover letter for this job are ready.', nextStep ? 'working' : 'success');
+      else if (st === 'switched-off' || st === 'not-the-active-tab') hideBanner();
+      else if (st === 'busy') updateBanner('Another job is being tailored. This one starts when you press Tailor.', 'success');
     }).catch(err => {
       console.log('[ATS Tailor] Could not send to background:', err);
     });
@@ -3828,20 +4015,26 @@
     startOnJobPage();
   }
 
-  function startOnJobPage() {
+  async function startOnJobPage() {
+    // Switched off, the page shows nothing: no banner saying it is
+    // tailoring when it is not.
+    if (!(await autoRunAllowed())) {
+      console.log('[ATS Tailor] Automatic tailoring is off: nothing starts on this page.');
+      return;
+    }
+    if (_autoStarted) return;
+    _autoStarted = true;
     
     // Immediately show banner on ATS detection
     createStatusBanner();
     updateBanner('ATS detected! Preparing...', 'working');
     
-    // ============ WORKDAY: AUTOFILL ONLY, NO TAILORING (16 Nov) ============
-    // No CV or cover letter is tailored for a Workday job. Apply for me
-    // fills the form and attaches the CV you uploaded on the website, as
-    // it is. Nothing is snapshotted for tailoring and no tailoring
-    // trigger is sent to the popup.
-    if (isWorkdayHost()) {
-      console.log('[ATS Workday] Workday: autofill only, no tailoring.');
-      updateBanner('Workday: autofill only. Your uploaded CV is used, no tailoring.', 'success');
+    // ============ WORKDAY: TAILORED ON THE AD, UPLOADED AT MY EXPERIENCE (6 Dec) ============
+    // The ad goes through the same pipeline as every other job. Inside the
+    // application nothing is tailored again: the CV and letter made for
+    // this job are uploaded by the Workday engine at My Experience.
+    if (inWorkdayApplication()) {
+      updateBanner('Workday application: your tailored CV and letter go in at My Experience.', 'success');
       return;
     }
     
@@ -3905,7 +4098,7 @@
     // this function is reachable from more than one place and a gate that
     // only exists at one call site is one refactor away from being gone.
     if (!opts.manual && !(await autoRunAllowed())) {
-      console.log('[ATS Tailor] Tier 1 pipeline skipped: AI Page Autofill is OFF');
+      console.log('[ATS Tailor] Tier 1 pipeline skipped: automatic tailoring is off');
       return;
     }
     const start = performance.now();

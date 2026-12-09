@@ -77,8 +77,8 @@
         'Kind regards,',
         '',
         'Maxmilliam',
-        '+353 874 261 508',
-        'Maxokafordev@gmail.com',
+        '+353 87 426 1508',
+        'maxokafordev@gmail.com',
         'https://www.linkedin.com/in/maxokafor/',
       ].join('\n'),
     },
@@ -150,8 +150,8 @@
       'Kind regards,',
       '',
       'Maxmilliam',
-      '+353 874 261 508',
-      'Maxokafordev@gmail.com',
+      '+353 87 426 1508',
+      'maxokafordev@gmail.com',
       'https://www.linkedin.com/in/maxokafor/',
     ].join('\n'),
   });
@@ -276,7 +276,11 @@
           // (recommended)" is now "Smart (recruiter or hiring manager)").
           templates = templates.map((t) => {
             const b = t && t.builtIn && BUILT_IN_TEMPLATES.find((x) => x.id === t.id);
-            return b ? Object.assign({}, t, { name: b.name }) : t;
+            if (!b) return t;
+            // The signature as the owner's details really read; nothing
+            // else in a saved copy changes.
+            const body = String(t.body || '').replace(/^\+353 874 261 508$/m, '+353 87 426 1508').replace(/^Maxokafordev@gmail\.com$/m, 'maxokafordev@gmail.com');
+            return Object.assign({}, t, { name: b.name, body });
           });
           // The owner chose Standard as the default. Applied once, so a
           // template picked after this update is not overridden again.
@@ -409,7 +413,7 @@
     if (!p) return '';
     // "+353 087 426 1508" carries the national trunk 0 after the country
     // code, which nobody dials; written the international way it is
-    // "+353 874 261 508". Italy keeps its leading zero, so it is left alone.
+    // "+353 87 426 1508". Italy keeps its leading zero, so it is left alone.
     const trunk = /^\+(\d{1,3})[\s-]*\(?0\)?[\s-]*(\d[\d\s-]{6,})$/.exec(p);
     if (trunk && trunk[1] !== '39') {
       p = '+' + trunk[1] + trunk[2].replace(/\D/g, '');
@@ -427,7 +431,12 @@
     }
     const m = /^\+(\d{1,3})(\d+)$/.exec(digits);
     if (!m) return p;
-    const body = m[2].replace(/(\d{3})(?=\d)/g, '$1 ').trim();
+    // Irish numbers the way they are said: mobile 87 426 1508, Dublin
+    // 1 234 5678. Elsewhere in threes.
+    let body;
+    if (m[1] === '353' && /^8\d{8}$/.test(m[2])) body = m[2].replace(/^(\d{2})(\d{3})(\d{4})$/, '$1 $2 $3');
+    else if (m[1] === '353' && /^1\d{7}$/.test(m[2])) body = m[2].replace(/^(\d)(\d{3})(\d{4})$/, '$1 $2 $3');
+    else body = m[2].replace(/(\d{3})(?=\d)/g, '$1 ').trim();
     return '+' + m[1] + ' ' + body;
   }
 
@@ -518,7 +527,7 @@
       company_name: c.company || 'your team',
       job_role: _cleanTitle(c.title) || 'the advertised role',
       my_title: c.myTitle || '',
-      highlight: c.highlight || (c.headline || 'a background that maps onto the core requirements you listed'),
+      highlight: c.highlight || (c.headline || 'a background that lines up with the core requirements you listed'),
       job_location: c.location || '',
       job_department: c.department || '',
       job_url: c.url || '',
@@ -538,7 +547,7 @@
       // otherwise careful note.
       my_phone: _prettyPhone(c.myPhone, c.country),
       my_linkedin: _prettyLinkedIn(c.myLinkedin),
-      headline: c.headline || 'a candidate whose background maps closely to this role',
+      headline: c.headline || 'a candidate whose background lines up closely with this role',
       // Written for who reads it: the hiring manager is asked for a short
       // call, a recruiter is helped to find and screen the application.
       opening_line: c.contactRole === 'hiring-manager'
@@ -557,6 +566,18 @@
         : 'If anything would help your screening, I am happy to answer it straight away.',
       today: new Date().toLocaleDateString('en-GB', { year: 'numeric', month: 'long', day: 'numeric' }),
     };
+  }
+
+  // With no job open the title and company fall back to "the advertised
+  // role" and "your team", which most templates wrap again ("the {{job_title}}
+  // role at {{company}}"): "the the advertised role role at your team".
+  function _tidyFallbacks(s) {
+    return String(s || '')
+      .replace(/\bthe\s+the advertised role(?:\s+role)?\b/gi, 'the advertised role')
+      .replace(/\bthe advertised role\s+role\b/gi, 'the advertised role')
+      .replace(/\b(a|an)\s+the advertised role\b/gi, 'the advertised role')
+      .replace(/\b(?:at|with|for)\s+your team\b/gi, 'on your team')
+      .replace(/\bon your team\s+on your team\b/gi, 'on your team');
   }
 
   function render(str, tokens) {
@@ -613,7 +634,7 @@
       out.push(line);
     }
 
-    return out.join('\n')
+    return _tidyFallbacks(out.join('\n'))
       // Empty parenthetical/bracket left by a missing value.
       .replace(/\(\s*\)/g, '')
       .replace(/\[\s*\]/g, '')
@@ -638,12 +659,16 @@
   async function compose(ctx) {
     const tpl = await loadTemplate();
     const tokens = buildTokens(ctx);
-    let body = render(tpl.body, tokens);
+    let body = _tidyFallbacks(render(tpl.body, tokens));
     // Collapse blank lines left by empty tokens (e.g. no phone on file).
-    body = body.replace(/\n{3,}/g, '\n\n').replace(/[ \t]+$/gm, '').trim();
+    body = body.replace(/[ \t]+$/gm, '')
+      // A heading whose lines all came out empty ("Details to locate my
+      // application:" with no job ID) goes with them.
+      .replace(/^[^\n]{3,80}:\n(?=\n|$)/gm, '')
+      .replace(/\n{3,}/g, '\n\n').trim();
     return {
       to: (ctx && ctx.email) || '',
-      subject: render(tpl.subject, tokens).replace(/\s{2,}/g, ' ').trim(),
+      subject: _tidyFallbacks(render(tpl.subject, tokens)).replace(/\s{2,}/g, ' ').trim(),
       body,
     };
   }

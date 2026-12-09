@@ -4,11 +4,11 @@ export const maxmilliamProfile: UserProfile = {
   firstName: "Maxmilliam",
   lastName: "Okafor",
   email: "maxokafordev@gmail.com",
-  phone: "+353 0874261508",
-  address: "37 Newnham Rd",
-  city: "Dublin",
+  phone: "+353 87 426 1508",
+  address: "21 Mount Andrew Crescent",
+  city: "Lucan",
   state: "Dublin, IE",
-  zipCode: "D04 XY12",
+  zipCode: "K78 Y940",
   country: "Ireland",
   citizenship: "Ireland",
   linkedin: "https://www.linkedin.com/in/maxokafor/",
@@ -87,10 +87,10 @@ Over the last eight years, I've worked across Big Tech, consulting, banking, and
 I'm also someone who enjoys the "people" part of engineering. I've mentored teams, led architecture discussions, and often been the person asked to step in when technical and non-technical groups need a translator. I take a lot of pride in that. Technology works best when everyone understands why decisions are being made, not just how.
 
 A few things I bring to the table:
--A deep hands-on toolkit across Python, C++, Java, TypeScript, AWS, Azure, GCP, Kubernetes, Terraform, and distributed systems design
--Real experience building AI/ML and NLP solutions (including dementia-screening models for clinicians)
--The ability to work comfortably with executives, clients, and engineers alike
--A calm, structured approach to solving problems — especially when things are on fire
+- A deep hands-on toolkit across Python, C++, Java, TypeScript, AWS, Azure, GCP, Kubernetes, Terraform, and distributed systems design
+- Real experience building AI/ML and NLP solutions (including dementia-screening models for clinicians)
+- The ability to work comfortably with executives, clients, and engineers alike
+- A calm, structured approach to solving problems — especially when things are on fire
 
 What excites me most about this opportunity is the chance to work on meaningful problems with a team that values thoughtful engineering. I'm looking for a role where I can contribute immediately, grow alongside talented people, and build systems that actually make an impact — not just rack up tickets.
 

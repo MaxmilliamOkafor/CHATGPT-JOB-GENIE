@@ -770,6 +770,8 @@
         || [..._clNumsIn(b.text)].some((n) => n >= 10 && letterNums.has(n));
       const asked = _flatKeywords(jobKeywords).map((k) => String(k || '').toLowerCase().trim())
         .filter((k) => k.length > 2);
+      const titleWords = String(jdTitle || '').toLowerCase().split(/[^a-z]+/)
+        .filter((w) => w.length > 3 && !/^(?:staff|senior|junior|principal|lead|engineer|manager|head|director|intern|associate|specialist|analyst|developer)$/.test(w));
       const pool = bullets
         // Half a bullet ("across access control, credential rotation...")
         // starts lower-case: it is not an achievement on its own.
@@ -779,8 +781,14 @@
         .map((b, idx) => ({ b, idx, score:
           (people && !hasPeople && _PEOPLE_BULLET.test(b.text) ? 10 : 0)
           // What the posting asked for outranks what is merely big.
-          + Math.min(2, asked.filter((k) => b.text.toLowerCase().indexOf(k) !== -1).length) * 3
-          + (_clNumsIn(b.text).size ? 4 : 0) + (/[£$€]\s?\d|\b\d+(?:\.\d+)?\s?(?:bn|m)\b/i.test(b.text) ? 2 : 0) }))
+          // (3 Dec, Paddle) "Technical lead on five pre-sales bids" won a
+          // Staff Security Engineer letter on its number alone, over the
+          // ISO 27001 security architecture. The job title's own words and
+          // the posting's terms now decide; a figure only breaks ties.
+          + Math.min(3, asked.filter((k) => b.text.toLowerCase().indexOf(k) !== -1).length) * 4
+          + (titleWords.some((w) => new RegExp('(?:^|[^a-z])' + w, 'i').test(b.text)) ? 8 : 0)
+          - (!people && /\b(?:pre-?sales|sales|bids?|roadmap)\b/i.test(b.text) && !/\b(?:sales|account|business development)\b/i.test(String(jdTitle || '')) ? 6 : 0)
+          + (_clNumsIn(b.text).size ? 2 : 0) + (/[£$€]\s?\d|\b\d+(?:\.\d+)?\s?(?:bn|m)\b/i.test(b.text) ? 2 : 0) }))
         .sort((a, b) => (b.score - a.score) || (a.idx - b.idx));
       const added = [];
       let lastCo = null;
@@ -3029,7 +3037,12 @@
       nl: 'netherlands', es: 'spain', it: 'italy', pt: 'portugal', br: 'brazil',
       ca: 'canada', au: 'australia', in: 'india', sg: 'singapore', ch: 'switzerland',
       be: 'belgium', at: 'austria', se: 'sweden', dk: 'denmark', fi: 'finland', no: 'norway',
-      pl: 'poland', lu: 'luxembourg', cz: 'czechia' };
+      pl: 'poland', lu: 'luxembourg', cz: 'czechia',
+      // "Budapest, HU" printed "Relocating to Budapest, Hu" (ABBYY, 6 Dec).
+      hu: 'hungary', ro: 'romania', gr: 'greece', bg: 'bulgaria', hr: 'croatia', sk: 'slovakia',
+      si: 'slovenia', ee: 'estonia', lv: 'latvia', lt: 'lithuania', cy: 'cyprus', mt: 'malta',
+      is: 'iceland', rs: 'serbia', ua: 'ukraine', tr: 'turkey', ae: 'united arab emirates',
+      il: 'israel', jp: 'japan', cn: 'china', hk: 'hong kong', nz: 'new zealand', za: 'south africa', mx: 'mexico' };
     const norm = (c) => ISO[c] || c;
     const COUNTRY_NAMES = new Set(Object.values(ISO).concat(['ireland', 'united kingdom', 'united states', 'germany', 'france',
       'netherlands', 'spain', 'italy', 'portugal', 'belgium', 'austria', 'sweden', 'denmark', 'finland', 'norway', 'poland',
@@ -6061,7 +6074,13 @@
       let usedBoundary = !!acc;
       if (!acc || acc.trim().length < maxChars * 0.65) {
         const head = summary.slice(0, maxChars);
-        const clauseAt = Math.max(head.lastIndexOf(', '), head.lastIndexOf('; '));
+        let clauseAt = Math.max(head.lastIndexOf(', '), head.lastIndexOf('; '));
+        // NOT INSIDE A LIST (4 Dec 2026, Virtu): "...client, covering access
+        // control." read as cut off. A cut that lands in a list ends the
+        // sentence before the list starts: "...for a regulated client."
+        const sentStart = Math.max(head.lastIndexOf('. ', clauseAt), 0);
+        const lead = /,\s+(?:covering|including|such as|spanning|across|from|with|like|incl\.)\s/i.exec(head.slice(sentStart, clauseAt + 1));
+        if (lead && clauseAt > acc.trim().length) clauseAt = sentStart + lead.index;
         if (clauseAt >= 100 && clauseAt > acc.trim().length) {
           acc = head.slice(0, clauseAt);
           usedBoundary = true;

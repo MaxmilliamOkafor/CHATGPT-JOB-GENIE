@@ -1402,10 +1402,8 @@ export function preserveProfileBullet(text: string, sources: string[], posting =
   if (words.length < oldWords.length * 0.8 && firstVerb(text) !== firstVerb(old) && laterVerbs.includes(firstVerb(text)) && words.every(equivalent)) return old;
   const added = words.filter((w) => !oldWords.includes(w));
   if (oldWords.filter((w) => words.includes(w)).length / oldWords.length >= 0.85 && added.length >= 4 && added.filter((w) => bulletWords(posting).includes(w)).length / added.length >= 0.6) return old;
-  const sameNumbers = numericTokens(old).slice().sort().join("|") === numericTokens(text).slice().sort().join("|");
-  const newKeyword = keywords.some((k) => termAppearsIn(text, k) && !termAppearsIn(old, k));
-  // A genuinely shorter rewrite is retained; similar-length paraphrases are not.
-  if (sameNumbers && !newKeyword && words.length >= oldWords.length && words.length <= oldWords.length * 1.2 && words.filter((w) => oldWords.includes(w)).length / words.length >= 0.6) return old;
+  // Genuine paraphrases now stay: the 6 Dec brief requires real tailoring.
+  // The damage, number and posting-graft checks above still restore bad edits.
   return text;
 }
 

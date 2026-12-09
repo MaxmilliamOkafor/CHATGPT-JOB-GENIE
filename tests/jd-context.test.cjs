@@ -286,6 +286,47 @@ const THIN = { title: 'Apply', company: '', location: '', description: '', url: 
   t('reconcile with no context returns the page as-is',
     (await JC.reconcile({ title: 'X', url: 'https://example.test/x' }, { url: 'https://example.test/x', tabId: 1 })).title === 'X');
 
+  console.log('\nA COOKIE NOTICE IS NEVER THE POSTING (McKesson Workday sign-in page)');
+  STORE = {};
+  const MK_POST = 'https://mckesson.wd3.myworkdayjobs.com/en-US/External_Careers/job/Cork/Sr-Java-Software-Engineer_JR0157700';
+  const MK_APPLY = MK_POST + '/apply/applyManually';
+  const COOKIES = ('Skip to main content Effective Date: February 22, 2017 We use cookies and similar tracking technologies on www.mckesson.com. '
+    + 'What are Cookies? Cookies are small text files that are created when you visit a website. We use cookies to enhance your user experience '
+    + 'by remembering your login. Your Consent By using our website, you consent to cookies in accordance with our Privacy Notice. ').repeat(12);
+  const REAL = require('fs').readFileSync(require('path').join(__dirname, 'fixtures', 'mckesson-jd.txt'), 'utf8');
+  t('a cookie notice reads as noise', JC.isNoise(COOKIES));
+  t('the real posting is not noise', !JC.isNoise(REAL));
+  await JC.reconcile({ title: 'Sr. Java Software Engineer', company: 'McKesson', description: COOKIES, url: MK_APPLY }, { url: MK_APPLY, tabId: 9 });
+  const mk = await JC.reconcile({ title: 'Sr. Java Software Engineer', company: 'McKesson', description: REAL, url: MK_POST }, { url: MK_POST, tabId: 9 });
+  t('the posting page wins over a longer cookie notice remembered from the sign-in page',
+    mk.description === REAL, String(mk.description).slice(0, 80));
+  const back = await JC.reconcile({ title: 'Create Account', description: COOKIES, url: MK_APPLY }, { url: MK_APPLY, tabId: 9 });
+  t('back on the sign-in page the remembered posting is used, not the cookie text',
+    back.description === REAL, String(back.description).slice(0, 80));
+
+  console.log('\nA WORKDAY ACCOUNT HEADING IS NEVER THE JOB (AVEVA "Forgot Password")');
+  const POSTED = { title: 'Senior Software Engineer, Core AI Services', company: 'AVEVA', description: 'Design, build and maintain cloud-native services. '.repeat(10) };
+  for (const h of ['Forgot Password', 'Forgot your password?', 'Create Account', 'Sign In', 'Verify your email', 'My Information', 'Voluntary Disclosures', 'Review']) {
+    const m = JC.merge({ title: h, company: 'Aveva', description: '' }, POSTED, {});
+    t('"' + h + '" keeps the posting title and company', m.title === POSTED.title && m.company === 'AVEVA', m.title + ' @ ' + m.company);
+  }
+  const live = JC.merge({ title: 'Staff Engineer', company: 'Acme', description: 'x'.repeat(400) }, POSTED, {});
+  t('a real posting page still wins on its own page', live.title === 'Staff Engineer' && live.company === 'Acme', live.title);
+
+  console.log('\nA SIGN-IN PAGE LEADS BACK TO ITS POSTING (AVEVA Workday login?redirect=)');
+  STORE = {};
+  const AV_POST = 'https://aveva.wd3.myworkdayjobs.com/en-US/AVEVA_careers/job/Cambridge-United-Kingdom/Lead-AI-Engineer---Cloud---Platform-Services_R011753';
+  const AV_LOGIN = 'https://aveva.wd3.myworkdayjobs.com/en-US/AVEVA_careers/login?redirect=' + encodeURIComponent('/en-US/AVEVA_careers/job/Cambridge-United-Kingdom/Lead-AI-Engineer---Cloud---Platform-Services_R011753/apply/applyManually');
+  await JC.capture(POSTED, { url: AV_POST, tabId: 9 });
+  await JC.capture({ title: 'Forgot Password', company: 'Aveva', description: POSTED.description }, { url: AV_LOGIN, tabId: 9 });
+  const viaLogin = await JC.recall(AV_LOGIN, { tabId: 9 });
+  t('the login page recalls the posting it redirects to', viaLogin && viaLogin.title === POSTED.title && viaLogin.company === 'AVEVA', JSON.stringify(viaLogin && { t: viaLogin.title, c: viaLogin.company, via: viaLogin._via }));
+  const saved = STORE[JC.KEY] || [];
+  t('a page heading is never saved as the title', saved.length && !saved.some((e) => /forgot password/i.test(e.job.title || '')), saved.map((e) => e.job.title).join(' | '));
+  STORE = {};
+  await JC.capture({ title: 'Forgot Password', company: 'Aveva', description: POSTED.description }, { url: 'https://x.wd3.myworkdayjobs.com/en-US/X/login', tabId: 3 });
+  t('...even when it is the only capture', (STORE[JC.KEY] || [])[0].job.title === '', (STORE[JC.KEY] || [])[0].job.title);
+
   console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
   process.exit(FAIL ? 1 : 0);
 })();

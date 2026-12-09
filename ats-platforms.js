@@ -472,8 +472,11 @@
       company: ['[class*="company"]', 'header img'],
       location: ['[class*="location"]', '.job-location'],
       description: ['.job-details', '.job-description', '[class*="description"]'],
-      jobId: /oraclecloud\.com\/.*?\/job\/(\d+)/i,
+      jobId: /\/hcmUI\/CandidateExperience\/.*?\/job\/(\d+)/i,
       apply: ['button[data-bind*="apply"]', 'a[href*="apply"]'],
+      // On the employer's own domain too (Dell: enterpriseplatform.dell.com,
+      // 6 Dec 2026): Oracle's candidate site always lives under this path.
+      paths: [/\/hcmUI\/CandidateExperience\//i],
     },
     dayforce: {
       label: 'Ceridian Dayforce',
@@ -486,8 +489,46 @@
       // Posting/Apply/<id>, and matching only the first meant the
       // application page carried no requisition id to tie it back to the
       // posting it came from.
-      jobId: /dayforcehcm\.com\/.*?\/Posting\/(?:View|Apply|Detail)\/(\d+)/i,
+      // Posting/View|Apply/<id> on old tenants, .../CANDIDATEPORTAL/jobs/<id> on
+      // the new candidate portal (the links AI Apply applies on, Dec 2026).
+      jobId: /dayforcehcm\.com\/.*?\/(?:Posting\/(?:View|Apply|Detail)|jobs)\/(\d+)/i,
       apply: ['a[href*="Apply"]', 'button[type="submit"]'],
+    },
+    careerplug: {
+      label: 'CareerPlug',
+      // [company].careerplug.com/jobs/<id> and /jobs/<id>/apps/new: one Rails
+      // form, app[applicant_attributes][...], two file fields (CV, cover
+      // letter), a reCAPTCHA on Submit (AI Apply applies here, Dec 2026).
+      host: ['careerplug.com'],
+      title: ['h1', '.job-title', '[class*="job-title" i]'],
+      company: ['.company-name', '[class*="company" i]', 'header img[alt]'],
+      location: ['[class*="location" i]'],
+      description: ['.job-description', '[class*="description" i]', 'main'],
+      jobId: /careerplug\.com\/jobs\/(\d+)/i,
+      apply: ['a[href*="/apps/new"]', 'input[type="submit"][name="commit"]', 'button[type="submit"]'],
+    },
+    amazon: {
+      label: 'Amazon Jobs',
+      // www.amazon.jobs/en/jobs/<id>; applying moves to account.amazon.jobs
+      // behind Amazon's own sign-in, which Max does himself.
+      host: ['amazon.jobs'],
+      title: ['h1.title', 'h1'],
+      company: ['meta[property="og:site_name"]'],
+      location: ['.location-icon + *', '[class*="location" i]'],
+      description: ['#job-detail-body', '.section.description', '[class*="description" i]', 'main'],
+      jobId: /amazon\.jobs\/(?:[a-z-]+\/)?jobs\/(\d+)/i,
+      apply: ['a#apply-button', 'a[href*="/applicant/jobs/"]', 'a[href*="apply" i]'],
+    },
+    meta: {
+      label: 'Meta Careers',
+      // www.metacareers.com/profile/job_details/<id> and /jobs/<id>.
+      host: ['metacareers.com'],
+      title: ['h1', '[class*="title" i]'],
+      company: ['meta[property="og:site_name"]'],
+      location: ['[class*="location" i]'],
+      description: ['[class*="description" i]', 'main'],
+      jobId: /metacareers\.com\/(?:profile\/job_details|jobs|v2\/jobs)\/(\d+)/i,
+      apply: ['a[href*="apply" i]', 'button[type="submit"]'],
     },
     freshteam: {
       label: 'Freshteam',
@@ -816,6 +857,13 @@
         if (frag.indexOf('/') !== -1 && u.indexOf('//' + frag) !== -1) return key;
       }
     }
+    // A platform known by its page address, whatever the domain (Oracle's
+    // /hcmUI/CandidateExperience/ on enterpriseplatform.dell.com).
+    for (const key of Object.keys(PLATFORMS)) {
+      for (const re of PLATFORMS[key].paths || []) {
+        try { if (re.test(String(href || ''))) return key; } catch (e) {}
+      }
+    }
     // A platform on the employer's own domain (Phenom on
     // careers.mastercard.com) is known by what its page loads. Only the
     // page being asked about: the current document when href is its own.
@@ -906,6 +954,26 @@
       return v == null ? m : v;
     });
   }
+  // A description keeps its paragraphs, headings and list items on their own
+  // lines: flattened, "What you'll do" + "Set direction" read "doSet", and
+  // the keyword step could not tell the role from the company pitch.
+  function _stripHtmlBlocks(html) {
+    let s = String(html || '');
+    if (/&lt;\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^&]*&gt;/i.test(s)) {
+      s = s.replace(/&lt;(\/?(?:p|div|li|ul|ol|br|span|strong|b|em|i|u|h[1-6]|a|table|tr|td)\b[^&]*?)&gt;/gi, '<$1>');
+    }
+    return _entities(s
+      .replace(/<li\b[^>]*>/gi, '\n- ')
+      .replace(/<\/(p|div|li|ul|ol|h[1-6]|tr|section|article|blockquote)[^>]*>/gi, '\n')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]+>/g, ''))
+      .replace(/[ \t\u00a0]+/g, ' ')
+      .replace(/ *\n */g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .replace(/\n{2,}- /g, '\n- ')
+      .trim();
+  }
+
   function _stripHtml(html) {
     let s = String(html || '');
     // Some careers sites escape the markup itself ("&lt;p&gt;"). Unescape
@@ -947,7 +1015,7 @@
           if (!_stripHtml(p.title) || !_stripHtml(p.description)) continue;
           out.found = true;
           if (!out.title) out.title = _stripHtml(p.title);
-          if (!out.description) out.description = _stripHtml(p.description);
+          if (!out.description) out.description = _stripHtmlBlocks(p.description);
           if (!out.company) {
             const ho = p.hiringOrganization;
             out.company = _stripHtml(typeof ho === 'string' ? ho : (ho && ho.name));
@@ -1014,11 +1082,20 @@
     workday(u) {
       // {tenant}.wd{N}.myworkdayjobs.com/{lang}/{site}/job/{...}
       //   -> /wday/cxs/{tenant}/{site}/job/{...}
-      const tenant = u.hostname.split('.')[0];
+      // A dash in the address is an underscore in the feed: vhr-epri ->
+      // /wday/cxs/vhr_epri/ (EPRI, 6 Dec 2026; the dash answers 422).
+      const tenant = u.hostname.split('.')[0].replace(/-/g, '_');
       if (!tenant) return null;
       const seg = u.pathname.split('/').filter(Boolean);
       // The language segment is optional and looks like en-US or en_GB.
       if (seg.length && /^[a-z]{2}([-_][A-Za-z]{2})?$/.test(seg[0])) seg.shift();
+      // Inside the application (…/apply/applyManually, …/login) the feed
+      // answers 406 for the whole address (Genesys, 6 Dec 2026): only the
+      // job's own part is asked for, so the ad is read on every page of
+      // the form, not just the ad. "/details/<slug>" is the same job.
+      const cut = seg.findIndex((x, i) => i > 1 && /^(apply|applyManually|autofillWithResume|useMyLastApplication|login|createAccount|signin)$/i.test(x));
+      if (cut > 0) seg.splice(cut);
+      if (seg.length >= 2 && seg[1] === 'details') seg[1] = 'job';
       if (seg.length < 3 || seg[1] !== 'job') return null;
       const site = seg[0];
       const rest = seg.slice(1).join('/');
@@ -1033,7 +1110,35 @@
           resumeParsingEnabled: 'jobPostingInfo.includeResumeParsing' },
       };
     },
+    oracle(u) {
+      // {tenant}.fa.{dc}.oraclecloud.com/hcmUI/CandidateExperience/{lang}/sites/{site}/job/{id}
+      // (and .../job/{id}/apply/..., the form). The candidate site's own
+      // feed, unauthenticated, verified live on JPMorgan Chase 6 Dec 2026.
+      // The page is drawn by script: read early, its title was "." and its
+      // description the privacy notice.
+      const m = u.pathname.match(/\/hcmUI\/CandidateExperience\/[^/]+\/sites\/([^/]+)\/(?:job|requisitions\/preview)\/(\d+)/i);
+      if (!m) return null;
+      return {
+        url: u.origin + '/hcmRestApi/resources/latest/recruitingCEJobRequisitionDetails?expand=all&onlyData=true&finder=ById;Id=%22' + m[2] + '%22,siteNumber=' + encodeURIComponent(m[1]),
+        headers: { Accept: 'application/json' },
+        map: { root: 'items.0', title: 'Title',
+          descriptionHtml: ['ExternalDescriptionStr', 'ExternalResponsibilitiesStr', 'ExternalQualificationsStr'],
+          location: 'PrimaryLocation', company: 'LegalEmployer',
+          // No employer field is filled on most sites; the company blurb
+          // opens with its name ("JPMorganChase, one of the oldest...").
+          companyFromText: 'CorporateDescriptionStr', jobId: 'Id' },
+      };
+    },
   };
+
+  /** "JPMorganChase, one of the oldest..." -> "JPMorganChase". */
+  function _nameOpening(text) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    const m = t.match(/^(?:At\s+)?([A-Z][\w&.'’-]*(?:\s+(?:&\s+)?[A-Z][\w&.'’-]*){0,3})(?=\s*(?:,|\(|\s+is\b|\s+offers\b|\s+was\b|\s+has\b|\s+helps\b|\s+builds\b))/);
+    if (!m) return '';
+    const n = m[1].trim();
+    return /^(?:We|Our|The|This|About|Join|As|At|In)$/.test(n) ? '' : n;
+  }
 
   /**
    * What this platform does with an uploaded CV.
@@ -1084,7 +1189,13 @@
     const out = { title: '', company: '', location: '', description: '', jobId: '',
       resumeParsingEnabled: null, found: false };
     if (!json || !map) return out;
-    const html = pluck(json, map.descriptionHtml);
+    if (map.root) json = pluck(json, map.root);
+    if (!json) return out;
+    // Several parts (Oracle: description, responsibilities, qualifications),
+    // each kept when it has text, in that order.
+    const html = Array.isArray(map.descriptionHtml)
+      ? map.descriptionHtml.map((k) => pluck(json, k)).filter((x) => x && String(x).replace(/<[^>]*>|&nbsp;|\s/g, '')).join('\n<br>\n')
+      : pluck(json, map.descriptionHtml);
     const description = _stripHtml(html);
     // A response that carries no description is not worth preferring
     // over the page: something changed, and the ladder should fall
@@ -1092,7 +1203,10 @@
     if (!description || description.length < 80) return out;
     out.description = description;
     out.title = String(pluck(json, map.title) || '').trim();
-    out.company = String(pluck(json, map.company) || '').trim();
+    // Workday names the legal entity with its code ("8396 Ireland - Genesys
+    // Cloud Services Ireland Limited"): the code and the country go.
+    out.company = String(pluck(json, map.company) || '').trim().replace(/^\d{2,}\s+[^-–]{0,40}\s[-–]\s+/, '');
+    if (!out.company && map.companyFromText) out.company = _nameOpening(_stripHtml(pluck(json, map.companyFromText)));
     const loc = pluck(json, map.location);
     out.location = String((loc && loc.name) || loc || '').trim();
     out.jobId = String(pluck(json, map.jobId) || '').trim();

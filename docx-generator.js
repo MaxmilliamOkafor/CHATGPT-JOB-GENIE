@@ -224,12 +224,17 @@
       const cc = m[1];
       let national = m[2].replace(/\D/g, '');
       if (national.length >= 7) {
-        if (national.charAt(0) !== '0' && D[cc] === national.length) national = '0' + national;
-        // 3-3-rest, so the first two groups can never merge with the
-        // country code in front of them.
-        const grouped = national.length > 6
-          ? national.slice(0, 3) + ' ' + national.slice(3, 6) + ' ' + national.slice(6)
-          : national;
+        // YOUR NUMBER AS YOU WRITE IT (4 Dec 2026, Max: "+353 87 426 1508"
+        // on every copy). After the country code the trunk zero goes, the
+        // way the number is dialled from abroad and the way the PDF prints
+        // it; nine digits group 2-3-4, ten 3-3-4.
+        void D;
+        if (national.charAt(0) === '0' && national.length > 7) national = national.slice(1);
+        const grouped = national.length === 9
+          ? national.slice(0, 2) + ' ' + national.slice(2, 5) + ' ' + national.slice(5)
+          : national.length > 6
+            ? national.slice(0, 3) + ' ' + national.slice(3, 6) + ' ' + national.slice(6)
+            : national;
         return '+' + cc + ' ' + grouped;
       }
     }
@@ -278,7 +283,7 @@
   function shownSegment(seg, o) {
     const opt = o || {};
     const isEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(seg);
-    if (isEmail) return (opt.noEmailLabel ? '' : 'Email: ') + seg;
+    if (isEmail) return (opt.noEmailLabel === false ? 'Email: ' : '') + seg;
     if (/^(https?:\/\/)?[\w.-]+\.[a-z]{2,}(\/\S*)?$/i.test(seg)) return displayUrl(seg, opt);
     if (looksLikePhone(seg)) return normalizePhoneToken(seg);
     return seg;
@@ -399,7 +404,7 @@
         // the parser having to recognise the value. Email already parses
         // everywhere on its @ shape, so this costs nothing and helps the
         // parsers that key on the label.
-        if (isEmail && !opts.noEmailLabel) pieces.push(run('Email: ', { color: C.MUTED, sz: opts.sz || 19 }));
+        if (isEmail && opts.noEmailLabel === false) pieces.push(run('Email: ', { color: C.MUTED, sz: opts.sz || 19 }));
         pieces.push(`<w:hyperlink r:id="${id}">${run(display, { color: opts.plainLinks ? C.BODY : C.LINK, sz: opts.sz || 19, underline: !opts.plainLinks })}</w:hyperlink>`);
       } else if (looksLikePhone(seg)) {
         // A PLAIN-TEXT "Phone:" LABEL IN FRONT OF THE NUMBER.

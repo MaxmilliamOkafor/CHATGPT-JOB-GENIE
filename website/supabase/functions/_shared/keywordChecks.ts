@@ -1,5 +1,5 @@
 import { isGoLanguageMention } from './documentChecks.ts';
-import { stripNonRequirementSections } from './postingRequirements.ts';
+import { stripNonRequirementSections, rolePostingText } from './postingRequirements.ts';
 const REGIONS = new Set(`Alberta|British Columbia|Manitoba|New Brunswick|Newfoundland and Labrador|Nova Scotia|Ontario|Prince Edward Island|Quebec|Saskatchewan|Northwest Territories|Nunavut|Yukon|EMEA|APAC|LATAM|Europe|Asia|Africa|North America|South America|Middle East|Caribbean`.toLowerCase().split('|'));
 const STATES = new Set('Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming|District of Columbia|United Kingdom|United States|UK|USA|US|EU|European Union|Scotland|England|Wales|Northern Ireland'.toLowerCase().split("|"));
 const PLACE_WORDS = new Set(('uae ksa uk usa us eu emea apac mena gcc latam anz dach nordics benelux sar remote hybrid onsite global worldwide '
@@ -172,19 +172,29 @@ export function canonicalRequirement(term: string, posting: string): string {
   return t;
 }
 
+const KNOWN_ALL_CAPS = /^(?:AI|ML|NLP|LLM|LLMs|SQL|HTML|CSS|JSON|XML|YAML|AWS|GCP|EKS|ECS|RDS|SRE|SLO|SLA|ETL|ELT|KPI|QA|UX|CI\/CD|REST|SAP|HRIS|AML|KYC|GTM|OKR|P&L|STR|SOP|ADP|PHP|C|C#|C\+\+|R|JS|TS|IT|EU|UK|US|GDPR|HIPAA|IFRS|SOX|PCI DSS|SOC 2|ISO 27001|TOGAF|FinOps|RAG)$/;
+
 export function filterJobKeywords(terms: string[], posting: string, company = '', excludedKeywords: unknown = []): string[] {
-  const requirementText = stripNonRequirementSections(posting).text;
+  const extractedRoleText = rolePostingText(stripNonRequirementSections(posting).text);
+  // Legacy standalone checks supply terms without a posting; real postings with
+  // no identifiable role text still produce no terms rather than pitch words.
+  const requirementText = String(posting || '').trim() ? extractedRoleText : (terms || []).join(' ');
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of applyExcludedKeywords(terms || [], excludedKeywords)) {
     const term = canonicalRequirement(String(raw || ''), posting);
     if (!term) continue;
+    if (/^(?:US\s+)?GAAP$/i.test(term) && /\bUS GAAP\b/i.test(requirementText)) { out.push('US GAAP'); continue; }
     if (excludedKeyword(term)) continue;
+    if (/^[A-Z][A-Z &.-]{1,}$/.test(term) && !KNOWN_ALL_CAPS.test(term)) continue;
+    if (/^Windows$/i.test(term) && !/\bWindows\b/.test(requirementText)) continue;
+    if (/^(?:BLOCK|NOTE)$/i.test(term)) continue;
+    if (new RegExp(`\\b(?:clients?|customers?|client names|companies)\\b[^.\\n]*\\b(?:such as|including)\\b[^.\\n]*${escRe(term)}`, 'i').test(posting)) continue;
     if (isScrapeFusedKeyword(term)) continue;
     if (isEmployerGroupName(term, requirementText, company)) continue;
     if (/^make$/i.test(term) && !hasMakeToolContext(requirementText)) continue;
     if (/^hiring$/i.test(term) && !hasHiringContext(requirementText)) continue;
-    if (wholeTerm(term).test(posting) && !wholeTerm(term).test(requirementText)) continue;
+    if (!wholeTerm(term).test(requirementText)) continue;
     const partnerPitch = new RegExp(`\\b(?:joint venture|partnership|partner(?:ed)?)\\s+(?:with|of)\\s+${escRe(term)}(?![\\w-])`, 'i');
     if (partnerPitch.test(requirementText) && !wholeTerm(term).test(requirementText.replace(partnerPitch, ' '))) continue;
     if (term.toLowerCase() === 'go' && !isGoLanguageMention(posting)) continue;

@@ -279,7 +279,11 @@
 
   /** " (job ID 12345), as Maxmilliam Okafor": only the parts you have. */
   function finder({ myName, jobId }) {
-    const id = clean(jobId).replace(/[^\w./-]/g, '').slice(0, 24);
+    // Whole or not at all: a reference cut short ("de2432ad-e1de-4485-a893-",
+    // Lever, 3 Dec) finds nothing. A posting's UUID is the board's address,
+    // not a reference a recruiter searches by, so it is left out.
+    let id = clean(jobId).replace(/[^\w./-]/g, '');
+    if (id.length > 24 || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(id)) id = '';
     const full = clean(myName);
     const named = /^\p{L}[\p{L}'\-]+(?: \p{L}[\p{L}'.\-]*)+$/u.test(full) ? full : '';
     return (id ? ' (job ID ' + id + ')' : '') + (named && id ? ', as ' + named : named ? ' as ' + named : '');

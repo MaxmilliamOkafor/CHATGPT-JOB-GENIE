@@ -16,7 +16,7 @@ const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const runner = read('bulk-runner.js'), pop = read('popup.js'), content = read('content.js');
 
 t('Greenhouse is told apart by its host or a gh_jid link', runner.includes("/(^|\\.)greenhouse\\.io$/i.test(u.hostname) || u.searchParams.has('gh_jid')"), 'no split');
-t('any other job site uses the uploaded CV, and is not tailored', /if \(!onGreenhouse && !reused && typeof app\.loadUploadedCv === 'function'\)/.test(runner)
+t('any job site but Greenhouse and Workday uses the uploaded CV, and is not tailored', /if \(!onGreenhouse && !onWorkday && !reused && typeof app\.loadUploadedCv === 'function'\)/.test(runner)
   && runner.indexOf('if (uploaded) {') < runner.indexOf("step('Tailoring your CV and cover letter to this job...')"), 'tailored anyway');
 t('...with no CV uploaded, the job is tailored as before', /\n    const before = app\.generatedDocuments && app\.generatedDocuments\.cvDocx;[\s\S]{0,800}?\n    if \(!reused\) \{/.test(runner), 'stops instead');
 t('the uploaded CV is read from your private storage with your own login', /\/storage\/v1\/object\/cvs\//.test(pop) && /Authorization: `Bearer \$\{this\.session\.access_token\}`/.test(pop), 'wrong source');

@@ -210,7 +210,10 @@
     // The site's name alone too: Greenhouse mails from greenhouse-mail.io,
     // which "greenhouse.io" does not match.
     const names = (hosts || []).map(_root).filter(Boolean).map((r) => r.split('.')[0]).filter((x) => x && x.length > 3);
-    const terms = [...new Set((hosts || []).map(_root).filter(Boolean).concat(names, company ? ['"' + String(company).replace(/"/g, '') + '"'] : []))];
+    // Workday mails from <tenant>@otp.workday.com or @myworkday.com, never
+    // from the careers site's own address (McKesson, 6 Dec 2026).
+    const wd = (hosts || []).some((x) => /myworkday(?:jobs|site)\.com$|(^|\.)workday\.com$/i.test(String(x || ''))) ? ['workday.com', 'myworkday.com'] : [];
+    const terms = [...new Set((hosts || []).map(_root).filter(Boolean).concat(names, wd, company ? ['"' + String(company).replace(/"/g, '') + '"'] : []))];
     if (!terms.length) return { ok: false, reason: 'nothing-to-search' };
     const q = 'newer_than:1h -in:sent {' + terms.join(' ') + '} ' + (purpose === 'reset'
       ? '{reset password forgot recover}'

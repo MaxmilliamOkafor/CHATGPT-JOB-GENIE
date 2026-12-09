@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import { normalizeWorkExperience } from '@/lib/workExperienceNormalization';
 import { mergeConcurrentSkills } from '@/lib/skillsMerge';
+import { normalisePostcode } from '@/lib/postcode';
 
 export interface Profile {
   id: string;
@@ -92,18 +93,6 @@ export function useProfile() {
         const rawWorkExp = Array.isArray(data.professional_experience) ? (data.professional_experience as any[]) : [];
         const normalizedWorkExp = normalizeWorkExperience(rawWorkExp as any);
 
-        // One-time auto-repair: if older data has company/title swapped or missing ids/bullets,
-        // normalise it and persist so UI + PDF stay consistent.
-        if (JSON.stringify(rawWorkExp) !== JSON.stringify(normalizedWorkExp)) {
-          supabase
-            .from('profiles')
-            .update({ professional_experience: normalizedWorkExp } as any)
-            .eq('user_id', user.id)
-            .then(({ error }) => {
-              if (error) console.warn('Failed to auto-normalise work experience:', error.message);
-            });
-        }
-
         setProfile({
           ...data,
           authorized_countries: (data.authorized_countries as string[]) || [],
@@ -143,11 +132,12 @@ export function useProfile() {
   };
 
   const updateProfile = async (updates: Partial<Profile>) => {
-    if (!user || !profile) return;
+    if (!user || !profile) return false;
 
     try {
       const safeUpdates: Partial<Profile> = {
         ...updates,
+        ...(Object.prototype.hasOwnProperty.call(updates, 'zip_code') ? { zip_code: normalisePostcode(updates.zip_code) } : {}),
         ...(updates.professional_experience ? { professional_experience: normalizeWorkExperience(updates.professional_experience as any) } : {}),
       };
 
@@ -171,18 +161,23 @@ export function useProfile() {
 
 
 
-      const { error } = await supabase
+      const { data: saved, error } = await supabase
         .from('profiles')
         .update(safeUpdates)
-        .eq('user_id', user.id);
+        .eq('user_id', user.id)
+        .select('id, zip_code')
+        .single();
 
       if (error) throw error;
+      if (!saved) throw new Error('Your profile could not be saved.');
 
       setProfile(prev => prev ? { ...prev, ...safeUpdates } : null);
-      toast.success('Profile updated');
+      toast.success('Saved');
+      return true;
     } catch (error) {
       console.error('Error updating profile:', error);
-      toast.error('Failed to update profile');
+      toast.error(error instanceof Error ? error.message : (error as { message?: string })?.message || 'Failed to update profile');
+      return false;
     }
   };
 

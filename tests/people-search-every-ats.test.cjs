@@ -56,7 +56,7 @@ const HOST = {
   dover: 'app.dover.io', pinpoint: 'acme.pinpointhq.com',
   zohorecruit: 'acme.zohorecruit.com', occupop: 'acme.occupop.com',
   bullhorn: 'acme.bullhornstaffing.com', oracle: 'acme.oraclecloud.com',
-  dayforce: 'acme.dayforcehcm.com', freshteam: 'acme.freshteam.com',
+  dayforce: 'acme.dayforcehcm.com', freshteam: 'acme.freshteam.com', careerplug: 'acme.careerplug.com', amazon: 'www.amazon.jobs', meta: 'www.metacareers.com',
   gusto: 'jobs.gusto.com', paylocity: 'recruiting.paylocity.com',
   comeet: 'acme.comeet.co', polymer: 'jobs.polymer.co',
   homerun: 'acme.homerun.co', cats: 'acme.catsone.com', careerpuck: 'app.careerpuck.com',

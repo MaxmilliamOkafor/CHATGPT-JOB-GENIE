@@ -114,7 +114,7 @@
     lines.push(...POLISH_LINES.filter(([tag]) => tags.has(tag)).map(([, s]) => s).slice(0, Math.max(0, room)));
 
     if (missing.length) {
-      lines.push(`Not added, because your CV does not show them: ${nameList(missing)}. Add them yourself only if they are true.`);
+      lines.push(`Still missing: ${nameList(missing)}.`);
     }
 
     return { lines, added, missing, before: beforePct, after: afterPct };

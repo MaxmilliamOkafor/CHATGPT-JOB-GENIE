@@ -1,0 +1,80 @@
+Maxmilliam Okafor
+Staff Platform Engineer, Agentic Engineering
+Dublin, Ireland | +353 87 426 1508 | maxokafordev@gmail.com | EU work authorised
+linkedin.com/in/maxokafor | github.com/MaxmilliamOkafor | maxmilliamlabs-ai.web.app
+
+PROFESSIONAL SUMMARY
+Software engineer with 9+ years of experience in platform engineering, CI/CD and access control, at Meta, Solim Health, Accenture and Citi. Drove platform engineering by authoring the Terraform modules and Helm charts the client continues to operate, reducing environment provisioning from a multi week request to a single automated pipeline run. Combines hands-on TypeScript, Node.js and GitHub Actions delivery with technical direction, design reviews and mentoring.
+
+PROFESSIONAL EXPERIENCE
+Meta	Dublin, Ireland
+Software Engineer
+January 2023 - Present
+- Mentor two junior engineers and an intern who converted to a permanent role, and author the design documents for cross team changes, including consolidating three duplicated services behind one interface.
+- Drove CI/CD and developer productivity by raising automated test coverage with pytest and adding build pipeline checks that block unsafe database queries before release, ending routine production rollbacks.
+- Strengthened developer productivity by rewriting the internal campaign diagnostics tool in React, TypeScript and GraphQL. It had been slow enough that sales engineers raised tickets rather than use it, and the rewrite cleared most of that queue.
+- Build and own Python and C++ backend services for Meta's ads delivery platform, serving billions of requests daily, and cut response times by running downstream calls in parallel.
+- Deliver ranking model improvements in Python and PyTorch, including new inputs derived from advertiser bid history, which produced a revenue increase that held across a four week live test.
+- Rebuilt the PySpark and Presto pipeline behind impression reporting, cutting the overnight run from six hours to under one so the data is ready before the reporting team's deadline rather than after it.
+- Hold primary on-call responsibility for two critical services, wrote the incident response documentation the team uses, and led the review that resolved a failure recurring monthly for over a year.
+
+Solim Health	Dallas, Texas, United States
+AI Product Manager (Contract)
+August 2022 - December 2022
+- Defined patient data and HIPAA requirements, including audit logging, role based access control, and de-identification of data used for model training.
+- Developed a clinician dashboard in React and TypeScript with a TensorFlow.js avatar that ran cognitive screenings in the browser and kept patients engaged through an uncomfortable assessment.
+- Designed and delivered artificial intelligence and natural language processing systems for a dementia detection product that identified cognitive decline early enough for clinicians to intervene.
+- Built the speech analysis pipeline with AWS Transcribe and NLTK, converting recorded patient conversations into the language measures clinicians assess, with better accuracy than the manual scoring it replaced.
+- Integrated FLUX Kontext with MongoDB for memory reconstruction, so each screening session drew on the patient's own history instead of generic test material.
+- Owned the product roadmap and wrote requirements and acceptance criteria for every release across a five month contract, all shipped on the dates committed to the clinical team.
+
+Accenture	London, United Kingdom
+Solutions Architect
+April 2021 - July 2022
+- Advanced design reviews by chairing the architecture review board across three client accounts and mentoring four consultants through AWS certification.
+- Led CI/CD by replacing Jenkins with GitHub Actions and ArgoCD across four delivery teams and introducing Go based deployment tooling, taking the client from a release every two weeks to daily deployment.
+- Acted as technical lead on five pre-sales bids, authoring the architecture sections and presenting proposed solutions to client CTOs.
+- Led the security architecture for a regulated financial services client, covering access control, credential rotation, network segmentation and encryption, and closed all but three gaps found in their ISO 27001 pre-audit.
+- Drove platform engineering by authoring the Terraform modules and Helm charts the client continues to operate, reducing environment provisioning from a multi week request to a single automated pipeline run.
+- Built a UK retail client's move from a legacy application to AWS microservices on EKS, delivering 47 services in 11 months and cutting annual infrastructure cost through right sizing and reserved instances.
+- Set up monitoring and alerting in Prometheus, Grafana and Datadog with formal reliability targets, so the platform detected production issues before customers reported them.
+
+Citi	London, United Kingdom
+Data Analyst (Internship)
+May 2019 - March 2021
+- Strengthened workflow automation by automating the daily regulatory data feed using Airflow and SQL Server after three late submissions in a single year, and it met every deadline thereafter.
+- Led the analysis behind the IFRS 9 staging criteria review, testing it across four years of loan performance data, and presented the recommendation the risk committee adopted into policy.
+- Rebuilt the credit risk reporting suite in SQL and Python for a consumer lending portfolio, replacing four conflicting sources with a single agreed set of exposure figures used daily by risk and finance.
+- Redesigned the grouping and scoring of anti money laundering alerts in Python, cutting the volume of false alerts without missing genuine cases, which enabled the investigations team to clear a two year backlog.
+
+Citi	London, United Kingdom
+Junior Analyst (Internship)
+August 2017 - April 2019
+- Collected requirements from nine stakeholder groups for a data warehouse migration, authored the specification and test scripts, and led acceptance testing across three releases that went live without a defect.
+- Trained 24 analysts across the London and Belfast offices in SQL and Power BI, reducing turnaround on routine data requests to same day.
+- Replaced a 40 tab Excel reporting pack with a Power BI and Tableau suite, cutting the month end reporting cycle from nine working days to three and removing the manual rebuild entirely.
+
+TECHNICAL SKILLS
+Core: Platform Engineering, CI/CD, Access Control, Developer Productivity, Test Infrastructure, Workflow Automation, JavaScript
+English (fluent), French (fluent), Spanish (advanced), German (advanced) - EU Citizen, Python, Java, TypeScript, C++, SQL, Go, Node.js, React, TensorFlow, PyTorch, GraphQL, Node.js, AWS, Azure, Google Cloud Platform, Kubernetes, Docker, Terraform, GitHub Actions, Jenkins, Helm, ArgoCD, Developer Experience, Internal Developer Platforms, Production Engineering, Code Review, Automation, Machine Learning, NLP, Apache Spark, Airflow, PySpark, TensorFlow.js, Power BI, Tableau, Presto, AI, Mentoring, Strategic Planning, Technical Leadership, Performance Management, Internal Platform, SaaS, Tradeoffs, Feature Flags, Invoicing (Billing), Model Context Protocol, SAP, Workflow Orchestration, Decision Making, Prioritisation, AI Agents, Human-in-the-loop Review, B2B, Linear, Notion, Monorepos
+
+PROJECTS
+
+SignalDesk
+Python, LLMs (RAG), Kafka, FastAPI, React, AWS
+- Streams live financial news and filings through an LLM that extracts ticker level sentiment.
+Live demo: https://maxmilliamokafor.github.io/signaldesk/ | Code: https://github.com/MaxmilliamOkafor/signaldesk
+
+DriftGuard
+Python, MLflow, Evidently, Docker, Kubernetes, GitHub Action
+- Framework that detects data and concept drift in a deployed model, then retrains.
+Live demo: https://maxmilliamokafor.github.io/driftguard/ | Code: https://github.com/MaxmilliamOkafor/driftguard
+
+EDUCATION
+MSc Artificial Intelligence and Machine Learning
+Imperial College London
+2021
+
+BSc Computer Science
+University of Derby
+2020

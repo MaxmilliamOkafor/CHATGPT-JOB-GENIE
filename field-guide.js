@@ -19,7 +19,8 @@
   'use strict';
   if (global.JGFieldGuide) return;
 
-  const RED = '#dc2626';
+  const RED = '#dc2626';      // the outline on the form itself
+  const ACCENT = '#5b5bf0';   // the card: Job Genie's own colour, as in the panel
   const marked = new Map();   // element -> its own outline before ours
   let host = null, box = null, timer = null, dismissed = false, lastKey = '';
   const drafts = new Map();   // question -> what you have typed so far
@@ -30,6 +31,7 @@
 
   // The whole question, not the shortened name in the list.
   function questionOf(it) {
+    if (it.group) return it.label;
     const core = global.AutofillCore;
     let q = '';
     try {
@@ -91,6 +93,18 @@
   /** Fill it and, when asked to, keep it. What the list says afterwards. */
   async function answer(it, value, keep) {
     const question = questionOf(it);
+    if (it.group) {
+      const want = String(value || '').split('\n').map(clean).filter(Boolean);
+      if (!want.length) return 'Tick at least one option first.';
+      for (const b of it.group) {
+        const on = want.indexOf(optionLabel(b)) !== -1;
+        try { if (b.checked !== on) b.click(); } catch (e) {}
+      }
+      if (!it.group.some((b) => b.checked)) return 'That did not fit this field. Pick it on the form instead.';
+      drafts.delete(it.label);
+      if (keep) { await saveAnswer(question, want.join(', ')); return 'Filled and saved to your answers.'; }
+      return 'Filled.';
+    }
     const a = clean(value);
     if (!a) return 'Type your answer first.';
     const ok = await fillWith(it.el, a, question);
@@ -131,16 +145,51 @@
     marked.delete(t);
   }
 
+  // A list of tick boxes is ONE question ("Which scripting languages do you
+  // have experience with?"), not one field per option: the card read
+  // "PowerShell" over a box saying "Yes to tick it" (4 Dec, Virtu).
+  function boxGroup(el) {
+    if (!el || el.type !== 'checkbox') return null;
+    const doc = el.ownerDocument;
+    const set = el.closest('fieldset, [role="group"]');
+    let boxes = [];
+    if (el.name) {
+      const core = global.AutofillCore;
+      const sel = 'input[type="checkbox"][name="' + (core && core.escapeSelector ? core.escapeSelector(el.name) : el.name) + '"]';
+      boxes = Array.from((set || doc).querySelectorAll(sel));
+    }
+    if (boxes.length < 2 && set) boxes = Array.from(set.querySelectorAll('input[type="checkbox"]'));
+    if (boxes.length < 2) return null;
+    const legend = set && set.querySelector('legend, [class*="label" i], [class*="description" i]');
+    const question = clean(legend ? legend.textContent : (el.getAttribute('description') || ''));
+    return { boxes, question, wrapper: set || el.parentElement };
+  }
+  function optionLabel(box) {
+    const core = global.AutofillCore;
+    try { return clean(core && core.labelFor ? core.labelFor(box) : '') || clean(box.value); } catch (e) { return clean(box.value); }
+  }
+
   // Required fields still empty, plus fields the site marked invalid.
   function collect() {
     const items = [];
     const seen = new Set();
+    const grouped = new Set();
+    const add = (el, label) => {
+      const g = boxGroup(el);
+      if (g) {
+        if (g.boxes.some((b) => grouped.has(b))) return;
+        g.boxes.forEach((b) => { grouped.add(b); seen.add(b); });
+        items.push({ el: g.wrapper || el, box: el, group: g.boxes, label: g.question || clean(label) || 'Choose the options that apply' });
+        return;
+      }
+      seen.add(el);
+      items.push({ el, label });
+    };
     const V = global.ApplicationValidator;
     try {
       for (const m of (V && V.missingElements ? V.missingElements() : [])) {
         if (!m.el || seen.has(m.el)) continue;
-        seen.add(m.el);
-        items.push({ el: m.el, label: clean(m.label) || 'Required field' });
+        add(m.el, clean(m.label) || 'Required field');
       }
     } catch (e) {}
     try {
@@ -150,9 +199,8 @@
         if (seen.has(el) || !/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && el.getAttribute('role') !== 'combobox') continue;
         const r = el.getBoundingClientRect();
         if (r.width === 0 && r.height === 0) continue;
-        seen.add(el);
         const label = core && core.labelFor ? core.labelFor(el) : (el.getAttribute('aria-label') || el.name || '');
-        items.push({ el, label: clean(label) || 'Field the site says is wrong' });
+        add(el, clean(label) || 'Field the site says is wrong');
       }
     } catch (e) {}
     // A verification code's boxes are not form fields to fill: the code
@@ -168,20 +216,29 @@
     host.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483646;';
     const root = host.attachShadow({ mode: 'open' });
     root.innerHTML = '<style>'
-      + '.b{font:13px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111827;background:#fff;border:1px solid #e5e7eb;border-left:4px solid ' + RED + ';border-radius:8px;padding:10px 12px;width:320px;max-width:calc(100vw - 32px);box-sizing:border-box;box-shadow:0 4px 16px rgba(0,0,0,.12)}'
-      + '.h{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:600;margin-bottom:6px}'
-      + '.x{border:0;background:none;font-size:16px;line-height:1;cursor:pointer;color:#6b7280;padding:0 2px}'
-      + 'ul{list-style:none;margin:0;padding:0;max-height:340px;overflow:auto}'
-      + 'li{padding:4px 0 8px;border-bottom:1px solid #f3f4f6}li:last-child{border-bottom:0}'
-      + 'li button.q{all:unset;cursor:pointer;display:block;padding:3px 0;color:' + RED + ';text-decoration:underline}'
-      + '.r{display:flex;gap:6px;margin-top:4px}'
-      + '.r input,.r select{flex:1;min-width:0;font:inherit;color:#111827;background:#fff;border:1px solid #d1d5db;border-radius:6px;padding:4px 6px}'
-      + '.r button{font:inherit;font-weight:600;color:#fff;background:#4f46e5;border:0;border-radius:6px;padding:4px 10px;cursor:pointer}'
-      + '.r button:disabled{opacity:.6;cursor:default}'
-      + '.s{display:flex;align-items:center;gap:5px;margin-top:4px;color:#4b5563;font-size:12px}'
-      + '.m{margin-top:3px;font-size:12px;color:#4b5563}'
+      + ':host{all:initial}'
+      + '.b{font:13px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#111827;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:14px 16px;width:340px;max-width:calc(100vw - 32px);box-sizing:border-box;box-shadow:0 10px 30px rgba(17,24,39,.14)}'
+      + '.h{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px}'
+      + '.t{font-weight:600;font-size:14px}'
+      + '.brand{display:block;font-size:11px;font-weight:600;letter-spacing:0;color:' + ACCENT + ';margin-bottom:2px}'
+      + '.x{border:0;background:none;font-size:18px;line-height:1;cursor:pointer;color:#9ca3af;padding:2px 4px;border-radius:6px}.x:hover{color:#111827;background:#f3f4f6}'
+      + 'ul{list-style:none;margin:0;padding:0 2px 0 0;max-height:min(440px,calc(100vh - 120px));overflow:auto}'
+      + 'li{padding:10px 0;border-top:1px solid #f3f4f6}li:first-child{border-top:0;padding-top:0}'
+      + 'li .qh{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin:0 0 8px}li .qt{font-weight:500;color:#111827;margin:0;line-height:1.4}'
+      + 'li button.q{all:unset;flex:none;cursor:pointer;font-size:12px;color:' + ACCENT + ';white-space:nowrap}li button.q:hover{text-decoration:underline}'
+      + '.opts{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px}'
+      + '.opts label{display:inline-flex;align-items:center;gap:6px;border:1px solid #d1d5db;border-radius:999px;padding:4px 10px;cursor:pointer;font-size:12px;color:#374151;background:#fff}'
+      + '.opts label.on{border-color:' + ACCENT + ';background:#eef0ff;color:#1f2937}'
+      + '.opts input{margin:0;accent-color:' + ACCENT + '}'
+      + '.r{display:flex;gap:8px;align-items:stretch}'
+      + '.r input,.r select{flex:1;min-width:0;height:32px;box-sizing:border-box;font:inherit;color:#111827;background:#fff;border:1px solid #d1d5db;border-radius:8px;padding:0 10px}'
+      + '.r input:focus,.r select:focus{outline:2px solid ' + ACCENT + ';outline-offset:-1px;border-color:transparent}'
+      + '.r button{height:32px;box-sizing:border-box;font:inherit;font-weight:600;color:#fff;background:' + ACCENT + ';border:0;border-radius:8px;padding:0 16px;cursor:pointer}'
+      + '.r button:hover{filter:brightness(1.07)}.r button:disabled{opacity:.6;cursor:default}'
+      + '.s{display:flex;align-items:center;gap:6px;margin-top:8px;color:#6b7280;font-size:12px}.s input{margin:0;accent-color:' + ACCENT + '}'
+      + '.m{margin-top:4px;font-size:12px;color:#4b5563}.m:empty{display:none}'
       + '.ok{color:#15803d;font-weight:600}'
-      + '</style><div class="b"><div class="h"><span class="t"></span><button class="x" title="Close" aria-label="Close">×</button></div><ul></ul></div>';
+      + '</style><div class="b"><div class="h"><div><span class="brand">Job Genie</span><span class="t"></span></div><button class="x" title="Close" aria-label="Close">×</button></div><ul></ul></div>';
     box = root.querySelector('.b');
     root.querySelector('.x').addEventListener('click', () => { dismissed = true; clear(); });
     (document.body || document.documentElement).appendChild(host);
@@ -204,24 +261,32 @@
       setTimeout(() => { if (!collect().length) clear(); }, 5000);
       return;
     }
-    title.textContent = 'Job Genie: ' + items.length + (items.length === 1 ? ' field needs you' : ' fields need you');
+    title.textContent = items.length === 1 ? '1 question needs your answer' : items.length + ' questions need your answer';
     for (const it of items.slice(0, 12)) {
       const li = document.createElement('li');
+      const qt = document.createElement('p');
+      qt.className = 'qt';
+      const full = it.label;
+      qt.textContent = full.length > 200 ? full.slice(0, 197).replace(/\s+\S*$/, '') + '…' : full;
+      qt.title = full;
       const btn = document.createElement('button');
       btn.className = 'q';
-      btn.textContent = it.label.slice(0, 70);
-      btn.title = it.label;
+      btn.type = 'button';
+      btn.textContent = 'Show on page';
       btn.addEventListener('click', () => {
         try { it.el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
         try { it.el.focus({ preventScroll: true }); } catch (e) {}
       });
-      li.appendChild(btn);
+      const qh = document.createElement('div');
+      qh.className = 'qh';
+      qh.append(qt, btn);
+      li.appendChild(qh);
       li.appendChild(answerRow(it));
       list.appendChild(li);
     }
     if (items.length > 12) {
       const li = document.createElement('li');
-      li.textContent = '+' + (items.length - 12) + ' more, outlined in red';
+      li.textContent = (items.length - 12) + ' more are outlined in red on the form.';
       list.appendChild(li);
     }
   }
@@ -232,29 +297,58 @@
     const wrap = document.createElement('div');
     const row = document.createElement('div');
     row.className = 'r';
-    const choices = choicesOf(it.el);
+    // "On a scale of 1-10": the numbers to pick from, not a blank box.
+    const scale = /\b1\s*(?:-|–|to)\s*(5|10)\b|out of (5|10)\b/i.exec(it.label);
+    const choices = it.group ? null : (it.el.type === 'checkbox' ? ['Yes', 'No']
+      : (choicesOf(it.el) || (scale && it.el.tagName === 'INPUT' ? Array.from({ length: +(scale[1] || scale[2]) }, (_, i) => String(i + 1)) : null)));
     let input;
-    if (choices && choices.length) {
+    let opts = null;
+    if (it.group) {
+      // The form's own options, ticked here; Fill ticks the same on the form.
+      opts = document.createElement('div');
+      opts.className = 'opts';
+      const picked = new Set(String(drafts.get(it.label) || '').split('\n').filter(Boolean));
+      for (const b of it.group) {
+        const name = optionLabel(b);
+        const l = document.createElement('label');
+        const c = document.createElement('input');
+        c.type = 'checkbox';
+        c.value = name;
+        c.checked = picked.has(name) || b.checked;
+        l.classList.toggle('on', c.checked);
+        c.addEventListener('change', () => {
+          l.classList.toggle('on', c.checked);
+          drafts.set(it.label, Array.from(opts.querySelectorAll('input:checked')).map((x) => x.value).join('\n'));
+        });
+        l.append(c, document.createTextNode(name));
+        opts.appendChild(l);
+      }
+      input = { value: '', addEventListener() {}, setAttribute() {} };
+      Object.defineProperty(input, 'value', { get: () => Array.from(opts.querySelectorAll('input:checked')).map((x) => x.value).join('\n'), set() {} });
+    } else if (choices && choices.length) {
       input = document.createElement('select');
       const first = document.createElement('option');
-      first.value = ''; first.textContent = 'Choose...';
+      first.value = ''; first.textContent = 'Choose…';
       input.appendChild(first);
       for (const c of choices) { const o = document.createElement('option'); o.value = c; o.textContent = c; input.appendChild(o); }
     } else {
       input = document.createElement('input');
       input.type = 'text';
-      input.placeholder = it.el.type === 'checkbox' ? 'Yes to tick it' : 'Your answer';
+      input.placeholder = 'Type your answer';
     }
     input.setAttribute('aria-label', 'Answer for ' + it.label);
-    if (drafts.has(it.label)) input.value = drafts.get(it.label);
-    input.addEventListener('input', () => drafts.set(it.label, input.value));
-    input.addEventListener('change', () => drafts.set(it.label, input.value));
-    // Typing here never reaches the page's own key handlers.
-    input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); fill.click(); } });
+    if (!opts) {
+      if (drafts.has(it.label)) input.value = drafts.get(it.label);
+      input.addEventListener('input', () => drafts.set(it.label, input.value));
+      input.addEventListener('change', () => drafts.set(it.label, input.value));
+      // Typing here never reaches the page's own key handlers.
+      input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); fill.click(); } });
+    }
     const fill = document.createElement('button');
     fill.type = 'button';
     fill.textContent = 'Fill';
-    row.append(input, fill);
+    if (opts) { row.style.justifyContent = 'flex-end'; row.append(fill); }
+    else row.append(input, fill);
     const keep = document.createElement('label');
     keep.className = 's';
     const tick = document.createElement('input');
@@ -271,8 +365,42 @@
       msg.textContent = await answer(it, input.value, tick.checked);
       fill.disabled = false;
     });
+    if (opts) wrap.append(opts);
     wrap.append(row, keep, msg);
     return wrap;
+  }
+
+  // THE CARD NEVER COVERS THE FORM'S OWN BUTTONS (AVEVA Workday, 6 Dec
+  // 2026): sitting bottom-right it hid "Save and Continue", so neither you
+  // nor a click could reach it. It rises above any Next, Continue, Save,
+  // Review or Submit button it would overlap, and scrolls inside itself
+  // when that leaves it less room.
+  const ACTION = /^(?:next|continue|save and continue|save & continue|submit|submit application|review|apply|send application|weiter|suivant|siguiente|avanti)$/i;
+  /** How far up the card sits: above any button in its corner. */
+  function clearBottom(rects, vh, left) {
+    let bottom = 16;
+    for (const r of rects || []) {
+      if (!r || !r.width || !r.height || r.top >= vh || r.bottom <= 0) continue;
+      if (r.right < left || r.top < vh * 0.35) continue;
+      bottom = Math.max(bottom, Math.ceil(vh - r.top + 12));
+    }
+    return bottom;
+  }
+  function placeClear() {
+    if (!host || !host.isConnected) return;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 800;
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1200;
+    const width = Math.min(340, vw - 32);
+    const left = vw - 16 - width;
+    let rects = [];
+    try {
+      const btns = Array.from(document.querySelectorAll('[data-automation-id="pageFooterNextButton"], [data-automation-id="pageFooterBackButton"], button, input[type="submit"], [role="button"]'))
+        .filter((b) => !host.contains(b) && ((b.getAttribute('data-automation-id') || '').indexOf('pageFooter') === 0 || ACTION.test(String(b.innerText || b.textContent || b.value || b.getAttribute('aria-label') || '').trim())));
+      rects = btns.map((b) => b.getBoundingClientRect());
+    } catch (e) {}
+    const bottom = clearBottom(rects, vh, left);
+    host.style.bottom = bottom + 'px';
+    if (box) { box.style.maxHeight = Math.max(160, vh - bottom - 16) + 'px'; box.style.overflowY = 'auto'; }
   }
 
   function refresh() {
@@ -281,6 +409,7 @@
     const keep = new Set(items.map((i) => mark(i.el)));
     for (const t of Array.from(marked.keys())) if (!keep.has(t)) unmark(t);
     if (items.length || (host && host.isConnected)) render(items);
+    placeClear();
     if (!items.length) stopWatching();
     return items.length;
   }
@@ -306,6 +435,6 @@
     host = null; box = null; lastKey = '';
   }
 
-  global.JGFieldGuide = { show, refresh, clear };
+  global.JGFieldGuide = { show, refresh, clear, placeClear, clearBottom };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.JGFieldGuide;
 })(typeof window !== 'undefined' ? window : globalThis);

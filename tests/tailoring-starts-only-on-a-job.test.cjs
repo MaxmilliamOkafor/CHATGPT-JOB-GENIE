@@ -65,9 +65,9 @@ t('a file upload with nothing about a CV is not one', check('https://my.adp.com/
 t('the thank-you page after Submit is not tailored', check('https://job-boards.greenhouse.io/acme/jobs/8822832002/confirmation') === false
   && check('https://job-boards.greenhouse.io/acme/jobs/8822832002', '<h1>Thank you for applying to Acme!</h1>') === false);
 t('the next job\'s own page still is', check('https://job-boards.greenhouse.io/acme/jobs/8822839999', '<h1>GRC Analyst</h1><p>Thank you for your interest in Acme.</p>') === true);
-t('the start waits for a job page', /if \(!looksLikeJobPage\(\)\) \{[\s\S]{0,700}startOnJobPage\(\)/.test(src) && /async function triggerPopupExtractApply\(\) \{\s*if \(!looksLikeJobPage\(\)\) return;/.test(src));
+t('the start waits for a job page', /if \(!looksLikeJobPage\(\)\) \{[\s\S]{0,700}startOnJobPage\(\)/.test(src) && /async function triggerPopupExtractApply\(how\) \{\s*const nextStep = [^\n]*\n\s*if \(!\(await autoRunAllowed\(\)\)\) return;[^\n]*\n\s*if \(!looksLikeJobPage\(\)\) return;/.test(src));
 t('auto-trigger stays on by default', /return data\.autoTriggerEnabled !== false;/.test(fs.readFileSync(path.join(DIR, 'background.js'), 'utf8'))
-  && /<input type="checkbox" id="autoTriggerToggle" checked \/>/.test(fs.readFileSync(path.join(DIR, 'popup.html'), 'utf8')));
+  && /toggle\.checked = result\.autoTriggerEnabled !== false;/.test(fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8')));
 
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

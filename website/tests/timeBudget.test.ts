@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { oneNetworkRetry } from '../supabase/functions/_shared/fastTailoring';
 import { HARD_LIMIT_MS, keepAliveBody, overBudget, remainingMs, wantsKeepAlive } from '../supabase/functions/_shared/timeBudget';
 
 // "Request idle timeout limit (150s) reached" (Grafana Labs, 6 Nov).
@@ -21,10 +21,12 @@ describe('the tailoring run keeps to its time', () => {
     expect(keepAliveBody(true, 200, '{"tailoredResume":"x"}')).toBe('{"tailoredResume":"x"}');
     expect(JSON.parse('   \n ' + keepAliveBody(true, 200, '{"a":1}'))).toEqual({ a: 1 });
   });
-  it('every optional AI pass goes through the budget; the main call does not', () => {
-    const src = readFileSync(new URL('../supabase/functions/tailor-application/index.ts', import.meta.url), 'utf8');
-    expect((src.match(/await budgetFetch\(/g) || []).length).toBe(7);
-    expect(src).toContain('response = await fetch(apiConfig.endpoint, {');
-    expect(src).toContain('if (req.method === "OPTIONS" || !wantsKeepAlive(req.url)) return handleTailor(req);');
+  it('at most one network retry, with no retries for provider refusals', async () => {
+    let attempts = 0;
+    await expect(oneNetworkRetry(async () => { attempts++; throw new TypeError('network'); })).rejects.toThrow('network');
+    expect(attempts).toBe(2);
+    attempts = 0;
+    await expect(oneNetworkRetry(async () => { attempts++; throw new Error('HTTP 429'); })).rejects.toThrow('HTTP 429');
+    expect(attempts).toBe(1);
   });
 });

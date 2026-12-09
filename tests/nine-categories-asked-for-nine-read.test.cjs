@@ -53,29 +53,27 @@ console.log('\nAND THE SECONDARY GROUP IS A FALLBACK, NOT A MERGE');
   // a skill, and a chip for it can only ever read as a miss. They are
   // read only when the real skill buckets came back empty, which is the
   // case that used to 422.
-  t('  primary is tried first', /let allKeywords = PRIMARY\.flatMap/.test(src),
+  // Since 4 Dec 2026 the rule lives in _shared/keywordChecks.ts
+  // (combinedExtractedKeywords), with industry standards counted as skills.
+  const shared = fs.readFileSync(path.join(DIR, 'website', 'supabase', 'functions', '_shared', 'keywordChecks.ts'), 'utf8');
+  const fn = (shared.match(/export function combinedExtractedKeywords[\s\S]*?\n\}/) || [''])[0];
+  t('  primary is tried first', /combinedExtractedKeywords\(keywords\)/.test(src) && /const combined = primary\.flatMap/.test(fn),
     'the buckets are being merged unconditionally');
   t('  ...and secondary only when it is empty',
-    /if \(allKeywords\.length === 0\) \{[\s\S]{0,120}SECONDARY\.flatMap/.test(src),
+    /if \(combined\.length\) return combined;[\s\S]{0,40}return \[[^\]]*key_responsibilities/.test(fn) && !/'key_responsibilities'[^\n]*\];\s*\n\s*const combined/.test(fn),
     'responsibilities would become skills on every posting');
   t('  ...and the recovery is logged',
     /Primary buckets empty; recovered/.test(src), 'a silent change of source');
 }
 
-console.log('\nAND THE FAILURE MESSAGE NAMES THE REAL CAUSE');
+console.log('\nEMPTY MODEL BUCKETS USE THE POSTING, NEVER AN INVENTED STACK');
 {
-  // Two different failures wore the same sentence. "The model returned
-  // nothing" and "the model returned plenty and our filters removed all
-  // of it" need different answers: reload the posting, versus the
-  // posting genuinely is all benefits and logistics.
-  t('  what the model returned is counted before filtering',
-    /rawTotal \+= raw\.length/.test(src), 'the two cases cannot be told apart');
-  t('  ...and the message branches on it',
-    /rawTotal > 0[\s\S]{0,200}filtered out as boilerplate/.test(src),
-    'the posting is blamed for a filtering decision');
-  t('  the original message survives for the genuine case',
-    /It may hold no stated requirements, or the text may not have loaded fully/.test(src),
-    'the real empty case lost its explanation');
+  const {literalPostingTerms, postingInput} = require('../website/supabase/functions/_shared/postingText.ts');
+  const recovered = literalPostingTerms('Requirements: Build Python services on AWS. Benefits: dental cover and pension.');
+  t('  literal tools survive an empty model answer', recovered.includes('Python') && recovered.includes('AWS'), JSON.stringify(recovered));
+  t('  perks do not become fallback keywords', !recovered.some(term => /dental|pension/i.test(term)), JSON.stringify(recovered));
+  t('  a privacy-only page is still refused', postingInput('Privacy Notice: personal data is held in our recruitment database. Cookie Policy: manage consent.').noticeOnly);
+  t('  empty filtered buckets enter the fallback path', /if \(!result.total \|\| !hard.length\) return fallback\(\);/.test(src));
 }
 
 console.log('\nAND A REPLY THAT IS NOT AN OBJECT CANNOT READ AS NINE EMPTY BUCKETS');

@@ -69,7 +69,7 @@
     workday: {
       label: 'Workday',
       token: [],
-      api: (t) => { const w = workdayParts(t); return w ? 'https://' + w.host + '/wday/cxs/' + encodeURIComponent(w.tenant) + '/' + encodeURIComponent(w.site) + '/jobs' : ''; },
+      api: (t) => { const w = workdayParts(t); return w ? 'https://' + w.host + '/wday/cxs/' + encodeURIComponent(w.tenant.replace(/-/g, '_')) + '/' + encodeURIComponent(w.site) + '/jobs' : ''; },
       skip: [],
       post: true,
     },
@@ -112,7 +112,7 @@
     const w = workdayParts(token);
     const path = String(externalPath || '');
     if (!w || !/^\/job\//.test(path)) return '';
-    return 'https://' + w.host + '/wday/cxs/' + encodeURIComponent(w.tenant) + '/' + encodeURIComponent(w.site) + path;
+    return 'https://' + w.host + '/wday/cxs/' + encodeURIComponent(w.tenant.replace(/-/g, '_')) + '/' + encodeURIComponent(w.site) + path;
   }
   /** "Posted Today", "Posted 3 Days Ago", "Posted 30+ Days Ago", as a date. */
   function workdayPosted(text, now) {

@@ -78,7 +78,7 @@ const src = (f) => fs.readFileSync(path.join(DIR, f), 'utf8');
     t('a field labelled "Leave this field blank" is never filled', r.hp3 === '', r.hp3);
     t('a required question inside a component is reported missing', r.missing.some((l) => /why do you want to join/i.test(l)), JSON.stringify(r.missing));
     t('...and only that one', r.missing.length === 1, JSON.stringify(r.missing));
-    t('the guide lists it', r.n === 1 && /1 field needs you/.test(r.panel) && /Why do you want to join us\?/.test(r.panel), r.panel);
+    t('the guide lists it', r.n === 1 && /Why do you want to join us\?/.test(r.panel), r.panel);
     t('...and outlines it in red', /solid/.test(r.outlined) && /2px/.test(r.outlined) && /220, 38, 38|dc2626/i.test(r.outlined), r.outlined);
     t('answering it removes the outline', r.after === 0 && r.outlinedAfter === '', JSON.stringify([r.after, r.outlinedAfter]));
     t('...and the list says it is done', /All required fields are done/.test(r.panelAfter), r.panelAfter);

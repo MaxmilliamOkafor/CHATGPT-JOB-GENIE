@@ -63,7 +63,7 @@ const LETTER = ['Maxmilliam Okafor', 'Senior Data Analyst', 'Dublin, Ireland  | 
   t('the text a parser reads is the same with or without the signature', signed.text === unsignedText, signed.text.slice(-40) + ' vs ' + unsignedText.slice(-40));
   t('the name is printed in capitals, and still reads as the name', /<w:caps\/>[\s\S]*?Maxmilliam Okafor/.test(d.xml) && signed.text.startsWith('Maxmilliam Okafor'), signed.text.slice(0, 40));
   t('the job title sits under the name', signed.text.split('\n')[1] === 'Senior Data Analyst', signed.text.split('\n')[1]);
-  t('one contact item per line, as a business letter', /\nDublin, Ireland\n\+353 087 426 1508\nmaxokafordev@gmail.com\n/.test(signed.text), signed.text.split('\n').slice(2, 5).join(' / '));
+  t('one contact item per line, as a business letter', /\nDublin, Ireland\n\+353 87 426 1508\nmaxokafordev@gmail.com\n/.test(signed.text), signed.text.split('\n').slice(2, 5).join(' / '));
   t('the block letter has no hairline under the header', !/<w:pBdr>/.test(d.xml), 'border found');
 
   // sizes and the unsigned letter
@@ -113,7 +113,7 @@ const LETTER = ['Maxmilliam Okafor', 'Senior Data Analyst', 'Dublin, Ireland  | 
   const html = fs.readFileSync(path.join(DIR, 'popup.html'), 'utf8');
   t('Settings has the template and signature panel', /id="letterStyleSetting"/.test(html) && /<script src="letter-style.js"><\/script>/.test(html), 'missing');
   const ls = fs.readFileSync(path.join(DIR, 'letter-style.js'), 'utf8');
-  t('type, draw and upload, with size, alignment and accent', /\['type', 'Type'\], \['draw', 'Draw'\], \['upload', 'Upload'\]/.test(ls) && /\['S', 'S'\], \['M', 'M'\], \['L', 'L'\]/.test(ls) && /type: 'color'/.test(ls), 'missing');
+  t('type, draw and upload, with size, alignment and accent', /\['type', 'Type'\], \['draw', 'Draw'\], \['upload', 'Upload'\]/.test(ls) && /\['S', 'Small'\], \['M', 'Medium'\], \['L', 'Large'\]/.test(ls) && /type: 'color'/.test(ls), 'missing');
   t('the script fonts ship with the extension, with their licence', ['GreatVibes-Regular.woff2', 'Allura-Regular.woff2', 'AlexBrush-Regular.woff2', 'OFL.txt'].every((f) => fs.existsSync(path.join(DIR, 'fonts', f))), 'missing font');
   t('every letter builder reads the saved style', /jg_letter_style/.test(fs.readFileSync(path.join(DIR, 'docx-generator.js'), 'utf8')) && /getLetterStyle/.test(fs.readFileSync(path.join(DIR, 'content.js'), 'utf8')), 'not wired');
 

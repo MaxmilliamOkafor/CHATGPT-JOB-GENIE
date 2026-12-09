@@ -1,5 +1,7 @@
 import { evidencePhraseAppears } from "./documentChecks.ts";
 import { canonicalToolNames } from "./cvFinalQuality.ts";
+import { handsOnTerm, jobProofFor } from './decemberRules.ts';
+import { coreRequirements } from './postingText.ts';
 /**
  * THE SUMMARY IS THE LINE THAT DECIDES WHETHER THE REST IS READ.
  *
@@ -43,13 +45,19 @@ export interface SummaryContext {
   targetTitle: string;
   /** Requirement phrases in the posting's own wording. */
   requirements: string[];
+  /** Mandatory core block terms rank ahead of frequency elsewhere in the posting. */
+  coreRequirementTerms?: string[];
   /** Bullet lines from PROFESSIONAL EXPERIENCE (leading "- " optional). */
   experienceBullets: string[];
   /** Original profile bullets, preferred for outcome prose and verbatim figures. */
   outcomeBullets?: string[];
-  outcomeRoles?: { title: string; bullets: string[] }[];
+  outcomeRoles?: { title: string; company?: string; bullets: string[] }[];
+  /** Projects and education can support an area; the Skills line is deliberately absent. */
+  supportingEvidence?: string[];
+  /** Role text used only to recognise relevant work areas, never as candidate evidence. */
+  posting?: string;
   /** Employment dates used only to calculate the summary's evidenced year span. */
-  roleDates?: Array<{ startDate?: string; endDate?: string; start_date?: string; end_date?: string; dates?: string }>;
+  roleDates?: Array<{ startDate?: string; endDate?: string; start_date?: string; end_date?: string; dates?: string; title?: string; employmentType?: string }>;
   /** Optional deterministic date for tests and document regeneration. */
   asOf?: string;
   /** Employer names, so they can never appear. */
@@ -153,6 +161,60 @@ const hasWord = (haystack: string, needle: string) =>
 
 
 const stripBullet = (line: string) => line.replace(/^\s*[-•*]\s*/, "").trim();
+
+/**
+ * An area named in the summary must be shown by experience, projects or
+ * education. A few capabilities are shown under another name: Kubernetes
+ * through EKS, CI/CD through the pipeline tools.
+ */
+const AREA_ALIASES: Record<string, RegExp> = {
+  kubernetes: /\b(?:kubernetes|eks|aks|gke|k8s|helm)\b/i,
+  "ci/cd": /\b(?:ci\/cd|github actions|jenkins|argocd|build pipeline)\b/i,
+  apis: /\b(?:apis?|rest|graphql)\b/i,
+  api: /\b(?:apis?|rest|graphql)\b/i,
+  "regulatory reporting": /\bregulatory (?:data|reporting|submissions?|feeds?)\b/i,
+  "credit risk reporting": /\bcredit risk reporting\b/i,
+  "platform engineering": /\b(?:terraform|helm|kubernetes|eks|platform)\b/i,
+  "developer productivity": /\b(?:developer productivity|deployment|diagnostics|build pipeline)\b/i,
+};
+export function areaEvidenced(evidence: string, area: string): boolean {
+  const term = String(area || "").trim().replace(/[.]+$/, "");
+  if (!term) return true;
+  const alias = AREA_ALIASES[term.toLowerCase()];
+  if (alias && alias.test(evidence)) return true;
+  return hasWord(evidence, term) || evidencePhraseAppears(evidence, term);
+}
+
+/** Areas a summary's opening names: "in X", "across X", "with X", "Combines hands-on X with Y". */
+export function namedAreas(summary: string): string[] {
+  const text = String(summary || "");
+  const out: string[] = [];
+  const split = (raw: string) => raw.split(/\s*,\s*|\s+and\s+/).map((t) => t.replace(/^(?:hands-on|strong|deep|proven)\s+/i, "").replace(/\s+(?:delivery|work|experience)$/i, "").trim()).filter((t) => t && t.split(/\s+/).length <= 4);
+  const first = text.split(/(?<!\d)\.(?!\d)/)[0] || "";
+  const opening = /\byears of experience\s+(?:in|across|with)\s+(.+?)(?:,\s+at\s+|\s+at\s+|$)/i.exec(first) || /\bexperience\s+(?:in|across)\s+(.+?)(?:,\s+at\s+|\s+at\s+|$)/i.exec(first);
+  if (opening) out.push(...split(opening[1]));
+  for (const m of text.matchAll(/\bCombines\s+(?:hands-on\s+)?(.+?)\s+with\s+([^.]+)\./gi)) out.push(...split(m[1]), ...split(m[2]));
+  for (const m of text.matchAll(/\bHands-on experience (?:in|with)\s+([^.]+)\./gi)) out.push(...split(m[1]));
+  for (const m of text.matchAll(/\bwith strengths in\s+([^.]+)\./gi)) out.push(...split(m[1]));
+  return [...new Set(out)];
+}
+
+/** Vague endings that replace a bullet's concrete result. */
+export const VAGUE_ENDING = /\b(?:for improved accuracy|improving (?:operational )?efficiency|ensuring compliance|ensuring timely submissions|for better (?:results|outcomes)|significantly improving|improving (?:performance|user satisfaction)|user satisfaction|driving (?:business )?value|enhancing (?:overall )?performance)\b/i;
+
+const NUMBER_WORD = /\b(?:\d[\d,.]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty|single|billions?|millions?|daily|every)\b/gi;
+/** Every figure and concrete result of the source bullet survives in the reworded sentence. */
+export function keepsFigures(sentence: string, source: string): boolean {
+  const have = new Set((String(sentence).match(NUMBER_WORD) || []).map((w) => w.toLowerCase()));
+  return (String(source).replace(/\s*\([^)]*\)\s*\.?$/, "").match(NUMBER_WORD) || []).every((w) => have.has(w.toLowerCase()));
+}
+
+/** Internships do not count towards years unless the posting asks for internship experience. */
+export function isInternshipRole(role: { title?: string; employmentType?: string } | undefined): boolean {
+  const title = String(role?.title || "");
+  if (/\bintern(?:ship)?\b/i.test(title)) return true;
+  return /intern/i.test(String(role?.employmentType || "")) && /\b(?:junior|trainee|graduate|placement|apprentice|summer|student)\b/i.test(title);
+}
 
 /* ------------------------------------------------------------------ *
  * Held title selection
@@ -356,9 +418,10 @@ const joinScope = (terms: string[]) =>
 const BEFORE_AFTER = /\bfrom\s+[^,;.]*?\d[^,;.]*?\bto\b[^,;.]*/i;
 const BEFORE_AFTER_WORDS =
   /\bfrom\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty)\b[^,;.]*?\bto\b[^,;.]*/i;
+const ANY_BEFORE_AFTER = /\bfrom\b[^.]*\bto\b/i;
 const MAGNITUDE = /(?:[$£€]\s?\d|\b(?:GBP|EUR|USD)\s?\d|\d+(?:\.\d+)?\s?(?:bn|billion|m\b|million|k\b|thousand|tb|pb))/i;
 const PERCENT = /\d+(?:\.\d+)?\s?%|\bper\s?cent\b/i;
-const COUNT = /\b\d[\d,]*\b/;
+const COUNT = /\b(?:\d[\d,]*|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|sixty)\b/i;
 
 export type OutcomeRank = 0 | 1 | 2 | 3 | 4;
 
@@ -378,9 +441,9 @@ export function outcomeClause(line: string): string {
   const figure = (t: string) => rankOutcome(t) > 0;
   // Prefer the sentence/segment holding the figure, never splitting a decimal.
   const segments = s.split(/(?<!\d)[.;](?!\d)\s+/).map((seg) => seg.trim()).filter(Boolean);
-  const withFigure = segments.find(figure) || s;
+  const withFigure = ANY_BEFORE_AFTER.test(s) ? s : (segments.find(figure) || s);
   let clause = withFigure;
-  if (clause.length > 110) {
+  if (clause.length > 110 && !ANY_BEFORE_AFTER.test(clause)) {
     const commaParts = clause.split(/,\s+/);
     for (let i = commaParts.length; i > 0; i--) {
       const candidate = commaParts.slice(0, i).join(", ");
@@ -396,7 +459,7 @@ export function outcomeClause(line: string): string {
 const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
 const upperFirst = (s: string) => (/^[a-z]/.test(s) ? s[0].toUpperCase() + s.slice(1) : s);
 
-const ACTION_OPENING = /^(?:served|authored|gave|brought|ended|enabled|achieved|automated|built|created|cut|delivered|designed|developed|directed|drove|enabled|established|generated|implemented|improved|increased|launched|led|managed|migrated|optimised|reduced|replaced|resolved|scaled|streamlined|transformed|saved|supported|owned|rebuilt|re-engineered|processed|maintained|deployed|introduced|trained|coached|mentored|presented|negotiated|standardised|consolidated|grew|expanded|recovered|halved|doubled|tripled)\b/i;
+const ACTION_OPENING = /^(?:served|authored|gave|brought|ended|enabled|achieved|automated|built|created|cut|delivered|designed|developed|directed|drove|enabled|established|generated|implemented|improved|increased|launched|led|managed|migrated|optimised|reduced|replaced|resolved|scaled|streamlined|transformed|saved|supported|owned|rebuilt|re-engineered|processed|maintained|deployed|introduced|trained|coached|mentored|presented|negotiated|standardised|consolidated|conducted|analysed|analyzed|grew|expanded|recovered|halved|doubled|tripled)\b/i;
 const FRAGMENT_OPENING = /^[^,.;]{2,50},\s+(?:cutting|reducing|increasing|improving|replacing|saving|delivering|supporting|processing)\b/i;
 const FINITE_PARTICIPLE: Record<string, string> = {
   cutting: "Cut",
@@ -418,7 +481,7 @@ const finiteOpening = (clause: string) => clause.replace(
 /** Outcome prose must open with a finite action verb, never a noun-plus-participle fragment. */
 export function isGrammaticalOutcome(clause: string): boolean {
   const text = stripBullet(clause);
-  return ACTION_OPENING.test(text) && !FRAGMENT_OPENING.test(text);
+  return ACTION_OPENING.test(text);
 }
 
 /**
@@ -438,14 +501,14 @@ export function endsAtNaturalBreak(original: string, cut: string): boolean {
 /** Trims a clause at its own comma boundaries, never dropping the figure, never mid-list. */
 export function shortenClause(clause: string, maxLen: number): string {
   const out = shortenClauseAtBoundaries(clause, maxLen);
-  if (endsAtNaturalBreak(clause, out)) return out;
+  if (endsAtNaturalBreak(clause, out) && (!ANY_BEFORE_AFTER.test(clause) || ANY_BEFORE_AFTER.test(out))) return out;
   // Back to the last natural break before the cut that keeps the figure,
   // else the whole clause: a longer line beats a broken one.
   const text = clause.trim().replace(/\s*\([^)]*\)\s*$/, "");
-  const words = out.trim().split(/\s+/);
+  const words = text.trim().split(/\s+/);
   for (let n = words.length - 1; n >= 4; n--) {
     const candidate = words.slice(0, n).join(" ").replace(/[,;]+$/, "");
-    if (text.startsWith(candidate) && endsAtNaturalBreak(text, candidate) && rankOutcome(candidate) > 0) return candidate;
+    if (text.startsWith(candidate) && endsAtNaturalBreak(text, candidate) && rankOutcome(candidate) > 0 && (!ANY_BEFORE_AFTER.test(clause) || ANY_BEFORE_AFTER.test(candidate))) return candidate;
   }
   return text;
 }
@@ -483,6 +546,12 @@ function shortenClauseAtBoundaries(clause: string, maxLen: number): string {
       if (rankOutcome(candidate) > 0) grammatical = candidate;
     }
     if (grammatical.length <= maxLen) return grammatical;
+  }
+  const transitions = [...text.matchAll(/\b(?:cutting|reducing|increasing|improving|replacing|saving|delivering|supporting|processing)\s+[^,;]*\bfrom\b[^,;]*\bto\b[^,;]*/gi)];
+  const transition = transitions.at(-1);
+  if (transition) {
+    const candidate = finiteOpening(transition[0].replace(/[,;:\-]+$/, ""));
+    if (candidate.length <= maxLen && isGrammaticalOutcome(candidate)) return candidate;
   }
   const parts = text.split(/,\s+/);
   // Prefer the longest leading run that keeps the figure.
@@ -543,7 +612,7 @@ function shortenClauseAtBoundaries(clause: string, maxLen: number): string {
       while (DANGLING.test(candidate)) candidate = candidate.replace(DANGLING, "");
       if (candidate.length > maxLen) continue;
       candidate = finiteOpening(candidate);
-      if (rankOutcome(candidate) > 0 && candidate.length > 12 && isGrammaticalOutcome(candidate)) return candidate;
+      if (rankOutcome(candidate) > 0 && (!ANY_BEFORE_AFTER.test(clause) || ANY_BEFORE_AFTER.test(candidate)) && candidate.length > 12 && isGrammaticalOutcome(candidate)) return candidate;
     }
   }
 
@@ -564,7 +633,9 @@ function shortenClauseAtBoundaries(clause: string, maxLen: number): string {
 /** Posting responsibilities for summary ranking only, not the ATS denominator. */
 export function summaryRequirements(requirements: string[], posting: string): string[] {
   const responsibilities = ["client", "pre-sales", "workshop", "handover", "stakeholder", "delivery", "presentation", "consulting"];
-  return [...new Set([...requirements, ...responsibilities.filter((term) => evidencePhraseAppears(posting, term))])];
+  const core = coreRequirements(posting);
+  return [...new Set([...requirements, ...responsibilities.filter((term) => evidencePhraseAppears(posting, term))])].filter(handsOnTerm)
+    .sort((a, b) => Number(evidencePhraseAppears(core, b)) - Number(evidencePhraseAppears(core, a)));
 }
 
 export function pickOutcomes(experienceBullets: string[], requirements: string[] = [], roles: { title: string; bullets: string[] }[] = [], targetTitle = ""): string[] {
@@ -658,9 +729,28 @@ export function findViolations(summary: string, ctx: SummaryContext): string[] {
   const outcomeSentence = sentences[sentences.length - 1] || "";
   if (ctx.jobAppliedFor) {
     const normal = (s: string) => canonicalToolNames(stripBullet(s)).replace(/[.]+$/, "").trim();
+    const words = text.split(/\s+/).filter(Boolean).length;
+    if (words < 60) problems.push(words < 55 ? "under 55 words" : "under 60 words");
+    if (words > 90) problems.push("over 90 words");
+    if (sentences.length < 3 || sentences.length > 4) problems.push("not 3 to 4 sentences");
     const built = buildJobSummary(ctx);
-    if (text !== built) problems.push("does not use the closest evidenced field and CV achievement");
-    if (!ctx.experienceBullets.some((b) => normal(b) === normal(outcomeSentence))) problems.push("achievement not in this CV");
+    if (text !== built) problems.push("does not use the closest evidenced field and CV achievements");
+    const evidence = [...ctx.experienceBullets, ...(ctx.outcomeBullets || []), ...(ctx.supportingEvidence || [])].join("\n");
+    const sourceEvidence = [...(ctx.outcomeBullets?.length ? ctx.outcomeBullets : ctx.experienceBullets), ...(ctx.supportingEvidence || [])].join("\n");
+    for (const area of namedAreas(text)) {
+      if (!areaEvidenced(sourceEvidence, area)) problems.push(`area not evidenced outside Skills: ${area}`);
+    }
+    void evidence;
+    if (VAGUE_ENDING.test(text)) problems.push("vague ending replaces a concrete result");
+    const sources = (ctx.outcomeBullets?.length ? ctx.outcomeBullets : ctx.experienceBullets).map(stripBullet);
+    for (const sentence of sentences.slice(1)) {
+      const words = new Set(tokens(sentence));
+      const best = sources.map((b) => ({ b, overlap: tokens(b).filter((w) => words.has(w)).length / Math.max(1, tokens(sentence).length) }))
+        .sort((a, b) => b.overlap - a.overlap)[0];
+      if (best && best.overlap >= 0.5 && !keepsFigures(sentence, best.b)) { problems.push("achievement lost a figure from its bullet"); break; }
+    }
+    const openings = sentences.map((sentence) => sentence.split(/\s+/).slice(0, 3).join(" ").toLowerCase());
+    if (new Set(openings).size !== openings.length) problems.push("repeated sentence opening");
     return problems;
   }
   if (!outcomeSentence.includes(";")) problems.push("outcomes not joined with a semicolon");
@@ -772,7 +862,10 @@ function datePoint(raw: unknown): number | null {
 }
 
 /** Complete years spanned by the CV's own dates; no profile total is inferred. */
-export function yearsFromRoleDates(roles: SummaryContext["roleDates"] = [], asOf?: string): number | null {
+export function yearsFromRoleDates(roles: SummaryContext["roleDates"] = [], asOf?: string, posting = ""): number | null {
+  const countInternships = /\bintern(?:ship)?s?\b[^.]{0,40}\bexperience\b|\bexperience\b[^.]{0,40}\bintern(?:ship)?s?\b/i.test(posting);
+  const counted = (roles || []).filter((role) => countInternships || !isInternshipRole(role));
+  roles = counted.length ? counted : roles;
   const starts: number[] = [];
   const ends: number[] = [];
   let hasCurrentRole = false;
@@ -798,44 +891,106 @@ export function yearsFromRoleDates(roles: SummaryContext["roleDates"] = [], asOf
 
 function applicationOpener(ctx: SummaryContext, strengths: string[]): string {
   const role = pickHeldTitle(ctx.heldTitles, ctx.targetTitle, ctx.currentTitle);
-  const years = yearsFromRoleDates(ctx.roleDates, ctx.asOf);
+  const years = yearsFromRoleDates(ctx.roleDates, ctx.asOf, ctx.posting || "");
   const employers = [...new Set((ctx.employers || []).map((e) => e.trim()).filter(Boolean))];
-  if (!role || years === null || strengths.length < 2 || !employers.length) return "";
-  return `${role} with ${years}+ years of experience across ${joinScope(strengths)}, at ${joinScope(employers)}.`;
+  if (!role || strengths.length < 2) return "";
+  const span = years === null ? "with experience" : `with ${years}+ years of experience`;
+  return `${role} ${span} across ${joinScope(strengths)}${employers.length ? `, at ${joinScope(employers)}` : ""}.`;
 }
 
-/** Field fit wins over scale and recency; no achievement is taken from a removed bullet. */
+/** Three to four evidence-led sentences, ranked by the job family rather than recency alone. */
 export function buildJobSummary(ctx: SummaryContext): string {
-  const fieldPatterns: Array<{ title: RegExp; evidence: RegExp; field: string }> = [
-    { title: /security|cyber|infosec/i, evidence: /security|incident|vulnerabilit|threat|access control|iso 27001/i, field: "IT security" },
-    { title: /data|analytics|business intelligence/i, evidence: /data|analytics|reporting|warehouse|pipeline|power bi|tableau/i, field: "data analysis" },
-    { title: /machine learning|artificial intelligence|\bAI\b/i, evidence: /machine learning|NLP|PyTorch|artificial intelligence|\bAI\b/i, field: "machine learning" },
-    { title: /cloud|infrastructure|devops/i, evidence: /cloud|infrastructure|terraform|AWS|Azure|provision/i, field: "cloud infrastructure" },
-  ];
-  const bullets = ctx.experienceBullets.map(stripBullet).filter(Boolean);
-  const target = fieldPatterns.find((f) => f.title.test(ctx.targetTitle) && bullets.some((b) => f.evidence.test(b)));
-  const field = target?.field || deriveField(ctx.heldTitles, ctx.targetTitle, ctx.currentTitle, ctx.field);
-  const ranked = bullets.map((bullet, index) => ({
-    bullet, index,
-    fieldFit: target?.evidence.test(bullet) ? 1 : 0,
-    requirements: ctx.requirements.filter((r) => evidencePhraseAppears(bullet, r)).length,
-  })).filter((b) => isGrammaticalOutcome(b.bullet))
-    .sort((a, b) => b.fieldFit - a.fieldFit || b.requirements - a.requirements || a.index - b.index);
-  if (!field || !ranked.length) return "";
-  const relevant = target ? ranked.filter((b) => b.fieldFit).map((b) => b.bullet) : ranked.map((b) => b.bullet);
-  const rankedTerms = ctx.requirements.map((term, index) => ({ term, index, fit: bullets.filter((b) => evidencePhraseAppears(b, term)).length }))
-    .sort((a, b) => b.fit - a.fit || a.index - b.index).map((t) => t.term);
-  // The achievement stays field-specific, but the opener may use evidenced
-  // posting skills from the whole CV. Restricting both to the achievement's
-  // field discarded real AWS/Terraform evidence on a security application.
-  const strengths = evidencedRequirements(rankedTerms, bullets, 3).map(canonicalToolNames);
-  const openerStrengths = strengths.map((strength) => ctx.requirements.find((term) => term.toLowerCase() === strength.toLowerCase()) || strength);
-  const opener = applicationOpener(ctx, openerStrengths);
+  // Saved profile bullets are the source: a reworded CV bullet can lose its
+  // figures ("four conflicting sources" became "for improved accuracy").
+  const saved = (ctx.outcomeBullets || []).map(stripBullet).filter(Boolean);
+  const restore = (line: string) => {
+    const words = new Set(tokens(line));
+    const best = saved.map((b) => ({ b, overlap: tokens(b).filter((w) => words.has(w)).length / Math.max(1, tokens(line).length) }))
+      .sort((x, y) => y.overlap - x.overlap)[0];
+    return best && best.overlap >= 0.35 && (!keepsFigures(line, best.b) || VAGUE_ENDING.test(line)) ? best.b : line;
+  };
+  const sourceLines = [...new Set(ctx.experienceBullets.length ? ctx.experienceBullets.map(stripBullet).map(restore) : saved)];
+  const bullets = sourceLines.map(stripBullet).map((b) => b.replace(/\s*\([^)]*\)\s*\.?\s*$/, '.').replace(/\.\.$/, '.')).filter(Boolean);
+  const evidence = [...bullets, ...saved, ...(ctx.supportingEvidence || [])].join("\n");
+  const kinds = jobProofFor(ctx.targetTitle);
+  const finance = kinds.some((item) => item.kind === 'finance');
+  const platform = kinds.some((item) => item.kind === 'platform');
+  const domainAreas = finance
+    ? [
+        /credit risk/i.test(evidence) ? 'credit risk reporting' : '',
+        /regulatory/i.test(evidence) ? 'regulatory reporting' : '',
+        /IFRS 9/i.test(evidence) ? 'IFRS 9' : '',
+      ].filter(Boolean)
+    : platform
+      ? [
+          /CI\/CD|GitHub Actions|Jenkins|ArgoCD/i.test(evidence) ? 'CI/CD' : '',
+          /Terraform|Helm|Kubernetes|platform/i.test(evidence) ? 'platform engineering' : '',
+          /developer productivity|DevEx/i.test(ctx.targetTitle + '\n' + (ctx.posting || '') + '\n' + ctx.requirements.join('\n')) && /deployment|diagnostics|developer|pipeline|productivity/i.test(evidence) ? 'developer productivity' : '',
+        ].filter(Boolean)
+      : [];
+  const rankedTerms = ctx.requirements.map((term, index) => ({
+    term, index,
+    core: ctx.coreRequirementTerms?.some((t) => t.toLowerCase() === term.toLowerCase()) ? 1 : 0,
+    fit: bullets.filter((b) => areaEvidenced(b, term)).length,
+  })).sort((a, b) => b.core - a.core || b.fit - a.fit || a.index - b.index).map((t) => t.term);
+  const seen = new Set<string>();
+  const evidenced = rankedTerms.filter((raw) => {
+    const term = (raw || '').trim();
+    if (!term || term.length < 2 || term.length > 40 || NOT_A_STRENGTH.test(term) || seen.has(term.toLowerCase())) return false;
+    if (!areaEvidenced(evidence, term)) return false;
+    seen.add(term.toLowerCase());
+    return true;
+  }).slice(0, 3).map((t) => (t.length > 3 && t === t.toUpperCase() ? t : t)).map(canonicalToolNames);
+  const strengths = (domainAreas.length >= 2 ? domainAreas : evidenced).slice(0, 3);
+  const opener = applicationOpener(ctx, strengths);
+  const field = finance && domainAreas.length ? 'credit risk and regulatory reporting' : deriveField(ctx.heldTitles, ctx.targetTitle, ctx.currentTitle, ctx.field);
   const lead = opener || (strengths.length >= 2
     ? `Background in ${field}, with strengths in ${strengths[0]} and ${strengths[1]}.`
     : `Background in ${field}.`);
-  // Keep the entire CV achievement, including its context and exact figures.
-  return `${lead} ${canonicalToolNames(ranked[0].bullet).replace(/[.]+$/, "")}.`;
+  if (!field || !bullets.length) return lead;
+
+  const ranked = bullets.map((bullet, index) => {
+    let family = kinds.some((item) => item.proof.test(bullet)) ? 30 : 0;
+    if (finance && /credit risk/i.test(bullet)) family += 100;
+    else if (finance && /IFRS 9/i.test(bullet)) family += 90;
+    else if (finance && /regulatory/i.test(bullet)) family += 80;
+    return {
+      bullet, index, family,
+      requirements: ctx.requirements.filter((r) => areaEvidenced(bullet, r)).length,
+      figure: rankOutcome(bullet),
+    };
+  }).filter((item) => isGrammaticalOutcome(item.bullet) && !VAGUE_ENDING.test(item.bullet))
+    .sort((a, b) => b.family - a.family || b.requirements - a.requirements || b.figure - a.figure || a.index - b.index);
+  const relevant = kinds.length ? ranked.filter((item) => item.family >= 30) : ranked;
+  const pool = (kinds.length && relevant.length
+    ? [...relevant, ...ranked.filter((item) => item.family < 30 && item.requirements > 0)]
+    : ranked).slice(0, 6);
+  if (!pool.length) return lead;
+
+  // Each achievement is the whole saved bullet: every figure and concrete
+  // result stays. Combinations are tried in relevance order until the
+  // summary is 60 to 90 words in 3 to 4 sentences.
+  const sentence = (bullet: string) => `${upperFirst(bullet.replace(/[.;]+$/, ''))}.`;
+  const wordCount = (text: string) => text.split(/\s+/).filter(Boolean).length;
+  const sentenceCount = (text: string) => text.split(/(?<!\d)\.(?!\d)/).filter((part) => part.trim()).length;
+  const fits = (text: string) => wordCount(text) >= 60 && wordCount(text) <= 90 && sentenceCount(text) >= 3 && sentenceCount(text) <= 4;
+  const combos: number[][] = [];
+  for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) combos.push([i, j]);
+  for (let i = 0; i < pool.length; i++) for (let j = i + 1; j < pool.length; j++) for (let k = j + 1; k < pool.length; k++) combos.push([i, j, k]);
+  for (let i = 0; i < pool.length; i++) combos.push([i]);
+  combos.sort((a, b) => a.reduce((x, y) => x + y, 0) / a.length - b.reduce((x, y) => x + y, 0) / b.length || a.length - b.length);
+  const attempts = combos.map((combo) => [lead, ...combo.map((i) => sentence(pool[i].bullet))].join(' ').replace(/\s+/g, ' ').trim());
+  const exact = attempts.find(fits);
+  if (exact) return exact;
+  // Only when no whole-bullet pairing fits are clauses shortened, never below their figures.
+  for (const budget of [140, 115, 95]) {
+    for (const count of [2, 3]) {
+      const text = [lead, ...pool.slice(0, count).map((item) => `${upperFirst(shortenClause(outcomeClause(item.bullet), budget))}.`)].join(' ').replace(/\s+/g, ' ').trim();
+      if (fits(text) && pool.slice(0, count).every((item) => keepsFigures(text, item.bullet))) return text;
+    }
+  }
+  const usable = attempts.filter((text) => wordCount(text) <= 90).sort((a, b) => wordCount(b) - wordCount(a));
+  return usable[0] || attempts[0] || lead;
 }
 
 
@@ -847,10 +1002,11 @@ export function buildJobSummary(ctx: SummaryContext): string {
 export function enforceSummaryShape(
   summary: string,
   ctx: SummaryContext,
-): { summary: string; rebuilt: boolean; violations: string[] } {
-  const violations = findViolations(summary, ctx);
-  if (violations.length === 0) return { summary: (summary || "").trim(), rebuilt: false, violations };
+): { summary: string; rebuilt: boolean; violations: string[]; originalViolations: string[] } {
+  const originalViolations = findViolations(summary, ctx);
+  if (originalViolations.length === 0) return { summary: (summary || "").trim(), rebuilt: false, violations: [], originalViolations };
   const rebuilt = buildSummary(ctx);
-  if (!rebuilt) return { summary: (summary || "").trim(), rebuilt: false, violations };
-  return { summary: rebuilt, rebuilt: true, violations };
+  if (!rebuilt) return { summary: (summary || "").trim(), rebuilt: false, violations: originalViolations, originalViolations };
+  // The violations returned are those of the summary returned, never the draft's.
+  return { summary: rebuilt, rebuilt: true, violations: findViolations(rebuilt, ctx), originalViolations };
 }

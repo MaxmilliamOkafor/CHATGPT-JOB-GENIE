@@ -18,7 +18,8 @@ const SPEC=[
   ['linkedinAutoSubmitToggle','linkedin_autosubmit_enabled','linkedin-autofill.js'],
   ['followupEnabledToggle','followup_enabled',null],
   ['followupAttachToggle','followup_attach_enabled',null],
-  ['workdayAutoToggle','workday_auto_enabled','background.js'],
+  ['autoTriggerToggle','autoTriggerEnabled','content.js'],
+  ['workdayAutofillToggle','autofill_enabled','autofill-controller.js'],
 ];
 for(const [id,key,owner] of SPEC){
   t(id+': present in popup.html', html.includes('id="'+id+'"'));
@@ -46,5 +47,25 @@ t('followup_attach_enabled is acted on', js.includes('followup_attach_enabled'))
 // auto-submit must depend on auto-advance
 t('auto-submit requires auto-advance', js.includes('Turn on Auto-advance first'));
 t('turning auto-advance off clears auto-submit', js.includes('patch.linkedin_autosubmit_enabled = false'));
+// TWO MODES (6 Dec 2026): form filling is the main switch, tailoring works
+// under it, and nothing starts on its own unless the switches say so.
+const content=fs.readFileSync(path.join(DIR,'content.js'),'utf8');
+const gate=content.slice(content.indexOf('async function autoRunAllowed'), content.indexOf('async function autoRunAllowed')+1000);
+// 7 Dec 2026 (Max): tailoring fires on opening a job on its own switch,
+// like the old extension; form filling keeps its own switch.
+t('page gate reads the tailoring switch alone', /return autoTriggerEnabled !== false;/.test(gate) && !/autofill_enabled === true &&/.test(gate), gate.slice(0,300));
+const start=content.slice(content.indexOf('async function startOnJobPage'), content.indexOf('async function startOnJobPage')+700);
+t('nothing shows before the gate', start.indexOf('autoRunAllowed') > -1 && start.indexOf('autoRunAllowed') < start.indexOf('createStatusBanner'), 'banner before gate');
+const trig=content.slice(content.indexOf('async function triggerPopupExtractApply'), content.indexOf('async function triggerPopupExtractApply')+200);
+t('opening a job tailors only when switched on', trig.includes('autoRunAllowed'), 'ungated');
+t('switches act at once, no reload', /storage\.onChanged\.addListener\(\(changes, area\) => \{\s*if \(area !== 'local' \|\| \(!changes\.autofill_enabled && !changes\.autoTriggerEnabled\)\)/.test(content), 'no live listener');
+t('popup refuses an unprompted run when off', (js.match(/sw && sw\.autoTriggerEnabled !== false/g)||[]).length >= 2, 'popup ungated');
+t('popup mirrors stored switches', js.includes('watchAutoSwitches()'), 'popup can show a stale state');
+t('no dead switches left', !html.includes('id="autoTailorToggle"') && !html.includes('id="workdayAutoToggle"'), 'a switch nothing reads');
+t('switch labels in plain words', !/Kimi|🤖|AI-Powered/.test(html.slice(html.indexOf('workdayAutofillToggle')-300, html.indexOf('workdayAutofillToggle')+400)), 'jargon');
+t('the page hears how the run ended', /message\.action === 'UPDATE_BANNER'/.test(content), 'banner stuck on Tailoring');
+t('the same job on its apply page is not tailored again', /const jobOf = \(u\) =>/.test(js) && /jobOf\(last\.url\) === url/.test(js), 'apply page re-tailored');
+t('the end of a run goes to the job tab', /this\._autoRunStopped \? 'Stopped\. Nothing was attached\.'/.test(js), 'sent to the front tab');
+t('the form on a later page of a tailored job is filled', /onForm && !this\._autoFillRunning/.test(js) && /this\.fillFormAfterTailor\(\)\.catch/.test(js), 'apply page left empty');
 console.log('\n'+PASS+' passed, '+FAIL+' failed');
 process.exit(FAIL?1:0);

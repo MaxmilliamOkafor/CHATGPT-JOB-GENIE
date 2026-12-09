@@ -35,8 +35,8 @@ const WANT = [
   'Kind regards,',
   '',
   'Maxmilliam',
-  '+353 874 261 508',
-  'Maxokafordev@gmail.com',
+  '+353 87 426 1508',
+  'maxokafordev@gmail.com',
   'https://www.linkedin.com/in/maxokafor/',
 ].join('\n');
 t('  renders to the owner\'s text exactly', out === WANT, '\n' + out);

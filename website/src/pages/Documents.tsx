@@ -217,7 +217,7 @@ export default function Documents() {
                     >
                       <Copy className="mr-2 h-4 w-4" /> Copy
                     </Button>
-                    {(['pdf', 'docx'] as const).map((format) => <Button
+                    {(['pdf'] as const).map((format) => <Button
                       key={format}
                       variant={format === 'pdf' ? 'default' : 'outline'}
                       disabled={!text || !!exporting || refreshing}
