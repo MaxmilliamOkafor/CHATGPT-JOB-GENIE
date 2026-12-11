@@ -759,6 +759,9 @@
     const add = (list, v) => {
       v = v.replace(/^[\s•●▪◦‣∙·*-]+/, '').replace(/[.;]+$/, '').trim();
       if (!v || v.length > 48 || seen.has(key(v))) return;
+      // Soft words copied from a job ad ("Prioritising", "Communication",
+      // "Operational Efficiency") read as filler beside real tools.
+      if (list === skills && (SOFT.test(v) || /^(?:team building|strategic planning|frontend|front[- ]end|backend|back[- ]end|api)$/i.test(v))) return;
       seen.add(key(v)); list.push(/^[a-z]/.test(v) && !/^[a-z]+[A-Z.]|^e[A-Z]|^i[A-Z]/.test(v) ? v[0].toUpperCase() + v.slice(1) : v);
     };
     const split = (s) => { const out = []; let d = 0, cur = ''; for (const ch of s) { if (ch === '(') d++; if (ch === ')') d = Math.max(0, d - 1); if ((ch === ',' || ch === ';' || ch === '\xB7' || ch === '|') && !d) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
@@ -1018,7 +1021,7 @@
   }
   function buildLetter(text, opts) {
     const o = opts || {};
-    const raw = String(text || '').replace(/\r/g, '').split('\n');
+    const raw = ukSpell(text).replace(/\r/g, '').split('\n');
     const dear = raw.findIndex((l) => /^\s*dear\b/i.test(l));
     const head = dear > 0 ? raw.slice(0, dear) : [];
     const body = dear >= 0 ? raw.slice(dear) : raw;
@@ -1078,7 +1081,7 @@
   // own requirements, most named first, that the CV also shows; never a
   // soft skill, never the benefits or the company pitch. Any posting, not
   // only the one the old letter happened to be written for (4 Dec 2026).
-  const SOFT = /^(communication|leadership|collaboration|teamwork|problem solving|decision making|innovation|delivery|delivering|ownership|accountability|attention to detail|execution|prioriti[sz]ation|trade-offs|accuracy|international|recruit(?:ing|ment)|hiring|mentoring|stakeholder management|cross functional|time management|adaptability|creativity|critical thinking|presentation|english|documentation|policy|strategic planning|performance management|continuous improvement|operational efficiency)$/i;
+  const SOFT = /^(communication|leadership|collaboration|teamwork|problem solving|decision making|innovation|delivery|delivering|ownership|accountability|attention to detail|execution|prioriti[sz](?:ation|ing)|trade-offs|accuracy|international|recruit(?:ing|ment)|hiring|mentoring|stakeholder management|cross functional|time management|adaptability|creativity|critical thinking|presentation|english|documentation|policy|strategic planning|performance management|continuous improvement|operational efficiency)$/i;
   function hardSkill(term) {
     const t = String(term || '').trim();
     if (!t || SOFT.test(t)) return false;
@@ -1364,7 +1367,7 @@
   // Each step keeps to what Max's own CV says: no fact, number or tool is
   // added that his base CV does not hold.
   const PAST_IRREG = { build: 'built', hold: 'held', lead: 'led', write: 'wrote', run: 'ran', drive: 'drove', set: 'set', cut: 'cut', grow: 'grew', make: 'made', take: 'took', give: 'gave', teach: 'taught', bring: 'brought', keep: 'kept', win: 'won', spend: 'spent', send: 'sent', speak: 'spoke', begin: 'began', meet: 'met', oversee: 'oversaw', ship: 'shipped', plan: 'planned', put: 'put', sit: 'sat', lend: 'lent', find: 'found', stand: 'stood', understand: 'understood', sell: 'sold', tell: 'told', think: 'thought', buy: 'bought', fight: 'fought', seek: 'sought', show: 'showed' };
-  const BULLET_VERBS = new Set(('build own deliver hold lead write run design develop manage maintain drive partner support create mentor coordinate collaborate work implement define architect analyse analyze automate operate oversee review ship plan test deploy monitor migrate optimise optimize improve reduce increase present prepare produce provide train teach research prototype translate contribute engineer establish facilitate guide handle launch model scale serve set use advise assess audit coach configure consult conduct curate debug document evaluate execute extend forecast gather integrate investigate lead liaise negotiate onboard organise organize own pilot prioritise prioritize publish recruit refactor report resolve run scope secure simplify spearhead standardise standardize streamline supervise sustain tune upgrade validate win oversee champion craft cut grow make keep bring').split(' '));
+  const BULLET_VERBS = new Set(('author build own deliver hold lead write run design develop manage maintain drive partner support create mentor coordinate collaborate work implement define architect analyse analyze automate operate oversee review ship plan test deploy monitor migrate optimise optimize improve reduce increase present prepare produce provide train teach research prototype translate contribute engineer establish facilitate guide handle launch model scale serve set use advise assess audit coach configure consult conduct curate debug document evaluate execute extend forecast gather integrate investigate lead liaise negotiate onboard organise organize own pilot prioritise prioritize publish recruit refactor report resolve run scope secure simplify spearhead standardise standardize streamline supervise sustain tune upgrade validate win oversee champion craft cut grow make keep bring').split(' '));
   function pastOf(v) {
     const lw = v.toLowerCase();
     let p = PAST_IRREG[lw];
@@ -1382,8 +1385,13 @@
     const two = /^([A-Za-z]+)(\s+(?:and|&)\s+)([A-Za-z]+)\b/.exec(b);
     if (two && presentVerb(two[1]) && presentVerb(two[3])) return cap(pastOf(presentVerb(two[1])), two[1]) + two[2] + pastOf(presentVerb(two[3])) + b.slice(two[0].length);
     const one = /^([A-Za-z]+)\b/.exec(b);
-    if (one && presentVerb(one[1])) return cap(pastOf(presentVerb(one[1])), one[1]) + b.slice(one[0].length);
+    if (one && presentVerb(one[1])) return laterPast(cap(pastOf(presentVerb(one[1])), one[1]) + b.slice(one[0].length));
     return b;
+  }
+  // "Mentored two engineers ..., and author the design documents" -> "and
+  // authored": one tense per bullet (11 Dec 2026).
+  function laterPast(b) {
+    return b.replace(/(,\s*and\s+)([a-z]+)(?=\s+(?:the|a|an|all|its|their|our|every|two|three|four|five|six|\d))/g, (m, pre, w) => (BULLET_VERBS.has(w) ? pre + pastOf(w) : m));
   }
   // "Built and owned X" -> "Build and own X": the duties Max still does.
   const PRESENT_IRREG = Object.keys(PAST_IRREG).reduce((m, k) => { m[PAST_IRREG[k]] = k; return m; }, {});
@@ -1518,9 +1526,34 @@
       .replace(/\b([Aa])n (large language models?)\b/g, '$1 $2')
       .replace(/\b([Aa]) (LLM|AI|API|SQL|AWS)\b/g, '$1n $2');
   }
+  // UK English (Max, 11 Dec 2026): a recruiter in Ireland or the UK reads
+  // "Prioritizing" or "optimize" as a red flag. Words only, never a URL, an
+  // email, or a product name such as Optimizely.
+  const UK_KEEP = /^(?:size[sd]?|sizing|resize[sd]?|resizing|downsize[sd]?|downsizing|prize[sd]?|seize[sd]?|seizing|capsize[sd]?)$/i;
+  const UK_WORDS = { color: 'colour', colors: 'colours', behavior: 'behaviour', behaviors: 'behaviours', behavioral: 'behavioural', favor: 'favour', favorite: 'favourite', honor: 'honour', labor: 'labour', neighbor: 'neighbour', flavor: 'flavour', humor: 'humour', center: 'centre', centers: 'centres', centered: 'centred', centric: 'centric', fiber: 'fibre', theater: 'theatre', modeling: 'modelling', modeled: 'modelled', labeled: 'labelled', labeling: 'labelling', traveled: 'travelled', traveling: 'travelling', canceled: 'cancelled', canceling: 'cancelling', leveled: 'levelled', signaled: 'signalled', fueled: 'fuelled', channeled: 'channelled', totaled: 'totalled', enrollment: 'enrolment', fulfill: 'fulfil', fulfillment: 'fulfilment', defense: 'defence', offense: 'offence', gray: 'grey', judgement: 'judgement', aging: 'ageing', artifact: 'artefact', artifacts: 'artefacts', cozy: 'cosy', mold: 'mould', plow: 'plough', skeptical: 'sceptical' };
+  function ukSpell(t) {
+    const fix = (w) => {
+      if (/^[A-Z][a-z]+[A-Z]/.test(w) || /^[A-Z]{2,}$/.test(w) || UK_KEEP.test(w)) return w;
+      const lw = w.toLowerCase();
+      let u = UK_WORDS[lw];
+      if (!u) {
+        const m = /^(\w{2,}?)(i)z(e|es|ed|ing|ation|ations|ational|er|ers)$/.exec(lw) || /^(\w{2,}?)(y)z(e|es|ed|ing|er|ers)$/.exec(lw);
+        if (m) u = m[1] + m[2] + 's' + m[3];
+      }
+      if (!u || u === lw) return w;
+      return w === w.toUpperCase() && w.length > 1 ? u.toUpperCase() : /^[A-Z]/.test(w) ? u[0].toUpperCase() + u.slice(1) : u;
+    };
+    return String(t || '').split(/(\s+)/).map((tok) => (/[@\/\\]|\.(?:com|io|co|org|net|ie|uk)\b|https?:/i.test(tok) ? tok : tok.replace(/[A-Za-z]+/g, fix))).join('');
+  }
+  // "9+ years of experience in Kubernetes and APIs, at Meta, ..." claims nine
+  // years of Kubernetes; the years are at the employers, the tools are what
+  // the work used (11 Dec 2026).
+  function aaYears(t) {
+    return String(t || '').replace(/(\d+\+? years of experience) (?:in|with) ([^.,]+?),? at ([^.]+?)\./, (m, yrs, tools, cos) => (/\b(?:and|,)\b|^\S+$/.test(tools) && !/\b(?:years?|roles?)\b/i.test(tools) ? yrs + ' at ' + cos + ', working with ' + tools + '.' : m));
+  }
   function keepSections(cvText, baseCv) {
     const base = String(baseCv || '');
-    let out = aaGrammar(cvText);
+    let out = ukSpell(aaYears(aaGrammar(cvText)));
     if (base.length < 200 || !out) return out;
     out = keepRoles(out, base);
     const bl = base.replace(/\r/g, '').split('\n');
@@ -1887,10 +1920,13 @@
   // { style: 'blue' } keeps the Helvetica one, { style: 'classic' } the old Times one.
   function buildCv(text, opts) {
     const st = opts && opts.style;
+    text = ukSpell(aaYears(text));
     return st === 'classic' ? buildCvClassic(text) : st === 'blue' ? fitBlue(text) : fitAA(text);
   }
 
-  const api = { capsWritten, summary, keepSections, buildCv, buildCvAA, buildCvBlue, buildCvClassic, buildLetter, letter, parseCv, roleOf, phone, dates, width };
+  const api = { capsWritten, summary, keepSections, ukSpell, buildCv, buildCvAA, buildCvBlue, buildCvClassic, buildLetter, letter, parseCv, roleOf, phone, dates, width };
+  // The text the popup shows and pastes into forms is UK English too.
+  ['summary', 'letter'].forEach((k) => { const f = api[k]; api[k] = function () { const r = f.apply(this, arguments); if (r && typeof r.text === 'string') r.text = ukSpell(k === 'summary' ? aaYears(r.text) : r.text); return r; }; });
   global.AiApplyFormat = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

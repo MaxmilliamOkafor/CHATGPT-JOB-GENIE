@@ -39,7 +39,7 @@ t('skills are one per cell, never a comma list or a "Label:" line', cells.length
 const xs = [...new Set(cells.map((r) => r[0].toFixed(1)))];
 t('three columns of skills', xs.length === 3, xs.join(','));
 t('skills in bold, as AI Apply set them', cells.every((r) => r[2] === 2));
-t('the job\'s skills lead, in the tailored order', cells[0][4] === 'JavaScript' && cells[1][4] === 'API');
+t('the job\'s skills lead, in the tailored order', cells[0][4] === 'JavaScript' && cells[1][4] === 'Distributed Systems');
 t('a lowercase skill is capitalised ("Large language models")', texts.includes('Large language models'));
 t('certificates come back from the base CV when the tailored text dropped them', texts.includes('Certified Kubernetes Administrator (CKA)') && texts.includes('CompTIA Security+'));
 t('"AWS Certified Solutions Architect - Professional" stays one name', texts.some((x) => /^AWS Certified Solutions Architect \W Professional$/.test(x)) && !texts.includes(' | Professional'));
