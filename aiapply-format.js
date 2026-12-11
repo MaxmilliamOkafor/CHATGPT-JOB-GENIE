@@ -189,7 +189,7 @@
   }
 
   // ---- PDF writer ----------------------------------------------------------
-  function pdfDoc(pages, fonts, annots) {
+  function pdfDoc(pages, fonts, annots, title) {
     const objs = [];
     const add = (s) => { objs.push(s); return objs.length; };
     const catalog = add(''); const pagesObj = add('');
@@ -204,12 +204,15 @@
     });
     objs[catalog - 1] = '<< /Type /Catalog /Pages ' + pagesObj + ' 0 R >>';
     objs[pagesObj - 1] = '<< /Type /Pages /Kids [' + kids.map((k) => k + ' 0 R').join(' ') + '] /Count ' + kids.length + ' >>';
+    // A document title, as AI Apply's CVs carry ("Resume"): some ATS show it
+    // as the file's name in the recruiter's view (11 Dec 2026).
+    const info = title ? add('<< /Title (' + esc(title) + ') /Author (' + esc(title.replace(/\s+CV$/, '')) + ') >>') : 0;
     let out = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n';
     const offs = [];
     objs.forEach((o, n) => { offs.push(out.length); out += (n + 1) + ' 0 obj\n' + o + '\nendobj\n'; });
     const xref = out.length;
     out += 'xref\n0 ' + (objs.length + 1) + '\n0000000000 65535 f \n' + offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('');
-    out += 'trailer\n<< /Size ' + (objs.length + 1) + ' /Root ' + catalog + ' 0 R >>\nstartxref\n' + xref + '\n%%EOF';
+    out += 'trailer\n<< /Size ' + (objs.length + 1) + ' /Root ' + catalog + ' 0 R' + (info ? ' /Info ' + info + ' 0 R' : '') + ' >>\nstartxref\n' + xref + '\n%%EOF';
     return out;
   }
 
@@ -827,10 +830,11 @@
     const para = (s, x, bold) => {
       wrapWords(s, R - x, BODY, bold).forEach((ln) => { c.need(LEAD); c.text(x, ln, BODY, bold ? 2 : 1, INK); c.y += LEAD; });
     };
-    // A role split over two pages names itself again at the top of the next
-    // one (Appian review, 8 Dec 2026).
+    // No "Role | Company (continued)" line at the top of the next page: an ATS
+    // reads it as a second job with no dates, and AI Apply's CVs never repeat
+    // a role (ATS check, 11 Dec 2026). The bullets simply flow on.
     let curRole = '';
-    const carry = () => { if (!curRole) return; c.text(L, ansi(curRole) + ' (continued)', BODY, 2, INK); c.y += LEAD + 2; };
+    const carry = () => {};
     const bullet = (s, x0) => {
       const tx = x0 == null ? 45 : x0;
       const lines = wrapWords(s, R - tx, BODY, false);
@@ -980,7 +984,7 @@
       }
     });
     if (fit && fit.count) return c.pages.length - 1 + Math.min(1, (c.y - F.top) / (H - F.top - 18));
-    return pdfDoc(c.pages, ['Times-Roman', 'Times-Bold'], c.annots);
+    return pdfDoc(c.pages, ['Times-Roman', 'Times-Bold'], c.annots, (cv.name ? ansi(cv.name) + ' CV' : 'CV'));
   }
   // Two A4 pages: AI Apply's own sizes first, then the same layout a step
   // tighter at a time (Times reads larger than Helvetica, so 9.6pt Times
