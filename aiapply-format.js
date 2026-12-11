@@ -753,10 +753,13 @@
   function aaSkills(lines) {
     const skills = [], spoken = [];
     const seen = new Set();
+    // One name per skill: "Google Cloud" and "Google Cloud Platform", "LLMs"
+    // and "Large language models" are the same line twice to a recruiter.
+    const key = (v) => v.toLowerCase().replace(/\bgcp\b/, 'google cloud').replace(/\bllms?\b|large language models?/, 'llm').replace(/\s+platform$/, '').replace(/\bapis\b/, 'api').trim();
     const add = (list, v) => {
       v = v.replace(/^[\s•●▪◦‣∙·*-]+/, '').replace(/[.;]+$/, '').trim();
-      if (!v || v.length > 48 || seen.has(v.toLowerCase())) return;
-      seen.add(v.toLowerCase()); list.push(/^[a-z]/.test(v) && !/^[a-z]+[A-Z.]|^e[A-Z]|^i[A-Z]/.test(v) ? v[0].toUpperCase() + v.slice(1) : v);
+      if (!v || v.length > 48 || seen.has(key(v))) return;
+      seen.add(key(v)); list.push(/^[a-z]/.test(v) && !/^[a-z]+[A-Z.]|^e[A-Z]|^i[A-Z]/.test(v) ? v[0].toUpperCase() + v.slice(1) : v);
     };
     const split = (s) => { const out = []; let d = 0, cur = ''; for (const ch of s) { if (ch === '(') d++; if (ch === ')') d = Math.max(0, d - 1); if ((ch === ',' || ch === ';' || ch === '\xB7' || ch === '|') && !d) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
     lines.filter((l) => l.trim()).forEach((l) => {
@@ -777,7 +780,7 @@
   }
   function buildCvAA(text, fit) {
     const F = Object.assign({ body: 10.5, lead: 15, gap: 3.75, role: 10.5, head: 23, sk: 30, top: 28 }, fit || {});
-    const cv = parseCv(text);
+    const cv = parseCv(aaGrammar(text));
     const L = 15, R = W - 15, TW = R - L;
     const c = canvas(F.top, 18);
     const BODY = F.body, LEAD = F.lead, INK = NAVY;
@@ -1507,9 +1510,17 @@
     });
     return ol.join('\n').replace(/\n{3,}/g, '\n\n');
   }
+  // Wording the server's keyword pass breaks (11 Dec 2026 final read): "an
+  // LLM" expanded to "an large language models".
+  function aaGrammar(t) {
+    return String(t || '')
+      .replace(/\b([Aa])n (large language models?)\b(?=\s+that\s+\w+s\b)/g, (m, a, w) => a + ' ' + w.replace(/s$/, ''))
+      .replace(/\b([Aa])n (large language models?)\b/g, '$1 $2')
+      .replace(/\b([Aa]) (LLM|AI|API|SQL|AWS)\b/g, '$1n $2');
+  }
   function keepSections(cvText, baseCv) {
     const base = String(baseCv || '');
-    let out = String(cvText || '');
+    let out = aaGrammar(cvText);
     if (base.length < 200 || !out) return out;
     out = keepRoles(out, base);
     const bl = base.replace(/\r/g, '').split('\n');
