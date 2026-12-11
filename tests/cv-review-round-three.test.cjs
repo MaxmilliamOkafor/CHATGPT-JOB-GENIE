@@ -30,7 +30,7 @@ const T3 = tidy(mk(['Delivered a contract renewal tool for 30 sales staff.']).re
 t('a long role mentioning a contract is not labelled', !/\(Contract\)/.test(T3), T3);
 
 // PDF layout.
-const pdf = bin(A.buildCv(S));
+const pdf = bin(A.buildCv(S, { style: 'blue' }));
 t('contact on one line when it fits a touch smaller', /\(\+353 87 426 1508 . maxokafordev@gmail\.com . linkedin\.com\/in\/maxokafor . github\.com\/MaxmilliamOkafor . maxmilliamlabs-ai\.web\.app\) Tj/.test(pdf), '');
 const xs = []; const re = /\((?:Programming languages|Frameworks & APIs|Cloud & DevOps|Data & AI): \) Tj ET\nBT [\d. ]+ rg \/F1 [\d.]+ Tf [\d.]+ Tw [\d.]+ Tc ([\d.]+) ([\d.]+) Td/g; let m;
 while ((m = re.exec(pdf))) xs.push(+m[1]);

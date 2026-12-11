@@ -3361,6 +3361,8 @@
             cvTextOut = CvPolish.yourToolsStay(cvTextOut, { experience: [].concat(p.professional_experience || p.work_experience || p.experience || []), baseCv: typeof p.base_cv === 'string' ? p.base_cv : '' });
           }
           if (cvTextOut && CvPolish.skillsARecruiterReads) cvTextOut = CvPolish.skillsARecruiterReads(cvTextOut, {});
+          // Certificates, Languages and Projects stay, as on AI Apply's CVs (11 Dec 2026).
+          if (cvTextOut && typeof AiApplyFormat !== 'undefined' && AiApplyFormat.keepSections) { try { cvTextOut = AiApplyFormat.keepSections(cvTextOut, typeof p.base_cv === 'string' ? p.base_cv : ''); } catch (e) {} }
           if (coverTextOut) {
             const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
             coverTextOut = CvPolish.polishLetter(coverTextOut, { usStyle, name, location: [p.city, p.country].filter(Boolean).join(', '),

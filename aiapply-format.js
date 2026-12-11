@@ -705,6 +705,301 @@
     return pdfDoc(c.pages, ['Times-Roman', 'Times-Bold']);
   }
 
+  // ---- the CV, AI Apply's interview template (Max, 11 Dec 2026) -----------
+  // The CVs that won Max interviews through AI Apply (Anaplan, HappyRobot,
+  // Sun Chemical, Nov 2026) were all this layout, measured from their PDFs:
+  // Times throughout in one slate colour (#2E3D50), 15pt margins, the name
+  // centred, one centred contact row with the job title in it, section
+  // headings in capitals with a black rule and a light rule between
+  // sections, "Role | Company" in bold with the dates bold on the right
+  // ("01/2023 to Present"), small square bullets, then Summary,
+  // Experience, Education, Skills (one skill a cell, three a row, no
+  // labels), Languages (the same grid), Certificates ("Name | Issuer") and
+  // Technical Projects, always in that order. AI Apply set it at 10.5pt and
+  // ran to four pages; Max's CV stays two A4 pages, so FITS_AA steps the
+  // same layout down until it does.
+  const AA_ORDER = [
+    [/SUMMARY|PROFILE|OBJECTIVE|ABOUT/, 'SUMMARY'],
+    [/EXPERIENCE|EMPLOYMENT|WORK HISTORY|CAREER/, 'EXPERIENCE'],
+    [/EDUCATION|ACADEMIC|QUALIFICATION/, 'EDUCATION'],
+    [/SKILL|COMPETENC|TECHNOLOG|PROFICIENC|EXPERTISE/, 'SKILLS'],
+    [/LANGUAGE/, 'LANGUAGES'],
+    [/CERTIF|LICEN[CS]E|ACCREDIT/, 'CERTIFICATES'],
+    [/PROJECT/, 'TECHNICAL PROJECTS'],
+  ];
+  const SPOKEN = /^(?:english|irish|gaelic|french|spanish|german|italian|portuguese|dutch|polish|romanian|russian|ukrainian|arabic|hindi|urdu|bengali|punjabi|mandarin|chinese|cantonese|japanese|korean|turkish|greek|swedish|norwegian|danish|finnish|hungarian|czech|slovak|bulgarian|croatian|serbian|hebrew|persian|farsi|swahili|yoruba|igbo|hausa|tagalog|vietnamese|thai|malay|indonesian|catalan|welsh)\b/i;
+  const AA_ISSUER = [[/\baws\b|amazon/i, 'AWS'], [/azure|microsoft/i, 'Microsoft'], [/kubernetes|\bcka\b|\bckad\b/i, 'CNCF'], [/cissp|\(isc\)/i, '(ISC)\xB2'], [/comptia/i, 'CompTIA'], [/google|\bgcp\b/i, 'Google Cloud'], [/terraform|hashicorp/i, 'HashiCorp'], [/\bpmp\b|\bpmi\b/i, 'PMI'], [/scrum/i, 'Scrum Alliance'], [/salesforce/i, 'Salesforce'], [/cisco|ccna|ccnp/i, 'Cisco'], [/oracle/i, 'Oracle'], [/itil/i, 'AXELOS']];
+  function aaSections(cv) {
+    const known = [], other = [];
+    cv.sections.forEach((s) => {
+      const k = AA_ORDER.findIndex(([re]) => re.test(s.title.toUpperCase()));
+      if (k < 0) { other.push({ key: s.title.toUpperCase(), lines: s.lines.slice() }); return; }
+      const key = AA_ORDER[k][1];
+      const have = known.find((x) => x.key === key);
+      if (have) have.lines.push('', ...s.lines); else known.push({ key, k, lines: s.lines.slice() });
+    });
+    known.sort((a, b) => a.k - b.k);
+    // A section the template does not name goes before the projects.
+    const p = known.findIndex((x) => x.key === 'TECHNICAL PROJECTS');
+    if (p >= 0) known.splice(p, 0, ...other); else known.push(...other);
+    return known;
+  }
+  // Every skill once, in the order the tailored CV ranks them; group labels
+  // go ("Data and ML:"), a "Languages:" line goes to Languages only when it
+  // names spoken languages (cv-main's "Languages: Python, SQL..." is code).
+  function aaSkills(lines) {
+    const skills = [], spoken = [];
+    const seen = new Set();
+    const add = (list, v) => {
+      v = v.replace(/^[\s•●▪◦‣∙·*-]+/, '').replace(/[.;]+$/, '').trim();
+      if (!v || v.length > 48 || seen.has(v.toLowerCase())) return;
+      seen.add(v.toLowerCase()); list.push(/^[a-z]/.test(v) && !/^[a-z]+[A-Z.]|^e[A-Z]|^i[A-Z]/.test(v) ? v[0].toUpperCase() + v.slice(1) : v);
+    };
+    const split = (s) => { const out = []; let d = 0, cur = ''; for (const ch of s) { if (ch === '(') d++; if (ch === ')') d = Math.max(0, d - 1); if ((ch === ',' || ch === ';' || ch === '\xB7' || ch === '|') && !d) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
+    lines.filter((l) => l.trim()).forEach((l) => {
+      const m = /^\s*([A-Za-z][\w &/+().-]{1,40}):\s*(.+)$/.exec(l);
+      const items = split(m ? m[2] : l);
+      const spokenLine = m && /^(spoken\s+)?languages?\b|citizenship/i.test(m[1]) && items.filter((x) => x.trim()).every((x) => SPOKEN.test(x.trim()) || /citizen/i.test(x));
+      items.forEach((v) => add(spokenLine ? spoken : skills, spokenLine ? v.replace(/\s+-\s+.*$/, '') : v));
+    });
+    return { skills, spoken };
+  }
+  function aaCert(line) {
+    const v = line.replace(BULLET, '$1').trim();
+    const dash = /^(.*?)\s+(?:–|-)\s+(.+)$/.exec(v);
+    const m = /^(.*?)\s+\|\s+(.+)$/.exec(v) || (dash && AA_ISSUER.some(([re]) => re.test(dash[2])) && !/professional|associate|expert|practitioner|specialty|foundation/i.test(dash[2]) ? dash : null) || /^(.*?),\s*((?:\(ISC\)\xB2?|\(ISC\)2|AWS|Microsoft|CompTIA|Google(?: Cloud)?|CNCF|Linux Foundation|PMI|Cisco|Oracle|HashiCorp|Salesforce))$/i.exec(v);
+    if (m) return [m[1].trim(), m[2].trim()];
+    const iss = AA_ISSUER.find(([re]) => re.test(v));
+    return [v, iss ? iss[1] : ''];
+  }
+  function buildCvAA(text, fit) {
+    const F = Object.assign({ body: 10.5, lead: 15, gap: 3.75, role: 10.5, head: 23, sk: 30, top: 28 }, fit || {});
+    const cv = parseCv(text);
+    const L = 15, R = W - 15, TW = R - L;
+    const c = canvas(F.top, 18);
+    const BODY = F.body, LEAD = F.lead, INK = NAVY;
+    const name = ansi(cv.name);
+    c.y = F.top + 8;
+    c.text((W - width(name, 22.5, true)) / 2, name, 22.5, 2, INK);
+    // Contact row: where, phone, email, the job title, LinkedIn and links.
+    const items = [];
+    const push = (v) => { if (v && !items.some((x) => x.toLowerCase() === v.toLowerCase())) items.push(v); };
+    const rank = (s) => (!/@|\d{6,}|\.\w{2,}\/|^[\w-]+(?:\.[\w-]+)*\.(?:com|io|dev|app|me|net|org|ai|co|site|page|tech|xyz)$/i.test(s.replace(/\s/g, '')) && !PHONE_RE.test(s)) ? 0 : PHONE_RE.test(s) && !/@|\//.test(s) ? 1 : /@/.test(s) ? 2 : /linkedin/i.test(s) ? 4 : 5;
+    cv.contact.map((s) => {
+      let v = s.replace(/^(?:e-?mail|phone|tel|mobile)\s*:\s*/i, '').replace(/^https?:\/\/(?:www\.)?/i, '').replace(/^www\./i, '').replace(/\/$/, '');
+      if (PHONE_RE.test(v) && !/@|\//.test(v)) v = phone(v);
+      return v;
+    }).map((v, n) => [v, n]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).forEach(([v]) => push(ansi(v)));
+    if (cv.headline) { const at = items.findIndex((s) => rank(s) > 2); items.splice(at < 0 ? items.length : at, 0, ansi(cv.headline)); }
+    const GAP = 21, CS = 9;
+    const rowW = (r) => r.reduce((a, s) => a + width(s, CS, false), 0) + GAP * (r.length - 1);
+    let rows = [items];
+    for (let n = 2; n <= 4 && rowW(items) > TW; n++) {
+      const per = Math.ceil(items.length / n);
+      rows = [];
+      for (let k = 0; k < items.length; k += per) rows.push(items.slice(k, k + per));
+      if (rows.every((r) => rowW(r) <= TW)) break;
+    }
+    c.y = F.top + 26;
+    rows.forEach((r) => {
+      let x = (W - rowW(r)) / 2;
+      r.forEach((s, n) => {
+        c.text(x, s, CS, 1, INK);
+        const w = width(s, CS, false);
+        if (/@/.test(s)) c.rect(x, c.y + 1.2, w, 0.6, INK);
+        c.link(x, w, CS, urlOf(s));
+        x += w;
+        if (n < r.length - 1) { c.dot(x + GAP / 2, c.y - 3, 1.1, INK); x += GAP; }
+      });
+      c.y += 12;
+    });
+    let first = true;
+    const heading = (title) => {
+      c.need(F.head + LEAD * 3);
+      const lineY = first ? Math.max(F.top + 44, c.y + 4) : c.y + 2;
+      c.rect(L, lineY, TW, 0.75, LIGHT);
+      c.y = lineY + F.head * 0.42 + 9.7;
+      c.text(L, ansi(title), 13.5, 2, INK);
+      c.rect(L, c.y + 5, TW, 0.75, '0 0 0');
+      c.y += F.head;
+      first = false;
+    };
+    const para = (s, x, bold) => {
+      wrapWords(s, R - x, BODY, bold).forEach((ln) => { c.need(LEAD); c.text(x, ln, BODY, bold ? 2 : 1, INK); c.y += LEAD; });
+    };
+    // A role split over two pages names itself again at the top of the next
+    // one (Appian review, 8 Dec 2026).
+    let curRole = '';
+    const carry = () => { if (!curRole) return; c.text(L, ansi(curRole) + ' (continued)', BODY, 2, INK); c.y += LEAD + 2; };
+    const bullet = (s, x0) => {
+      const tx = x0 == null ? 45 : x0;
+      const lines = wrapWords(s, R - tx, BODY, false);
+      if (c.need(LEAD * Math.min(lines.length, 2))) carry();
+      c.rect(tx - 11.2, c.y - BODY * 0.36 - 1.5, 3, 3, INK);
+      lines.forEach((ln, n) => { if (n && c.need(LEAD)) carry(); c.text(tx, ln, BODY, 1, INK); c.y += LEAD; });
+      c.y += F.gap;
+    };
+    // Bold left part, optional regular tail after " | ", bold right part.
+    const twoSided = (bold, tail, right) => {
+      c.need(LEAD * 3);
+      const rw = right ? width(right, BODY, true) : 0;
+      const room = TW - rw - 14;
+      const bw = width(ansi(bold), BODY, true), tw = tail ? width(' | ' + ansi(tail), BODY, false) : 0;
+      if (bw + tw <= room) {
+        c.text(L, ansi(bold), BODY, 2, INK);
+        if (tail) c.text(L + bw, ' | ' + ansi(tail), BODY, 1, INK);
+        if (right) c.text(R - rw, right, BODY, 2, INK);
+        c.y += LEAD;
+        return;
+      }
+      wrapWords(bold + (tail ? ' | ' + tail : ''), room, BODY, true).forEach((ln, n) => { c.text(L, ln, BODY, 2, INK); if (!n && right) c.text(R - rw, right, BODY, 2, INK); c.y += LEAD; });
+    };
+    const grid = (list, pitch) => {
+      const colW = TW / 3;
+      for (let n = 0; n < list.length; n += 3) {
+        c.need(LEAD);
+        list.slice(n, n + 3).forEach((s, k) => {
+          let v = ansi(s);
+          while (v.length > 3 && width(v, BODY, true) > colW - 6) v = v.slice(0, -1);
+          c.text(L + k * colW, v, BODY, 2, INK);
+        });
+        c.y += pitch;
+      }
+      c.y -= pitch - LEAD;
+    };
+
+    const secs = aaSections(cv);
+    // Spoken languages written inside Skills join the Languages section.
+    let spokenFromSkills = [];
+    secs.forEach((s) => {
+      if (s.key !== 'SKILLS') return;
+      const r = aaSkills(s.lines); s.skills = r.skills; spokenFromSkills = r.spoken;
+      // A tool the experience names but Skills left out joins it, last
+      // (Appian review, 8 Dec 2026: Tableau).
+      const have = new Set(r.skills.map((v) => v.toLowerCase()));
+      const exp = secs.filter((q) => q.key === 'EXPERIENCE').map((q) => q.lines.join('\n')).join('\n');
+      EXTRA_TOOLS.filter((k) => !have.has(k.toLowerCase()) && new RegExp('(^|[^A-Za-z])' + k.replace(/[.+]/g, '\\$&') + '([^A-Za-z]|$)').test(exp)).forEach((k) => s.skills.push(k));
+    });
+    if (spokenFromSkills.length && !secs.some((s) => s.key === 'LANGUAGES')) {
+      const at = secs.findIndex((s) => s.key === 'SKILLS');
+      secs.splice(at + 1, 0, { key: 'LANGUAGES', lines: [spokenFromSkills.join(', ')] });
+    }
+    secs.forEach((sec) => {
+      const body = sec.lines;
+      if (sec.key === 'SUMMARY') {
+        heading('SUMMARY');
+        blocks(body).forEach((b) => { para(b.join(' '), L); c.y += 3; });
+        c.y += 3;
+      } else if (sec.key === 'EXPERIENCE') {
+        heading('EXPERIENCE');
+        blocks(body).forEach((b, n) => {
+          const r = roleOf(b);
+          if (n) c.y += F.role;
+          // Dates as LinkedIn writes them ("Jan 2023 – Present"; Max, 8 Dec
+          // 2026), where AI Apply wrote "01/2023 to Present".
+          twoSided([r.role, r.company].filter(Boolean).join(' | '), '', r.when ? wordDates(r.when) : '');
+          c.y += LEAD * 0.7;
+          curRole = [r.role, r.company].filter(Boolean).join(' | ');
+          r.bullets.forEach((x) => bullet(x));
+          curRole = '';
+        });
+        c.y += 3;
+      } else if (sec.key === 'SKILLS') {
+        if (!sec.skills || !sec.skills.length) return;
+        heading('SKILLS');
+        grid(sec.skills, F.sk);
+        c.y += 6;
+      } else if (sec.key === 'LANGUAGES') {
+        const list = body.join(',').split(/\s*[,|·]\s*/).map((x) => x.trim()).filter(Boolean);
+        if (!list.length) return;
+        heading('LANGUAGES');
+        grid(list, F.sk);
+        c.y += 6;
+      } else if (sec.key === 'EDUCATION') {
+        heading('EDUCATION');
+        blocks(body).forEach((b, n) => {
+          const ls = b.map((x) => x.trim());
+          const year = ls.find((x) => DATE_RANGE.test(x)) || '';
+          let rest = ls.filter((x) => x !== year);
+          if (n) c.y += LEAD * 0.5;
+          const piped = rest.filter((x) => /\s(?:\||·)\s/.test(x));
+          const entries = piped.length > 1 ? piped.map((x) => [x]) : [rest];
+          entries.forEach((e, k) => {
+            let deg = e[0] || '', school = '', yr = k ? '' : year;
+            const parts = deg.split(/\s+(?:\||·)\s+/);
+            if (parts.length > 1) { deg = parts[0]; school = parts.slice(1).join(' | '); }
+            else if (e.length >= 2) school = e[1];
+            const m = /^(.*?)[\s,]+((?:19|20)\d{2})\s*$/.exec(school);
+            if (m) { school = m[1]; yr = m[2]; }
+            if (k) c.y += LEAD * 0.5;
+            twoSided(deg, school, yr ? wordDates(yr) : '');
+            const extra = piped.length > 1 ? [] : e.slice(parts.length > 1 ? 1 : 2);
+            extra.forEach((x) => { c.y += LEAD * 0.5; para(x, L); });
+          });
+          if (piped.length > 1) rest.filter((x) => !piped.includes(x)).forEach((x) => { c.y += LEAD * 0.5; para(x, L); });
+        });
+        c.y += 6;
+      } else if (sec.key === 'CERTIFICATES') {
+        const list = [];
+        body.map((l) => l.replace(BULLET, '$1').trim()).filter(Boolean).forEach((l) => l.split(/\s{2,}·\s{2,}|\s+·\s+/).forEach((x) => x.trim() && list.push(x.trim())));
+        if (!list.length) return;
+        heading('CERTIFICATES');
+        list.forEach((x, n) => { const [nm, iss] = aaCert(x); if (n) c.y += LEAD * 0.5; twoSided(nm, iss, ''); });
+        c.y += 6;
+      } else if (sec.key === 'TECHNICAL PROJECTS') {
+        heading('TECHNICAL PROJECTS');
+        blocks(body).forEach((b, n) => {
+          if (n) c.y += LEAD * 0.5;
+          b.forEach((l, k) => {
+            const m = BULLET.exec(l);
+            if (m) { bullet(m[1], 26); return; }
+            let v = l.trim().replace(/https?:\/\/(?:www\.)?/gi, '').replace(/\/(\s|$)/g, '$1');
+            if (k === 0) {
+              const nm = v.split(/\s+(?:·|\|)\s+/);
+              para(nm[0], L, true);
+              if (nm.length > 1) para(nm.slice(1).join(', '), L);
+              return;
+            }
+            const parts = v.split(/\s+\|\s+/);
+            if (parts.length > 1 && parts.every((q) => urlOf(q))) {
+              c.need(LEAD);
+              let lx = L;
+              const row = parts.map(ansi).join(' | ');
+              c.text(L, row, BODY, 1, INK);
+              parts.forEach((q, i) => { const a = ansi(q); if (i) lx += width(' | ', BODY, false); const lab = (/^([^:]+:\s*)/.exec(a) || ['', ''])[1]; c.link(lx + width(lab, BODY, false), width(a.slice(lab.length), BODY, false), BODY, urlOf(q)); lx += width(a, BODY, false); });
+              c.y += LEAD;
+              return;
+            }
+            para(v, L);
+          });
+        });
+      } else {
+        heading(sec.key);
+        body.filter((l) => l.trim()).forEach((l) => { const m = BULLET.exec(l); if (m) bullet(m[1]); else para(l.trim(), L); });
+        c.y += 4;
+      }
+    });
+    if (fit && fit.count) return c.pages.length - 1 + Math.min(1, (c.y - F.top) / (H - F.top - 18));
+    return pdfDoc(c.pages, ['Times-Roman', 'Times-Bold'], c.annots);
+  }
+  // Two A4 pages: AI Apply's own sizes first, then the same layout a step
+  // tighter at a time (Times reads larger than Helvetica, so 9.6pt Times
+  // still reads as AI Apply's page).
+  const FITS_AA = [
+    { body: 10.5, lead: 15, gap: 3.75, role: 10.5, head: 23, sk: 30 },
+    { body: 10.5, lead: 14.4, gap: 3, role: 9, head: 22, sk: 19 },
+    { body: 10.2, lead: 13.8, gap: 2.6, role: 8, head: 21, sk: 17 },
+    { body: 10, lead: 13.3, gap: 2.2, role: 7, head: 20, sk: 15.5 },
+    { body: 9.8, lead: 12.9, gap: 2, role: 6, head: 19.5, sk: 14.5 },
+    { body: 9.6, lead: 12.5, gap: 1.8, role: 6, head: 19, sk: 13.8 },
+    { body: 9.4, lead: 12.1, gap: 1.6, role: 5, head: 18.5, sk: 13.2, top: 24 },
+    { body: 9.2, lead: 11.7, gap: 1.4, role: 5, head: 18, sk: 12.6, top: 22 },
+  ];
+  function fitAA(text) {
+    for (const f of FITS_AA) if (buildCvAA(text, Object.assign({ count: true }, f)) <= 2) return buildCvAA(text, f);
+    return buildCvAA(text, FITS_AA[FITS_AA.length - 1]);
+  }
+
   // ---- the letter ----------------------------------------------------------
   const SIGNOFF = /^\s*(?:sincerely|kind regards|best regards|warm regards|regards|best wishes|yours\s+(?:sincerely|faithfully|truly))\s*,?\s*$/i;
   function longDate(d) {
@@ -1127,6 +1422,29 @@
   const TIDY_STOP = new Set(['with', 'from', 'that', 'this', 'into', 'across', 'their', 'which', 'were', 'have', 'over', 'than', 'they', 'them', 'more', 'most', 'each', 'every', 'team', 'teams']);
   const stems = (t) => new Set((String(t).toLowerCase().match(/[a-z][a-z0-9+#]{3,}/g) || []).filter((w) => !TIDY_STOP.has(w)).map((w) => w.slice(0, 5)));
 
+  // WHAT AI APPLY ALWAYS CARRIES OVER (Max, 11 Dec 2026): every CV that won
+  // him an interview kept his Certificates, Languages and Technical Projects
+  // word for word from his base CV, whatever the job. A tailored text that
+  // dropped one gets it back from the base CV; nothing is made up.
+  function keepSections(cvText, baseCv) {
+    const base = String(baseCv || '');
+    let out = String(cvText || '');
+    if (base.length < 200 || !out) return out;
+    const bl = base.replace(/\r/g, '').split('\n');
+    const has = (re) => out.split('\n').some((l) => HEAD.test(l.trim()) && re.test(l.trim()));
+    const spokenInSkills = /^\s*(?:spoken\s+)?languages?\s*:\s*(.+)$/im.exec(out);
+    const want = [[/CERTIF|LICEN[CS]E/, true], [/^(?:SPOKEN\s+)?LANGUAGES?$/, !(spokenInSkills && spokenInSkills[1].split(/\s*,\s*/).every((x) => SPOKEN.test(x.trim())))], [/PROJECT/, true]];
+    want.forEach(([re, ok]) => {
+      if (!ok || has(re)) return;
+      const i = bl.findIndex((l) => HEAD.test(l.trim()) && re.test(l.trim()));
+      if (i < 0) return;
+      let j = i + 1; while (j < bl.length && !HEAD.test(bl[j].trim())) j++;
+      const body = bl.slice(i + 1, j);
+      if (!body.some((l) => l.trim())) return;
+      out = out.replace(/\s+$/, '') + '\n\n' + bl[i].trim() + '\n' + body.join('\n').replace(/\s+$/, '') + '\n';
+    });
+    return out;
+  }
   function tidyCv(cvText, ctx) {
     const x = ctx || {};
     const base = String(x.baseCv || '');
@@ -1233,7 +1551,7 @@
         }
       }
     }
-    return lines.join('\n').replace(/\n{3,}/g, '\n\n');
+    return keepSections(lines.join('\n'), base).replace(/\n{3,}/g, '\n\n');
   }
   // Months a date line covers ("August 2022 - December 2022" is 5).
   function spanMonths(t, now) {
@@ -1472,9 +1790,14 @@
     for (const f of FITS) if (pages(f) <= 2) return buildCvBlue(text, f);
     return buildCvBlue(text, FITS[FITS.length - 1]);
   }
-  function buildCv(text, opts) { return opts && opts.style === 'classic' ? buildCvClassic(text) : fitBlue(text); }
+  // AI Apply's interview template is the default (Max, 11 Dec 2026);
+  // { style: 'blue' } keeps the Helvetica one, { style: 'classic' } the old Times one.
+  function buildCv(text, opts) {
+    const st = opts && opts.style;
+    return st === 'classic' ? buildCvClassic(text) : st === 'blue' ? fitBlue(text) : fitAA(text);
+  }
 
-  const api = { capsWritten, summary, buildCv, buildCvBlue, buildCvClassic, buildLetter, letter, parseCv, roleOf, phone, dates, width };
+  const api = { capsWritten, summary, keepSections, buildCv, buildCvAA, buildCvBlue, buildCvClassic, buildLetter, letter, parseCv, roleOf, phone, dates, width };
   global.AiApplyFormat = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
