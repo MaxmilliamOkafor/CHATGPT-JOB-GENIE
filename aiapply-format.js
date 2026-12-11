@@ -998,6 +998,9 @@
     { body: 9.6, lead: 12.5, gap: 1.8, role: 6, head: 19, sk: 13.8 },
     { body: 9.4, lead: 12.1, gap: 1.6, role: 5, head: 18.5, sk: 13.2, top: 24 },
     { body: 9.2, lead: 11.7, gap: 1.4, role: 5, head: 18, sk: 12.6, top: 22 },
+    // Same 9.2pt text, tighter spacing only (both Citi roles kept, 11 Dec 2026).
+    { body: 9.2, lead: 11.3, gap: 1.2, role: 4, head: 17, sk: 12, top: 20 },
+    { body: 9.2, lead: 11, gap: 1, role: 3, head: 16, sk: 11.6, top: 18 },
   ];
   function fitAA(text) {
     for (const f of FITS_AA) if (buildCvAA(text, Object.assign({ count: true }, f)) <= 2) return buildCvAA(text, f);
@@ -1430,10 +1433,85 @@
   // him an interview kept his Certificates, Languages and Technical Projects
   // word for word from his base CV, whatever the job. A tailored text that
   // dropped one gets it back from the base CV; nothing is made up.
+  // Every role of the base CV stays, with its own title and dates (11 Dec
+  // 2026): the server's Ketch CV dropped "Junior Analyst · Citi 08/2017 –
+  // 04/2019" and relabelled the Data Analyst job "(Internship)". Two Citi
+  // entries with their own titles and dates are what parsers read as a
+  // promotion; one merged entry would claim the later title for both.
+  const RMON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const RMONF = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function startKey(t) {
+    const m = /\b(\d{1,2})\/((?:19|20)\d{2})\b|\b([A-Za-z]{3,9})\.?\s+((?:19|20)\d{2})\b/.exec(String(t || ''));
+    if (!m) return '';
+    if (m[1]) return (+m[1]) + '/' + m[2];
+    const k = RMON.indexOf(m[3].slice(0, 3).toLowerCase());
+    return k < 0 ? '' : (k + 1) + '/' + m[4];
+  }
+  function wordRange(t) {
+    return String(t).replace(/\b(\d{1,2})\/((?:19|20)\d{2})\b/g, (x, mo, y) => (RMONF[+mo - 1] || mo) + ' ' + y).replace(/\s*[–—-]\s*/, ' - ');
+  }
+  function keepRoles(cvText, baseCv) {
+    const bl = String(baseCv || '').replace(/\r/g, '').split('\n');
+    let ol = String(cvText || '').replace(/\r/g, '').split('\n');
+    const isDate = (t) => /(?:19|20)\d{2}/.test(t) && t.length < 60 && !BULLET.test(t) && /^(?:\d{1,2}\/|[A-Za-z]{3,9}\.?\s+(?:19|20))/.test(t);
+    // Base roles: "Title · Company" then a date line, then bullets.
+    const roles = []; let sec = '', cur = null;
+    for (let i = 0; i < bl.length; i++) {
+      const t = bl[i].trim();
+      if (HEAD.test(t)) { sec = t; cur = null; continue; }
+      if (!/EXPERIENCE|EMPLOYMENT/.test(sec) || !t) continue;
+      const m = /^(.+?)\s+[·|]\s+(.+)$/.exec(t);
+      if (m && i + 1 < bl.length && isDate(bl[i + 1].trim())) { cur = { title: m[1].trim(), company: m[2].trim(), dates: bl[i + 1].trim(), key: startKey(bl[i + 1]), bullets: [] }; roles.push(cur); i++; continue; }
+      if (!cur) continue;
+      const b = BULLET.exec(bl[i]);
+      if (b) cur.bullets.push(b[1].trim()); else if (cur.bullets.length) cur.bullets[cur.bullets.length - 1] += ' ' + t;
+    }
+    if (roles.length < 2) return String(cvText || '');
+    // Roles already in the tailored CV, by start month.
+    const seen = []; sec = '';
+    for (let i = 0; i < ol.length; i++) {
+      const t = ol[i].trim();
+      if (HEAD.test(t)) { sec = t; continue; }
+      if (/EXPERIENCE|EMPLOYMENT/.test(sec) && isDate(t)) seen.push({ i, key: startKey(t) });
+    }
+    if (!seen.length) return String(cvText || '');
+    // A title the server changed in a way the CV never says (Internship).
+    seen.forEach((r) => {
+      const b = roles.find((x) => x.key === r.key);
+      const ti = r.i - 1;
+      if (!b || ti < 0) return;
+      const t = ol[ti].trim();
+      if (/\bintern(?:ship)?\b/i.test(t) && !/\bintern/i.test(b.title)) ol[ti] = ol[ti].replace(t, b.title);
+    });
+    const keys = new Set(seen.map((r) => r.key));
+    const missing = roles.filter((r) => r.key && !keys.has(r.key));
+    if (!missing.length) return ol.join('\n');
+    const tabbed = ol.some((l) => /\t/.test(l));
+    missing.forEach((r) => {
+      // Insert before the first listed role that started earlier, else at
+      // the end of the experience section.
+      let at = -1, s2 = '', end = -1;
+      const [rm, ry] = r.key.split('/').map(Number);
+      for (let i = 0; i < ol.length; i++) {
+        const t = ol[i].trim();
+        if (HEAD.test(t)) { if (/EXPERIENCE|EMPLOYMENT/.test(s2) && end < 0) end = i; s2 = t; continue; }
+        if (!/EXPERIENCE|EMPLOYMENT/.test(s2) || !isDate(t) || at >= 0) continue;
+        const k = startKey(t).split('/').map(Number);
+        if (k[1] * 12 + k[0] < ry * 12 + rm) { at = i - 1; if (tabbed && at > 0 && /\t/.test(ol[at - 1])) at--; }
+      }
+      if (at < 0) { at = end < 0 ? ol.length : end; while (at > 0 && !ol[at - 1].trim()) at--; }
+      const loc = tabbed ? (ol.find((l) => new RegExp('^' + r.company.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\t').test(l.trim() ? l : '')) || '') : '';
+      const block = (tabbed ? [loc || r.company] : []).concat(tabbed ? [r.title] : [r.title + ' · ' + r.company], [tabbed ? wordRange(r.dates) : r.dates], r.bullets.map((b) => '- ' + b));
+      const pre = at > 0 && ol[at - 1].trim() ? [''] : [];
+      ol.splice(at, 0, ...pre, ...block, '');
+    });
+    return ol.join('\n').replace(/\n{3,}/g, '\n\n');
+  }
   function keepSections(cvText, baseCv) {
     const base = String(baseCv || '');
     let out = String(cvText || '');
     if (base.length < 200 || !out) return out;
+    out = keepRoles(out, base);
     const bl = base.replace(/\r/g, '').split('\n');
     const has = (re) => out.split('\n').some((l) => HEAD.test(l.trim()) && re.test(l.trim()));
     const spokenInSkills = /^\s*(?:spoken\s+)?languages?\s*:\s*(.+)$/im.exec(out);
