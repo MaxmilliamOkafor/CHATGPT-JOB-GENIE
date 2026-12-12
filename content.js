@@ -3897,6 +3897,10 @@
       filesLoaded = !!cvFile;
       const result = await lazySafe_attachPreparedDocuments();
       if (epochAtLoad !== jobEpoch) return;   // the job changed mid-attach; the new run owns the page
+      // BOTH FILES ARE ON THE FORM: tailoring is over, so the "about to
+      // start" window closes now (live run, AG1 12 Dec 2026: it held the
+      // mark 27 s after both PDFs were attached, until its 45 s ran out).
+      if (result && result.success) tailorStartingAt = 0;
       updateBanner(result.message, result.success ? 'success' : 'error');
     } finally { release(); } });
   }
@@ -3927,11 +3931,16 @@
     chrome.runtime.sendMessage({ action: 'openPopup' }).catch(() => {});
     
     // Send message to background to queue popup trigger
+    // No answer within 10 s is taken as "queued" (12 Dec 2026: an answer
+    // that never came held the page as "starting" for the full 45 s).
+    let answered = false;
+    setTimeout(() => { if (!answered && !nextStep) startingGrace(8000); }, 10000);
     chrome.runtime.sendMessage({
       action: 'TRIGGER_EXTRACT_APPLY',
       jobInfo: jobInfo,
       showButtonAnimation: true
     }).then(response => {
+      answered = true;
       console.log('[ATS Tailor] TRIGGER_EXTRACT_APPLY sent, response:', response);
       // The banner says what really happened.
       const st = response && response.status;

@@ -11318,6 +11318,12 @@ class ATSTailor {
         // PDF is what goes to employers (3 Dec, Max); the DOCX is kept
         // only for a field that refuses a PDF.
         attach_format: 'pdf',
+        // WHICH JOB THESE FILES ARE FOR, written with the files (live run,
+        // ESW 12 Dec 2026): it used to be written only after the attach and
+        // the form filling, so both checked the new files against the last
+        // job and the form was left empty ("tailored for Strategic Client
+        // Architect. Tailor this job first").
+        jg_last_tailored_for: { url: this.currentJob?.url || '', title: this.currentJob?.title || '', at: Date.now() },
       });
       console.log('[ATS Tailor] Stored CV + cover letter in chrome.storage (attached as PDF)');
       
