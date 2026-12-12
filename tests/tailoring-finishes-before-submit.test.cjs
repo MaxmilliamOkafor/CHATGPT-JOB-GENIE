@@ -60,7 +60,7 @@ function page() {
   t('no success banner shown on a timer before anything is done', !/updateBanner\(SUCCESS_BANNER_MSG, 'success'\);\s*\}, 1500\)/.test(content));
 
   console.log('FOUND IN THE LIVE RUN WITH ALL THREE (12 Dec 2026)');
-  t('both files on the form close the "about to start" window (AG1: held 27 s)', /if \(result && result\.success\) tailorStartingAt = 0;/.test(content));
+  t('both files on the form close the "about to start" window (AG1: held 27 s)', /if \(result && \(result\.success \|\| result\.filed\)\) tailorStartingAt = 0;/.test(content));
   t('a start request nobody answers counts as queued after 10 s', /if \(!answered && !nextStep\) startingGrace\(8000\); \}, 10000\)/.test(content));
   {
     const i = popup.indexOf("console.log('[ATS Tailor] Stored CV + cover letter in chrome.storage (attached as PDF)')");

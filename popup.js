@@ -2162,7 +2162,7 @@ class ATSTailor {
       // Hide progress immediately
       progressContainer?.classList.add('hidden');
       
-      this.showToast(`Attached! Match: ${this.generatedDocuments.matchScore || 95}%`, 'success');
+      this.showToast('CV and cover letter attached', 'success');
       
       // Notify content script to show green success banner (on PAGE, not extension)
       (async () => {
@@ -2173,7 +2173,7 @@ class ATSTailor {
         if (tab?.id) {
           chrome.tabs.sendMessage(tab.id, { 
             action: 'UPDATE_BANNER',
-            text: this._autoRunStopped ? 'Stopped. Nothing was attached.' : 'Tailored CV and cover letter ready',
+            text: this._autoRunStopped ? 'Stopped. Nothing was attached.' : 'Your tailored CV and cover letter are ready.',
             status: 'success'
           }).catch(() => {});
         }

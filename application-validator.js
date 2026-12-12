@@ -206,11 +206,11 @@
   function summarise(report) {
     if (!report || !report.hasForm) return '';
     if (report.complete) {
-      return `✅ All ${report.total} required fields complete. Ready to submit.`;
+      return `All ${report.total} required fields are filled. Check the form, then submit.`;
     }
     const names = report.missing.slice(0, 5).map((m) => m.label).join(', ');
-    const more = report.missing.length > 5 ? ` +${report.missing.length - 5} more` : '';
-    return `⚠️ ${report.missing.length} required field(s) still empty: ${names}${more}`;
+    const more = report.missing.length > 5 ? ` and ${report.missing.length - 5} more` : '';
+    return `${report.missing.length === 1 ? '1 required field is' : report.missing.length + ' required fields are'} still empty: ${names}${more}.`;
   }
 
   global.ApplicationValidator = { checkRequiredFields, missingElements, summarise };

@@ -134,7 +134,7 @@
   }
   
   // Global success banner message (100% for ALL platforms) - FIXED: removed duplicate prefix
-  const SUCCESS_BANNER_MSG = 'Documents prepared. Review keyword coverage and attachments on the form.';
+  const SUCCESS_BANNER_MSG = 'Your tailored CV and cover letter are attached. Check the form before you submit.';
 
   const SUPPORTED_HOSTS = [
     // Standard ATS platforms. Kept only as a fallback for when
@@ -970,7 +970,7 @@
     if (message.action === 'UPDATE_BANNER') {
       try {
         if (message.status === 'hide') hideBanner();
-        else { createStatusBanner(); updateBanner(String(message.text || ''), message.status === 'error' ? 'error' : message.status === 'success' ? 'success' : 'working'); }
+        else { createStatusBanner(); updateBanner(String(message.text || ''), message.status === 'error' ? 'error' : message.status === 'success' ? 'success' : message.status === 'info' ? 'info' : 'working'); }
       } catch (e) {}
       sendResponse({ ok: true });
       return false;
@@ -1132,7 +1132,7 @@
       
       console.log('[ATS Tailor] ⚡ FRESH JD TAILOR - extracting keywords for THIS role');
       createStatusBanner();
-      updateBanner('Extracting JD keywords...', 'working');
+      updateBanner('Reading the job description…', 'working');
       
       chrome.storage.local.get(['ats_session', 'ats_profile', 'ats_baseCV'], async (data) => {
         try {
@@ -1141,7 +1141,7 @@
           const profile = data.ats_profile || {};
           
           if (!session?.access_token) {
-            updateBanner('Please login first', 'error');
+            updateBanner('Sign in to Job Genie to tailor your CV and cover letter.', 'error');
             sendResponse({ status: 'error', error: 'No session' });
             return;
           }
@@ -1150,7 +1150,7 @@
           // page is the application form rather than the JD.
           const jobInfo = await extractJobInfoWithContext();
           const jobTitle = jobInfo.title || 'Role';
-          updateBanner(`🔍 Parsing: ${jobTitle.substring(0, 25)}...`, 'working');
+          updateBanner(`Reading the job: ${jobTitle}…`, 'working');
           
           // Extract keywords from JD (local, ~10ms)
           let keywords = [];
@@ -1163,7 +1163,7 @@
           const keywordCount = Array.isArray(keywords) ? keywords.length : (keywords?.all?.length || keywords?.total || 0);
           const keywordPreview = Array.isArray(keywords) ? keywords.slice(0, 8) : (keywords?.all?.slice(0, 8) || keywords?.highPriority?.slice(0, 5) || []);
           console.log(`[ATS Tailor] Extracted ${keywordCount} role-specific keywords:`, keywordPreview);
-          updateBanner('📝 Tailoring CV with all keywords...', 'working');
+          updateBanner('Tailoring your CV and cover letter…', 'working');
           
           // Tailor CV with extracted keywords (~20ms)
           let tailoredCV = baseCV;
@@ -1196,7 +1196,7 @@
             matchScore = calculateBasicMatch(tailoredCV, keywords);
           }
           
-          updateBanner(`📄 Generating PDF (Match: ${matchScore}%)...`, 'working');
+          updateBanner('Creating your CV and cover letter PDFs…', 'working');
           
           // Generate PDF (~15ms) - PERFECTION v3.0: Prioritize ProfessionalPDFEngine
           let pdfResult = null;
@@ -1318,7 +1318,7 @@
             return;
           }
           
-          updateBanner('🔄 Running full tailor...', 'working');
+          updateBanner('Tailoring your CV and cover letter…', 'working');
           sendResponse({ status: 'pending', message: 'Running full tailor via API' });
           autoTailorDocuments();
           
@@ -1339,7 +1339,7 @@
       setTimeout(async () => {
         const start = performance.now();
         createStatusBanner();
-        updateBanner('🔄 LazyApply override...', 'working');
+        updateBanner('Swapping in your tailored CV and cover letter…', 'working');
         
         killXButtons();
         await new Promise(r => setTimeout(r, 50)); // SPEED: Reduced from 100ms to 50ms
@@ -1348,7 +1348,7 @@
         ultraFastReplace();
         
         const elapsed = Math.round(performance.now() - start);
-        updateBanner(`✅ Override complete in ${elapsed}ms`, 'success');
+        updateBanner('Your tailored CV and cover letter are attached.', 'success');
         
         chrome.runtime.sendMessage({ 
           action: 'LAZYAPPLY_OVERRIDE_COMPLETE', 
@@ -1640,7 +1640,7 @@
     console.log('[ATS Workday TOP1] 🚀 Executing full pipeline...');
     
     createStatusBanner();
-    updateBanner('🚀 Workday TOP1: Full pipeline running...', 'working');
+    updateBanner('Tailoring your CV and cover letter for this Workday application…', 'working');
     
     // Check if TurboPipeline available
     if (typeof TurboPipeline !== 'undefined' && TurboPipeline.executeTurboPipeline) {
@@ -1701,12 +1701,12 @@
         return result;
       } catch (err) {
         console.error('[ATS Workday TOP1] Pipeline error:', err);
-        updateBanner('⚠️ Pipeline error, using fallback...', 'error');
+        updateBanner('That attempt failed. Trying again another way…', 'working');
       }
     }
     
     // Fallback: trigger standard tailor
-    updateBanner('🔄 Running standard tailor...', 'working');
+    updateBanner('Tailoring your CV and cover letter…', 'working');
     await autoTailorDocuments({ manual: true });  // explicit Workday message, never a background trigger
     return null;
   }
@@ -1720,7 +1720,7 @@
   // to it, and nothing on the page is pressed.
   async function runWorkdayAutomationFlow() {
     createStatusBanner();
-    updateBanner('Workday: press "Apply for me" in Job Genie to fill this application.', 'working');
+    updateBanner('Workday application: press “Apply for me” in Job Genie to fill it.', 'info');
   }
   
   // ============ WORKDAY PAGE DETECTION ============
@@ -1826,7 +1826,7 @@
   function runGreenhouseFlow() {
     console.log('[ATS Tailor] Running Greenhouse flow');
     createStatusBanner();
-    updateBanner('🚀 Greenhouse: Tailoring...', 'working');
+    updateBanner('Tailoring your CV and cover letter…', 'working');
 
     // Run standard tailor and attach. The banner says "done" when the
     // attach is done (loadFilesAndStart), never on a timer: it used to say
@@ -1842,97 +1842,110 @@
   }
 
   // ============ STATUS BANNER ============
-  // Compact status pill (was a full-width ribbon pinned over the page).
-  // Top-right corner, dismissible, pulses only while working, and success
-  // states fade out on their own -- it must never cover the form the user
-  // is trying to fill.
+  // One card for every state (12 Dec 2026, Max: "make the banners 100%
+  // professionally designed"). White card, Job Genie purple, the same
+  // look as the field guide: a spinner while working, a check when done,
+  // a warning when it needs you. Shadow DOM, so no page style reaches it.
+  // Top-right, never over the form, dismissible; "done" fades on its own.
   let _bannerDismissed = false;
   let _bannerFadeTimer = null;
+  let _bannerRoot = null;
+  const BANNER_ACCENT = '#5b5bf0';
+  const BANNER_STATE = { working: 'Working on it', success: 'Done', error: 'Needs your attention', info: 'Waiting for you' };
+  // Line icons drawn in the state's colour (currentColor) on a tinted tile.
+  const BANNER_ICON = {
+    info: '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 9.2v4.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="6.6" r="1.05" fill="currentColor"/></svg>',
+    success: '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M5 10.4l3.2 3.2L15 6.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    error: '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M10 3.2l7.3 12.6H2.7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M10 8.2v3.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="13.9" r="1" fill="currentColor"/></svg>',
+  };
+
+  /** Plain words on the page: no emoji, typographic dots, one space. */
+  function bannerText(s) {
+    return String(s || '')
+      .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]\s*/gu, '')
+      .replace(/\.{3}/g, '…')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
 
   function createStatusBanner() {
     if (_bannerDismissed) return;
-    if (document.getElementById('ats-auto-banner')) return;
-
-    const banner = document.createElement('div');
-    banner.id = 'ats-auto-banner';
-    banner.innerHTML = `
-      <style>
-        #ats-auto-banner {
-          position: fixed;
-          top: 12px;
-          right: 12px;
-          left: auto;
-          z-index: 2147483646;
-          max-width: 420px;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          background: linear-gradient(135deg, #ff6b35 0%, #ff8c42 100%);
-          padding: 8px 12px;
-          border-radius: 999px;
-          font: 600 12px/1.35 system-ui, sans-serif;
-          color: #000;
-          box-shadow: 0 4px 14px rgba(0,0,0,0.28);
-          opacity: 1;
-          transition: opacity .35s ease;
-        }
-        #ats-auto-banner.working { animation: ats-pulse 2s ease-in-out infinite; }
-        @keyframes ats-pulse {
-          0%, 100% { opacity: 1; }
-          50% { opacity: 0.85; }
-        }
-        #ats-auto-banner .ats-status { flex: 1; min-width: 0; }
-        #ats-auto-banner.success { background: linear-gradient(135deg, #00ff88 0%, #00cc66 100%); }
-        #ats-auto-banner.error { background: linear-gradient(135deg, #ff4444 0%, #cc0000 100%); color: #fff; }
-        #ats-auto-banner .ats-close {
-          flex: none;
-          border: 0;
-          background: rgba(0,0,0,0.15);
-          color: inherit;
-          width: 18px;
-          height: 18px;
-          border-radius: 50%;
-          font: 700 11px/18px system-ui, sans-serif;
-          text-align: center;
-          cursor: pointer;
-          padding: 0;
-        }
-        #ats-auto-banner.fade-out { opacity: 0; }
-      </style>
-      <span class="ats-prefix">Job Genie</span>
-      <span class="ats-status" id="ats-banner-status">Detecting upload fields...</span>
-      <button class="ats-close" title="Dismiss" aria-label="Dismiss">✕</button>
-    `;
-    banner.querySelector('.ats-close').addEventListener('click', () => {
-      _bannerDismissed = true;
-      banner.remove();
-    });
-    document.body.appendChild(banner);
+    if (document.getElementById('ats-auto-banner') && _bannerRoot) return;
+    const old = document.getElementById('ats-auto-banner'); if (old) old.remove();
+    const host = document.createElement('div');
+    host.id = 'ats-auto-banner';
+    host.setAttribute('data-jg-banner', '');
+    host.style.cssText = 'all:initial;position:fixed;top:16px;right:16px;z-index:2147483646;';
+    const root = host.attachShadow({ mode: 'open' });
+    // Palette per state (12 Dec 2026, Max: "good professional colouring"):
+    // Job Genie indigo while working or waiting, green when done, amber
+    // when it needs you. Each state: accent (edge, icon), tint (icon tile,
+    // label), ink (label text); all text passes WCAG AA on its background.
+    root.innerHTML = '<style>'
+      + ':host{all:initial}'
+      + '.c{--a:#5b5bf0;--t:#eef0ff;--k:#3f3fc4;--g:linear-gradient(180deg,#fafaff 0%,#fff 46%);'
+      + 'position:relative;display:flex;align-items:flex-start;gap:12px;width:356px;max-width:calc(100vw - 32px);box-sizing:border-box;'
+      + 'padding:14px 12px 14px 18px;background:var(--g);border:1px solid #e4e7ee;border-radius:12px;overflow:hidden;'
+      + 'box-shadow:0 12px 32px -8px rgba(15,23,42,.22),0 2px 6px rgba(15,23,42,.06);'
+      + 'font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#0f172a;'
+      + 'opacity:0;transform:translateY(-6px);transition:opacity .25s ease,transform .25s ease,background .3s ease}'
+      + '.c::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--a);transition:background .3s ease}'
+      + '.c.success{--a:#16a34a;--t:#dcfce7;--k:#15803d;--g:linear-gradient(180deg,#f6fdf8 0%,#fff 46%)}'
+      + '.c.error{--a:#d97706;--t:#fef3c7;--k:#92400e;--g:linear-gradient(180deg,#fffcf3 0%,#fff 46%)}'
+      + '.c.info{--a:#5b5bf0;--t:#eef0ff;--k:#3f3fc4}'
+      + '.c.in{opacity:1;transform:none}.c.out{opacity:0;transform:translateY(-6px)}'
+      + '.i{flex:none;display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:9px;background:var(--t);color:var(--a);transition:background .3s ease,color .3s ease}'
+      + '.spin{box-sizing:border-box;width:18px;height:18px;border-radius:50%;border:2px solid rgba(91,91,240,.22);border-top-color:var(--a);animation:r .8s linear infinite}'
+      + '@keyframes r{to{transform:rotate(360deg)}}'
+      + '.b{flex:1;min-width:0;padding-top:1px}'
+      + '.h{display:flex;align-items:center;gap:8px;font-size:11px;line-height:18px;margin-bottom:3px}'
+      + '.brand{font-weight:700;color:#0f172a}'
+      + '.st{display:inline-flex;align-items:center;height:18px;padding:0 8px;border-radius:999px;background:var(--t);color:var(--k);font-weight:600;transition:background .3s ease,color .3s ease}'
+      + '.m{font-weight:500;color:#334155;overflow-wrap:anywhere}'
+      + '.x{flex:none;border:0;background:none;width:26px;height:26px;margin:-3px 0 0;border-radius:7px;cursor:pointer;color:#94a3b8;'
+      + 'font:400 18px/26px system-ui,sans-serif;text-align:center;padding:0}'
+      + '.x:hover{color:#0f172a;background:#f1f5f9}.x:focus-visible{outline:2px solid #5b5bf0;outline-offset:1px}'
+      + '.bar{position:absolute;left:4px;right:0;bottom:0;height:2px;background:#eef0ff;overflow:hidden;display:none}'
+      + '.c.working .bar{display:block}'
+      + '.bar::after{content:"";position:absolute;top:0;bottom:0;width:35%;background:linear-gradient(90deg,#5b5bf0,#8b8bf7);animation:p 1.4s ease-in-out infinite}'
+      + '@keyframes p{from{left:-35%}to{left:100%}}'
+      + '@media (prefers-reduced-motion:reduce){.spin,.bar::after{animation:none}.c{transition:none}}'
+      + '</style>'
+      + '<div class="c working" role="status" aria-live="polite">'
+      + '<div class="i"><div class="spin"></div></div>'
+      + '<div class="b"><div class="h"><span class="brand">Job Genie</span><span class="dot">·</span><span class="st">Working on it</span></div>'
+      + '<div class="m">Looking for the application form…</div></div>'
+      + '<button class="x" title="Close" aria-label="Close">×</button>'
+      + '<div class="bar"></div></div>';
+    root.querySelector('.x').addEventListener('click', () => { _bannerDismissed = true; hideBanner(); });
+    _bannerRoot = root;
+    (document.body || document.documentElement).appendChild(host);
+    requestAnimationFrame(() => { const c = root.querySelector('.c'); if (c) c.classList.add('in'); });
   }
 
   function updateBanner(status, type = 'working') {
     if (_bannerDismissed) return;
-    const banner = document.getElementById('ats-auto-banner');
-    const statusEl = document.getElementById('ats-banner-status');
-    if (banner) {
-      banner.classList.remove('working', 'success', 'error', 'fade-out');
-      banner.classList.add(type === 'success' ? 'success' : type === 'error' ? 'error' : 'working');
-      // Success is a terminal state: linger briefly, then fade away so the
-      // pill never squats on the page after the job is done.
-      if (_bannerFadeTimer) { clearTimeout(_bannerFadeTimer); _bannerFadeTimer = null; }
-      if (type === 'success') {
-        _bannerFadeTimer = setTimeout(() => hideBanner(), 8000);
-      }
-    }
-    // Plain words on the page: no emoji, whichever path wrote the line.
-    if (statusEl) statusEl.textContent = String(status || '').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}]\s*/gu, '').trim();
+    const host = document.getElementById('ats-auto-banner');
+    if (!host || !_bannerRoot) return;
+    const kind = type === 'success' ? 'success' : type === 'error' ? 'error' : type === 'info' ? 'info' : 'working';
+    const card = _bannerRoot.querySelector('.c');
+    card.classList.remove('working', 'success', 'error', 'info', 'out');
+    card.classList.add(kind, 'in');
+    card.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    _bannerRoot.querySelector('.i').innerHTML = kind === 'working' ? '<div class="spin"></div>' : BANNER_ICON[kind];
+    _bannerRoot.querySelector('.st').textContent = BANNER_STATE[kind];
+    _bannerRoot.querySelector('.m').textContent = bannerText(status);
+    // "Done" lingers, then fades away so it never squats on the page.
+    if (_bannerFadeTimer) { clearTimeout(_bannerFadeTimer); _bannerFadeTimer = null; }
+    if (kind === 'success') _bannerFadeTimer = setTimeout(() => hideBanner(), 8000);
   }
 
   function hideBanner() {
-    const banner = document.getElementById('ats-auto-banner');
-    if (!banner) return;
-    banner.classList.add('fade-out');
-    setTimeout(() => banner.remove(), 400);
+    const host = document.getElementById('ats-auto-banner');
+    if (!host) return;
+    const card = _bannerRoot && _bannerRoot.querySelector('.c');
+    if (card) card.classList.add('out');
+    setTimeout(() => { host.remove(); _bannerRoot = null; }, 260);
   }
 
   // ============ PDF FILE CREATION ============
@@ -3133,7 +3146,7 @@
     }
     
     createStatusBanner();
-    updateBanner('Generating tailored CV & Cover Letter...', 'working');
+    updateBanner('Tailoring your CV and cover letter…', 'working');
 
     try {
       // Get session
@@ -3142,7 +3155,7 @@
       });
 
       if (!session?.access_token || !session?.user?.id) {
-        updateBanner('Please login via extension popup first', 'error');
+        updateBanner('Sign in to Job Genie to tailor your CV and cover letter.', 'error');
         console.log('[ATS Tailor] No session, user needs to login');
         tailoringInProgress = false;
         return;
@@ -3159,7 +3172,7 @@
 
       // Get user profile (if not cached)
       if (!p) {
-        updateBanner('Loading your profile...', 'working');
+        updateBanner('Loading your profile…', 'working');
         const profileRes = await fetch(
           `${SUPABASE_URL}/rest/v1/profiles?user_id=eq.${session.user.id}&select=first_name,last_name,email,phone,linkedin,github,portfolio,cover_letter,professional_experience,relevant_projects,education,skills,certifications,achievements,ats_strategy,city,country,address,state,zip_code`,
           {
@@ -3204,7 +3217,7 @@
       }
       
       if (!jobInfo.title) {
-        updateBanner('Could not detect job info, please use popup', 'error');
+        updateBanner('Could not read this job. Open Job Genie to tailor it.', 'error');
         tailoringInProgress = false;
         return;
       }
@@ -3293,7 +3306,7 @@
       if (stale()) { dropStale('after the CV came back'); return; }
 
       console.log('[ATS Tailor] Tailoring complete! Match score:', result.matchScore);
-      updateBanner('⏳ Step 3/3: Attaching CV & Cover Letter...', 'working');
+      updateBanner('Attaching your CV and cover letter…', 'working');
 
       // Store PDFs in chrome.storage for the attach loop
       // Same filename rule as the popup. These were built independently,
@@ -3495,91 +3508,16 @@
     return cvOk && coverOk;
   }
 
-  // ============ SHOW GREEN SUCCESS PILL ============
-  // Compact top-right pill (was a full-width bar that glowed forever and
-  // pushed the whole page down 50px). Dismissible, fades out on its own.
+  // ============ SUCCESS ============
+  // The same card as every other state (was a neon-green pill with a badge
+  // pill with an emoji). Shown once per page; it fades on its own.
+  let _successShown = false;
   function showSuccessRibbon() {
-    const existingRibbon = document.getElementById('ats-success-ribbon');
-    if (existingRibbon) return; // Already shown
-
-    const ribbon = document.createElement('div');
-    ribbon.id = 'ats-success-ribbon';
-    ribbon.innerHTML = `
-      <style>
-        #ats-success-ribbon {
-          position: fixed;
-          top: 12px;
-          right: 12px;
-          left: auto;
-          z-index: 2147483646;
-          max-width: 420px;
-          background: linear-gradient(135deg, #00ff88 0%, #00cc66 50%, #00aa55 100%);
-          padding: 8px 12px;
-          border-radius: 999px;
-          font: 600 12px/1.35 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-          color: #000;
-          box-shadow: 0 4px 14px rgba(0, 200, 100, 0.4), 0 2px 8px rgba(0,0,0,0.2);
-          animation: ats-success-glow 1.5s ease-in-out 3;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          opacity: 1;
-          transition: opacity .35s ease;
-        }
-        @keyframes ats-success-glow {
-          0%, 100% { box-shadow: 0 4px 14px rgba(0, 200, 100, 0.4); }
-          50% { box-shadow: 0 4px 24px rgba(0, 255, 136, 0.7); }
-        }
-        #ats-success-ribbon .ats-icon {
-          font-size: 15px;
-          animation: ats-bounce 0.6s ease-out;
-        }
-        @keyframes ats-bounce {
-          0% { transform: scale(0); }
-          50% { transform: scale(1.3); }
-          100% { transform: scale(1); }
-        }
-        #ats-success-ribbon .ats-text { font-weight: 700; letter-spacing: 0.3px; }
-        #ats-success-ribbon .ats-badge {
-          background: rgba(0,0,0,0.15);
-          padding: 2px 8px;
-          border-radius: 10px;
-          font-size: 10px;
-          font-weight: 600;
-        }
-        #ats-success-ribbon .ats-close {
-          flex: none;
-          border: 0;
-          background: rgba(0,0,0,0.15);
-          color: inherit;
-          width: 18px;
-          height: 18px;
-          border-radius: 50%;
-          font: 700 11px/18px system-ui, sans-serif;
-          text-align: center;
-          cursor: pointer;
-          padding: 0;
-        }
-        #ats-success-ribbon.fade-out { opacity: 0; }
-      </style>
-      <span class="ats-icon">✅</span>
-      <span class="ats-text">CV & Cover Letter attached</span>
-      <span class="ats-badge">ATS-PERFECT</span>
-      <button class="ats-close" title="Dismiss" aria-label="Dismiss">✕</button>
-    `;
-
-    ribbon.querySelector('.ats-close').addEventListener('click', () => ribbon.remove());
-    document.body.appendChild(ribbon);
-
-    // Replace the status pill (same corner) and self-dismiss after 12s.
-    const orangeBanner = document.getElementById('ats-auto-banner');
-    if (orangeBanner) orangeBanner.remove();
-    setTimeout(() => {
-      ribbon.classList.add('fade-out');
-      setTimeout(() => ribbon.remove(), 400);
-    }, 12000);
-
-    console.log('[ATS Tailor] ✅ Success pill displayed');
+    if (_successShown) return;
+    _successShown = true;
+    createStatusBanner();
+    updateBanner('Your tailored CV and cover letter are attached. Check the form before you submit.', 'success');
+    console.log('[ATS Tailor] Success shown');
   }
 
   function ultraFastReplace() {
@@ -3668,11 +3606,10 @@
               console.log('[ATS Tailor] Completeness check: settled complete on re-scan');
               return;
             }
-            const msg = 'Review before submitting. ' +
-              window.ApplicationValidator.summarise(second).replace(/^⚠️\s*/, '');
+            const msg = window.ApplicationValidator.summarise(second).replace(/^⚠️\s*/, '');
             console.warn('[ATS Tailor] Completeness check:', msg);
             createStatusBanner();
-            updateBanner(msg, 'working');
+            updateBanner(msg, 'error');
           } catch (e) {
             console.warn('[ATS Tailor] Completeness re-scan failed:', e.message);
           }
@@ -3860,8 +3797,18 @@
       }
     } finally { window.__JG_FILE_ATTACH_AUTHORISED__ = false; }
     const success = !!outcomes.cv.success && !!outcomes.cover.success;
-    const describe = (label, result) => `${label}: ${result.success ? 'attached' : result.message || 'not attached'}`;
-    return { success, ...outcomes, message: `${describe('CV', outcomes.cv)}. ${describe('Cover letter', outcomes.cover)}` };
+    // What the page banner says, in plain words. A form with no cover
+    // letter field at all is not a problem to flag (Virtu, 12 Dec 2026:
+    // "CV: attached. Cover letter: No matching upload field found.").
+    const why = (r) => String((r && r.message) || '').replace(/[.\s]+$/, '');
+    const noCoverField = !outcomes.cover.success && !!outcomes.cover.skipped;
+    const filed = !!outcomes.cv.success && (!!outcomes.cover.success || noCoverField);
+    let message;
+    if (outcomes.cv.success && outcomes.cover.success) message = 'Your tailored CV and cover letter are attached. Check the form before you submit.';
+    else if (outcomes.cv.success && noCoverField) message = 'Your tailored CV is attached. This form has no cover letter field. Check the form before you submit.';
+    else if (outcomes.cv.success) message = 'Your tailored CV is attached. The cover letter is not' + (why(outcomes.cover) ? ' (' + why(outcomes.cover) + ')' : '') + '. Add it from Job Genie.';
+    else message = 'Your CV is not attached' + (why(outcomes.cv) ? ' (' + why(outcomes.cv) + ')' : '') + '. Add it from Job Genie.';
+    return { success, filed, ...outcomes, message };
   }
 
   function loadFilesAndStart(given) {
@@ -3900,8 +3847,8 @@
       // BOTH FILES ARE ON THE FORM: tailoring is over, so the "about to
       // start" window closes now (live run, AG1 12 Dec 2026: it held the
       // mark 27 s after both PDFs were attached, until its 45 s ran out).
-      if (result && result.success) tailorStartingAt = 0;
-      updateBanner(result.message, result.success ? 'success' : 'error');
+      if (result && (result.success || result.filed)) tailorStartingAt = 0;
+      updateBanner(result.message, result.success || result.filed ? 'success' : 'error');
     } finally { release(); } });
   }
 
@@ -3951,7 +3898,7 @@
       if (st === 'already-applied') updateBanner('You have already applied to this job.', 'success');
       else if (st === 'already-tailored') updateBanner(nextStep ? 'Filling the application form with your tailored CV and cover letter…' : 'Your tailored CV and cover letter for this job are ready.', nextStep ? 'working' : 'success');
       else if (st === 'switched-off' || st === 'not-the-active-tab') hideBanner();
-      else if (st === 'busy') updateBanner('Another job is being tailored. This one starts when you press Tailor.', 'success');
+      else if (st === 'busy') updateBanner('Another job is being tailored. This one starts when you press Tailor.', 'info');
     }).catch(err => {
       console.log('[ATS Tailor] Could not send to background:', err);
     });
@@ -4060,14 +4007,14 @@
     
     // Immediately show banner on ATS detection
     createStatusBanner();
-    updateBanner('ATS detected! Preparing...', 'working');
+    updateBanner('Application form found. Getting ready…', 'working');
     
     // ============ WORKDAY: TAILORED ON THE AD, UPLOADED AT MY EXPERIENCE (6 Dec) ============
     // The ad goes through the same pipeline as every other job. Inside the
     // application nothing is tailored again: the CV and letter made for
     // this job are uploaded by the Workday engine at My Experience.
     if (inWorkdayApplication()) {
-      updateBanner('Workday application: your tailored CV and letter go in at My Experience.', 'success');
+      updateBanner('Workday application: your tailored CV and cover letter go in at the My Experience step.', 'info');
       return;
     }
     
@@ -4175,7 +4122,7 @@
       const baseCV = data.ats_baseCV || '';
       
       if (!session?.access_token) {
-        updateBanner('⚠️ Please login first', 'error');
+        updateBanner('Sign in to Job Genie to tailor your CV and cover letter.', 'error');
         tailoringInProgress = false;
         return;
       }
@@ -4188,7 +4135,7 @@
         console.log(`[ATS Tailor] ✅ Used Tier 1 company name for jobInfo: "${tier1Detection.company}"`);
       }
       const jobTitle = jobInfo.title || 'Role';
-      updateBanner(`🏆 ${tier1Detection.company}: Extracting keywords...`, 'working');
+      updateBanner('Reading the job description…', 'working');
       
       // Extract keywords (local, ~10ms)
       let keywords = [];
@@ -4203,7 +4150,7 @@
       
       const keywordCount = Array.isArray(keywords) ? keywords.length : (keywords?.total || 0);
       console.log(`[ATS Tailor] 🏆 Tier 1 extracted ${keywordCount} keywords for ${tier1Detection.company}`);
-      updateBanner(`🏆 ${tier1Detection.company}: Tailoring CV (${keywordCount} keywords)...`, 'working');
+      updateBanner('Tailoring your CV and cover letter…', 'working');
       
       // Tailor CV
       let tailoredCV = baseCV;
@@ -4213,7 +4160,7 @@
         tailoredCV = await TailorUniversal.tailorCV(baseCV, keywords, { jobTitle, company: jobInfo.company });
       }
       
-      updateBanner(`🏆 ${tier1Detection.company}: Generating PDF...`, 'working');
+      updateBanner('Creating your CV and cover letter PDFs…', 'working');
       
       // Generate PDF
       let pdfResult = null;
@@ -4271,7 +4218,7 @@
       
     } catch (error) {
       console.error('[ATS Tailor] Tier 1 TurboPipeline error:', error);
-      updateBanner('⚠️ Falling back to standard flow...', 'working');
+      updateBanner('Tailoring your CV and cover letter…', 'working');
       await autoTailorDocuments(opts);
     } finally {
       tailoringInProgress = false;
