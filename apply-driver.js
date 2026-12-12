@@ -20,6 +20,9 @@
   // (create, exists, sign in, forgot, reset, sign in again); the same-page
   // check still stops a run that is going nowhere long before this.
   const MAX_STEPS = 24;
+  // How long Submit may wait for Job Genie's tailoring to finish. Only a
+  // tailoring that stopped answering gets anywhere near it.
+  const TAILOR_WAIT_MS = 6 * 60000;
   const K_ACCOUNT = 'jg_ats_account';     // { email, password }
   const K_KNOWN = 'jg_ats_accounts';      // employer key -> when the account was made
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -230,6 +233,7 @@
     let captchaTicks = 0;
     const captchaTried = new Set();
     let humanWaited = false, refusedOnce = false;
+    let tailorWaitFrom = 0;
 
     for (let n = 0; n < MAX_STEPS; n++) {
       await inject(tabId);
@@ -348,6 +352,19 @@
         }
         try { await chrome.storage.local.set({ [K_WK_HOLD]: Date.now() + WK_HOLD_MS }); } catch (e) {}
         return { state: 'needs-you', code: 'site-refused', reason: 'Workable turned the application away twice ("Something went wrong. Please try again later"), which it does after many applications in an hour. Nothing was sent. Workable jobs now wait 45 minutes; press Apply for me again after that.', steps };
+      }
+      // Job Genie is still tailoring this job: Submit waits until the
+      // tailored CV and cover letter are attached. Not a step, not a stall.
+      if (r.state === 'tailoring') {
+        if (!tailorWaitFrom) tailorWaitFrom = Date.now();
+        if (Date.now() - tailorWaitFrom > TAILOR_WAIT_MS) {
+          return { state: 'needs-you', reason: 'Job Genie was still tailoring this job after 6 minutes, so Submit was not pressed. Check the CV and cover letter on the form, then press Submit.', steps };
+        }
+        say('Waiting for your tailored CV and cover letter to finish before submitting...');
+        steps.pop();
+        n--; lastSig = ''; sameCount = 0;
+        await sleep(2000);
+        continue;
       }
       if (r.state === 'submitting') { submitted = true; say('Submitting your application...'); await settle(tabId); continue; }
       if (r.state === 'confirmed') { lastSig = ''; continue; }

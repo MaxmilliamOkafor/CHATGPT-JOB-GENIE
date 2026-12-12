@@ -1712,7 +1712,7 @@ class ATSTailor {
         const meaningful = (x) => String(x || '').replace(/[\[\]{}"',:\s]|null|undefined/g, '').length > 200;
         const profileText = meaningful(fromProfile) ? fromProfile + (ownCv ? ' ' + ownCv : '') : (meaningful(ownCv) ? ownCv : '');
         const noEvidence = !profileText;
-        const where = String((this.currentJob && this.currentJob.location) || '');
+        const where = String((this.currentJob && (this.currentJob.rawLocation || this.currentJob.location)) || '');
         const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
         // The right to work is checked per country, as the forms are.
         let authorisedFor;
@@ -2162,7 +2162,7 @@ class ATSTailor {
       // Hide progress immediately
       progressContainer?.classList.add('hidden');
       
-      this.showToast(`Attached! Match: ${this.generatedDocuments.matchScore || 95}%`, 'success');
+      this.showToast('CV and cover letter attached', 'success');
       
       // Notify content script to show green success banner (on PAGE, not extension)
       (async () => {
@@ -2173,7 +2173,7 @@ class ATSTailor {
         if (tab?.id) {
           chrome.tabs.sendMessage(tab.id, { 
             action: 'UPDATE_BANNER',
-            text: this._autoRunStopped ? 'Stopped. Nothing was attached.' : 'Tailored CV and cover letter ready',
+            text: this._autoRunStopped ? 'Stopped. Nothing was attached.' : 'Your tailored CV and cover letter are ready.',
             status: 'success'
           }).catch(() => {});
         }
@@ -10050,6 +10050,7 @@ class ATSTailor {
     let tailorOk = false;
     this.audit('tailor', 'Tailoring started', { location: (this.currentJob && this.currentJob.location) || '' });
     this._tailoringInProgress = true;
+    this._docsFinal = false;
     this.tellLazyApply();
 
     // Find the recruiter NOW, as its own step.
@@ -10310,6 +10311,10 @@ class ATSTailor {
       const effectiveJobLocation = window.ATSLocationTailor?.normalizeJobLocationForApplication
         ? window.ATSLocationTailor.normalizeJobLocationForApplication(this.currentJob.location || '', this._defaultLocation)
         : (this.currentJob.location || this._defaultLocation);
+      // Keep what the posting said: "Remote (Bulgaria)" is a remote job,
+      // and the CV header must not offer to relocate for it (Muck Rack,
+      // 12 Dec 2026).
+      if (!this.currentJob.rawLocation) this.currentJob.rawLocation = String(this.currentJob.location || '');
       this.currentJob.location = effectiveJobLocation;
       
       console.log(`[ATS Tailor] Step 2 - Profile loaded (AI: ${this.aiProvider}), generating base CV...`);
@@ -10722,7 +10727,7 @@ class ATSTailor {
       const polishLetter = (text) => {
         try {
           if (typeof CvPolish === 'undefined' || !text) return text;
-          const where = String((this.currentJob && this.currentJob.location) || '');
+          const where = String((this.currentJob && (this.currentJob.rawLocation || this.currentJob.location)) || '');
           const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
           const p = this._cachedProfile || {};
           return CvPolish.polishLetter(text, { usStyle, linkedin: p.linkedin_url || p.linkedin || '' });
@@ -11146,7 +11151,7 @@ class ATSTailor {
             // claiming the posting's location. See ensureTruthfulLocation.
             profileLocation: [profile.city, profile.country].filter(Boolean).join(', ')
               || profile.location || this._defaultLocation || '',
-            jdLocation: this.currentJob?.location || '',
+            jdLocation: this.currentJob?.rawLocation || this.currentJob?.location || '',
             willingToRelocate: [profile.willing_to_relocate, profile.willingToRelocate]
               .find((v) => v !== undefined && v !== null && v !== ''),
             relocationDate: profile.relocation_date || profile.relocationDate || '',
@@ -11317,6 +11322,12 @@ class ATSTailor {
         // PDF is what goes to employers (3 Dec, Max); the DOCX is kept
         // only for a field that refuses a PDF.
         attach_format: 'pdf',
+        // WHICH JOB THESE FILES ARE FOR, written with the files (live run,
+        // ESW 12 Dec 2026): it used to be written only after the attach and
+        // the form filling, so both checked the new files against the last
+        // job and the form was left empty ("tailored for Strategic Client
+        // Architect. Tailor this job first").
+        jg_last_tailored_for: { url: this.currentJob?.url || '', title: this.currentJob?.title || '', at: Date.now() },
       });
       console.log('[ATS Tailor] Stored CV + cover letter in chrome.storage (attached as PDF)');
       
@@ -11331,6 +11342,12 @@ class ATSTailor {
         console.warn('[ATS Tailor] Auto-attach failed:', attachError);
         // Don't throw - document generation was successful
       }
+      // TAILORING IS 100% FINISHED HERE: the documents are final and on
+      // the form. Only now does the page's "still tailoring" mark come down,
+      // and only then may the form be completed and submitted (by Job Genie,
+      // LazyApply or Jobright).
+      this._docsFinal = true;
+      await this.tellLazyApplyDone();
       // And the rest of the form, from your profile.
       await this.fillFormAfterTailor({ afterTailor: true }).catch(() => {});
 
@@ -13350,14 +13367,30 @@ class ATSTailor {
         } }).catch(() => {});
       } catch (e) {}
     };
+    this._lazyMark = mark;
     mark(true);
     this._lazyBeat = setInterval(() => {
-      const busy = this._tailoringInProgress || this._attachingDocuments;
+      const busy = (this._tailoringInProgress && !this._docsFinal) || this._attachingDocuments;
       quiet = busy ? 0 : quiet + 1;
       if (quiet < 3) { mark(true); return; }
       clearInterval(this._lazyBeat); this._lazyBeat = null;
       mark(false);
     }, 1500);
+  }
+
+  // The documents are final and attached: the page's mark comes down at
+  // once (not 4.5 s later), so the form fill that follows is not held up by
+  // Job Genie's own tailoring mark.
+  async tellLazyApplyDone() {
+    if (this._lazyBeat) { clearInterval(this._lazyBeat); this._lazyBeat = null; }
+    const tabId = this._jobTabId;
+    if (!tabId) return;
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, func: () => {
+        window.__jgPopupBusy = 0;
+        if (window.JGLazy) window.JGLazy.working(false);
+      } });
+    } catch (e) {}
   }
 
   // WHICH JOB THESE FILES ARE FOR (Recruitee, Hostaway, 4 Dec 2026): the

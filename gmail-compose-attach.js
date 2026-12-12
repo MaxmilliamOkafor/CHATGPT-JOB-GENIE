@@ -205,11 +205,19 @@
       // missing attachment after sending.
       try {
         const note = document.createElement('div');
-        note.style.cssText = 'position:fixed;bottom:16px;left:16px;z-index:2147483647;'
-          + 'background:#8a1c1c;color:#fff;padding:10px 14px;border-radius:8px;'
-          + 'font:13px system-ui,sans-serif;max-width:340px;box-shadow:0 4px 14px rgba(0,0,0,.4)';
-        note.textContent = 'Job Genie could not attach your CV automatically. '
-          + 'The files were downloaded, so you can drag them in.';
+        // Same card as Job Genie's page banner: white, amber edge.
+        note.setAttribute('role', 'alert');
+        note.style.cssText = 'all:initial;position:fixed;bottom:16px;left:16px;z-index:2147483647;box-sizing:border-box;'
+          + 'width:340px;max-width:calc(100vw - 32px);background:linear-gradient(180deg,#fffcf3 0%,#fff 46%);color:#334155;border:1px solid #e4e7ee;'
+          + 'border-left:4px solid #d97706;border-radius:12px;padding:12px 14px;'
+          + 'font:500 13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;'
+          + 'box-shadow:0 12px 32px -8px rgba(15,23,42,.22),0 2px 6px rgba(15,23,42,.06)';
+        const brand = document.createElement('div');
+        brand.style.cssText = 'font:600 11px/16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#92400e;margin-bottom:2px';
+        brand.textContent = 'Job Genie · Needs your attention';
+        const msg = document.createElement('div');
+        msg.textContent = 'Your CV and cover letter could not be attached here. They were downloaded, so drag them into the email.';
+        note.append(brand, msg);
         document.body.appendChild(note);
         setTimeout(() => note.remove(), 12000);
       } catch (e) {}

@@ -1,0 +1,49 @@
+{
+  "note": "A copy of the base CV for tests. Never read from a profile row.",
+  "roles": [
+    { "title": "Software Engineer", "company": "Meta", "location": "Dublin, Ireland", "startDate": "2023-01", "endDate": "Present", "employment_type": "Full-time", "bullets": [
+      "Build and own backend services written in Python and C++ for Meta's ads delivery platform, which serves billions of requests daily, and cut response times by running downstream calls in parallel rather than in sequence.",
+      "Rewrote the internal campaign diagnostics tool in React, TypeScript and GraphQL. It had been slow enough that sales engineers raised tickets rather than use it, and the rewrite cleared most of that queue.",
+      "Deliver ranking model improvements in Python and PyTorch, including new inputs derived from advertiser bid history, which produced a revenue increase that held across a four week live test.",
+      "Hold primary on call responsibility for two critical services. Authored the incident response documentation the team now uses, and led the review that resolved a failure which had recurred monthly for over a year.",
+      "Mentor two junior engineers and an intern who converted to a permanent role, and author the design documents for cross team changes, including consolidating three duplicated services behind one interface."
+    ] },
+    { "title": "AI Product Manager", "company": "Solim Health", "location": "Dallas, Texas, United States", "startDate": "2022-08", "endDate": "2022-12", "employment_type": "Full-time", "bullets": [
+      "Built the speech analysis pipeline with AWS Transcribe and NLTK, converting recorded patient conversations into the language measures clinicians assess, with better accuracy than the manual scoring it replaced.",
+      "Owned the product roadmap and authored the requirements and acceptance criteria for every release across a five month contract, all of which shipped on the dates committed to the clinical team."
+    ] },
+    { "title": "Solutions Architect", "company": "Accenture", "location": "London, United Kingdom", "startDate": "2021-04", "endDate": "2022-07", "employment_type": "Full-time", "bullets": [
+      "Architected a UK retail client's migration from a legacy application to AWS microservices on EKS, delivering all 47 services in 11 months and cutting annual infrastructure cost through right sizing and reserved instances.",
+      "Authored the Terraform modules and Helm charts the client continues to operate, reducing environment provisioning from a multi week request to a single automated pipeline run."
+    ] },
+    { "title": "Data Analyst", "company": "Citi", "location": "London, United Kingdom", "startDate": "2019-05", "endDate": "2021-03", "employment_type": "Internship", "bullets": [
+      "Rebuilt the credit risk reporting suite in SQL and Python for a consumer lending portfolio, replacing four conflicting sources with a single agreed set of exposure figures used daily by risk and finance.",
+      "Led the analysis behind the IFRS 9 staging criteria review, testing it across four years of loan performance data, and presented the recommendation the risk committee adopted into policy.",
+      "Automated the daily regulatory data feed using Airflow and SQL Server after three late submissions in a single year, and it met every deadline thereafter."
+    ] },
+    { "title": "Junior Analyst", "company": "Citi", "location": "London, United Kingdom", "startDate": "2017-08", "endDate": "2019-04", "employment_type": "Internship", "bullets": [
+      "Replaced a 40 tab Excel reporting pack with a Power BI and Tableau suite, cutting the month end reporting cycle from nine working days to three and removing the manual rebuild entirely.",
+      "Collected requirements from nine stakeholder groups for a data warehouse migration, authored the specification and test scripts, and led acceptance testing across three releases that went live without a defect.",
+      "Trained 24 analysts across the London and Belfast offices in SQL and Power BI, reducing turnaround on routine data requests to same day."
+    ] }
+  ],
+  "certifications": [
+    "AWS Certified Machine Learning - Specialty",
+    "AWS Certified Solutions Architect - Professional",
+    "Google Cloud Professional Machine Learning Engineer",
+    "Microsoft Certified: Azure AI Engineer Associate",
+    "Certified Kubernetes Administrator (CKA)"
+  ],
+  "languages": [
+    { "name": "English", "proficiency": "Native" },
+    { "name": "French", "proficiency": "Native" },
+    { "name": "Spanish", "proficiency": "Advanced" },
+    { "name": "German", "proficiency": "Advanced" }
+  ],
+  "projects": [
+    { "name": "SignalDesk", "techStack": "Python, LLMs (RAG), Kafka, FastAPI, React, AWS", "bullets": ["Streams live financial news and filings through an LLM that extracts ticker level sentiment, citing the source line behind every signal and testing itself for hallucination."], "codeUrl": "https://github.com/MaxmilliamOkafor/signaldesk", "liveUrl": "https://maxmilliamokafor.github.io/signaldesk/" },
+    { "name": "DriftGuard", "techStack": "Python, MLflow, Evidently, Docker, Kubernetes, GitHub Actions", "bullets": ["Open source framework that detects data and concept drift in a deployed model, then retrains, validates and canary deploys the replacement without human intervention."], "codeUrl": "https://github.com/MaxmilliamOkafor/driftguard", "liveUrl": "https://maxmilliamokafor.github.io/driftguard/" },
+    { "name": "LedgerLens", "techStack": "Python, XGBoost, SHAP, FastAPI, Fairlearn, Docker", "bullets": ["Credit risk API that returns the reasons behind every score alongside a fairness audit and a published model card, with a live demo that updates both as inputs change."], "codeUrl": "https://github.com/MaxmilliamOkafor/ledgerlens", "liveUrl": "https://maxmilliamokafor.github.io/ledgerlens/" }
+  ],
+  "skills": ["Python", "SQL", "TypeScript", "AWS", "Google Cloud Platform", "Kubernetes", "Docker", "Terraform"]
+}
