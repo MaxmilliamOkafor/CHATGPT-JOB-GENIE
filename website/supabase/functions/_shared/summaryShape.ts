@@ -191,7 +191,7 @@ export function namedAreas(summary: string): string[] {
   const out: string[] = [];
   const split = (raw: string) => raw.split(/\s*,\s*|\s+and\s+/).map((t) => t.replace(/^(?:hands-on|strong|deep|proven)\s+/i, "").replace(/\s+(?:delivery|work|experience)$/i, "").trim()).filter((t) => t && t.split(/\s+/).length <= 4);
   const first = text.split(/(?<!\d)\.(?!\d)/)[0] || "";
-  const opening = /\byears of experience\s+(?:in|across|with)\s+(.+?)(?:,\s+at\s+|\s+at\s+|$)/i.exec(first) || /\bexperience\s+(?:in|across)\s+(.+?)(?:,\s+at\s+|\s+at\s+|$)/i.exec(first);
+  const opening = /,\s+(?:working (?:with|across|on)|across)\s+(.+)$/i.exec(first) || /\byears of experience\s+(?:in|across|with)\s+(.+?)(?:,\s+at\s+|\s+at\s+|$)/i.exec(first) || /\bexperience\s+(?:in|across)\s+(.+?)(?:,\s+at\s+|\s+at\s+|$)/i.exec(first);
   if (opening) out.push(...split(opening[1]));
   for (const m of text.matchAll(/\bCombines\s+(?:hands-on\s+)?(.+?)\s+with\s+([^.]+)\./gi)) out.push(...split(m[1]), ...split(m[2]));
   for (const m of text.matchAll(/\bHands-on experience (?:in|with)\s+([^.]+)\./gi)) out.push(...split(m[1]));
@@ -209,11 +209,13 @@ export function keepsFigures(sentence: string, source: string): boolean {
   return (String(source).replace(/\s*\([^)]*\)\s*\.?$/, "").match(NUMBER_WORD) || []).every((w) => have.has(w.toLowerCase()));
 }
 
-/** Internships do not count towards years unless the posting asks for internship experience. */
+/**
+ * Only a role whose title itself says intern or internship is an internship.
+ * An employment type guessed by the CV parser ("internship" beside a
+ * "Junior Analyst" title) is not enough: that is a regular job.
+ */
 export function isInternshipRole(role: { title?: string; employmentType?: string } | undefined): boolean {
-  const title = String(role?.title || "");
-  if (/\bintern(?:ship)?\b/i.test(title)) return true;
-  return /intern/i.test(String(role?.employmentType || "")) && /\b(?:junior|trainee|graduate|placement|apprentice|summer|student)\b/i.test(title);
+  return /\bintern(?:ship)?\b/i.test(String(role?.title || ""));
 }
 
 /* ------------------------------------------------------------------ *
@@ -678,6 +680,8 @@ export function findViolations(summary: string, ctx: SummaryContext): string[] {
   if (!ctx.jobAppliedFor && text.length > MAX_LEN) problems.push(`over ${MAX_LEN} characters`);
   if (!ctx.jobAppliedFor && text.length < MIN_LEN) problems.push(`under ${MIN_LEN} characters`);
   if (FIRST_PERSON.test(text)) problems.push("first person");
+  // Years belong at the employers, never in or with a tool or area.
+  if (/\b\d+\+?\s+years(?: of)?(?: experience)?\s+(?:in|with)\s+\S/i.test(text)) problems.push("years claimed in a tool or area");
   if (!ctx.jobAppliedFor && YEARS_OF_EXPERIENCE.test(text)) problems.push("total years of experience");
 
   for (const phrase of BANNED_PHRASES) {
@@ -889,13 +893,21 @@ export function yearsFromRoleDates(roles: SummaryContext["roleDates"] = [], asOf
   return Math.max(0, Math.floor((end - start) / (365.2425 * 24 * 60 * 60 * 1000)));
 }
 
-function applicationOpener(ctx: SummaryContext, strengths: string[]): string {
+/**
+ * The years sit at the employers; the areas and tools are what the work used.
+ * "9+ years of experience in Kubernetes" would claim nine years of Kubernetes.
+ */
+function applicationOpener(ctx: SummaryContext, strengths: string[], verb = "working with"): string {
   const role = pickHeldTitle(ctx.heldTitles, ctx.targetTitle, ctx.currentTitle);
   const years = yearsFromRoleDates(ctx.roleDates, ctx.asOf, ctx.posting || "");
   const employers = [...new Set((ctx.employers || []).map((e) => e.trim()).filter(Boolean))];
   if (!role || strengths.length < 2) return "";
+  // The sentence closes on a word: "IFRS 9." would read as a decimal point.
+  strengths = [...strengths];
+  if (employers.length && /\d$/.test(strengths[strengths.length - 1]) && !/\d$/.test(strengths[strengths.length - 2])) strengths.splice(-2, 2, strengths[strengths.length - 1], strengths[strengths.length - 2]);
   const span = years === null ? "with experience" : `with ${years}+ years of experience`;
-  return `${role} ${span} across ${joinScope(strengths)}${employers.length ? `, at ${joinScope(employers)}` : ""}.`;
+  if (!employers.length) return years === null ? `${role} with experience across ${joinScope(strengths)}.` : `${role} ${span}, ${verb} ${joinScope(strengths)}.`;
+  return `${role} ${span} at ${joinScope(employers)}, ${verb} ${joinScope(strengths)}.`;
 }
 
 /** Three to four evidence-led sentences, ranked by the job family rather than recency alone. */
@@ -942,7 +954,7 @@ export function buildJobSummary(ctx: SummaryContext): string {
     return true;
   }).slice(0, 3).map((t) => (t.length > 3 && t === t.toUpperCase() ? t : t)).map(canonicalToolNames);
   const strengths = (domainAreas.length >= 2 ? domainAreas : evidenced).slice(0, 3);
-  const opener = applicationOpener(ctx, strengths);
+  const opener = applicationOpener(ctx, strengths, domainAreas.length >= 2 ? "across" : "working with");
   const field = finance && domainAreas.length ? 'credit risk and regulatory reporting' : deriveField(ctx.heldTitles, ctx.targetTitle, ctx.currentTitle, ctx.field);
   const lead = opener || (strengths.length >= 2
     ? `Background in ${field}, with strengths in ${strengths[0]} and ${strengths[1]}.`

@@ -975,6 +975,14 @@ function embeddedTimesFonts(): [Uint8Array, Uint8Array, Uint8Array] {
   return timesFontBytes;
 }
 
+/**
+ * The interview-winning Times layout is the default CV template. The earlier
+ * blue template stays available when a caller asks for cvTemplate "blue".
+ */
+function renderCv(pdfDoc: PDFDocument, fonts: Fonts, norm: NormalisedResume, template?: unknown): PDFPage[] {
+  return String(template || "").toLowerCase() === "blue" ? renderResume(pdfDoc, fonts, norm) : renderAtsResume(pdfDoc, fonts, norm);
+}
+
 async function setupPdf(
   title: string,
   author: string,
@@ -1077,7 +1085,7 @@ serve(async (req) => {
         achievements: sanitizedData.achievements,
       };
       docxBytes = await buildResumeDocxBytes(norm);
-      renderAtsResume(pdfDoc, fonts, norm);
+      renderCv(pdfDoc, fonts, norm, (requestBody as any)?.cvTemplate);
       letterPdf = await pdfDoc.save();
     } else if (sanitizedData.type === "cover_letter" && sanitizedData.coverLetter) {
       const contact: ContactInfo = {
@@ -1293,7 +1301,7 @@ async function handleStructuredCvRequest(body: StructuredCvRequest, letterStyle?
       };
       docxBytes = await buildResumeDocxBytes(norm);
       const { pdfDoc, fonts } = await setupPdf(`${candidateName} CV`, candidateName);
-      renderAtsResume(pdfDoc, fonts, norm);
+      renderCv(pdfDoc, fonts, norm, (body as any)?.cvTemplate);
       letterPdf = await pdfDoc.save();
     } else if (type === "coverletter") {
       if (!pInfo || !plainText) {
@@ -1938,7 +1946,7 @@ async function handleRawContentRequest(body: {
       if (jobTitle) norm.targetTitle = jobTitle;
       docxBytes = await buildResumeDocxBytes(norm);
       const { pdfDoc, fonts } = await setupPdf(`${norm.personalInfo.name} CV`, norm.personalInfo.name);
-      renderAtsResume(pdfDoc, fonts, norm);
+      renderCv(pdfDoc, fonts, norm, (body as any)?.cvTemplate);
       letterPdf = await pdfDoc.save();
     } else {
       // The builder prints the letterhead, date, subject line, salutation and

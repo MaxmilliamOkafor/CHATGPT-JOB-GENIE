@@ -1,3 +1,4 @@
+import { linkedInRange } from "../_shared/december11.ts";
 export const CV_TEMPLATE = {
   pageWidth: 595,
   pageHeight: 842,
@@ -14,6 +15,36 @@ export const CV_TEMPLATE = {
   lightRule: [0.914, 0.918, 0.929] as const,
 };
 
+/**
+ * Two A4 pages by tightening in small steps down to 9.2 pt (extension FITS_AA).
+ * Size and spacing change; content never does.
+ */
+export const CV_FITS = [
+  { body: 10.5, lead: 15, gap: 3.75, role: 10.5, head: 23, sk: 19, top: 28 },
+  { body: 10.5, lead: 14.4, gap: 3, role: 9, head: 22, sk: 17.5, top: 28 },
+  { body: 10.2, lead: 13.8, gap: 2.6, role: 8, head: 21, sk: 16.5, top: 28 },
+  { body: 10, lead: 13.3, gap: 2.2, role: 7, head: 20, sk: 15.5, top: 28 },
+  { body: 9.8, lead: 12.9, gap: 2, role: 6, head: 19.5, sk: 14.5, top: 28 },
+  { body: 9.6, lead: 12.5, gap: 1.8, role: 6, head: 19, sk: 13.8, top: 28 },
+  { body: 9.4, lead: 12.1, gap: 1.6, role: 5, head: 18.5, sk: 13.2, top: 24 },
+  { body: 9.2, lead: 11.7, gap: 1.4, role: 5, head: 18, sk: 12.6, top: 22 },
+  { body: 9.2, lead: 11.3, gap: 1.2, role: 4, head: 17, sk: 12, top: 20 },
+  { body: 9.2, lead: 11, gap: 1, role: 3, head: 16, sk: 11.6, top: 18 },
+] as const;
+
+const ISSUERS: Array<[RegExp, string]> = [[/\baws\b|amazon/i, "AWS"], [/azure|microsoft/i, "Microsoft"], [/kubernetes|\bcka\b|\bckad\b/i, "CNCF"], [/cissp|\(isc\)/i, "(ISC)2"], [/comptia/i, "CompTIA"], [/tensorflow|google|\bgcp\b/i, "Google"], [/terraform|hashicorp/i, "HashiCorp"], [/\bpmp\b|\bpmi\b/i, "PMI"], [/scrum/i, "Scrum Alliance"], [/salesforce/i, "Salesforce"], [/cisco|ccna|ccnp/i, "Cisco"], [/oracle/i, "Oracle"], [/itil/i, "AXELOS"]];
+
+/** A certificate as [name, issuer]. The issuer is the one written, or the body that awards a named certificate; otherwise none. */
+export function certificateParts(line: string): [string, string] {
+  const value = String(line || "").replace(/^\s*[-•*]\s+/, "").trim();
+  const piped = /^(.*?)\s+\|\s+(.+)$/.exec(value);
+  if (piped) return [piped[1].trim(), piped[2].trim()];
+  const dash = /^(.*?)\s+-\s+(.+)$/.exec(value);
+  if (dash && ISSUERS.some(([re, name]) => re.test(dash[2]) && dash[2].trim().length <= name.length + 12) && !/professional|associate|expert|practitioner|specialty|foundation/i.test(dash[2])) return [dash[1].trim(), dash[2].trim()];
+  const issuer = ISSUERS.find(([re]) => re.test(value));
+  return [value, issuer ? issuer[1] : ""];
+}
+
 export const LETTER_TEMPLATE = {
   pageWidth: 595,
   pageHeight: 842,
@@ -29,36 +60,9 @@ export const LETTER_TEMPLATE = {
 
 export const LETTER_CLOSING = "I would welcome the opportunity to discuss how I can contribute.";
 
-const MONTHS: Record<string, number> = {
-  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
-  may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8,
-  sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12,
-};
-
-function monthYear(raw: string): string {
-  const text = String(raw || "").trim();
-  if (/present|current/i.test(text)) return "Present";
-  let match = /(?:^|\D)(\d{1,2})[-\/]((?:19|20)\d{2})(?:\D|$)/.exec(text);
-  if (match) return `${match[1].padStart(2, "0")}/${match[2]}`;
-  match = /(?:^|\D)((?:19|20)\d{2})[-\/](\d{1,2})(?:\D|$)/.exec(text);
-  if (match) return `${match[2].padStart(2, "0")}/${match[1]}`;
-  const named = /(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+((?:19|20)\d{2})/i.exec(text);
-  if (named) return `${String(MONTHS[named[1].toLowerCase()]).padStart(2, "0")}/${named[2]}`;
-  const year = /(?:19|20)\d{2}/.exec(text);
-  return year?.[0] || "";
-}
-
-/** Employment dates only; education continues to use its graduation year rule. */
+/** Employment dates as LinkedIn writes them ("Jan 2023 \u2013 Present"); education keeps its graduation year rule. */
 export function formatExperienceDates(raw: string): string {
-  const text = String(raw || "").trim().replace(/[\u2012-\u2015\u2212]/g, "-");
-  if (!text) return "";
-  const parts = text.split(/\s+(?:to|-)\s+/i).map((part) => part.trim()).filter(Boolean);
-  if (parts.length >= 2) {
-    const start = monthYear(parts[0]);
-    const end = monthYear(parts.slice(1).join(" "));
-    return [start, end].filter(Boolean).join(" to ");
-  }
-  return monthYear(text);
+  return linkedInRange(String(raw || "").trim());
 }
 
 /** One centred contact row, or two rows split at the most balanced boundary. */

@@ -85,13 +85,13 @@ describe("summary opener", () => {
   it("uses a held role, CV years, evidenced skills and recent employers", () => {
     expect(yearsFromRoleDates(summaryContext.roleDates, summaryContext.asOf)).toBe(8);
     const summary = buildSummary(summaryContext);
-    expect(summary).toContain("Software Engineer with 8+ years of experience across Okta, SentinelOne and incident response, at Meta and Solim Health.");
+    expect(summary).toContain("Software Engineer with 8+ years of experience at Meta and Solim Health, working with Okta, SentinelOne and incident response.");
     expect(summary).toContain("Built Okta and SentinelOne controls for incident response across production services.");
     expect(summary.split(/\s+/).length).toBeGreaterThanOrEqual(20);
   });
   it("does not invent years without role dates", () => {
     const summary = buildSummary({ ...summaryContext, roleDates: [] });
-    expect(summary).toContain("Software Engineer with experience across");
+    expect(summary).toContain("Software Engineer with experience at Meta and Solim Health, working with");
     expect(summary).not.toMatch(/\d+\+ years/);
   });
   it("uses posting skills from the whole CV while keeping the achievement field-specific", () => {
@@ -103,7 +103,7 @@ describe("summary opener", () => {
         "Improved incident response documentation, leading to a reduction in response times during security incidents.",
       ],
     });
-    expect(summary).toContain("Software Engineer with 8+ years of experience across AWS, Terraform and incident response, at Meta and Solim Health.");
+    expect(summary).toContain("Software Engineer with 8+ years of experience at Meta and Solim Health, working with AWS, Terraform and incident response.");
     expect(summary).toContain("Improved incident response documentation");
   });
 });
@@ -150,8 +150,8 @@ describe("PDF template rules", () => {
     expect(LETTER_TEMPLATE).toMatchObject({ margin: 28.35, nameSize: 24, bodySize: 11, lineHeight: 16 });
   });
   it("formats role dates", () => {
-    expect(formatExperienceDates("January 2023 - Present")).toBe("01/2023 to Present");
-    expect(formatExperienceDates("03-2020 to 11-2022")).toBe("03/2020 to 11/2022");
+    expect(formatExperienceDates("January 2023 - Present")).toBe("Jan 2023 \u2013 Present");
+    expect(formatExperienceDates("03-2020 to 11-2022")).toBe("Mar 2020 \u2013 Nov 2022");
   });
   it("balances contacts and calculates justified spacing", () => {
     expect(balancedContactRows(["a", "b", "c", "d"], [40, 50, 45, 35], 120)).toEqual([[0, 1], [2, 3]]);
