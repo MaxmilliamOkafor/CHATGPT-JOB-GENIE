@@ -10050,6 +10050,7 @@ class ATSTailor {
     let tailorOk = false;
     this.audit('tailor', 'Tailoring started', { location: (this.currentJob && this.currentJob.location) || '' });
     this._tailoringInProgress = true;
+    this._docsFinal = false;
     this.tellLazyApply();
 
     // Find the recruiter NOW, as its own step.
@@ -11331,6 +11332,12 @@ class ATSTailor {
         console.warn('[ATS Tailor] Auto-attach failed:', attachError);
         // Don't throw - document generation was successful
       }
+      // TAILORING IS 100% FINISHED HERE: the documents are final and on
+      // the form. Only now does the page's "still tailoring" mark come down,
+      // and only then may the form be completed and submitted (by Job Genie,
+      // LazyApply or Jobright).
+      this._docsFinal = true;
+      await this.tellLazyApplyDone();
       // And the rest of the form, from your profile.
       await this.fillFormAfterTailor({ afterTailor: true }).catch(() => {});
 
@@ -13350,14 +13357,30 @@ class ATSTailor {
         } }).catch(() => {});
       } catch (e) {}
     };
+    this._lazyMark = mark;
     mark(true);
     this._lazyBeat = setInterval(() => {
-      const busy = this._tailoringInProgress || this._attachingDocuments;
+      const busy = (this._tailoringInProgress && !this._docsFinal) || this._attachingDocuments;
       quiet = busy ? 0 : quiet + 1;
       if (quiet < 3) { mark(true); return; }
       clearInterval(this._lazyBeat); this._lazyBeat = null;
       mark(false);
     }, 1500);
+  }
+
+  // The documents are final and attached: the page's mark comes down at
+  // once (not 4.5 s later), so the form fill that follows is not held up by
+  // Job Genie's own tailoring mark.
+  async tellLazyApplyDone() {
+    if (this._lazyBeat) { clearInterval(this._lazyBeat); this._lazyBeat = null; }
+    const tabId = this._jobTabId;
+    if (!tabId) return;
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, func: () => {
+        window.__jgPopupBusy = 0;
+        if (window.JGLazy) window.JGLazy.working(false);
+      } });
+    } catch (e) {}
   }
 
   // WHICH JOB THESE FILES ARE FOR (Recruitee, Hostaway, 4 Dec 2026): the

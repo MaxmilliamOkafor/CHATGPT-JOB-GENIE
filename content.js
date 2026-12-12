@@ -1828,13 +1828,10 @@
     createStatusBanner();
     updateBanner('🚀 Greenhouse: Tailoring...', 'working');
 
-    // Run standard tailor and attach
+    // Run standard tailor and attach. The banner says "done" when the
+    // attach is done (loadFilesAndStart), never on a timer: it used to say
+    // so 1.5 s in, while the CV was still being tailored.
     autoTailorDocuments();
-
-    // Unified success banner (all ATS) - faster check
-    setTimeout(() => {
-      updateBanner(SUCCESS_BANNER_MSG, 'success');
-    }, 1500); // SPEED: Reduced from 2500ms to 1500ms
   }
   
   // ============ GENERIC ATS FLOW ============
@@ -3085,6 +3082,8 @@
     }
     hasTriggeredTailor = true;
     tailoringInProgress = true;
+    tailorStartingAt = 0;
+    if (window.JGLazy) window.JGLazy.working(true);
     // The job this run is for. If the page moves to another job while it
     // works, every checkpoint below sees it and the run ends without
     // storing or attaching anything.
@@ -3597,6 +3596,7 @@
     const attachStartTime = Date.now();
 
     // v3.3.1 FIX: Reduced from 2ms/4ms to 50ms/200ms to prevent CPU burn and page lag.
+    // 11 Dec 2026: 250 ms / 500 ms, a calm pace (Max); the 30 s limit is unchanged.
     // 2ms (500fps) caused jank on non-Workday ATS and interference on other pages.
     // 50ms is more than fast enough for file input detection.
     attachLoop4ms = setInterval(() => {
@@ -3616,7 +3616,7 @@
         stopAttachLoops();
         scheduleCompletenessCheck();
       }
-    }, 50);
+    }, 250);
 
     attachLoop8ms = setInterval(() => {
       if (!filesLoaded) return;
@@ -3633,7 +3633,7 @@
         stopAttachLoops();
         scheduleCompletenessCheck();
       }
-    }, 200);
+    }, 500);
   }
 
   // ============ POST-ATTACH COMPLETENESS CHECK ============
@@ -3800,7 +3800,19 @@
   // ============ NEXT TO LAZYAPPLY (lazyapply-sync.js) ============
   const lazyRun = () => !!(window.JGLazy && window.JGLazy.running());
   let attachBusy = 0;
-  setInterval(() => { if (window.JGLazy) window.JGLazy.working(tailoringInProgress || attachBusy > 0 || Date.now() - (window.__jgPopupBusy || 0) < 15000); }, 500);
+  // TAILORING FIRST (11 Dec 2026, Max): the page is marked from the moment
+  // a job page is opened and tailoring is about to start, through the
+  // tailoring itself and the reading of the files, to the end of the
+  // attach. Job Genie's autofill and Submit, LazyApply and Jobright all wait
+  // while the mark is up (lazyapply-sync.js). No gap between the steps.
+  let tailorStartingAt = 0;   // a tailoring is about to start (45 s at most)
+  let filesPending = 0;       // tailored files being read before the attach
+  const STARTING_MS = 45000;
+  const startingGrace = (ms) => { tailorStartingAt = Math.min(tailorStartingAt, Date.now() - STARTING_MS + ms); };
+  const jgBusyNow = () => tailoringInProgress || attachBusy > 0 || filesPending > 0
+    || Date.now() - tailorStartingAt < STARTING_MS
+    || Date.now() - (window.__jgPopupBusy || 0) < 15000;
+  setInterval(() => { if (window.JGLazy) window.JGLazy.working(jgBusyNow()); }, 500);
 
   async function lazySafe_attachPreparedDocuments() {
     attachBusy++;
@@ -3854,11 +3866,16 @@
 
   function loadFilesAndStart(given) {
     const epochAtLoad = jobEpoch;
+    filesPending++;
+    if (window.JGLazy) window.JGLazy.working(true);
+    let released = false;
+    const release = () => { if (!released) { released = true; filesPending = Math.max(0, filesPending - 1); } };
+    setTimeout(release, 90000);   // never held for ever by a read that did not answer
     const read = (cb) => (given ? cb(given) : chrome.storage.local.get([
       'cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName',
       'cvText', 'coverLetterText', 'cvFileName', 'coverFileName', 'jg_files_job_key',
     ], cb));
-    read(async (data) => {
+    read(async (data) => { try {
       // FILES FOR ANOTHER JOB ARE NEVER ATTACHED (13 Nov). Storage is
       // shared by every tab, and the page may have moved on while the
       // files were being read.
@@ -3881,7 +3898,7 @@
       const result = await lazySafe_attachPreparedDocuments();
       if (epochAtLoad !== jobEpoch) return;   // the job changed mid-attach; the new run owns the page
       updateBanner(result.message, result.success ? 'success' : 'error');
-    });
+    } finally { release(); } });
   }
 
   // ============ INIT - AUTO-DETECT AND TAILOR ============
@@ -3898,6 +3915,7 @@
     let jobInfo = extractJobInfo();
     try { jobInfo = await extractJobInfoWithContext(jobInfo); } catch (e) {}
     console.log('[ATS Tailor] Triggering popup Extract & Apply for:', jobInfo.title);
+    if (!nextStep) { tailorStartingAt = Date.now(); if (window.JGLazy) window.JGLazy.working(true); }
     
     // Show banner immediately (not on a later step of a job already
     // tailored, where the popup answers at once).
@@ -3917,6 +3935,10 @@
       console.log('[ATS Tailor] TRIGGER_EXTRACT_APPLY sent, response:', response);
       // The banner says what really happened.
       const st = response && response.status;
+      // Nothing is tailored for this tab: the mark comes down. Started:
+      // the popup marks the page itself (a few seconds' overlap, no gap).
+      if (/^(already-applied|already-tailored|switched-off|not-the-active-tab|busy)$/.test(st || '')) startingGrace(0);
+      else startingGrace(8000);
       if (st === 'already-applied') updateBanner('You have already applied to this job.', 'success');
       else if (st === 'already-tailored') updateBanner(nextStep ? 'Filling the application form with your tailored CV and cover letter…' : 'Your tailored CV and cover letter for this job are ready.', nextStep ? 'working' : 'success');
       else if (st === 'switched-off' || st === 'not-the-active-tab') hideBanner();
@@ -4060,8 +4082,15 @@
     }
 
     // ============ NON-TIER 1 ATS PATH ============
-    // Trigger popup Extract & Apply immediately on ATS detection
-    setTimeout(() => {
+    // AT A CALM PACE (11 Dec 2026, Max: "you don't have to rush the speed
+    // of tailoring like ms"). It started 4 ms after the page was seen, often
+    // before the job description had finished drawing, so the posting read
+    // could be half a page. Now the page is given time to settle first
+    // (waitForPageSettled), and the page is marked as being tailored for
+    // straight away so nothing submits in the meantime.
+    tailorStartingAt = Date.now();
+    if (window.JGLazy) window.JGLazy.working(true);
+    waitForPageSettled().then(() => {
       console.log('[ATS Tailor] ATS platform detected - triggering popup...');
       triggerPopupExtractApply();
       
@@ -4083,15 +4112,34 @@
         
         observer.observe(document.body, { childList: true, subtree: true });
         
-        // HYPER BLAZING: Fallback check after 15ms - 50% faster than ULTRA BLAZING
+        // A second look once the form has had time to draw.
         setTimeout(() => {
           if (!hasTriggeredTailor && hasUploadFields()) {
             observer.disconnect();
             autoTailorDocuments();
           }
-        }, 15);
+        }, 2500);
       }
-    }, 4); // HYPER BLAZING: 4ms trigger - 50% faster than ULTRA BLAZING
+    });
+  }
+
+  // The page is ready to be read: loaded, and the text of the page has
+  // stopped changing for a moment (a job board draws the description after
+  // the first paint). 1.5 s at the least, 8 s at the most.
+  function waitForPageSettled() {
+    return new Promise((resolve) => {
+      const t0 = Date.now();
+      let lastLen = -1, still = 0;
+      const look = () => {
+        const len = ((document.body && document.body.innerText) || '').length;
+        still = len === lastLen && len > 0 ? still + 1 : 0;
+        lastLen = len;
+        const age = Date.now() - t0;
+        if ((document.readyState === 'complete' && still >= 2 && age >= 1500) || age >= 8000) return resolve();
+        setTimeout(look, 500);
+      };
+      setTimeout(look, 500);
+    });
   }
   
   // ============ TIER 1 TURBO PIPELINE ============

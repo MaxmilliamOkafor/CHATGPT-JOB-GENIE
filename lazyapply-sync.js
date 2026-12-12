@@ -6,9 +6,15 @@
  * autofill stands aside, so two tools never type into the same field, and it
  * still tailors the CV and cover letter and attaches them. It marks the page
  * while it does (data-jobgenie-tailor), and LazyApply's Submit waits for it.
- * Without LazyApply nothing here does anything.
  *
- * window.JGLazy = { running, working, answers }
+ * TAILORING FIRST, ALWAYS (11 Dec 2026, Max: nothing is submitted before the
+ * tailoring is 100% finished). The mark is now set on EVERY job page Job
+ * Genie tailors for, with or without LazyApply, from the moment tailoring
+ * starts until the tailored CV and cover letter are attached. Job Genie's own
+ * page autofill, its Submit, LazyApply's Submit and Jobright's Submit all wait
+ * while it is there (tailoring(), waitTailoring()).
+ *
+ * window.JGLazy = { running, working, answers, tailoring, waitTailoring }
  */
 (function () {
   'use strict';
@@ -36,14 +42,45 @@
     ask();
     setInterval(ask, 2000);
   }
-  /** Tailoring or attaching: yes / no. Only said on a page LazyApply is filling. */
+  /** Tailoring or attaching: yes / no. Said on every page Job Genie tailors
+   *  for (LazyApply, Jobright and Job Genie's own Submit read it). */
   let last = false;
+  const TAILOR_FRESH = 100000;  // a background tab's timers slow to one a minute
   function working(on) {
     try {
       const d = document.documentElement;
-      if (on && running()) { d.setAttribute('data-jobgenie-tailor', 'working|' + Date.now()); last = true; }
+      if (on) { d.setAttribute('data-jobgenie-tailor', 'working|' + Date.now()); last = true; }
       else if (last) { d.setAttribute('data-jobgenie-tailor', 'done|' + Date.now()); last = false; }
     } catch (e) {}
+  }
+  const markFresh = (d) => {
+    try {
+      const m = /^working\|(\d+)$/.exec((d && d.documentElement && d.documentElement.getAttribute('data-jobgenie-tailor')) || '');
+      return !!m && Date.now() - Number(m[1]) < TAILOR_FRESH;
+    } catch (e) { return false; }
+  };
+  let farTailor = 0, farAsked = 0;
+  /** Is Job Genie still tailoring or attaching for the job on this tab? */
+  function tailoring() {
+    if (markFresh(document)) return true;
+    const t = topDoc();
+    if (t) return t !== document && markFresh(t);
+    // A form in another site's frame: the page around it is asked.
+    if (Date.now() - farAsked > 1500) {
+      farAsked = Date.now();
+      try { chrome.runtime.sendMessage({ action: 'JG_TAILOR_ASK' }, (r) => { void chrome.runtime.lastError; farTailor = r && r.working ? Date.now() : 0; }); } catch (e) {}
+    }
+    return !!farTailor && Date.now() - farTailor < 10000;
+  }
+  /** Resolves once tailoring is finished (true when it had to wait). The
+   *  ceiling only covers a Job Genie that stopped answering. */
+  async function waitTailoring(maxMs, onWait) {
+    const t0 = Date.now(), max = maxMs || 6 * 60000;
+    if (!tailoring()) return false;
+    try { onWait && onWait(); } catch (e) {}
+    while (tailoring() && Date.now() - t0 < max) await new Promise((r) => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 1200)); // the attach settles on the form
+    return true;
   }
   /** LazyApply's own answers, so both tools answer the same. {} without LazyApply. */
   function answers() {
@@ -53,5 +90,5 @@
       try { chrome.runtime.sendMessage(LAZY_ID, { type: 'LAZY_SHARED_ANSWERS' }, (r) => { void chrome.runtime.lastError; end(r); }); } catch (e) { end(null); }
     });
   }
-  window.JGLazy = { running, working, answers };
+  window.JGLazy = { running, working, answers, tailoring, waitTailoring };
 })();

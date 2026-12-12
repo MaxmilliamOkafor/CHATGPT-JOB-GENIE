@@ -1,4 +1,78 @@
-# Lovable prompt, 7 December 2026: paste this one
+# Lovable prompt, 11 December 2026: paste this one
+
+Update my existing Job Genie / AutoApply AI Lovable app (website + Supabase edge functions) to match the Job Genie extension as of 11 December 2026 (GitHub MaxmilliamOkafor/CHATGPT-JOB-GENIE, branch jobgenie/live-ats-fixes, version 3.13.0 or later). My 4, 6 and 7 December prompts stay in force, except where this one replaces a rule (sections 1 and 3 replace the 7 December "7+ years" rule and the 7 December two-line CV header). Inspect the existing app, schema and functions first. Keep authentication working. Do NOT edit, migrate or overwrite any profile row yourself, mine included. Keep the current look of the website and add no new paid service. Implement and test, deploy only the functions named in section 8, then report exactly what you changed and what remains.
+
+Since 7 December I fixed the CV and cover letter in the extension (aiapply-format.js), because the hosted tailor-application kept getting the same things wrong. The server must now produce the same result on its own, so a CV is right whether it comes from the website or from the extension.
+
+0. NEVER DELETE FILES FROM THE GITHUB BRANCH (still the most important rule)
+- A sync to GitHub only adds or modifies the files you changed. Never remove a file you did not deliberately delete, never push a tree that holds only website/, never force-push. The branch holds the whole Chrome extension, its tests and the CI workflow. Run website/scripts/syncGuard.ts before pushing and report the file counts (added, changed, deleted).
+
+1. EVERY ROLE, WITH ITS OWN TITLE AND DATES (replaces the 7 December years rule)
+- My experience is five roles, in this order, with these dates, exactly as on my LinkedIn (linkedin.com/in/maxokafor):
+  - Software Engineer · Meta, Jan 2023 – Present
+  - AI Product Manager · SolimHealth, Aug 2022 – Dec 2022
+  - Solutions Architect · Accenture, Apr 2021 – Jul 2022
+  - Data Analyst · Citi, May 2019 – Mar 2021
+  - Junior Analyst · Citi, Aug 2017 – Apr 2019
+- The hosted Ketch CV dropped "Junior Analyst · Citi" completely and relabelled the Data Analyst job "(Internship)". Both are wrong. Junior Analyst is a regular job, not an internship. Never add "(Internship)", "(Contract)" or any label the base CV does not write, never merge the two Citi roles into one entry, and never drop a role of the base CV. Two Citi entries, each with its own title and dates, is what an ATS reads as a promotion.
+- Years: count from my first role, August 2017, so "9+ years". This replaces "7+ years" from the 7 December prompt. In _shared/summaryShape.ts, isInternshipRole must only return true when the title itself says intern or internship; an employmentType guessed by parse-cv ("internship" next to a "Junior" title) is not enough. Use the same 9+ everywhere years appear: summary, letter, answers.
+- Dates appear the way LinkedIn writes them ("Jan 2023 – Present"), never reformatted to another style and never changed.
+
+2. THE YEARS SIT AT THE EMPLOYERS, NOT IN A TOOL
+- "9+ years of experience in Kubernetes, JavaScript and APIs" claims nine years of Kubernetes. Write the years at the employers and the tools as what the work used: "9+ years of experience at Meta, SolimHealth, Accenture and Citi, working with Kubernetes and APIs." Never "N+ years in <tool>" or "N+ years with <tool>".
+- Every area or tool named in the summary must still be shown by my experience, projects or education (7 December rule, unchanged).
+
+3. THE CV LAYOUT AI APPLY USED ON THE CVS THAT GOT ME INTERVIEWS (generate-pdf, cvPdfTemplate.ts; replaces the 7 December two-line header for the CV)
+- The CVs AI Apply sent for the jobs that gave me interviews (Anaplan, HappyRobot, Sun Chemical) share one layout. Make it the default CV template, as the extension's buildCvAA does:
+  - Times (your embedded Tinos is fine), one slate colour for headings and rules.
+  - Name centred; under it one contact row with the job title, phone, email, location and LinkedIn, separated by " | ".
+  - Sections always in this order: Summary, Experience, Education, Skills, Languages, Certificates, Technical Projects.
+  - Each role as "Role | Company" in bold with its dates, square bullets under it.
+  - Skills one per cell, three per row, in bold, with no group labels and no comma lists.
+  - Certificates as "Name | Issuer".
+  - Exactly 2 A4 pages. Fit by tightening in small steps (font down to 9.2 pt, spacing), never by cutting a role, a figure or a section.
+- Never print a "(continued)" role line at the top of page 2: an ATS reads it as a second job.
+- Set the PDF title metadata to "<Name> CV" (and "<Name> Cover Letter" for the letter).
+- Certificates, Languages and Technical Projects come over word for word from my base CV on every tailored CV, whatever the job. If the tailored text dropped one, put it back from the base CV; never invent one.
+- A "Languages: Python, SQL" line is a skills line and stays in Skills; the Languages section is for spoken languages only.
+- Keep the current blue template available as an option, not as the default.
+- The cover letter header is unchanged from 7 December: my name and contacts only, no job title.
+
+4. UK ENGLISH, ONE TENSE, CLEAN SKILLS (tailor-application, coverLetter.ts, answer-questions)
+- UK English everywhere in the CV, letter and written answers: organise, optimise, prioritise, colour, behaviour, centre, modelling, labelled, travelled, cancelled, fulfil, defence, licence (noun). Keep words that are the same in UK English (size, resize, prize, seize). Never change a URL, an email address, a product or company name (Optimizely, Salesforce Optimization Cloud) or a word written in capitals.
+- One tense per bullet. Ongoing duties of my current role (Meta) in the present ("Build and own ..."); finished work and every earlier role in the past. Never mix both tenses in one bullet.
+- Grammar check before returning: no "an" before a consonant sound ("an large language models" came back on 11 December), no doubled words.
+- One name per skill: "Google Cloud" and "Google Cloud Platform", or "LLMs" and "large language models", never both in Skills.
+- No soft words in Skills: communication, teamwork, leadership, problem solving, stakeholder management and the like never appear in Skills. They can only appear in bullets that show them.
+
+5. TAILORING IS 100% FINISHED BEFORE ANYTHING IS SUBMITTED
+- The extension now holds its own form fill and every Submit (Job Genie, LazyApply and Jobright) until the tailored CV and cover letter for that job are generated and attached. It no longer starts tailoring 4 ms after a page loads: it waits for the job page to settle first.
+- Server side, the same rule: tailor-application returns success only once both PDFs exist for that job. Add `"complete": true` at the top level of the response when the CV and the letter are both final, and `"complete": false` with the reason otherwise. Never return success with the base CV or an empty letter.
+- background-apply calls tailor-application, stores the result and then emails me "AutoApply AI: N Applications Submitted". A job counts as done (and in that email) only when its response has complete: true and both PDFs are stored. If tailoring failed or is incomplete, never fall back to the base CV: mark the job "needs you" with the reason, and the email lists it apart as not sent. The same goes for any other website flow that applies or marks a job applied.
+- Keep the timings object from 7 December at the top level of the response. Keep the whole run under 20 seconds, but never by skipping the second bullet pass or the checks above. Correct first, then fast.
+
+6. PDF ONLY (unchanged)
+- CV and cover letter only as PDF. DOCX may stay as an internal fallback for an upload field that refuses PDF, never as the main download.
+
+7. TESTS TO ADD (website/tests/december11.test.ts)
+- With my base CV text as input (a copy of it in a fixture, never read from my profile row): the tailored CV holds all five roles in the order and with the dates of section 1; contains no "(Internship)"; has two Citi entries; the summary says "9+ years" and has no "years of experience in <tool>" or "years of experience with <tool>".
+- isInternshipRole({ title: "Junior Analyst", employmentType: "internship" }) is false; isInternshipRole({ title: "Software Engineering Intern" }) is true.
+- UK spelling: "optimized", "prioritize", "color", "modeling" become "optimised", "prioritise", "colour", "modelling"; "Optimizely", "size" and URLs stay as they are.
+- No "an" before a consonant sound; no duplicate skill names; no soft words in Skills.
+- The generated CV PDF is exactly 2 A4 pages, its sections are in the order of section 3, it has no "(continued)" line, its title metadata is set, and Certificates, Languages and Technical Projects match the base CV word for word.
+- A tailor-application response without both PDFs has complete: false; background-apply never counts such a job as submitted, and the email lists it as not sent.
+- Keep the ABBYY, Ketch, Equinix, Dell, n8n and McKesson checks passing. Update website/tests/december7.test.ts line 44, which expects "7+ years", to expect "9+ years".
+
+8. CHECK BEFORE YOU FINISH, THEN DEPLOY
+- Tailor ABBYY "Sr. Manager, Treasury" (https://job-boards.eu.greenhouse.io/abbyy/jobs/5055289101) and Ketch "CX Engineer" (https://job-boards.greenhouse.io/ketch/jobs/4536755009) on the hosted functions with a temporary test user carrying a copy of my profile (never my own row). For each, report: the five role lines with their dates as they appear in the CV, the full summary with its word count, the Skills cells, the page count of each PDF, the PDF title metadata, any US spelling left, the timings object exactly as returned, and the complete flag.
+- Deploy only tailor-application, generate-pdf, extract-keywords-ai and background-apply (only the ones you changed), and confirm each responds.
+- Delete the temporary test user. Confirm my profile row is unchanged.
+- Push to jobgenie/live-ats-fixes as a normal commit that only adds or modifies files (section 0), then report each change with its file, the file counts, anything you could not do, and why.
+
+
+---
+
+# Lovable prompt, 7 December 2026 (still in force unless replaced above)
 
 Update my existing Job Genie / AutoApply AI Lovable app (website + Supabase edge functions) to match the Job Genie extension as of 7 December 2026 (GitHub MaxmilliamOkafor/CHATGPT-JOB-GENIE, branch jobgenie/live-ats-fixes, commit da4a84f or later). My 4 December prompt and both 6 December prompts stay in force, except where this one replaces a rule. Inspect the existing app, schema and functions first. Keep authentication working. Do NOT edit, migrate or overwrite any profile row yourself, mine included. Keep the current look and add no new paid service. Implement and test, deploy only the functions named in section 9, then report exactly what you changed and what remains.
 
