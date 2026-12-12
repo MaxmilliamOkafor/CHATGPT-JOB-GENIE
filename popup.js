@@ -1712,7 +1712,7 @@ class ATSTailor {
         const meaningful = (x) => String(x || '').replace(/[\[\]{}"',:\s]|null|undefined/g, '').length > 200;
         const profileText = meaningful(fromProfile) ? fromProfile + (ownCv ? ' ' + ownCv : '') : (meaningful(ownCv) ? ownCv : '');
         const noEvidence = !profileText;
-        const where = String((this.currentJob && this.currentJob.location) || '');
+        const where = String((this.currentJob && (this.currentJob.rawLocation || this.currentJob.location)) || '');
         const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
         // The right to work is checked per country, as the forms are.
         let authorisedFor;
@@ -10311,6 +10311,10 @@ class ATSTailor {
       const effectiveJobLocation = window.ATSLocationTailor?.normalizeJobLocationForApplication
         ? window.ATSLocationTailor.normalizeJobLocationForApplication(this.currentJob.location || '', this._defaultLocation)
         : (this.currentJob.location || this._defaultLocation);
+      // Keep what the posting said: "Remote (Bulgaria)" is a remote job,
+      // and the CV header must not offer to relocate for it (Muck Rack,
+      // 12 Dec 2026).
+      if (!this.currentJob.rawLocation) this.currentJob.rawLocation = String(this.currentJob.location || '');
       this.currentJob.location = effectiveJobLocation;
       
       console.log(`[ATS Tailor] Step 2 - Profile loaded (AI: ${this.aiProvider}), generating base CV...`);
@@ -10723,7 +10727,7 @@ class ATSTailor {
       const polishLetter = (text) => {
         try {
           if (typeof CvPolish === 'undefined' || !text) return text;
-          const where = String((this.currentJob && this.currentJob.location) || '');
+          const where = String((this.currentJob && (this.currentJob.rawLocation || this.currentJob.location)) || '');
           const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
           const p = this._cachedProfile || {};
           return CvPolish.polishLetter(text, { usStyle, linkedin: p.linkedin_url || p.linkedin || '' });
@@ -11147,7 +11151,7 @@ class ATSTailor {
             // claiming the posting's location. See ensureTruthfulLocation.
             profileLocation: [profile.city, profile.country].filter(Boolean).join(', ')
               || profile.location || this._defaultLocation || '',
-            jdLocation: this.currentJob?.location || '',
+            jdLocation: this.currentJob?.rawLocation || this.currentJob?.location || '',
             willingToRelocate: [profile.willing_to_relocate, profile.willingToRelocate]
               .find((v) => v !== undefined && v !== null && v !== ''),
             relocationDate: profile.relocation_date || profile.relocationDate || '',

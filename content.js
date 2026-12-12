@@ -3368,6 +3368,18 @@
           }
           const where = String((jobInfo && jobInfo.location) || '');
           const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
+          // The header says where you live, and offers to relocate only for
+          // an office job abroad, read from what the posting said ("Remote
+          // (Bulgaria)" is remote: no "Relocating to Brussels, Bulgaria").
+          if (cvTextOut && typeof RecruiterAudit !== 'undefined' && RecruiterAudit.ensureTruthfulLocation && (p.city || p.country)) {
+            try {
+              const rel = [p.willing_to_relocate, p.willingToRelocate].find((v) => v !== undefined && v !== null && v !== '');
+              const loc = RecruiterAudit.ensureTruthfulLocation(cvTextOut, [p.city, p.country].filter(Boolean).join(', '), where,
+                p.citizenship || p.citizenship_status || p.nationality || '',
+                { willingToRelocate: rel, relocationDate: p.relocation_date || p.relocationDate || '' });
+              if (loc && loc.changed && loc.text) cvTextOut = loc.text;
+            } catch (e) {}
+          }
           if (cvTextOut) cvTextOut = CvPolish.polishCv(cvTextOut, { careerFocus, usJob: usStyle, authorisedFor, company: (jobInfo && jobInfo.company) || '', posting: (jobInfo && jobInfo.description) || '' }).text;
           if (cvTextOut && CvPolish.yourToolsStay) {
             cvTextOut = CvPolish.yourToolsStay(cvTextOut, { experience: [].concat(p.professional_experience || p.work_experience || p.experience || []), baseCv: typeof p.base_cv === 'string' ? p.base_cv : '' });

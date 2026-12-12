@@ -2122,6 +2122,22 @@
     return out;
   }
 
+  // The country a job location names, as a letter would write it:
+  // "Remote (Bulgaria)" -> "Bulgaria", "Sofia, BG" -> "Bulgaria",
+  // "London, UK" -> "the UK". Null when no country is named.
+  function jobCountryName(loc) {
+    const db = (typeof globalThis !== 'undefined' && globalThis.ATSLocationDB) || null;
+    if (!db || !db.findCountry) return null;
+    const parts = String(loc || '').replace(/\b(?:remote|hybrid|on-?site|in office)\b/gi, ' ')
+      .split(/[(),;|\/\-–—]+/).map((x) => x.trim()).filter(Boolean).reverse();
+    for (const p of parts) {
+      if (db.findCity && db.findCity(p) && !/^[A-Z]{2,3}$/.test(p)) continue;
+      const c = db.findCountry(p);
+      if (c) return { GB: 'the UK', US: 'the United States', NL: 'the Netherlands', CZ: 'the Czech Republic' }[c.iso2] || c.name;
+    }
+    return null;
+  }
+
   function polishLetter(text, opts) {
     const o = opts || {};
     let lines = String(text || '').split('\n');
@@ -2492,6 +2508,19 @@
         const named = /^(?:At|There,) ?([A-Z][\w&.'-]*(?:\s[A-Z][\w&.'-]*){0,2})?/.exec(s);
         lastAt = atM ? atM[1] : (/^I also\b|^There,/.test(s) ? lastAt : (employers.find((e) => new RegExp('\\bat ' + esc(e.name) + '\\b').test(s)) || {}).name || '');
         void named;
+        // "As a EU citizen" is "As an EU citizen".
+        s = s.replace(/\b([Aa]) (EU|EEA)\b/g, '$1n $2');
+        // The right to work names the JOB's country. Muck Rack, Remote
+        // (Bulgaria), 12 Dec 2026: "I have the right to work in Belgium".
+        if (LETTER_RTW.test(s) && o.jobLocation) {
+          const jobC = jobCountryName(o.jobLocation);
+          const said = /\bright to work in (the [A-Z][\w ]+?|[A-Z][\w-]+(?: [A-Z][\w-]+)?)(?= without\b|[.,]|$)/.exec(s);
+          const euOnly = /\b(?:EU|EEA|European)\b/.test(s);
+          const EU_EEA = /^(?:Austria|Belgium|Bulgaria|Croatia|Cyprus|Czech Republic|the Czech Republic|Denmark|Estonia|Finland|France|Germany|Greece|Hungary|Ireland|Italy|Latvia|Lithuania|Luxembourg|Malta|Netherlands|the Netherlands|Poland|Portugal|Romania|Slovakia|Slovenia|Spain|Sweden|Iceland|Liechtenstein|Norway)$/;
+          if (jobC && said && (!euOnly || EU_EEA.test(jobC)) && jobCountryName(said[1].replace(/^the /, '')) && jobCountryName(said[1].replace(/^the /, '')) !== jobC) {
+            s = s.replace(said[0], 'right to work in ' + jobC);
+          }
+        }
         // A right to work this candidate does not have, in this
         // country or the job's: the sentence goes, the notice period stays.
         if (LETTER_RTW.test(s) && typeof o.authorisedFor === 'function') {
