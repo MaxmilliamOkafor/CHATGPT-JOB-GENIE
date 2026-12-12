@@ -60,7 +60,7 @@ t('no sentence the CV does not state: every "I ..." clause quotes a CV bullet', 
 }));
 
 // PDFs
-const cvPdf = A.buildCv(S.text);
+const cvPdf = A.buildCv(S.text, { style: 'blue' });
 t('the CV PDF uses AI Apply\'s blue template: Helvetica, italics for the company', ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique'].every((f) => cvPdf.includes('/BaseFont /' + f + ' ')));
 t('headline, headings and rules in navy #2B4C7E, body near-black', /0\.169 0\.298 0\.494 rg/.test(cvPdf) && /0\.114 0\.114 0\.122 rg/.test(cvPdf) && !/0 0 0 rg BT/.test(cvPdf));
 t('role, company and dates are real text ("Jan 2023 – Present")', cvPdf.includes('(Software Engineer)') && cvPdf.includes('( \xB7 Meta)') && cvPdf.includes('(Jan 2023 \x96 Present)'));
@@ -78,7 +78,7 @@ const P = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
 const C = fs.readFileSync(path.join(DIR, 'content.js'), 'utf8');
 const M = JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json'), 'utf8'));
 const H = fs.readFileSync(path.join(DIR, 'popup.html'), 'utf8');
-t('loaded in the popup and the page', H.includes('<script src="aiapply-format.js"></script>') && M.content_scripts[0].js.includes('aiapply-format.js'));
+t('loaded in the popup and the page', H.includes('<script src="aiapply-format.js"></script>') && M.content_scripts.some(c => c.js.includes('aiapply-format.js')));
 t('the popup PDFs use AI Apply\'s template first', (P.match(/this\._aiApplyPdf\('cv', sourceText\) \|\| TextPdf\.buildCv/g) || []).length === 2 && (P.match(/this\._aiApplyPdf\('cover', /g) || []).length === 3);
 t('the form uploads use it too', /AiApplyFormat\.buildLetter\(text, \{\}\) : AiApplyFormat\.buildCv\(text\)/.test(C));
 t('the letter and summary are rebuilt last, after every Job Genie pass', P.indexOf('AiApplyFormat.letter(') > P.indexOf('CvPolish.letterReadsOnce(g.coverLetter'));

@@ -3,6 +3,7 @@
   'use strict';
   if (window.JobGenieAutofill) return;
   let enabled = false, active = null, timer = null, pending = false;
+  let waitingForTailor = false, retryTimer = null;
   const core = window.AutofillCore;
   function eligible() {
     const platform = window.ATSPlatforms?.detect(location.hostname, location.href);
@@ -48,6 +49,16 @@
       await ready;
       if (!enabled) return { success: false, reason: 'autofill-disabled', filledCount: 0 };
       if (window.JGLazy && window.JGLazy.running()) return { success: false, reason: 'lazyapply-filling', filledCount: 0 };
+      // TAILORING FIRST (11 Dec 2026, Max): while Job Genie is still
+      // tailoring this job's CV and cover letter, the form is left alone and
+      // looked at again every 2 s. It is filled once the tailored documents
+      // are attached, so the letter box and written answers get this job's
+      // letter, and the fill never finishes ahead of the tailoring.
+      if (window.JGLazy && window.JGLazy.tailoring && window.JGLazy.tailoring()) {
+        waitingForTailor = true;
+        return { success: false, reason: 'waiting-for-tailoring', filledCount: 0 };
+      }
+      waitingForTailor = false;
       // Apply for me is filling this tab right now: it is not filled twice.
       if (window.__JG_DRIVER_AT && Date.now() - window.__JG_DRIVER_AT < 60000) return { success: false, reason: 'apply-for-me-running', filledCount: 0 };
       // WORKDAY: its fields are buttons and search lists the general filler
@@ -88,7 +99,11 @@
       const report = { success: enabled, filledCount: result.filled, alreadySet: result.alreadySet, validation };
       window.JobGenieAutofill.lastResult = report;
       return report;
-    })().finally(() => { active = null; if (pending) { pending = false; schedule(); } });
+    })().finally(() => {
+      active = null;
+      if (pending) { pending = false; schedule(); }
+      else if (waitingForTailor && enabled && !retryTimer) retryTimer = setTimeout(() => { retryTimer = null; schedule(); }, 2000);
+    });
     return active;
   }
   function schedule() {

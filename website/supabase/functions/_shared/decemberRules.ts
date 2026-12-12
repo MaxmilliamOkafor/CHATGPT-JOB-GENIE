@@ -130,7 +130,8 @@ export function normaliseCvHeader(document: string, input: CvHeaderInput): strin
   const summary = lines.findIndex((line) => /^(?:PROFESSIONAL\s+SUMMARY|SUMMARY|PROFILE)\s*:?/i.test(line.trim()));
   const body = summary >= 0 ? lines.slice(summary) : lines;
   const home = fullCountryNames([input.city, input.country].map((v) => String(v || '').trim()).filter(Boolean).join(', '));
-  const job = fullCountryNames(String(input.jobLocation || '').trim()).replace(/^Co\.\s*/i, '');
+  // "Budapest, Hungary (Hybrid)" is a place plus a working pattern; only the place is printed.
+  const job = fullCountryNames(String(input.jobLocation || '').replace(/\s*\((?:hybrid|remote|on-?site|in[- ]office)[^)]*\)/gi, '').trim()).replace(/^Co\.\s*/i, '');
   const homeCity = String(input.city || '').trim().toLowerCase();
   const jobCity = job.split(',').slice(0, -1).join(',').replace(/^Co\.\s*/i, '').trim() || job.split(',')[0].trim();
   const relocating = jobCity && homeCity && jobCity.toLowerCase() !== homeCity ? `Relocating to ${job}` : '';

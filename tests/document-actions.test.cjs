@@ -139,7 +139,7 @@ function backgroundAttachmentSetup({cv=true,cover=true,throwCv=false}={}) {
 test('background attachment does not report both files attached when cover is missing',async()=>{
  const {ctx,calls}=backgroundAttachmentSetup({cover:false});const result=await ctx.attach();
  assert.equal(result.success,false);assert.equal(result.cv.success,true);assert.equal(result.cover.success,false);
- assert.deepEqual(calls,['cv']);assert.match(result.message,/Cover letter: No current CV or cover letter/);
+ assert.deepEqual(calls,['cv']);assert.match(result.message,/The cover letter is not \(No current CV or cover letter/);
  assert.equal(ctx.window.__JG_FILE_ATTACH_AUTHORISED__,false);
 });
 test('background attachment still tries the cover after a CV upload throws',async()=>{
@@ -149,7 +149,7 @@ test('background attachment still tries the cover after a CV upload throws',asyn
 });
 test('background attachment confirms success only after both operations succeed',async()=>{
  const {ctx}=backgroundAttachmentSetup();const result=await ctx.attach();assert.equal(result.success,true);
- assert.equal(result.message,'CV: attached. Cover letter: attached');
+ assert.equal(result.message,'Your tailored CV and cover letter are attached. Check the form before you submit.');
 });
 
 test('tailoring recovers omitted relevant saved skills in the existing skills section',()=>{

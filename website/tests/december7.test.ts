@@ -41,13 +41,15 @@ describe('7 Dec ABBYY', () => {
     expect(words).toBeGreaterThanOrEqual(60);
     expect(words).toBeLessThanOrEqual(90);
     expect(/four conflicting sources|single agreed set of exposure figures/.test(summary)).toBe(true);
-    expect(summary).toContain('7+ years');
+    expect(summary).toContain('9+ years');
     expect(summary.split(credit.slice(0, 40)).length).toBe(2);
     expect(summary).not.toMatch(/for improved accuracy|ensuring compliance/);
   });
-  test('years start at the first non-internship role unless internships are asked for', () => {
-    expect(yearsFromRoleDates(roleDates, '2026-12')).toBe(7);
-    expect(yearsFromRoleDates(roleDates, '2026-12', 'Internship experience is a plus.')).toBe(9);
+  test('years start at the first role; only a title that says intern is an internship (11 Dec)', () => {
+    expect(yearsFromRoleDates(roleDates, '2026-12')).toBe(9);
+    const withIntern = [...roleDates, { title: 'Software Engineering Intern', startDate: '2015-06', endDate: '2015-09' }];
+    expect(yearsFromRoleDates(withIntern, '2026-12')).toBe(9);
+    expect(yearsFromRoleDates(withIntern, '2026-12', 'Internship experience is a plus.')).toBe(11);
   });
   test('posting keywords the profile lacks are flagged and kept out of the CV', () => {
     const flags = keywordEvidence(['Cash Management', 'Covenant Reporting', 'Payment Authorization', 'Treasury', 'SQL'], evidence);

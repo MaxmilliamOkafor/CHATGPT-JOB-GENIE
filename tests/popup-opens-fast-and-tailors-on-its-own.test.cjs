@@ -26,7 +26,7 @@ const F = require(path.join(R, 'aiapply-format.js'));
 const cv = fs.readFileSync(path.join(R, 'tests/fixtures/ketch-cx-cv.txt'), 'utf8');
 const s = (F.summary(cv, { jobDescription: '', jobTitle: 'CX Engineer' }).text.match(/SUMMARY\n([^\n]+)/) || [])[1] || '';
 t('Ketch: no JavaScript claimed from Skills alone', !/JavaScript/.test(s), s);
-t('Ketch: Kubernetes kept (EKS in the experience)', /experience in Kubernetes/.test(s), s);
+t('Ketch: Kubernetes kept (EKS in the experience)', /working with Kubernetes/.test(s), s);
 t('Ketch: no stakeholder management from nowhere', !/stakeholder/i.test(s), s);
 t('Ketch: Docker kept (projects show it)', /Docker/.test(s), s);
 t('Ketch: summary still over 50 words', s.split(/\s+/).length >= 50, s.split(/\s+/).length);

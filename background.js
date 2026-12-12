@@ -772,6 +772,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   
   // A form in a frame asks whether LazyApply is filling the page around it.
+  // A form in another site's frame asks whether the page around it is
+  // still being tailored for (lazyapply-sync.js tailoring()).
+  if (message.action === 'JG_TAILOR_ASK') {
+    const tabId = sender && sender.tab && sender.tab.id;
+    if (!tabId) { sendResponse({ working: false }); return true; }
+    chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: () => { const m = /^working\|(\d+)$/.exec(document.documentElement.getAttribute('data-jobgenie-tailor') || ''); return !!m && Date.now() - Number(m[1]) < 100000; } })
+      .then((r) => sendResponse({ working: !!(r && r[0] && r[0].result) }), () => sendResponse({ working: false }));
+    return true;
+  }
   if (message.action === 'JG_LAZY_ASK') {
     const tabId = sender && sender.tab && sender.tab.id;
     if (!tabId) { sendResponse({ running: false }); return true; }

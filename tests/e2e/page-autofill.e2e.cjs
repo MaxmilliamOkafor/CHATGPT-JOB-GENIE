@@ -37,7 +37,15 @@ const GH = '<!doctype html><html><head><title>Job Application for Risk Analyst a
   p.on('console', (m) => plog.push(m.text()));
   p.on('pageerror', (e) => plog.push('ERROR ' + e.message));
   await p.goto('https://job-boards.greenhouse.io/acme/jobs/123');
-  await p.waitForTimeout(6000);
+  // TAILORING FIRST (11 Dec 2026): the form is filled once Job Genie's
+  // tailoring mark is down, never while it is up.
+  let filledWhileTailoring = false;
+  for (let i = 0; i < 60; i++) {
+    await p.waitForTimeout(500);
+    const [v, mark] = await p.evaluate(() => [document.getElementById('first_name').value, document.documentElement.getAttribute('data-jobgenie-tailor') || '']);
+    if (v) { if (/^working\|/.test(mark)) filledWhileTailoring = true; break; }
+  }
+  check('ON: nothing is filled while the CV and letter are being tailored', !filledWhileTailoring);
   const vals = await p.evaluate(() => ['first_name', 'last_name', 'email', 'phone', 'city'].map((i) => i + '=' + document.getElementById(i).value).join(' | '));
   check('ON: a Greenhouse form is filled from your profile', /first_name=Max/.test(vals) && /email=max@example\.com/.test(vals), vals);
   // OFF: a fresh page must stay empty.

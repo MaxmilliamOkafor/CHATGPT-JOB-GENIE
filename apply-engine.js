@@ -1096,6 +1096,12 @@
       if (box) return { state: 'captcha', filled: f.filled, check: k, box, frameUrl: location.href };
     }
     const clean = !needs && !k.written.some((w) => w.required) && !k.captcha && k.finalPage;
+    // TAILORING FIRST (11 Dec 2026, Max): never Submit while Job Genie is
+    // still tailoring or attaching this job's CV and cover letter. The
+    // driver waits and looks again; the form stays as it is.
+    if (clean && o.submit === true && global.JGLazy && global.JGLazy.tailoring && global.JGLazy.tailoring()) {
+      return { state: 'tailoring', filled: f.filled, check: k, reason: 'Job Genie is still tailoring your CV and cover letter for this job.' };
+    }
     const cvOk = !uploadState().any || (o.attached && o.attached.cv) || !uploadState().cvEmpty;
     // Press Submit only on a completely clean final page, once.
     if (clean && cvOk && o.submit === true) {

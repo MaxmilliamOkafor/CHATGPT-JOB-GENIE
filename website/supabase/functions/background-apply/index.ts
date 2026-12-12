@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { applySummaryEmail, tailoringComplete, type ApplyOutcome } from "../_shared/december11.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -125,41 +126,65 @@ serve(async (req) => {
       throw new Error(`Failed to fetch jobs: ${jobsError?.message}`);
     }
 
+    // 11 Dec: a job is done only when tailoring reports complete: true and
+    // both PDFs are stored. Anything else is "needs you" with its reason and
+    // is never sent with the base CV.
+    const authorization = req.headers.get("authorization") || "";
     const results: any[] = [];
-    const errors: any[] = [];
+    const needsYou: any[] = [];
+    const outcomes: ApplyOutcome[] = [];
+    const base64ToBytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const safeName = (name: unknown, fallback: string) => String(name || fallback).replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120) || fallback;
 
-    // Process each job using background task
     const processJob = async (job: any) => {
+      const hold = (reason: string) => {
+        needsYou.push({ jobId: job.id, title: job.title, company: job.company, status: "needs you", reason });
+        outcomes.push({ title: job.title, company: job.company, complete: false, reason });
+        console.warn(`Needs you: ${job.title} at ${job.company}: ${reason}`);
+      };
       try {
         console.log(`Processing job: ${job.title} at ${job.company}`);
 
-        // Call tailor-application function with auth header
+        // The caller's own sign-in is forwarded, so tailoring reads that
+        // account's saved profile and nobody else's.
         const tailorResponse = await fetch(`${supabaseUrl}/functions/v1/tailor-application`, {
           method: "POST",
-          headers: {
-            Authorization: `Bearer ${supabaseKey}`,
-            "Content-Type": "application/json",
-          },
+          headers: { Authorization: authorization, "Content-Type": "application/json" },
           body: JSON.stringify({
             jobTitle: job.title,
             company: job.company,
             description: job.description || "",
             requirements: job.requirements || [],
+            location: job.location || "",
             userProfile,
             includeReferral: true,
           }),
         });
+        const tailoredData = await tailorResponse.json().catch(() => null);
+        if (!tailorResponse.ok) return hold(String(tailoredData?.incompleteReason || tailoredData?.error || `Tailoring failed (${tailorResponse.status}).`));
+        if (tailoredData?.complete !== true) return hold(String(tailoredData?.incompleteReason || tailoringComplete(tailoredData).reason || "Tailoring did not finish."));
+        const check = tailoringComplete(tailoredData);
+        if (!check.complete) return hold(check.reason);
 
-        if (!tailorResponse.ok) {
-          throw new Error(`Failed to tailor application: ${tailorResponse.status}`);
+        // Both PDFs are stored before the job counts.
+        const applicationId = crypto.randomUUID();
+        const folder = `${userId}/applications/${applicationId}`;
+        const files = [
+          [safeName(tailoredData.resumePdfFileName, "CV.pdf"), tailoredData.resumePdf],
+          [safeName(tailoredData.coverLetterPdfFileName, "Cover_Letter.pdf"), tailoredData.coverLetterPdf],
+        ];
+        for (const [name, b64] of files) {
+          const { error: uploadError } = await supabase.storage.from("cvs").upload(`${folder}/${name}`, base64ToBytes(b64), { contentType: "application/pdf", upsert: true });
+          if (uploadError) {
+            await supabase.storage.from("cvs").remove(files.map(([n]) => `${folder}/${n}`));
+            return hold(`The PDFs could not be stored: ${uploadError.message}`);
+          }
         }
 
-        const tailoredData = await tailorResponse.json();
-
-        // Create application record
         const { data: application, error: appError } = await supabase
           .from("applications")
           .insert({
+            id: applicationId,
             user_id: userId,
             job_id: job.id,
             tailored_resume: tailoredData.tailoredResume,
@@ -170,19 +195,14 @@ serve(async (req) => {
           })
           .select()
           .single();
-
         if (appError) {
-          throw new Error(`Failed to create application: ${appError.message}`);
+          await supabase.storage.from("cvs").remove(files.map(([n]) => `${folder}/${n}`));
+          return hold(`The application could not be saved: ${appError.message}`);
         }
 
-        // Update job status
         await supabase
           .from("jobs")
-          .update({ 
-            status: "applied", 
-            applied_at: new Date().toISOString(),
-            match_score: tailoredData.matchScore 
-          })
+          .update({ status: "applied", applied_at: new Date().toISOString(), match_score: tailoredData.matchScore })
           .eq("id", job.id);
 
         results.push({
@@ -191,18 +211,15 @@ serve(async (req) => {
           title: job.title,
           company: job.company,
           matchScore: tailoredData.matchScore,
+          complete: true,
+          files: files.map(([n]) => `${folder}/${n}`),
           success: true,
         });
-
+        outcomes.push({ title: job.title, company: job.company, complete: true, stored: true, matchScore: tailoredData.matchScore });
         console.log(`Successfully applied to ${job.title} at ${job.company}`);
       } catch (error) {
         console.error(`Error processing job ${job.id}:`, error);
-        errors.push({
-          jobId: job.id,
-          title: job.title,
-          company: job.company,
-          error: error instanceof Error ? error.message : "Unknown error",
-        });
+        hold(error instanceof Error ? error.message : "Unknown error");
       }
     };
 
@@ -210,54 +227,32 @@ serve(async (req) => {
     for (let i = 0; i < jobs.length; i += 3) {
       const batch = jobs.slice(i, i + 3);
       await Promise.all(batch.map(processJob));
-      
-      // Small delay between batches
-      if (i + 3 < jobs.length) {
-        await new Promise(resolve => setTimeout(resolve, 1000));
-      }
+      if (i + 3 < jobs.length) await new Promise((resolve) => setTimeout(resolve, 1000));
     }
 
-    // Send confirmation email if requested
-    if (sendConfirmationEmail && userEmail && results.length > 0) {
-      const emailBody = `
-        <h2>AutoApply AI - Application Summary</h2>
-        <p>Your automated job applications have been completed!</p>
-        
-        <h3>Successfully Applied (${results.length})</h3>
-        <ul>
-          ${results.map(r => `<li><strong>${r.title}</strong> at ${r.company} - Match Score: ${r.matchScore}%</li>`).join("")}
-        </ul>
-        
-        ${errors.length > 0 ? `
-        <h3>Failed Applications (${errors.length})</h3>
-        <ul>
-          ${errors.map(e => `<li><strong>${e.title}</strong> at ${e.company} - Error: ${e.error}</li>`).join("")}
-        </ul>
-        ` : ""}
-        
-        <p>Log in to AutoApply AI to view your tailored resumes and cover letters.</p>
-      `;
-
-      // Store the notification (email sending would require Gmail integration)
+    // The email counts only complete, stored jobs and lists the rest apart as not sent.
+    if (sendConfirmationEmail && userEmail && outcomes.length > 0) {
+      const email = applySummaryEmail(outcomes);
       await supabase.from("sent_emails").insert({
         user_id: userId,
         email_type: "application",
         recipient: userEmail,
-        subject: `AutoApply AI: ${results.length} Applications Submitted`,
-        body: emailBody,
+        subject: email.subject,
+        body: email.body,
         delivered: true,
       });
     }
 
-    console.log(`Background apply completed: ${results.length} success, ${errors.length} errors`);
+    console.log(`Background apply completed: ${results.length} submitted, ${needsYou.length} need you`);
 
     return new Response(
-      JSON.stringify({ 
-        success: true, 
+      JSON.stringify({
+        success: true,
         applied: results.length,
-        failed: errors.length,
+        failed: needsYou.length,
         results,
-        errors 
+        needsYou,
+        errors: needsYou.map((n) => ({ jobId: n.jobId, title: n.title, company: n.company, error: n.reason })),
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );

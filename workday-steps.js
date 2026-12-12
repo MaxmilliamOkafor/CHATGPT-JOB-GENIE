@@ -989,6 +989,10 @@
       const gaps = reviewGaps(me);
       const btn = nextButton();
       if (gaps.length) return { state: 'needs-you', filled: 0, page: kind, check: Object.assign(check(ctx, true), { missing: gaps.map((g) => 'not on the summary: ' + g) }) };
+      // Never while Job Genie is still tailoring this job (11 Dec 2026).
+      if (o.submit === true && btn && isSubmitButton(btn) && global.JGLazy && global.JGLazy.tailoring && global.JGLazy.tailoring()) {
+        return { state: 'tailoring', filled: 0, page: kind, check: check(ctx, true), reason: 'Job Genie is still tailoring your CV and cover letter for this job.' };
+      }
       if (o.submit === true && btn && isSubmitButton(btn)) {
         setTimeout(() => d.humanClick(btn), 60);
         return { state: 'submitting', filled: 0, page: kind, check: check(ctx, true), label: d.text(btn).slice(0, 40) };

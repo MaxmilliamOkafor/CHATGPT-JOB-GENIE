@@ -189,6 +189,19 @@ export function AutomationPanel({ jobs, profile, onJobApplied }: AutomationPanel
 
       if (error) throw error;
 
+      // Nothing is marked applied until the tailored CV and letter are both final.
+      if (data?.complete !== true) {
+        const reason = data?.incompleteReason || 'Tailoring did not finish.';
+        addLog({
+          jobTitle: job.title,
+          company: job.company,
+          status: 'failed',
+          message: `Needs you: ${reason} Nothing was sent.`
+        });
+        toast.warning(`${job.title} at ${job.company} needs you: ${reason}`);
+        return false;
+      }
+
       // Verify attachment generation status
       const resumeOk = data.resumeGenerationStatus === 'success';
       const coverLetterOk = data.coverLetterGenerationStatus === 'success';
@@ -302,13 +315,21 @@ export function AutomationPanel({ jobs, profile, onJobApplied }: AutomationPanel
 
         if (error) throw error;
 
-        toast.success(`Background processing started! You'll receive an email when complete.`);
+        const submitted = Number(data?.applied || 0);
+        const held: Array<{ title: string; company: string; reason: string }> = Array.isArray(data?.needsYou) ? data.needsYou : [];
+        toast.success(`Background processing finished: ${submitted} submitted, ${held.length} need you.`);
         addLog({
           jobTitle: 'Background Processing',
           company: '',
-          status: 'applied',
-          message: `Processing ${jobsToProcess.length} jobs in background. Email confirmation will be sent to ${profile.email}`
+          status: submitted > 0 ? 'applied' : 'failed',
+          message: `${submitted} of ${jobsToProcess.length} jobs submitted with a finished CV and cover letter. A summary was sent to ${profile.email}`
         });
+        held.forEach((item) => addLog({
+          jobTitle: item.title,
+          company: item.company,
+          status: 'failed',
+          message: `Needs you: ${item.reason} Nothing was sent.`
+        }));
       } catch (error) {
         console.error('Background apply error:', error);
         toast.error('Failed to start background processing');

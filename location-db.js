@@ -32,6 +32,31 @@
     { iso2: 'DK', name: 'Denmark', capital: 'Copenhagen', aliases: ['Danmark'] },
     { iso2: 'FI', name: 'Finland', capital: 'Helsinki', aliases: ['Suomi'] },
     { iso2: 'BE', name: 'Belgium', capital: 'Brussels', aliases: ['België', 'Belgique'] },
+    { iso2: 'BG', name: 'Bulgaria', capital: 'Sofia', aliases: ['България'] },
+    { iso2: 'RO', name: 'Romania', capital: 'Bucharest', aliases: ['România'] },
+    { iso2: 'GR', name: 'Greece', capital: 'Athens', aliases: ['Hellas', 'Ελλάδα'] },
+    { iso2: 'HR', name: 'Croatia', capital: 'Zagreb', aliases: ['Hrvatska'] },
+    { iso2: 'HU', name: 'Hungary', capital: 'Budapest', aliases: ['Magyarország'] },
+    { iso2: 'SK', name: 'Slovakia', capital: 'Bratislava', aliases: ['Slovak Republic'] },
+    { iso2: 'SI', name: 'Slovenia', capital: 'Ljubljana', aliases: ['Slovenija'] },
+    { iso2: 'EE', name: 'Estonia', capital: 'Tallinn', aliases: ['Eesti'] },
+    { iso2: 'LV', name: 'Latvia', capital: 'Riga', aliases: ['Latvija'] },
+    { iso2: 'LT', name: 'Lithuania', capital: 'Vilnius', aliases: ['Lietuva'] },
+    { iso2: 'LU', name: 'Luxembourg', capital: 'Luxembourg', aliases: [] },
+    { iso2: 'MT', name: 'Malta', capital: 'Valletta', aliases: [] },
+    { iso2: 'CY', name: 'Cyprus', capital: 'Nicosia', aliases: [] },
+    { iso2: 'IS', name: 'Iceland', capital: 'Reykjavík', aliases: ['Ísland', 'Reykjavik'] },
+    { iso2: 'RS', name: 'Serbia', capital: 'Belgrade', aliases: ['Srbija'] },
+    { iso2: 'UA', name: 'Ukraine', capital: 'Kyiv', aliases: ['Україна'] },
+    { iso2: 'BA', name: 'Bosnia and Herzegovina', capital: 'Sarajevo', aliases: ['Bosnia'] },
+    { iso2: 'MK', name: 'North Macedonia', capital: 'Skopje', aliases: ['Macedonia'] },
+    { iso2: 'AL', name: 'Albania', capital: 'Tirana', aliases: ['Shqipëria'] },
+    { iso2: 'MD', name: 'Moldova', capital: 'Chișinău', aliases: ['Republic of Moldova'] },
+    { iso2: 'ME', name: 'Montenegro', capital: 'Podgorica', aliases: [] },
+    { iso2: 'GE', name: 'Georgia (country)', capital: 'Tbilisi', aliases: ['Sakartvelo'] },
+    { iso2: 'AM', name: 'Armenia', capital: 'Yerevan', aliases: [] },
+    { iso2: 'LI', name: 'Liechtenstein', capital: 'Vaduz', aliases: [] },
+    { iso2: 'MC', name: 'Monaco', capital: 'Monaco', aliases: [] },
     { iso2: 'AT', name: 'Austria', capital: 'Vienna', aliases: ['Österreich', 'Osterreich'] },
     { iso2: 'PL', name: 'Poland', capital: 'Warsaw', aliases: ['Polska'] },
     { iso2: 'CZ', name: 'Czech Republic', capital: 'Prague', aliases: ['Czechia'] },
@@ -130,6 +155,11 @@
     // and turn into "Vienna, AT" on the CV header. Exact country matches
     // above still win (checked before this guard).
     if (CITY_INDEX.has(key)) return null;
+
+    // A two- or three-letter code is exact or nothing. Fuzzy matching
+    // turned "BG" into Belgium and "RO" into Norway (Muck Rack, Remote
+    // (Bulgaria), 12 Dec 2026: CV said "Relocating to Brussels, Bulgaria").
+    if (key.length <= 3) return null;
 
     // Fuzzy match with conservative cutoff
     let best = null;

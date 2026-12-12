@@ -1077,13 +1077,23 @@
     if (/\bdegree\b/.test(l)) return P.degree_level || P.degree || '';
     if (/major|field.?of.?study|discipline|concentration/.test(l)) return P.major || '';
     if (/\bgpa\b|grade.?point/.test(l)) return P.gpa || '';
+    // "Enter today's date" / "Date signed" typed into a text box (Marsh on
+    // Workday, 9 Dec 2026): today, day first.
+    if (/^(?:enter )?(?:today s|todays|current) date$|^date signed$|^signature date$|date signed on/.test(l)) {
+      const d = new Date();
+      return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+    }
     if (/graduation|grad.?year|grad.?date/.test(l)) return P.graduation_year || P.grad_year || '';
     if (/company|employer|organisation|organization/.test(l) && !/why|about/.test(l)) return P.current_company || P.company || '';
     // "role" appears inside eligibility questions ("...of this role?").
     // A question put to you ("This role is hybrid. Are you able to work
     // from our office?") is not a title field (25 Nov: it got the title).
+    // "Earliest start date if you were offered the position" and "Role
+    // Description" name the position but ask for a date or duties: they
+    // got the job title (Workday, 9 Dec 2026).
     if (/job.?title|current.?title|\btitle\b|\bposition\b|\brole\b/.test(l) && !/company|authoriz|authoris|eligib|sponsor|apply|hear|why/.test(l)
-        && !/\b(?:are|can|could|will|would|do|did|have|is) you\b/.test(l)) {
+        && !/\b(?:are|can|could|will|would|do|did|have|is) you\b/.test(l)
+        && !/\b(?:start|starting|earliest|availab|offered|notice|date|description|describe|duties|responsibilit|summary|incorporat)\b/.test(l)) {
       return P.current_title || P.title || '';
     }
 
@@ -1650,6 +1660,13 @@
     // Your own saved answer always wins.
     const saved = _pref(_savedAnswer(P, question), '');
     if (saved) return saved;
+    // "Are you also a citizen of another country?", "...of more than one
+    // country?", "Do you hold dual citizenship?" (NGC on Workday, 9 Dec
+    // 2026: left empty). No, unless the profile names a second one.
+    if (/\bcitizen(?:ship)? of (?:another|any other|more than one|other|a second|multiple)\b|\b(?:dual|second|additional|multiple|other) (?:citizenship|nationality|citizen|national)\b/.test(l)) {
+      const extra = P.additional_citizenship || P.second_citizenship || P.dual_citizenship || '';
+      return extra && !/^(?:no|none|n\/?a|false)$/i.test(String(extra)) ? 'Yes' : 'No';
+    }
     // "The range for this role is $150,000 - $190,000. Is that acceptable?"
     // Yes: your answer sits at the bottom of that range (8 Dec 2026).
     if (_PAY.rangeOk(question, P)) return 'Yes';

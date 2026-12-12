@@ -34,7 +34,7 @@ const S0 = A.summary(CV, { jobDescription: JD, jobTitle: 'Associate Solutions Co
 t('without the base CV, no bullet is rewritten from it', /^- Trained analysts in SQL and Power BI\.$/m.test(S0) && /REST API documentation/.test(S0));
 
 // The PDF: roomier when it is short, links that open, one contact style.
-const pdf = Buffer.from(A.buildCv(S)).toString('binary');
+const pdf = Buffer.from(A.buildCv(S, { style: 'blue' })).toString('binary');
 const pages = (pdf.match(/\/Type \/Page /g) || []).length;
 t('still two pages', pages === 2, pages);
 t('page 2 is set roomier than the tightest fit', /\/F1 10(?:\.0+)? Tf|\/F1 9\.[68]0* Tf/.test(pdf), '');

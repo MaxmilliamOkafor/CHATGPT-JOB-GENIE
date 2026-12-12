@@ -34,7 +34,7 @@ t('a pre-sales job centres on pre-sales work, not "AI"', /centres on pre-sales/.
 t('the pre-sales bids are the proof', /five pre-sales bids/.test(L), L);
 t('ranking models are not the proof for pre-sales', !/ranking model/.test(L), L);
 t('the right to work line is kept', /right to work in Spain/.test(L));
-const raw = A.buildCv(S); const pdf = typeof raw === 'string' ? raw : Buffer.from(raw).toString('binary');
+const raw = A.buildCv(S, { style: 'blue' }); const pdf = typeof raw === 'string' ? raw : Buffer.from(raw).toString('binary');
 t('no "continued" skills line', !/continued\s*:/.test(pdf));
 t('skills grouped by kind', /languages: /i.test(pdf) && /Cloud & DevOps: /.test(pdf));
 t('a tool the experience names joins Skills (Tableau)', /Tableau/.test(pdf.slice(pdf.indexOf('Data & AI'))));

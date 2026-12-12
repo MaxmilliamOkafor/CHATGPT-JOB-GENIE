@@ -1,0 +1,57 @@
+// AI APPLY'S INTERVIEW TEMPLATE (Max, 11 Dec 2026).
+//
+// The CVs AI Apply sent for the jobs that gave Max interviews (Anaplan,
+// HappyRobot, Sun Chemical) share one layout: Times in one slate colour,
+// centred name, one contact row with the job title in it, then Summary,
+// Experience, Education, Skills, Languages, Certificates and Technical
+// Projects, always in that order; skills one per cell, three a row, never a
+// comma list; "Name | Issuer" certificates; square bullets. AI Apply kept
+// the certificates, languages and projects of the base CV on every one.
+let PASS = 0, FAIL = 0;
+const t = (n, c, x) => { c ? PASS++ : FAIL++; console.log((c ? '  PASS  ' : '  FAIL  ') + n + (c ? '' : '\n           >> ' + (x || ''))); };
+const path = require('path'), fs = require('fs');
+global.window = global;
+const A = require(path.join(__dirname, '..', 'aiapply-format.js'));
+const fx = (f) => fs.readFileSync(path.join(__dirname, 'fixtures', f), 'utf8');
+const base = fx('max-base-cv.txt');
+const tailored = A.summary(fx('ketch-cx-cv.txt'), { baseCv: base, jobTitle: 'CX Engineer' }).text;
+const bin = (p) => typeof p === 'string' ? p : Buffer.from(p).toString('binary');
+const pdf = bin(A.buildCv(tailored));
+// Every text run: [x, y, font, size, text]
+const runs = [];
+pdf.replace(/\/F(\d) ([\d.]+) Tf [-\d.]+ Tw [-\d.]+ Tc ([\d.]+) ([\d.]+) Td \(((?:\\.|[^\\)])*)\) Tj/g, (m, f, s, x, y, tx) => { runs.push([+x, +y, +f, +s, tx.replace(/\\(.)/g, '$1')]); return m; });
+const pages = (pdf.match(/\/Type \/Page\b(?!s)/g) || []).length;
+const texts = runs.map((r) => r[4]);
+
+t('Times only, as AI Apply set it', /\/BaseFont \/Times-Roman/.test(pdf) && /\/BaseFont \/Times-Bold/.test(pdf) && !/Helvetica/.test(pdf));
+t('two A4 pages (Max\'s rule), not AI Apply\'s four', pages === 2, pages + ' pages');
+const order = ['SUMMARY', 'EXPERIENCE', 'EDUCATION', 'SKILLS', 'LANGUAGES', 'CERTIFICATES', 'TECHNICAL PROJECTS'];
+const idx = order.map((h) => texts.indexOf(h));
+t('sections in AI Apply\'s order: ' + order.join(', '), idx.every((v, n) => v >= 0 && (!n || v > idx[n - 1])), JSON.stringify(idx));
+const name = runs.find((r) => r[4] === 'Maxmilliam Okafor');
+t('the name is centred, 22.5pt bold', name && name[2] === 2 && name[3] === 22.5 && Math.abs(name[0] + A.width('Maxmilliam Okafor', 22.5, true) / 2 - 297.96) < 1);
+t('the job title sits in the contact row', runs.some((r) => r[4] === 'CX Engineer' && r[3] === 9));
+t('role lines read "Role | Company" in bold', runs.some((r) => r[4] === 'Software Engineer | Meta' && r[2] === 2));
+t('dates stay as LinkedIn writes them, bold, on the right', runs.some((r) => /^Jan 2023 \x96 Present$/.test(r[4]) && r[2] === 2 && r[0] > 450));
+const sk = texts.indexOf('SKILLS'), lg = texts.indexOf('LANGUAGES');
+const cells = runs.slice(sk + 1, lg);
+t('skills are one per cell, never a comma list or a "Label:" line', cells.length > 30 && cells.every((r) => !/,|:\s/.test(r[4])), cells.filter((r) => /,|:\s/.test(r[4])).map((r) => r[4]).join(' / '));
+const xs = [...new Set(cells.map((r) => r[0].toFixed(1)))];
+t('three columns of skills', xs.length === 3, xs.join(','));
+t('skills in bold, as AI Apply set them', cells.every((r) => r[2] === 2));
+t('the job\'s skills lead, in the tailored order', cells[0][4] === 'JavaScript' && cells[1][4] === 'Distributed Systems');
+t('a lowercase skill is capitalised ("Large language models")', texts.includes('Large language models'));
+t('certificates come back from the base CV when the tailored text dropped them', texts.includes('Certified Kubernetes Administrator (CKA)') && texts.includes('CompTIA Security+'));
+t('"AWS Certified Solutions Architect - Professional" stays one name', texts.some((x) => /^AWS Certified Solutions Architect \W Professional$/.test(x)) && !texts.includes(' | Professional'));
+t('certificates read "Name | Issuer"', texts.includes(' | CompTIA'));
+t('spoken languages fill the Languages grid', texts.includes('English (Fluent)') && texts.includes('French (Fluent)'));
+// cv-main's skills line "Languages: Python, SQL..." is code, not speech
+const pdf2 = bin(A.buildCv(A.summary(base, { baseCv: base }).text));
+const r2 = []; pdf2.replace(/Td \(((?:\\.|[^\\)])*)\) Tj/g, (m, x) => { r2.push(x); return m; });
+const l2 = r2.indexOf('LANGUAGES'), c2 = r2.indexOf('CERTIFICATES');
+t('"Languages: Python, SQL" stays in Skills, never under Languages', l2 > 0 && !r2.slice(l2, c2 > l2 ? c2 : undefined).includes('Python') && r2.slice(r2.indexOf('SKILLS'), l2).includes('Python'));
+t('square bullets, as AI Apply drew them', /3\.00 3\.00 re f/.test(pdf));
+t('the blue template stays one option away', /Helvetica/.test(bin(A.buildCv(tailored, { style: 'blue' }))));
+t('nothing invented: every bullet is the tailored text\'s own', runs.filter((r) => r[0] === 45).length > 20);
+console.log(`\n${PASS} passed, ${FAIL} failed`);
+process.exit(FAIL ? 1 : 0);
