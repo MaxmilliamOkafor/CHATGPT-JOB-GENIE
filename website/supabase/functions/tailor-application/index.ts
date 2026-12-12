@@ -61,6 +61,7 @@ import { toolChronologyNotes } from "./guards.ts";
 import { jobCountry } from "./guards.ts";
 import { unwrapPageTitle } from "../_shared/postingLessons.ts";
 import { loadSavedProfile } from "./savedProfile.ts";
+import { december11Cv, december11Prose, keepEveryRole, tailoringComplete } from "../_shared/december11.ts";
 
 
 
@@ -121,6 +122,7 @@ interface TailorRequest {
     education: any[];
     skills: any[];
     certifications: string[];
+    savedCertificates?: string[];
     achievements: any[];
     atsStrategy: string;
     // Declared because the tailoring flow reads them: projects are injected
@@ -388,6 +390,9 @@ function validateRequest(data: any): TailorRequest {
       MAX_STRING_MEDIUM,
       "certifications",
     ),
+    savedCertificates: Array.isArray(profile.savedCertificates)
+      ? profile.savedCertificates.map((c: unknown) => (typeof c === "string" ? c : String((c as any)?.name || ""))).filter(Boolean).slice(0, 20)
+      : [],
     achievements: Array.isArray(profile.achievements) ? profile.achievements.slice(0, 20) : [],
     atsStrategy: validateString(profile.atsStrategy || "", MAX_STRING_LONG, "atsStrategy"),
     city: profile.city ? validateString(profile.city, MAX_STRING_SHORT, "city") : undefined,
@@ -4763,7 +4768,11 @@ ${
     // Extension v3.10.83 parity: every saved bullet back under its own role,
     // saved wording where a rewrite lost a tool or posting term, evidenced
     // skills only, two-line contact header.
-    const parity = enforceBulletParity(finalCv.cv, userProfile.professionalExperience || [], {
+    // 11 Dec: every saved role under its own title and dates before bullets
+    // are paired with their roles; a dropped role returns with its saved bullets.
+    const everyRole = keepEveryRole(finalCv.cv, userProfile.professionalExperience || []);
+    if (everyRole.restored.length || everyRole.relabelled.length) console.log(`[ROLES] restored: ${everyRole.restored.join(", ") || "none"}; titles reset: ${everyRole.relabelled.join(", ") || "none"}`);
+    const parity = enforceBulletParity(everyRole.cv, userProfile.professionalExperience || [], {
       postingTerms: [...new Set([...requiredTerms, ...jdKeywords.allKeywords])],
       skills: (userProfile.skills || []).map((s: any) => typeof s === "string" ? s : String(s?.name || "")).filter(Boolean),
     });
@@ -4831,6 +4840,24 @@ ${
         result.unevidencedKeywords = stripped.removed;
       }
     }
+    {
+      // 11 Dec final pass (extension 3.13.0 parity): roles, tense, UK English,
+      // grammar, clean Skills, and the saved certificates, languages and
+      // projects word for word. Runs last so no earlier step can undo it.
+      const dec11 = december11Cv(result.tailoredResume || "", {
+        roles: userProfile.professionalExperience || [],
+        base: { projects: userProfile.relevantProjects, certifications: (userProfile as any).savedCertificates, languages: userProfile.languages },
+        skills: (userProfile.skills || []).map((s: any) => (typeof s === "string" ? s : String(s?.name || ""))).filter(Boolean),
+      });
+      if (dec11.notes.length) console.log(`[11 DEC] ${dec11.notes.join("; ")}`);
+      result.tailoredResume = removeMonetaryClaims(dec11.cv);
+      result.december11 = dec11.notes;
+      const shipped = summarySectionOf(result.tailoredResume || "")?.body?.trim() || "";
+      if (shipped) {
+        if (result.resumeStructured) result.resumeStructured.summary = shipped;
+        result.summaryShape = { ...(result.summaryShape || {}), summary: shipped, words: shipped.split(/\s+/).filter(Boolean).length, violations: findViolations(shipped, summaryContext) };
+      }
+    }
     const checkedLetter = finalLetterChecks(polished.letter, shortTitle(jobTitle), profileBullets(userProfile.professionalExperience || []).map((b) => b.text), result.tailoredResume);
     const letterRules = finalLetterRules(checkedLetter, {
       role: jobTitle,
@@ -4857,7 +4884,7 @@ ${
       profileText: profileTextOf(userProfile),
       rightToWork: letterRightToWorkSentence(userProfile.citizenship || "", userProfile.workAuthorizedCountries || [], location || ""),
     });
-    result.tailoredCoverLetter = removeMonetaryClaims(evidenceLetter || letterTidy.letter);
+    result.tailoredCoverLetter = december11Prose(removeMonetaryClaims(evidenceLetter || letterTidy.letter));
     result.whatChanged = whatChanged({
       profileText: profileTextOf(userProfile),
       cvBefore: cvBeforeFinal,
@@ -5311,6 +5338,16 @@ ${
     timings.server_ms.pdf = Date.now() - pdfStarted;
     timings.server_ms.total = Date.now() - tailorStartedAt;
     result.timings = timings;
+    // 11 Dec: nothing may be submitted until both documents are final. The
+    // flag is true only when the tailored CV, the letter and both PDFs exist.
+    {
+      const done = tailoringComplete(result);
+      result.complete = done.complete;
+      if (!done.complete) {
+        result.incompleteReason = done.reason;
+        console.error(`[COMPLETE] false: ${done.reason}`);
+      }
+    }
     result.keywordSource = 'fallback';
     return new Response(JSON.stringify(result), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -5327,7 +5364,7 @@ ${
       });
     }
 
-    return new Response(JSON.stringify({ error: errorMessage }), {
+    return new Response(JSON.stringify({ error: errorMessage, complete: false, incompleteReason: errorMessage }), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

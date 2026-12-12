@@ -256,6 +256,8 @@ const JobQueuePage = () => {
         });
 
         if (error) throw error;
+        // Nothing is marked applied until the tailored CV and letter are both final.
+        if (data?.complete !== true) throw new Error(`Needs you: ${data?.incompleteReason || 'Tailoring did not finish.'}`);
 
         if (data.jobTitle) {
           const tidy = tidyJobForSave({
@@ -323,7 +325,7 @@ const JobQueuePage = () => {
               },
             });
             
-            if (!retryError && retryData.jobTitle) {
+            if (!retryError && retryData.jobTitle && retryData.complete === true) {
               await supabase.from('jobs').insert({
                 user_id: user?.id,
                 title: retryData.jobTitle || 'Unknown Position',

@@ -395,9 +395,17 @@
         window.__JG_AUTOFILL_DISABLED__ = true;
         return { ok: false, blocked: true };
       }
-      window.__JG_AUTOFILL_DISABLED__ = false;
       this.vendorInjecting = true;
       try {
+        // TAILORING FIRST (live run, LaunchDarkly 12 Dec 2026): the page
+        // autofill wrote name and email 6 s after the page opened, while
+        // the CV and cover letter were still being tailored. It now waits
+        // until both are attached; only "Run now" (your own click) skips it.
+        if (!force) {
+          await _tailoringFirst();
+          if (!this.enabled || _isDeniedHost()) { window.__JG_AUTOFILL_DISABLED__ = true; return { ok: false, blocked: true }; }
+        }
+        window.__JG_AUTOFILL_DISABLED__ = false;
         const resp = await new Promise((resolve) => {
           try {
             chrome.runtime.sendMessage(
@@ -410,6 +418,7 @@
         });
         if (resp && resp.ok) {
           this.vendorInjected = true;
+          if (!force) _holdWhileTailoring();
           log('Vendor engine injected:', reason);
         } else {
           warn('Inject failed:', resp && resp.error);
@@ -420,6 +429,33 @@
       }
     },
   };
+
+  // While Job Genie tailors (a job switch on the same tab, a second
+  // tailoring), the engine already on the page is held closed too.
+  const _tailoringNow = () => { try { return !!(window.JGLazy && window.JGLazy.tailoring && window.JGLazy.tailoring()); } catch (e) { return false; } };
+  async function _tailoringFirst() {
+    if (!window.JGLazy || !window.JGLazy.waitTailoring) return false;
+    // content.js marks the page as it starts; give it a moment to.
+    await new Promise((r) => setTimeout(r, 1500));
+    if (!_tailoringNow()) return false;
+    log('Job Genie is tailoring the CV and cover letter: the form is filled once both are attached');
+    await window.JGLazy.waitTailoring(6 * 60000);
+    return true;
+  }
+  let _holding = 0;
+  function _holdWhileTailoring() {
+    if (_holding) return;
+    let held = false;
+    _holding = setInterval(() => {
+      const busy = _tailoringNow();
+      if (busy && !window.__JG_AUTOFILL_DISABLED__) { window.__JG_AUTOFILL_DISABLED__ = true; held = true; }
+      else if (!busy && held) {
+        held = false;
+        if (Controller.enabled && Controller.vendorInjected && !_isDeniedHost()) window.__JG_AUTOFILL_DISABLED__ = false;
+      }
+    }, 500);
+  }
+  Controller._tailoringFirst = _tailoringFirst;
 
   window.AutofillController = Controller;
 
