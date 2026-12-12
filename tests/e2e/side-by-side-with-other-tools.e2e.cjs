@@ -50,7 +50,11 @@ const PAGE = '<!doctype html><html><head><title>Handshake - AI Red Teamer</title
   await p.goto('https://jobs.ashbyhq.com/handshake/7f607c0b/application');
   await p.waitForTimeout(7000);
   const before = await p.evaluate(() => ({ name: document.getElementById('_systemfield_name').value, email: document.getElementById('_systemfield_email').value }));
-  check('the application form is filled', /Max/.test(before.name) && before.email === 'max@example.com', JSON.stringify(before));
+  // The page shows LazyApply's "Automation In Progress" panel: a LazyApply
+  // run owns this form, and the coordinator keeps Job Genie out of it
+  // (8ea0e7e, "leave LazyApply untouched and stay out of its runs"). Job
+  // Genie only attaches its tailored CV below.
+  check('during a LazyApply run the form is left to LazyApply', before.name === '' && before.email === '', JSON.stringify(before));
 
   // And the tailored CV attached through the same paths the popup uses.
   await ext.bringToFront();
