@@ -110,7 +110,12 @@
       company: ['[data-automation-id="jobPostingCompany"]', '[data-automation-id="company"]'],
       location: ['[data-automation-id="locations"]', '[data-automation-id="jobPostingLocation"]'],
       description: ['[data-automation-id="jobPostingDescription"]', '[data-automation-id="job-posting-details"]'],
-      jobId: /myworkdayjobs?\.com\/.*?[_-](R-?\d{4,})/i,
+      // The requisition ends the job's slug: ..._R12345, ..._JR0156682
+      // (McKesson, 13 Dec 2026: only "R" was read, so the follow-up went
+      // without its Job ID), ..._REQ-1234, on either tenant domain.
+      jobId: [/myworkdayjobs?\.com\/.*?[_-](R-?\d{4,})(?=[/?#_-]|$)/i,
+        /myworkday(?:jobs|site)?(?:-impl)?\.com\/.*?\/job\/(?:[^?#]*\/)?[^/?#]*_([A-Z]{1,5}[-_]?\d{3,})(?:-\d{1,2})?(?=[/?#]|$)/i,
+        /myworkday(?:jobs|site)?(?:-impl)?\.com\/.*?\/job\/(?:[^?#]*\/)?[^/?#]*_(\d{4,})(?:-\d{1,2})?(?=[/?#]|$)/i],
       apply: ['[data-automation-id="adventureButton"]', '[data-automation-id="applyButton"]'],
       // Verified live 2026-08-20: step 1 of the wizard is Create
       // Account, and 'Autofill with Resume' is step 2, so it cannot
@@ -1108,6 +1113,31 @@
           // Per-tenant: whether Workday will parse the CV at all once the
           // user has made an account. Worth knowing BEFORE signing up.
           resumeParsingEnabled: 'jobPostingInfo.includeResumeParsing' },
+      };
+    },
+    smartrecruiters(u) {
+      // The ad: jobs.smartrecruiters.com/{Company}/{postingId}-{slug}.
+      // The one-click form: jobs.smartrecruiters.com/oneclick-ui/company/
+      // {Company}/publication/{uuid}[/screening|/success]. The form holds no
+      // description, so Job Genie tailored Primark's Solution Architect
+      // (13 Dec 2026) against "Easy Apply Choose an option..." with no
+      // company. The public postings API answers for either id, verified
+      // live 13 Dec 2026 (Primark 744000166603390 / e99a2b7b-...).
+      if (!/(^|\.)smartrecruiters\.com$/i.test(u.hostname)) return null;
+      let co = '', id = '';
+      const oc = u.pathname.match(/^\/oneclick-ui\/company\/([^/]+)\/publication\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+      if (oc) { co = oc[1]; id = oc[2]; } else {
+        const ad = u.pathname.match(/^\/([^/]+)\/(\d{6,})(?:-[^/]*)?(?:\/|$)/);
+        if (ad && !/^oneclick-ui$/i.test(ad[1])) { co = ad[1]; id = ad[2]; }
+      }
+      if (!co || !id) return null;
+      return {
+        url: 'https://api.smartrecruiters.com/v1/companies/' + encodeURIComponent(co) + '/postings/' + id,
+        headers: { Accept: 'application/json' },
+        map: { title: 'name',
+          descriptionHtml: ['jobAd.sections.companyDescription.text', 'jobAd.sections.jobDescription.text',
+            'jobAd.sections.qualifications.text', 'jobAd.sections.additionalInformation.text'],
+          location: 'location.city', company: 'company.name', jobId: 'id' },
       };
     },
     oracle(u) {

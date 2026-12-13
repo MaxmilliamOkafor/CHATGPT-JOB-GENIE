@@ -134,7 +134,11 @@
   const SUBMIT_POSITIVE = /\bsubmit\b|^\s*send\b|\bsend\s+(my\s+)?(application|cv|r[eé]sum[eé])\b|^\s*(finish|complete)\s*(my\s+)?(application)?\s*$|\bcomplete\s+(my\s+)?application\b|\babsenden\b|\benvoyer\b|\bsoumettre\b|\benviar\b|\binvia\b|\bverzenden\b/i;
   const SUBMIT_NEGATIVE = /\b(cancel|back|previous|close|dismiss|skip|delete|remove|discard|withdraw|clear|reset|upload|browse|attach|add|edit|search|subscribe|newsletter|feedback|contact|chat|question|comment|report)\b|\b(sign|log)\s?in\b|\bcreate\s+account\b|\bregister\b|save\s+(as\s+)?draft|^\s*apply\b|apply\s+now|easy\s+apply/i;
   const isSubmitLabel = (t) => { const s = norm(t); return !!s && s.length <= 60 && !SUBMIT_NEGATIVE.test(s) && SUBMIT_POSITIVE.test(s); };
-  const CLICKABLE = 'button,input[type="submit"],input[type="button"],a[role="button"],[role="button"],a';
+  // SmartRecruiters' one-click form draws Next and Submit as <spl-button>
+  // elements, not <button>: nothing here matched, so a first page with
+  // Next still to press was reported as "Filled and checked on the final
+  // page" (Primark, 13 Dec 2026).
+  const CLICKABLE = 'button,input[type="submit"],input[type="button"],a[role="button"],[role="button"],a,spl-button';
   const enabled = (el) => el && visible(el) && !el.disabled && el.getAttribute('aria-disabled') !== 'true';
 
   function findSubmit() {
@@ -1173,6 +1177,12 @@
         setTimeout(() => realClick(submit), 60);
         return { state: 'submitting', filled: f.filled, check: k, label: controlText(submit).slice(0, 40) };
       }
+    }
+    // NO NEXT AND NO SUBMIT IS NOT THE FINAL PAGE. "Ready" means the
+    // Submit button is on screen; a page where neither could be found is
+    // left for you, said as it is.
+    if (!needs && !k.finalPage && !findNext()) {
+      return { state: 'needs-you', filled: f.filled, check: k, reason: 'Filled what this page asks, but no Next or Submit button Job Genie recognises was found. Finish on the tab.' };
     }
     const state = needs || k.written.some((w) => w.required) ? 'needs-you' : 'ready';
     // Needs you: the fields are outlined on the page and listed, so the

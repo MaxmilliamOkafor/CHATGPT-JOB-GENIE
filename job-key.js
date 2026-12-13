@@ -31,6 +31,14 @@
       || (/greenhouse\.io$/.test(host) ? (u.pathname.match(/\/jobs\/(\d{4,})/) || [])[1] : '');
     if (gh && /^\d{4,}$/.test(gh)) return 'gh:' + gh;
 
+    // SMARTRECRUITERS ONE-CLICK FORM (Primark, 13 Dec 2026): ".../publication/
+    // {uuid}", then "/screening", then "/success" are one job. The questions
+    // page read as a new job and Job Genie started tailoring again.
+    if (/(^|\.)smartrecruiters\.com$/.test(host)) {
+      const oc = u.pathname.match(/^\/oneclick-ui\/company\/([^/]+)\/publication\/([0-9a-f-]{36})/i);
+      if (oc) return 'sr:' + oc[1].toLowerCase() + '|' + oc[2].toLowerCase();
+    }
+
     let path = u.pathname.toLowerCase()
       .replace(/\/(?:apply|application|applications|applynow|apply-now)(?:\/.*)?$/, '')
       .replace(/\/+$/, '');
