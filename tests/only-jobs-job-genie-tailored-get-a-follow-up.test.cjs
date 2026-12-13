@@ -9,7 +9,7 @@ const method = (name) => { const i = pop.indexOf('  ' + name + '('); const j = p
 global.window = {};
 global.chrome = { runtime: { getManifest: () => JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json'), 'utf8')) } };
 global.ATSPlatforms = require(path.join(DIR, 'ats-platforms.js'));
-const App = eval('(class { ' + method('followupNotOurs') + '\n' + method('supportedJobSite') + ' })');
+const App = eval('(class { ' + method('followupNotOurs') + '\n' + method('embeddedJobForm') + '\n' + method('supportedJobSite') + ' })');
 const app = new App();
 const docs = { cvDocx: 'UEsD', coverDocx: 'UEsD', coverLetter: 'Dear Hiring Team,' };
 const gh = { url: 'https://job-boards.greenhouse.io/alarmcom/jobs/8822832002', title: 'Risk Analyst' };
