@@ -347,7 +347,19 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Off: the cards below rest, so nothing reads as active when it is not.
   const fuShade = () => fu.classList.toggle('jg-fu-off', !!fuToggle && !fuToggle.checked);
-  if (fuToggle) { fuToggle.addEventListener('change', fuShade); fuShade(); setTimeout(fuShade, 800); }
+  // The saved setting arrives after this runs on a slow open and sets the
+  // switch without a change event: "Follow-up is off" stayed under a switch
+  // that was On (13 Dec). Read again as the setting loads and changes.
+  if (fuToggle) {
+    fuToggle.addEventListener('change', fuShade); fuShade();
+    for (const ms of [300, 800, 1500, 3000, 6000]) setTimeout(fuShade, ms);
+    try {
+      chrome.storage.onChanged.addListener((ch, area) => {
+        if (area === 'local' && ch.followup_enabled) { fuToggle.checked = ch.followup_enabled.newValue !== false; fuShade(); }
+      });
+      chrome.storage.local.get(['followup_enabled'], (r) => { if (r && r.followup_enabled !== undefined && fuToggle.checked !== (r.followup_enabled !== false)) fuToggle.checked = r.followup_enabled !== false; fuShade(); });
+    } catch (e) {}
+  }
 
   // A file name has no spaces: let it break after each underscore so the
   // whole name shows on two lines instead of breaking mid-word.

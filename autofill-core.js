@@ -890,16 +890,43 @@
     } catch (e) { return ''; }
   }
 
+  // THE QUESTION ITSELF, WITHOUT ITS NOTES (Fin on Greenhouse, 13 Dec).
+  // "Are you authorised to work in the country in which this role is
+  // located? (Fin sponsors immigration for some roles so we encourage you
+  // to still apply if you require sponsorship.)" was read as a sponsorship
+  // question because of its note, answered "No", and the sponsorship option
+  // was picked for an Irish citizen. "US Export Control laws 2026: Are you
+  // a citizen...?" never reached the yes/no answers because of its topic
+  // prefix. The question is what sits before the first question mark,
+  // after any "Topic:" heading.
+  function _coreQuestion(raw) {
+    let s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    const m = s.match(/^[^?:]{3,80}:\s*(?=(?:are|do|did|have|has|will|would|can|could|is|were|was|in which|which|what|please)\b)/i);
+    if (m) s = s.slice(m[0].length);
+    const q = s.indexOf('?');
+    if (q > 15) s = s.slice(0, q + 1);
+    return s.trim();
+  }
+
   function answerFor(label, p, opts) {
     const o = { ...(opts || {}) };
     const raw = String(label || '');
-    const l = raw.toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ').trim();
+    const core = _coreQuestion(raw);
+    const l = core.toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!l) return '';
     const P = normaliseProfile(p);
     const saved = _savedAnswer(P, raw);
     if (saved !== undefined && saved !== null) return String(saved);
-    // "Were you referred by an employee?" is a Yes/No question too (5 Nov).
-    if (/^(are|do|did|have|has|will|would|can|could|is|were|was)\b/.test(l) && !/years/.test(l)) return yesNoFor(raw, P);
+    // "Were you referred by an employee?" is a Yes/No question too (5 Nov),
+    // and so is one after a lead-in sentence ("We work under a hybrid
+    // model. Are you willing to work from our office 3 days per week?").
+    const asked = (core.split(/(?<=[.!])\s+/).pop() || '').toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').trim();
+    if (/^(are|do|did|have|has|will|would|can|could|is|were|was)\b/.test(asked) && !/years/.test(asked)) return yesNoFor(core, P);
+    // "Please email me about future job openings" (Yes / No) asks for
+    // consent, not your address: it got maxokafordev@gmail.com typed into
+    // its dropdown (Fin, 13 Dec). The talent-pool rule: No.
+    if (/\b(?:email|e mail|contact|notify|inform|update) me\b.{0,30}\b(?:future|other|new|upcoming|similar)\b.{0,20}\b(?:job|jobs|openings?|opportunit|roles?|positions?|vacanc)/.test(l)
+      || /\b(?:join|add me to) (?:our|the) talent (?:community|pool|network)\b/.test(l)) return _pref(P.future_jobs_consent, 'No');
 
     // --- compound / trap questions FIRST -----------------------------
     // Referral-name asks for a person we don't have; the /state/ rule
@@ -939,7 +966,11 @@
     // pasting a cover letter that never mentions Kubernetes does not
     // answer the question, it just fills the box. Stopping there is the
     // correct outcome and this must not take it away.
-    if (_isMotivationQuestion(l)) return _letterBody(o.coverLetter || P._coverLetter || P.cover_letter) || P.summary || '';
+    // A SHORT ANSWER, NOT THE LETTER (Fin, 13 Dec): "What excites you most
+    // about this opportunity?" got the whole letter, "Dear Fin team" and all.
+    // The letter's own sentences about this employer and role, no greeting
+    // or sign-off, cut at a sentence to fit the box.
+    if (_isMotivationQuestion(l)) return _motivationAnswer(core, o, P) || P.summary || '';
 
     // A SCREENING QUESTION PHRASED AS "WHY" IS STILL A SCREENING QUESTION.
     //
@@ -1469,7 +1500,7 @@
     if (/sponsor|visa|authoriz|authoris|eligib|work permit|relocat|commut|travel|criminal|convict|background check|drug|clearance|leaving/.test(l)) return false;
     // "interest in" is anchored to the job itself. Left open it would
     // swallow "what is your interest in Kubernetes", which is a claim.
-    return /why (do|would|are|should) (you|we)\b|why this|why our|why us\b|why work|what (interests|attracts|excites|motivates|appeals)|what makes you|good fit|right fit|best fit|suitable for this|interest in (this|our|the) (role|position|job|company|team|opportunity|vacancy)|tell us (why|about your interest)/.test(l);
+    return /which (?:of (?:our|the) )?(?:\w+ )?values? .{0,40}resonat|resonates? (?:most )?with you|why (do|would|are|should) (you|we)\b|why this|why our|why us\b|why work|what (interests|attracts|excites|motivates|appeals)|what makes you|good fit|right fit|best fit|suitable for this|interest in (this|our|the) (role|position|job|company|team|opportunity|vacancy)|tell us (why|about your interest)/.test(l);
   }
 
   // ===================================================================
@@ -1655,7 +1686,7 @@
 
   function yesNoFor(question, p) {
     const P = normaliseProfile(p);
-    const l = String(question || '').toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ').trim();
+    const l = _coreQuestion(question).toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ').trim();
     if (!l) return '';
     // Your own saved answer always wins.
     const saved = _pref(_savedAnswer(P, question), '');
@@ -2371,8 +2402,27 @@
     const opts = (texts || []).map(String).filter((t) => t.trim() && !/^(select|choose|please select|--|none selected)/i.test(t.trim()));
     if (!opts.length) return '';
     const P = normaliseProfile(profile || {});
-    const q = _lower(question);
+    const q = _lower(_coreQuestion(question));
     const w = _lower(wanted);
+    // EXPORT CONTROL FOLLOW-UPS (Fin, 13 Dec): "Do you hold an ADDITIONAL
+    // citizenship ... that is NOT Iran, Cuba...?" and "In which country did
+    // you obtain citizenship first?" offering N/A, Iran..., The additional
+    // country. Not a national of any of them and no second citizenship: N/A,
+    // as the form asks of everyone who answered No above.
+    if (/\b(?:iran|cuba|north korea|syria)\b/.test(q + ' ' + _lower(opts.join(' '))) && /citizen|national|residen/.test(q) && /\b(?:additional|which country|what country|first)\b/.test(q)) {
+      const mine = _lower([P.citizenship, P.nationality, P.country].filter(Boolean).join(' '));
+      const extra = P.additional_citizenship || P.second_citizenship || P.dual_citizenship || '';
+      const na = opts.find((t) => /^\s*(?:n\/?a|not applicable)\b/i.test(t));
+      if (na && !/\b(?:iran|cuba|north korea|syria)/.test(mine) && (!extra || /^(?:no|none|n\/?a|false)$/i.test(String(extra)))) return na;
+    }
+    // "Current Location" offering countries (Australia ... Ireland ...):
+    // your country. A city answer ("Dublin") matched none of them.
+    if (/^(?:current |your |present )?(?:location|country|country of residence|where are you (?:currently )?(?:based|located|living))\b/.test(q)) {
+      const home = _toIso(P.country || '');
+      const bareC = (t) => _lower(t).replace(/\s*\(.*\)$/, '').trim();
+      const own = home && opts.find((t) => _toIso(bareC(t)) === home);
+      if (own) return own;
+    }
     // "Please confirm your preferred method of communication": the plain
     // email option (Dell on Oracle offers Email / Email SMS / Email
     // WhatsApp), or your saved preference when one names a channel.
@@ -2432,7 +2482,10 @@
     const allowed = authorisedCountries(P);
     const home = _toIso(P.country || '');
     // "What is your current visa or immigration status?" is about where you live now.
-    const iso = countryInQuestion(question) || (/(country|where) (where |in which )?you (live|reside|are based)|your country|country of residence|this country|current country|(visa|immigration|residency|residence|citizenship|work) status|(?:work )?authori[sz]ation status|right to work status|work permit status/.test(q) ? home : '');
+    const iso = countryInQuestion(question) || (/(country|where) (where |in which )?you (live|reside|are based)|your country|country of residence|this country|current country|(visa|immigration|residency|residence|citizenship|work) status|(?:work )?authori[sz]ation status|right to work status|work permit status/.test(q) ? home : '')
+      // "...in the country in which this role is located?": the job's own
+      // country, as authorisedForQuestion reads it (Fin, 13 Dec).
+      || (/authori[sz]|right to work|eligib|entitled to work|work permit|permission to work|sponsor/.test(q) && P._jobLocation ? jobCountry(P._jobLocation) : '');
     const citizen = _citizenshipCodes(P);
     const byNationality = !!iso && (citizen.indexOf(iso) !== -1 || (_EEA.indexOf(iso) !== -1 && citizen.some((c) => _EEA.indexOf(c) !== -1))
       || ((iso === 'IE' || iso === 'GB') && citizen.some((c) => c === 'IE' || c === 'GB' || c === 'UK')));
@@ -3431,6 +3484,35 @@
 
   // A letter typed into a box starts at its greeting: the name, phone and
   // email block above it is already in the form (SmartRecruiters, 4 Dec).
+  function _motivationAnswer(question, o, P) {
+    const letter = String(o.coverLetter || P._coverLetter || P.cover_letter || '');
+    if (!letter.trim()) return '';
+    const max = Math.min(Number(o.maxLength) > 0 ? Number(o.maxLength) : 900, 900);
+    const W = global.WrittenAnswers;
+    if (W && W.compose) {
+      try {
+        const got = W.compose(/\bwhy\b|excit|interest|attract|motivat/i.test(question) ? question : 'Why are you interested in this role?',
+          { cover: letter, cv: o.cvText || P._cvText || '', company: P._company || '' }, { max, required: true });
+        if (got && !/^\s*(?:dear|hello|hi)\b/i.test(got)) return got;
+      } catch (e) {}
+    }
+    const lines = letter.split(/\n+/).map((x) => x.trim()).filter(Boolean);
+    const body = [];
+    for (const x of lines) {
+      if (/^(?:dear|hi|hello|to whom)\b/i.test(x)) { body.length = 0; continue; }
+      if (/^(?:kind|best|warm)?\s*regards|^sincerely|^yours (?:sincerely|faithfully)|^thank you,?$|^many thanks/i.test(x)) break;
+      if (/@|linkedin\.com|^\+?\d[\d\s()-]{7,}$/i.test(x) && x.length < 90) continue;
+      body.push(x.replace(/^[-•*▪]\s*/, ''));
+    }
+    const ss = body.join(' ').replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z0-9"'(])/).filter((x) => x.length > 2);
+    const co = String(P._company || '').toLowerCase();
+    const picked = ss.map((x, i) => ({ x, i, w: (co && x.toLowerCase().includes(co) ? 2 : 0) + (/\b(?:because|drawn|excit|interest|role|team|mission|product|customers?)\b/i.test(x) ? 1 : 0) }))
+      .sort((a, b) => b.w - a.w || a.i - b.i).slice(0, 4).sort((a, b) => a.i - b.i).map((y) => y.x);
+    let out = '';
+    for (const x of picked) { if ((out ? out.length + 1 : 0) + x.length > max) break; out = out ? out + ' ' + x : x; }
+    return out;
+  }
+
   function _letterBody(t) {
     const s = String(t || '');
     const at = s.search(/^\s*(?:dear|hello|hi)\b/im);
