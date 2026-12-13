@@ -219,7 +219,8 @@
     const i = list.findIndex((e) => e.key === key);
     if (i !== -1) {
       const existing = list[i];
-      if (richness(existing.job) > richness(entry.job)) {
+      // ...unless it is another job altogether, which is replaced.
+      if (richness(existing.job) > richness(entry.job) && !_namesAnotherJob(entry.job, existing.job)) {
         // Keep the richer capture, but let it follow the user's tab and
         // stay alive so the lineage match still finds it.
         existing.at = Date.now();
@@ -240,6 +241,23 @@
    * requires either the same requisition id, the same tab within the
    * lineage window, or the same domain.
    */
+  // True when the page's own reading names a job that is plainly not the
+  // remembered one: a real title sharing no word with it.
+  const _WORDS = (v) => new Set(String(v || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/)
+    .filter((w) => w.length > 2 && !/^(?:senior|junior|lead|staff|principal|the|and|for|with|remote|hybrid)$/.test(w)));
+  function _namesAnotherJob(fresh, remembered) {
+    const f = fresh || {}, r = remembered || {};
+    const ft = _usable(f.title), rt = _usable(r.title);
+    if (ft && rt) {
+      const a = _WORDS(ft), b = _WORDS(rt);
+      if (a.size && b.size && ![...a].some((w) => b.has(w))) return true;
+    }
+    // The company alone never decides: a form page often guesses it from
+    // the ATS hostname ("Paylocity"), which is exactly the handoff this
+    // lineage exists for.
+    return false;
+  }
+
   async function recall(url, opts) {
     const o = opts || {};
     const list = _fresh(await _read());
@@ -285,7 +303,11 @@
     if (o.isApplicationPage && o.tabId !== undefined && o.tabId !== null) {
       const now = Date.now();
       const sameTab = others.find((e) => e.tabId === o.tabId && (now - e.at) < TAB_LINEAGE_MS);
-      if (sameTab) return Object.assign({}, sameTab.job, { _via: 'tab' });
+      // ...and never when the form names ANOTHER job (Fenergo, 13 Dec 2026:
+      // the Workable form in the tab that had just held Fin's Greenhouse
+      // posting came back as "Senior Forward Deployed Engineer at Fin", so
+      // its CV, follow-up and recipient would all have been Fin's).
+      if (sameTab && !_namesAnotherJob(o.fresh, sameTab.job)) return Object.assign({}, sameTab.job, { _via: 'tab' });
     }
 
     // 3. path lineage on the same domain: /jobs/123/apply under /jobs/123
@@ -344,6 +366,10 @@
     const f = fresh || {};
     const r = remembered || {};
     if (!remembered) return f;
+    // A page that names another job keeps its own reading whole. A stale
+    // entry (Fenergo, 13 Dec 2026: Fin's title stored under the Workable
+    // form's own address) must never rename the job on screen.
+    if (_namesAnotherJob(f, r)) return Object.assign({}, f);
     const out = Object.assign({}, r, f);
 
     // On the application page the remembered posting is the authority for
@@ -392,7 +418,7 @@
     const onApply = (o.isApplicationPage !== undefined)
       ? o.isApplicationPage
       : (o.doc ? isApplicationPage(o.doc, url) : APPLY_URL.test(url));
-    const remembered = await recall(url, Object.assign({}, o, { isApplicationPage: onApply }));
+    const remembered = await recall(url, Object.assign({}, o, { isApplicationPage: onApply, fresh: fresh || {} }));
     const merged = merge(fresh, remembered, { isApplicationPage: onApply });
     if (url) await capture(merged, { url, tabId: o.tabId });
     return merged;

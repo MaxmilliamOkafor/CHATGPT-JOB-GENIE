@@ -29,6 +29,10 @@
     .map((w) => w.replace(/\.$/, '')).filter((w) => w.length > 2 && !STOP.has(w));
 
   const KIND = [
+    // Facts the profile owns: never a paragraph from the CV (Fenergo,
+    // 13 Dec 2026: "What is your eligibility to work in Ireland/England?"
+    // got two CV bullets about ranking models).
+    ['never', /sponsor|\bvisa\b|authori[sz]|eligib|right to work|entitle\w* to work|work permit|citizenship|nationality|salary|compensation|pay expectation|notice period|start date|headline|address|phone|e-?mail/i],
     ['cover', /^\s*cover letter\b|\bcover letter\b.*\b(paste|here|text)\b|^\s*(motivation|covering) letter/i],
     ['skip', /anything else|additional (information|comments?)|other information|is there anything|comments?\s*$/i],
     ['motivation', /\bwhy\b.*\b(company|role|position|job|team|us|join|work|apply|applying|interested|here)\b|what (interests|excites|attracts|motivates|draws) you|interest(ed)? in (this|the|our|joining|working)|motivat/i],
@@ -168,6 +172,7 @@
     const kind = kindOf(question);
     const body = letterBody(c.cover);
     const summary = cvSummary(c.cv);
+    if (kind === 'never') return '';
     if (kind === 'skip') return o.required ? fit('Thank you for considering my application. My CV and cover letter are attached.', max) : '';
     if (kind === 'cover') {
       if (!c.cover) return '';

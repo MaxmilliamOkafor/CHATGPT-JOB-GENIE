@@ -204,6 +204,8 @@
     return false;
   }
 
+  const UPLOAD_WAIT_MS = 15000;
+
   async function replace({ doc, file, alternatives, matches, kind, timeout = 2500 }) {
     if (kind === 'cv') { try { declineResumeParsing(doc); } catch (e) {} }
     const find = () => deepFileInputs(doc).filter((el) => !isForeignUi(el))
@@ -282,7 +284,11 @@
     /** Write one candidate and wait for the form to confirm or refuse it. */
     async function attempt(candidate) {
       writeFile(doc, input, candidate);
-      const deadline = Date.now() + timeout;
+      // THE FILE IS UPLOADED BEFORE IT IS SHOWN (Fenergo on Workable, 13 Dec
+      // 2026, live): Workable sends the file to its server and only then
+      // names it, so 2.5 s reported "Upload did not confirm the new file"
+      // while the CV was arriving. A refusal still ends the wait at once.
+      const deadline = Date.now() + Math.max(timeout, UPLOAD_WAIT_MS);
       let rewritten = false;
       await wait(300);
       do {
