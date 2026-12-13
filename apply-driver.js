@@ -176,6 +176,28 @@
     return true;
   }
 
+  // Waits until the page has answered a press (its address or its text
+  // changed and then held still for a moment), at most ms.
+  const AUTH_ANSWER_MS = 10000;
+  async function pageAnswered(tabId, ms) {
+    const look = async () => {
+      try {
+        const [f] = await chrome.scripting.executeScript({ target: { tabId }, func: () => location.href + '\n' + String((document.body && document.body.innerText) || '').slice(0, 3000) });
+        return (f && f.result) || '';
+      } catch (e) { return ''; }
+    };
+    const first = await look();
+    const end = Date.now() + ms;
+    let last = first, still = 0;
+    while (Date.now() < end) {
+      await sleep(500);
+      const now = await look();
+      if (now !== first && now === last) { if (++still >= 2) return true; } else still = 0;
+      last = now;
+    }
+    return false;
+  }
+
   async function run(tabId, opts) {
     const o = opts || {};
     const say = typeof o.onStatus === 'function' ? o.onStatus : () => {};
@@ -412,6 +434,11 @@
           known[hostKey] = Date.now();
         }
         await settle(tabId);
+        // THE SITE ANSWERS FIRST (McKesson Workday, 13 Dec 2026): Create
+        // Account is answered without a page load, so the page was read
+        // again 0.6 s after the press, before Workday had replied, and
+        // judged on what was still the unanswered form.
+        if (r.did === 'create-account' || r.did === 'sign-in') await pageAnswered(tabId, AUTH_ANSWER_MS);
         continue;
       }
       if (r.state === 'verify-entered') { code = ''; await settle(tabId); continue; }

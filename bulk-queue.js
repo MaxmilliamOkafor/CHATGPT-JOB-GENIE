@@ -388,7 +388,10 @@
       return (e && e === employer) || (company && companyKey(x.company) === company);
     };
     const key = canonical(job && job.url);
+    // This posting's own earlier try (from its job page, or its sign-in
+    // page) is never "the same role posted for another place".
     const earlier = (Array.isArray(jobs) ? jobs : []).filter((x) => x && x !== job && canonical(x.url) !== key
+      && !samePosting(x.url, job && job.url)
       && /^(submitted|ready|needs-you)$/.test(x.status || '') && sameEmployer(x)
       && now - (Number(x.finishedAt) || 0) < HOLD_DAYS * 86400000);
     // What Job Genie submitted stays counted after the queue is cleared:
@@ -396,7 +399,7 @@
     const counted = new Set(earlier.map((x) => canonical(x.url)));
     for (const [url, at] of Object.entries(o.submitted || {})) {
       const k = canonical(url);
-      if (!k || k === key || counted.has(k) || now - (Number(at) || 0) >= HOLD_DAYS * 86400000) continue;
+      if (!k || k === key || counted.has(k) || samePosting(url, job && job.url) || now - (Number(at) || 0) >= HOLD_DAYS * 86400000) continue;
       if (employerOf(url, '') !== employer) continue;
       counted.add(k);
       earlier.push({ url, title: '', company: job.company, status: 'submitted', finishedAt: Number(at) });
@@ -419,7 +422,19 @@
   // THE SAME POSTING, WHICHEVER PAGE OF IT. A Workday job's own page and
   // its application pages (".../job/.../Title_JR123/apply/applyManually")
   // are one posting, as are a job's page and its link with tracking on.
+  // A SIGN-IN PAGE IS THE JOB IT LEADS BACK TO (McKesson Workday, 13 Dec
+  // 2026): ".../login?redirect=%2F...%2FSenior-Data-Platform-Engineer_
+  // JR0156682%2Fapply%2FapplyManually" is that posting's own sign-in.
+  function throughSignIn(url) {
+    let u;
+    try { u = new URL(String(url || '')); } catch (_) { return String(url || ''); }
+    const back = u.searchParams.get('redirect') || u.searchParams.get('redirectUrl') || u.searchParams.get('returnTo') || u.searchParams.get('returnUrl');
+    if (!back || !/^\//.test(back) || /^\/\//.test(back)) return String(url);
+    try { return new URL(back, u.origin).toString(); } catch (_) { return String(url); }
+  }
+
   function samePosting(a, b) {
+    a = throughSignIn(a); b = throughSignIn(b);
     const key = (u) => canonical(String(u || '').replace(/\/(?:apply|autofillWithResume|applyManually|useMyLastApplication)(?:\/.*)?(?=$|[?#])/i, ''));
     if (!a || !b) return false;
     if (key(a) && key(a) === key(b)) return true;
@@ -433,7 +448,7 @@
   // address names no job.
   function postingId(url) {
     let u;
-    try { u = new URL(String(url || '')); } catch (_) { return ''; }
+    try { u = new URL(throughSignIn(url)); } catch (_) { return ''; }
     const q = u.searchParams.get('gh_jid') || u.searchParams.get('jobId') || u.searchParams.get('jobid') || u.searchParams.get('currentJobId');
     if (q) return q.toLowerCase();
     const p = u.pathname;

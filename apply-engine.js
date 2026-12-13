@@ -569,6 +569,25 @@
     return { click: () => c.click(), _native: true };
   }
 
+  // The text of the errors a page is showing: alerts, error messages, and
+  // the notes tied to a field marked invalid. Never the page's standing
+  // instructions.
+  function shownErrorText() {
+    const out = [];
+    for (const e of deepAll('[role="alert"], [aria-live="assertive"], [data-automation-id*="error" i], [class*="error" i], [id*="error" i]', 60)) {
+      if (!visible(e)) continue;
+      const t = norm(e.textContent);
+      if (t && t.length < 400) out.push(t);
+    }
+    for (const f of deepAll('input[aria-invalid="true"]', 20)) {
+      for (const id of String(f.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)) {
+        const d = document.getElementById(id);
+        if (d && visible(d)) out.push(norm(d.textContent));
+      }
+    }
+    return out.join('\n');
+  }
+
   async function authStep(o) {
     if (PERSONAL_HOSTS.test(location.hostname)) {
       return { state: 'needs-you', code: 'personal-login', reason: 'This page wants your personal ' + location.hostname.split('.').slice(-2, -1)[0] + ' login. Sign in on the tab yourself.' };
@@ -634,8 +653,12 @@
     }
     // THE SITE'S PASSWORD RULES: a saved password it will not accept for a
     // new account is said plainly, with the site's own rule.
+    // Only what the site SHOWS AS AN ERROR counts (McKesson Workday, 13 Dec
+    // 2026): its Create Account page always lists "Password Requirements:
+    // A special character, A minimum of 8 characters...", and that list was
+    // read as a refusal of the saved password.
     if ((o.authAttempts || 0) > 0 && passwordFields().length > 1) {
-      const rule = (text.match(/[^.\n]*(?:password (?:must|should|needs to)|must (?:contain|include|be at least)|at least \d+ characters|password (?:requirements|policy|is too (?:weak|short))|does not meet)[^.\n]*/i) || [])[0];
+      const rule = (shownErrorText().match(/[^.\n]*(?:password (?:must|should|needs to)|must (?:contain|include|be at least)|at least \d+ characters|password (?:requirements|policy|is too (?:weak|short))|does not meet)[^.\n]*/i) || [])[0];
       if (rule) return { state: 'needs-you', code: 'password-rules', reason: 'This site does not accept your saved job-site password for a new account ("' + rule.trim().slice(0, 140) + '"). Change it under Settings, Job site accounts, to one with upper and lower case, a number and a symbol, 12 or more characters.' };
     }
     if ((o.authAttempts || 0) >= 4) {
