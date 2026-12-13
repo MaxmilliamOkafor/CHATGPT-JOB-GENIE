@@ -401,6 +401,14 @@
   const prose = (t) => (/^[A-Z0-9/&+.-]{2,8}$|[a-z][A-Z]|^[A-Z][a-z]+[A-Z]|GitHub|TypeScript|JavaScript|Node\.js|Kubernetes|Terraform|AI\b|^(?:Java|Kotlin|Scala|Python|Go|Rust|Ruby|Swift|React|Angular|Vue|Azure|Docker|Spark|Kafka|Linux|PyTorch|TensorFlow|Spring(?: Boot)?|Airflow|Snowflake|Databricks|Salesforce|Tableau|Excel|Helm|Jenkins|ArgoCD|Grafana|Prometheus|Datadog|PostgreSQL|MongoDB|Redis|GraphQL|FastAPI|Django|Flask|Rails)\b/.test(t) ? t : lc(t));
   const joinAnd = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
 
+  // The keyword's own noun already in the bullet ("pipeline" for "Data
+  // Pipelines", "test" for "Test Infrastructure").
+  function saysItAlready(bullet, term) {
+    const stems = (String(term).toLowerCase().split(/[\s/&,-]+/).filter((w) => w.length > 3 && !/^(?:data|code|with|and|from)$/.test(w))
+      .map((w) => w.replace(/(?:ations?|ing|ies|es|s)$/, '')).filter((w) => w.length >= 4));
+    return stems.some((w) => new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[a-z]*', 'i').test(bullet));
+  }
+
   // "Replaced Jenkins with..." -> "Drove CI/CD and developer productivity by replacing Jenkins with..."
   function weave(bullet, terms, n) {
     const m = /^([A-Z][a-z]+)(\s+(?:up|out)\b)?\s+(.*)$/.exec(bullet);
@@ -477,8 +485,11 @@
           list = list.map((x) => {
             if (woven >= (o.maxWoven || 4) || wovenHere >= 1) return x;
             const clause = x.split(/,\s|;\s|\.\s/)[0];
+            // A bullet that already says the keyword in its own words is left
+            // alone: "Drove data pipelines by rebuilding the PySpark and Presto
+            // pipeline" (Elastic, 13 Dec 2026) says pipeline twice.
             const terms = backedTerms.filter((k) => WEAVE.has(k) && !usedTerms.has(k) && proves(clause, k)
-              && !lc(x).includes(lc(k).slice(0, 6))).slice(0, 2);
+              && !lc(x).includes(lc(k).slice(0, 6)) && !saysItAlready(x, k)).slice(0, 2);
             if (!terms.length) return x;
             const y = weave(x, terms, woven);
             if (y !== x) { terms.forEach((k) => usedTerms.set(k, (usedTerms.get(k) || 0) + 1)); woven++; wovenHere++; }
@@ -689,7 +700,7 @@
     const out = pastOf(m[1]) + rest;
     return out.charAt(0).toUpperCase() + out.slice(1);
   }
-  const api = { roleText, basicAsks, mustFirst, WAYS, strapline, keywords, cleanBullet, weave, unweave, gerund, tailor };
+  const api = { roleText, basicAsks, mustFirst, WAYS, strapline, keywords, cleanBullet, weave, unweave, saysItAlready, gerund, tailor };
   global.AiApplyEngine = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
