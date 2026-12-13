@@ -3047,6 +3047,11 @@
     try { return !!(window.JGWorkday && window.JGWorkday.isWizard && window.JGWorkday.isWizard()); } catch (e) { return false; }
   }
 
+  // The Workday job ad, before Apply: no upload field belongs to the job yet.
+  function workdayAdPage() {
+    return isWorkdayHost() && !inWorkdayApplication();
+  }
+
   // THE FILES FOR THIS WORKDAY JOB (6 Dec 2026): kept against the job so
   // My Experience, pages after the ad, uploads them. PDF in AI Apply's
   // look, as everywhere else.
@@ -3854,6 +3859,15 @@
       coverLetterText = data.coverLetterText || '';
       cvPlainText = data.cvText || '';
       filesLoaded = !!cvFile;
+      // A WORKDAY AD HAS NOTHING TO ATTACH TO (McKesson, 13 Dec 2026): the
+      // files were tailored and kept for this job (keepWorkdayDocs), and
+      // Workday takes them at My Experience. Trying the ad page said "Your
+      // CV is not attached (Upload did not confirm the new file)".
+      if (workdayAdPage()) {
+        tailorStartingAt = 0;
+        updateBanner('Your tailored CV and cover letter are ready. Press Apply: they go in at the My Experience step.', 'success');
+        return;
+      }
       const result = await lazySafe_attachPreparedDocuments();
       if (epochAtLoad !== jobEpoch) return;   // the job changed mid-attach; the new run owns the page
       // BOTH FILES ARE ON THE FORM: tailoring is over, so the "about to

@@ -270,10 +270,13 @@ function AuthPage({ onDone }) {
   const [err, setErr] = useState("");
   const accounts = JSON.parse(localStorage.getItem("accounts") || "{}");
   const set = (k) => (v) => setF({ ...f, [k]: v });
-  const submitSignIn = () => {
+  // Real Workday answers Create Account and Sign In over the network, with
+  // no page load (McKesson, 13 Dec 2026): the answer comes 1.5 s later.
+  const answerLater = (fn) => () => setTimeout(fn, 1500);
+  const submitSignIn = answerLater(() => {
     if (accounts[f.email] && accounts[f.email] === f.password) onDone();
     else setErr(t("Invalid email address or password."));
-  };
+  });
   const submitForgot = () => {
     if (!f.email) return setErr("Enter your email address.");
     localStorage.setItem("resetToken", "tok-" + Math.random().toString(36).slice(2, 8));
@@ -290,7 +293,7 @@ function AuthPage({ onDone }) {
     setErr("");
     setMode("signIn");
   };
-  const submitCreate = () => {
+  const submitCreate = answerLater(() => {
     if (accounts[f.email]) return setErr(t("An account already exists for this email address."));
     if (!f.agree) return setErr("You must accept the terms.");
     if (f.password !== f.verify) return setErr("Passwords do not match.");
@@ -298,7 +301,7 @@ function AuthPage({ onDone }) {
       return setErr("Password does not meet requirements.");
     localStorage.setItem("accounts", JSON.stringify({ ...accounts, [f.email]: f.password }));
     onDone();
-  };
+  });
   // The submit "button" is a div covered by a click_filter overlay, as on real Workday.
   const filtered = (aid, text, fn) =>
     h(
@@ -332,6 +335,8 @@ function AuthPage({ onDone }) {
     null,
     h("h2", null, t(mode === "signIn" ? "Sign In" : "Create Account")),
     err && h("div", { "data-automation-id": "errorMessage" }, err),
+    // Always on Workday's Create Account page, error or not.
+    mode === "create" && h("div", null, "Password Requirements:", h("ul", null, ["A special character", "A minimum of 8 characters", "A lowercase character", "A numeric character", "An uppercase character"].map((x) => h("li", { key: x }, x)))),
     h("input", { "data-automation-id": "email", value: f.email ?? "", onChange: (e) => set("email")(e.target.value) }),
     h("input", { "data-automation-id": "password", type: "password", value: f.password ?? "", onChange: (e) => set("password")(e.target.value) }),
     mode === "create" && h("input", { "data-automation-id": "verifyPassword", type: "password", value: f.verify ?? "", onChange: (e) => set("verify")(e.target.value) }),
