@@ -3241,12 +3241,54 @@ class ATSTailor {
     if (!(g.coverDocx || g.coverPdf || g.coverLetter)) return 'no tailored cover letter was generated for this job';
     const url = (job && job.url) || '';
     if (!url) return 'the job\'s address is unknown';
+    // AN APPLICATION FORM EMBEDDED IN THE EMPLOYER'S OWN CAREERS PAGE
+    // (Elastic, 13 Dec 2026: jobs.elastic.co/jobs/...?gh_jid=8477762 with
+    // the Greenhouse form in a frame). The page address is the employer's,
+    // the form is a job site Job Genie supports: gh_jid is Greenhouse's
+    // own marker for it, and formUrl is the form's frame, noted when the
+    // follow-up is handed over.
+    if (this.embeddedJobForm(job)) return '';
     // Lever, Ashby and Rippling are not tailored from the job page; they
     // are applied to by Apply for me and Bulk Apply, so a job there counts
     // only when one of those applied to it.
     const byRunner = !!(window.JG_BULK_RUNNER || this._appliedByRunner);
     if (!this.supportedJobSite(url, { applying: byRunner })) return 'the job is not on a job site Job Genie supports';
     return '';
+  }
+
+  /**
+   * The job's form is a supported job site inside the employer's page:
+   * Greenhouse's gh_jid in the address, or the form's own frame address
+   * (job.formUrl) on a supported site.
+   */
+  embeddedJobForm(job) {
+    const url = String((job && job.url) || '');
+    try {
+      const u = new URL(url);
+      if (/^https?:$/.test(u.protocol) && /^\d{4,}$/.test(u.searchParams.get('gh_jid') || '')) return true;
+    } catch (e) {}
+    const form = String((job && job.formUrl) || '');
+    if (!form || form === url) return false;
+    const byRunner = !!(window.JG_BULK_RUNNER || this._appliedByRunner);
+    return this.supportedJobSite(form, { applying: byRunner });
+  }
+
+  /**
+   * The address of a supported application form framed inside the job's
+   * tab, kept on the job (formUrl) so the follow-up runner, which reads
+   * only the handed-over job, knows the form too. Nothing when the page
+   * itself is the job site.
+   */
+  async noteEmbeddedForm(tabId, job) {
+    try {
+      if (!tabId || !job || !job.url || job.formUrl) return;
+      const byRunner = !!(window.JG_BULK_RUNNER || this._appliedByRunner);
+      if (this.supportedJobSite(job.url, { applying: byRunner })) return;
+      const res = await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => location.href });
+      const hrefs = (res || []).filter((r) => r && r.frameId !== 0).map((r) => String(r.result || ''));
+      const form = hrefs.find((h) => /^https:/.test(h) && this.supportedJobSite(h, { applying: byRunner }));
+      if (form) job.formUrl = form;
+    } catch (e) {}
   }
 
   /**
@@ -13174,6 +13216,7 @@ class ATSTailor {
       if (!tab || !tab.id || !this.currentJob) return false;
       // Nothing is watched for a job Job Genie did not tailor.
       if (o.fromRunner) this._appliedByRunner = true;
+      await this.noteEmbeddedForm(tab.id, this.currentJob);
       const notOurs = this.followupNotOurs(this.currentJob);
       if (notOurs) {
         try { await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'not-ours', job: this.currentJob.title || '', message: 'No follow-up: ' + notOurs + '.' } }); } catch (e) {}
