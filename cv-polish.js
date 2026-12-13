@@ -4130,6 +4130,41 @@
     winned: 'won', growed: 'grew', finded: 'found', gived: 'gave', choosed: 'chose', overseed: 'oversaw', cutted: 'cut', setted: 'set',
     meeted: 'met', selled: 'sold', buyed: 'bought', speaked: 'spoke', thinked: 'thought', undertaked: 'undertook', putted: 'put' };
   const LAST_SOFT_SKILL = /^(?:technical leadership|leadership|team building|team leadership|strategic planning|strategic thinking|mentoring|mentorship|coaching|communication(?: skills)?|written and verbal communication|teamwork|collaboration|cross[- ]functional collaboration|problem[- ]solving|critical thinking|time management|people management|adaptability|attention to detail|interpersonal skills|presentation skills|incident review|ownership|initiative)$/i;
+  // Words that name no tool (Elastic, 13 Dec 2026: "Roadmap", "API" and
+  // "Frontend" beside React, GraphQL and FastAPI).
+  const API_KIND = /^(?:graphql|rest(?:ful)?(?: apis?)?|fastapi|grpc|openapi|soap|rest apis?|api design|api development)$/i;
+  const LAYER_TOOLS = {
+    frontend: /^(?:react|angular|vue(?:\.js)?|svelte|next\.js|typescript|javascript|html|css|tailwind(?: css)?|redux)$/i,
+    backend: /^(?:node\.js|java|python|go|golang|c\+\+|c#|\.net|ruby|rails|django|flask|fastapi|spring(?: boot)?|kotlin|scala|rust|php)$/i,
+  };
+  function bareWord(item, all, jobTitle) {
+    const w = item.trim().toLowerCase();
+    if (/^(?:roadmaps?|roadmapping)$/.test(w)) return /\bproduct|program(?:me)?|project manager|\bowner\b/i.test(jobTitle || '') ? '' : 'roadmap';
+    if (/^apis?$/.test(w)) return all.some((x) => API_KIND.test(x.trim())) ? 'api' : '';
+    const layer = /^(?:front[- ]?end)$/.test(w) ? 'frontend' : /^(?:back[- ]?end)$/.test(w) ? 'backend' : '';
+    if (layer) return all.some((x) => LAYER_TOOLS[layer].test(x.trim())) ? layer : '';
+    return '';
+  }
+  // "Drove data pipelines by rebuilding the PySpark and Presto pipeline":
+  // the keyword in front repeats what the bullet says, so the bullet goes
+  // back to its own verb.
+  const ING_BACK = { rebuild: 'Rebuilt', build: 'Built', rewrit: 'Rewrote', writ: 'Wrote', lead: 'Led', run: 'Ran', cutt: 'Cut', sett: 'Set', hold: 'Held', mak: 'Made', tak: 'Took', driv: 'Drove', bring: 'Brought', teach: 'Taught', keep: 'Kept', grow: 'Grew', runn: 'Ran', begin: 'Began', beginn: 'Began', win: 'Won', winn: 'Won', sell: 'Sold', overse: 'Oversaw', undertak: 'Undertook', giv: 'Gave', choos: 'Chose' };
+  function ingToPast(g) {
+    const b = g.toLowerCase().replace(/ing$/, '');
+    const p = ING_BACK[b] || (b + 'ed');
+    return p.charAt(0).toUpperCase() + p.slice(1);
+  }
+  function unrepeatWeave(body) {
+    const m = /^(Drove|Strengthened|Advanced|Led|Drive|Strengthen|Advance|Lead)\s+([^,.;]{2,80}?)\s+by\s+([a-z]+ing)\b(.*)$/.exec(body);
+    if (!m) return body;
+    const [, , term, ger, rest] = m;
+    const stems = (String(term).toLowerCase().split(/[\s/&,-]+/).filter((w) => w.length > 3 && !/^(?:data|code|with|and|from)$/.test(w))
+      .map((w) => w.replace(/(?:ations?|ing|ies|es|s)$/, '')).filter((w) => w.length >= 4));
+    if (!stems.some((w) => new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[a-z]*', 'i').test(ger + rest))) return body;
+    const cut = rest.search(/,\s|;\s|\.\s/);
+    const head = cut < 0 ? rest : rest.slice(0, cut), tail = cut < 0 ? '' : rest.slice(cut);
+    return ingToPast(ger) + head.replace(/\band ([a-z]+ing)\b/, (m0, g2) => 'and ' + ingToPast(g2).toLowerCase()) + tail;
+  }
   function fixWrongPast(text) {
     return String(text || '').replace(/\b[A-Za-z]+ed\b/g, (w) => {
       const f = WRONG_PAST[w.toLowerCase()];
@@ -4177,6 +4212,13 @@
         continue;
       }
       if (HEAD.test(t)) { section = t; out.push(l); continue; }
+      if (/EXPERIENCE|EMPLOYMENT|WORK HISTORY/.test(section)) {
+        const bm = /^(\s*(?:[-•●▪*])\s+)(.*)$/.exec(l);
+        if (bm) {
+          const plain = unrepeatWeave(bm[2]);
+          if (plain !== bm[2]) { notes.push('keyword repeated in bullet'); out.push(bm[1] + plain); continue; }
+        }
+      }
       if (/SKILL|COMPETENC|PROFICIENC/.test(section)) {
         const lang = /^\s*(?:spoken\s+)?languages?(?:\s*&\s*citizenship)?\s*:/i.test(l);
         if (lang && hasLangSection) { notes.push('second languages line in Skills'); continue; }
@@ -4186,6 +4228,7 @@
           const bare = x.trim().replace(/[.;]$/, '');
           if (!bare) return false;
           if (LAST_SOFT_SKILL.test(bare)) { notes.push('soft word ' + bare); return false; }
+          if (bareWord(bare, items, title)) { notes.push('bare word ' + bare); return false; }
           if (spokenUnknown(bare)) { notes.push('language not in profile ' + bare); return false; }
           return true;
         });
@@ -4212,7 +4255,7 @@
     return { cv: out.join('\n'), letter: letterOut, notes };
   }
 
-  const api = { lastWordFacts, fixWrongPast, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
