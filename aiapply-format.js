@@ -1854,18 +1854,27 @@
       }));
       cands.sort((a, b) => b.sc - a.sc);
       const clause = (b) => {
-        let t = b.replace(/^[-•*]\s*/, '').replace(/\.$/, '');
+        // ONE SENTENCE OF THE BULLET (Fenergo, 13 Dec 2026): "Rewrote the
+        // diagnostics tool in React, TypeScript and GraphQL. It had been
+        // slow enough that sales engineers raised tickets..." was cut at
+        // 18 words into "...GraphQL. It had been slow enough that sales."
+        let t = b.replace(/^[-•*]\s*/, '').replace(/\s+/g, ' ').trim();
+        t = (t.split(/(?<=[A-Za-z0-9)%][.!?])\s+(?=[A-Z])/)[0] || t).replace(/\.$/, '');
         // A highlight, not the bullet again (Appian CV, 8 Dec 2026: two
         // whole bullets were repeated word for word under Experience).
         const cut = t.search(/,\s+(?:and\s+)?(?:which|so that|so|enabling|ending|taking|making|reducing|cutting|[a-z]+ing)\b|\s+(?:so that|so the|so it|which)\b/i);
         if (cut > 30) t = t.slice(0, cut);
         const w = t.split(/\s+/);
-        if (w.length > 18) t = w.slice(0, 18).join(' ').replace(/\s+(?:and|or|with|to|of|in|on|for|the|a|an|by|from|across)$/i, '').replace(/[,;:]?\s*$/, '');
+        // Too long for a highlight: this bullet is left out. A cut at a
+        // word count, or at a comma inside a list ("React, TypeScript"),
+        // leaves half a thought.
+        if (w.length > 22) return '';
         return t.replace(/[,;:\s]+$/, '') + '.';
       };
       for (const c of cands) {
         if (wc(out) >= 50 || c.sc < 4) break;
         const sentence = clause(c.b);
+        if (!sentence) continue;
         const key = sentence.toLowerCase().split(/\s+/).slice(0, 5).join(' ');
         if (have.includes(key) || out.some((q) => q.toLowerCase().includes(key))) continue;
         // The same achievement in other words is still the same one: the

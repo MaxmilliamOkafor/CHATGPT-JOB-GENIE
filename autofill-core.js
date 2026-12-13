@@ -579,6 +579,9 @@
 
   // '' when the question names no country, so the caller keeps its own
   // default and nothing changes for an ordinary local application.
+  // A right-to-work question that asks for a sentence, not Yes/No.
+  const _FREE_ELIGIBILITY = /^(?:what is|what s|whats|please (?:state|describe|confirm|explain|detail|outline)|describe|state|explain|outline|detail)\b.{0,40}\b(?:eligibility|right|entitlement|authori[sz]ation|permission) to (?:live and )?work\b|^(?:your )?(?:eligibility|right) to work\b/;
+
   function authorisedForQuestion(question, p) {
     // A question that names no country ("Do you require sponsorship?",
     // "...to work in this country?") is about the country the job is in.
@@ -983,7 +986,7 @@
     // Sponsorship, work authorisation and relocation are the three
     // polarity-critical fields on any form; an unanswered one is read
     // as a knockout.
-    if (/sponsor|authoriz|authoris|right to work|eligible to work|relocat|willing to move/.test(l)) {
+    if (/sponsor|authoriz|authoris|right to work|eligible to work|relocat|willing to move/.test(l) && !_FREE_ELIGIBILITY.test(l)) {
       const screened = yesNoFor(raw, P);
       if (screened) return screened;
     }
@@ -1157,6 +1160,36 @@
       // "requirement not met".
       if (threshold != null) return n >= threshold ? 'Yes' : 'No';
       return String(n);
+    }
+    // "WHAT IS YOUR ELIGIBILITY TO WORK IN IRELAND/ENGLAND?" (Fenergo on
+    // Workable, 13 Dec 2026) asks for a sentence, not Yes/No. Nothing
+    // answered it, so a paragraph about ranking models from the CV went
+    // in. One sentence per country named, from the profile.
+    if (_FREE_ELIGIBILITY.test(l)) {
+      const tail = (String(label).split(/to (?:live and )?work\s+(?:in|for)\s+/i)[1] || '').replace(/[?*:.]+\s*$/, '');
+      const parts = tail ? tail.split(/\s*(?:\/|,|&|\band\b|\bor\b)\s*/i).map((x) => x.replace(/^the\s+/i, '').trim()).filter(Boolean) : [];
+      const named = parts.map((n) => ({ n, a: authorisedForQuestion('to work in ' + n, P) })).filter((x) => x.a);
+      if (!named.length) {
+        const a = authorisedForQuestion(label, P);
+        if (a === 'Yes') return 'I have the full right to work in ' + ((P._jobLocation && ISO2_NAMES[jobCountry(P._jobLocation)]) || 'this country') + ' and do not need visa sponsorship.';
+        if (a === 'No') return 'I would need visa sponsorship to work in this country.';
+      } else {
+        const the = (n) => /^(?:uk|us|usa|u\.s\.?|u\.k\.?|united (?:states|kingdom|arab emirates)|netherlands|uae|czech republic|philippines)$/i.test(n) ? 'the ' + n : n;
+        named.forEach((x) => { x.n = the(x.n); });
+        const yes = named.filter((x) => x.a === 'Yes').map((x) => x.n), no = named.filter((x) => x.a === 'No').map((x) => x.n);
+      const list = (xs) => xs.length > 1 ? xs.slice(0, -1).join(', ') + ' and ' + xs[xs.length - 1] : xs[0];
+        const out = [];
+        if (yes.length) out.push('I have the full right to work in ' + list(yes) + ' and do not need visa sponsorship' + (no.length ? ' there' : '') + '.');
+        if (no.length) out.push('I would need visa sponsorship to work in ' + list(no) + '.');
+        if (out.length) return out.join(' ');
+      }
+    }
+    // A PROFESSIONAL HEADLINE (Workable, required): the current title and
+    // employer, as on LinkedIn. It was left empty and blocked Submit.
+    if (/^(?:professional )?headline$/.test(l)) {
+      const t = P.headline || P.current_title || P.title || '';
+      const c = P.current_company || P.company || '';
+      return P.headline || (t && c ? t + ' at ' + c : t);
     }
     if (/authoriz|authoris|legally .*(work|entitled)|eligible to work|right to work|work .*(right|permit).*(yes|no)?/.test(l)) {
       const byCountry = authorisedForQuestion(label, P);

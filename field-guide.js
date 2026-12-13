@@ -170,6 +170,21 @@
   }
 
   // Required fields still empty, plus fields the site marked invalid.
+  // Its own answer boxes are not the site's questions (Fenergo on Workable,
+  // 13 Dec 2026: "Answer for Answer for Answer for *Headline", 13 items for
+  // 2 real ones). They live in this panel's shadow root, which the deep
+  // search for invalid fields walks into.
+  const ours = (el) => {
+    try {
+      for (let n = el; n; ) {
+        if (n.nodeType === 1 && n.hasAttribute && n.hasAttribute('data-jg-field-guide')) return true;
+        const r = n.getRootNode ? n.getRootNode() : null;
+        n = n.parentElement || (r && r.host) || null;
+      }
+    } catch (e) {}
+    return false;
+  };
+
   function collect() {
     const items = [];
     const seen = new Set();
@@ -188,7 +203,7 @@
     const V = global.ApplicationValidator;
     try {
       for (const m of (V && V.missingElements ? V.missingElements() : [])) {
-        if (!m.el || seen.has(m.el)) continue;
+        if (!m.el || seen.has(m.el) || ours(m.el)) continue;
         add(m.el, clean(m.label) || 'Required field');
       }
     } catch (e) {}
@@ -196,7 +211,7 @@
       const core = global.AutofillCore;
       const all = core && core.deepQueryAll ? core.deepQueryAll(document, '[aria-invalid="true"]', 200) : document.querySelectorAll('[aria-invalid="true"]');
       for (const el of all) {
-        if (seen.has(el) || !/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && el.getAttribute('role') !== 'combobox') continue;
+        if (seen.has(el) || ours(el) || !/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName) && el.getAttribute('role') !== 'combobox') continue;
         const r = el.getBoundingClientRect();
         if (r.width === 0 && r.height === 0) continue;
         const label = core && core.labelFor ? core.labelFor(el) : (el.getAttribute('aria-label') || el.name || '');
