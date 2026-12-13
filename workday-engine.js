@@ -616,7 +616,13 @@
   async function multiselectPick(t, wanted, o) {
     const min = (o && o.min) != null ? o.min : 0.6;
     const via = (o && o.via) || [];
-    if (wanted && selectedItems(t).some((s) => similarity(wanted, s) >= 0.85)) return true;
+    // A STRICT TEST FOR WHAT COUNTS AS THE ONE WANTED (Skills, McKesson,
+    // 13 Dec 2026): by likeness alone "FASTA" passed for FastAPI, "SAP
+    // Frontend" for Frontend and JavaScript for Java (0.85 to 0.92).
+    const accept = (o && typeof o.accept === 'function') ? o.accept : null;
+    const same = (s, at) => accept ? accept(wanted, s) : similarity(wanted, s) >= at;
+    const only = (opts) => accept ? opts.filter((x) => accept(wanted, typeof x === 'string' ? x : text(x))) : opts;
+    if (wanted && selectedItems(t).some((s) => same(s, 0.85))) return true;
     const input = q(sel('searchBox'), t) || q('input[data-uxi-widget-type="selectinput"]', t) || q('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"])', t);
     if (!input) return false;
     const beforeItems = selectedItems(t);
@@ -627,9 +633,9 @@
     // pill counted as done. A new pill must be the one wanted (or the
     // option chosen for it); a wrong one is taken off again.
     let chosenLabel = '';
-    const fits = (s) => !wanted || similarity(wanted, s) >= Math.min(min, 0.6) || (chosenLabel && similarity(chosenLabel, s) >= 0.85);
+    const fits = (s) => !wanted || (accept ? accept(wanted, s) : similarity(wanted, s) >= Math.min(min, 0.6)) || (chosenLabel && similarity(chosenLabel, s) >= 0.85);
     const fresh = () => selectedItems(t).filter((s, i, a) => a.indexOf(s) === i && !beforeItems.includes(s));
-    const added = () => (!!wanted && selectedItems(t).some((s) => similarity(wanted, s) >= 0.85)) || fresh().some(fits);
+    const added = () => (!!wanted && selectedItems(t).some((s) => same(s, 0.85))) || fresh().some(fits);
     const dropWrong = async () => {
       for (const pill of pills(t)) {
         const name = text(pill);
@@ -671,7 +677,7 @@
       // Enter would untick it again.
       if (added()) { await done(); return true; }
       await dropWrong();
-      let match = wanted ? bestMatch(options, wanted, min) : null;
+      let match = wanted ? bestMatch(only(options), wanted, min) : null;
       let folder = false;
       // Folders inside folders (Workday's own list, 6 Dec 2026: Socially,
       // then Social Media, then LinkedIn): each level opens once.
@@ -684,7 +690,7 @@
         const more = await scrollChoices(input);
         if (!more) break;
         options = more;
-        match = wanted ? bestMatch(options, wanted, min) : null;
+        match = wanted ? bestMatch(only(options), wanted, min) : null;
         if (!match) { for (const v of via) { if (opened.has(v)) continue; if ((match = bestMatch(options, v, 0.8))) { opened.add(v); usedVia = folder = true; break; } } }
       }
       if (!match && o && o.fallbackFirst) match = options[0];
@@ -738,7 +744,7 @@
     }
     await dropWrong();
     await done();
-    return !!wanted && selectedItems(t).some((s) => similarity(wanted, s) >= 0.6);
+    return !!wanted && selectedItems(t).some((s) => same(s, 0.6));
   }
 
   // A pill is cleared as Workday says ("press delete to clear value"): its
@@ -970,6 +976,6 @@
     humanClick, clickFilterOf, buttonByText, norm, similarity, bestMatch,
     kindOf, setText, selectDropdown, dropdownValue, dropdownOptions, multiselectPick, selectedItems, promptChoices, choiceBox, editedByYou,
     unpick, selectRadio, radioValue, setCheckbox, checkInGroup, setDate, dateValue, fieldErrors, uploadedNames, uploadFile,
-    readValue, optionsOf, writeValue, C,
+    readValue, optionsOf, writeValue, removePill, C,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

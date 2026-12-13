@@ -132,9 +132,23 @@
       await save(s);
       // Apply for me from the popup: the job is already open in your own
       // tab. It is used where it is, and never closed.
+      // ITS OWN TAB IS GONE (McKesson, 13 Dec 2026): Retry on a job first
+      // started from the popup, after that tab was closed or the browser
+      // restarted, was skipped with "The tab was closed" every time. The
+      // job now opens in the Bulk Apply window like any queued job.
+      let own = null;
+      if (job.ownTab) {
+        try { own = await chrome.tabs.get(job.ownTab); } catch (e) { own = null; }
+        if (!own) {
+          const q = Q.find(s, job.id);
+          if (q) q.ownTab = null;
+          job.ownTab = null;
+          await save(s);
+        }
+      }
       if (job.ownTab) {
         try {
-          const t = await chrome.tabs.get(job.ownTab);
+          const t = own;
           s.run.jobTabId = t.id;
           s.run.runnerTabId = null;
           s.run.phase = 'tailoring';

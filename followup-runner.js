@@ -137,8 +137,8 @@
   function watchTab(tid, first) {
     return chrome.scripting.executeScript({
       target: { tabId: tid, allFrames: true },
-      args: [CONFIRM_TEXT, CONFIRM_STRONG, !!first],
-      func: (source, strongSource, firstPage) => {
+      args: [CONFIRM_TEXT, CONFIRM_STRONG, !!first, (AC && AC.STEP_BUTTON_SOURCE) || '^(?:save (?:and|&) continue|next|submit|submit application)$'],
+      func: (source, strongSource, firstPage, stepSource) => {
         if (window.__jgConfirmWatch) return true;
         window.__jgConfirmWatch = true;
         const RE = new RegExp(source, 'i'), STRONG = new RegExp(strongSource, 'i');
@@ -158,6 +158,13 @@
             ? (hs.some((h) => RE.test(h) && !headsAtStart.has(h)) || (STRONG.test(b) && !bodyAtStart))
             : (hs.some((h) => STRONG.test(h)) || (STRONG.test(b) && !advert()));
           if (!ok) return;
+          // A form still going on (McKesson Workday's Voluntary Disclosures
+          // says "Thank you for applying to McKesson!" above Save and
+          // Continue, before Submit) sends nothing yet.
+          const STEP = new RegExp(stepSource, 'i');
+          if (document.querySelector('[data-automation-id="pageFooterNextButton"],[data-automation-id="bottom-navigation-next-button"],[data-automation-id="progressBarActiveStep"]')
+            || Array.from(document.querySelectorAll('button,[role="button"],input[type="submit"]')).slice(0, 400)
+              .some((e) => { const t = String(e.innerText || e.textContent || e.value || '').replace(/\s+/g, ' ').trim(); return t.length <= 40 && STEP.test(t) && !e.disabled && e.offsetParent !== null; })) return;
           sent = true;
           try { obs.disconnect(); } catch (e) {}
           try { chrome.runtime.sendMessage({ action: 'JG_APPLICATION_CONFIRMED', url: location.href }); } catch (e) {}

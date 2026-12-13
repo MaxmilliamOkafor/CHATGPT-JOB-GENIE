@@ -75,14 +75,15 @@ if (JSDOM) {
 (async () => {
   if (!JSDOM) { finish(); return; }
   // The watcher the runner puts in the tab.
-  const at = run.indexOf('func: (source, strongSource, firstPage) => {');
+  const at = run.indexOf('func: (source, strongSource, firstPage, stepSource) => {');
   const wSrc = run.slice(at + 'func: '.length, run.indexOf('    }).catch(() => null);', at));
   const page = (html, first) => {
     const dom = new JSDOM('<!doctype html><body>' + html + '</body>', { runScripts: 'outside-only' });
     const sent = [];
     dom.window.chrome = { runtime: { sendMessage: (m) => sent.push(m) } };
-    dom.window.__a = C.SOURCE; dom.window.__b = C.STRONG_SOURCE; dom.window.__f = first;
-    dom.window.eval('(' + wSrc.replace(/,\s*$/, '') + ')(window.__a, window.__b, window.__f)');
+    Object.defineProperty(dom.window.HTMLElement.prototype, 'offsetParent', { get() { return this.parentNode; } });
+    dom.window.__a = C.SOURCE; dom.window.__b = C.STRONG_SOURCE; dom.window.__f = first; dom.window.__s = C.STEP_BUTTON_SOURCE;
+    dom.window.eval('(' + wSrc.replace(/,\s*$/, '') + ')(window.__a, window.__b, window.__f, window.__s)');
     return { dom, sent };
   };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -98,6 +99,15 @@ if (JSDOM) {
   const a3 = page('<p>We have received your application and will be in touch.</p>', false);
   await wait(50);
   t('a thank-you page loaded after Submit is', a3.sent.length === 1);
+  // McKesson Workday (13 Dec 2026): Voluntary Disclosures, before Submit.
+  const a4 = page('<h2>Voluntary Disclosures</h2><p>Terms and Conditions</p>', true);
+  await wait(50);
+  a4.dom.window.document.body.innerHTML = '<h2>Voluntary Disclosures</h2><p>Thank you for applying to McKesson!</p><button data-automation-id="pageFooterNextButton">Save and Continue</button>';
+  await wait(400);
+  t('a thank-you above Save and Continue, before Submit, sends nothing', a4.sent.length === 0, JSON.stringify(a4.sent));
+  a4.dom.window.document.body.innerHTML = '<h2>Application Submitted</h2><p>Thank you for applying to McKesson!</p>';
+  await wait(400);
+  t('...and the real confirmation after it still does', a4.sent.length === 1, JSON.stringify(a4.sent));
   finish();
 })();
 function finish() {

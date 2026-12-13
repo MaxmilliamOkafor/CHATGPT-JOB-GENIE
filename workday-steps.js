@@ -36,10 +36,16 @@
 
   const isWorkday = () => /(^|\.)(myworkdayjobs|myworkdaysite|workday)\.com$/i.test(location.hostname);
 
+  // McKesson's active step reads "current step 5 of 5Review": a screen
+  // reader count before the name (13 Dec 2026). With it, "^review" never
+  // matched, the Review page was filled as a questions page and its footer
+  // button, Submit, was pressed as Save and Continue with submitting off.
+  // The count is left out of the name.
+  const STEP_COUNT = /^\s*(current step|step|schritt|aktueller schritt|étape|étape actuelle|paso|paso actual|etapa|passo|stap|krok)\s+\d+\s*(of|von|sur|de|di|van|z)\s+\d+\s*/i;
   function activeStepName() {
     const d = D();
     const a = d.byAid('progressActive');
-    if (a) return d.text(a);
+    if (a) return d.text(a).replace(STEP_COUNT, '').trim();
     const h = d.byAid('pageHeader') || d.qa('h2').find(d.isVisible);
     return h ? d.text(h) : '';
   }
@@ -52,10 +58,22 @@
   }
   const isSubmitButton = (b) => !!b && D().SUBMIT_RX.test(D().text(b));
 
+  // THE ACCOUNT STEP IS NOT THE APPLICATION (McKesson, 13 Dec 2026): the
+  // step bar names "Create Account/Sign In" as step 1 and is drawn before
+  // the password boxes, so that page was filled as a wizard page and the run
+  // stopped with "2 required fields to fill: Password, Verify New Password".
+  const ACCOUNT_STEP = /^(create account|sign in|create account\s*\/\s*sign in|sign in\s*\/\s*create account|konto erstellen|anmelden|cr[ée]er un compte|se connecter)\b/i;
+  function onAccountStep() {
+    // McKesson's active step reads "current step 1 of 6Create Account/Sign In":
+    // the screen-reader count comes first.
+    try { return isWorkday() && ACCOUNT_STEP.test(activeStepName().replace(/^\s*current step \d+ of \d+\s*/i, '').trim()); } catch (e) { return false; }
+  }
+
   /** The wizard: a progress bar or a footer Next, with fields, and no password box. */
   function isWizard() {
     if (!isWorkday()) return false;
     const d = D();
+    if (onAccountStep()) return false;
     if (d.qa('input[type="password"]').some(d.isVisible)) return false;
     // Workday's own site (6 Dec 2026): the sign-in choice (Candidate
     // Profile, Apple, Google, "Sign in with email") sits under the step bar.
@@ -578,13 +596,21 @@
       const c = d.containerOf(sk);
       ctx.handled.add(c);
       let added = 0;
+      // Pills an earlier, looser match put in (FASTA for FastAPI) come out:
+      // only one that looks like one of your skills and is none of them.
+      for (const x of d.selectedItems(c)) {
+        if (me.skills.some((s) => skillFits(s, x))) continue;
+        if (!me.skills.some((s) => d.similarity(s, x) >= 0.6)) continue;
+        const pill = d.qa('[data-automation-id="selectedItem"]', c).find((p) => d.text(p) === x);
+        if (pill && d.removePill) { await pace(); await d.removePill(pill); }
+      }
       for (const s of me.skills) {
-        if (d.selectedItems(c).some((x) => d.similarity(x, s) >= 0.85)) continue;
+        if (d.selectedItems(c).some((x) => skillFits(s, x))) continue;
         // Nothing for "Amazon Web Services (AWS)": "AWS", then "Amazon Web
         // Services" (the guide: a shorter word finds it).
         for (const v of skillVariants(s)) {
           await pace();
-          if (await d.multiselectPick(c, v, { min: 0.75 })) { added++; break; }
+          if (await d.multiselectPick(c, v, { min: 0.75, accept: (w, x) => skillFits(w, x) || skillFits(s, x) })) { added++; break; }
         }
       }
       ctx.filled += added;
@@ -612,6 +638,29 @@
       }
     }
     await fill(ctx, 'linkedin', me.linkedin);
+  }
+
+  // WHEN A WORKDAY SKILL IS YOUR SKILL (McKesson, 13 Dec 2026: "FASTA" went
+  // in for FastAPI and "SAP Frontend" for Frontend). The same name, its
+  // bracketed short form ("Amazon Web Services (AWS)" for AWS), or your
+  // words with only generic ones around them ("Python (Programming
+  // Language)", "C++ Programming Language", "React (Software)"). Never a
+  // longer word ("JavaScript" is not Java) or another product's name.
+  const SKILL_GENERIC = new Set(['programming', 'language', 'languages', 'software', 'framework', 'library', 'platform', 'database', 'tool', 'tools', 'the', 'and', 'development', 'computer', 'cloud', 'services', 'service', 'system', 'systems']);
+  const skillWords = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9+#.\s]/g, ' ').replace(/\.(?=\s|$)/g, ' ').split(/\s+/).filter(Boolean);
+  function skillFits(mine, theirs) {
+    const a = String(mine || '').trim(), b = String(theirs || '').trim();
+    if (!a || !b) return false;
+    const n = (x) => skillWords(x).join(' ');
+    if (n(a) === n(b)) return true;
+    const inB = (b.match(/\(([^)]+)\)/) || [])[1] || '';
+    const outB = b.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+    const inA = (a.match(/\(([^)]+)\)/) || [])[1] || '';
+    const outA = a.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+    for (const x of [a, outA, inA].filter(Boolean)) for (const y of [inB, outB].filter(Boolean)) if (n(x) === n(y)) return true;
+    const mw = skillWords(outA || a), tw = skillWords(outB || b);
+    if (!mw.length || !mw.every((w) => tw.includes(w))) return false;
+    return tw.filter((w) => !mw.includes(w)).every((w) => SKILL_GENERIC.has(w));
   }
 
   /** A skill, then its shorter spellings: the bracketed short form, the words outside it, a version dropped. */
@@ -923,13 +972,39 @@
     const d = D();
     const btn = nextButton();
     if (!btn) return { moved: false, errors: ['no Save and Continue button'] };
+    // NEVER SUBMIT FROM HERE. Only the Review branch of step() presses
+    // Submit, and only with submitting on.
+    if (isSubmitButton(btn)) return { moved: false, isSubmit: true, errors: [] };
     const before = activeStepName();
-    await d.humanClick(btn);
-    const res = await d.waitFor(() => {
-      if (activeStepName() !== before) return 'moved';
-      if (errorsShown().length) return 'errors';
-      return null;
-    }, 15000, 100);
+    // A PICKER LEFT OPEN EATS THE PRESS (McKesson My Information, 13 Dec
+    // 2026): with Country Phone Code's list still open, Save and Continue
+    // only closed the list. The page did not move and showed no error, and
+    // the run stopped with "the page did not move on". Open lists are
+    // closed first, and a press that moved nothing, with no error shown, is
+    // made once more.
+    const closeLists = () => {
+      try {
+        const a = document.activeElement;
+        if (a && a !== document.body) {
+          a.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+          if (a.blur) a.blur();
+        }
+      } catch (e) {}
+    };
+    let res = null;
+    for (let press = 0; press < 2 && res !== 'moved' && res !== 'errors'; press++) {
+      closeLists();
+      await d.sleep(press ? 600 : 150);
+      if (press && activeStepName() !== before) { res = 'moved'; break; }
+      const b = press ? (nextButton() || btn) : btn;
+      if (isSubmitButton(b)) break;
+      await d.humanClick(b);
+      res = await d.waitFor(() => {
+        if (activeStepName() !== before) return 'moved';
+        if (errorsShown().length) return 'errors';
+        return null;
+      }, press ? 15000 : 12000, 100);
+    }
     await d.waitStable(300, 10000);
     if (res === 'moved') return { moved: true };
     return { moved: false, errors: errorsShown() };
@@ -1000,6 +1075,18 @@
       return { state: 'ready', filled: 0, page: kind, check: check(ctx, true) };
     }
     await runPage(ctx, kind);
+    // The last page, whatever its name: its button is Submit. Never pressed
+    // here; with questions answered it is ready for you (or for Submit,
+    // with submitting on, on the next step as Review).
+    const last = nextButton();
+    if (last && isSubmitButton(last) && !(o && o.fillOnly)) {
+      if (ctx.flags.length) return { state: 'needs-you', filled: ctx.filled, page: kind, attached: ctx.attached, check: check(ctx, true) };
+      if (o && o.submit === true && !(global.JGLazy && global.JGLazy.tailoring && global.JGLazy.tailoring())) {
+        setTimeout(() => D().humanClick(last), 60);
+        return { state: 'submitting', filled: ctx.filled, page: kind, check: check(ctx, true), label: D().text(last).slice(0, 40) };
+      }
+      return { state: 'ready', filled: ctx.filled, page: kind, check: check(ctx, true) };
+    }
     // Page autofill (the AI ATS Page Autofill switch): this page filled,
     // and left for you to check and press Save and Continue yourself.
     if (o && o.fillOnly) return { state: ctx.flags.length ? 'needs-you' : 'filled', filled: ctx.filled, page: kind, attached: ctx.attached, check: check(ctx, false) };
@@ -1086,5 +1173,5 @@
     return null;
   }
 
-  global.JGWorkday = { __v: 1, plainBullet, degreeKind, degreeForms, withJobDocs, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, closestEeoOption, citizenshipStatusOption, citizenshipCountry, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
+  global.JGWorkday = { __v: 1, clickNext, skillFits, onAccountStep, plainBullet, degreeKind, degreeForms, withJobDocs, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, closestEeoOption, citizenshipStatusOption, citizenshipCountry, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
 })(typeof window !== 'undefined' ? window : globalThis);

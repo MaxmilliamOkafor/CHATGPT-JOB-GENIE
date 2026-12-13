@@ -37,7 +37,27 @@
   const V = () => global.ApplicationValidator;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
-  const bodyText = (n) => { try { return (document.body && document.body.innerText || '').slice(0, n || 6000); } catch (e) { return ''; } };
+  // THE PAGE'S OWN WORDS, NOT ITS COOKIE NOTICE (McKesson Workday, 13 Dec
+  // 2026): its folded notice, [data-automation-id="legalNotice"], is 7,945
+  // characters of page text ahead of everything else, so the first 4,000 to
+  // 6,000 characters read here held no sign-in error, no "application
+  // received" and no question. Cookie and legal notices are left out.
+  const NOTICE_SEL = '[data-automation-id="legalNotice"],#onetrust-consent-sdk,#onetrust-banner-sdk,#CybotCookiebotDialog,#truste-consent-track,[id*="cookie" i],[class*="cookie" i]';
+  const bodyText = (n) => {
+    try {
+      let t = (document.body && document.body.innerText) || '';
+      if (t.length > 2000) {
+        for (const el of document.querySelectorAll(NOTICE_SEL)) {
+          if (el.parentElement && el.parentElement.closest(NOTICE_SEL)) continue;
+          const s = String(el.innerText || '').trim();
+          // Never a box holding the page itself: a notice has no fields.
+          if (el.querySelector('form,main,[role="main"],textarea,select,input:not([type=hidden]):not([type=checkbox]):not([type=radio])')) continue;
+          if (s.length >= 200) t = t.replace(s, ' ');
+        }
+      }
+      return t.slice(0, n || 6000);
+    } catch (e) { return ''; }
+  };
 
   function visible(el) {
     try {
@@ -473,7 +493,10 @@
     const strong = AC && AC.testStrong ? AC.testStrong(t) : CONFIRMED.test(t);
     let pressed = 0; try { pressed = Number(sessionStorage.getItem('jg_submit_pressed') || 0); } catch (e) {}
     const weakOk = pressed && Date.now() - pressed < 600000 && CONFIRMED.test(t);
-    return (strong || weakOk || byUrl) && !findSubmit();
+    if (!(strong || weakOk || byUrl) || findSubmit()) return false;
+    // Text alone, with the form's next step still on screen, is not it.
+    if (!byUrl && AC && AC.formGoesOn && AC.formGoesOn(document)) return false;
+    return true;
   }
 
   function classify() {
@@ -602,7 +625,12 @@
     // Google / LinkedIn / email: always email. A personal account is never used.
     const viaEmail = emailChoice();
     if (viaEmail) { setTimeout(() => realClick(viaEmail), 30); return { state: 'moved', did: 'sign-in-with-email' }; }
-    const text = bodyText(4000);
+    // The errors the page shows are read on their own too (McKesson
+    // Workday, 13 Dec 2026): its folded cookie notice is 8,000 characters
+    // of page text before the form, so "You may have entered the wrong
+    // email address or password" was past the first 4,000 and never read.
+    // Sign In was pressed 4 times and "Forgot your password?" never.
+    const text = bodyText(4000) + '\n' + shownErrorText();
     // A SESSION THAT RAN OUT: the page is reloaded and the step runs again.
     if (/session (has )?(expired|timed out)|your session (is|has) (expired|ended)|signed out due to inactivity/i.test(text) && !o.reloaded) {
       setTimeout(() => location.reload(), 30);
@@ -675,6 +703,12 @@
     const confirmish = (f) => /confirm|verify|re-?enter|retype|repeat/i.test(labelOf(f) + (f.name || '') + (f.id || '') + (f.getAttribute('data-automation-id') || ''));
     const heads = deepAll('h1,h2,h3,legend', 20).map((h) => controlText(h)).join(' ');
     const pws0 = passwordFields();
+    // Workday's account step with its password boxes not drawn yet
+    // (McKesson, 13 Dec 2026): waited for, never pressed with half a login.
+    const WD = global.JGWorkday;
+    if (!pws0.length && WD && WD.onAccountStep && WD.onAccountStep() && !/forgot|reset/i.test(heads)) {
+      return { state: 'opening', label: 'Workday account step' };
+    }
     const isCreate = pws0.length > 1 || pws0.some(confirmish)
       || (pws0.length === 0 && /create (an )?(account|profile)|register|sign ?up/i.test(heads));
     // A first visit has no account: go to Create Account before trying
@@ -1065,6 +1099,11 @@
     // WORKDAY: its own choices first (Apply Manually, the CV page), then
     // each wizard page by the Workday engine. Sign-in and email codes stay
     // with the steps below.
+    // Workday's account step still drawing its boxes: waited for, never
+    // filled as a page of the application.
+    if (W && W.isWorkday() && W.onAccountStep && W.onAccountStep() && c.kind !== 'auth' && c.kind !== 'verify' && c.kind !== 'done') {
+      return { state: 'opening', label: 'Workday account step' };
+    }
     if (W && W.isWorkday() && c.kind !== 'auth' && c.kind !== 'verify') {
       learnAnswers();
       const pre = await W.preStep(o);

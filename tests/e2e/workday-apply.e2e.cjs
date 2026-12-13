@@ -62,7 +62,17 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? 'PASS 
     if (u.pathname === '/__mock/react-dom.js') return route.fulfill({ body: reactDom, contentType: 'text/javascript; charset=utf-8' });
     if (u.pathname === '/__mock/app.js') return route.fulfill({ body: mock, contentType: 'text/javascript; charset=utf-8' });
     if (/\.(ico|png|svg)$/.test(u.pathname)) return route.fulfill({ status: 404, body: '' });
-    return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><html><head><meta charset="utf-8"><title>Senior Software Engineer</title></head><body><div id="root"></div>'
+    return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><html><head><meta charset="utf-8"><title>Senior Software Engineer</title></head><body>'
+      // McKesson's cookie notice (13 Dec 2026): folded, yet 8,000 characters
+      // of page text before the form, so a sign-in error sits far down it.
+      + '<div data-automation-id="legalNotice"><p>Effective Date: February 22, 2017</p><button data-automation-id="legalNoticeAcceptButton">Accept Cookies</button>'
+      + '<div style="height:1px;overflow:hidden">' + 'Cookies are small text files that are created when you visit a website and are stored on your device. '.repeat(85) + '</div></div>'
+      + '<div id="root"></div>'
+      // Jobright beside Job Genie, as in Max's browser (McKesson, 13 Dec
+      // 2026): its boxes on <body> carry a hidden CV upload and a CSV upload.
+      + '<div id="ua-fab" style="display:none"></div><div id="ua-drawer"><div class="ua-body"><div class="ua-sec">'
+      + '<input type="file" id="ua-resume-file" style="display:none"><input type="file" id="ua-csv" style="position:absolute;left:-9999px">'
+      + '<input type="text" id="ua-url" placeholder="Paste job URL..."></div></div></div>'
       + '<script src="/__mock/react.js"></script><script src="/__mock/react-dom.js"></script><script src="/__mock/app.js"></script></body></html>' });
   };
   await ctx.route('https://' + HOST + '/**', serve);
@@ -88,7 +98,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? 'PASS 
     const [tab] = await chrome.tabs.query({ url: 'https://' + a.host + '/*' });
     const said = [];
     const r = await window.ApplyDriver.run(tab.id, {
-      submit: true, checkPosting: false, jobUrl: a.url, company: 'Acme', onStatus: (m) => said.push(m),
+      submit: a.submit !== false, checkPosting: false, jobUrl: a.url, company: 'Acme', onStatus: (m) => said.push(m),
       docs: { cv: a.CV, company: 'Acme', location: 'London', description: 'Senior Software Engineer', files: [{ kind: 'cv', name: 'Jane-Doe-CV.pdf', base64: a.PDF, mime: 'application/pdf' }] },
     });
     return { state: r.state, reason: r.reason, steps: r.steps, flags: (r.check && r.check.missing) || [], said };
@@ -127,8 +137,17 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? 'PASS 
   check('screening answers it can give', d.qAuth === 'Yes' && d.qSponsor === 'No' && /85,?000/.test(d.qSalary || '') && /years/.test(d.qYears || ''), JSON.stringify({ a: d.qAuth, s: d.qSponsor, sal: d.qSalary, y: d.qYears }));
   check('the criminal-record answer is left to you', !d.qCrim, d.qCrim);
 
-  // 2. You answer it on the page, Apply for me again: through to Submit.
+  // 1b. Submitting off (McKesson, 13 Dec 2026: Review read as a questions
+  // page behind "current step 6 of 6", and Submit pressed as Save and
+  // Continue): stops on Review, ready for you, nothing sent.
   await job.click('[data-automation-id="formField-q-crim"] label:has-text("No")');
+  await ext.evaluate(async () => { await chrome.storage.local.set({ jg_auto_submit: false }); });
+  r = await apply(HOST, JOB_URL, { submit: false });
+  console.log('run 1b (submitting off):', r.state, '|', r.reason, '\n  steps:', r.steps.map((s) => s.kind + ':' + s.state + (s.did ? '(' + s.did + ')' : '')).join(' > '));
+  check('submitting off: stops on Review, ready for you', r.state === 'ready' && (await mockOf(job)).route !== 'submitted', r.state + ' / ' + (await mockOf(job)).route + ' / ' + r.reason);
+  await ext.evaluate(async () => { await chrome.storage.local.set({ jg_auto_submit: true }); });
+
+  // 2. You answered it on the page, Apply for me again: through to Submit.
   r = await apply(HOST, JOB_URL);
   console.log('run 2:', r.state, '|', r.reason, '\n  steps:', r.steps.map((s) => s.kind + ':' + s.state + (s.did ? '(' + s.did + ')' : '')).join(' > '));
   m = await mockOf(job);

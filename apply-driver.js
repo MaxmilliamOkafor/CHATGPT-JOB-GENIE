@@ -250,6 +250,7 @@
     let attached = null;
     let code = '';
     let lastSig = '', sameCount = 0;
+    let accountWaits = 0;
     let reloadedBlank = false, blankRetries = 0;
     const tickOn = await canTickCaptcha();
     let captchaTicks = 0;
@@ -390,6 +391,14 @@
       }
       if (r.state === 'submitting') { submitted = true; say('Submitting your application...'); await settle(tabId); continue; }
       if (r.state === 'confirmed') { lastSig = ''; continue; }
+      // Workday's account step drawn before its boxes: waited for, at most
+      // 18 seconds, without using up the run's steps.
+      if (r.state === 'opening' && r.label === 'Workday account step') {
+        if (++accountWaits > 12) return { state: 'needs-you', reason: 'Workday\'s Create Account / Sign In page did not finish loading. Reload the tab and press Apply for me again.', steps };
+        steps.pop(); n--; lastSig = ''; sameCount = 0;
+        await sleep(1500);
+        continue;
+      }
       if (r.state === 'opening') { say('Opening the application form...'); await settle(tabId); continue; }
       if (r.state === 'next') { say('Page filled. Going to the next page...'); await settle(tabId); continue; }
       if (r.state === 'needs-attach') {
