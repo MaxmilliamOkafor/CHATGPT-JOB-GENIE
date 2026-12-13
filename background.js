@@ -722,6 +722,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     (async () => {
       const ALLOWED = [
         /^https:\/\/boards-api\.greenhouse\.io\/v1\/boards\//,
+        /^https:\/\/api\.smartrecruiters\.com\/v1\/companies\/[A-Za-z0-9._%-]+\/postings\/[A-Za-z0-9-]+$/,
         /^https:\/\/[a-z0-9-]+\.wd\d+\.myworkdayjobs\.com\/wday\/cxs\//i,
         /^https:\/\/[a-z0-9-]+\.fa(?:\.[a-z0-9-]+)?\.oraclecloud\.(?:com|eu)\/hcmRestApi\/resources\/latest\/recruitingCEJobRequisitionDetails\?/i,
         // The same feed on an employer's own domain (enterpriseplatform.dell.com).

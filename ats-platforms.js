@@ -1115,6 +1115,31 @@
           resumeParsingEnabled: 'jobPostingInfo.includeResumeParsing' },
       };
     },
+    smartrecruiters(u) {
+      // The ad: jobs.smartrecruiters.com/{Company}/{postingId}-{slug}.
+      // The one-click form: jobs.smartrecruiters.com/oneclick-ui/company/
+      // {Company}/publication/{uuid}[/screening|/success]. The form holds no
+      // description, so Job Genie tailored Primark's Solution Architect
+      // (13 Dec 2026) against "Easy Apply Choose an option..." with no
+      // company. The public postings API answers for either id, verified
+      // live 13 Dec 2026 (Primark 744000166603390 / e99a2b7b-...).
+      if (!/(^|\.)smartrecruiters\.com$/i.test(u.hostname)) return null;
+      let co = '', id = '';
+      const oc = u.pathname.match(/^\/oneclick-ui\/company\/([^/]+)\/publication\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
+      if (oc) { co = oc[1]; id = oc[2]; } else {
+        const ad = u.pathname.match(/^\/([^/]+)\/(\d{6,})(?:-[^/]*)?(?:\/|$)/);
+        if (ad && !/^oneclick-ui$/i.test(ad[1])) { co = ad[1]; id = ad[2]; }
+      }
+      if (!co || !id) return null;
+      return {
+        url: 'https://api.smartrecruiters.com/v1/companies/' + encodeURIComponent(co) + '/postings/' + id,
+        headers: { Accept: 'application/json' },
+        map: { title: 'name',
+          descriptionHtml: ['jobAd.sections.companyDescription.text', 'jobAd.sections.jobDescription.text',
+            'jobAd.sections.qualifications.text', 'jobAd.sections.additionalInformation.text'],
+          location: 'location.city', company: 'company.name', jobId: 'id' },
+      };
+    },
     oracle(u) {
       // {tenant}.fa.{dc}.oraclecloud.com/hcmUI/CandidateExperience/{lang}/sites/{site}/job/{id}
       // (and .../job/{id}/apply/..., the form). The candidate site's own

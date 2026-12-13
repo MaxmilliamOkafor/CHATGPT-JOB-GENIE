@@ -1863,9 +1863,15 @@ class ATSTailor {
           // your own best-matching bullets (ABBYY live, 7 Dec 2026: 30 words).
           try { if (g.cv) g.cv = AiApplyFormat.summary(g.cv, { jobDescription: job.description || job.jdText || '', jobTitle: job.title || '', baseCv: this._ownCvText || '' }).text; } catch (e) { console.warn('[ATS Tailor] AI Apply summary skipped:', e && e.message); }
           try {
-            if (g.coverLetter && g.cv) {
+            // NO LETTER FROM THE SERVICE (Primark, SmartRecruiters, 13 Dec
+            // 2026: tailoredCoverLetter came back empty) is no reason to
+            // apply without one: the letter is built from this CV's own
+            // bullets, as it is for every job, and the follow-up then has
+            // both documents to attach.
+            if (g.cv) {
               const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
-              const r = AiApplyFormat.letter(g.coverLetter, { cv: g.cv, jobTitle: job.title || '', company: job.company || '',
+              if (!String(g.coverLetter || '').trim()) console.warn('[ATS Tailor] The tailoring service returned no cover letter: building it from your CV.');
+              const r = AiApplyFormat.letter(g.coverLetter || '', { cv: g.cv, jobTitle: job.title || '', company: job.company || '',
                 jobDescription: job.description || job.jdText || '', contactName: job.contactName || '', name,
                 needs: engineCv && Array.isArray(g.engineCovered) ? g.engineCovered : undefined });
               if (r.rebuilt) g.coverLetter = r.text;
