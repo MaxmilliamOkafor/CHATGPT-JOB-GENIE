@@ -1878,6 +1878,17 @@ class ATSTailor {
             }
           } catch (e) { console.warn('[ATS Tailor] AI Apply letter skipped:', e && e.message); }
         }
+        // Read after everything else: no language you do not speak, no
+        // second languages line, no "rebuilded", no soft words as skills.
+        if (CvPolish.lastWordFacts && g.cv) {
+          try {
+            const langs = JSON.stringify([p.languages, p.spoken_languages, p.spokenLanguages, p.languages_spoken]) + '\n' + (this._ownCvText || '');
+            const lw = CvPolish.lastWordFacts(g.cv, g.coverLetter || '', { languages: langs, jobTitle: (this.currentJob && this.currentJob.title) || '' });
+            g.cv = lw.cv;
+            if (g.coverLetter) g.coverLetter = lw.letter;
+            if (lw.notes.length) console.log('[ATS Tailor] last word on facts:', lw.notes.join('; '));
+          } catch (e) { console.warn('[ATS Tailor] last word on facts skipped:', e && e.message); }
+        }
       } catch (e) { console.warn('[ATS Tailor] polish failed (documents unchanged):', e && e.message); }
     }
     for (const key of ['cv', 'coverLetter']) {
@@ -7990,7 +8001,31 @@ class ATSTailor {
 
   /** The posting as it is safe to hand to a model. */
   safeJobDescription() {
-    return ATSTailor.sanitiseJobText(this.currentJob?.description || '').text;
+    return ATSTailor.serverHeadings(ATSTailor.sanitiseJobText(this.currentJob?.description || '').text);
+  }
+
+  /**
+   * Section headings the server's section finder recognises.
+   * The deployed keyword and tailoring functions keep a posting's text only
+   * under headings they know ("What You'll Do", "Requirements"); once a
+   * "Why join us" section starts they drop everything until one appears.
+   * Elastic (13 Dec 2026) heads its duties "What You Will Be Doing" and its
+   * requirements "What You Bring", so the whole role was dropped, only the
+   * pay paragraph was left, and the AI returned 0 keywords. Only a line that
+   * is a heading on its own is renamed; body text is never touched.
+   */
+  static serverHeadings(text) {
+    const DUTIES = /^(?:what you(?:'|’)ll (?:be )?do(?:ing)?|what you will (?:be )?do(?:ing)?|what you(?:'|’)re going to do|what (?:is )?the role(?: is)?|the role|about the role|your role|in this role(?: you will)?|key responsibilities|your responsibilities|your mission|your impact|day[- ]to[- ]day)\s*[?:]?$/i;
+    const NEEDS = /^(?:what you(?:'|’)ll bring|what you bring|what we(?:'|’)re looking for|what we are looking for|who you are|about you|you have|what you need|skills (?:and|&) experience|your (?:skills|profile|background)|must haves?)\s*:?$/i;
+    const NICE = /^(?:bonus points|nice to haves?|preferred(?: qualifications)?|it(?:'|’)s a plus if you have|extra credit)\s*:?$/i;
+    return String(text == null ? '' : text).split('\n').map((line) => {
+      const h = line.trim().replace(/^#{1,6}\s*|\*\*/g, '').trim();
+      if (!h || h.length > 60) return line;
+      if (DUTIES.test(h)) return "What You'll Do:";
+      if (NEEDS.test(h)) return 'Requirements:';
+      if (NICE.test(h)) return 'Preferred Qualifications:';
+      return line;
+    }).join('\n');
   }
 
   sweepKnownRequirements(jobDescription, keywords) {
@@ -9758,12 +9793,19 @@ class ATSTailor {
           if (!TX || typeof TX.keyOf !== 'function') return String(kw).trim();
           return asked.get(TX.keyOf(kw)) || String(kw).trim();
         };
+        const SPOKEN_LANGUAGE_RE = /^(?:english|irish|gaelic|french|spanish|german|italian|portuguese|dutch|flemish|polish|czech|slovak|swedish|danish|norwegian|finnish|greek|turkish|arabic|hebrew|russian|ukrainian|belarusian|romanian|hungarian|bulgarian|croatian|serbian|mandarin|cantonese|chinese|japanese|korean|hindi|urdu|bengali|punjabi|tamil|malay|indonesian|vietnamese|thai|tagalog|swahili|persian|farsi|yoruba|igbo|hausa|catalan|welsh)$/i;
         const fresh = [];
         const seen = new Set();
         for (const kw of remaining) {
           const key = String(kw || '').toLowerCase().trim();
           if (!key || seen.has(key)) continue;
           seen.add(key);
+          // A SPOKEN LANGUAGE IS A CLAIM, NOT A KEYWORD (Elastic, 13 Dec
+          // 2026). The form's sanctions question named "Ukrainian
+          // territories", and "Ukrainian" was appended to the Languages
+          // line of a real CV. A language the user speaks is already on
+          // their CV; one that is not is never written in for them.
+          if (SPOKEN_LANGUAGE_RE.test(key)) continue;
           if (!hasAlready(kw)) fresh.push(inPostingsWords(kw));
         }
         // HIGH PRIORITY GOES IN FIRST.

@@ -1,3 +1,10 @@
+# 13 Dec 2026 (late) — deploy extract-keywords-ai and tailor-application
+
+The shared section finder dropped whole postings. Elastic's "Software Engineer II – Platform Observability & Analytics" (Greenhouse 8477762) got 0 keywords ("source":"fallback"), for two reasons:
+1. `restorePostingLines` (supabase/functions/_shared/postingText.ts) turned the words "the responsibilities and complexity" inside a pay paragraph into a "responsibilities:" heading. A heading word that follows a lowercase word and a space is now left as it is.
+2. `stripNonRequirementSections` / `rolePostingText` (_shared/postingRequirements.ts): after "Why join us" everything was dropped, because "What You Will Be Doing" and "What You Bring" were not recognised. They now reopen the text, and a "Why …" section placed between the role and its duties no longer ends the role.
+These changes are already in the repository with tests (website/tests/elasticDec13.test.ts). Please only redeploy the two functions; do not change the code.
+
 # Lovable prompt, 11 December 2026: paste this one
 
 Update my existing Job Genie / AutoApply AI Lovable app (website + Supabase edge functions) to match the Job Genie extension as of 11 December 2026 (GitHub MaxmilliamOkafor/CHATGPT-JOB-GENIE, branch jobgenie/live-ats-fixes, version 3.13.0 or later). My 4, 6 and 7 December prompts stay in force, except where this one replaces a rule (sections 1 and 3 replace the 7 December "7+ years" rule and the 7 December two-line CV header). Inspect the existing app, schema and functions first. Keep authentication working. Do NOT edit, migrate or overwrite any profile row yourself, mine included. Keep the current look of the website and add no new paid service. Implement and test, deploy only the functions named in section 8, then report exactly what you changed and what remains.

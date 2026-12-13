@@ -381,7 +381,15 @@
         : (typeof window !== 'undefined' ? window.ATSPlatforms : null);
       if (!AP || typeof AP.apiRequestFor !== 'function') return null;
       const key = AP.detect(window.location.hostname, window.location.href);
-      const req = AP.apiRequestFor(key, window.location.href);
+      let href = window.location.href;
+      // A Greenhouse form embedded in a careers site may not carry the job
+      // id (Elastic: ?for=elastic&validityToken=...); the page around it
+      // does, as gh_jid.
+      if (/\/embed\/job_app/.test(href) && !/[?&](?:token|gh_jid)=\d/.test(href)) {
+        const jid = String(document.referrer || '').match(/[?&#]gh_jid=(\d{4,})/);
+        if (jid) href += (href.indexOf('?') === -1 ? '?' : '&') + 'token=' + jid[1];
+      }
+      const req = AP.apiRequestFor(key, href);
       if (!req) return null;
 
       const res = await new Promise((resolve) => {
@@ -416,6 +424,17 @@
   async function extractJobInfoWithContext(existing) {
     let info = existing || extractJobInfo();
     try {
+      // The questions of an application form are not the job (Elastic,
+      // 13 Dec 2026): dropped here, so the platform's feed or the
+      // posting remembered from the page before is used instead.
+      try {
+        const APf = (typeof ATSPlatforms !== 'undefined') ? ATSPlatforms
+          : (typeof window !== 'undefined' ? window.ATSPlatforms : null);
+        if (APf && typeof APf.looksLikeApplicationForm === 'function' && APf.looksLikeApplicationForm(info.description)) {
+          console.log('[ATS Tailor] page text is the application form, not the job: not used as the description');
+          info = Object.assign({}, info, { description: '', _formTextDropped: true });
+        }
+      } catch (e) {}
       // Ahead of everything else, because it is the only source that is
       // complete by construction and cannot be broken by a redesign.
       const viaApi = await jdFromPlatformApi();

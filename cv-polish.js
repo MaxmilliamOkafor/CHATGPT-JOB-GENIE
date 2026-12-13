@@ -4113,7 +4113,106 @@
     }).join('\n');
   }
 
-  const api = { recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  // ── THE LAST WORD ON FACTS (Elastic, 13 Dec 2026) ──────────────────
+  // Read after every other pass, AI Apply's included, because each of
+  // these reached a finished CV or letter through a different one:
+  //   "Ukrainian" on the Skills languages line, taken from a sanctions
+  //   clause ("the Ukrainian territories annexed by Russia") - a language
+  //   the candidate does not speak;
+  //   a second "Languages:" line inside Skills ("Fluent") beside the
+  //   LANGUAGES section ("Native");
+  //   "I also rebuilded the PySpark and Presto pipeline" in the letter;
+  //   Team Building, Strategic Planning and Mentoring listed as skills;
+  //   the title line saying "Platform observability & Analytics".
+  const SPOKEN_NAMES = /\b(?:English|Irish|Gaelic|French|Spanish|German|Italian|Portuguese|Dutch|Flemish|Polish|Czech|Slovak|Swedish|Danish|Norwegian|Finnish|Greek|Turkish|Arabic|Hebrew|Russian|Ukrainian|Belarusian|Romanian|Hungarian|Bulgarian|Croatian|Serbian|Mandarin|Cantonese|Chinese|Japanese|Korean|Hindi|Urdu|Bengali|Punjabi|Tamil|Malay|Indonesian|Vietnamese|Thai|Tagalog|Swahili|Persian|Farsi|Yoruba|Igbo|Hausa|Catalan|Welsh)\b/gi;
+  const WRONG_PAST = { rebuilded: 'rebuilt', builded: 'built', runned: 'ran', leaded: 'led', writed: 'wrote', rewrited: 'rewrote', drived: 'drove',
+    maked: 'made', taked: 'took', bringed: 'brought', teached: 'taught', holded: 'held', keeped: 'kept', sended: 'sent', spended: 'spent',
+    winned: 'won', growed: 'grew', finded: 'found', gived: 'gave', choosed: 'chose', overseed: 'oversaw', cutted: 'cut', setted: 'set',
+    meeted: 'met', selled: 'sold', buyed: 'bought', speaked: 'spoke', thinked: 'thought', undertaked: 'undertook', putted: 'put' };
+  const LAST_SOFT_SKILL = /^(?:technical leadership|leadership|team building|team leadership|strategic planning|strategic thinking|mentoring|mentorship|coaching|communication(?: skills)?|written and verbal communication|teamwork|collaboration|cross[- ]functional collaboration|problem[- ]solving|critical thinking|time management|people management|adaptability|attention to detail|interpersonal skills|presentation skills|incident review|ownership|initiative)$/i;
+  function fixWrongPast(text) {
+    return String(text || '').replace(/\b[A-Za-z]+ed\b/g, (w) => {
+      const f = WRONG_PAST[w.toLowerCase()];
+      if (!f) return w;
+      return /^[A-Z]/.test(w) ? f.charAt(0).toUpperCase() + f.slice(1) : f;
+    });
+  }
+  function lastWordFacts(cv, letter, opts) {
+    const o = opts || {};
+    const notes = [];
+    const known = new Set((String(o.languages || '').match(SPOKEN_NAMES) || []).map((x) => x.toLowerCase()));
+    const lines = fixWrongPast(cv).split('\n');
+    const HEAD = /^[A-Z][A-Z &/-]{3,}$/;
+    const hasLangSection = lines.some((l) => /^\s*(?:SPOKEN\s+)?LANGUAGES?\s*$/.test(l));
+    // Spoken languages the candidate has: the profile and the CV's own
+    // LANGUAGES section. Without either there is nothing to judge by.
+    if (!known.size && hasLangSection) {
+      let inL = false;
+      for (const l of lines) {
+        const t = l.trim();
+        if (HEAD.test(t)) { inL = /^(?:SPOKEN\s+)?LANGUAGES?$/.test(t); continue; }
+        if (inL) for (const x of (t.match(SPOKEN_NAMES) || [])) known.add(x.toLowerCase());
+      }
+    }
+    const spokenUnknown = (item) => {
+      const names = String(item).match(SPOKEN_NAMES);
+      return !!names && known.size > 0 && names.every((n) => !known.has(n.toLowerCase()))
+        && String(item).replace(SPOKEN_NAMES, '').replace(/[()\s,-]|native|fluent|advanced|intermediate|basic|professional|working|proficiency|business|level|conversational|c[12]|b[12]|a[12]/gi, '') === '';
+    };
+    let section = '';
+    const out = [];
+    const title = String(o.jobTitle || '');
+    let seenName = false, titleDone = !title;
+    for (const l of lines) {
+      const t = l.trim();
+      if (!t) { out.push(l); continue; }
+      // The title line under the name keeps the posting's own capitals.
+      if (!seenName) { seenName = true; out.push(l); continue; }
+      if (!titleDone) {
+        titleDone = true;
+        const words = new Map(title.split(/[\s–—-]+/).filter(Boolean).map((w) => [w.toLowerCase(), w]));
+        const fixed = l.replace(/[A-Za-z][\w&]*/g, (w) => (words.has(w.toLowerCase()) && words.get(w.toLowerCase()) !== w ? words.get(w.toLowerCase()) : w));
+        if (fixed !== l) notes.push('title line capitals');
+        out.push(fixed);
+        continue;
+      }
+      if (HEAD.test(t)) { section = t; out.push(l); continue; }
+      if (/SKILL|COMPETENC|PROFICIENC/.test(section)) {
+        const lang = /^\s*(?:spoken\s+)?languages?(?:\s*&\s*citizenship)?\s*:/i.test(l);
+        if (lang && hasLangSection) { notes.push('second languages line in Skills'); continue; }
+        const m = /^(\s*(?:[A-Za-z][A-Za-z &/+-]{0,40}:\s*)?)(.*)$/.exec(l);
+        const items = m[2].split(/\s*,\s*/);
+        const keep = items.filter((x) => {
+          const bare = x.trim().replace(/[.;]$/, '');
+          if (!bare) return false;
+          if (LAST_SOFT_SKILL.test(bare)) { notes.push('soft word ' + bare); return false; }
+          if (spokenUnknown(bare)) { notes.push('language not in profile ' + bare); return false; }
+          return true;
+        });
+        // "observability" beside "Monitoring & Observability" says it twice.
+        const lowerAll = keep.map((x) => x.trim().toLowerCase());
+        const deduped = keep.filter((x, k) => {
+          const w = lowerAll[k];
+          if (lowerAll.indexOf(w) !== k) return false;
+          return !lowerAll.some((o, j) => j !== k && o.length > w.length && new RegExp('(^|[^a-z])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^a-z])').test(o) && /\s/.test(o) && !/\s/.test(w));
+        });
+        if (deduped.length !== keep.length) notes.push('repeated skill');
+        if (!deduped.length) continue;
+        if (deduped.length !== items.length) { out.push(m[1] + deduped.join(', ')); continue; }
+      }
+      if (/^(?:SPOKEN\s+)?LANGUAGES?$/.test(section) && known.size) {
+        const items = t.split(/\s*,\s*/);
+        const keep = items.filter((x) => !spokenUnknown(x));
+        if (keep.length !== items.length) { notes.push('language not in profile'); if (keep.length) out.push(keep.join(', ')); continue; }
+      }
+      out.push(l);
+    }
+    const letterOut = fixWrongPast(letter);
+    if (letterOut !== String(letter || '')) notes.push('letter past tense');
+    return { cv: out.join('\n'), letter: letterOut, notes };
+  }
+
+  const api = { lastWordFacts, fixWrongPast, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

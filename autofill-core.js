@@ -585,6 +585,20 @@
   // '' when the question names no country, so the caller keeps its own
   // default and nothing changes for an ordinary local application.
   // A right-to-work question that asks for a sentence, not Yes/No.
+  const _WHICH_COUNTRIES = /\b(?:what|which) (?:countries|country|countries or regions)\b.{0,60}\b(?:right to work|authori[sz]ed to work|eligible to work|entitled to work|permitted to work|work authori[sz]ation|legally (?:able|allowed|permitted) to work|work without (?:visa )?sponsorship)\b|\bcountries (?:where|in which) you (?:have|hold|are)\b.{0,40}\bwork\b/;
+  function whichCountriesAnswer(P) {
+    const codes = [...new Set(_citizenshipCodes(P))];
+    if (!codes.length) return '';
+    const home = String((P && (P.country || P.country_code)) || '').trim();
+    const homeName = ISO2_NAMES[home.toUpperCase()] || home;
+    const allEea = _EEA.every((c) => codes.includes(c));
+    const others = codes.filter((c) => !_EEA.includes(c)).map((c) => ISO2_NAMES[c] || c);
+    if (allEea) {
+      const lead = homeName && !/^(?:eu|eea)$/i.test(homeName) ? homeName + ' and all EU/EEA member states' : 'All EU/EEA member states';
+      return lead + (others.length ? ', plus ' + others.join(', ') : '') + ' (EU citizen)';
+    }
+    return codes.map((c) => ISO2_NAMES[c] || c).join(', ');
+  }
   const _FREE_ELIGIBILITY = /^(?:what is|what s|whats|please (?:state|describe|confirm|explain|detail|outline)|describe|state|explain|outline|detail)\b.{0,40}\b(?:eligibility|right|entitlement|authori[sz]ation|permission) to (?:live and )?work\b|^(?:your )?(?:eligibility|right) to work\b/;
 
   function authorisedForQuestion(question, p) {
@@ -924,6 +938,11 @@
     if (!l) return '';
     const P = normaliseProfile(p);
     const saved = _savedAnswer(P, raw);
+    // "IN WHAT COUNTRIES DO YOU HAVE THE UNRESTRICTED RIGHT TO WORK?"
+    // (Elastic on Greenhouse, 13 Dec 2026) wants country names; it got a
+    // bare "Yes". Named from the citizenship; a saved bare Yes/No is no
+    // answer to it, and nothing is written when the citizenship is unknown.
+    if (_WHICH_COUNTRIES.test(l) && (saved === undefined || saved === null || /^(?:yes|no)$/i.test(String(saved).trim()))) return whichCountriesAnswer(P);
     if (saved !== undefined && saved !== null) return String(saved);
     // "Were you referred by an employee?" is a Yes/No question too (5 Nov),
     // and so is one after a lead-in sentence ("We work under a hybrid
