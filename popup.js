@@ -3116,6 +3116,24 @@ class ATSTailor {
         ? 'a close match for this role on the requirements you listed'
         : 'a candidate whose background lines up with the core requirements you listed',
       jobUrl: this.currentJob?.url || job.url || '',
+      // WHERE TO FIND THE APPLICATION (Fin, 13 Dec): "Details to locate my
+      // application" went out empty, so the line was dropped and the
+      // recruiter had no job ID or link. The posting's own block, else one
+      // built from the role, its ID (also read from the address), the place
+      // and the link.
+      referenceBlock: (() => {
+        if (String(detected.referenceBlock || '').trim()) return detected.referenceBlock;
+        const url = this.currentJob?.url || job.url || '';
+        const id = detected.jobId || (/(?:\/jobs?\/|[?&](?:gh_jid|jobId|job_id|jid)=|_(?=(?:JR|R|REQ)?[-_]?\d{4,}))((?:JR|REQ|R)?[-_]?\d{4,})/i.exec(url) || [])[1] || '';
+        const lines = [];
+        const t = this.currentJob?.title || job.title || '';
+        if (t) lines.push('Role: ' + t);
+        if (id) lines.push('Job ID: ' + id);
+        const loc = this.currentJob?.location || job.location || '';
+        if (loc) lines.push('Location: ' + loc);
+        if (url) lines.push('Posting: ' + url.split('#')[0]);
+        return lines.join('\n');
+      })(),
       attachmentNames: this.followupAttachments().map((a) => a.filename),
       // Who reads it (recruiter or hiring manager), and the one result from
       // this job's tailored CV most worth their time.
@@ -4215,7 +4233,9 @@ class ATSTailor {
       try { domain = this.followupCompanyDomain() || ''; } catch (e) {}
       let r = null, via = 'Flow', loReason = '';
       if (loOn) {
-        r = await LeadOcean.findEmail({ job, contact: this.jdContact, domain });
+        let domains = [];
+        try { domains = (this.currentJob && Array.isArray(this.currentJob.companyAltSites)) ? this.currentJob.companyAltSites : []; } catch (e) {}
+        r = await LeadOcean.findEmail({ job, contact: this.jdContact, domain, domains });
         if (r && r.email) via = 'LeadOcean';
         else { loReason = (r && r.reason && r.reason !== 'off') ? r.reason : ''; r = null; }
       }
@@ -11348,8 +11368,6 @@ class ATSTailor {
       // LazyApply or Jobright).
       this._docsFinal = true;
       await this.tellLazyApplyDone();
-      // And the rest of the form, from your profile.
-      await this.fillFormAfterTailor({ afterTailor: true }).catch(() => {});
 
       updateProgress(100, 'Documents prepared. Review missing requirements and confirm all facts before applying.');
 
@@ -11394,6 +11412,12 @@ class ATSTailor {
         console.warn('[ATS Tailor] follow-up step failed (documents are fine):',
           followupError && followupError.message);
       }
+      // THE FORM IS FILLED AND SENT ONLY AFTER THE FOLLOW-UP IS HANDED OVER
+      // (Fin, 13 Dec). It used to run first: Job Genie submitted, the driver
+      // kept settling on the confirmation page, and the follow-up was never
+      // handed over (a popup closed meanwhile lost it for good). The runner
+      // waits for the site's confirmation itself, so nothing goes early.
+      await this.fillFormAfterTailor({ afterTailor: true }).catch(() => {});
 
       const elapsed = (Date.now() - startTime) / 1000;
       this.stats.today++;
@@ -14741,6 +14765,19 @@ function extractJobInfoFromPageInjected() {
         if (link) site = hostOf(link.href);
       }
       if (site) result.companyWebsite = site;
+      // The employer's other domains the posting links to as its own
+      // (careers or about pages): a rebrand keeps its people on the old one
+      // (Fin's posting links fin.ai and intercom.com/careers).
+      const alts = [];
+      for (const a of document.querySelectorAll('a[href]')) {
+        const h = hostOf(a.href);
+        if (!h || h === site || alts.includes(h)) continue;
+        let path = '';
+        try { path = new URL(a.href, location.href).pathname; } catch (e) {}
+        if (/\/(?:careers?|jobs|join(?:-us)?|about(?:-us)?|company|team)\b/i.test(path) || /^(?:careers?|jobs at|about us|join us)/i.test((a.textContent || '').trim())) alts.push(h.replace(/^(?:careers?|jobs?|apply|work|join|talent)\./, ''));
+        if (alts.length >= 3) break;
+      }
+      if (alts.length) result.companyAltSites = alts;
     } catch (e) {}
 
     // --- Additional Company Fallbacks ---

@@ -160,7 +160,9 @@ console.log('\nTHE PANEL');
   const pop = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
   t('the follow-up line shows only this job\'s follow-up', /if \(here && o\.job && norm\(o\.job\) !== here\) \{ line\.classList\.add\('hidden'\); return; \}/.test(pop));
   t('...and follows the job on screen', /updateJobDisplay\(\) \{\s*\/\/ The follow-up line follows the job on screen\.\s*try \{ if \(this\._renderFollowupStatus\)/.test(pop));
-  t('after the files are attached, the form is filled', /await this\.attachBothDocuments\(\);[\s\S]{0,700}?await this\.tellLazyApplyDone\(\);\s*\/\/ And the rest of the form, from your profile\.\s*await this\.fillFormAfterTailor\(\{ afterTailor: true \}\)/.test(pop));
+  // 13 Dec (Fin): the follow-up is handed over before the form is filled
+  // and sent, so a submit that never returns cannot lose it.
+  t('after the files are attached, the follow-up is handed over, then the form is filled', /await this\.attachBothDocuments\(\);[\s\S]{0,700}?await this\.tellLazyApplyDone\(\);[\s\S]{0,4000}?else await this\.handOffFollowup\(\);[\s\S]{0,900}?await this\.fillFormAfterTailor\(\{ afterTailor: true \}\)/.test(pop));
   t('...by the Apply for me engine, submitting only as the Submit for me switch says (on unless off, 6 Dec 2026), whatever the page-load switch says', /ApplyDriver\.run\(tab\.id, \{\s*submit: autoSubmit,/.test(pop) && /jg_auto_submit !== false/.test(pop) && !/fillFormAfterTailor[\s\S]{0,1500}autofill_enabled/.test(pop));
   t('the version running is shown under the name', /el\.textContent = \(base \? base \+ ' · ' : ''\) \+ 'v' \+ v/.test(pop));
   const run = fs.readFileSync(path.join(DIR, 'followup-runner.js'), 'utf8');

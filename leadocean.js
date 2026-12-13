@@ -155,7 +155,7 @@
   }
 
   // A person with an address worth asking for comes before one without.
-  const emailable = (r) => r.has_email && r.email_type !== 'personal' && !/^(?:invalid|bounced|undeliverable)$/i.test(r.email_status);
+  const emailable = (r) => r.has_email && r.email_type !== 'personal' && !/^(?:invalid|bounced|undeliverable|verified_previous_company|spam_trap|disposable|abuse)$/i.test(r.email_status);
 
   const found = new Map();
 
@@ -357,12 +357,14 @@
   async function findPerson({ job, contact, domain, fetchImpl, call } = {}) {
     const F = Flow();
     if (!F || !F.pickPerson) return { person: null, reason: 'The LinkedIn ranking is not loaded.' };
-    const jk = jobKey(job);
+    const d = clean(domain).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
+    // One answer per job AND employer domain: a rebranded employer is
+    // looked up under each of its domains (Fin is filed under intercom.com).
+    const jk = jobKey(job) + '|' + d;
     if (found.has(jk)) return found.get(jk);
     const cfg = await loadConfig();
     call = call || client(cfg.apiKey, fetchImpl);
     const company = clean(job && job.company);
-    const d = clean(domain).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
     // The employer by its own domain when we have it; by its exact name
     // otherwise, never a phrase match ("Meta" is not "Metabase").
     const at = d ? { domain: d } : { companyName: '[' + company + ']' };
@@ -506,56 +508,71 @@
   }
   async function activity() { return (await get(ACTIVITY)) || []; }
 
-  async function findEmailInner({ job, contact, domain, fetchImpl } = {}) {
+  const bareDomain = (x) => clean(x).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[\/?#].*$/, '');
+
+  async function findEmailInner({ job, contact, domain, domains, fetchImpl } = {}) {
     if (!(await isOn())) return { email: '', reason: 'off' };
     if (!job || !clean(job.company)) return { email: '', reason: 'No employer to search.' };
     const cfg = await loadConfig();
     const call = client(cfg.apiKey, fetchImpl);
-    try {
-      const got = await findPerson({ job, contact, domain, call });
-      if (!got.person) return { email: '', reason: got.reason };
-      const want = clean(domain).toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
-      // The first choice, then up to two more recruiters from the same
-      // search: one whose address turns out to be unusable does not end it.
-      const tried = [];
-      let person = got.person, why = '';
-      for (let n = 0; n < 3 && person; n++) {
-        tried.push(person);
-        if (!person.has_email || !person.person_id) why = 'LeadOcean has no email on record for ' + person.name + '.';
-        else if (!emailable(person)) why = 'The address LeadOcean holds for ' + person.name + ' is marked ' + (person.email_type === 'personal' ? 'personal' : person.email_status) + ', so it was not used.';
-        else {
-          const r = await call('/v2/people/email/work', { contact_id: person.person_id });
-          const rec = r && r.data;
-          const email = clean(rec && rec.email).toLowerCase();
-          const host = email.split('@')[1] || '';
-          // AT THE EMPLOYER'S OWN DOMAIN, OR NOT AT ALL. The "current work
-          // email" of a Stripe recruiter came back at a bank she had left
-          // (10 Nov). A note about your Stripe application sent there
-          // reaches nobody, or the wrong company.
-          const homes = [want, person.domain].filter(Boolean);
-          const theirs = homes.some((h) => host === h || host.endsWith('.' + h));
-          if (!email || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) why ='LeadOcean has no checked work email for ' + person.name + '.';
-          else if (!theirs) why = 'The address LeadOcean holds for ' + person.name + ' is at another employer (' + host + '), so it was not used.';
-          else {
-            const status = clean(rec.status);
-            // Sent unseen only when the address was checked: LeadOcean sent
-            // to it and it was accepted, or the mailbox was confirmed on a
-            // catch-all domain. A plain catch-all cannot be checked, so you
-            // see it first.
-            const verified = status === 'verified' || status === 'catch_all_valid';
-            await remember(job, person, got.role, email);
-            return { email, person, role: got.role || 'recruiter', name: person.name, headline: person.headline, personal: false, verified, status, why: person === got.person ? got.why : ['next best after ' + got.person.name] };
-          }
-        }
-        // The next best from the same ranking, never someone on leave.
-        person = (got.pool || []).find((x) => !tried.includes(x) && emailable(x)) || null;
+    // EVERY DOMAIN THE EMPLOYER USES. The posting's own site first, then the
+    // others the job page links to as theirs (Fin's posting links fin.ai and
+    // intercom.com/careers; LeadOcean files its recruiters under intercom.com).
+    // With no domain at all, the exact company name.
+    const list = [...new Set([domain].concat(Array.isArray(domains) ? domains : []).map(bareDomain).filter((x) => /\.[a-z]{2,}$/.test(x)))];
+    if (!list.length) list.push('');
+    const homes = list.filter(Boolean);
+    let first = null, why = '';
+    const tried = [];
+    for (const dom of list) {
+      let got;
+      try { got = await findPerson({ job, contact, domain: dom, call }); }
+      catch (e) {
+        if (e && (e.status === 401 || e.status === 403 || e.status === 429)) return { email: '', reason: clean(e.message) };
+        why = clean(e && e.message); continue;
       }
-      // No usable address: the first choice still gets the LinkedIn note.
-      await remember(job, got.person, got.role);
-      return { email: '', person: got.person, why: got.why, reason: why };
-    } catch (e) {
-      return { email: '', reason: clean(e && e.message) };
+      if (!got.person) { why = why || got.reason || ''; continue; }
+      if (!first) first = got;
+      // The first choice, then the next best from the same ranking: one
+      // person with no usable address never ends the search (Fin, 13 Dec:
+      // a 404 on the first pick stopped it while 6 recruiters had emails).
+      const queue = [got.person].concat((got.pool || []).filter((x) => x !== got.person));
+      let n = 0;
+      for (const person of queue) {
+        if (n >= 5) break;
+        if (tried.some((t) => t.public_identifier && t.public_identifier === person.public_identifier)) continue;
+        if (person !== got.person && (AWAY.test(person.headline || '') || !emailable(person))) continue;
+        tried.push(person); n++;
+        if (!person.has_email || !person.person_id) { why = 'LeadOcean has no email on record for ' + person.name + '.'; continue; }
+        if (!emailable(person)) { why = 'The address LeadOcean holds for ' + person.name + ' is marked ' + (person.email_type === 'personal' ? 'personal' : person.email_status) + ', so it was not used.'; continue; }
+        let rec = null;
+        try { const r = await call('/v2/people/email/work', { contact_id: person.person_id }); rec = r && r.data; }
+        catch (e) {
+          if (e && (e.status === 401 || e.status === 403 || e.status === 429)) return { email: '', person: first.person, why: first.why, reason: clean(e.message) };
+          why = 'LeadOcean holds no work email for ' + person.name + '.'; continue;
+        }
+        const email = clean(rec && rec.email).toLowerCase();
+        const host = email.split('@')[1] || '';
+        // AT ONE OF THE EMPLOYER'S OWN DOMAINS, OR NOT AT ALL. The "current
+        // work email" of a Stripe recruiter came back at a bank she had left
+        // (10 Nov). A note sent there reaches nobody, or the wrong company.
+        const theirs = homes.concat(person.domain ? [bareDomain(person.domain)] : []).some((h) => host === h || host.endsWith('.' + h));
+        if (!email || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) { why = 'LeadOcean has no checked work email for ' + person.name + '.'; continue; }
+        if (!theirs) { why = 'The address LeadOcean holds for ' + person.name + ' is at another employer (' + host + '), so it was not used.'; continue; }
+        const status = clean(rec.status);
+        // Sent unseen only when the address was checked: LeadOcean sent to it
+        // and it was accepted, or the mailbox was confirmed on a catch-all
+        // domain. A plain catch-all cannot be checked, so you see it first.
+        const verified = status === 'verified' || status === 'catch_all_valid';
+        await remember(job, person, got.role, email);
+        return { email, person, role: got.role || 'recruiter', name: person.name, headline: person.headline, personal: false, verified, status, domain: dom,
+          why: person === got.person ? got.why : ['next best after ' + got.person.name] };
+      }
     }
+    if (!first) return { email: '', reason: why || 'LeadOcean holds no recruiter or team lead at ' + clean(job.company) + '.' };
+    // No usable address: the first choice still gets the LinkedIn note.
+    await remember(job, first.person, first.role);
+    return { email: '', person: first.person, why: first.why, reason: why };
   }
 
   // ---- the same person, for the LinkedIn note -----------------------------
