@@ -77,7 +77,7 @@ console.log('\nTHE RESPONSE IS MAPPED INTO THE SHAPE THE EXTRACTOR USES');
     /Windows and macOS support/.test(got.description) && !/<li>/.test(got.description),
     JSON.stringify(got.description));
   t('  ...with the list items still separated',
-    /customers\.\s+Windows/.test(got.description), JSON.stringify(got.description));
+    /customers\.\s+(?:- )?Windows[^\n]*\n- Zendesk/.test(got.description), JSON.stringify(got.description));
 }
 {
   const map = AP.apiRequestFor('workday', 'https://n.wd5.myworkdayjobs.com/en-US/C/job/a/b_JR1').map;

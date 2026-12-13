@@ -429,8 +429,14 @@
   }
   let _employerText = '';
 
+  // Sanctions and export-control clauses name countries and regions, not
+  // tools: Elastic's (13 Dec 2026) gave "Cuba, Iran, North Korea, Syria",
+  // "DPRK", "DNR", "LNR" and "Ukrainian" as requirements.
+  const SANCTIONS_SENTENCE = /\b(?:sanction\w*|embargo\w*|export control\w*|OFAC|annex\w*|comprehensively sanctioned|restricted (?:countries|regions|parties)|denied part(?:y|ies)|specially designated nationals)\b/i;
   function namedTools(statement, header) {
-    const text = String(statement || '');
+    const text = SANCTIONS_SENTENCE.test(String(statement || ''))
+      ? String(statement || '').split(/(?<=[.!?])\s+|\n+/).filter((x) => !SANCTIONS_SENTENCE.test(x)).join('\n')
+      : String(statement || '');
     const out = [];
     const add = (raw) => {
       const v = String(raw || '').replace(/[()"'“”]/g, '').replace(/\s+/g, ' ').trim()
@@ -485,7 +491,19 @@
     }
     // A spoken language the posting asks for goes on the CV's languages
     // line, where it is matched: "Spanish or German is a plus".
-    for (const w of text.match(/\b(?:English|Irish|Spanish|German|French|Italian|Portuguese|Dutch|Flemish|Polish|Czech|Swedish|Danish|Norwegian|Finnish|Greek|Turkish|Arabic|Hebrew|Russian|Ukrainian|Romanian|Hungarian|Mandarin|Cantonese|Chinese|Japanese|Korean|Hindi|Urdu|Bengali|Punjabi|Tamil|Malay|Indonesian|Vietnamese|Thai|Tagalog|Swahili)\b/g) || []) add(w);
+    // Only where the sentence is about speaking it: Elastic's sanctions
+    // clause, "the Ukrainian territories annexed by Russia", put Ukrainian
+    // on a CV (13 Dec 2026).
+    {
+      const LANG = /\b(?:English|Irish|Spanish|German|French|Italian|Portuguese|Dutch|Flemish|Polish|Czech|Swedish|Danish|Norwegian|Finnish|Greek|Turkish|Arabic|Hebrew|Russian|Ukrainian|Romanian|Hungarian|Mandarin|Cantonese|Chinese|Japanese|Korean|Hindi|Urdu|Bengali|Punjabi|Tamil|Malay|Indonesian|Vietnamese|Thai|Tagalog|Swahili)\b/g;
+      const SPEAK = /\b(?:speak\w*|spoken|fluen\w*|proficien\w*|languages?|native|bilingual|written|verbal|business[- ]level|working knowledge|mother tongue|C1|C2|B2)\b/i;
+      for (const sentence of text.split(/(?<=[.!?])\s+|\n+/)) {
+        const found = sentence.match(LANG);
+        if (!found || !SPEAK.test(sentence)) continue;
+        if (/\b(?:territor\w*|sanction\w*|government|regime|annex\w*|embargo\w*)\b/i.test(sentence)) continue;
+        for (const w of found) add(w);
+      }
+    }
     // Internal capitals: gRPC, PowerPoint, MongoDB, OpenTelemetry.
     for (const w of text.match(/\b(?:[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*)\b/g) || []) add(w);
     // Acronyms, with a version where one is attached: DAX, CRR, IFRS 9.

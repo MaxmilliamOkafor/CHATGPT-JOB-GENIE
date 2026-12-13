@@ -52,7 +52,7 @@
     ].join('|') + ')(?:/|$)', 'i');
 
   // The same set, used to recognise an application page from its URL.
-  const APPLY_URL = /(?:\/|[?&#])(apply|application|applications|candidate|submit|register|signup|sign-up|createaccount|create-account)(?:\b|_|\/|=)/i;
+  const APPLY_URL = /(?:\/|[?&#])(apply|application|applications|candidate|submit|register|signup|sign-up|createaccount|create-account|job_app)(?:\b|_|\/|=|\?)/i;
 
   function _ap() {
     try { return global.ATSPlatforms || (typeof ATSPlatforms !== 'undefined' ? ATSPlatforms : null); }
@@ -214,6 +214,15 @@
     // Never remember a cookie notice as the posting, nor a page heading
     // ("Forgot Password", "Sign In") as its title.
     if (isNoise(entry.job.description)) entry.job.description = '';
+    // An embedded application form (Greenhouse /embed/job_app on the
+    // employer's own careers site) is not the posting: its text is field
+    // labels and a country list. Storing it would hand the tailoring a
+    // form as the job description.
+    try {
+      const AP = _ap();
+      if (entry.job.description && AP && typeof AP.looksLikeApplicationForm === 'function'
+          && AP.looksLikeApplicationForm(entry.job.description)) entry.job.description = '';
+    } catch (e) {}
     if (!_usable(entry.job.title)) entry.job.title = '';
     const list = _fresh(await _read());
     const i = list.findIndex((e) => e.key === key);

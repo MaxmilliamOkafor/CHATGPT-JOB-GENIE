@@ -7,7 +7,10 @@ export function restorePostingLines(raw: string): string {
     .replace(/<[^>]*>/g, ' ')
     .replace(/\b(role|do|experience|qualifications|responsibilities)(?=Our\b|About\b|You\b|Lead\b|At\b|What\b)/g, '$1\n')
     .replace(/([.!?])\s*(?=[A-Z][a-z])/g, '$1\n')
-    .replace(/\s*(Core Skills and Qualifications|Basic Qualifications|Preferred Qualifications|About You|What You Will Do|What You'll Do|Responsibilities|Requirements|Qualifications|Benefits|Equal Employment Opportunity|Privacy Notice|Cookie Policy)\s*:?\s*/gi, '\n$1:\n');
+    // Not after a lowercase word and a space: "the responsibilities and
+    // complexity associated with each role" (Elastic's pay paragraph) is a
+    // sentence, not a heading, and made it the role's responsibilities.
+    .replace(/(?<![a-z,;]\s)\s*\b(Core Skills and Qualifications|Basic Qualifications|Preferred Qualifications|About You|What You Will Do|What You'll Do|Responsibilities|Requirements|Qualifications|Benefits|Equal Employment Opportunity|Privacy Notice|Cookie Policy)\s*:?\s*/g, '\n$1:\n');
 }
 
 export function postingInput(raw: string): { text: string; noticeOnly: boolean } {

@@ -964,8 +964,10 @@
   // the keyword step could not tell the role from the company pitch.
   function _stripHtmlBlocks(html) {
     let s = String(html || '');
-    if (/&lt;\/?(?:p|div|li|ul|ol|br|h[1-6])\b[^&]*&gt;/i.test(s)) {
-      s = s.replace(/&lt;(\/?(?:p|div|li|ul|ol|br|span|strong|b|em|i|u|h[1-6]|a|table|tr|td)\b[^&]*?)&gt;/gi, '<$1>');
+    if (/&lt;\/?(?:p|div|li|ul|ol|br|h[1-6])\b(?:(?!&gt;)[^<>])*&gt;/i.test(s)) {
+      s = s.replace(/&lt;(\/?(?:p|div|li|ul|ol|br|span|strong|b|em|i|u|h[1-6]|a|table|tr|td)\b(?:(?!&gt;)[^<>])*?)&gt;/gi, '<$1>');
+      // The text inside was escaped with it (&amp;mdash; -> &mdash;).
+      s = s.replace(/&amp;(#?\w+;)/g, '&$1');
     }
     return _entities(s
       .replace(/<li\b[^>]*>/gi, '\n- ')
@@ -983,8 +985,10 @@
     let s = String(html || '');
     // Some careers sites escape the markup itself ("&lt;p&gt;"). Unescape
     // real tags first so they are stripped, not left in the text.
-    if (/&lt;\/?(?:p|div|li|ul|ol|br|span|strong|b|em|i|u|h[1-6]|a|table|tr|td)\b[^&]*&gt;/i.test(s)) {
-      s = s.replace(/&lt;(\/?(?:p|div|li|ul|ol|br|span|strong|b|em|i|u|h[1-6]|a|table|tr|td)\b[^&]*?)&gt;/gi, '<$1>');
+    if (/&lt;\/?(?:p|div|li|ul|ol|br|span|strong|b|em|i|u|h[1-6]|a|table|tr|td)\b(?:(?!&gt;)[^<>])*&gt;/i.test(s)) {
+      s = s.replace(/&lt;(\/?(?:p|div|li|ul|ol|br|span|strong|b|em|i|u|h[1-6]|a|table|tr|td)\b(?:(?!&gt;)[^<>])*?)&gt;/gi, '<$1>');
+      // The text inside was escaped with it (&amp;mdash; -> &mdash;).
+      s = s.replace(/&amp;(#?\w+;)/g, '&$1');
     }
     return _entities(s
       // Block boundaries first, or textContent runs sentences together.
@@ -1076,10 +1080,22 @@
   const API_BUILDERS = {
     greenhouse(u) {
       // job-boards.greenhouse.io/{boardToken}/jobs/{jobId}
+      let board = '', id = '';
       const m = u.pathname.match(/^\/([^/]+)\/jobs\/(\d{4,})/);
-      if (!m) return null;
+      if (m && m[1] !== 'embed') { board = m[1]; id = m[2]; }
+      // THE FORM A CAREERS SITE EMBEDS (Elastic, 13 Dec 2026):
+      // job-boards.greenhouse.io/embed/job_app?for={board}&token={jobId}.
+      // It holds only the application questions, and Job Genie tailored
+      // against them: "DPRK", "DNR", "LNR" and "WhatsApp" were the job's
+      // requirements and the letter said the role "centres on ukrainian".
+      // Some sites pass the id as gh_jid instead of token.
+      if (!board && /^\/embed\/job_app\/?$/.test(u.pathname)) {
+        board = u.searchParams.get('for') || '';
+        id = u.searchParams.get('token') || u.searchParams.get('gh_jid') || '';
+      }
+      if (!/^[A-Za-z0-9_-]+$/.test(board) || !/^\d{4,}$/.test(id)) return null;
       return {
-        url: 'https://boards-api.greenhouse.io/v1/boards/' + m[1] + '/jobs/' + m[2] + '?content=true',
+        url: 'https://boards-api.greenhouse.io/v1/boards/' + board + '/jobs/' + id + '?content=true',
         map: { title: 'title', descriptionHtml: 'content', location: 'location.name',
           company: 'company_name', jobId: 'requisition_id' },
       };
@@ -1161,6 +1177,27 @@
     },
   };
 
+  /**
+   * TEXT THAT IS AN APPLICATION FORM, NOT A JOB AD.
+   *
+   * An embedded form's page text is its questions: "First Name*",
+   * "Select...", "Attach", "Accepted file types". Read as a job ad it gave
+   * Elastic's posting the requirements DPRK, DNR, LNR and WhatsApp
+   * (13 Dec 2026). Four or more of these markers, and few job-ad words
+   * per marker, is a form.
+   */
+  function looksLikeApplicationForm(text) {
+    const t = String(text || '');
+    if (!t.trim()) return false;
+    const MARKERS = [/indicates a required field/i, /\bFirst Name\s*\*/i, /\bLast Name\s*\*/i,
+      /\bEmail\s*\*/i, /\bPhone\s*\*/i, /\bSelect\.\.\./, /\bAttach\b/, /Enter manually/i,
+      /Accepted file types/i, /Resume\/CV\s*\*/i, /\bSubmit application\b/i, /Apply for this job/i];
+    const hits = MARKERS.filter((re) => re.test(t)).length;
+    if (hits < 4) return false;
+    const AD = t.match(/\b(?:responsibilit\w*|requirements?|qualifications?|what you.?ll|you will|about the role|about you|we are looking|years of experience)\b/gi) || [];
+    return AD.length < 3 || t.length < 2500;
+  }
+
   /** "JPMorganChase, one of the oldest..." -> "JPMorganChase". */
   function _nameOpening(text) {
     const t = String(text || '').replace(/\s+/g, ' ').trim();
@@ -1226,7 +1263,11 @@
     const html = Array.isArray(map.descriptionHtml)
       ? map.descriptionHtml.map((k) => pluck(json, k)).filter((x) => x && String(x).replace(/<[^>]*>|&nbsp;|\s/g, '')).join('\n<br>\n')
       : pluck(json, map.descriptionHtml);
-    const description = _stripHtml(html);
+    // Paragraphs, headings and list items stay on their own lines: flattened
+    // to one line, the server's section finder could not see "What You Will
+    // Be Doing" and took Elastic's pay-policy paragraph as the
+    // responsibilities, leaving 0 keywords (13 Dec 2026).
+    const description = _stripHtmlBlocks(html);
     // A response that carries no description is not worth preferring
     // over the page: something changed, and the ladder should fall
     // through rather than report an empty posting.
@@ -1279,7 +1320,7 @@
     PLATFORMS, GENERIC, detect, selectorsFor, descriptionPartsFor,
     apiRequestFor, fromApiResponse, autofillCapability,
     allDescriptionSelectors, jobIdFromUrl, list,
-    fromJobPostingLd, closedBlockFor,
+    fromJobPostingLd, closedBlockFor, looksLikeApplicationForm,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.ATSPlatforms;
 })(typeof window !== 'undefined' ? window : globalThis);
