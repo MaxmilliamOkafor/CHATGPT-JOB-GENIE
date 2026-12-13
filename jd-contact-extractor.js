@@ -265,7 +265,10 @@
     if (d.jobId) lines.push('Job ID: ' + d.jobId);
     if (d.location) lines.push('Location: ' + d.location);
     if (d.department) lines.push('Team: ' + d.department);
-    if (d.url) lines.push('Posting: ' + d.url);
+    // The posting, not the form you applied through: Workday's
+    // ".../Senior-Data-Platform-Engineer_JR0156682/apply/applyManually"
+    // opens a sign-in for the recruiter (McKesson, 13 Dec 2026).
+    if (d.url) lines.push('Posting: ' + String(d.url).split('#')[0].replace(/(myworkday(?:jobs|site)?(?:-impl)?\.com\/.*?\/job\/[^?#]*?)\/apply(?:\/[^?#]*)?(?=[?#]|$)/i, '$1'));
     return lines;
   }
 

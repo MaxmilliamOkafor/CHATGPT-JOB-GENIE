@@ -110,7 +110,12 @@
       company: ['[data-automation-id="jobPostingCompany"]', '[data-automation-id="company"]'],
       location: ['[data-automation-id="locations"]', '[data-automation-id="jobPostingLocation"]'],
       description: ['[data-automation-id="jobPostingDescription"]', '[data-automation-id="job-posting-details"]'],
-      jobId: /myworkdayjobs?\.com\/.*?[_-](R-?\d{4,})/i,
+      // The requisition ends the job's slug: ..._R12345, ..._JR0156682
+      // (McKesson, 13 Dec 2026: only "R" was read, so the follow-up went
+      // without its Job ID), ..._REQ-1234, on either tenant domain.
+      jobId: [/myworkdayjobs?\.com\/.*?[_-](R-?\d{4,})(?=[/?#_-]|$)/i,
+        /myworkday(?:jobs|site)?(?:-impl)?\.com\/.*?\/job\/(?:[^?#]*\/)?[^/?#]*_([A-Z]{1,5}[-_]?\d{3,})(?:-\d{1,2})?(?=[/?#]|$)/i,
+        /myworkday(?:jobs|site)?(?:-impl)?\.com\/.*?\/job\/(?:[^?#]*\/)?[^/?#]*_(\d{4,})(?:-\d{1,2})?(?=[/?#]|$)/i],
       apply: ['[data-automation-id="adventureButton"]', '[data-automation-id="applyButton"]'],
       // Verified live 2026-08-20: step 1 of the wizard is Create
       // Account, and 'Autofill with Resume' is step 2, so it cannot

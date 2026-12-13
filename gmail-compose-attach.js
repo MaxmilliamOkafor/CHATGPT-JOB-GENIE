@@ -92,6 +92,15 @@
         }
       } catch (e) {}
     }
+    // FULL-PAGE COMPOSE. The note opens with ?view=cm&fs=1, where Gmail
+    // draws the message as the page itself: no dialog, no .AD box, so
+    // nothing above matched and the CV and cover letter never went in
+    // ("no compose window appeared", McKesson, 13 Dec 2026). The message
+    // body is the anchor here, inside its region.
+    try {
+      const body = document.querySelector('[g_editable="true"], div[role="textbox"][contenteditable="true"]');
+      if (body && body.offsetParent) return body.closest('[role="region"], .M9, [role="main"]') || body.parentElement;
+    } catch (e) {}
     return null;
   }
 

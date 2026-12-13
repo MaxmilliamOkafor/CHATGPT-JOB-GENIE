@@ -619,7 +619,14 @@
         const top = mustFirst(backedTerms.filter((k) => !SOFT.has(k) && !SAYSNOTHING.test(String(k).trim()) && !WAYS.test(String(k).trim())), jd).slice(0, 3).map(prose).map((k) => (k === 'API' ? 'APIs' : k));
         const own = /^((?:[A-Z][a-z]+ )?(?:[A-Za-z]+ ){0,2}(?:engineer|developer|architect|manager|analyst|scientist|consultant|designer|specialist|lead|leader|professional|administrator|officer|nurse|accountant|executive))\b/i.exec(txt);
         const fromRole = roles.length ? String(roles[0].title || '').replace(/\s*\(.*?\)\s*/g, ' ').trim() : '';
-        const nounRaw = own ? own[1] : (fromRole && fromRole.split(' ').length <= 4 ? fromRole : 'Professional');
+        // WHO YOU ARE IS THE JOB YOU HOLD NOW. The written summary opened
+        // "Data analyst with 9+ years" on a Senior Data Platform Engineer
+        // CV whose current role is Software Engineer at Meta (McKesson,
+        // 13 Dec 2026): an old role, picked up from the text, undersold
+        // the whole CV. The current title leads; words from the text count
+        // only when no current title is known and they name a role held.
+        const heldTitle = (n) => roles.some((r) => String(r.title || '').toLowerCase().replace(/\s*\(.*?\)\s*/g, ' ').includes(String(n).toLowerCase().replace(/^(?:senior|junior|lead|principal|staff)\s+/, '').trim()));
+        const nounRaw = fromRole && fromRole.split(' ').length <= 4 ? fromRole : (own && heldTitle(own[1]) ? own[1] : 'Professional');
         const noun = nounRaw.charAt(0).toUpperCase() + nounRaw.slice(1).toLowerCase().replace(/\bai\b/g, 'AI');
         const starts = roles.map((r) => parseInt(String(r.startDate || r.dateRange || '').match(/(?:19|20)\d{2}/) || 0, 10)).filter(Boolean);
         const yrsCv = /(\d+)\+? years/.exec(txt);

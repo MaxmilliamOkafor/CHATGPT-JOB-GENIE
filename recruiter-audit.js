@@ -3043,6 +3043,15 @@
       si: 'slovenia', ee: 'estonia', lv: 'latvia', lt: 'lithuania', cy: 'cyprus', mt: 'malta',
       is: 'iceland', rs: 'serbia', ua: 'ukraine', tr: 'turkey', ae: 'united arab emirates',
       il: 'israel', jp: 'japan', cn: 'china', hk: 'hong kong', nz: 'new zealand', za: 'south africa', mx: 'mexico' };
+    // Workday writes three-letter codes: "Cork, IRL - 3300 Cork Airport
+    // Business Pk (C210)" (McKesson, 13 Dec 2026) printed "Relocating to
+    // Cork, Irl - 3300 Cork Airport Business Pk" on an Irish job.
+    Object.assign(ISO, { irl: 'ireland', gbr: 'united kingdom', usa: 'united states', deu: 'germany',
+      fra: 'france', nld: 'netherlands', esp: 'spain', ita: 'italy', prt: 'portugal', bel: 'belgium',
+      aut: 'austria', swe: 'sweden', dnk: 'denmark', fin: 'finland', nor: 'norway', pol: 'poland',
+      che: 'switzerland', lux: 'luxembourg', can: 'canada', aus: 'australia', ind: 'india',
+      sgp: 'singapore', cze: 'czechia', hun: 'hungary', rou: 'romania', grc: 'greece', isr: 'israel',
+      jpn: 'japan', mex: 'mexico', bra: 'brazil', nzl: 'new zealand', zaf: 'south africa' });
     const norm = (c) => ISO[c] || c;
     const COUNTRY_NAMES = new Set(Object.values(ISO).concat(['ireland', 'united kingdom', 'united states', 'germany', 'france',
       'netherlands', 'spain', 'italy', 'portugal', 'belgium', 'austria', 'sweden', 'denmark', 'finland', 'norway', 'poland',
@@ -3067,7 +3076,12 @@
           return { city: /^[a-z\s-]+$|^[A-Z\s-]+$/.test(city) ? titleCase(city) : city, country: norm(c) };
         }
       }
-      const bits = first.split(',').map((x) => x.trim()).filter(Boolean);
+      let bits = first.split(',').map((x) => x.trim()).filter(Boolean);
+      // "Cork, IRL - 3300 Cork Airport Business Pk": after the country
+      // comes the office's street address, which is not a place to move to.
+      const addr = bits.findIndex((x, i) => i > 0 && /^([A-Za-z][A-Za-z .]{1,30}?)\s+[-–]\s+/.test(x)
+        && (() => { const c = x.split(/\s+[-–]\s+/)[0].trim().toLowerCase().replace(/\./g, ''); return !!(ISO[c] || COUNTRY_NAMES.has(c)); })());
+      if (addr > 0) bits = bits.slice(0, addr).concat([bits[addr].split(/\s+[-–]\s+/)[0].trim()]);
       const country = bits.length > 1 ? norm(bits[bits.length - 1].toLowerCase()) : '';
       // "HQ - London", "Head Office - London": the office is not the city.
       let city = bits[0] || '';
