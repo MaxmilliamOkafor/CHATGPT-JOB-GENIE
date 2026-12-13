@@ -19,7 +19,7 @@ function harness(state, store) {
       onUpdated: { addListener: (f) => listeners.upd.push(f), removeListener: (f) => { listeners.upd = listeners.upd.filter((x) => x !== f); } },
     },
     scripting: { executeScript: async (o) => {
-      if (o.args.length === 3) { state.watchers = (state.watchers || 0) + 1; return [{ result: true }]; }
+      if (o.args.length >= 3) { state.watchers = (state.watchers || 0) + 1; return [{ result: true }]; }
       const R = new RegExp(o.args[0], 'i'), S = new RegExp(o.args[1], 'i');
       const hs = String(state.head || '').split(' | ').filter(Boolean);
       return [{ result: { heads: hs.filter((x) => R.test(x)), headStrong: hs.some((x) => S.test(x)), bodyStrong: S.test(state.body), advert: !!state.advert } }];

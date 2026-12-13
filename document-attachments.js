@@ -28,6 +28,11 @@
           if (FOREIGN_UI_NAME.test((n.id || '') + ' ' + cls + ' ' + n.tagName)) return true;
           const p = n.parentNode;
           // The panel's own top-level box, read once: its name in its text.
+          // Jobright's own boxes on <body>: #ua-drawer (with a hidden CV
+          // upload, a URL box and a CSV upload), #ua-fab, #ua-ats. Their
+          // upload boxes made McKesson's Forgot Password page (13 Dec
+          // 2026) look like an application form, so the reset was never sent.
+          if (p && p.nodeType === 1 && (p.tagName === 'BODY' || p.tagName === 'HTML') && /^ua-/i.test(n.id || '')) return true;
           if (p && p.nodeType === 1 && (p.tagName === 'BODY' || p.tagName === 'HTML') && n.tagName !== 'MAIN' && n.tagName !== 'FORM') {
             if (!_foreignTop.has(n)) {
               const st = (n.ownerDocument.defaultView || window).getComputedStyle(n);

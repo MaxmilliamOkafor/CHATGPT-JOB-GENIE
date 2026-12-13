@@ -101,7 +101,37 @@
     return URL_RE.test(u.pathname) || QUERY_RE.test(u.search);
   }
 
-  const api = { PHRASES, WEAK, TEXT, STRONG, URL: URL_RE, QUERY: QUERY_RE, SOURCE: TEXT.source, STRONG_SOURCE: STRONG.source, URL_SOURCE: URL_RE.source, test, testStrong, testUrl };
+  // A FORM STILL GOING ON IS NOT A CONFIRMATION (McKesson Workday, 13 Dec
+  // 2026): its Voluntary Disclosures step ends its terms with "Thank you for
+  // applying to McKesson!" above "Save and Continue", two steps before
+  // Submit. The run stopped there as "already received", and the follow-up
+  // would have gone out with nothing sent. A page that still shows a
+  // step's Next, Save and Continue or Submit button is the form, whatever
+  // it says.
+  const STEP_BUTTON = /^(?:save (?:and|&) continue|save (?:and|&) next|next|next step|review|review application|submit|submit application|submit (?:my|your) application|weiter|speichern und fortfahren|suivant|siguiente|avanti|volgende|dalej)$/i;
+  const STEP_BUTTON_SOURCE = STEP_BUTTON.source;
+  function formGoesOn(doc) {
+    try {
+      const d = doc || (typeof document !== 'undefined' ? document : null);
+      if (!d) return false;
+      // Workday's step bar is drawn the whole way through the form, also in
+      // the moment a step's text is there and its buttons are not yet.
+      if (d.querySelector('[data-automation-id="pageFooterNextButton"],[data-automation-id="bottom-navigation-next-button"],[data-automation-id="progressBarActiveStep"]')) return true;
+      const els = d.querySelectorAll('button,[role="button"],input[type="submit"],input[type="button"]');
+      for (let i = 0; i < els.length && i < 400; i++) {
+        const el = els[i];
+        const t = String(el.innerText || el.textContent || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+        if (!t || t.length > 40 || !STEP_BUTTON.test(t)) continue;
+        if (el.disabled || el.getAttribute('aria-hidden') === 'true') continue;
+        const r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+        if (r && r.width === 0 && r.height === 0 && el.offsetParent === null && typeof window !== 'undefined' && window.innerWidth) continue;
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  const api = { PHRASES, WEAK, TEXT, STRONG, URL: URL_RE, QUERY: QUERY_RE, SOURCE: TEXT.source, STRONG_SOURCE: STRONG.source, URL_SOURCE: URL_RE.source, STEP_BUTTON, STEP_BUTTON_SOURCE, test, testStrong, testUrl, formGoesOn };
   root.ApplicationConfirmed = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

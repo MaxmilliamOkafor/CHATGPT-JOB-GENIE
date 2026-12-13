@@ -268,6 +268,11 @@ function AuthPage({ onDone }) {
   const [mode, setMode] = useState(resetToken && resetToken === localStorage.getItem("resetToken") ? "reset" : "signIn");
   const [f, setF] = useState({});
   const [err, setErr] = useState("");
+  // McKesson (13 Dec 2026): the step bar, "Create Account/Sign In" first,
+  // is drawn before the boxes, which come 1.5 s later.
+  const [drawn, setDrawn] = useState(false);
+  useEffect(() => { setDrawn(false); const id = setTimeout(() => setDrawn(true), 1500); return () => clearTimeout(id); }, [mode]);
+  const stepBar = h("ol", { "data-automation-id": "progressBar" }, ["Create Account/Sign In", "My Information", "My Experience"].map((s, i) => h("li", { key: s, "data-automation-id": i === 0 ? "progressBarActiveStep" : "progressBarInactiveStep" }, h("label", { "aria-live": "polite" }, "current step " + (i + 1) + " of 3"), h("label", null, s))));
   const accounts = JSON.parse(localStorage.getItem("accounts") || "{}");
   const set = (k) => (v) => setF({ ...f, [k]: v });
   // Real Workday answers Create Account and Sign In over the network, with
@@ -330,9 +335,11 @@ function AuthPage({ onDone }) {
       h("input", { "data-automation-id": "verifyNewPassword", type: "password", value: f.verify ?? "", onChange: (e) => set("verify")(e.target.value) }),
       h("button", { "data-automation-id": "resetPasswordSave", onClick: submitReset }, "Reset Password")
     );
+  if (!drawn) return h("main", null, stepBar);
   return h(
     "main",
     null,
+    stepBar,
     h("h2", null, t(mode === "signIn" ? "Sign In" : "Create Account")),
     err && h("div", { "data-automation-id": "errorMessage" }, err),
     // Always on Workday's Create Account page, error or not.
@@ -466,6 +473,8 @@ function Wizard({ data, setData, step, setStep, files, setFiles, onSubmit }) {
       h(Dropdown, { key: "g", aid: "gender", label: t("Gender"), required: true, options: ["Male", "Female", "I do not wish to answer"].map(t), value: d.gender, set: set("gender") }),
       h(Dropdown, { key: "e", aid: "ethnicityDropdown", label: t("Ethnicity"), required: true, options: ["Asian", "White", "Black or African American", "I decline to self-identify"].map(t), value: d.eth, set: set("eth") }),
       h(Dropdown, { key: "v", aid: "veteranStatus", label: t("Veteran Status"), required: true, options: ["I am not a protected veteran", "I identify as a protected veteran", "I don't wish to answer"].map(t), value: d.vet, set: set("vet") }),
+      // McKesson (13 Dec 2026): its terms end with this, two steps before Submit.
+      h("p", { key: "ty" }, "Thank you for applying to McKesson!"),
       h(Check, { key: "t", aid: "acceptTermsAndAgreements", inputAid: "agreementCheckbox", label: t("I have read and consent to the terms and conditions"), required: true, checked: d.agree, set: set("agree") }),
     ],
     () => [
@@ -499,7 +508,7 @@ function Wizard({ data, setData, step, setStep, files, setFiles, onSubmit }) {
   return h(
     "main",
     null,
-    h("ol", { "data-automation-id": "progressBar" }, STEPS.map((s, i) => h("li", { key: s, "data-automation-id": i === step ? "progressBarActiveStep" : "progressBarStep" }, i === step ? s : s))),
+    h("ol", { "data-automation-id": "progressBar" }, STEPS.map((s, i) => h("li", { key: s, "data-automation-id": i === step ? "progressBarActiveStep" : "progressBarStep" }, h("label", { "aria-live": "polite" }, (i === step ? "current step " : "step ") + (i + 1) + " of " + STEPS.length), h("label", null, s)))),
     h("h2", { "data-automation-id": "pageHeader" }, STEPS[step]),
     errors.length > 0 &&
       h(
