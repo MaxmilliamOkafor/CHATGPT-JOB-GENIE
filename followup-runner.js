@@ -122,7 +122,16 @@
         const fileHeld = inputs.some((e) => /^file$/i.test(e.type || '') && e.files && e.files.length > 0);
         const errors = Array.from(document.querySelectorAll('[role="alert"],[aria-invalid="true"],.error,.errors,[class*="error" i]')).slice(0, 200)
           .some((e) => shown(e) && (e.getAttribute('aria-invalid') === 'true' || /required|invalid|error|please (?:fill|enter|select|complete)|must be/i.test((e.innerText || e.textContent || '').slice(0, 200))));
-        return { heads: headings.filter((h) => RE.test(h)), headStrong: headings.some((h) => STRONG.test(h)), bodyStrong: STRONG.test(body), advert,
+        // A FORM THAT GOES ON (Next, Save and Continue, Submit, Workday's
+        // footer or step bar) is never the confirmation, whatever it says:
+        // McKesson's Voluntary Disclosures step reads "Thank you for
+        // applying to McKesson!" above Save and Continue. The watcher in the
+        // tab knew; this read did not, and the follow-up ran on the Review
+        // page before Submit (McKesson JR0156680, 13 Dec 2026).
+        const goesOn = !!document.querySelector('[data-automation-id="pageFooterNextButton"],[data-automation-id="bottom-navigation-next-button"],[data-automation-id="progressBarActiveStep"]')
+          || Array.from(document.querySelectorAll('button,[role="button"],input[type="submit"]')).slice(0, 400)
+            .some((e) => { const t = String(e.innerText || e.textContent || e.value || '').replace(/\s+/g, ' ').trim(); return t.length <= 40 && /^(?:save (?:and|&) continue|save (?:and|&) next|next|next step|review|review application|submit|submit application|submit (?:my|your) application|weiter|speichern und fortfahren|suivant|siguiente|avanti|volgende|dalej)$/i.test(t) && !e.disabled && shown(e); });
+        return { heads: headings.filter((h) => RE.test(h)), headStrong: headings.some((h) => STRONG.test(h)), bodyStrong: STRONG.test(body), advert, goesOn,
           fields, fileHeld, errors, words: body.trim().split(/\s+/).filter(Boolean).length };
       },
     }).then((res) => (res || []).map((r) => r && r.result).filter(Boolean)).catch(() => []);
@@ -342,9 +351,9 @@
         if (first) {
           // What the page said before you applied never counts.
           first = false; bodyAtStart = body; headsAtStart = new Set(heads);
-        } else if (samePage
+        } else if (!frames.some((f) => f.goesOn) && (samePage
           ? (heads.some((x) => !headsAtStart.has(x)) || (body && !bodyAtStart))
-          : (headStrong || (body && !advert))) return 'confirmed';
+          : (headStrong || (body && !advert)))) return 'confirmed';
         const sup = await supersededIn(tid, h);
         if (sup) return sup;
         for (let i = 0; i < 10 && !seen; i++) await sleep(200);
