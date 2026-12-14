@@ -68,6 +68,7 @@
       if (name) { res.person = { name, role: roleOfField(label), source: 'greenhouse', why: 'the job’s ' + label + ' on Greenhouse' }; break; }
     }
     res.team = teamWords((Array.isArray(json.departments) ? json.departments : []).map((d) => d && d.name));
+    res.location = clean(json.location && json.location.name);
     return res;
   }
 
@@ -82,13 +83,15 @@
       if (/\b(?:function|department|team|division)\b/i.test(clean(f && f.fieldLabel))) teams.push(f.valueLabel);
     }
     res.team = teamWords(teams);
+    const l = json.location || {};
+    res.location = clean(l.fullLocation || [l.city, l.region].filter(Boolean).join(', '));
     return res;
   }
 
   /** Lever posting JSON: { person: null, team }. Lever publishes no owner. */
   function fromLever(json) {
     const c = (json && json.categories) || {};
-    return { person: null, team: teamWords([c.team, c.department]) };
+    return { person: null, team: teamWords([c.team, c.department]), location: clean(c.location) };
   }
 
   const slug = (s) => norm(s).replace(/\b(?:inc|ltd|limited|llc|gmbh|plc|corp|corporation|co)\b/g, '').replace(/[^a-z0-9]+/g, '');
@@ -195,6 +198,14 @@
   // Small on purpose: two public requests per job, none once LinkedIn says
   // slow down (429/999), none at all after 20 in a session.
   const LI = { used: 0, max: 20, blocked: false };
+
+  /** Places to search LinkedIn in, best first: the job's own, then Worldwide. */
+  function searchPlaces(location) {
+    const loc = clean(location)
+      .replace(/\b(?:remote|hybrid|on-?site|in-?office|anywhere|multiple locations|various locations|worldwide|global)\b/ig, ' ')
+      .replace(/[()|/;]+/g, ' ').replace(/\s*,\s*(?=,|$)/g, '').replace(/^[\s,–-]+|[\s,–-]+$/g, '').replace(/\s+/g, ' ').trim();
+    return (/[a-z]{2}/i.test(loc) ? [loc] : []).concat('Worldwide');
+  }
   const liCache = new Map();
 
   async function fromLinkedIn(job, fetchImpl) {
@@ -213,14 +224,22 @@
     };
     let out = null;
     try {
-      const loc = clean(job.location).replace(/\bremote\b/ig, '').replace(/[()]/g, ' ').trim();
-      const q = 'https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=' + encodeURIComponent(title + ' ' + company)
-        + (loc ? '&location=' + encodeURIComponent(loc) : '') + '&start=0';
-      const cards = parseSearchCards(await get(q))
-        .filter((c) => sameCompany(c.company, company))
-        .map((c) => Object.assign(c, { fit: titleMatch(c.title, title) }))
-        .filter((c) => c.fit >= 0.75)
-        .sort((a, b) => b.fit - a.fit);
+      // With no place LinkedIn guesses one from the server (US results, live
+      // 14 Dec) and misses the job; "Worldwide" finds it. So: the job's own
+      // place first, then Worldwide when that place found nothing.
+      const places = searchPlaces(job.location);
+      let cards = [];
+      for (const place of places) {
+        if (LI.blocked) break;
+        const q = 'https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?keywords=' + encodeURIComponent(title + ' ' + company)
+          + '&location=' + encodeURIComponent(place) + '&start=0';
+        cards = parseSearchCards(await get(q))
+          .filter((c) => sameCompany(c.company, company))
+          .map((c) => Object.assign(c, { fit: titleMatch(c.title, title) }))
+          .filter((c) => c.fit >= 0.75)
+          .sort((a, b) => b.fit - a.fit);
+        if (cards.length) break;
+      }
       if (cards.length) {
         let p = parsePoster(await get('https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/' + cards[0].id));
         // A poster from another firm (an agency) does not own the employer's job.
@@ -245,8 +264,11 @@
     let person = ats.person;
     // A colleague's reply that named the owner ("please reach out to Sarah").
     if (!person) person = await hintFor(job).catch(() => null);
-    if (!person && opts.linkedin !== false) person = await fromLinkedIn(job, opts.fetchImpl).catch(() => null);
-    const out = { person: person || null, team: ats.team || [] };
+    if (!person && opts.linkedin !== false) {
+      const place = clean(job && job.location) || ats.location || '';
+      person = await fromLinkedIn(Object.assign({}, job, { location: place }), opts.fetchImpl).catch(() => null);
+    }
+    const out = { person: person || null, team: ats.team || [], location: ats.location || '' };
     if (!opts.fetchImpl) findCache.set(key, out);
     return out;
   }
@@ -306,7 +328,7 @@
   }
 
   global.RecruiterOwner = {
-    find, fromAts, fromLinkedIn, ownerReply, saveHint, hintFor, samePerson, label,
+    find, fromAts, fromLinkedIn, searchPlaces, ownerReply, saveHint, hintFor, samePerson, label,
     _internal: { findCache, personName, teamWords, fromGreenhouse, fromSmartRecruiters, fromLever, atsRequests, parseSearchCards, parsePoster, titleMatch, sameCompany, LI, liCache },
   };
 })(typeof window !== 'undefined' ? window : globalThis);
