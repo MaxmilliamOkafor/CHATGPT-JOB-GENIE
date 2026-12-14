@@ -3882,7 +3882,19 @@
   const WD_HOLD_MAX = 6 * 60000;
   const wdKeyNow = () => { try { return window.JobKey.workdayJobKey(location.href); } catch (e) { return ''; } };
   const wdOtherToolFilling = () => { try { return !!(window.JGLazy && window.JGLazy.running()); } catch (e) { return false; } };
-  const wdUploadStep = () => { try { return inWorkdayApplication() && !!document.querySelector('input[type="file"]') && !!document.querySelector('[data-automation-id="progressBar"], [data-automation-id="progressBarActiveStep"]'); } catch (e) { return false; } };
+  const wdUploadStep = () => { try { return inWorkdayApplication() && wdHasUploadField() && !!document.querySelector('[data-automation-id="progressBar"], [data-automation-id="progressBarActiveStep"]'); } catch (e) { return false; } };
+  // An upload field of the form itself: hidden file inputs other extensions
+  // leave on the page do not count (UPS My Information, 14 Dec 2026: Save and
+  // Continue was held there until LazyApply left the job).
+  function wdHasUploadField() {
+    const vis = (el) => !!(el && el.getClientRects && el.getClientRects().length);
+    return Array.from(document.querySelectorAll('input[type="file"]')).some((i) => {
+      if (i.getAttribute('data-automation-id') === 'file-upload-input-ref') return true;
+      if (vis(i)) return true;
+      const box = i.parentElement && i.parentElement.closest('[data-automation-id]');
+      return !!box && /file|upload|attach|resume|document|drop/i.test(box.getAttribute('data-automation-id') || '') && vis(box);
+    });
+  }
   // Save and Continue may go: the files are in, or there is nothing to wait for.
   const wdMayGo = () => wdState === 'ok' || wdState === 'no-field' || (wdState === 'none' && !jgBusyNow() && wdTailorAsked === wdKeyNow())
     || (wdHeldAt && Date.now() - wdHeldAt > WD_HOLD_MAX)

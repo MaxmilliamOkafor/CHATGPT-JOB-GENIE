@@ -673,10 +673,27 @@
   }
 
   /** The tailored CV and cover letter, replacing anything left from before. */
+  // The form's own upload fields only. 14 Dec 2026, UPS My Information
+  // (LazyApply run): 4 hidden file inputs that other extensions keep on the
+  // page counted as an upload field, so My Information looked like the CV
+  // step, the tailored CV was "missing" there and Save and Continue was held
+  // until LazyApply gave up on the job ("no progress for 45 s").
+  function uploadInputs() {
+    const d = D();
+    const own = d.qa(d.sel('fileInput'));
+    const UP = /file|upload|attach|resume|document|drop/i;
+    const rest = d.qa('input[type="file"]').filter((i) => {
+      if (own.includes(i)) return false;
+      if (d.isVisible(i)) return true;
+      const box = i.parentElement && i.parentElement.closest('[data-automation-id]');
+      return !!box && UP.test(box.getAttribute('data-automation-id') || '') && d.isVisible(box);
+    });
+    return own.concat(rest);
+  }
   async function uploadDocuments(ctx) {
     const d = D();
     const files = (ctx.o.docs && Array.isArray(ctx.o.docs.files) ? ctx.o.docs.files : []).filter((f) => f && f.base64 && f.name);
-    const inputs = d.qa(d.sel('fileInput') + ', input[type="file"]');
+    const inputs = uploadInputs();
     if (!inputs.length) return;
     const cv = files.find((f) => f.kind === 'cv') || null;
     const cl = files.find((f) => f.kind === 'cover') || null;
@@ -1072,7 +1089,7 @@
   async function filesInPlace(o) {
     if (!isWizard()) return 'no-field';
     const d = D();
-    const inputs = d.qa(d.sel('fileInput') + ', input[type="file"]');
+    const inputs = uploadInputs();
     if (!inputs.length) return 'no-field';
     const { cv, cl } = wantedFiles(await withJobDocs(o || {}));
     if (!cv) return 'none';
@@ -1089,7 +1106,7 @@
     o = await withJobDocs(o || {});
     if (!wantedFiles(o).cv) return { state: 'none' };
     const d = D();
-    if (!d.qa(d.sel('fileInput') + ', input[type="file"]').length) return { state: 'no-field' };
+    if (!uploadInputs().length) return { state: 'no-field' };
     const ctx = newCtx(o, { P: {}, ask: () => '' });
     await uploadDocuments(ctx);
     return { state: ctx.flags.length ? 'needs-you' : 'done', attached: ctx.attached, flags: ctx.flags };

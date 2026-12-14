@@ -115,6 +115,26 @@ const check = (n, ok, d) => { if (!ok) failed++; console.log((ok ? 'PASS  ' : 'F
   for (let t = 0; t < 30 && !logs3.some((l) => /TRIGGER_EXTRACT_APPLY sent/.test(l)); t++) await page3.waitForTimeout(500);
   check('nothing tailored for this job yet: it is tailored from the application', logs3.some((l) => /nothing tailored for this job yet/.test(l)) && logs3.some((l) => /TRIGGER_EXTRACT_APPLY sent/.test(l)), logs3.filter((l) => /ATS Tailor/.test(l)).slice(-6).join(' | '));
 
+  // 4. UPS My Information (14 Dec 2026): no upload field on this step, only
+  // hidden file inputs other extensions keep on the page. Save and Continue
+  // must not be held there (it was, until LazyApply left the job).
+  await ext.evaluate(async ({ KEY, PDF }) => { await chrome.storage.local.set({ jg_wd_docs: { [KEY]: { cv: 'JANE DOE', coverLetter: 'Dear Acme team,', company: 'Acme', at: Date.now(),
+    files: [{ kind: 'cv', name: 'Jane_Doe_Senior_Software_Engineer_CV.pdf', base64: PDF, mime: 'application/pdf' }] } } }); }, { KEY, PDF });
+  const page4 = await ctx.newPage();
+  await page4.goto(APPLY.replace('step=1', 'step=0'));
+  await page4.waitForSelector('[data-automation-id="pageFooterNextButton"]');
+  await page4.evaluate(() => {
+    for (let n = 0; n < 4; n++) { const i = document.createElement('input'); i.type = 'file'; i.style.display = 'none'; document.body.appendChild(i); }
+    const beat = () => document.documentElement.setAttribute('data-lazyapply-run', String(Date.now()));
+    beat(); window.__beat = setInterval(beat, 3000);
+    window.__passed = 0;
+    document.addEventListener('click', (e) => { if (e.target.closest('[data-automation-id="pageFooterNextButton"]')) window.__passed++; });
+  });
+  await page4.waitForTimeout(4000);
+  await page4.evaluate(() => document.querySelector('[data-automation-id="pageFooterNextButton"]').click());
+  await page4.waitForTimeout(400);
+  check('My Information with hidden file inputs from other extensions: Save and Continue is not held', (await page4.evaluate(() => window.__passed)) === 1, 'passed=' + await page4.evaluate(() => window.__passed));
+
   await ctx.close();
   console.log(failed ? `\n${failed} failed` : '\nall passed');
   process.exit(failed ? 1 : 0);
