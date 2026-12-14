@@ -1434,6 +1434,15 @@
           
           // Manual attach is a fresh replacement, independent of automatic cooldowns.
           if (type !== 'cv' && type !== 'cover') throw new Error('Unknown document type');
+          // A Workday form another tool is filling: the tailored files go in
+          // at the upload step, by the Workday engine (wdWatch), replacing
+          // that tool's own CV. Attached here as well, they went in twice.
+          if (inWorkdayApplication() && wdOtherToolFilling() && window.JGWorkday && window.JGWorkday.uploadOnly) {
+            wdWatch();
+            sendResponse({ success: true, deferred: true, filename: file.name, message: 'Goes in at the Workday upload step.' });
+            setTimeout(wdTick, 2500);
+            return;
+          }
           stopAttachLoops();
           await revealUploadFields();
           if (!window.JobGenieAttachments) throw new Error('Reload this application page to load the updated attachment engine.');
@@ -3858,6 +3867,95 @@
     } finally { release(); } });
   }
 
+  // ============ WORKDAY, ANOTHER TOOL FILLING: THE TAILORED FILES STILL GO IN ============
+  // 14 Dec 2026, Ferrovial Risk Manager (LazyApply run, job 28 of 476): My
+  // Experience held LazyApply's own stored CV, twice, and no cover letter;
+  // the banner sat on "go in at the My Experience step". LazyApply presses
+  // Apply seconds after the ad opens, often before Job Genie has begun, and
+  // inside the application Job Genie neither tailored nor uploaded while
+  // LazyApply was filling. Now, while another tool fills a Workday form:
+  //  - nothing made for this job yet: it is tailored from the application;
+  //  - at the upload step the tailored CV and letter replace what is there
+  //    (no field is typed), and Save and Continue waits until they are in.
+  let wdWatchOn = false, wdBusy = false, wdTailorAsked = '', wdState = '', wdHeld = null, wdHeldAt = 0, wdTries = 0, wdTriesPage = '';
+  const WD_NEXT = '[data-automation-id="pageFooterNextButton"], [data-automation-id="bottom-navigation-next-button"]';
+  const WD_HOLD_MAX = 6 * 60000;
+  const wdKeyNow = () => { try { return window.JobKey.workdayJobKey(location.href); } catch (e) { return ''; } };
+  const wdOtherToolFilling = () => { try { return !!(window.JGLazy && window.JGLazy.running()); } catch (e) { return false; } };
+  const wdUploadStep = () => { try { return inWorkdayApplication() && !!document.querySelector('input[type="file"]') && !!document.querySelector('[data-automation-id="progressBar"], [data-automation-id="progressBarActiveStep"]'); } catch (e) { return false; } };
+  // Save and Continue may go: the files are in, or there is nothing to wait for.
+  const wdMayGo = () => wdState === 'ok' || wdState === 'no-field' || (wdState === 'none' && !jgBusyNow() && wdTailorAsked === wdKeyNow())
+    || (wdHeldAt && Date.now() - wdHeldAt > WD_HOLD_MAX)
+    // The engine never loaded: not held for nothing.
+    || (wdHeldAt && Date.now() - wdHeldAt > 20000 && !(window.JGWorkday && window.JGWorkday.filesInPlace));
+  function wdRelease() {
+    try { if (window.JGLazy) window.JGLazy.working(false); } catch (x) {}
+    if (!wdHeld) return;
+    const b = wdHeld; wdHeld = null; wdHeldAt = 0;
+    if (b.isConnected) { b.__jgWdPass = true; setTimeout(() => { try { b.click(); } finally { b.__jgWdPass = false; } }, 400); }
+  }
+  function wdHoldNext(e) {
+    if (!wdOtherToolFilling() || !wdUploadStep()) return;
+    const btn = e.target && e.target.closest && e.target.closest(WD_NEXT);
+    if (!btn || btn.__jgWdPass || wdMayGo()) return;
+    e.preventDefault(); e.stopImmediatePropagation(); e.stopPropagation();
+    if (!wdHeld) { wdHeld = btn; wdHeldAt = wdHeldAt || Date.now(); }
+    try { if (window.JGLazy) window.JGLazy.working(true); } catch (x) {}
+    updateBanner('Putting your tailored CV and cover letter in before Save and Continue…', 'working');
+  }
+  let wdEngineAsked = 0;
+  async function wdTick() {
+    if (wdBusy || !inWorkdayApplication()) return;
+    if (!window.JGWorkday || !window.JGWorkday.filesInPlace) {
+      // Not loaded on this page ("Fill application forms automatically" is
+      // off): asked for only while another tool fills.
+      if (wdOtherToolFilling() && Date.now() - wdEngineAsked > 10000) {
+        wdEngineAsked = Date.now();
+        try { chrome.runtime.sendMessage({ action: 'JG_WD_ENGINE' }, () => void chrome.runtime.lastError); } catch (e) {}
+      }
+      if (wdHeld && wdMayGo()) wdRelease();
+      return;
+    }
+    if (!wdOtherToolFilling()) { if (wdHeld) { wdHeld = null; wdHeldAt = 0; } return; }
+    wdBusy = true;
+    try {
+      const W = window.JGWorkday;
+      wdState = await W.filesInPlace({});
+      const key = wdKeyNow();
+      if (wdState === 'none' && key && wdTailorAsked !== key && !jgBusyNow()) {
+        wdTailorAsked = key;
+        console.log('[ATS Tailor] Workday: nothing tailored for this job yet; tailoring it from the application.');
+        triggerPopupExtractApply({ workdayApplication: true });
+      }
+      const page = location.pathname + '|' + ((document.querySelector('[data-automation-id="progressBarActiveStep"]') || {}).textContent || '');
+      if (page !== wdTriesPage) { wdTriesPage = page; wdTries = 0; }
+      if (wdState === 'missing' && wdTries < 4) {
+        wdTries++;
+        try { if (window.JGLazy) window.JGLazy.working(true); } catch (x) {}
+        window.__JG_FILE_ATTACH_AUTHORISED__ = true;
+        let r;
+        try { r = await W.uploadOnly({}); } finally { window.__JG_FILE_ATTACH_AUTHORISED__ = false; }
+        wdState = await W.filesInPlace({});
+        console.log('[ATS Tailor] Workday upload step: tailored files', wdState === 'ok' ? 'in place' : 'not confirmed', JSON.stringify(r && r.attached || {}));
+        if (wdState === 'ok') updateBanner(r && r.attached && r.attached.cover ? 'Your tailored CV and cover letter are attached.' : 'Your tailored CV is attached. This upload takes one file, so the cover letter could not go in.', 'success');
+      }
+      if (wdState === 'ok' || wdMayGo()) {
+        if (wdHeld || wdUploadStep()) wdRelease();
+      } else if (wdUploadStep() && wdState !== 'no-field') {
+        // The page stays marked while it waits, so LazyApply's Submit waits too.
+        try { if (window.JGLazy) window.JGLazy.working(true); } catch (x) {}
+      }
+    } catch (e) {
+      console.warn('[ATS Tailor] Workday upload watch:', e && e.message);
+    } finally { wdBusy = false; }
+  }
+  function wdWatch() {
+    if (wdWatchOn) return;
+    wdWatchOn = true;
+    window.addEventListener('click', wdHoldNext, true);
+    setInterval(wdTick, 1500);
+  }
+
   // ============ INIT - AUTO-DETECT AND TAILOR ============
   
   // Open popup and trigger Extract & Apply Keywords button automatically
@@ -3865,7 +3963,9 @@
     const nextStep = !!(how && how.nextStep);
     if (!(await autoRunAllowed())) return; // only ever unprompted
     if (!looksLikeJobPage()) return;   // see looksLikeJobPage
-    if (inWorkdayApplication()) return; // tailored on the ad, not each step
+    // Tailored on the ad, not on each step, unless nothing was made for this
+    // job (LazyApply pressed Apply before Job Genie had begun: wdWatch below).
+    if (inWorkdayApplication() && !(how && how.workdayApplication)) return;
     // With the platform's own feed where it has one (Oracle, Workday,
     // Greenhouse): the page alone gave "JPMC Candidate Experience page"
     // as the employer, which reached the cover letter.
@@ -4019,6 +4119,7 @@
     // The ad goes through the same pipeline as every other job. Inside the
     // application nothing is tailored again: the CV and letter made for
     // this job are uploaded by the Workday engine at My Experience.
+    if (isWorkdayHost()) wdWatch();
     if (inWorkdayApplication()) {
       updateBanner('Workday application: your tailored CV and cover letter go in at the My Experience step.', 'info');
       return;

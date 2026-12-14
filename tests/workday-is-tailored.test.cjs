@@ -58,7 +58,9 @@ t('not Workday: no key', K.workdayJobKey('https://boards.greenhouse.io/acme/jobs
   // Tailoring is allowed on Workday again, everywhere it was refused.
   const C = read('content.js'), P = read('popup.js'), B = read('bulk-runner.js'), S = read('workday-steps.js'), E = read('workday-engine.js'), BG = read('background.js');
   t('no "autofill only" left on the page', !/autofill only/i.test(C), 'still there');
-  t('the page tailors the ad, not each step of the form', /if \(!opts\.manual && inWorkdayApplication\(\)\)/.test(C) && /if \(inWorkdayApplication\(\)\) return;/.test(C), 'missing');
+  t('the page tailors the ad, not each step of the form', /if \(!opts\.manual && inWorkdayApplication\(\)\)/.test(C) && /if \(inWorkdayApplication\(\) && !\(how && how\.workdayApplication\)\) return;/.test(C), 'missing');
+  // ...except a job nothing was made for (LazyApply pressed Apply first, 14 Dec 2026).
+  t('...unless nothing was kept for this job while another tool fills', /wdTailorAsked !== key && !jgBusyNow\(\)/.test(C) && /triggerPopupExtractApply\(\{ workdayApplication: true \}\)/.test(C), 'missing');
   t('the page keeps this job\'s files for My Experience', /await keepWorkdayDocs\(currentJobUrl, cvTextOut, coverTextOut/.test(C), 'missing');
   t('the popup no longer refuses Workday', !/_onWorkday|workday-autofill-only/.test(P), 'still there');
   t('the popup keeps this job\'s files after tailoring', /await this\._keepWorkdayDocs\(\);/.test(P) && /saveWorkdayDocs\(url/.test(P), 'missing');

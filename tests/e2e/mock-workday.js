@@ -525,7 +525,7 @@ function Wizard({ data, setData, step, setStep, files, setFiles, onSubmit }) {
 
 function App() {
   const [route, setRoute] = useState(new URLSearchParams(location.search).get("start") || "job");
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(Number(new URLSearchParams(location.search).get("step")) || 0);
   const [files, setFiles] = useState([]);
   const [data, setData] = useState({ work: PARSED_WORK.map((w) => ({ ...w, k: nextId() })), edu: [] });
   window.__mock = { route, step, data, files };

@@ -784,6 +784,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then((r) => sendResponse({ working: !!(r && r[0] && r[0].result) }), () => sendResponse({ working: false }));
     return true;
   }
+  // The Workday engine's upload step, for a Workday application another
+  // tool is filling (content.js wdWatch). It is otherwise loaded only with
+  // "Fill application forms automatically" on, or by Apply for me.
+  if (message.action === 'JG_WD_ENGINE') {
+    const tabId = sender && sender.tab && sender.tab.id;
+    if (!tabId) { sendResponse({ ok: false }); return true; }
+    chrome.scripting.executeScript({ target: { tabId, frameIds: [sender.frameId || 0] }, files: ['workday-engine.js', 'workday-steps.js'] })
+      .then(() => sendResponse({ ok: true }), (e) => sendResponse({ ok: false, error: e && e.message }));
+    return true;
+  }
   if (message.action === 'JG_LAZY_ASK') {
     const tabId = sender && sender.tab && sender.tab.id;
     if (!tabId) { sendResponse({ running: false }); return true; }

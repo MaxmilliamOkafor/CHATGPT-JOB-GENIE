@@ -1052,6 +1052,49 @@
       company: own.company || saved.company || '', location: own.location || saved.location || '' }) });
   }
 
+  // THE TAILORED FILES WHILE ANOTHER TOOL FILLS (14 Dec 2026, Ferrovial Risk
+  // Manager, LazyApply job 28 of 476): My Experience held LazyApply's stored
+  // "Maxmilliam_Okafor_CV.pdf" twice and no cover letter, because step()
+  // stands aside for LazyApply. Only the files are handled here: the tailored
+  // CV and letter replace whatever else is in the upload, no field is typed.
+  function wantedFiles(o) {
+    const files = o && o.docs && Array.isArray(o.docs.files) ? o.docs.files.filter((f) => f && f.base64 && f.name) : [];
+    const cv = files.find((f) => f.kind === 'cv') || null;
+    return { cv, cl: cv ? files.find((f) => f.kind === 'cover') || null : null };
+  }
+  const uploadedHere = () => {
+    const d = D();
+    const items = d.qa('[data-automation-id="file-upload-item"]').filter(d.isVisible);
+    const names = (items.length ? items : d.qa(d.sel('fileUploaded')).filter(d.isVisible)).map((el) => ((d.text(el).match(/[^\s\/\\]+\.(?:pdf|docx?|rtf|txt|odt|pages)\b/i) || [])[0] || '').toLowerCase()).filter(Boolean);
+    return names;
+  };
+  /** 'none' (no files kept for this job), 'no-field', 'ok' or 'missing'. */
+  async function filesInPlace(o) {
+    if (!isWizard()) return 'no-field';
+    const d = D();
+    const inputs = d.qa(d.sel('fileInput') + ', input[type="file"]');
+    if (!inputs.length) return 'no-field';
+    const { cv, cl } = wantedFiles(await withJobDocs(o || {}));
+    if (!cv) return 'none';
+    const have = uploadedHere();
+    const want = [cv, cl].filter(Boolean).map((f) => f.name.toLowerCase());
+    // The letter goes in only where there is room for it (its own field, or
+    // one field taking several files).
+    const room = inputs.length > 1 || inputs.some((i) => i.multiple);
+    const need = room ? want : want.slice(0, 1);
+    return need.every((n) => have.includes(n)) && have.every((n) => want.includes(n)) ? 'ok' : 'missing';
+  }
+  async function uploadOnly(o) {
+    if (!isWizard()) return { state: 'no-field' };
+    o = await withJobDocs(o || {});
+    if (!wantedFiles(o).cv) return { state: 'none' };
+    const d = D();
+    if (!d.qa(d.sel('fileInput') + ', input[type="file"]').length) return { state: 'no-field' };
+    const ctx = newCtx(o, { P: {}, ask: () => '' });
+    await uploadDocuments(ctx);
+    return { state: ctx.flags.length ? 'needs-you' : 'done', attached: ctx.attached, flags: ctx.flags };
+  }
+
   async function step(o) {
     if (global.JGLazy && global.JGLazy.running()) return { state: 'needs-you', filled: 0, reason: 'LazyApply is filling this application.' };
     o = await withJobDocs(o);
@@ -1173,5 +1216,5 @@
     return null;
   }
 
-  global.JGWorkday = { __v: 1, clickNext, skillFits, onAccountStep, plainBullet, degreeKind, degreeForms, withJobDocs, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, closestEeoOption, citizenshipStatusOption, citizenshipCountry, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
+  global.JGWorkday = { __v: 1, uploadOnly, filesInPlace, clickNext, skillFits, onAccountStep, plainBullet, degreeKind, degreeForms, withJobDocs, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, closestEeoOption, citizenshipStatusOption, citizenshipCountry, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
 })(typeof window !== 'undefined' ? window : globalThis);
