@@ -447,6 +447,20 @@
           jobId: viaApi.jobId || info.jobId,
           _via: 'platform-api',
         });
+      }
+      // THE POSTING'S OWN IDS (SmartRecruiters Easy Apply, Primark, 14 Dec
+      // 2026): the follow-up went out with no company and no job ID because
+      // the one-click form's address carries only a uuid. Whatever the
+      // feed says identifies the job is kept, whichever text was longer.
+      if (viaApi) {
+        info = Object.assign({}, info, {
+          company: info.company || viaApi.company,
+          siteJobId: viaApi.jobId || '',
+          siteReference: viaApi.reference || '',
+          sitePostingUrl: viaApi.postingUrl || '',
+        });
+      }
+      if (viaApi && info._via === 'platform-api') {
         // Workday says, per tenant, whether it will parse the CV at all
         // once the user has made an account. Worth knowing before they
         // do, since making the account is the cost.

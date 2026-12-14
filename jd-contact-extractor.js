@@ -263,12 +263,15 @@
     const lines = [];
     if (d.title) lines.push('Role: ' + d.title);
     if (d.jobId) lines.push('Job ID: ' + d.jobId);
+    if (d.reference && String(d.reference).toLowerCase() !== String(d.jobId || '').toLowerCase()) lines.push('Reference: ' + d.reference);
     if (d.location) lines.push('Location: ' + d.location);
     if (d.department) lines.push('Team: ' + d.department);
     // The posting, not the form you applied through: Workday's
     // ".../Senior-Data-Platform-Engineer_JR0156682/apply/applyManually"
     // opens a sign-in for the recruiter (McKesson, 13 Dec 2026).
-    if (d.url) lines.push('Posting: ' + String(d.url).split('#')[0].replace(/(myworkday(?:jobs|site)?(?:-impl)?\.com\/.*?\/job\/[^?#]*?)\/apply(?:\/[^?#]*)?(?=[?#]|$)/i, '$1'));
+    // The ad the feed names, not SmartRecruiters' one-click form.
+    if (d.postingUrl) lines.push('Posting: ' + String(d.postingUrl).split('#')[0]);
+    else if (d.url) lines.push('Posting: ' + String(d.url).split('#')[0].replace(/(myworkday(?:jobs|site)?(?:-impl)?\.com\/.*?\/job\/[^?#]*?)\/apply(?:\/[^?#]*)?(?=[?#]|$)/i, '$1'));
     return lines;
   }
 
@@ -378,7 +381,10 @@
       email: best ? best.email : '',
       emailSource: best ? (best.source || 'job-description') : '',
       allEmails: found.map((f) => f.email).slice(0, 5),
-      jobId: extractJobId(jdText, url) || (harvested && harvested.jobId) || '',
+      // The job site's own posting ID outranks a number read off the page.
+      jobId: String(opts.jobId || '').trim() || extractJobId(jdText, url) || (harvested && harvested.jobId) || '',
+      reference: String(opts.reference || '').trim(),
+      postingUrl: /^https:\/\//i.test(String(opts.postingUrl || '')) ? String(opts.postingUrl) : '',
       contactName: best?.contactName || harvestedName,
       contactEvidence: best?.context || '',
       contactRelevance: best?.relevance || '',
