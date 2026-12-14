@@ -11,7 +11,7 @@ global.chrome = { runtime: { getManifest: () => JSON.parse(fs.readFileSync(path.
 global.ATSPlatforms = require(path.join(DIR, 'ats-platforms.js'));
 const App = eval('(class { ' + method('followupNotOurs') + '\n' + method('embeddedJobForm') + '\n' + method('supportedJobSite') + ' })');
 const app = new App();
-const docs = { cvDocx: 'UEsD', coverDocx: 'UEsD', coverLetter: 'Dear Hiring Team,' };
+const docs = { cvPdf: 'JVBER', coverPdf: 'JVBER', coverLetter: 'Dear Hiring Team,' };
 const gh = { url: 'https://job-boards.greenhouse.io/alarmcom/jobs/8822832002', title: 'Risk Analyst' };
 
 app.generatedDocuments = docs;
@@ -26,9 +26,9 @@ for (const u of ['https://acme.wd5.myworkdayjobs.com/en-US/External/job/Dublin/R
   t('supported: ' + u, app.followupNotOurs({ url: u }) === '');
 for (const u of ['https://www.bbc.co.uk/news', 'https://www.amazon.com/dp/B00X', 'https://evil-lever.co.example.com/jobs/1'])
   t('not a supported job site: ' + u, /not on a job site Job Genie supports/.test(app.followupNotOurs({ url: u })));
-app.generatedDocuments = { cvDocx: 'UEsD' };
+app.generatedDocuments = { cvPdf: 'JVBER' };
 t('no cover letter generated: no', /no tailored cover letter/.test(app.followupNotOurs(gh)));
-app.generatedDocuments = { coverDocx: 'UEsD' };
+app.generatedDocuments = { coverPdf: 'JVBER' };
 t('no CV generated: no', /no tailored CV/.test(app.followupNotOurs(gh)));
 app.generatedDocuments = docs; app._followupFiles = [{ filename: 'cv.pdf', base64: 'x' }];
 t('applied with your uploaded CV, not tailored: no', /did not tailor/.test(app.followupNotOurs(gh)));

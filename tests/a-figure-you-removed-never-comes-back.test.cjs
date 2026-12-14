@@ -67,7 +67,7 @@ t('a plain bullet is left alone', CP.claimPadding('Led the IFRS 9 staging criter
 const content = fs.readFileSync(path.join(DIR, 'content.js'), 'utf8');
 t('the on-page tailoring filters what it sends too', /RecruiterAudit\.workOnlyMoney\(p\.cover_letter/.test(content) && /RecruiterAudit\.workOnlyMoney\(Array\.isArray\(p\.achievements\)/.test(content), 'missing');
 t('the on-page tailoring runs the same check before the files are built', /RecruiterAudit\.inventedNumberAudit\(cvTextOut, coverTextOut/.test(content)
-  && content.indexOf('RecruiterAudit.inventedNumberAudit(cvTextOut') < content.indexOf('DocxGenerator.fromCvText(cvTextOut'), 'missing or after the DOCX');
+  && content.indexOf('RecruiterAudit.inventedNumberAudit(cvTextOut') < content.indexOf('pdfB64FromText(cvTextOut'), 'missing or after the PDF');
 
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
 process.exit(FAIL ? 1 : 0);

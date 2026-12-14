@@ -34,7 +34,7 @@
   // Icon-only buttons: the word the icon stood for.
   const WORDS = {
     downloadCv: 'PDF', downloadCvText: 'Text', downloadCover: 'PDF', downloadCoverText: 'Text',
-    copyCoverageBtn: 'Copy', editJobTitle: 'Edit', downloadCvDocx: 'Word', downloadCoverDocx: 'Word',
+    copyCoverageBtn: 'Copy', editJobTitle: 'Edit',
   };
   function labelIconButtons() {
     for (const [id, word] of Object.entries(WORDS)) {

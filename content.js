@@ -539,8 +539,7 @@
   let coverFile = null;
   let coverLetterText = '';
   // The reviewed plain text behind each file, kept so a field that
-  // refuses DOCX can be given the SAME document as a PDF or as plain
-  // text rather than nothing at all.
+  // the PDF is built from is the reviewed one.
   let cvPlainText = '';
   let hasTriggeredTailor = false;
   let tailoringInProgress = false;
@@ -942,30 +941,25 @@
     // Read-only scan: reports which REQUIRED fields are still empty so the
     // user never submits an incomplete application (a top cause of silent
     // rejection). Never fills or submits.
-    // ============ SET ATTACH PAYLOAD (DOCX is the only attach format) ============
-    // Popup pushes this after tailoring. Both CV and cover letter are
-    // attached as DOCX -- it's the format ATS portals parse most
-    // reliably AND the file recruiters actually open. PDF is accepted
-    // as a fallback only when the DOCX hasn't been built yet.
+    // ============ SET ATTACH PAYLOAD (PDF only, every site) ============
+    // Popup pushes this after tailoring. The CV and cover letter go to
+    // every job site as PDF and only as PDF (Max, 14 Dec 2026): no Word
+    // copy and no plain-text copy is ever uploaded.
     if (message.action === 'JG_SET_ATTACH_PAYLOAD') {
       if (madeForAnotherJob(message.jobUrl)) {
         sendResponse({ ok: false, reason: 'job-changed', error: 'This page now shows a different job, so files made for the previous one were not attached.' });
         return true;
       }
       try {
-        // CV: DOCX base64 -> build DOCX from text -> PDF fallback
-        const cvF = message.cvDocx
-          ? createDocxFile(message.cvDocx, message.cvDocxFileName || 'Resume.docx')
-          : (buildDocxFileFromText(message.cvText || '', message.cvFileName, 'cv')
-             || (message.cvPdf ? createPDFFile(message.cvPdf, message.cvFileName || 'Resume.pdf') : null));
+        // CV: the popup's PDF, else a PDF built from the same text.
+        const cvF = createPDFFile(message.cvPdf, message.cvFileName || 'Resume.pdf')
+          || buildPdfFileFromText(message.cvText || '', message.cvFileName || 'Resume');
         cvFile = cvF; filesLoaded = !!cvF;
         if (message.cvText) cvPlainText = message.cvText;
         if (message.coverText) coverLetterText = message.coverText;
         // Cover letter: same priority
-        const coF = message.coverDocx
-          ? createDocxFile(message.coverDocx, message.coverDocxFileName || 'Cover_Letter.docx')
-          : (buildDocxFileFromText(message.coverText || '', message.coverFileName, 'cover')
-             || (message.coverPdf ? createPDFFile(message.coverPdf, message.coverFileName || 'Cover_Letter.pdf') : null));
+        const coF = createPDFFile(message.coverPdf, message.coverFileName || 'Cover_Letter.pdf')
+          || buildPdfFileFromText(message.coverText || '', message.coverFileName || 'Cover_Letter');
         coverFile = coF;
         console.log('[ATS Tailor] Attach payload set -- CV:', cvFile && cvFile.name,
           '| Cover:', coverFile && coverFile.name);
@@ -1326,13 +1320,12 @@
               }
             });
             
-            // DOCX-first: build from the tailored TEXT (ATS-best, the
-            // file recruiters open); fall back to the generated PDF only
-            // if the DOCX build isn't possible.
-            cvFile = buildDocxFileFromText(typeof tailoredCV === 'string' ? tailoredCV : '', pdfResult.cv.filename, 'cv')
+            // PDF only: built from the tailored TEXT, the generated PDF
+            // when there is no text to build from.
+            cvFile = buildPdfFileFromText(typeof tailoredCV === 'string' ? tailoredCV : '', pdfResult.cv.filename || 'Resume')
               || createPDFFile(pdfResult.cv.base64 || pdfResult.cv, pdfResult.cv.filename || 'Resume.pdf');
             const _coverTxt = (typeof coverContent !== 'undefined' && coverContent && coverContent.text) ? coverContent.text : '';
-            coverFile = (_coverTxt && buildDocxFileFromText(_coverTxt, pdfResult.cover && pdfResult.cover.filename, 'cover'))
+            coverFile = (_coverTxt && buildPdfFileFromText(_coverTxt, (pdfResult.cover && pdfResult.cover.filename) || 'Cover_Letter'))
               || (pdfResult.cover ? createPDFFile(pdfResult.cover.base64 || pdfResult.cover, pdfResult.cover.filename || 'Cover_Letter.pdf') : null);
             filesLoaded = !!cvFile;
             if (typeof tailoredCV === 'string' && tailoredCV) cvPlainText = tailoredCV;
@@ -1409,16 +1402,16 @@
 
       (async () => {
         try {
-          const { type, docx, pdf, text, filename, file: given } = message;
+          const { type, text, filename, file: given } = message;
+          const pdf = message.pdf || message.pdfB64 || null;
 
-          if (!docx && !pdf && !text && !(given && given.base64)) {
+          if (!pdf && !text && !(given && given.base64)) {
             sendResponse({ success: false, message: 'No document data provided' });
             return;
           }
 
-          // Build the file -- DOCX always preferred. Priority:
-          // pre-built DOCX base64 -> build DOCX on the spot from text ->
-          // PDF only as a last resort when there is no text to build from.
+          // The file is a PDF (Max, 14 Dec 2026): the popup's PDF, else
+          // one built from the text. Your own uploaded CV goes as it is.
           let file = null;
           // A file as it is, in its own format: the CV uploaded on the website.
           if (given && given.base64) {
@@ -1428,13 +1421,11 @@
               for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
               file = new File([bytes], given.name || 'CV', { type: given.mime || 'application/octet-stream', lastModified: Date.now() });
             } catch (e) { file = null; }
-          } else if (docx) {
-            file = createDocxFile(docx, filename || `${type}.docx`);
-          } else if (text) {
-            file = buildDocxFileFromText(text, filename, type === 'cover' ? 'cover' : 'cv');
+          } else if (pdf) {
+            file = createPDFFile(pdf, message.pdfName || filename || `${type}.pdf`);
           }
-          if (!file && pdf) {
-            file = createPDFFile(pdf, filename || `${type}.pdf`);
+          if (!file && text) {
+            file = buildPdfFileFromText(text, message.pdfName || filename || (type === 'cover' ? 'Cover_Letter' : 'Resume'));
           }
           if (!file) {
             sendResponse({ success: false, message: 'Failed to create document file' });
@@ -1451,7 +1442,7 @@
             const order = given ? { file, alternatives: [] } : pdfFirst(file, text || '');
             let result = await window.JobGenieAttachments.replace({
               doc: document, file: order.file, kind: type, matches: type === 'cv' ? isCVField : isCoverField,
-              alternatives: given ? alternativeFiles(text || '', file.name) : order.alternatives,
+              alternatives: order.alternatives,
             });
             // No upload field for the cover letter means the form wants
             // it typed. See pasteCoverLetterText.
@@ -1692,7 +1683,7 @@
         const elapsed = Math.round(performance.now() - start);
         console.log(`[ATS Workday TOP1] ✅ Pipeline complete in ${elapsed}ms, score: ${result.matchScore}%`);
         
-        // Store generated files -- DOCX-first from tailored text.
+        // Store generated files -- PDF only, from the tailored text.
         if (result.success && result.cvPDF) {
           let _cvTxt = result.tailoredResume || result.tailoredCV || result.cvText || '';
           const _covTxt = result.tailoredCoverLetter || result.coverLetter || '';
@@ -1708,9 +1699,10 @@
               }
             }
           } catch (e) {}
-          cvFile = buildDocxFileFromText(_cvTxt, result.cvPDF.filename, 'cv')
+          cvFile = buildPdfFileFromText(_cvTxt, result.cvPDF.filename || 'Resume')
             || createPDFFile(result.cvPDF.base64 || result.cvPDF, result.cvPDF.filename || 'Resume.pdf');
-          coverFile = buildDocxFileFromText(_covTxt, result.coverPDF?.filename || 'Cover_Letter.docx', 'cover');
+          coverFile = buildPdfFileFromText(_covTxt, result.coverPDF?.filename || 'Cover_Letter')
+            || (result.coverPDF ? createPDFFile(result.coverPDF.base64 || result.coverPDF, result.coverPDF.filename || 'Cover_Letter.pdf') : null);
           filesLoaded = !!cvFile;
           if (_cvTxt) cvPlainText = _cvTxt;
           if (_covTxt) coverLetterText = _covTxt;
@@ -1982,52 +1974,26 @@
   }
 
   // ============ PDF FILE CREATION ============
+  // A PDF file from base64, or null when the bytes are not a PDF.
   function createPDFFile(base64, name) {
-    // Legacy callers must never attach a stale PDF. Regenerate DOCX from text.
-    return null;
-  }
-
-  function createDocxFile(base64, name) {
     return createBlobFile(
       base64,
-      String(name || 'Document').replace(/\.(pdf|docx|txt)$/i, '') + '.docx',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+      String(name || 'Document').replace(/\.(pdf|docx?|txt)$/i, '') + '.pdf',
+      'application/pdf'
     );
   }
 
-  // Build a DOCX File ON THE SPOT from CV/cover plain text using the
-  // DocxGenerator that is loaded as a content script on ATS hosts. This
-  // is the last-resort guarantee that a CV/cover always attaches as DOCX
-  // even if the popup never passed pre-built base64 (stale storage,
-  // older cached payload, etc.).
-  function buildDocxFileFromText(text, name, kind) {
-    try {
-      if (!text || typeof DocxGenerator === 'undefined') return null;
-      const fn = kind === 'cover' ? DocxGenerator.fromCoverLetterText : DocxGenerator.fromCvText;
-      if (typeof fn !== 'function') return null;
-      const baseName = (name || (kind === 'cover' ? 'Cover_Letter' : 'Resume')).replace(/\.(pdf|docx|txt)$/i, '');
-      const result = fn(text, { name: baseName, filename: `${baseName}.docx` });
-      if (result && result.success && result.base64) {
-        return createDocxFile(result.base64, result.filename || `${baseName}.docx`);
-      }
-    } catch (e) {
-      console.warn('[ATS Tailor] on-the-spot DOCX build failed:', e && e.message);
-    }
-    return null;
+  // base64 of a PDF built from the text, or null.
+  function pdfB64FromText(text, name) {
+    const f = buildPdfFileFromText(text, name);
+    if (!f || !f._jgBinary) return null;
+    try { return btoa(f._jgBinary); } catch (e) { return null; }
   }
 
-  // ============ WHEN THE FORM WILL NOT TAKE A DOCX ============
+  // ============ THE PDF, BUILT FROM THE REVIEWED TEXT ============
   //
-  // A meaningful number of employers publish accept=".pdf" on the
-  // resume field. Until now that ended the run with "This upload field
-  // does not accept DOCX", and the applicant had to leave the page,
-  // find the file, convert it and come back -- for a document the
-  // extension was already holding in full.
-  //
-  // Both fallbacks are built from the SAME reviewed text as the DOCX,
-  // so nothing can drift between the format the employer takes and the
-  // one that was reviewed. DOCX stays first in every list; these are
-  // only ever reached when the field refuses it.
+  // Every CV and cover letter goes to a job site as this PDF (Max,
+  // 14 Dec 2026), built from the same reviewed text the popup shows.
   function buildPdfFileFromText(text, name) {
     try {
       if (!text || typeof TextPdf === 'undefined') return null;
@@ -2047,49 +2013,26 @@
       const bytes = new Uint8Array(pdf.length);
       for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xff;
       const baseName = String(name || 'Document').replace(/\.(pdf|docx|txt)$/i, '');
-      return new File([bytes], baseName + '.pdf', { type: 'application/pdf' });
+      const f = new File([bytes], baseName + '.pdf', { type: 'application/pdf' });
+      try { Object.defineProperty(f, '_jgBinary', { value: pdf }); } catch (e) {}
+      return f;
     } catch (e) {
       console.warn('[ATS Tailor] PDF fallback build failed:', e && e.message);
       return null;
     }
   }
 
-  function buildTxtFileFromText(text, name) {
-    try {
-      if (!text || !String(text).trim()) return null;
-      const baseName = String(name || 'Document').replace(/\.(pdf|docx|txt)$/i, '');
-      return new File([String(text)], baseName + '.txt', { type: 'text/plain' });
-    } catch (e) {
-      return null;
-    }
-  }
-
-  // ============ PDF FIRST (25 Nov) ============
+  // ============ PDF ONLY (Max, 14 Dec 2026) ============
   //
-  // Almost every upload field takes a PDF and some take nothing else,
-  // while a field that takes only Word is rare. So a tailored CV or
-  // letter goes to the form as a PDF built from its reviewed text, with
-  // the DOCX next and plain text last, for a field that refuses the PDF.
-  // A file of your own (the CV uploaded on the website) goes as it is.
+  // A tailored CV or letter goes to the form as a PDF and nothing else:
+  // no Word copy and no plain-text copy behind it. A field that refuses
+  // PDF is left for you, with a message saying so. A file of your own
+  // (the CV uploaded on the website) goes as it is.
   function pdfFirst(file, text) {
     if (!file) return { file, alternatives: [] };
-    if (!text || !String(text).trim() || !/\.docx$/i.test(file.name || '')) {
-      return { file, alternatives: alternativeFiles(text || '', file.name) };
-    }
+    if (/\.pdf$/i.test(file.name || '') || !text || !String(text).trim()) return { file, alternatives: [] };
     const pdf = buildPdfFileFromText(text, file.name);
-    if (!pdf) return { file, alternatives: alternativeFiles(text, file.name) };
-    const txt = buildTxtFileFromText(text, file.name);
-    return { file: pdf, alternatives: [file].concat(txt ? [txt] : []) };
-  }
-
-  /** The formats a stricter field might accept instead. */
-  function alternativeFiles(text, name) {
-    const out = [];
-    const pdf = buildPdfFileFromText(text, name);
-    if (pdf) out.push(pdf);
-    const txt = buildTxtFileFromText(text, name);
-    if (txt) out.push(txt);
-    return out;
+    return { file: pdf || file, alternatives: [] };
   }
 
   function createBlobFile(base64, name, mime) {
@@ -2102,7 +2045,8 @@
       }
 
       const byteString = atob(data);
-      if (!byteString.startsWith('PK\x03\x04')) return null;
+      const magic = mime === 'application/pdf' ? '%PDF' : 'PK\x03\x04';
+      if (!byteString.startsWith(magic)) return null;
       const buffer = new ArrayBuffer(byteString.length);
       const view = new Uint8Array(buffer);
       for (let i = 0; i < byteString.length; i++) {
@@ -2113,7 +2057,7 @@
       console.log(`[ATS Tailor] Created ${mime}: ${name} (${file.size} bytes)`);
       return file;
     } catch (e) {
-      console.error('[ATS Tailor] PDF creation failed:', e);
+      console.error('[ATS Tailor] file creation failed:', e);
       return null;
     }
   }
@@ -2538,9 +2482,8 @@
     }
   }
 
-  // The file a field gets in the fast loops: the PDF first, the DOCX for
-  // a field that takes only Word (see pdfFirst). Built once per document,
-  // not on every pass.
+  // The file a field gets in the fast loops: the PDF (see pdfFirst).
+  // Built once per document, not on every pass.
   const _orderMemo = { cv: null, cover: null };
   function fileFor(input, kind) {
     const src = kind === 'cv' ? cvFile : coverFile;
@@ -2574,8 +2517,10 @@
       if (!target) return false;
 
       try {
+        const wdFile = fileFor(target, 'cv');
+        if (!wdFile) return false;
         const dt = new DataTransfer();
-        dt.items.add(cvFile);
+        dt.items.add(wdFile);
         target.dataset.jgAttachOk = '1'; // mark for watchdog so it doesn't clear our write
         target.files = dt.files;
         fireEvents(target);
@@ -3359,10 +3304,9 @@
         ? DocxGenerator.buildFileBase(p.first_name, p.last_name, jobTitleForName)
         : (`${(p.first_name || '').trim()}_${(p.last_name || '').trim()}`.replace(/\s+/g, '_') || 'Applicant');
 
-      // Build DOCX from the tailored TEXT right here so the attach loop
-      // attaches DOCX (not the backend PDF). DocxGenerator is loaded as a
-      // content script on ATS hosts. This is the content-script auto-flow
-      // equivalent of the popup's buildDocxArtifact.
+      // Build the PDF from the final tailored TEXT right here, so the
+      // attach loop sends that PDF, not the backend's draft. This is the
+      // content-script auto-flow equivalent of the popup's buildDocxArtifact.
       let cvTextOut = result.tailoredResume || '';
       let coverTextOut = result.tailoredCoverLetter || result.coverLetter || '';
       // EVERY FIGURE IS ONE YOU GAVE, here as in the popup. This path never
@@ -3441,20 +3385,14 @@
           }
         }
       } catch (e) {}
-      let cvDocxB64 = null, cvDocxName = null, coverDocxB64 = null, coverDocxName = null;
+      // PDF only (Max, 14 Dec 2026), built from the final text.
+      const cvPdfName = `${fallbackName}_CV.pdf`, coverPdfName = `${fallbackName}_Cover_Letter.pdf`;
+      let cvPdfB64 = null, coverPdfB64 = null;
       try {
-        if (typeof DocxGenerator !== 'undefined') {
-          if (cvTextOut && DocxGenerator.fromCvText) {
-            const d = DocxGenerator.fromCvText(cvTextOut, { name: `${fallbackName}_CV`, filename: `${fallbackName}_CV.docx` });
-            if (d && d.success) { cvDocxB64 = d.base64; cvDocxName = d.filename; }
-          }
-          if (coverTextOut && DocxGenerator.fromCoverLetterText) {
-            const d = DocxGenerator.fromCoverLetterText(coverTextOut, { name: `${fallbackName}_Cover_Letter`, filename: `${fallbackName}_Cover_Letter.docx` });
-            if (d && d.success) { coverDocxB64 = d.base64; coverDocxName = d.filename; }
-          }
-        }
+        cvPdfB64 = (cvTextOut && pdfB64FromText(cvTextOut, cvPdfName)) || result.resumePdf || null;
+        coverPdfB64 = (coverTextOut && pdfB64FromText(coverTextOut, coverPdfName)) || result.coverLetterPdf || null;
       } catch (e) {
-        console.warn('[ATS Tailor] auto-flow DOCX build failed:', e && e.message);
+        console.warn('[ATS Tailor] auto-flow PDF build failed:', e && e.message);
       }
       // The website's Documents page shows the text these files were built from.
       if (typeof DocumentSync !== 'undefined' && jobInfo) {
@@ -3467,27 +3405,19 @@
           // The job these files belong to: nothing attaches them anywhere else.
           jg_files_job_key: runKey,
           jg_files_job_url: currentJobUrl,
-          cvPDF: result.resumePdf,
-          coverPDF: result.coverLetterPdf,
+          cvPDF: cvPdfB64,
+          coverPDF: coverPdfB64,
           cvText: cvTextOut,
           coverLetterText: coverTextOut,
-          cvDocx: cvDocxB64,
-          cvDocxFileName: cvDocxName,
-          coverDocx: coverDocxB64,
-          coverDocxFileName: coverDocxName,
-          cvFileName: cvDocxName || `${fallbackName}_CV.docx`,
-          coverFileName: coverDocxName || `${fallbackName}_Cover_Letter.docx`,
+          cvFileName: cvPdfName,
+          coverFileName: coverPdfName,
           ats_lastGeneratedDocuments: {
             cv: result.tailoredResume,
             coverLetter: result.tailoredCoverLetter || result.coverLetter,
-            cvPdf: result.resumePdf,
-            coverPdf: result.coverLetterPdf,
-            cvDocx: cvDocxB64,
-            cvDocxFileName: cvDocxName,
-            coverDocx: coverDocxB64,
-            coverDocxFileName: coverDocxName,
-            cvFileName: cvDocxName || `${fallbackName}_CV.docx`,
-            coverFileName: coverDocxName || `${fallbackName}_Cover_Letter.docx`,
+            cvPdf: cvPdfB64,
+            coverPdf: coverPdfB64,
+            cvFileName: cvPdfName,
+            coverFileName: coverPdfName,
             matchScore: result.matchScore || 0,
           }
         }, resolve);
@@ -3507,11 +3437,10 @@
       // same time may already have replaced the shared stored copy.
       loadFilesAndStart({
         jg_files_job_key: runKey,
-        cvDocx: cvDocxB64, cvDocxFileName: cvDocxName,
-        coverDocx: coverDocxB64, coverDocxFileName: coverDocxName,
+        cvPDF: cvPdfB64, coverPDF: coverPdfB64,
         cvText: cvTextOut, coverLetterText: coverTextOut,
-        cvFileName: cvDocxName || `${fallbackName}_CV.docx`,
-        coverFileName: coverDocxName || `${fallbackName}_Cover_Letter.docx`,
+        cvFileName: cvPdfName,
+        coverFileName: coverPdfName,
       });
 
     } catch (error) {
@@ -3869,7 +3798,7 @@
     const release = () => { if (!released) { released = true; filesPending = Math.max(0, filesPending - 1); } };
     setTimeout(release, 90000);   // never held for ever by a read that did not answer
     const read = (cb) => (given ? cb(given) : chrome.storage.local.get([
-      'cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName',
+      'cvPDF', 'coverPDF',
       'cvText', 'coverLetterText', 'cvFileName', 'coverFileName', 'jg_files_job_key',
     ], cb));
     read(async (data) => { try {
@@ -3884,11 +3813,11 @@
         autoTailorDocuments({ manual: true });
         return;
       }
-      // Rebuild invalid or absent DOCX payloads from this payload's text only.
-      cvFile = createDocxFile(data.cvDocx, data.cvDocxFileName || 'Tailored_Resume.docx')
-        || buildDocxFileFromText(data.cvText || '', data.cvFileName, 'cv');
-      coverFile = createDocxFile(data.coverDocx, data.coverDocxFileName || 'Tailored_Cover_Letter.docx')
-        || buildDocxFileFromText(data.coverLetterText || '', data.coverFileName, 'cover');
+      // PDF only: built from this payload's text, its stored PDF otherwise.
+      cvFile = buildPdfFileFromText(data.cvText || '', data.cvFileName || 'Tailored_Resume')
+        || createPDFFile(data.cvPDF, data.cvFileName || 'Tailored_Resume.pdf');
+      coverFile = buildPdfFileFromText(data.coverLetterText || '', data.coverFileName || 'Tailored_Cover_Letter')
+        || createPDFFile(data.coverPDF, data.coverFileName || 'Tailored_Cover_Letter.pdf');
       coverLetterText = data.coverLetterText || '';
       cvPlainText = data.cvText || '';
       filesLoaded = !!cvFile;
@@ -4233,10 +4162,11 @@
       }
       
       if (pdfResult?.cv) {
-        // Store and attach files -- DOCX-first from the tailored text.
-        cvFile = buildDocxFileFromText(typeof tailoredCV === 'string' ? tailoredCV : '', pdfResult.cv.filename, 'cv')
+        // Store and attach files -- PDF only, from the tailored text.
+        cvFile = buildPdfFileFromText(typeof tailoredCV === 'string' ? tailoredCV : '', pdfResult.cv.filename || 'Resume')
           || createPDFFile(pdfResult.cv.base64 || pdfResult.cv, pdfResult.cv.filename || 'Resume.pdf');
-        coverFile = buildDocxFileFromText(coverLetterText, 'Cover_Letter.docx', 'cover');
+        coverFile = buildPdfFileFromText(coverLetterText, 'Cover_Letter')
+          || (pdfResult.cover ? createPDFFile(pdfResult.cover.base64 || pdfResult.cover, pdfResult.cover.filename || 'Cover_Letter.pdf') : null);
         filesLoaded = !!cvFile;
         if (typeof tailoredCV === 'string' && tailoredCV) cvPlainText = tailoredCV;
         

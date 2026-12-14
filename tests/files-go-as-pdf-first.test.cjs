@@ -1,4 +1,4 @@
-// A TAILORED CV AND LETTER GO AS PDF FIRST (25 Nov).
+// A TAILORED CV AND LETTER GO AS PDF, AND ONLY AS PDF (25 Nov; PDF only since 14 Dec 2026).
 //
 // Almost every upload field takes a PDF and some take nothing else; a
 // field that takes only Word is rare. So the form gets the PDF built from
@@ -66,8 +66,7 @@ const CV = fs.readFileSync(path.join(__dirname, 'fixtures', 'lumos-it-security-c
   const docx = new FakeFile([], 'Maxmilliam_Okafor_IT_Security_Analyst_CV.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
   const order = ctx.pdfFirst(docx, CV);
   t('the form gets the PDF first', order.file.name === 'Maxmilliam_Okafor_IT_Security_Analyst_CV.pdf' && order.file.type === 'application/pdf', order.file.name);
-  t('...then the DOCX', order.alternatives[0] === docx, order.alternatives.map((f) => f.name).join(', '));
-  t('...then plain text', order.alternatives[1] && /\.txt$/.test(order.alternatives[1].name), order.alternatives.map((f) => f.name).join(', '));
+  t('...and nothing behind it: no Word copy, no plain text', order.alternatives.length === 0, order.alternatives.map((f) => f.name).join(', '));
   const own = new FakeFile([], 'My_CV.pdf', { type: 'application/pdf' });
   t('a file of your own goes as it is', ctx.pdfFirst(own, CV).file === own, ctx.pdfFirst(own, CV).file.name);
   t('with no text to build from, the DOCX goes', ctx.pdfFirst(docx, '').file === docx, ctx.pdfFirst(docx, '').file.name);
@@ -75,10 +74,10 @@ const CV = fs.readFileSync(path.join(__dirname, 'fixtures', 'lumos-it-security-c
   t('every path keeps the text the PDF is built from', /if \(message\.cvText\) cvPlainText = message\.cvText;/.test(C)
     && (C.match(/cvPlainText = tailoredCV;/g) || []).length === 2 && /if \(_cvTxt\) cvPlainText = _cvTxt;/.test(C), 'missing');
 
-  // A field that takes only Word gets the DOCX.
+  // A field that takes only Word gets nothing: it is left for you.
   const A = require(path.join(DIR, 'document-attachments.js'));
   const pdfFile = order.file;
-  t('a Word-only field gets the DOCX', A.chooseFile({ accept: '.doc,.docx' }, pdfFile, order.alternatives) === docx, 'not docx');
+  t('a Word-only field gets no file', A.chooseFile({ accept: '.doc,.docx' }, pdfFile, order.alternatives) === null, 'a file was chosen');
   t('a PDF-only field gets the PDF', A.chooseFile({ accept: '.pdf' }, pdfFile, order.alternatives) === pdfFile, 'not pdf');
   t('an open field gets the PDF', A.chooseFile({ accept: '' }, pdfFile, order.alternatives) === pdfFile, 'not pdf');
 
@@ -88,13 +87,13 @@ const CV = fs.readFileSync(path.join(__dirname, 'fixtures', 'lumos-it-security-c
   t('the download button says PDF', /id="downloadCv"[^>]*title="Download CV \(PDF\)"/.test(H) && /id="downloadCover"[^>]*title="Download Cover Letter \(PDF\)"/.test(H), 'title');
   t('...and saves the PDF', /'downloadCv'\)\?\.addEventListener\('click', \(\) => this\.downloadPdfVersion\('cv'\)\)/.test(P)
     && /'downloadCover'\)\?\.addEventListener\('click', \(\) => this\.downloadPdfVersion\('cover'\)\)/.test(P), 'wiring');
-  t('"W" saves the Word version', /id="downloadCvDocx"/.test(H) && /'downloadCvDocx'\)\?\.addEventListener\('click', \(\) => this\.downloadDocxVersion\('cv'\)\)/.test(P), 'missing');
+  t('there is no Word download button', !/downloadCvDocx|downloadCoverDocx|downloadDocxVersion/.test(H + P), 'still there');
   const disp = P.slice(P.indexOf('  updateDocumentDisplay() {'), P.indexOf('this.updateMatchAnalysisUI();', P.indexOf('  updateDocumentDisplay() {')));
   t('the document list names the PDF, not the DOCX', /this\._pdfOf\(type\)/.test(disp) && /base \+ '\.pdf'/.test(disp) && !/textContent = [^;]*DocxFileName/.test(disp), disp.slice(0, 300));
   t('the popup loads the PDF builder before popup.js', H.indexOf('<script src="text-pdf.js">') !== -1 && H.indexOf('<script src="text-pdf.js">') < H.indexOf('<script src="popup.js">'), 'order');
-  t('the attach request carries the PDF', /pdfB64: pdf && pdf\.b64, pdfName: pdf && pdf\.name/.test(P), 'missing');
-  t('...and an injected attach puts it first, the DOCX after', /alternatives = \[file\];/.test(P) && /A\.replace\(\{ doc: document, file: first, alternatives, kind: m\.type, matches \}\)/.test(P), 'missing');
-  t('a file waiting for its field carries its PDF', /waiting\.cv = withPdf\(/.test(P) && /kept\.cover = withPdf\(/.test(P), 'missing');
+  t('the attach request carries the PDF', /pdf: pdf\.b64, pdfB64: pdf\.b64, pdfName: pdf\.name/.test(P), 'missing');
+  t('...and an injected attach sends that PDF alone', /A\.replace\(\{ doc: document, file, alternatives: \[\], kind: m\.type, matches \}\)/.test(P) && /type: 'application\/pdf', lastModified/.test(P), 'missing');
+  t('a file waiting for its field is the PDF', /waiting\.cv = asFile\(pdfCv\)/.test(P) && /kept\.cover = asFile\(pdfCover\)/.test(P), 'missing');
   const PA = fs.readFileSync(path.join(DIR, 'pending-attach.js'), 'utf8');
   t('...which goes first when the field appears, and when it is put back', (PA.match(/const o = filesOf\(d\); (?:r = )?await A\.replace\(\{ doc: document, file: o\.file, alternatives: o\.alternatives/g) || []).length === 2, 'missing');
   t('...and either version counts as attached', (PA.match(/namesOf\(d\)\.includes\(f\.name\)/g) || []).length === 3, 'missing');

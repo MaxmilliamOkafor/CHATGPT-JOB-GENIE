@@ -180,10 +180,8 @@
 
   // WHAT THIS FIELD WILL TAKE, IN THE ORDER WE WOULD RATHER SEND IT.
   //
-  // The caller's file first (a tailored document goes as a PDF since
-  // 25 Nov: almost every field takes one), then the alternatives built
-  // from the same text (the DOCX, then plain text) for a field that
-  // refuses it.
+  // The caller's file first. A tailored document goes as a PDF and only
+  // as a PDF (Max, 14 Dec 2026), so callers pass no alternatives for it.
   function chooseFile(input, file, alternatives) {
     for (const candidate of [file].concat(alternatives || [])) {
       if (candidate && accepts(input, candidate)) return candidate;
@@ -245,8 +243,12 @@
     // text is also being carried as a PDF and as plain text.
     const usable = [file].concat(alternatives || []).filter(f => f && accepts(input, f));
     if (!usable.length) {
-      return { success: false, message: 'This upload field accepts only ' + (input.accept || 'formats it does not name')
-        + '. Download the document and upload it in one of those.' };
+      // PDF ONLY (Max, 14 Dec 2026): nothing else is sent in its place.
+      const acc = String(input.accept || '');
+      const wordOnly = /\.docx?|msword|wordprocessingml/i.test(acc) && !/pdf/i.test(acc);
+      return { success: false, refusedPdf: true, message: wordOnly
+        ? 'This field only accepts Word, so Job Genie left it for you. Upload your CV here yourself.'
+        : 'This field does not accept PDF (it takes ' + (acc || 'formats it does not name') + '), so Job Genie left it for you.' };
     }
     let scope = fieldScope(input);
     if (!scope) return { success: false, message: 'Cannot safely isolate this upload field.' };

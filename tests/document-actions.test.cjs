@@ -8,7 +8,7 @@ function popupSetup(){
  const notices=[], elements={attachBoth:{disabled:false},previewContent:{textContent:'',classList:{toggle(){}}}};
  let copied;
  const context={window:{addEventListener(){},DynamicScore:require('../dynamic-score.js')},document:{addEventListener(){},getElementById:id=>elements[id]},
- console:{log(){},warn(){},error(){}},DocxGenerator:generator,navigator:{clipboard:{writeText:async text=>{copied=text;}}},
+ console:{log(){},warn(){},error(){}},DocxGenerator:generator,TextPdf:{buildCv:t=>'%PDF-1.7\n'+t,build:t=>'%PDF-1.7\n'+t},btoa:s=>Buffer.from(s,'binary').toString('base64'),navigator:{clipboard:{writeText:async text=>{copied=text;}}},
  chrome:{tabs:{query:async()=>[{id:77}]}},setTimeout,clearTimeout};
  vm.runInNewContext(fs.readFileSync(require.resolve('../dynamic-score.js'),'utf8'),context);
  vm.runInNewContext(fs.readFileSync(require.resolve('../popup.js'),'utf8')+'\nthis.Popup=ATSTailor;',context);
@@ -46,9 +46,9 @@ test('attachment always rebuilds after source text changes',async()=>{
  await s.popup.attachDocument('cv',77);
  s.popup.generatedDocuments.cv='Alex Sample\nSUMMARY\nUpdated C# developer.';
  await s.popup.attachDocument('cv',77);
- assert.notEqual(payloads[0].docx,payloads[1].docx);
+ assert.notEqual(payloads[0].pdfB64,payloads[1].pdfB64);
  assert.equal(payloads[1].text,s.popup.generatedDocuments.cvExportText);
- assert.equal(payloads[1].filename,s.popup.generatedDocuments.cvDocxFileName);
+ assert.match(payloads[1].filename,/\.pdf$/);assert.equal(payloads[1].docx,undefined);
 });
 function fixture({accept='',reject=false,existing=true,replaceNode=false}={}){
  let removed=0,written=0;
@@ -79,17 +79,17 @@ test('same filename alone cannot establish the same file revision',()=>{
  assert.equal(attachments.sameFile({name:'CV.docx',size:5,lastModified:1},{name:'CV.docx',size:5,lastModified:2}),false);
 });
 
-test('DOCX download and attachment use identical bytes and filenames',async()=>{
+test('PDF download and attachment use identical bytes and filenames',async()=>{
  const s=popupSetup();let blob,anchor,attached;
  s.context.atob=value=>Buffer.from(value,'base64').toString('binary');s.context.Blob=Blob;
  s.context.URL={createObjectURL:value=>{blob=value;return 'blob:test';},revokeObjectURL(){}};
  s.context.document.createElement=()=>anchor={click(){}};
  s.context.document.body={appendChild(){},removeChild(){}};
  s.popup.attachInAnyFrame=async(id,message)=>{attached=message;return {success:true};};
- s.popup.downloadDocxVersion('cv');
+ s.popup.downloadPdfVersion('cv');
  const downloaded=Buffer.from(await blob.arrayBuffer());const name=anchor.download;
  await s.popup.attachDocument('cv',77);
- assert.equal(downloaded.toString('base64'),attached.docx);assert.equal(name,attached.filename);
+ assert.equal(downloaded.toString('base64'),attached.pdfB64);assert.equal(name,attached.pdfName);assert.match(name,/\.pdf$/);
 });
 test('text download uses the currently reviewed cover letter',async()=>{
  const s=popupSetup();let blob,anchor;
@@ -106,15 +106,15 @@ test('contact formatting takes phone digits only from the saved profile',()=>{
  assert.match(s.popup.generatedDocuments.cv,/Dublin, Ireland \| \+353 874 261 508/);
 });
 
-test('legacy PDF payloads cannot create attachment files; DOCX names are corrected',()=>{
+test('a stored PDF becomes a .pdf file; Word bytes never do',()=>{
  const source=fs.readFileSync(require.resolve('../content.js'),'utf8');
  const start=source.indexOf('  function createPDFFile('),end=source.indexOf('  // ============ LOCATION SANITIZATION',start);
  const ctx={atob:s=>Buffer.from(s,'base64').toString('binary'),File:class{constructor(parts,name,opts){this.name=name;this.type=opts.type;}},console:{log(){},error(){}}};
- vm.runInNewContext(source.slice(start,end)+'\nthis.factory={createPDFFile,createDocxFile};',ctx);
- assert.equal(ctx.factory.createPDFFile(Buffer.from('%PDF-old').toString('base64'),'Old.pdf'),null);
- assert.equal(ctx.factory.createDocxFile(Buffer.from('%PDF-old').toString('base64'),'Old.docx'),null);
- const result=ctx.factory.createDocxFile(generator.fromCvText('Alex Sample\nSUMMARY\nEngineer.').base64,'CV.pdf');
- assert.equal(result.name,'CV.docx');assert.match(result.type,/wordprocessingml/);
+ vm.runInNewContext(source.slice(start,end)+'\nthis.factory={createPDFFile};',ctx);
+ const pdf=ctx.factory.createPDFFile(Buffer.from('%PDF-1.7 cv').toString('base64'),'CV.docx');
+ assert.equal(pdf.name,'CV.pdf');assert.equal(pdf.type,'application/pdf');
+ assert.equal(ctx.factory.createPDFFile(generator.fromCvText('Alex Sample\nSUMMARY\nEngineer.').base64,'CV.pdf'),null);
+ assert.equal(source.includes('function createDocxFile('),false);
 });
 test('labelled existing CV can be replaced when the employer hides the input',async()=>{
  const f=fixture({replaceNode:true});

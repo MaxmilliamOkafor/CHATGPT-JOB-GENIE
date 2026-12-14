@@ -155,8 +155,11 @@ console.log('\nAND IT NEVER TAKES THE RUN DOWN WITH IT');
 console.log('\nAND THE EXTENSION ACTUALLY RUNS IT');
 {
   const src = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
-  t('  the tailoring flow calls it after building the attachment',
-    /this\.verifyDeliveredCv\(\);/.test(src), 'the check exists but nothing runs it');
+  // PDF ONLY (Max, 14 Dec 2026): no .docx is built or sent any more, so
+  // there is no Word file for this reader to check in the extension. The
+  // reader stays tested above for the day a Word file is sent again.
+  t('  the tailoring flow builds no Word file for it to read',
+    !/DocxGenerator\.fromCvText\(/.test(src) && !/this\.verifyDeliveredCv\(\);/.test(src), 'a Word file is built again: run the check on it');
   t('  ...and it reads the built docx, not the source string',
     /V\.verify\(docx, \{/.test(src), 'it would be measuring the string again');
   // Both loaders, because they are different places and the last module

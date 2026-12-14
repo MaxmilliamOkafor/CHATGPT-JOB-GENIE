@@ -123,7 +123,7 @@
       problems: problems(entries).map((g) => ({ times: g.n, last: new Date(g.last).toISOString(), level: g.e.level, where: g.e.where, area: g.e.area, what: g.e.what, details: g.e.details })),
       timeline: entries.map((e) => Object.assign({}, e, { time: new Date(e.at).toISOString() })),
       lastDocuments: clean({ job: all.ats_lastJob, cv: docs.cv || all.cvText, coverLetter: docs.coverLetter || all.coverLetterText, matchScore: docs.matchScore,
-        checks: docs.recruiterAudit, files: { cv: docs.cvDocxFileName || all.cvDocxFileName, cover: docs.coverDocxFileName || all.coverDocxFileName } }),
+        checks: docs.recruiterAudit, files: { cv: docs.cvFileName || all.cvFileName, cover: docs.coverFileName || all.coverFileName } }),
       storage,
     };
     const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });

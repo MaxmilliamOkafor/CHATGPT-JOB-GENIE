@@ -17,9 +17,9 @@ t('...and become the stored CV and letter PDFs', /this\.generatedDocuments\.cvPd
 t('the stored format says pdf', /attach_format: 'pdf'/.test(P) && !/attach_format: 'docx'/.test(P));
 t('the page is told pdf', /format: 'pdf',\n\s*\/\/ CV/.test(P));
 const fa = P.slice(P.indexOf('  followupAttachments() {'), P.indexOf('  followupAttachments() {') + 1500);
-t('the follow-up email attaches the PDF first', fa.indexOf('if (pdf) return') !== -1 && fa.indexOf('if (pdf) return') < fa.indexOf('if (docx) return'));
+t('the follow-up email attaches only the PDF', fa.indexOf('if (pdf) return') !== -1 && fa.indexOf('if (docx) return') === -1);
 const nc = P.slice(P.indexOf('  followupNamedCover() {'), P.indexOf('  followupNamedCover() {') + 2000);
-t('the named cover letter is a PDF', /TextPdf\.build\(text/.test(nc) && nc.indexOf("baseName + '.pdf'") < nc.indexOf('fromCoverLetterText(text'));
+t('the named cover letter is a PDF, never Word', /TextPdf\.build\(text/.test(nc) && nc.indexOf("baseName + '.pdf'") !== -1 && nc.slice(0, nc.indexOf('\n  }\n')).indexOf('fromCoverLetterText(text') === -1);
 t('the follow-up hand-off keeps the PDF', /if \(g\.cvPdf\) delete g\.cvDocx;/.test(P) && !/if \(g\.cvDocx\) delete g\.cvPdf;/.test(P));
 t('Bulk Apply hands Workday the PDF first', /d\.cvPDF \? \{ kind: 'cv', name: pdfName/.test(B) && /d\.coverPDF \? \{ kind: 'cover', name: pdfName/.test(B));
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed'); process.exit(FAIL ? 1 : 0);

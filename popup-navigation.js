@@ -154,7 +154,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // The preview is the document, so it can be edited in place. An edit is
-  // written back to the run and the DOCX is rebuilt from it, so Download,
+  // written back to the run and the PDF is rebuilt from it, so Download,
   // Attach and the follow-up all carry what is on screen.
   const preview = $('#previewContent');
   if (preview) {
@@ -183,8 +183,9 @@ document.addEventListener('DOMContentLoaded', () => {
       try {
         const g = t.generatedDocuments;
         const store = key === 'cv'
-          ? { cvText: g.cv || '', cvDocx: g.cvDocx || null, cvDocxFileName: g.cvDocxFileName || null }
-          : { coverLetterText: g.coverLetter || '', coverDocx: g.coverDocx || null, coverDocxFileName: g.coverDocxFileName || null };
+          // The PDF rebuilt from the edit is the file sent (PDF only, 14 Dec 2026).
+          ? { cvText: g.cv || '', cvPDF: g.cvPdf || null, cvFileName: g.cvFileName || null }
+          : { coverLetterText: g.coverLetter || '', coverPDF: g.coverPdf || null, coverFileName: g.coverFileName || null };
         if (typeof t._setStorageOrTrim === 'function') {
           await t._setStorageOrTrim(store);
           const { cvPdf, coverPdf, cvDocx, coverDocx, ...lastRun } = g;
