@@ -3076,6 +3076,8 @@ class ATSTailor {
       // this job's tailored CV most worth their time.
       contactRole: detected.contactRole || '',
       contactTitle: detected.contactTitle || '',
+      contactConfirmed: detected.contactConfirmed,
+      contactOwnerName: detected.contactOwnerName || '',
       ...(() => {
         try {
           const k = this.generatedDocuments?.keywords || {};
@@ -4219,14 +4221,29 @@ class ATSTailor {
       let domain = '';
       try { domain = this.followupCompanyDomain() || ''; } catch (e) {}
       let r = null, via = 'Flow', loReason = '';
+      // WHO OWNS THIS JOB, BEFORE ANY RANKING (Elastic, 14 Dec 2026: the
+      // ranked pick answered "I'm not the recruiter assigned to this
+      // role"). The job site's own fields and LinkedIn's public page for
+      // the job name the owner when anyone does; the team the job is filed
+      // under steers the ranking when nobody is named.
+      let contact = this.jdContact || {};
+      if (typeof RecruiterOwner !== 'undefined') {
+        try {
+          const own = await RecruiterOwner.find(job);
+          if (own.team && own.team.length) job.team = own.team;
+          if (own.person && !String(contact.contactName || '').trim()) {
+            contact = Object.assign({}, contact, { contactName: own.person.name, ownerWhy: own.person.why, ownerSource: own.person.source });
+          }
+        } catch (e) {}
+      }
       if (loOn) {
         let domains = [];
         try { domains = (this.currentJob && Array.isArray(this.currentJob.companyAltSites)) ? this.currentJob.companyAltSites : []; } catch (e) {}
-        r = await LeadOcean.findEmail({ job, contact: this.jdContact, domain, domains });
+        r = await LeadOcean.findEmail({ job, contact, domain, domains });
         if (r && r.email) via = 'LeadOcean';
         else { loReason = (r && r.reason && r.reason !== 'off') ? r.reason : ''; r = null; }
       }
-      if (!r && flowOn) r = await FlowLinkedIn.findEmail({ job, contact: this.jdContact, domain });
+      if (!r && flowOn) r = await FlowLinkedIn.findEmail({ job, contact, domain });
       if (!r || !r.email) {
         this._flowReason = this._flowAsked[jk] = [loReason, (r && r.reason && r.reason !== 'off') ? r.reason : (flowOn ? 'Flow found no email.' : '')].filter(Boolean).join(' ') || 'No email found.';
         return false;
@@ -4240,12 +4257,15 @@ class ATSTailor {
       const detected = this.jdContact || this.generatedDocuments?.jdContact || (this.jdContact = {});
       Object.assign(detected, { email: r.email, contactEmail: r.email, contactName: r.name || '', contactFirstName: '', emailSource: 'enriched',
         hasPublishedEmail: false, requiresReview: !r.verified, verified: !!r.verified, personal: !!r.personal, contactRole: r.role || 'recruiter',
-        contactTitle: r.headline || '', contactRelevance: via === 'LeadOcean' ? 'leadocean' : 'flow-linkedin', fallback: null });
+        contactTitle: r.headline || '', contactRelevance: via === 'LeadOcean' ? 'leadocean' : 'flow-linkedin', fallback: null,
+        // Named as the job's owner, or the best match of a ranking: the
+        // email asks a best match to pass it on.
+        contactConfirmed: r.confirmed === true, contactOwnerName: (r.confirmed ? '' : (r.namedOwner || '')) });
       if (this.generatedDocuments) this.generatedDocuments.jdContact = detected;
       const toEl = document.getElementById('followupTo');
       if (toEl && !this.followupToTaken()) { toEl.value = r.email; toEl.dataset.autofilled = '1'; delete toEl.dataset.fallback; }
       const info = document.getElementById('followupDetected');
-      if (info) { info.textContent = 'Found through ' + via + ': ' + (r.name ? r.name + ' (' + r.email + ')' : r.email) + (r.headline ? ', ' + r.headline.slice(0, 80) : '') + '.'; info.style.color = 'var(--success)'; }
+      if (info) { info.textContent = 'Found through ' + via + ': ' + (r.name ? r.name + ' (' + r.email + ')' : r.email) + (r.headline ? ', ' + r.headline.slice(0, 80) : '') + '.' + (r.confirmed ? ' Named as this job’s owner.' : ' Best match: nothing public names this job’s recruiter.'); info.style.color = r.confirmed ? 'var(--success)' : ''; }
       return true;
     } catch (e) {
       this._flowReason = (e && e.message) || '';
