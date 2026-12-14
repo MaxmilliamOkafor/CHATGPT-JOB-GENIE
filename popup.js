@@ -3118,7 +3118,7 @@ class ATSTailor {
     const last = profile.last_name || profile.lastName || '';
     return {
       email: (document.getElementById('followupTo')?.value || detected.email || '').trim(),
-      jobId: detected.jobId || '',
+      jobId: detected.jobId || job.siteJobId || '',
       contactName: detected.contactName || '',
       contactFirstName: detected.contactFirstName || '',
       contactEmail: detected.contactEmail || '',
@@ -3141,14 +3141,16 @@ class ATSTailor {
       referenceBlock: (() => {
         if (String(detected.referenceBlock || '').trim()) return detected.referenceBlock;
         const url = this.currentJob?.url || job.url || '';
-        const id = detected.jobId || (/(?:\/jobs?\/|[?&](?:gh_jid|jobId|job_id|jid)=|_(?=(?:JR|R|REQ)?[-_]?\d{4,}))((?:JR|REQ|R)?[-_]?\d{4,})/i.exec(url) || [])[1] || '';
+        const id = detected.jobId || job.siteJobId || (/(?:\/jobs?\/|[?&](?:gh_jid|jobId|job_id|jid)=|_(?=(?:JR|R|REQ)?[-_]?\d{4,}))((?:JR|REQ|R)?[-_]?\d{4,})/i.exec(url) || [])[1] || '';
         const lines = [];
         const t = this.currentJob?.title || job.title || '';
         if (t) lines.push('Role: ' + t);
         if (id) lines.push('Job ID: ' + id);
+        if (job.siteReference && job.siteReference !== id) lines.push('Reference: ' + job.siteReference);
         const loc = this.currentJob?.location || job.location || '';
         if (loc) lines.push('Location: ' + loc);
-        if (url) lines.push('Posting: ' + url.split('#')[0]);
+        const posting = job.sitePostingUrl || url;
+        if (posting) lines.push('Posting: ' + posting.split('#')[0]);
         return lines.join('\n');
       })(),
       attachmentNames: this.followupAttachments().map((a) => a.filename),
@@ -3176,6 +3178,17 @@ class ATSTailor {
   // It returns 'the hiring organization' when it cannot find a name; that
   // is a placeholder, not an answer, so it is mapped back to empty and
   // renderBlock drops the phrase rather than writing something vacuous.
+  // The posting's own ID, reference and ad link, as its job site's feed
+  // gives them. Kept on the job so the follow-up can name them.
+  static keepSiteIds(job, a) {
+    if (!job || !a) return job;
+    if (a.siteJobId) { job.siteJobId = String(a.siteJobId); if (!job.jobId) job.jobId = job.siteJobId; }
+    if (a.siteReference) job.siteReference = String(a.siteReference);
+    if (/^https:\/\//i.test(String(a.sitePostingUrl || ''))) job.sitePostingUrl = String(a.sitePostingUrl);
+    if (!String(job.company || '').trim() && a.company) job.company = a.company;
+    return job;
+  }
+
   resolveCompanyName(job, detected) {
     const PLACEHOLDER = /^(the hiring organi[sz]ation|your team|the company|unknown|n\/a)$/i;
     const clean = (v) => {
@@ -4740,6 +4753,9 @@ class ATSTailor {
         url: this.currentJob?.url || '',
         title: this.currentJob?.title || '',
         company: this.currentJob?.company || '',
+        jobId: this.currentJob?.siteJobId || '',
+        reference: this.currentJob?.siteReference || '',
+        postingUrl: this.currentJob?.sitePostingUrl || '',
         ownEmail: this.session?.user?.email || '',
         // Harvested from the JOB PAGE, not from this popup. Without it the
         // extractor would call JDContactSources.harvest() against the
@@ -7477,7 +7493,11 @@ class ATSTailor {
       // script, so read from the page its title was "." and its
       // description the privacy notice: "No job here" on a real posting.
       // The site's own job feed has the whole posting; the page asks it.
-      if (fresh && (/(?:^|\.)oraclecloud\.(?:com|eu)$/i.test(url.hostname) || /^\/hcmUI\/CandidateExperience\//i.test(url.pathname))) {
+      // SmartRecruiters too (Primark, 14 Dec 2026): its Easy Apply form
+      // has no company and only a uuid in its address, so the follow-up
+      // went out with neither. The postings feed has both.
+      const isSR = /(?:^|\.)smartrecruiters\.com$/i.test(url.hostname);
+      if (fresh && (isSR || /(?:^|\.)oraclecloud\.(?:com|eu)$/i.test(url.hostname) || /^\/hcmUI\/CandidateExperience\//i.test(url.pathname))) {
         try {
           const api = await chrome.scripting.executeScript({
             target: { tabId: tab.id },
@@ -7486,9 +7506,11 @@ class ATSTailor {
                 const f = window.__jgExtractJobInfoWithContext;
                 if (typeof f !== 'function') return null;
                 const r = await f();
-                return r && r._via === 'platform-api'
-                  ? { title: r.title, company: r.company, location: r.location, description: r.description, jobId: r.jobId }
-                  : null;
+                if (!r) return null;
+                const ids = { siteJobId: r.siteJobId || '', siteReference: r.siteReference || '', sitePostingUrl: r.sitePostingUrl || '' };
+                return r._via === 'platform-api'
+                  ? Object.assign({ title: r.title, company: r.company, location: r.location, description: r.description, jobId: r.jobId }, ids)
+                  : (ids.siteJobId ? Object.assign({ company: r.company || '' }, ids) : null);
               } catch (e) { return null; }
             },
           });
@@ -7500,6 +7522,7 @@ class ATSTailor {
             ['title', 'company', 'location', 'jobId'].forEach((k) => { if (a[k]) fresh[k] = a[k]; });
             if (a.description.length > String(fresh.description || '').length * 0.8) fresh.description = a.description;
           }
+          if (a) ATSTailor.keepSiteIds(fresh, a);
         } catch (e) {}
       }
 

@@ -1153,7 +1153,10 @@
         map: { title: 'name',
           descriptionHtml: ['jobAd.sections.companyDescription.text', 'jobAd.sections.jobDescription.text',
             'jobAd.sections.qualifications.text', 'jobAd.sections.additionalInformation.text'],
-          location: 'location.city', company: 'company.name', jobId: 'id' },
+          location: 'location.city', company: 'company.name', jobId: 'id',
+          // What the recruiter searches by (JR-17355) and the ad itself,
+          // not the one-click form (Primark follow-up, 14 Dec 2026).
+          reference: 'refNumber', postingUrl: 'postingUrl' },
       };
     },
     oracle(u) {
@@ -1254,7 +1257,7 @@
   /** An API response mapped into the shape extractJobInfo works in. */
   function fromApiResponse(json, map) {
     const out = { title: '', company: '', location: '', description: '', jobId: '',
-      resumeParsingEnabled: null, found: false };
+      reference: '', postingUrl: '', resumeParsingEnabled: null, found: false };
     if (!json || !map) return out;
     if (map.root) json = pluck(json, map.root);
     if (!json) return out;
@@ -1281,6 +1284,14 @@
     const loc = pluck(json, map.location);
     out.location = String((loc && loc.name) || loc || '').trim();
     out.jobId = String(pluck(json, map.jobId) || '').trim();
+    if (map.reference) {
+      const ref = String(pluck(json, map.reference) || '').trim();
+      if (ref && ref.length <= 40 && ref.toLowerCase() !== out.jobId.toLowerCase()) out.reference = ref;
+    }
+    if (map.postingUrl) {
+      const pu = String(pluck(json, map.postingUrl) || '').trim();
+      if (/^https:\/\/[^\s]+$/i.test(pu)) out.postingUrl = pu;
+    }
     if (map.resumeParsingEnabled) {
       const flag = pluck(json, map.resumeParsingEnabled);
       if (typeof flag === 'boolean') out.resumeParsingEnabled = flag;
