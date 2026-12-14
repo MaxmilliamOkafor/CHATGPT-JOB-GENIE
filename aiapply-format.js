@@ -145,6 +145,15 @@
       segs.forEach((s) => cv.contact.push(s));
       cv.contactLines.push(segs);
     });
+    // The job title is the headline, printed once (Wrike 'Localisation
+    // Program Manager', 14 Dec 2026, came on its own line AND first on the
+    // contact line, so the PDF header showed it twice). Same for any item
+    // repeated on the contact lines; -ise/-ize spellings count as the same.
+    const key = (v) => String(v || '').toLowerCase().replace(/is(e|ed|es|ing|ation)\b/g, 'iz$1').replace(/[^a-z0-9@+]/g, '');
+    const seen = new Set(cv.headline ? [key(cv.headline)] : []);
+    cv.contact = cv.contact.filter((s) => { const k = key(s); if (!k || seen.has(k)) return false; seen.add(k); return true; });
+    const kept = new Set(cv.contact);
+    cv.contactLines = cv.contactLines.map((r) => r.filter((s) => kept.has(s) && (kept.delete(s), true))).filter((r) => r.length);
     let cur = null;
     for (; i < lines.length; i++) {
       const t = lines[i].trim();
@@ -560,7 +569,7 @@
       if (PHONE_RE.test(v) && !/@|\//.test(v)) v = phone(v);
       if (v) items.push(ansi(v));
     });
-    if (cv.headline) items.splice(Math.min(3, items.length), 0, ansi(cv.headline));
+    if (cv.headline && !items.some((s) => s.toLowerCase() === ansi(cv.headline).toLowerCase())) items.splice(Math.min(3, items.length), 0, ansi(cv.headline));
     const GAP = 18;
     const rowW = (r) => r.reduce((a, s) => a + width(s, 9, false), 0) + GAP * (r.length - 1);
     let rows = [items];
@@ -799,7 +808,7 @@
       if (PHONE_RE.test(v) && !/@|\//.test(v)) v = phone(v);
       return v;
     }).map((v, n) => [v, n]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).forEach(([v]) => push(ansi(v)));
-    if (cv.headline) { const at = items.findIndex((s) => rank(s) > 2); items.splice(at < 0 ? items.length : at, 0, ansi(cv.headline)); }
+    if (cv.headline && !items.some((s) => s.toLowerCase() === ansi(cv.headline).toLowerCase())) { const at = items.findIndex((s) => rank(s) > 2); items.splice(at < 0 ? items.length : at, 0, ansi(cv.headline)); }
     const GAP = 21, CS = 9;
     const rowW = (r) => r.reduce((a, s) => a + width(s, CS, false), 0) + GAP * (r.length - 1);
     let rows = [items];
