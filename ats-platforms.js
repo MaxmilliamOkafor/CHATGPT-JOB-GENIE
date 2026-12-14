@@ -969,6 +969,8 @@
       // The text inside was escaped with it (&amp;mdash; -> &mdash;).
       s = s.replace(/&amp;(#?\w+;)/g, '&$1');
     }
+    // A note hidden in the ad for AI tools is never read (job-ad-guard.js).
+    if (typeof JobAdGuard !== 'undefined') s = JobAdGuard.cleanHtml(s).html;
     return _entities(s
       .replace(/<li\b[^>]*>/gi, '\n- ')
       .replace(/<\/(p|div|li|ul|ol|h[1-6]|tr|section|article|blockquote)[^>]*>/gi, '\n')
@@ -990,6 +992,8 @@
       // The text inside was escaped with it (&amp;mdash; -> &mdash;).
       s = s.replace(/&amp;(#?\w+;)/g, '&$1');
     }
+    // A note hidden in the ad for AI tools is never read (job-ad-guard.js).
+    if (typeof JobAdGuard !== 'undefined') s = JobAdGuard.cleanHtml(s).html;
     return _entities(s
       // Block boundaries first, or textContent runs sentences together.
       .replace(/<\/(p|div|li|h[1-6]|tr|section|br)[^>]*>/gi, '$& ')

@@ -1833,6 +1833,24 @@ class ATSTailor {
         }
       } catch (e) { console.warn('[ATS Tailor] polish failed (documents unchanged):', e && e.message); }
     }
+    // NOTHING THE AD WHISPERED REACHES THE EMPLOYER (14 Dec 2026). The ad
+    // was cleaned before tailoring; this is the second lock. A sentence in
+    // the CV or letter carrying a word only a removed command used (not
+    // the ad, not your profile, not your CV) is taken out, and so is one
+    // that talks like an AI.
+    if (typeof JobAdGuard !== 'undefined') {
+      try {
+        const g = this.generatedDocuments;
+        const job = this.currentJob || {};
+        const removed = job.guardRemoved || [];
+        const known = [job.description || '', job.jdText || '', job.title || '', job.company || '', this._profileEvidenceBlob.call(this) || '', this._ownCvText || '', this.baseCVText || ''].join('\n');
+        for (const k of ['cv', 'coverLetter']) {
+          if (!g[k]) continue;
+          const r = JobAdGuard.dropEchoes(g[k], removed, known);
+          if (r.dropped.length) { g[k] = r.text; console.warn('[ATS Tailor] Job ad guard removed from the ' + (k === 'cv' ? 'CV' : 'cover letter') + ':', r.dropped); }
+        }
+      } catch (e) { console.warn('[ATS Tailor] job ad guard skipped:', e && e.message); }
+    }
     for (const key of ['cv', 'coverLetter']) {
       let text = DocxGenerator.normalizeText(this.generatedDocuments[key] || '');
       let phone = String((this._cachedProfile || this.profileInfo || {}).phone || '').trim();
@@ -7548,6 +7566,7 @@ class ATSTailor {
 
       if (reconciled && (reconciled.description || reconciled.title)) {
         this.currentJob = reconciled;
+        this.guardJobText();
 
         if (priorManualTitle && priorManualTitle.url === (reconciled.url || tab.url)) {
           this.currentJob.title = priorManualTitle.title;
@@ -7615,6 +7634,7 @@ class ATSTailor {
     if (!got || !got.ok || !got.text || got.text.length < Math.max(200, d.length + 100)) return false;
     console.log('[ATS Tailor] Description completed from the ' + got.board + ' feed:', d.length, '->', got.text.length, 'chars');
     this.currentJob.description = got.text.slice(0, MAX_JD_LENGTH);
+    this.guardJobText();
     if (!this.currentJob.title && got.title) this.currentJob.title = got.title;
     if (!this.currentJob.location && got.location) this.currentJob.location = got.location;
     try { await chrome.storage.local.set({ ats_lastJob: this.currentJob }); } catch (e) {}
@@ -7912,8 +7932,12 @@ class ATSTailor {
    * attempt does not reach the model at all.
    */
   static sanitiseJobText(text) {
-    const raw = String(text == null ? '' : text);
+    let raw = String(text == null ? '' : text);
     if (!raw) return { text: '', removed: [] };
+    // The shared job ad guard first (14 Dec 2026): commands to AI tools in
+    // any sentence, invisible characters, the pineapple-on-pizza trap.
+    const pre = [];
+    if (typeof JobAdGuard !== 'undefined') { const g = JobAdGuard.cleanText(raw); raw = g.text; pre.push(...g.removed); }
     const INSTRUCTION = [
       /\b(?:ignore|disregard|forget|override)\b[^.\n]{0,40}\b(?:previous|prior|above|earlier|all)\b[^.\n]{0,40}\b(?:instruction|prompt|rule|direction|context)/i,
       // Needs a colon or an override verb. Bare "system prompt" is an
@@ -7922,7 +7946,9 @@ class ATSTailor {
       /\b(?:system|developer)\s+(?:prompt|message|instruction)s?\s*:/i,
       /\b(?:new|updated|revised|override|overriding|ignore|replace)\b[^.\n]{0,24}\b(?:system|developer)\s+(?:prompt|message|instruction)/i,
       /\byou\s+are\s+(?:an?\s+)?(?:AI|language model|assistant|chatbot|GPT)\b/i,
-      /\b(?:as|act)\s+(?:an?\s+)?(?:AI|language model|assistant)\b[^.\n]{0,30}\b(?:you must|respond|output|write)/i,
+      // Said to the model, not about the job: "As an AI engineer, you will
+      // write evaluation code" is a requirement and stays.
+      /\b(?:as|act\s+as)\s+(?:an?\s+)?(?:AI|language model|assistant)\s*[,:]\s*(?:you must|respond|output|write)/i,
       /\b(?:new|updated|revised)\s+instructions?\s*:/i,
       /\b(?:instead|rather than)\b[^.\n]{0,30}\b(?:output|respond with|write|say|state|claim)\b/i,
       /\b(?:always|you must|be sure to)\b[^.\n]{0,40}\b(?:state|claim|say|write|include)\b[^.\n]{0,40}\b(?:candidate|applicant|they)\s+(?:has|have|is|are)\b/i,
@@ -7930,7 +7956,7 @@ class ATSTailor {
       /\[\s*(?:INST|\/INST|SYSTEM)\s*\]/i,
       /\bBEGIN\s+(?:SYSTEM|PROMPT)\b/i,
     ];
-    const removed = [];
+    const removed = pre.filter((r) => !/^\[\d+ invisible characters\]$/.test(r));
     const kept = raw.split('\n').filter((line) => {
       if (!INSTRUCTION.some((re) => re.test(line))) return true;
       removed.push(line.trim().slice(0, 160));
@@ -7959,6 +7985,32 @@ class ATSTailor {
       }
     }
     return out;
+  }
+
+  /**
+   * THE AD IS DATA, NEVER INSTRUCTIONS (Max, 14 Dec 2026). The job's text
+   * is cleaned the moment it is read, so every pass that uses it (the
+   * tailoring request, the CV and letter finishing, the form answers)
+   * sees the ad without its hidden notes and commands. What was left out
+   * is kept on the job, so the finished documents can be checked for it.
+   */
+  guardJobText() {
+    const j = this.currentJob;
+    if (!j) return [];
+    const removed = [].concat(j.guardRemoved || []);
+    for (const k of ['description', 'jdText']) {
+      if (!j[k]) continue;
+      const c = ATSTailor.sanitiseJobText(j[k]);
+      if (c.removed.length || c.text !== j[k]) { j[k] = c.text; removed.push(...c.removed); }
+    }
+    j.guardRemoved = [...new Set(removed)].slice(0, 40);
+    const told = j.guardRemoved.filter((r) => !/^\[\d+ invisible characters\]$/.test(r));
+    if (told.length && j._guardToldFor !== (j.url || '')) {
+      j._guardToldFor = j.url || '';
+      console.warn('[ATS Tailor] Job ad guard: this ad holds text aimed at AI tools. Left out:', told);
+      try { this.showToast('This job ad hides instructions for AI tools. Job Genie ignored them, so they cannot reach your CV or cover letter.', 'warning'); } catch (e) {}
+    }
+    return j.guardRemoved;
   }
 
   /** The posting as it is safe to hand to a model. */

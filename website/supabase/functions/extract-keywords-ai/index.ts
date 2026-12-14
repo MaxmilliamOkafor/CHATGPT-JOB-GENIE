@@ -1,3 +1,4 @@
+import { guardPosting } from "../_shared/jobAdGuard.ts";
 import { keywordEvidence, profileEvidenceText } from "../_shared/keywordEvidence.ts";
 import { corsHeaders } from 'npm:@supabase/supabase-js@2/cors';
 import { fallbackKeywords, postingInput } from '../_shared/postingText.ts';
@@ -197,7 +198,10 @@ serve(async (req) => {
     const excludedKeywords = exclusionProfile?.excluded_keywords || [];
     const profileEvidence = profileEvidenceText(exclusionProfile as any);
     const withEvidence = (body: Record<string, any>) => ({ ...body, ...keywordEvidence(Array.isArray(body.all) ? body.all : [], profileEvidence) });
-    const { jobDescription, jobTitle, company } = await req.json() as ExtractRequest;
+    const request = await req.json() as ExtractRequest;
+    const { jobTitle, company } = request;
+    // A job ad is data, never instructions (14 Dec 2026).
+    const jobDescription = request.jobDescription ? guardPosting(request.jobDescription).text : request.jobDescription;
 
     if (!jobDescription || jobDescription.length < 50) {
       return new Response(JSON.stringify({ 
