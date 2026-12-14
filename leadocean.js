@@ -222,7 +222,10 @@
     const city = clean(loc.split(/[,|/(]/)[0]);
     const isPlace = city && !/^(?:remote|hybrid|anywhere|worldwide|global|europe|emea|eu)$/i.test(city) && clean(NAME_OF[cc] || '').toLowerCase() !== city.toLowerCase() && !ISO[city.toLowerCase()] && !(/^[A-Z]{2}$/.test(city) && (NAME_OF[city] || city === 'UK'));
     const continent = cc ? (CONTINENT[cc] || '') : /\b(?:europe|emea|eu)\b/i.test(loc + ' ' + jd.slice(0, 4000)) ? 'Europe' : /\b(?:north america|usa|united states)\b/i.test(loc) ? 'North America' : '';
-    return { title, area: areaOfJob(title), level: levelOfJob(title), cc, country: where.country || '', city: isPlace ? city : '', continent, remote, reportsTo: reportsTo(jd) };
+    // The team the job site files the job under ("Platform - SRE"): a
+    // recruiter whose profile names it hires for it (Elastic, 14 Dec).
+    const team = (Array.isArray(job && job.team) ? job.team : []).map(clean).filter((t) => t.length >= 2 && t.length <= 40).slice(0, 6);
+    return { title, area: areaOfJob(title), level: levelOfJob(title), cc, country: where.country || '', city: isPlace ? city : '', continent, remote, reportsTo: reportsTo(jd), team };
   }
 
   const CONTINENT = {};
@@ -300,6 +303,12 @@
       s += job === 'product' || r.areas.every((a) => a === 'product') ? 4 : other ? 3 : 6; why.push('recruits ' + r.areas.filter((a) => TECH.has(a)).map(label).join(' and ')); }
     else if (job === 'other') { s += 1; }
     else { s -= 10; why.push('recruits ' + r.areas.map(label).join(' and ') + ', not ' + label(job)); }
+    // THE JOB'S OWN TEAM. Elastic files 8477762 under "Platform - SRE";
+    // the EMEA-wide technical recruiter it went to was not assigned. A
+    // profile that names the team ("hiring for SRE and Platform") is the
+    // closest thing to the owner short of a name on the job.
+    const teamHit = (brief.team || []).find((t) => new RegExp('(?:^|[^a-z])' + t.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:$|[^a-z])', 'i').test(head));
+    if (teamHit && s > -5) { s += 5; why.push('hires for the ' + teamHit + ' team'); }
     // Campus and executive search only for the jobs they fill.
     if (r0.areas.includes('campus')) { if (brief.level === 'entry') { s += 14; why.push('hires interns and graduates'); } else s -= 8; }
     if (r0.areas.includes('exec') || /\bexecutive search\b/i.test(head)) { if (brief.level === 'leader') s += 4; else s -= 8; }
@@ -386,7 +395,7 @@
       const rows = await search({ q: named, limit: 5 });
       const want = named.toLowerCase();
       const p = rows.find((r) => r.name.toLowerCase() === want);
-      if (p) out = { person: p, role: /recruit|talent|sourc|people/i.test(p.title) ? 'recruiter' : 'hiring-manager', why: ['named in the posting'] };
+      if (p) out = { person: p, role: /recruit|talent|sourc|people/i.test(p.title) ? 'recruiter' : 'hiring-manager', why: [clean(contact && contact.ownerWhy) || 'named in the posting'], confirmed: true };
     }
     const pool = [];
     const add = (rows) => rows.forEach((r) => { if (!pool.some((x) => x.public_identifier === r.public_identifier)) pool.push(r); });
@@ -444,6 +453,10 @@
       if (p) out = { person: p, role: 'hiring-manager', why: ['leads this area; nobody recruits there'] };
     }
     out = out || { person: null, reason: 'LeadOcean holds no recruiter or team lead at ' + company + '.' };
+    // Named by the posting, the job site or LinkedIn = the owner. Anything
+    // ranked is a best match, and the email says so.
+    out.confirmed = out.confirmed === true;
+    if (!out.confirmed && named) out.namedOwner = named;
     out.brief = brief;
     found.set(jk, out);
     return out;
@@ -470,6 +483,7 @@
     if (out && out.reason !== 'off') {
       await note(args.job, out.email
         ? 'Chose ' + whyLine(out.person, out.why) + '. Work email ' + out.email + (out.verified ? ', checked.' : ', not checked, so you see it first.')
+          + (out.confirmed ? ' Named as this job’s owner.' : ' Best match only: nothing public names who owns this job, so the email asks them to pass it on.')
         : (out.person ? 'Chose ' + whyLine(out.person, out.why) + ' for the LinkedIn note. ' : '') + (out.reason || 'Nobody found.'), !!(out.email || out.person));
     }
     return out;
@@ -566,13 +580,14 @@
         const verified = status === 'verified' || status === 'catch_all_valid';
         await remember(job, person, got.role, email);
         return { email, person, role: got.role || 'recruiter', name: person.name, headline: person.headline, personal: false, verified, status, domain: dom,
-          why: person === got.person ? got.why : ['next best after ' + got.person.name] };
+          why: person === got.person ? got.why : ['next best after ' + got.person.name],
+          confirmed: !!(got.confirmed && person === got.person), namedOwner: got.namedOwner || '' };
       }
     }
     if (!first) return { email: '', reason: why || 'LeadOcean holds no recruiter or team lead at ' + clean(job.company) + '.' };
     // No usable address: the first choice still gets the LinkedIn note.
     await remember(job, first.person, first.role);
-    return { email: '', person: first.person, why: first.why, reason: why };
+    return { email: '', person: first.person, why: first.why, reason: why, confirmed: !!first.confirmed, namedOwner: first.namedOwner || '' };
   }
 
   // ---- the same person, for the LinkedIn note -----------------------------

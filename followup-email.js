@@ -558,6 +558,16 @@
       reference_section: c.contactRole !== 'hiring-manager' && String(c.referenceBlock || '').trim()
         ? 'Details to locate my application:\n' + String(c.referenceBlock).trim() : '',
       proof_line: c.proofLine || '',
+      // A BEST MATCH IS ASKED TO PASS IT ON (Elastic, 14 Dec 2026). Only
+      // when the recipient came from a ranking (contactConfirmed false),
+      // never for the owner the job names or the posting's own address.
+      routing_line: c.contactConfirmed === false && String(c.email || '').trim()
+        ? (String(c.contactOwnerName || '').trim()
+          ? 'I understand ' + String(c.contactOwnerName).trim() + ' may be looking after this role; if so, I would be grateful if you could pass this on.'
+          : c.contactRole === 'hiring-manager'
+            ? 'If someone else is hiring for this role, I would be grateful if you could pass this on to them.'
+            : 'If another recruiter looks after this role, I would be grateful if you could pass this on to them.')
+        : '',
       fit_line: c.proofLine && c.contactRole === 'hiring-manager' && (c.proofKeywords || []).length
         ? 'That is the ' + (c.proofKeywords.length > 1 ? c.proofKeywords[0] + ' and ' + c.proofKeywords[1] : c.proofKeywords[0]) + ' work the role asks for.'
         : '',
@@ -656,6 +666,14 @@
     return [...new Set((String(text || '').match(/\{\{\s*[a-z_]+\s*\}\}/gi) || []))];
   }
 
+  function withRoutingLine(body, line) {
+    const lines = String(body || '').split('\n');
+    const at = lines.findIndex((l) => /^\s*(?:kind regards|best regards|warm regards|regards|best|many thanks|thanks|thank you|sincerely|cheers)[,!.]?\s*$/i.test(l));
+    if (at < 0) return String(body || '').replace(/\s+$/, '') + '\n\n' + line;
+    const before = lines.slice(0, at).join('\n').replace(/\s+$/, '');
+    return before + '\n\n' + line + '\n\n' + lines.slice(at).join('\n');
+  }
+
   async function compose(ctx) {
     const tpl = await loadTemplate();
     const tokens = buildTokens(ctx);
@@ -666,6 +684,9 @@
       // application:" with no job ID) goes with them.
       .replace(/^[^\n]{3,80}:\n(?=\n|$)/gm, '')
       .replace(/\n{3,}/g, '\n\n').trim();
+    // Every template, saved ones too: the pass-it-on line goes just above
+    // the sign-off unless the template already placed {{routing_line}}.
+    if (tokens.routing_line && body.indexOf(tokens.routing_line) === -1) body = withRoutingLine(body, tokens.routing_line);
     return {
       to: (ctx && ctx.email) || '',
       subject: _tidyFallbacks(render(tpl.subject, tokens)).replace(/\s{2,}/g, ' ').trim(),
