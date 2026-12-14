@@ -83,7 +83,7 @@
    * who wrote about something else and has never been written to.
    */
   async function scan({ domain, company, title } = {}) {
-    const out = { warm: null, rejectedThisJob: false, blockedNow: [], read: false };
+    const out = { warm: null, rejectedThisJob: false, blockedNow: [], notOwner: [], read: false };
     const M = root.MailboxCodes;
     if (!M || !M.searchMail || !(await M.isOn().catch(() => false))) return out;
     const dom = String(domain || '').toLowerCase().replace(/^www\./, '').trim();
@@ -101,13 +101,27 @@
     }
     const t = fold(title);
     const candidates = [];
+    // Both searches can return the same message: read each once.
+    const once = new Set();
     for (const m of seen.sort((a, b) => b.at - a.at)) {
+      const mk = m.id || [m.from, m.at, m.subject].join('|');
+      if (once.has(mk)) continue;
+      once.add(mk);
       const words = m.subject + ' ' + m.snippet;
       const who = parseFrom(m.from);
       if (isRejection(words)) {
         // About this very job: the application is over.
         if (t && t.split(' ').length >= 2 && fold(words).includes(t)) out.rejectedThisJob = true;
         if (who && personal(who.email)) { await block(who.email, 'sent you a rejection on ' + new Date(m.at).toLocaleDateString('en-GB')); out.blockedNow.push(who.email); }
+        continue;
+      }
+      // "I'm not the recruiter for this role": never the warm contact for
+      // it; a colleague they name is kept as the job's owner.
+      const RO = root.RecruiterOwner;
+      const no = RO && RO.ownerReply ? RO.ownerReply(words) : null;
+      if (no && no.notOwner) {
+        out.notOwner.push({ email: who ? who.email : '', name: who ? who.name : '', redirect: no.redirect || '', at: m.at, subject: m.subject });
+        if (no.redirect && t && t.split(' ').length >= 2 && fold(words).includes(t)) { try { await RO.saveHint({ company, title }, no.redirect, who ? who.email : ''); } catch (e) {} }
         continue;
       }
       if (isStop(words)) {

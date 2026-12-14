@@ -674,6 +674,17 @@
     return before + '\n\n' + line + '\n\n' + lines.slice(at).join('\n');
   }
 
+  /**
+   * The body as it is SENT: the template rendered, then the pass-it-on line
+   * above the sign-off. The popup sends renderBlock(template) directly, so
+   * without this the line only ever reached compose() (found 14 Dec).
+   */
+  function renderBody(template, tokens) {
+    let body = renderBlock(template, tokens);
+    if (tokens && tokens.routing_line && body.indexOf(tokens.routing_line) === -1) body = withRoutingLine(body, tokens.routing_line);
+    return body;
+  }
+
   async function compose(ctx) {
     const tpl = await loadTemplate();
     const tokens = buildTokens(ctx);
@@ -1688,7 +1699,7 @@
     loadTemplate, saveTemplate, resetTemplate,
     listTemplates, setActiveTemplate, createTemplate, deleteTemplate,
     BUILT_IN_TEMPLATES,
-    buildTokens, render, renderBlock, findUnfilledTokens, compose, _cleanTitle, bestProof,
+    buildTokens, render, renderBlock, renderBody, withRoutingLine, findUnfilledTokens, compose, _cleanTitle, bestProof,
     isConnected, isLinked, hasLiveToken, connect, disconnect, diagnose, authMode,
     loadOAuthConfig, saveOAuthConfig, redirectUri, redirectUriVariants, resolveRedirectUri, probeRedirect,
     loadAccountHint, saveAccountHint, buildAuthUrl,

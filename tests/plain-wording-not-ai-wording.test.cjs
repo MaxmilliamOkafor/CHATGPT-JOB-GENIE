@@ -33,6 +33,6 @@ test('it runs on the CV, the cover letter and both follow-up email paths', () =>
   const pop = fs.readFileSync(path.join(__dirname, '..', 'popup.js'), 'utf8');
   assert.match(pop, /const sanitisedCv = polishCv\(plain\(sanitise\(/);
   assert.match(pop, /const sanitisedCover = polishLetter\(plain\(plainLetterPhrases\(/);
-  assert.equal((pop.match(/PlainWording\.clean : \(t\) => t\)\(FollowupEmail\.renderBlock/g) || []).length, 2);
+  assert.equal((pop.match(/PlainWording\.clean : \(t\) => t\)\(\(FollowupEmail\.renderBody \|\| FollowupEmail\.renderBlock\)/g) || []).length, 2);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'popup.html'), 'utf8'), /<script src="plain-wording\.js"><\/script>\s*<script src="cv-polish\.js"><\/script>\s*<script src="popup\.js">/);
 });
