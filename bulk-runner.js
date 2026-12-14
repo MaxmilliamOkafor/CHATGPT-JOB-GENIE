@@ -348,7 +348,7 @@
       return;
     }
 
-    const before = app.generatedDocuments && app.generatedDocuments.cvDocx;
+    const before = app.generatedDocuments && app.generatedDocuments.cvPdf;
     // THE FOLLOW-UP WAITS FOR THE SUBMISSION.
     //
     // It used to go out as the last step of tailoring, before the form was
@@ -366,7 +366,7 @@
       }
     }
     const g = app.generatedDocuments || {};
-    if (!reused && (!g.cvDocx || g.cvDocx === before && !attach)) {
+    if (!reused && (!g.cvPdf || g.cvPdf === before && !attach)) {
       await report({ ok: false, error: 'No tailored CV was produced for this job.', title: app.currentJob.title, company: app.currentJob.company });
       return;
     }
@@ -386,20 +386,18 @@
           title: app.currentJob.title || '', company: app.currentJob.company || '', description: app.currentJob.description || '',
           location: app.currentJob.location || '',
           // The tailored files themselves, for sites whose engine uploads
-          // them (Workday): the same DOCX files the attach step uses.
+          // them (Workday): the same PDFs the attach step uses.
           // Reused: the very files you reviewed, as they were stored.
           files: await (async () => {
-            // As PDFs (3 Dec, Max), built from the final text; Word only
-            // when no PDF exists.
-            const kept = reused ? await chrome.storage.local.get(['cvPDF', 'cvFileName', 'coverPDF', 'coverFileName', 'cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName']).catch(() => ({})) : {};
-            if (!kept.cvPDF && !kept.cvDocx) { try { app.buildDocxArtifact && app.buildDocxArtifact(); } catch (e) {} }
+            // PDF only (Max, 14 Dec 2026), built from the final text.
+            const kept = reused ? await chrome.storage.local.get(['cvPDF', 'cvFileName', 'coverPDF', 'coverFileName']).catch(() => ({})) : {};
+            if (!kept.cvPDF) { try { app.buildDocxArtifact && app.buildDocxArtifact(); } catch (e) {} }
             const live = app.generatedDocuments || g;
-            const d = (kept.cvPDF || kept.cvDocx) ? kept : { cvPDF: live.cvPdf, cvFileName: live.cvFileName, coverPDF: live.coverPdf, coverFileName: live.coverFileName,
-              cvDocx: live.cvDocx, cvDocxFileName: live.cvDocxFileName, coverDocx: live.coverDocx, coverDocxFileName: live.coverDocxFileName };
+            const d = kept.cvPDF ? kept : { cvPDF: live.cvPdf, cvFileName: live.cvFileName, coverPDF: live.coverPdf, coverFileName: live.coverFileName };
             const pdfName = (n, f) => String(n || f).replace(/\.(pdf|docx|txt)$/i, '') + '.pdf';
             return [
-              d.cvPDF ? { kind: 'cv', name: pdfName(d.cvFileName, 'CV'), base64: d.cvPDF } : d.cvDocx ? { kind: 'cv', name: d.cvDocxFileName || 'CV.docx', base64: d.cvDocx } : null,
-              d.coverPDF ? { kind: 'cover', name: pdfName(d.coverFileName, 'Cover_Letter'), base64: d.coverPDF } : d.coverDocx ? { kind: 'cover', name: d.coverDocxFileName || 'Cover_Letter.docx', base64: d.coverDocx } : null,
+              d.cvPDF ? { kind: 'cv', name: pdfName(d.cvFileName, 'CV'), base64: d.cvPDF } : null,
+              d.coverPDF ? { kind: 'cover', name: pdfName(d.coverFileName, 'Cover_Letter'), base64: d.coverPDF } : null,
             ].filter(Boolean);
           })(),
         },

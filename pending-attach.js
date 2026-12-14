@@ -79,8 +79,8 @@
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       return new File([bytes], d.name, { type: /\.pdf$/i.test(d.name) ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', lastModified: Date.now() });
     };
-    // PDF first (25 Nov), the DOCX for a field that refuses it.
-    const filesOf = (d) => (d.pdf && d.pdf.b64 ? { file: fileOf(d.pdf), alternatives: [fileOf(d)] } : { file: fileOf(d), alternatives: [] });
+    // PDF only (Max, 14 Dec 2026): nothing else goes in its place.
+    const filesOf = (d) => (d.pdf && d.pdf.b64 ? { file: fileOf(d.pdf), alternatives: [] } : { file: fileOf(d), alternatives: [] });
     const namesOf = (d) => [d.name].concat(d.pdf && d.pdf.name ? [d.pdf.name] : []);
     // Told twice: a page that moves on straight after the attach can drop
     // the first note.
@@ -195,8 +195,8 @@
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       return new File([bytes], d.name, { type: /\.pdf$/i.test(d.name) ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', lastModified: Date.now() });
     };
-    // PDF first (25 Nov), the DOCX for a field that refuses it.
-    const filesOf = (d) => (d.pdf && d.pdf.b64 ? { file: fileOf(d.pdf), alternatives: [fileOf(d)] } : { file: fileOf(d), alternatives: [] });
+    // PDF only (Max, 14 Dec 2026): nothing else goes in its place.
+    const filesOf = (d) => (d.pdf && d.pdf.b64 ? { file: fileOf(d.pdf), alternatives: [] } : { file: fileOf(d), alternatives: [] });
     const namesOf = (d) => [d.name].concat(d.pdf && d.pdf.name ? [d.pdf.name] : []);
     const shows = (name) => { const stem = String(name || '').replace(/\.[a-z0-9]+$/i, ''); const t = (document.querySelector('form') || document.body).textContent || ''; return !!stem && stem.length > 4 && (t.indexOf(name) !== -1 || t.indexOf(stem) !== -1); };
     let busy = false;

@@ -69,14 +69,14 @@ t('a cover letter typed into a textarea also counts',
 // offered first, and the alternatives are built from the same reviewed
 // text so nothing stale can be sent.
 const attachJs = read('document-attachments.js');
-t('DOCX is preferred over PDF for parseability',
+t('the given file is tried first (PDF only since 14 Dec 2026)',
   /for \(const candidate of \[file\]\.concat\(alternatives \|\| \[\]\)\)/.test(attachJs)
     && /const usable = \[file\]\.concat\(alternatives \|\| \[\]\)/.test(attachJs),
-  'PDF parses worse in most ATS, so DOCX has to be tried first');
-t('PDF remains a fallback rather than being dropped',
+  'the caller\'s file is not tried first');
+t('the PDF is built from the reviewed text, with no Word or text fallback',
   /function buildPdfFileFromText/.test(contentJs)
-    && /function alternativeFiles/.test(contentJs),
-  'a field that refuses DOCX would end the run');
+    && !/function alternativeFiles/.test(contentJs) && !/function buildTxtFileFromText/.test(contentJs),
+  'a Word or text fallback is still built');
 
 console.log('\n'+PASS+' passed, '+FAIL+' failed');
 process.exit(FAIL?1:0);

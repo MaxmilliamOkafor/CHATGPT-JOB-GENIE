@@ -941,12 +941,9 @@ class ATSTailor {
     document.getElementById('editJobTitle')?.addEventListener('click', () => this.toggleJobTitleEdit());
     document.getElementById('jobTitleInput')?.addEventListener('keypress', (e) => { if (e.key === 'Enter') this.saveJobTitleEdit(); });
     document.getElementById('jobTitleInput')?.addEventListener('blur', () => this.saveJobTitleEdit());
-    // PDF is the download (25 Nov): almost every upload field takes it,
-    // and some take nothing else. "W" saves the Word version.
+    // PDF is the only download and the only upload (Max, 14 Dec 2026).
     document.getElementById('downloadCv')?.addEventListener('click', () => this.downloadPdfVersion('cv'));
     document.getElementById('downloadCover')?.addEventListener('click', () => this.downloadPdfVersion('cover'));
-    document.getElementById('downloadCvDocx')?.addEventListener('click', () => this.downloadDocxVersion('cv'));
-    document.getElementById('downloadCoverDocx')?.addEventListener('click', () => this.downloadDocxVersion('cover'));
     document.getElementById('attachBoth')?.addEventListener('click', () => this.attachBothDocuments());
     document.getElementById('previewDocumentSelect')?.addEventListener('change', event => this.switchPreviewTab(event.target.value));
     document.getElementById('copyContent')?.addEventListener('click', () => this.copyCurrentContent());
@@ -955,7 +952,6 @@ class ATSTailor {
     
     // NEW: Text download buttons
     document.getElementById('downloadCvText')?.addEventListener('click', () => this.downloadTextVersion('cv'));
-    // "W" beside each download saves the Word version (downloadCvDocx).
     document.getElementById('downloadCoverText')?.addEventListener('click', () => this.downloadTextVersion('cover'));
     
     // AI Provider Selection (toggle buttons - persistent)
@@ -1419,15 +1415,8 @@ class ATSTailor {
     this.showToast(`Downloaded ${fileName}`, 'success');
   }
 
-  /**
-   * Download the audited CV or cover letter as a .docx -- DOCX is the
-   * only download format because it's the format ATS portals (Workday,
-   * Greenhouse, Lever, Taleo, iCIMS, BambooHR, Glassdoor, LinkedIn)
-   * parse most reliably AND the file most recruiters actually open
-   * from the portal.
-   */
-  // The PDF, from the same text as the DOCX: the CV laid out as its DOCX
-  // is (TextPdf.buildCv), the letter signed as its DOCX is.
+  // The PDF, from the final reviewed text: the CV in AI Apply's layout,
+  // the letter signed.
   // The PDF of the current CV or letter as { b64, name, binary }, or null.
   /** AI Apply's CV and letter template (Times, slate navy), or '' to fall back. */
   _aiApplyPdf(kind, text) {
@@ -1519,55 +1508,8 @@ class ATSTailor {
     this.showToast(`Downloaded ${filename}`, 'success');
   }
 
-  downloadDocxVersion(type = 'cv') {
-    this.buildDocxArtifact();
-    const isCover = type === 'cover';
-    const sourceText = isCover ? this.generatedDocuments.coverLetter : this.generatedDocuments.cv;
-    if (!sourceText) {
-      this.showToast(`No ${isCover ? 'cover letter' : 'CV'} content yet - tailor first.`, 'error');
-      return;
-    }
-    if (typeof DocxGenerator === 'undefined') {
-      this.showToast('DOCX generator not loaded', 'error');
-      return;
-    }
-    const builder = isCover ? DocxGenerator.fromCoverLetterText : DocxGenerator.fromCvText;
-    if (!builder) {
-      this.showToast('DOCX generator missing required function', 'error');
-      return;
-    }
-    const fallbackName = isCover
-      ? (this.generatedDocuments.coverFileName || 'Cover_Letter')
-      : (this.generatedDocuments.cvFileName || 'Resume');
-    const baseName = fallbackName.replace(/\.(pdf|docx|txt)$/i, '');
-    const result = { success: !!(isCover ? this.generatedDocuments.coverDocx : this.generatedDocuments.cvDocx), base64: isCover ? this.generatedDocuments.coverDocx : this.generatedDocuments.cvDocx, filename: isCover ? this.generatedDocuments.coverDocxFileName : this.generatedDocuments.cvDocxFileName, error: 'Could not build the current document' };
-    if (!result.success) {
-      this.showToast(`DOCX export failed: ${result.error}`, 'error');
-      return;
-    }
-    // base64 -> blob -> download
-    const bin = atob(result.base64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const blob = new Blob([bytes], {
-      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = result.filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    this.showToast(`Downloaded ${result.filename} (ATS-friendly)`, 'success');
-  }
-
   /**
-   * Build the DOCX once after tailoring and store its base64 on
-   * generatedDocuments so the content script can attach it to ATS
-   * forms when the user's attach_format preference is "docx".
-   * Pure text -> docx; cannot regress the PDF path.
+   * PDF only (Max, 14 Dec 2026): no Word copy is built or stored.
    */
   // Write to chrome.storage without letting a full quota end the run.
   //
@@ -1910,6 +1852,9 @@ class ATSTailor {
     this._preparedSig = sigOf();
   }
 
+  // PDF ONLY (Max, 14 Dec 2026). The name is kept for its many callers;
+  // no Word file is built any more. The text the PDFs are built from is
+  // the export text, and the PDFs are rebuilt from it once per text.
   buildDocxArtifact() {
     this.prepareDocumentText();
     if (!this.generatedDocuments) return;
@@ -1918,60 +1863,15 @@ class ATSTailor {
     {
       const g = this.generatedDocuments;
       const key = String(g.cv || '').length + ':' + String(g.cv || '') + '\u0000' + String(g.coverLetter || '');
-      if (key === this._builtFor && g.cvDocx && (g.cvExportText || !g.cv)) return;
+      if (key === this._builtFor && (g.cvPdf || !g.cv) && (g.cvExportText || !g.cv)) return;
       this._builtFor = key;
     }
     for (const key of ['cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName', 'cvExportText', 'coverExportText']) delete this.generatedDocuments[key];
-
-    if (typeof DocxGenerator === 'undefined') {
-      console.warn('[ATS Tailor] DOCX generator not loaded');
-      return;
-    }
-    // CV
-    try {
-      const cvText = this.generatedDocuments?.cv;
-      if (cvText && DocxGenerator.fromCvText) {
-        const baseName = (this.generatedDocuments.cvFileName || 'Resume').replace(/\.(pdf|docx|txt)$/i, '');
-        const result = DocxGenerator.fromCvText(cvText, { name: baseName, filename: `${baseName}.docx` });
-        if (result && result.success && result.base64) {
-          this.generatedDocuments.cvExportText = result.text;
-          this.generatedDocuments.cvDocx = result.base64;
-          this.generatedDocuments.cvDocxFileName = result.filename || `${baseName}.docx`;
-          console.log('[ATS Tailor] CV Word copy ready (kept for fields that refuse a PDF):', this.generatedDocuments.cvDocxFileName);
-          // THE SCORE HAS TO DESCRIBE THE FILE THAT IS SENT.
-          //
-          // Every coverage number in this extension has been measured
-          // against a string held in memory -- the text we MEANT to
-          // write. This reads the .docx back the way a parser reads it,
-          // out of word/document.xml, and measures the requirements
-          // against THAT. It is the only number that describes the
-          // attachment.
-          this.verifyDeliveredCv();
-        }
-      }
-    } catch (e) {
-      console.warn('[ATS Tailor] CV DOCX build failed:', e?.message);
-    }
-    // Cover letter
-    try {
-      const clText = this.generatedDocuments?.coverLetter;
-      if (clText && DocxGenerator.fromCoverLetterText) {
-        const baseName = (this.generatedDocuments.coverFileName || 'Cover_Letter').replace(/\.(pdf|docx|txt)$/i, '');
-        const result = DocxGenerator.fromCoverLetterText(clText, { name: baseName, filename: `${baseName}.docx` });
-        if (result && result.success && result.base64) {
-          this.generatedDocuments.coverExportText = result.text;
-          this.generatedDocuments.coverDocx = result.base64;
-          this.generatedDocuments.coverDocxFileName = result.filename || `${baseName}.docx`;
-          console.log('[ATS Tailor] Cover letter Word copy ready (kept for fields that refuse a PDF):', this.generatedDocuments.coverDocxFileName);
-        }
-      }
-    } catch (e) {
-      console.warn('[ATS Tailor] Cover DOCX build failed:', e?.message);
-    }
+    if (this.generatedDocuments.cv) this.generatedDocuments.cvExportText = this.generatedDocuments.cv;
+    if (this.generatedDocuments.coverLetter) this.generatedDocuments.coverExportText = this.generatedDocuments.coverLetter;
     // PDF IS WHAT IS SENT (3 Dec, Max). The PDFs are rebuilt here from the
-    // very text the DOCX was just built from. The ones made earlier in the
-    // run came from a draft: the Paddle cover letter PDF was a three-line
-    // letter while its DOCX had four paragraphs.
+    // final text. The ones made earlier in the run came from a draft: the
+    // Paddle cover letter PDF was a three-line letter.
     for (const kind of ['cv', 'cover']) {
       try {
         const pdf = this._pdfOf(kind);
@@ -3228,15 +3128,14 @@ class ATSTailor {
       if (!GENERIC.test(g.coverLetter)) return null;
       const text = g.coverLetter.replace(GENERIC, '$1Dear ' + first.charAt(0).toUpperCase() + first.slice(1) + ',');
       const baseName = String(g.coverDocxFileName || g.coverFileName || 'Cover_Letter').replace(/\.(pdf|docx|txt)$/i, '');
-      // As a PDF (3 Dec, Max), signed as the letter is; Word only if no PDF.
+      // As a PDF only (Max, 14 Dec 2026), signed as the letter is.
       if (typeof TextPdf !== 'undefined' && TextPdf.build) {
         let style = null;
         try { style = DocxGenerator.getLetterStyle ? DocxGenerator.getLetterStyle() : null; } catch (e) {}
         const pdf = this._aiApplyPdf('cover', text) || TextPdf.build(text, style && style.signature ? { signature: style.signature } : {});
         if (pdf) return { filename: baseName + '.pdf', base64: btoa(pdf) };
       }
-      const r = DocxGenerator.fromCoverLetterText(text, { name: baseName, filename: baseName + '.docx' });
-      return r && r.success && r.base64 ? { filename: r.filename || baseName + '.docx', base64: r.base64 } : null;
+      return null;
     } catch (e) { return null; }
   }
 
@@ -3250,8 +3149,8 @@ class ATSTailor {
   followupNotOurs(job) {
     const g = this.generatedDocuments || {};
     if (Array.isArray(this._followupFiles) && this._followupFiles.length) return 'Job Genie did not tailor this application (it went with your uploaded CV)';
-    if (!(g.cvDocx || g.cvPdf)) return 'no tailored CV was generated for this job';
-    if (!(g.coverDocx || g.coverPdf || g.coverLetter)) return 'no tailored cover letter was generated for this job';
+    if (!g.cvPdf) return 'no tailored CV was generated for this job';
+    if (!(g.coverPdf || g.coverLetter)) return 'no tailored cover letter was generated for this job';
     const url = (job && job.url) || '';
     if (!url) return 'the job\'s address is unknown';
     // AN APPLICATION FORM EMBEDDED IN THE EMPLOYER'S OWN CAREERS PAGE
@@ -3406,18 +3305,16 @@ class ATSTailor {
 
     // Both fields are read: an email with nothing attached must never go
     // out because one format was missing.
-    // PDF FIRST (3 Dec, Max): the PDF built from the final text, the
-    // DOCX only when no PDF could be built.
-    const pick = (docx, docxName, pdf, pdfName, fallbackBase) => {
-      if (pdf) return { filename: safe(pdfName, fallbackBase + '.pdf'), base64: pdf };
-      if (docx) return { filename: safe(docxName, fallbackBase + '.docx'), base64: docx };
+    // PDF ONLY (Max, 14 Dec 2026): the PDF built from the final text.
+    const pick = (pdf, pdfName, fallbackBase) => {
+      if (pdf) return { filename: safe(String(pdfName || fallbackBase).replace(/\.(pdf|docx?|txt)$/i, '') + '.pdf', fallbackBase + '.pdf'), base64: pdf };
       return null;
     };
 
     const out = [];
-    const cv = pick(g.cvDocx, g.cvDocxFileName, g.cvPdf, g.cvFileName, 'CV');
+    const cv = pick(g.cvPdf, g.cvFileName, 'CV');
     if (cv) out.push(cv);
-    const cover = this.followupNamedCover() || pick(g.coverDocx, g.coverDocxFileName, g.coverPdf, g.coverFileName, 'Cover_Letter');
+    const cover = this.followupNamedCover() || pick(g.coverPdf, g.coverFileName, 'Cover_Letter');
     if (cover) out.push(cover);
     return out;
   }
@@ -10873,8 +10770,8 @@ class ATSTailor {
         coverLetter: sanitisedCover,
         cvPdf: result.resumePdf,
         coverPdf: result.coverLetterPdf,
-        cvFileName: `${fileBaseName}_CV.docx`,
-        coverFileName: `${fileBaseName}_Cover_Letter.docx`,
+        cvFileName: `${fileBaseName}_CV.pdf`,
+        coverFileName: `${fileBaseName}_Cover_Letter.pdf`,
         matchScore: result.matchScore || 0,
         matchedKeywords: result.keywordsMatched || result.matchedKeywords || [],
         missingKeywords: result.keywordsMissing || result.missingKeywords || [],
@@ -11439,21 +11336,13 @@ class ATSTailor {
       // guarded, and a quota failure drops the PDF blobs (which are not
       // the attached format) and retries rather than losing the run.
       await this._setStorageOrTrim({
-        // CV (DOCX is the attached file; PDF kept for backward compat /
-        // preview only -- never the attached document).
+        // PDF ONLY (Max, 14 Dec 2026): the PDFs are the attached files.
         cvPDF: this.generatedDocuments.cvPdf,
         cvFileName: this.generatedDocuments.cvFileName,
         cvText: this.generatedDocuments.cv || '',
-        cvDocx: this.generatedDocuments.cvDocx || null,
-        cvDocxFileName: this.generatedDocuments.cvDocxFileName || null,
-        // Cover letter (DOCX too -- text retained for diff/audit).
         coverPDF: this.generatedDocuments.coverPdf,
         coverFileName: this.generatedDocuments.coverFileName,
         coverLetterText: this.generatedDocuments.coverLetter || '',
-        coverDocx: this.generatedDocuments.coverDocx || null,
-        coverDocxFileName: this.generatedDocuments.coverDocxFileName || null,
-        // PDF is what goes to employers (3 Dec, Max); the DOCX is kept
-        // only for a field that refuses a PDF.
         attach_format: 'pdf',
         // WHICH JOB THESE FILES ARE FOR, written with the files (live run,
         // ESW 12 Dec 2026): it used to be written only after the attach and
@@ -11462,6 +11351,8 @@ class ATSTailor {
         // Architect. Tailor this job first").
         jg_last_tailored_for: { url: this.currentJob?.url || '', title: this.currentJob?.title || '', at: Date.now() },
       });
+      // Word copies left by an older version are never read again.
+      try { await chrome.storage.local.remove(['cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName']); } catch (e) {}
       console.log('[ATS Tailor] Stored CV + cover letter in chrome.storage (attached as PDF)');
       
       // Auto-attach BOTH CV and Cover Letter to the page -- unless this
@@ -11492,7 +11383,7 @@ class ATSTailor {
 
       // WITHOUT THE BLOBS. This key exists so the popup can redisplay the
       // last run after it is reopened; it does not need the base64,
-      // which is already stored under cvDocx/coverDocx above and is by
+      // which is already stored under cvPDF/coverPDF above and is by
       // far the largest thing in the object. Storing the whole
       // generatedDocuments here wrote every document a second time and
       // is what filled the 10 MB quota in the first place.
@@ -12035,14 +11926,10 @@ class ATSTailor {
         jobUrl: (this.currentJob && this.currentJob.url) || '',
         format: 'pdf',
         // CV
-        cvDocx: this.generatedDocuments.cvDocx || null,
-        cvDocxFileName: this.generatedDocuments.cvDocxFileName || null,
         cvPdf: this.generatedDocuments.cvPdf || null,
         cvFileName: this.generatedDocuments.cvFileName || null,
         cvText: this.generatedDocuments.cv || '',
         // Cover
-        coverDocx: this.generatedDocuments.coverDocx || null,
-        coverDocxFileName: this.generatedDocuments.coverDocxFileName || null,
         coverPdf: this.generatedDocuments.coverPdf || null,
         coverFileName: this.generatedDocuments.coverFileName || null,
         coverText: this.generatedDocuments.coverLetter || '',
@@ -12706,35 +12593,8 @@ class ATSTailor {
     //
     // So: hand back the DOCX that was attached. The PDF path below stays
     // reachable only when no DOCX exists at all.
-    // PDF ONLY (Max, 3 Dec 2026): the PDF is what gets attached, so the
-    // download is the PDF too. The Word copy is handed out only when no
-    // PDF was made.
-    const pdfMade = type === 'cv' ? this.generatedDocuments.cvPdf : this.generatedDocuments.coverPdf;
-    const docx = pdfMade ? null : (type === 'cv' ? this.generatedDocuments.cvDocx : this.generatedDocuments.coverDocx);
-    if (docx) {
-      const docxName = (type === 'cv'
-        ? this.generatedDocuments.cvDocxFileName : this.generatedDocuments.coverDocxFileName)
-        || `${this.profileInfo?.firstName || 'Applicant'}_${this.profileInfo?.lastName || ''}_`
-          .replace(/_+/g, '_') + (type === 'cv' ? 'CV.docx' : 'Cover_Letter.docx');
-      try {
-        const bytes = Uint8Array.from(atob(docx), (c) => c.charCodeAt(0));
-        const blob = new Blob([bytes], {
-          type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = docxName;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        this.showToast('✅ Downloaded!', 'success');
-        return;
-      } catch (e) {
-        console.warn('[ATS Tailor] DOCX download failed, falling back:', e && e.message);
-      }
-    }
+    // PDF ONLY (Max, 14 Dec 2026): the PDF is what gets attached, so the
+    // download is the PDF too. No Word copy exists to hand out.
 
     const doc = type === 'cv' ? this.generatedDocuments.cvPdf : this.generatedDocuments.coverPdf;
     const rawTextDoc = type === 'cv' ? this.generatedDocuments.cv : this.generatedDocuments.coverLetter;
@@ -13327,21 +13187,23 @@ class ATSTailor {
       await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ['document-attachments.js'] });
       const results = await chrome.scripting.executeScript({
         target: { tabId, allFrames: true },
-        args: [{ type: message.type, docx: message.docx, filename: message.filename, file: message.file || null, pdfB64: message.pdfB64 || null, pdfName: message.pdfName || null }],
+        args: [{ type: message.type, filename: message.filename, file: message.file || null, pdfB64: message.pdfB64 || message.pdf || null, pdfName: message.pdfName || null }],
         func: async (m) => {
           const A = window.JobGenieAttachments;
           if (!A) return { success: false, message: 'The attach module did not load on this page.' };
           const inputs = Array.from(document.querySelectorAll('input[type="file"]')).filter((el) => !(A.isForeignUi && A.isForeignUi(el)));
           if (!inputs.length) return { success: false, skipped: true, message: 'No upload field on this page.' };
-          let b64 = String((m.file && m.file.base64) || m.docx || '');
+          // PDF ONLY (Max, 14 Dec 2026). A file of your own goes as it is.
+          let b64 = String((m.file && m.file.base64) || m.pdfB64 || '');
+          if (!b64) return { success: false, message: 'No PDF to attach. Tailor again.' };
           if (b64.includes(',')) b64 = b64.split(',')[1];
           const bin = atob(b64);
           const bytes = new Uint8Array(bin.length);
           for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
           const file = m.file && m.file.base64
             ? new File([bytes], m.file.name || 'CV', { type: m.file.mime || 'application/octet-stream', lastModified: Date.now() })
-            : new File([bytes], String(m.filename || (m.type === 'cover' ? 'Cover_Letter' : 'CV')).replace(/\.(pdf|docx|txt)$/i, '') + '.docx',
-              { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', lastModified: Date.now() });
+            : new File([bytes], String(m.pdfName || m.filename || (m.type === 'cover' ? 'Cover_Letter' : 'CV')).replace(/\.(pdf|docx|txt)$/i, '') + '.pdf',
+              { type: 'application/pdf', lastModified: Date.now() });
           const labelOf = (el) => {
             const parts = [el.getAttribute('aria-label') || '', el.name || '', el.id || ''];
             if (el.id) { const l = document.querySelector('label[for="' + CSS.escape(el.id) + '"]'); if (l) parts.push(l.textContent || ''); }
@@ -13356,17 +13218,7 @@ class ATSTailor {
           const kindOf = (el) => { const t = labelOf(el); return /cover/.test(t) ? 'cover' : /resume|r\u00e9sum\u00e9|\bcv\b|curriculum/.test(t) ? 'cv' : ''; };
           const matches = (el) => kindOf(el) === m.type || (m.type === 'cv' && inputs.length === 1 && kindOf(el) !== 'cover');
           window.__JG_FILE_ATTACH_AUTHORISED__ = true;
-          // PDF first (25 Nov), the DOCX for a field that refuses it. A
-          // file of your own goes as it is.
-          let first = file, alternatives = [];
-          if (!(m.file && m.file.base64) && m.pdfB64) {
-            const pb = atob(String(m.pdfB64).split(',').pop());
-            const pbytes = new Uint8Array(pb.length);
-            for (let i = 0; i < pb.length; i++) pbytes[i] = pb.charCodeAt(i);
-            first = new File([pbytes], String(m.pdfName || 'CV.pdf'), { type: 'application/pdf', lastModified: Date.now() });
-            alternatives = [file];
-          }
-          try { return await A.replace({ doc: document, file: first, alternatives, kind: m.type, matches }); }
+          try { return await A.replace({ doc: document, file, alternatives: [], kind: m.type, matches }); }
           finally { window.__JG_FILE_ATTACH_AUTHORISED__ = false; }
         },
       });
@@ -13380,17 +13232,14 @@ class ATSTailor {
   async attachDocument(type, tabId) {
     this.buildDocxArtifact();
     const g = this.generatedDocuments;
-    const docx = type === 'cv' ? g.cvDocx : g.coverDocx;
-    const filename = type === 'cv' ? g.cvDocxFileName : g.coverDocxFileName;
     const text = type === 'cv' ? g.cvExportText : g.coverExportText;
-    if (!docx) return { success: false, message: `No current ${type === 'cv' ? 'CV' : 'cover letter'} file. Tailor again.` };
+    // PDF ONLY (Max, 14 Dec 2026): the PDF is the one file sent.
+    const pdf = this._pdfOf(type);
+    if (!pdf) return { success: false, message: `No current ${type === 'cv' ? 'CV' : 'cover letter'} file. Tailor again.` };
     try {
       if (!tabId) { const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }); tabId = tab?.id; }
       if (!tabId) throw new Error('No active application tab');
-      // The PDF goes with it: the page puts it first (pdfFirst), and so
-      // does the injected attach when no page script answers.
-      const pdf = this._pdfOf(type);
-      return await this.attachInAnyFrame(tabId, { action: 'attachDocument', type, docx, text, filename, pdfB64: pdf && pdf.b64, pdfName: pdf && pdf.name, replaceExisting: true, jobUrl: (this.currentJob && this.currentJob.url) || '' });
+      return await this.attachInAnyFrame(tabId, { action: 'attachDocument', type, text, filename: pdf.name, pdf: pdf.b64, pdfB64: pdf.b64, pdfName: pdf.name, replaceExisting: true, jobUrl: (this.currentJob && this.currentJob.url) || '' });
     } catch (error) { return { success: false, message: error.message || 'Attachment failed' }; }
   }
 
@@ -13589,16 +13438,16 @@ class ATSTailor {
         // Whatever did not attach waits for its upload field (pending-attach.js).
         const g = this.generatedDocuments || {};
         const waiting = {};
-        // Each carries its PDF, which goes first (pending-attach.js).
+        // PDF only (Max, 14 Dec 2026): the PDF is the file that waits.
         const pdfCv = this._pdfOf('cv'), pdfCover = this._pdfOf('cover');
-        const withPdf = (d, p) => (p ? Object.assign(d, { pdf: { b64: p.b64, name: p.name } }) : d);
-        if (!cv?.success && g.cvDocx) waiting.cv = withPdf({ b64: g.cvDocx, name: g.cvDocxFileName || 'CV.docx' }, pdfCv);
-        if (!cover?.success && g.coverDocx) waiting.cover = withPdf({ b64: g.coverDocx, name: g.coverDocxFileName || 'Cover_Letter.docx' }, pdfCover);
+        const asFile = (p) => ({ b64: p.b64, name: p.name });
+        if (!cv?.success && !cv?.refusedPdf && pdfCv) waiting.cv = asFile(pdfCv);
+        if (!cover?.success && !cover?.refusedPdf && pdfCover) waiting.cover = asFile(pdfCover);
         // What did attach stays attached: another tool taking a file off
         // again (Greenhouse's "Enter manually") gets it put back.
         const kept = {};
-        if (cv?.success && g.cvDocx) kept.cv = withPdf({ b64: g.cvDocx, name: g.cvDocxFileName || 'CV.docx' }, pdfCv);
-        if (cover?.success && g.coverDocx) kept.cover = withPdf({ b64: g.coverDocx, name: g.coverDocxFileName || 'Cover_Letter.docx' }, pdfCover);
+        if (cv?.success && pdfCv) kept.cv = asFile(pdfCv);
+        if (cover?.success && pdfCover) kept.cover = asFile(pdfCover);
         if (Object.keys(kept).length && window.PendingAttach && window.PendingAttach.keepAttached) {
           try {
             const five = () => new Promise((r) => setTimeout(r, 5000));

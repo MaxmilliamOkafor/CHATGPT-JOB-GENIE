@@ -168,7 +168,8 @@ test('a field that takes nothing we hold keeps its existing file and says what i
   f.input.accept = '.rtf';
   const r = await attachments.replace({doc: f.doc, file: f.file, kind: 'cv', matches: () => true, timeout: 200});
   assert.equal(r.success, false);
-  assert.match(r.message, /accepts only \.rtf/);
+  assert.match(r.message, /does not accept PDF \(it takes \.rtf\)/);
+  assert.equal(r.refusedPdf, true);
   assert.equal(f.written(), 0);
   assert.equal(f.input.files[0].name, 'Maxmilliam_Okafor_CV.pdf');
 });
