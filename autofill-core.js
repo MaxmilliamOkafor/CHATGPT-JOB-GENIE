@@ -775,6 +775,25 @@
     return stripped === text ? '' : stripped;
   }
 
+  // A SUBJECT LIST WITHOUT YOUR SUBJECT (Elastic on Greenhouse, 13 Dec
+  // 2026): "Discipline" offers no Artificial Intelligence, and the typed
+  // text stayed in the box as if it were a choice. The broader subject your
+  // degree belongs to is the true answer there; a list that names another
+  // subject alongside yours ("Artificial Intelligence and Robotics") is not.
+  const _FIELD_Q = /\b(?:major|field.?of.?study|discipline|concentration|area of study|subject of study|course of study|study subject)\b/;
+  function _fieldFallbacks(subject) {
+    const x = String(subject || '');
+    const out = [];
+    if (/artificial intelligence|machine learning|\bai\b|\bml\b|data science|software engineering|computing|informatics|cyber ?security|computer science/i.test(x)) {
+      out.push('Computer Science', 'Computer and Information Science', 'Computer and Information Sciences', 'Computer Science and Engineering', 'Computer Engineering', 'Computing', 'Information Technology');
+    }
+    return out.filter((v) => _lower(v) !== _lower(x.trim()));
+  }
+  function _sameSubject(opt, form) {
+    const n = (t) => _lower(t).replace(/&/g, 'and').replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/s$/, '');
+    return n(opt) === n(form);
+  }
+
   // A "highest level of education" box is a SELECT offering Bachelor's,
   // Master's and so on. Writing seventy characters of degree title and
   // grade into it matches no option and fails validation, so the level
@@ -2507,6 +2526,18 @@
     const direct = w && soleMatch(opts.map((t) => ({ textContent: t })), wanted);
     if (direct) return direct.textContent;
 
+    // Your subject is not on the list: the broader one it belongs to,
+    // named exactly, else the list's own "Other".
+    if (_FIELD_Q.test(q) && w) {
+      for (const f of _fieldFallbacks(wanted)) {
+        const hit = opts.find((t) => _sameSubject(t, f));
+        if (hit) return hit;
+      }
+      const other = opts.find((t) => /^\s*other\b/i.test(t) && !/please specify.*\b(?:not|never)\b/i.test(t));
+      if (other) return other;
+      return '';
+    }
+
     // "Which of these countries are you based in?" with the places as the
     // choices: yours, or the "none of these" choice when yours is not there.
     if (_ASKS_RESIDENCE.test(q.split('?')[0]) || /^(?:which|what|in which) (?:of (?:these|the following) )?(?:country|countries|state|states)\b.{0,30}\b(?:based|live|reside|located)\b/.test(q)) {
@@ -2970,9 +3001,28 @@
         }
       } while (Date.now() < deadline);
 
+      // A subject list that searches as you type: the broader subjects your
+      // own one belongs to, each searched in turn.
+      const fixedSubject = _FIELD_Q.test(_lower(_coreQuestion(question)));
+      if (!chosen && isInput && value && fixedSubject) {
+        for (const f of _fieldFallbacks(value).concat(['Other'])) {
+          setValue(el, f);
+          el.dispatchEvent(new KeyboardEvent('keydown', { key: f.slice(-1), bubbles: true }));
+          el.dispatchEvent(new KeyboardEvent('keyup', { key: f.slice(-1), bubbles: true }));
+          typed = true;
+          const until = Date.now() + 900;
+          while (!chosen && Date.now() < until) {
+            await new Promise((r) => setTimeout(r, 120));
+            const list = listOptions();
+            chosen = list.find((o) => _sameSubject(optText(o), f)) || pickFrom(list);
+          }
+          if (chosen) break;
+        }
+      }
+
       // Still nothing: the whole answer, as the old path did, so a
       // free-text typeahead (Location) keeps the applicant's own value.
-      if (!chosen && isInput && value) {
+      if (!chosen && isInput && value && !fixedSubject) {
         setValue(el, value);
         el.dispatchEvent(new KeyboardEvent('keydown', { key: value.slice(-1), bubbles: true }));
         el.dispatchEvent(new KeyboardEvent('keyup', { key: value.slice(-1), bubbles: true }));
@@ -3017,6 +3067,7 @@
         const shown = isInput ? (el.value || ((typeof el.closest === 'function' && el.closest('[class*="value-container" i], [class*="control" i]')) || {}).textContent || '') : el.textContent;
         if (chosen.getAttribute('aria-selected') === 'true'
           || el.getAttribute('aria-expanded') === 'false'
+          || (fixedSubject && picked && _lower(shown).includes(_lower(picked).slice(0, 20)))
           || optionMatches(shown, value) || optionStartsWith(shown, value)
           || (picked && _lower(shown).includes(_lower(picked).slice(0, 20)))) return true;
       }
@@ -3035,7 +3086,7 @@
       // A combobox that is not an input has no such answer to leave --
       // typed text means nothing there -- so it is still reverted, and
       // so is a box holding anything other than what we typed.
-      if (isInput && String(el.value || '').trim() && optionMatches(el.value, value)) {
+      if (isInput && !fixedSubject && String(el.value || '').trim() && optionMatches(el.value, value)) {
         el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
@@ -3653,7 +3704,7 @@
     labelFor, questionFor, answerFor, yesNoFor, isYesNoOptions, fillContainer, loadProfile, isToggleOn, DEFAULT_ON,
     authorisedCountries, countryInQuestion, authorisedForQuestion, _citizenshipCodes, deepQueryAll, isForeignUi, isTrapField,
     normaliseProfile, _fieldOfStudy, _degreeLevel,
-    setValue, valueFitsField, fillSelect, fillRadioGroup, fillCustomDropdown, chooseOption, HOW_HEARD,
+    setValue, valueFitsField, fillSelect, fillRadioGroup, fillCustomDropdown, chooseOption, HOW_HEARD, _fieldFallbacks, _FIELD_Q,
     payAnswer: (question, p) => payAnswer(question, p), pay: (question, p) => _PAY.forQuestion(question, normaliseProfile(p || {})), payRangeOk: (question, p) => _PAY.rangeOk(question, normaliseProfile(p || {})), localCurrency: (place) => _PAY.localCurrency(place),
     isVisible, optionMatches, optionStartsWith, soleMatch, escapeSelector, DEFAULTS, _isDecline,
     // Exported so the boundary between "motivation" and "claim", and the
