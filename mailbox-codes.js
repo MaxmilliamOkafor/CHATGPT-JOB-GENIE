@@ -302,7 +302,8 @@
       const msg = await fetch(API + '/messages/' + m.id + '?format=metadata&metadataHeaders=Subject&metadataHeaders=From', { headers: h }).then((r) => r.json()).catch(() => null);
       if (!msg) continue;
       if (NOT_A_REPLY.test(_header(msg, 'subject') + ' ' + (msg.snippet || ''))) continue;
-      return { ok: true, replied: true, at: Number(msg.internalDate) || 0 };
+      // The words too, so a "not the recruiter for this role" reply is told apart.
+      return { ok: true, replied: true, at: Number(msg.internalDate) || 0, text: _header(msg, 'subject') + ' ' + (msg.snippet || '') };
     }
     return { ok: true, replied: false };
   }

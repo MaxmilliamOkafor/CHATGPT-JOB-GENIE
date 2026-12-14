@@ -3880,7 +3880,7 @@ class ATSTailor {
       // absent Job ID or phone number leaves no trace in the message.
       const subject = FollowupEmail.renderBlock(document.getElementById('followupSubject')?.value || '', tokens)
         .replace(/\s{2,}/g, ' ').trim();
-      const body = (typeof PlainWording !== 'undefined' ? PlainWording.clean : (t) => t)(FollowupEmail.renderBlock(document.getElementById('followupBody')?.value || '', tokens), 'email');
+      const body = (typeof PlainWording !== 'undefined' ? PlainWording.clean : (t) => t)((FollowupEmail.renderBody || FollowupEmail.renderBlock)(document.getElementById('followupBody')?.value || '', tokens), 'email');
 
       // Final gate: an unsubstituted token must never reach a recruiter.
       const leftover = FollowupEmail.findUnfilledTokens(subject + '\n' + body);
@@ -4454,6 +4454,17 @@ class ATSTailor {
           if (!to || this._apolloAvoid.includes(to)) continue;
           let rep = null;
           try { if (typeof MailboxCodes !== 'undefined' && MailboxCodes.repliedSince) rep = await MailboxCodes.repliedSince({ email: to, since: h.at }); } catch (e) {}
+          // "I'm not the recruiter assigned to this role" (Elastic, 14 Dec):
+          // still in touch, so no new note now, but a colleague they name
+          // becomes that job's owner for any later lookup.
+          const nr = rep && rep.ok && rep.replied && typeof RecruiterOwner !== 'undefined' ? RecruiterOwner.ownerReply(rep.text || '') : null;
+          if (nr && nr.notOwner) {
+            if (nr.redirect) { try { await RecruiterOwner.saveHint({ company: ctx.company || this.currentJob?.company || '', title: h.title || ctx.title || '' }, nr.redirect, to); } catch (e) {} }
+            if (typeof JGAudit !== 'undefined') JGAudit.event('contact', 'Reply: not the recruiter for this role', { from: to, namedOwner: nr.redirect || '', job: h.title || '' }, 'warning');
+            return { state: 'skipped', message: 'Follow-up skipped for ' + (ctx.company || 'this employer') + ': ' + to + ' replied on '
+              + new Date(rep.at || Date.now()).toLocaleDateString('en-GB') + ' that they are not the recruiter for ' + (h.title ? '"' + h.title + '"' : 'that role')
+              + (nr.redirect ? ' and named ' + nr.redirect + ', who is now used as that job\u2019s owner.' : '. Nobody else was named, so no colleague is written to.') + ' Apollo was not used.' };
+          }
           if (rep && rep.ok && rep.replied) {
             return { state: 'skipped', message: 'Follow-up skipped for ' + (ctx.company || 'this employer') + ': ' + to + ' replied to you on '
               + new Date(rep.at || Date.now()).toLocaleDateString('en-GB') + ', so you are already in touch. Mention this role in that conversation instead. Apollo was not used.' };
@@ -4565,7 +4576,7 @@ class ATSTailor {
       // absent Job ID or phone number leaves no trace in the message.
       const subject = FollowupEmail.renderBlock(document.getElementById('followupSubject')?.value || '', tokens)
         .replace(/\s{2,}/g, ' ').trim();
-      const body = (typeof PlainWording !== 'undefined' ? PlainWording.clean : (t) => t)(FollowupEmail.renderBlock(document.getElementById('followupBody')?.value || '', tokens), 'email');
+      const body = (typeof PlainWording !== 'undefined' ? PlainWording.clean : (t) => t)((FollowupEmail.renderBody || FollowupEmail.renderBlock)(document.getElementById('followupBody')?.value || '', tokens), 'email');
 
       // Final gate: an unsubstituted token must never reach a recruiter.
       const leftover = FollowupEmail.findUnfilledTokens(subject + '\n' + body);
@@ -5898,6 +5909,17 @@ class ATSTailor {
         domain: this.followupCompanyDomain(),
         linkedinProfiles: await this.followupProfileHandles(),
       };
+      // WHO OWNS THIS JOB, as for LeadOcean/Flow: a named owner's profile is
+      // looked up first, and whoever Apollo returns is labelled owner or best match.
+      let owner = null;
+      if (typeof RecruiterOwner !== 'undefined') {
+        try {
+          const own = await RecruiterOwner.find({ title: ctx.title, company: ctx.company, url: ctx.url, location: ctx.location });
+          owner = own && own.person;
+          const h = owner && (owner.public_identifier || (/\/in\/([^/?#]+)/.exec(owner.linkedin_url || '') || [])[1]);
+          if (h && !(ctx.linkedinProfiles || []).includes(h)) ctx.linkedinProfiles = [h].concat(ctx.linkedinProfiles || []);
+        } catch (e) { owner = null; }
+      }
 
       const lookupJob = JSON.stringify([this.currentJob?.url, this.currentJob?.title, this.currentJob?.company, this.currentJob?.location]);
       this._apolloReason = '';
@@ -5973,6 +5995,11 @@ class ATSTailor {
         detected.personal = !!hit.personal;
         detected.contactRole = (hit.relevance && hit.relevance.role) || 'other';
         detected.contactCountry = (hit.relevance && hit.relevance.country) || 'unknown';
+        // Owner or best match (Apollo ranks people; it does not know who owns the job).
+        const lab = typeof RecruiterOwner !== 'undefined' ? RecruiterOwner.label(hit.name || '', owner) : { confirmed: false, ownerName: '' };
+        detected.contactConfirmed = lab.confirmed;
+        detected.contactOwnerName = lab.ownerName;
+        if (this.generatedDocuments) this.generatedDocuments.jdContact = detected;
       }
       const toEl = document.getElementById('followupTo');
       if (toEl && !this.followupToTaken()) { toEl.value = hit.email; toEl.dataset.autofilled = '1'; delete toEl.dataset.fallback; }
@@ -5985,6 +6012,9 @@ class ATSTailor {
           + (hit.title ? ', ' + hit.title : '')
           + (hit.location ? ', ' + hit.location : '')
           + (hit.matchReasons?.length ? '. ' + hit.matchReasons.join('. ') : '')
+          + (detected.contactConfirmed === true ? '. Named as this job’s owner'
+            : detected.contactOwnerName ? '. Best match: the job names ' + detected.contactOwnerName + ' as its owner, so the note asks to pass it on'
+            : '. Best match: nothing public names this job’s recruiter')
           + '. Review before sending.';
         info.style.color = 'var(--warning)';
       }

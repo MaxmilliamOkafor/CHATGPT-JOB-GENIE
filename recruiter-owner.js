@@ -179,12 +179,17 @@
     const at = h.search(/class="[^"]*message-the-recruiter[^"]*"/i);
     if (at < 0) return null;
     const block = h.slice(at, at + 6000);
-    const name = personName(decode((/class="[^"]*base-main-card__title[^"]*"[^>]*>([\s\S]*?)<\/h3>/i.exec(block) || [])[1]));
+    // Display names carry emoji and badges ("Emily Audsley \u2728", live 14 Dec).
+    const shown = decode((/class="[^"]*base-main-card__title[^"]*"[^>]*>([\s\S]*?)<\/h3>/i.exec(block) || [])[1])
+      .replace(/[^\p{L}\p{M}\s'\u2019.-]/gu, ' ').replace(/\s+/g, ' ').trim();
+    const name = personName(shown);
     if (!name) return null;
+    // "Direct message the job poster from Randstad Digital": whose staff they are.
+    const from = decode((/job poster from\s+([\s\S]*?)<\/p>/i.exec(block) || [])[1]);
     const title = decode((/class="[^"]*base-main-card__subtitle[^"]*"[^>]*>([\s\S]*?)<\/h4>/i.exec(block) || [])[1]).slice(0, 120);
     const href = (/href="([^"]*linkedin\.com\/in\/[^"]+)"/i.exec(block) || [])[1] || '';
     const handle = decodeURIComponent((/\/in\/([^/?#"]+)/.exec(href) || [])[1] || '');
-    return { name, title, linkedin_url: handle ? 'https://www.linkedin.com/in/' + handle : '', public_identifier: handle };
+    return { name, title, company: from, linkedin_url: handle ? 'https://www.linkedin.com/in/' + encodeURIComponent(handle) : '', public_identifier: handle };
   }
 
   // Small on purpose: two public requests per job, none once LinkedIn says
@@ -217,7 +222,9 @@
         .filter((c) => c.fit >= 0.75)
         .sort((a, b) => b.fit - a.fit);
       if (cards.length) {
-        const p = parsePoster(await get('https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/' + cards[0].id));
+        let p = parsePoster(await get('https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/' + cards[0].id));
+        // A poster from another firm (an agency) does not own the employer's job.
+        if (p && p.company && !sameCompany(p.company, company)) p = null;
         if (p) out = Object.assign(p, { role: /recruit|talent|sourc|people/i.test(p.title) || !p.title ? 'recruiter' : 'hiring-manager',
           source: 'linkedin-poster', why: 'posted this job on LinkedIn', linkedinJobId: cards[0].id });
       }
@@ -230,11 +237,54 @@
    * Who owns this job, from the sources that name them.
    * { person: { name, role, source, why, linkedin_url? } | null, team: [] }
    */
+  const findCache = new Map();
   async function find(job, opts = {}) {
+    const key = [norm(job && job.company), norm(job && job.title), clean(job && job.url).split('#')[0]].join('|');
+    if (!opts.fetchImpl && findCache.has(key)) return findCache.get(key);
     const ats = await fromAts(job, opts.fetchImpl).catch(() => ({ person: null, team: [] }));
     let person = ats.person;
+    // A colleague's reply that named the owner ("please reach out to Sarah").
+    if (!person) person = await hintFor(job).catch(() => null);
     if (!person && opts.linkedin !== false) person = await fromLinkedIn(job, opts.fetchImpl).catch(() => null);
-    return { person: person || null, team: ats.team || [] };
+    const out = { person: person || null, team: ats.team || [] };
+    if (!opts.fetchImpl) findCache.set(key, out);
+    return out;
+  }
+
+  // ---- owners named in replies, kept per company + job title -------------
+  const HINTS = 'jg_owner_hints';
+  const hintKey = (job) => norm(job && job.company) + '|' + norm(job && job.title);
+  const store = () => (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.local) || null;
+  async function saveHint(job, name, from) {
+    const st = store(); const n = personName(name) || (/^[A-Z][a-z]{2,}$/.test(clean(name)) ? clean(name) : '');
+    if (!st || !n || !norm(job && job.company)) return false;
+    const all = (await st.get(HINTS))[HINTS] || {};
+    all[hintKey(job)] = { name: n, from: clean(from).toLowerCase(), at: Date.now() };
+    await st.set({ [HINTS]: all });
+    return true;
+  }
+  async function hintFor(job) {
+    const st = store(); if (!st) return null;
+    const all = (await st.get(HINTS))[HINTS] || {};
+    const h = all[hintKey(job)];
+    if (!h || !h.name) return null;
+    return { name: h.name, role: 'recruiter', source: 'reply', why: 'named as the owner by ' + (h.from || 'a colleague') + ' in a reply' };
+  }
+
+  /** Is this the same person? Full names match, or first + last name do. */
+  function samePerson(a, b) {
+    const x = norm(a).split(' ').filter(Boolean), y = norm(b).split(' ').filter(Boolean);
+    if (!x.length || !y.length) return false;
+    if (x.join(' ') === y.join(' ')) return true;
+    if (x.length < 2 || y.length < 2) return x[0] === y[0] && (x.length === 1 || y.length === 1);
+    return x[0] === y[0] && x[x.length - 1] === y[y.length - 1];
+  }
+
+  /** How a found contact relates to the job's named owner. */
+  function label(contactName, owner) {
+    const o = owner && owner.name ? owner.name : '';
+    if (o && samePerson(contactName, o)) return { confirmed: true, ownerName: '' };
+    return { confirmed: false, ownerName: o };
   }
 
   // ---- 3. a reply that says "not me" -------------------------------------
@@ -256,7 +306,7 @@
   }
 
   global.RecruiterOwner = {
-    find, fromAts, fromLinkedIn, ownerReply,
-    _internal: { personName, teamWords, fromGreenhouse, fromSmartRecruiters, fromLever, atsRequests, parseSearchCards, parsePoster, titleMatch, sameCompany, LI, liCache },
+    find, fromAts, fromLinkedIn, ownerReply, saveHint, hintFor, samePerson, label,
+    _internal: { findCache, personName, teamWords, fromGreenhouse, fromSmartRecruiters, fromLever, atsRequests, parseSearchCards, parsePoster, titleMatch, sameCompany, LI, liCache },
   };
 })(typeof window !== 'undefined' ? window : globalThis);
