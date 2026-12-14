@@ -1,7 +1,7 @@
 // A TAILORING RUN, START TO FILES, in the real extension popup against a
 // fake website. The request carries your profile with any money figure
 // your bullets do not state taken out of the achievements and saved
-// letter; the answer becomes a CV and cover letter DOCX; and the bar keeps
+// letter; the answer becomes a CV and cover letter PDF (PDF only, 14 Dec 2026); and the bar keeps
 // moving while the website works, instead of sitting on one message.
 //   NODE_PATH=<dir with playwright-core> node tests/e2e/tailoring-reaches-the-files.e2e.cjs
 const { chromium } = require('playwright-core'); const fs = require('fs'), os = require('os'), path = require('path');
@@ -55,14 +55,14 @@ const CL = 'Max Okafor\n\nDear Hiring Team,\n\nI am applying for the Data Analys
       description: 'We need a data analyst with SQL and Power BI to own month-end reporting and dashboards for finance.' };
     try { await app.tailorDocuments({ force: true }); } catch (e) { return { error: e.message }; }
     const g = app.generatedDocuments || {};
-    return { cvDocx: !!g.cvDocx, coverDocx: !!g.coverDocx, cv: g.cv || '' };
+    return { cvPdf: !!g.cvPdf, coverPdf: !!g.coverPdf, word: !!(g.cvDocx || g.coverDocx), cv: g.cv || '' };
   });
   let finished = false;
   run.then(() => { finished = true; }, () => { finished = true; });
   for (let i = 0; i < 400 && !finished; i++) { await pop.waitForTimeout(500); progress.push(await pop.evaluate(() => (document.querySelector('#progressText, .progress-text, [id*="progress"][id*="ext"]') || {}).textContent || '').catch(() => '')); }
   const out = await run;
   check('the run finishes without an error', out && !out.error, JSON.stringify(out && out.error) + ' ' + errs.join(' | '));
-  check('the CV and cover letter DOCX are built', out && out.cvDocx && out.coverDocx, JSON.stringify(out));
+  check('the CV and cover letter PDFs are built, and no Word copy', out && out.cvPdf && out.coverPdf && !out.word, JSON.stringify(out));
   check('the request reached the website with your bullets', sent && sent.userProfile && Array.isArray(sent.userProfile.professionalExperience) && sent.userProfile.professionalExperience.length === 1, JSON.stringify(sent && Object.keys(sent)));
   check('...and without the money figures your bullets do not state', sent && !/£/.test(JSON.stringify(sent.userProfile.achievements) + sent.userProfile.coverLetter)
     && /Trained 24 analysts/.test(JSON.stringify(sent.userProfile.achievements)) && /I like clear data/.test(sent.userProfile.coverLetter), JSON.stringify(sent && [sent.userProfile.achievements, sent.userProfile.coverLetter]));
