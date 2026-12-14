@@ -1,4 +1,5 @@
 import { literalPostingTerms } from './postingText.ts';
+import { isRemoteLocation, contactLink } from "./december14.ts";
 import { categoriseSkill, isSoftCapability } from './skillsPlacement.ts';
 import { formatContactPhone } from './contactPhone.ts';
 
@@ -134,13 +135,19 @@ export function normaliseCvHeader(document: string, input: CvHeaderInput): strin
   const job = fullCountryNames(String(input.jobLocation || '').replace(/\s*\((?:hybrid|remote|on-?site|in[- ]office)[^)]*\)/gi, '').trim()).replace(/^Co\.\s*/i, '');
   const homeCity = String(input.city || '').trim().toLowerCase();
   const jobCity = job.split(',').slice(0, -1).join(',').replace(/^Co\.\s*/i, '').trim() || job.split(',')[0].trim();
-  const relocating = jobCity && homeCity && jobCity.toLowerCase() !== homeCity ? `Relocating to ${job}` : '';
+  // 14 Dec: a remote or "anywhere" job has nowhere to relocate to. The check
+  // reads the job's own location text, never a city worked out from it.
+  const remote = isRemoteLocation(input.jobLocation);
+  // A job given only as the home country ("Ireland" for someone in Dublin) is not a move.
+  const plainCountry = (value: string) => fullCountryNames(String(value || '')).trim().toLowerCase().replace(/^(?:the\s+)?republic of\s+/, '');
+  const homeCountryOnly = !job.includes(',') && !!plainCountry(input.country || '') && plainCountry(job) === plainCountry(input.country || '');
+  const relocating = !remote && !homeCountryOnly && jobCity && homeCity && jobCity.toLowerCase() !== homeCity ? `Relocating to ${job}` : '';
   const right = /EU citizen|EU work/i.test(String(input.rightToWork || ''))
     ? 'EU work authorised'
     : String(input.rightToWork || '').trim();
   const first = [home, relocating, right].filter(Boolean).map(cleanContactItem);
   const second = [input.phone, input.email, input.linkedin, input.github, input.portfolio]
-    .map((value) => cleanContactItem(String(value || '').replace(/^https?:\/\//i, '').replace(/\/$/, '')))
+    .map((value) => cleanContactItem(/@/.test(String(value || '')) || /^[+(\d]/.test(String(value || '').trim()) ? String(value || '') : contactLink(value)))
     .filter(Boolean);
   return [nameOnly(input.candidateName), String(input.targetTitle || '').trim(), first.join(' · '), second.join(' · '), '', ...body]
     .filter((line, index) => line.trim() || index >= 4).join('\n').replace(/\n{3,}/g, '\n\n');

@@ -43,6 +43,13 @@
       "when": 1796309878859,
       "tag": "0005_add_willing_to_travel_and_how_heard",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797244842078,
+      "tag": "0006_jobs_needs_you",
+      "breakpoints": true
     }
   ]
 }

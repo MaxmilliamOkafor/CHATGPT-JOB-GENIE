@@ -1,9 +1,9 @@
 /**
  * One export path for both documents.
  *
- * PDF and Word are built from exactly the text shown in the preview, so preview,
+ * The PDF is built from exactly the text shown in the preview, so preview,
  * copy, text download and the file that reaches an employer are the same
- * version. When the requested format fails the caller gets an error: there is no
+ * version. PDF is the only format. When it fails the caller gets an error: there is no
  * silent fall back to an older file, because sending yesterday's CV is worse
  * than an export that visibly failed.
  */
@@ -26,7 +26,7 @@ export function documentVersion(text: string, jobTitle: string, company: string)
   return `${source.length.toString(36)}-${(h >>> 0).toString(36)}`;
 }
 
-export interface DocxResult {
+export interface DocumentResult {
   base64: string;
   fileName: string;
   version: string;
@@ -42,9 +42,9 @@ export async function generateDocument(opts: {
   firstName?: string;
   lastName?: string;
   format?: DocumentFormat;
-}): Promise<DocxResult> {
-  const format = opts.format ?? 'pdf';
-  const label = format === 'pdf' ? 'PDF' : 'Word';
+}): Promise<DocumentResult> {
+  const format: DocumentFormat = 'pdf';
+  const label = 'PDF';
   const text = (opts.text ?? '').trim();
   if (!text) {
     throw new Error('There is no reviewed text to export yet.');
@@ -67,10 +67,10 @@ export async function generateDocument(opts: {
   if (error) {
     throw new Error(error.message || `The ${label} file could not be created. Nothing was downloaded.`);
   }
-  const base64 = (data as { docx?: string; pdf?: string } | null)?.[format];
+  const base64 = (data as { pdf?: string } | null)?.pdf;
   const returnedError = (data as { error?: string } | null)?.error;
   if (returnedError) throw new Error(returnedError);
-  if (!base64 || !(format === 'pdf' ? base64.startsWith('JVBER') : base64.startsWith('UEs'))) {
+  if (!base64 || !base64.startsWith('JVBER')) {
     throw new Error(`No valid ${label} file came back. Nothing was downloaded.`);
   }
 
@@ -84,14 +84,12 @@ export async function generateDocument(opts: {
   };
 }
 
-export const generateDocx = (opts: Parameters<typeof generateDocument>[0]) => generateDocument({ ...opts, format: 'docx' });
-
 export function downloadBase64Document(base64: string, fileName: string, format: DocumentFormat = 'pdf'): void {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
   const blob = new Blob([bytes], {
-    type: format === 'pdf' ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    type: 'application/pdf',
   });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -100,8 +98,6 @@ export function downloadBase64Document(base64: string, fileName: string, format:
   a.click();
   URL.revokeObjectURL(url);
 }
-
-export const downloadBase64Docx = (base64: string, fileName: string) => downloadBase64Document(base64, fileName, 'docx');
 
 export function downloadText(fileName: string, text: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));

@@ -1,4 +1,5 @@
 import { numericTokens, evidenceStem, isGoLanguageMention } from "../_shared/documentChecks.ts";
+import { anEu, isEuropeWide, letterSentences } from "../_shared/december14.ts";
 import { termAppearsIn } from "../_shared/coverage.ts";
 import { classifyTerm } from "../_shared/evidence.ts";
 /**
@@ -281,7 +282,7 @@ const EU_EEA: Record<string, string[]> = {
   italy: ["italy", "rome", "milan", "milano", "turin", "naples", "bologna", "florence"],
   latvia: ["latvia", "riga"],
   lithuania: ["lithuania", "vilnius", "kaunas"],
-  luxembourg: ["luxembourg"],
+  luxembourg: ["luxembourg", "luxembourg city"],
   malta: ["malta", "valletta"],
   netherlands: ["netherlands", "holland", "amsterdam", "rotterdam", "the hague", "utrecht", "eindhoven"],
   poland: ["poland", "warsaw", "kraków", "krakow", "wrocław", "wroclaw", "gdańsk", "gdansk", "poznań", "poznan"],
@@ -291,8 +292,8 @@ const EU_EEA: Record<string, string[]> = {
   slovenia: ["slovenia", "ljubljana"],
   spain: ["spain", "madrid", "barcelona", "valencia", "seville", "malaga", "málaga", "bilbao"],
   sweden: ["sweden", "stockholm", "gothenburg", "malmö", "malmo"],
-  iceland: ["iceland", "reykjavik"],
-  liechtenstein: ["liechtenstein"],
+  iceland: ["iceland", "reykjavik", "reykjavík"],
+  liechtenstein: ["liechtenstein", "vaduz"],
   norway: ["norway", "oslo", "bergen"],
 };
 
@@ -302,7 +303,32 @@ const OTHER_COUNTRIES: Record<string, string[]> = {
   canada: ["canada", "toronto", "vancouver", "montreal"],
   switzerland: ["switzerland", "zurich", "zürich", "geneva", "basel"],
   australia: ["australia", "sydney", "melbourne"],
+  // European countries outside the EU/EEA, each with its capital (14 Dec 2026).
+  serbia: ["serbia", "belgrade", "novi sad"],
+  ukraine: ["ukraine", "kyiv", "kiev", "lviv"],
+  "bosnia and herzegovina": ["bosnia and herzegovina", "bosnia", "sarajevo"],
+  "north macedonia": ["north macedonia", "macedonia", "skopje"],
+  albania: ["albania", "tirana"],
+  moldova: ["moldova", "chisinau"],
+  montenegro: ["montenegro", "podgorica"],
+  georgia: ["tbilisi", "batumi", "kutaisi"],
+  armenia: ["armenia", "yerevan"],
+  monaco: ["monaco", "monte carlo"],
 };
+
+// Two-letter country codes are matched exactly, as the last part of the place
+// ("Sofia, BG"), never by resemblance: BG is not BE, RO is not NO.
+const COUNTRY_ISO2: Record<string, string> = {
+  at: "austria", be: "belgium", bg: "bulgaria", hr: "croatia", cy: "cyprus", cz: "czechia", dk: "denmark",
+  ee: "estonia", fi: "finland", fr: "france", de: "germany", gr: "greece", hu: "hungary", ie: "ireland",
+  it: "italy", lv: "latvia", lt: "lithuania", lu: "luxembourg", mt: "malta", nl: "netherlands", pl: "poland",
+  pt: "portugal", ro: "romania", sk: "slovakia", si: "slovenia", es: "spain", se: "sweden", is: "iceland",
+  li: "liechtenstein", no: "norway", gb: "united kingdom", uk: "united kingdom", ch: "switzerland",
+  rs: "serbia", ua: "ukraine", ba: "bosnia and herzegovina", mk: "north macedonia", al: "albania",
+  md: "moldova", me: "montenegro", ge: "georgia", am: "armenia", mc: "monaco",
+};
+// Northern Ireland and Belfast are the United Kingdom, and are read before "Ireland".
+const UK_BEFORE_IRELAND = /\b(?:northern ireland|belfast|derry|londonderry)\b/i;
 
 const NATIONALITY: Record<string, string> = {
   irish: "ireland", british: "united kingdom", french: "france", german: "germany", spanish: "spain",
@@ -330,9 +356,20 @@ const CA_PROVINCE_NAMES = new Set(["ontario", "quebec", "québec", "british colu
 /** The job's country from its location text, or null when unknown. */
 export function jobCountry(location: string): string | null {
   if (!location || !location.trim()) return null;
-  const parts = String(location).split(",").map((p) => p.trim().replace(/\.+$/, "").toLowerCase());
+  if (UK_BEFORE_IRELAND.test(location)) return "united kingdom";
+  const parts = String(location).split(",").map((p) => p.trim().replace(/\.+$/, "").replace(/\s*\([^)]*\)\s*$/, "").toLowerCase());
   if (parts.length >= 2) {
     const last = parts[parts.length - 1];
+    const before = parts.slice(0, -1).join(", ");
+    const byCity = matchCountry(before, EU_EEA) || matchCountry(before, OTHER_COUNTRIES);
+    // "Tbilisi, Georgia" is the country; "Atlanta, Georgia" is the state.
+    if (last === "georgia") return byCity === "georgia" ? "georgia" : "united states";
+    const iso = /^[a-z]{2}$/.test(last) ? COUNTRY_ISO2[last] : undefined;
+    if (iso) {
+      // A code two places share (DE, MD, MT, AL, ME, SK) is the country only when its own city comes first.
+      const shared = US_STATE_CODES.has(last) || CA_PROVINCE_CODES.has(last);
+      if (!shared || byCity === iso) return iso;
+    }
     if (US_STATE_CODES.has(last) || US_STATE_NAMES.has(last)) return "united states";
     if (CA_PROVINCE_CODES.has(last) || CA_PROVINCE_NAMES.has(last)) return "canada";
   } else {
@@ -344,7 +381,7 @@ export function jobCountry(location: string): string | null {
 }
 
 // Saved country codes that jobCountry does not read on their own.
-const COUNTRY_CODE: Record<string, string> = { gb: "united kingdom", uk: "united kingdom" };
+const COUNTRY_CODE: Record<string, string> = COUNTRY_ISO2;
 
 function sameCountry(a: string, b: string): boolean {
   const ca = COUNTRY_CODE[a.toLowerCase().trim()] || jobCountry(a) || a.toLowerCase().trim();
@@ -377,7 +414,7 @@ export function rightToWorkStatement(citizenship: string, authorizedCountries: s
   return "";
 }
 
-const COUNTRY_NAME: Record<string, string> = { "united kingdom": "the UK", "united states": "the United States", "netherlands": "the Netherlands", "czech republic": "the Czech Republic" };
+const COUNTRY_NAME: Record<string, string> = { "united kingdom": "the UK", "united states": "the United States", "netherlands": "the Netherlands", "czech republic": "the Czech Republic", "bosnia and herzegovina": "Bosnia and Herzegovina" };
 const countryName = (c: string) => COUNTRY_NAME[c] || c.replace(/\b\p{L}/gu, (x) => x.toUpperCase());
 
 /**
@@ -387,10 +424,13 @@ const countryName = (c: string) => COUNTRY_NAME[c] || c.replace(/\b\p{L}/gu, (x)
 export function letterRightToWorkSentence(citizenship: string, authorizedCountries: string[], location: string): string {
   const cit = String(citizenship || "").trim();
   const country = jobCountry(location);
-  if (!cit || !country) return "";
+  if (!cit) return "";
   const word = cit.toLowerCase().replace(/\bcitizen(ship)?\b/g, "").replace(/[^a-z\s]/g, " ").trim();
   const home = NATIONALITY[word] || (EU_EEA[word] || OTHER_COUNTRIES[word] ? word : null);
   const isEu = /^eu\b|\beu$|european union|^eea\b/.test(word) || (!!home && home in EU_EEA);
+  // 14 Dec: the sentence names the job's own country. A Europe-wide remote job
+  // has no single country, so an EU citizen states the right across the EU.
+  if (!country) return isEu && isEuropeWide(location) ? "I have the right to work across the EU without visa sponsorship." : "";
   const where = countryName(country);
   if ((home === "ireland" || home === "united kingdom") && (country === "united kingdom" || country === "ireland")) {
     return `As ${home === "ireland" ? "an Irish" : "a British"} citizen, I have the right to work in ${where}.`;
@@ -399,6 +439,28 @@ export function letterRightToWorkSentence(citizenship: string, authorizedCountri
   if (isEu && country in EU_EEA) return `As an EU citizen, I have the right to work in ${where} without visa sponsorship.`;
   if ((authorizedCountries || []).some((c) => c && sameCountry(c, country))) return `I have the right to work in ${where} without visa sponsorship.`;
   return "";
+}
+
+/**
+ * 14 Dec: the letter carries the supported right-to-work sentence and no
+ * other. One left over from another job or a template ("...in Belgium" for a
+ * London job) is removed; with no supported sentence none stays. "an EU".
+ */
+export function onlyJobRightToWork(letter: string, supported: string): { text: string; removed: string[] } {
+  const removed: string[] = [];
+  const ok = anEu(String(supported || "").trim());
+  const flat = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  let placed = false;
+  const lines = anEu(String(letter || "")).split("\n").map((line) => {
+    if (!RTW_SENTENCE.test(line)) return line;
+    return letterSentences(line).filter((sentence) => {
+      if (!RTW_SENTENCE.test(sentence)) return true;
+      if (ok && flat(sentence) === flat(ok) && !placed) { placed = true; return true; }
+      removed.push(sentence);
+      return false;
+    }).join(" ");
+  });
+  return { text: lines.join("\n").replace(/\n{3,}/g, "\n\n").trim(), removed };
 }
 
 /** Appends the statement once to the header contact line (the line with the email or phone). */

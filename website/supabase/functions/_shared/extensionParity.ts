@@ -11,6 +11,7 @@
 //  E. letter: no keyword brackets, every achievement names its own employer,
 //     each said once, long paragraphs split per employer, plain opening.
 import { isFurniture } from "./evidence.ts";
+import { losesFigure } from "./december14.ts";
 import { formatContactPhone } from "./contactPhone.ts";
 
 export interface SourceRole { company?: string; title?: string; bullets?: string[] }
@@ -124,8 +125,10 @@ export function enforceBulletParity(cv: string, roles: SourceRole[], opts: { pos
         const s = src[best];
         const lostTool = namedTools(s, opts.skills).some((t) => !hasTerm(o, t));
         const lostTerm = terms.some((t) => hasTerm(s, t) && !hasTerm(o, t));
-        if (lostTool || lostTerm) reverted++;
-        usedSrc.set(best, lostTool || lostTerm ? s : o);
+        // 14 Dec: a reworded bullet keeps every figure of its saved bullet.
+        const lostFigure = losesFigure(s, o);
+        if (lostTool || lostTerm || lostFigure) reverted++;
+        usedSrc.set(best, lostTool || lostTerm || lostFigure ? s : o);
         continue;
       }
       // Belongs to another role, or is a second copy: replace, never delete.
@@ -147,7 +150,7 @@ export function enforceBulletParity(cv: string, roles: SourceRole[], opts: { pos
       if (best >= 0 && score >= WEAK) {
         if (!usedSrc.has(best)) {
           const s = src[best];
-          const lost = namedTools(s, opts.skills).some((t) => !hasTerm(o, t)) || terms.some((t) => hasTerm(s, t) && !hasTerm(o, t));
+          const lost = namedTools(s, opts.skills).some((t) => !hasTerm(o, t)) || terms.some((t) => hasTerm(s, t) && !hasTerm(o, t)) || losesFigure(s, o);
           if (lost) reverted++;
           usedSrc.set(best, lost ? s : o);
         }

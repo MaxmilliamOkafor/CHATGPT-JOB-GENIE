@@ -1,4 +1,5 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
+import { needsYouUpdate } from '../../supabase/functions/_shared/december14';
 import { isSupportedJobUrl } from '@/lib/jobSites';
 import { tidyJobForSave } from '@/lib/jobRecords';
 import { AppLayout } from '@/components/layout/AppLayout';
@@ -43,10 +44,12 @@ import { useAuth } from '@/hooks/useAuth';
 interface QueueItem {
   id: string;
   url: string;
-  status: 'pending' | 'processing' | 'completed' | 'failed';
+  status: 'pending' | 'processing' | 'completed' | 'failed' | 'needs_you';
   title?: string;
   company?: string;
   error?: string;
+  /** The saved job row of a held-back job, so a retry updates it instead of adding another. */
+  jobRowId?: string;
 }
 
 const JobQueuePage = () => {
@@ -257,7 +260,40 @@ const JobQueuePage = () => {
 
         if (error) throw error;
         // Nothing is marked applied until the tailored CV and letter are both final.
-        if (data?.complete !== true) throw new Error(`Needs you: ${data?.incompleteReason || 'Tailoring did not finish.'}`);
+        if (data?.complete !== true) {
+          // Held back: saved as "needs you" with its reason and time, never applied.
+          const held = needsYouUpdate(data?.incompleteReason);
+          let jobRowId = item.jobRowId;
+          if (jobRowId) {
+            await supabase.from('jobs').update(held).eq('id', jobRowId);
+          } else if (data?.jobTitle) {
+            const tidy = tidyJobForSave({
+              title: data.jobTitle || 'Unknown Position',
+              company: data.company || 'Unknown Company',
+              location: data.location || 'Remote',
+            });
+            const { data: row } = await supabase.from('jobs').insert({
+              user_id: user?.id,
+              title: tidy.title,
+              company: tidy.company || 'Unknown Company',
+              location: tidy.location || 'Remote',
+              description: data.description,
+              url: item.url,
+              match_score: data.matchScore || 0,
+              ...held,
+            }).select('id').single();
+            jobRowId = row?.id;
+          }
+          setQueue((prev) =>
+            prev.map((q) =>
+              q.id === item.id
+                ? { ...q, status: 'needs_you', error: held.needs_you_reason, title: data?.jobTitle, company: data?.company, jobRowId }
+                : q
+            )
+          );
+          setProgress(((i + 1) / pendingItems.length) * 100);
+          continue;
+        }
 
         if (data.jobTitle) {
           const tidy = tidyJobForSave({
@@ -265,17 +301,20 @@ const JobQueuePage = () => {
             company: data.company || 'Unknown Company',
             location: data.location || 'Remote',
           });
-          await supabase.from('jobs').insert({
-            user_id: user?.id,
+          const appliedRow = {
             title: tidy.title,
             company: tidy.company || 'Unknown Company',
             location: tidy.location || 'Remote',
             description: data.description,
             url: item.url,
             match_score: data.matchScore || 0,
-            status: 'applied',
+            status: 'applied' as const,
             applied_at: new Date().toISOString(),
-          });
+            needs_you_reason: null,
+            needs_you_at: null,
+          };
+          if (item.jobRowId) await supabase.from('jobs').update(appliedRow).eq('id', item.jobRowId);
+          else await supabase.from('jobs').insert({ user_id: user?.id, ...appliedRow });
         }
 
         setQueue((prev) =>
@@ -426,17 +465,23 @@ const JobQueuePage = () => {
     toast.success('Cleared completed jobs');
   };
 
+  // Retry one held-back or failed job
+  const retryOne = (id: string) => {
+    setQueue((prev) => prev.map((q) => (q.id === id ? { ...q, status: 'pending', error: undefined } : q)));
+    toast.success('Job set to retry. Press Start to run it.');
+  };
+
   // Retry failed
   const retryFailed = () => {
     setQueue((prev) =>
-      prev.map((q) => (q.status === 'failed' ? { ...q, status: 'pending', error: undefined } : q))
+      prev.map((q) => (q.status === 'failed' || q.status === 'needs_you' ? { ...q, status: 'pending', error: undefined } : q))
     );
     toast.success('Failed jobs reset to pending');
   };
 
   const pendingCount = queue.filter((q) => q.status === 'pending').length;
   const completedCount = queue.filter((q) => q.status === 'completed').length;
-  const failedCount = queue.filter((q) => q.status === 'failed').length;
+  const failedCount = queue.filter((q) => q.status === 'failed' || q.status === 'needs_you').length;
   const processingCount = queue.filter((q) => q.status === 'processing').length;
 
   return (
@@ -665,6 +710,9 @@ const JobQueuePage = () => {
                           ) : (
                             <span className="text-muted-foreground text-sm">—</span>
                           )}
+                          {item.status === 'needs_you' && item.error && (
+                            <p className="text-xs text-amber-700 dark:text-amber-400 mt-1">Nothing was sent. {item.error}</p>
+                          )}
                         </TableCell>
                         <TableCell>
                           {item.status === 'pending' && (
@@ -687,6 +735,16 @@ const JobQueuePage = () => {
                               <XCircle className="h-3 w-3 mr-1" />
                               Failed
                             </Badge>
+                          )}
+                          {item.status === 'needs_you' && (
+                            <div className="space-y-1">
+                              <Badge className="bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30" title={item.error}>
+                                Needs you
+                              </Badge>
+                              <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => retryOne(item.id)} disabled={isProcessing}>
+                                Retry
+                              </Button>
+                            </div>
                           )}
                         </TableCell>
                         <TableCell>

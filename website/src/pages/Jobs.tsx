@@ -78,6 +78,7 @@ const Jobs = () => {
     totalCount,
     loadMore, 
     updateJobStatus,
+    markNeedsYou,
     clearAndRefresh,
     refetch,
     searchJobs,
@@ -709,6 +710,7 @@ const Jobs = () => {
             jobs={filteredJobs} 
             profile={profile} 
             onJobApplied={handleJobApplied}
+            onJobNeedsYou={markNeedsYou}
           />
         )}
 
@@ -1033,6 +1035,7 @@ const Jobs = () => {
             isLoading={isLoading}
             onLoadMore={loadMore}
             onApply={handleJobApplied}
+            onRetry={(jobId) => updateJobStatus(jobId, 'pending')}
             selectedJobs={selectedJobs}
             onSelectionChange={setSelectedJobs}
             selectionMode={selectionMode}

@@ -753,6 +753,8 @@ export type Database = {
           language: string | null
           location: string
           match_score: number | null
+          needs_you_at: string | null
+          needs_you_reason: string | null
           platform: string | null
           posted_date: string | null
           report_count: number | null
@@ -791,6 +793,8 @@ export type Database = {
           language?: string | null
           location: string
           match_score?: number | null
+          needs_you_at?: string | null
+          needs_you_reason?: string | null
           platform?: string | null
           posted_date?: string | null
           report_count?: number | null
@@ -828,6 +832,8 @@ export type Database = {
           language?: string | null
           location?: string
           match_score?: number | null
+          needs_you_at?: string | null
+          needs_you_reason?: string | null
           platform?: string | null
           posted_date?: string | null
           report_count?: number | null
@@ -1361,6 +1367,7 @@ export type Database = {
         | "interviewing"
         | "offered"
         | "rejected"
+        | "needs_you"
       email_detection_type: "interview" | "rejection" | "offer" | "follow_up"
       email_type: "application" | "referral" | "follow_up"
     }
@@ -1496,6 +1503,7 @@ export const Constants = {
         "interviewing",
         "offered",
         "rejected",
+        "needs_you",
       ],
       email_detection_type: ["interview", "rejection", "offer", "follow_up"],
       email_type: ["application", "referral", "follow_up"],

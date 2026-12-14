@@ -65,6 +65,17 @@ export function formatExperienceDates(raw: string): string {
   return linkedInRange(String(raw || "").trim());
 }
 
+/**
+ * 14 Dec: the contact row stays on one A4 line by tightening its type in small
+ * steps before it is allowed to wrap. Returns the first size that fits, or
+ * null when even the smallest does not.
+ */
+export const CONTACT_SIZES = [9, 8.6, 8.2, 7.8, 7.4, 7];
+export function contactRowSize(rowWidthAt: (size: number) => number, maxWidth: number, sizes: number[] = CONTACT_SIZES): number | null {
+  for (const size of sizes) if (rowWidthAt(size) <= maxWidth) return size;
+  return null;
+}
+
 /** One centred contact row, or two rows split at the most balanced boundary. */
 export function balancedContactRows(items: string[], widths: number[], maxWidth: number, separatorWidth = 14): number[][] {
   const indexes = items.map((_, index) => index);

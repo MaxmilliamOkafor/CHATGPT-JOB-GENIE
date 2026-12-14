@@ -2,6 +2,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from './useAuth';
 import { Job } from './useJobs';
+import { needsYouUpdate } from '../../supabase/functions/_shared/december14';
 import { toast } from 'sonner';
 import { displayJob } from '@/lib/jobRecords';
 import { loadCompanyAliases } from './companyAliases';
@@ -113,6 +114,8 @@ export function useJobScraper() {
           match_score: job.match_score || 0,
           status: job.status || 'pending',
           applied_at: job.applied_at,
+          needs_you_reason: (job as any).needs_you_reason ?? null,
+          needs_you_at: (job as any).needs_you_at ?? null,
           url_status: (job as any).url_status,
           report_count: (job as any).report_count,
         }));
@@ -266,6 +269,11 @@ export function useJobScraper() {
       if (status === 'applied') {
         updates.applied_at = new Date().toISOString();
       }
+      // Leaving "needs you" clears its reason; Retry puts the job back to pending.
+      if (status !== 'needs_you') {
+        updates.needs_you_reason = null;
+        updates.needs_you_at = null;
+      }
 
       const { error } = await supabase
         .from('jobs')
@@ -287,6 +295,19 @@ export function useJobScraper() {
       console.error('Error updating job status:', error);
       toast.error('Failed to update job');
     }
+  }, [user]);
+
+  // A job held back is saved as "needs you" with its reason and time; never applied.
+  const markNeedsYou = useCallback(async (jobId: string, reason: string) => {
+    if (!user) return;
+    const updates = needsYouUpdate(reason);
+    const { error } = await supabase.from('jobs').update(updates).eq('id', jobId).eq('user_id', user.id);
+    if (error) {
+      console.error('Error saving needs you:', error);
+      toast.error('Could not save why this job was held back');
+      return;
+    }
+    setJobs(prev => prev.map(job => (job.id === jobId ? { ...job, ...updates } : job)));
   }, [user]);
 
   // Cleanup on unmount
@@ -348,6 +369,7 @@ export function useJobScraper() {
     startContinuousScraping,
     stopScraping,
     updateJobStatus,
+    markNeedsYou,
     clearAndRefresh,
     refetch: () => fetchExistingJobs(false, searchQuery),
   };

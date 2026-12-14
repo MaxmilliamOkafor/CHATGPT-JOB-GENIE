@@ -27,6 +27,7 @@ import {
   DollarSign, 
   Clock, 
   ExternalLink, 
+  RotateCcw,
   Zap,
   CheckCircle,
   Star,
@@ -99,14 +100,16 @@ interface JobCardProps {
   isSelected: boolean;
   onSelect: (jobId: string, selected: boolean) => void;
   onApply: (jobId: string) => void;
+  onRetry?: (jobId: string) => void;
   selectionMode: boolean;
   onReportBrokenLink: (job: Job) => void;
 }
 
-const JobCard = memo(({ job, isSelected, onSelect, onApply, selectionMode, onReportBrokenLink }: JobCardProps) => {
+const JobCard = memo(({ job, isSelected, onSelect, onApply, onRetry, selectionMode, onReportBrokenLink }: JobCardProps) => {
   const isTier1 = isTier1Company(job.company);
   const isNew = Date.now() - new Date(job.posted_date).getTime() < 2 * 60 * 60 * 1000;
   const isPending = job.status === 'pending';
+  const needsYou = job.status === 'needs_you';
   const isBroken = job.url_status === 'broken' || (job.report_count && job.report_count >= 3);
 
   const handleOpenUrl = (e: React.MouseEvent) => {
@@ -160,6 +163,12 @@ const JobCard = memo(({ job, isSelected, onSelect, onApply, selectionMode, onRep
             </div>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0 flex-wrap justify-end">
+            {needsYou && (
+              <Badge className="text-xs bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30">
+                <AlertTriangle className="h-3 w-3 mr-1" />
+                Needs you
+              </Badge>
+            )}
             {getUrlStatusBadge(job.url_status, job.report_count)}
             {job.match_score > 0 && (
               <Badge className={`text-xs ${getMatchScoreColor(job.match_score)}`}>
@@ -191,6 +200,16 @@ const JobCard = memo(({ job, isSelected, onSelect, onApply, selectionMode, onRep
           </span>
         </div>
 
+        {needsYou && (
+          <div className="flex items-start gap-2 mt-3 p-2 bg-amber-500/10 border border-amber-500/20 rounded-md">
+            <AlertTriangle className="h-4 w-4 text-amber-600 flex-shrink-0 mt-0.5" />
+            <span className="text-sm text-amber-700 dark:text-amber-400">
+              Nothing was sent. {job.needs_you_reason || 'Tailoring did not finish.'}
+              {job.needs_you_at ? ` Held ${getTimeAgo(job.needs_you_at)}.` : ''}
+            </span>
+          </div>
+        )}
+
         {/* Broken link warning */}
         {isBroken && (
           <div className="flex items-center gap-2 mt-3 p-2 bg-destructive/10 border border-destructive/20 rounded-md">
@@ -221,6 +240,11 @@ const JobCard = memo(({ job, isSelected, onSelect, onApply, selectionMode, onRep
             <Button size="sm" onClick={(e) => { e.stopPropagation(); onApply(job.id); }}>
               <Zap className="h-4 w-4 mr-1" />
               Quick Apply
+            </Button>
+          ) : needsYou ? (
+            <Button size="sm" variant="outline" onClick={(e) => { e.stopPropagation(); onRetry?.(job.id); }}>
+              <RotateCcw className="h-4 w-4 mr-1" />
+              Retry
             </Button>
           ) : !isPending ? (
             <Button size="sm" variant="secondary" disabled>
@@ -286,6 +310,7 @@ interface VirtualJobListProps {
   isLoading: boolean;
   onLoadMore: () => void;
   onApply: (jobId: string) => void;
+  onRetry?: (jobId: string) => void;
   selectedJobs: Set<string>;
   onSelectionChange: (selected: Set<string>) => void;
   selectionMode: boolean;
@@ -298,6 +323,7 @@ export function VirtualJobList({
   isLoading, 
   onLoadMore, 
   onApply,
+  onRetry,
   selectedJobs,
   onSelectionChange,
   selectionMode,
@@ -429,6 +455,7 @@ export function VirtualJobList({
                     isSelected={selectedJobs.has(job.id)}
                     onSelect={handleSelect}
                     onApply={onApply}
+                    onRetry={onRetry}
                     selectionMode={selectionMode}
                     onReportBrokenLink={handleReportBrokenLink}
                   />

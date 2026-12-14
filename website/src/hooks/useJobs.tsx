@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { needsYouUpdate } from '../../supabase/functions/_shared/december14';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from './useAuth';
 import { toast } from 'sonner';
@@ -18,8 +19,11 @@ export interface Job {
   posted_date: string;
   created_at?: string;
   match_score: number;
-  status: 'pending' | 'applied' | 'interviewing' | 'offered' | 'rejected';
+  status: 'pending' | 'applied' | 'interviewing' | 'offered' | 'rejected' | 'needs_you';
   applied_at: string | null;
+  /** Why the job was held back, and when; set only while status is 'needs_you'. */
+  needs_you_reason?: string | null;
+  needs_you_at?: string | null;
   url_status?: string;
   report_count?: number;
 }
@@ -191,6 +195,11 @@ export function useJobs() {
       if (status === 'applied') {
         updates.applied_at = new Date().toISOString();
       }
+      // Leaving "needs you" clears its reason; Retry puts the job back to pending.
+      if (status !== 'needs_you') {
+        updates.needs_you_reason = null;
+        updates.needs_you_at = null;
+      }
 
       const { error } = await supabase
         .from('jobs')
@@ -206,6 +215,18 @@ export function useJobs() {
       console.error('Error updating job:', error);
       toast.error('Failed to update job');
     }
+  };
+
+  /** A job held back is saved as "needs you" with its reason and time; it is never marked applied. */
+  const markNeedsYou = async (jobId: string, reason: string) => {
+    const updates = needsYouUpdate(reason);
+    const { error } = await supabase.from('jobs').update(updates).eq('id', jobId);
+    if (error) {
+      console.error('Error saving needs you:', error);
+      toast.error('Could not save why this job was held back');
+      return;
+    }
+    setJobs(prev => prev.map(j => (j.id === jobId ? { ...j, ...updates } : j)));
   };
 
   const addBulkJobs = async (jobsToAdd: Omit<Job, 'id'>[]) => {
@@ -243,6 +264,7 @@ export function useJobs() {
     loadMore,
     addJob,
     updateJobStatus,
+    markNeedsYou,
     addBulkJobs,
     refetch: () => fetchJobs(0),
   };

@@ -193,7 +193,7 @@ const SILENT_H = /^(?:hour|honest|honou?r|heir)/i;
 const YOU_SOUND = /^(?:uni(?!n|m)|use|usu|uti|ubi|uk\b|us\b|usa\b|eu\b|euro|one\b|once\b|u-|url|uuid|ui\b|ux\b)/i;
 const LETTER_VOWEL = /^[AEFHILMNORSX]/;
 const isInitialism = (w: string) => /^[A-Z]{2,}[a-z]?s?$|^[A-Z][A-Z0-9]+$/.test(w);
-const vowelSound = (w: string) => (isInitialism(w) ? LETTER_VOWEL.test(w) && !/^(?:UK|US|USA|EU|UI|UX|URL|UUID|SQL(?=x))$/.test(w) : SILENT_H.test(w) || (/^[aeiou]/i.test(w) && !YOU_SOUND.test(w)));
+const vowelSound = (w: string) => (isInitialism(w) ? LETTER_VOWEL.test(w) && !/^(?:UK|US|USA|UI|UX|URL|UUID|SQL(?=x))$/.test(w) : SILENT_H.test(w) || (/^[aeiou]/i.test(w) && !YOU_SOUND.test(w)));
 
 /** "an large language models that extracts" and "a API", doubled words. */
 export function grammarFixes(text: string): string {

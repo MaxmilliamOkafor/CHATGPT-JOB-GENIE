@@ -123,14 +123,15 @@ describe('25 Nov final CV quality', () => {
 });
 
 describe('25 Nov PDF-first file delivery', () => {
-  it('defaults filenames and primary bytes to PDF with a separate Word option', () => {
-    const out = documentEnvelope('JVBERi0xLjQ=', 'UEsDBAo=', 'Max_Okafor_IT_Security_Analyst_CV.docx');
+  it('names and returns the PDF only (14 Dec: no Word file)', () => {
+    const out = documentEnvelope('JVBERi0xLjQ=', 'Max_Okafor_IT_Security_Analyst_CV.docx');
     expect(out.fileName).toBe('Max_Okafor_IT_Security_Analyst_CV.pdf');
-    expect(out.docxFileName).toBe('Max_Okafor_IT_Security_Analyst_CV.docx');
     expect(out.pdf).toBe('JVBERi0xLjQ=');
-    expect(documentFileName('Max_Okafor_IT_Security_Analyst_Cover_Letter.pdf', 'docx')).toBe('Max_Okafor_IT_Security_Analyst_Cover_Letter.docx');
+    expect(Object.keys(out).sort()).toEqual(['fileName', 'pdf']);
+    expect(documentFileName('Max_Okafor_IT_Security_Analyst_Cover_Letter.docx')).toBe('Max_Okafor_IT_Security_Analyst_Cover_Letter.pdf');
   });
   it('never disguises Word bytes as a PDF', () => {
-    expect(() => documentEnvelope('UEsDBAo=', 'UEsDBAo=', 'CV')).toThrow('No valid PDF');
+    expect(() => documentEnvelope('UEsDBAo=', 'CV')).toThrow('No valid PDF');
   });
+
 });

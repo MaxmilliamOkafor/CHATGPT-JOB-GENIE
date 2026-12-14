@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { applySummaryEmail, tailoringComplete, type ApplyOutcome } from "../_shared/december11.ts";
+import { applySummaryEmail, type ApplyOutcome } from "../_shared/december11.ts";
+import { jobOutcomeUpdate, needsYouUpdate } from "../_shared/december14.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -137,10 +138,15 @@ serve(async (req) => {
     const safeName = (name: unknown, fallback: string) => String(name || fallback).replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 120) || fallback;
 
     const processJob = async (job: any) => {
-      const hold = (reason: string) => {
-        needsYou.push({ jobId: job.id, title: job.title, company: job.company, status: "needs you", reason });
-        outcomes.push({ title: job.title, company: job.company, complete: false, reason });
-        console.warn(`Needs you: ${job.title} at ${job.company}: ${reason}`);
+      // 14 Dec: a held job is saved on its own row as "needs_you" with the
+      // reason and time, so the queue shows it. It is never marked applied.
+      const hold = async (reason: string) => {
+        const saved = needsYouUpdate(reason);
+        const { error: holdError } = await supabase.from("jobs").update(saved).eq("id", job.id).eq("user_id", userId);
+        if (holdError) console.error(`Could not save "needs you" for job ${job.id}: ${holdError.message}`);
+        needsYou.push({ jobId: job.id, title: job.title, company: job.company, status: "needs_you", reason: saved.needs_you_reason, at: saved.needs_you_at, saved: !holdError });
+        outcomes.push({ title: job.title, company: job.company, complete: false, reason: saved.needs_you_reason });
+        console.warn(`Needs you: ${job.title} at ${job.company}: ${saved.needs_you_reason}`);
       };
       try {
         console.log(`Processing job: ${job.title} at ${job.company}`);
@@ -162,9 +168,8 @@ serve(async (req) => {
         });
         const tailoredData = await tailorResponse.json().catch(() => null);
         if (!tailorResponse.ok) return hold(String(tailoredData?.incompleteReason || tailoredData?.error || `Tailoring failed (${tailorResponse.status}).`));
-        if (tailoredData?.complete !== true) return hold(String(tailoredData?.incompleteReason || tailoringComplete(tailoredData).reason || "Tailoring did not finish."));
-        const check = tailoringComplete(tailoredData);
-        if (!check.complete) return hold(check.reason);
+        const outcome = jobOutcomeUpdate(tailoredData);
+        if (!outcome.applied) return hold(outcome.update.needs_you_reason);
 
         // Both PDFs are stored before the job counts.
         const applicationId = crypto.randomUUID();
@@ -202,8 +207,9 @@ serve(async (req) => {
 
         await supabase
           .from("jobs")
-          .update({ status: "applied", applied_at: new Date().toISOString(), match_score: tailoredData.matchScore })
-          .eq("id", job.id);
+          .update({ ...outcome.update, match_score: tailoredData.matchScore })
+          .eq("id", job.id)
+          .eq("user_id", userId);
 
         results.push({
           jobId: job.id,
@@ -219,7 +225,7 @@ serve(async (req) => {
         console.log(`Successfully applied to ${job.title} at ${job.company}`);
       } catch (error) {
         console.error(`Error processing job ${job.id}:`, error);
-        hold(error instanceof Error ? error.message : "Unknown error");
+        await hold(error instanceof Error ? error.message : "Unknown error");
       }
     };
 

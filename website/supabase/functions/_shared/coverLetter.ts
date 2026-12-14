@@ -440,11 +440,25 @@ export function buildEvidenceLetter(input: EvidenceLetterInput): string {
   let text = proseCase([`Dear ${company} team,`, ...paragraphs, closing.join(' '), "Sincerely,", String(input.candidateName || "").trim()].filter(Boolean).join("\n\n"));
   const words = () => text.split(/\s+/).filter(Boolean).length;
   if (words() < 180) {
-    const link = finance
-      ? "This work combined reliable data, historical analysis and clear recommendations for risk and finance colleagues. It also required consistent regulatory submissions and careful review of the criteria behind reported figures."
-      : "These examples show how my saved work history relates to the responsibilities described in this posting.";
-    const at = paragraphs.length > 1 ? 2 : 1;
-    paragraphs.splice(at, 0, link);
+    if (finance) {
+      const link = "This work combined reliable data, historical analysis and clear recommendations for risk and finance colleagues. It also required consistent regulatory submissions and careful review of the criteria behind reported figures.";
+      paragraphs.splice(paragraphs.length > 1 ? 2 : 1, 0, link);
+    } else {
+      // 14 Dec: a short letter gains more saved work, never a line that could
+      // sit in any letter ("These examples show how my saved work history...").
+      const used = new Set(selected.map((item) => item.text));
+      const more = all.filter((item) => !used.has(item.text) && item.score > 0 && String(item.role.company || '').trim()).sort((a, b) => b.score - a.score || a.index - b.index);
+      const extra: string[] = [];
+      const count = (value: string) => value.split(/\s+/).filter(Boolean).length;
+      for (const item of more) {
+        if (extra.length >= 3 || words() + count(extra.join(' ')) >= 180) break;
+        extra.push(sentence(`At ${String(item.role.company).trim()}, I also ${lowerBullet(item.text)}`));
+      }
+      if (extra.length) {
+        if (paragraphs.length >= 3) paragraphs[paragraphs.length - 1] = `${paragraphs[paragraphs.length - 1]} ${extra.join(' ')}`;
+        else paragraphs.push(extra.join(' '));
+      }
+    }
     text = proseCase([`Dear ${company} team,`, ...paragraphs, closing.join(' '), "Sincerely,", String(input.candidateName || "").trim()].filter(Boolean).join("\n\n"));
   }
   return text;

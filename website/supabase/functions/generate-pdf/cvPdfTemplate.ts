@@ -2,7 +2,8 @@ import { PDFArray, PDFDocument, PDFFont, PDFName, PDFPage, PDFString, rgb } from
 import { formatContactPhone } from "../_shared/contactPhone.ts";
 import { sanitizeText } from "./documentIntegrity.ts";
 import { nameOnly } from "../_shared/decemberRules.ts";
-import { CV_TEMPLATE, CV_FITS, balancedContactRows, certificateParts, formatExperienceDates } from "./templateRules.ts";
+import { CV_TEMPLATE, CV_FITS, balancedContactRows, certificateParts, contactRowSize, formatExperienceDates } from "./templateRules.ts";
+import { contactLink } from "../_shared/december14.ts";
 import { cleanSkillLines } from "../_shared/december11.ts";
 
 export interface CvPdfData {
@@ -30,7 +31,7 @@ export interface CvPdfData {
   projects: Array<{ name: string; role?: string; dates?: string; technologies?: string[]; links?: string[]; bullets: string[] }>;
 }
 
-const displayUrl = (url: string) => url.replace(/^https?:\/\/(?:www\.)?/i, "").replace(/^www\./i, "").replace(/\/$/, "");
+const displayUrl = (url: string) => contactLink(url);
 const ensureUrl = (url: string) => /^https?:\/\//i.test(url) ? url : `https://${url}`;
 const isMetadata = (text: string) => !text.trim() || /^(?:tech|tech stack|stack|technologies|tools|skills)\s*:/i.test(text.trim()) || /^(?:code|live|demo|repo|repository|source|url|link)\s*:\s*https?:\/\//i.test(text.trim()) || /^https?:\/\/\S+$/i.test(text.trim());
 
@@ -218,8 +219,11 @@ function layoutCv(pdfDoc: PDFDocument, fonts: { regular: PDFFont; bold: PDFFont;
     contact.portfolio ? displayUrl(contact.portfolio) : "",
   ].map((item) => sanitizeText(String(item || "")).trim()).filter((item, index, all) => item && all.findIndex((other) => other.toLowerCase() === item.toLowerCase()) === index);
   const SEPARATOR = " | ";
-  const separatorWidth = measure(SEPARATOR, fonts.regular, C.contactSize);
-  const widths = contactItems.map((item) => measure(item, fonts.regular, C.contactSize));
+  // One line first: the type tightens in small steps before the row may wrap.
+  const rowAt = (size: number) => contactItems.reduce((sum, item) => sum + measure(item, fonts.regular, size), 0) + Math.max(0, contactItems.length - 1) * measure(SEPARATOR, fonts.regular, size);
+  const contactSize = contactRowSize(rowAt, contentWidth) ?? C.contactSize;
+  const separatorWidth = measure(SEPARATOR, fonts.regular, contactSize);
+  const widths = contactItems.map((item) => measure(item, fonts.regular, contactSize));
   const rowWidthOf = (row: number[]) => row.reduce((sum, index) => sum + widths[index], 0) + Math.max(0, row.length - 1) * separatorWidth;
   let rows = balancedContactRows(contactItems, widths, contentWidth, separatorWidth);
   if (rows.some((row) => rowWidthOf(row) > contentWidth)) {
@@ -235,11 +239,11 @@ function layoutCv(pdfDoc: PDFDocument, fonts: { regular: PDFFont; bold: PDFFont;
     let x = C.left + (contentWidth - rowWidthOf(row)) / 2;
     row.forEach((index, position) => {
       const item = contactItems[index];
-      text(item, x, C.contactSize, fonts.regular);
+      text(item, x, contactSize, fonts.regular);
       const link = item.includes("@") ? `mailto:${item}` : /linkedin\.com/i.test(item) ? ensureUrl(contact.linkedin || item) : /github\.com/i.test(item) ? ensureUrl(contact.github || item) : "";
-      if (link) addLink(link, x, y, widths[index], C.contactSize);
+      if (link) addLink(link, x, y, widths[index], contactSize);
       x += widths[index];
-      if (position < row.length - 1) { text(SEPARATOR, x, C.contactSize, fonts.regular); x += separatorWidth; }
+      if (position < row.length - 1) { text(SEPARATOR, x, contactSize, fonts.regular); x += separatorWidth; }
     });
     y -= 12;
   }

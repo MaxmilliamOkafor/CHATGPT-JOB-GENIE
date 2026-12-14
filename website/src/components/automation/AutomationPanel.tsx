@@ -39,6 +39,8 @@ interface AutomationPanelProps {
   jobs: Job[];
   profile: Profile | null;
   onJobApplied: (jobId: string) => void;
+  /** Saves a held-back job as "needs you" with its reason. */
+  onJobNeedsYou?: (jobId: string, reason: string) => void;
 }
 
 interface AutomationLog {
@@ -60,7 +62,7 @@ const OPENAI_TIERS = {
   tier5: { label: 'Tier 5 ($1000+)', delay: 500, rpm: 1000 },
 };
 
-export function AutomationPanel({ jobs, profile, onJobApplied }: AutomationPanelProps) {
+export function AutomationPanel({ jobs, profile, onJobApplied, onJobNeedsYou }: AutomationPanelProps) {
   const { user } = useAuth();
   const [isRunning, setIsRunning] = useState(false);
   const [lastChanges, setLastChanges] = useState<{ label: string; lines: string[] } | null>(null);
@@ -198,6 +200,7 @@ export function AutomationPanel({ jobs, profile, onJobApplied }: AutomationPanel
           status: 'failed',
           message: `Needs you: ${reason} Nothing was sent.`
         });
+        onJobNeedsYou?.(job.id, reason);
         toast.warning(`${job.title} at ${job.company} needs you: ${reason}`);
         return false;
       }

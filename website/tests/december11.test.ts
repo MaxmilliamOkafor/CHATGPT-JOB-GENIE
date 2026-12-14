@@ -182,7 +182,9 @@ describe('11 Dec complete flag', () => {
     expect(email.body).toContain('The cover letter PDF was not created.');
     expect(email.body.indexOf('Ketch')).toBeLessThan(email.body.indexOf('Not sent'));
     const source = readFileSync('supabase/functions/background-apply/index.ts', 'utf8');
-    expect(source).toContain('tailoredData?.complete !== true');
+    // 14 Dec: the same gate now lives in jobOutcomeUpdate, which also saves the held job.
+    expect(source).toContain('const outcome = jobOutcomeUpdate(tailoredData);');
+    expect(source).toContain('if (!outcome.applied) return hold(');
     expect(source).not.toMatch(/SUPABASE_SERVICE_ROLE_KEY[^\n]*\n[^\n]*tailor-application/);
   });
 });

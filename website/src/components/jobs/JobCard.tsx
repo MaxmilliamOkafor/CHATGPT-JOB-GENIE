@@ -43,6 +43,7 @@ const statusConfig = {
   interviewing: { label: 'Interviewing', icon: MessageCircle, className: 'status-interviewing' },
   offered: { label: 'Offered', icon: Gift, className: 'status-offered' },
   rejected: { label: 'Rejected', icon: XCircle, className: 'status-rejected' },
+  needs_you: { label: 'Needs you', icon: Hourglass, className: 'bg-amber-500/10 text-amber-700 border-amber-500/30' },
 };
 
 // Extract salary from description if not provided
