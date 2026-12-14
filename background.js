@@ -134,6 +134,8 @@ try {
 
 // Apply for me: is the posting still open, and Greenhouse's question list.
 try {
+  // The job ad guard first: the board's feed is cleaned as it is read.
+  importScripts('job-ad-guard.js');
   importScripts('posting-check.js');
 } catch (e) {
   console.warn('[ATS Tailor] posting check load failed:', e && e.message);

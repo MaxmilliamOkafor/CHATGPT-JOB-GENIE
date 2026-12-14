@@ -226,6 +226,8 @@
     let t = String(html || '');
     // Greenhouse sends the HTML escaped once more.
     if (/&lt;\/?[a-z]/i.test(t)) t = decode(t);
+    // A note hidden in the ad for AI tools is never read (job-ad-guard.js).
+    if (typeof JobAdGuard !== 'undefined') t = JobAdGuard.cleanHtml(t).html;
     t = t.replace(/<\s*(script|style)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, ' ')
       .replace(/<\s*li[^>]*>/gi, '\n- ')
       .replace(/<\s*br\s*\/?>/gi, '\n')
@@ -233,7 +235,8 @@
       .replace(/<\s*(h[1-6])[^>]*>/gi, '\n\n')
       .replace(/<[^>]+>/g, ' ');
     t = decode(t);
-    return t.replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').replace(/\n{2,}- /g, '\n- ').trim();
+    t = t.replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').replace(/\n{2,}- /g, '\n- ').trim();
+    return typeof JobAdGuard !== 'undefined' ? JobAdGuard.cleanText(t).text : t;
   }
   function decode(t) {
     return String(t || '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
