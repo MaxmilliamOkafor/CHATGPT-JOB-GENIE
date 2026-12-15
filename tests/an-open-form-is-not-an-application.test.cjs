@@ -29,7 +29,7 @@ const run = fs.readFileSync(path.join(DIR, 'followup-runner.js'), 'utf8');
   t('a page with one search box is not an application form', await formStillOpen(1) === false);
 
   t('the runner checks the open form on a timeout before the CV rule',
-    /if \(got === 'timeout' && await formStillOpen\(tabId\)\) \{[\s\S]{0,500}keepMissed\(h\)[\s\S]{0,500}return;\s*\}\s*if \(got !== 'confirmed' && await cvReachedForm\(h\)\)/.test(run));
+    /if \(got === 'timeout' && await formStillOpen\(tabId\)\) \{[\s\S]{0,500}keepMissed\(h\)[\s\S]{0,500}return;\s*\}\s*(?:\/\/[^\n]*\n\s*)*if \(got !== 'confirmed' && got !== 'moved-on' && await cvReachedForm\(h\)\)/.test(run));
 
   // The note's job ID.
   global.window = global;

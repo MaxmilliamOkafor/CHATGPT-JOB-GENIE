@@ -31,7 +31,7 @@ const cvReachedForm = new Function('chrome', fnSrc + '\nreturn cvReachedForm;')(
   t('an attach from an older job in the same tab does not count', !(await cvReachedForm({ attached: false, waitingAttach: ['cv'], tab: 7, at: now })), 'sent');
   t('never attached and nothing waiting: nothing is sent', !(await cvReachedForm({ attached: false, waitingAttach: [], tab: 7, at: now })), 'sent');
 
-  t('the runner sends when the CV reached the form and the tab closed, moved on or timed out', /if \(got !== 'confirmed' && await cvReachedForm\(h\)\)[\s\S]{0,600}got = 'confirmed';/.test(src), 'missing');
+  t('the runner sends when the CV reached the form and the tab closed or timed out, never when it only moved on to the next job', /if \(got !== 'confirmed' && got !== 'moved-on' && await cvReachedForm\(h\)\)[\s\S]{0,600}got = 'confirmed';/.test(src), 'missing');
   t('...and no longer asks you to press a button', !/press the button below/i.test(src), 'still asks');
   const popup = fs.readFileSync(path.join(DIR, 'popup.js'), 'utf8');
   t('the popup hands over whether the CV attached in the job\'s tab', /attached: !!\(att && att\.cv\), waitingAttach: att \? att\.waiting : \[\]/.test(popup) && /this\._lastAttach = \{ tabId: tab\.id, cv: !!cv\?\.success/.test(popup), 'missing');

@@ -101,6 +101,15 @@
   const FLOW = /apply|application|candidate|login|log-in|signin|sign-in|register|account|profile|review|submit|flow|step|questions?|resume|upload|attachments?|myexperience|myinformation|voluntary|disclosures?|self-?identif/i;
   const jobIdOf = (u) => { try { const x = new URL(u); const m = (x.pathname + x.search).match(JOB_ID); return m ? m[1].toLowerCase() : ''; } catch (e) { return ''; } };
   const flowPage = (u) => { try { const x = new URL(u); return FLOW.test(x.pathname + x.search); } catch (e) { return false; } };
+  // A Workday posting's number is the end of its /job/ address, on the
+  // advert and on every page of its application (..._JR110249/apply/...,
+  // ..._J0110793). LazyApply runs every job in one tab: Iron Mountain's
+  // "received" page (15 Dec) was taken as Millerknoll's, the job before
+  // it, which had timed out, and Millerknoll got a "submitted" email.
+  const WD_POSTING = /\/job\/(?:[^\/?#]+\/)*?[^\/?#]*_([A-Za-z0-9][A-Za-z0-9-]*)(?=[\/?#]|$)/;
+  const wdIdOf = (u) => { try { const x = new URL(u); if (!/myworkdayjobs\.com$|myworkdaysite\.com$|workday\.com$/i.test(x.hostname)) return ''; const m = x.pathname.match(WD_POSTING); return m ? m[1].toLowerCase() : ''; } catch (e) { return ''; } };
+  // Another Workday posting than the one this note is for.
+  const otherPosting = (startWd, u) => { const n = wdIdOf(u); return !!(startWd && n && n !== startWd); };
 
   function readTab(tid) {
     return chrome.scripting.executeScript({
@@ -242,7 +251,7 @@
 
   // YOUR TAILORED CV REACHED THE FORM IN THIS TAB: attached straight
   // after tailoring, or later when its upload field appeared
-  // (pending-attach.js). Then a tab that closes, moves on to the next job
+  // (pending-attach.js). Then a tab that closes
   // or stays open 30 minutes is taken as submitted, and the email goes
   // without asking you. A CV that never reached a form means no
   // application, and nothing is sent.
@@ -273,19 +282,20 @@
   }
 
   async function waitForConfirmation(tid, maxMs, h) {
-    let seen = false, startUrl = '';
+    let seen = false, startUrl = '', startWd = '';
     // The job's tab, and any tab opened from it: a careers page often
     // opens the application (Workday, iCIMS) in a new tab when you press
     // Apply, and the thank-you is shown there.
     const watched = new Set([tid]);
     const onMessage = (m, sender) => {
-      if (m && m.action === 'JG_APPLICATION_CONFIRMED' && sender && sender.tab && watched.has(sender.tab.id)) seen = true;
+      if (m && m.action === 'JG_APPLICATION_CONFIRMED' && sender && sender.tab && watched.has(sender.tab.id)
+        && !otherPosting(startWd, m.url || sender.url || sender.tab.url)) seen = true;
     };
     const onCreated = (tab) => { if (tab && tab.id && watched.has(tab.openerTabId)) watched.add(tab.id); };
     const onUpdated = (id, info, tab) => {
       if (!watched.has(id)) return;
       const u = noHash(info.url || (tab && tab.url) || '');
-      if (info.url && confirmUrl(u)) seen = true;
+      if (info.url && confirmUrl(u) && !otherPosting(startWd, u)) seen = true;
       if (info.status === 'complete') watchTab(id, false);
     };
     try { chrome.runtime.onMessage.addListener(onMessage); } catch (e) {}
@@ -296,6 +306,7 @@
       let formSeen = false, emptied = 0;
       try { startUrl = noHash((await chrome.tabs.get(tid)).url); } catch (e) { return 'closed'; }
       const startId = jobIdOf(startUrl);
+      startWd = wdIdOf(startUrl) || wdIdOf(h && h.job && h.job.url);
       await watchTab(tid, true);
       const until = Date.now() + maxMs;
       let lastMail = Date.now();
@@ -315,6 +326,12 @@
           continue;
         }
         const url = noHash(tab && tab.url);
+        // The tab is on another Workday posting: whatever it says is that
+        // job's, and this one stops waiting.
+        if (otherPosting(startWd, url)) {
+          for (let i = 0; i < 8 && !seen; i++) await sleep(200);
+          return seen ? 'confirmed' : 'moved-on';
+        }
         if (confirmUrl(url)) return 'confirmed';
         const frames = await readTab(tid);
         if (seen) return 'confirmed';
@@ -422,7 +439,7 @@
       // Whoever submits (you, LazyApply, another tool), the note waits for
       // the site to say the application went in.
       if (h.waitForSubmit) {
-        const waitMsg = 'Waiting for the site to confirm your application. The email is sent then, or, once your tailored CV is attached, when the tab closes or moves on to the next job.';
+        const waitMsg = 'Waiting for the site to confirm your application. The email is sent then, or, once your tailored CV is attached, when the tab closes.';
         await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'waiting', job: (h.job && h.job.title) || '', message: waitMsg } });
         sayWhoItGoesTo(app, to, waitMsg);
         let got = await waitForConfirmation(tabId, WAIT_MS, h);
@@ -448,8 +465,11 @@
             message: 'Not sent for ' + ((h.job && h.job.title) || 'this job') + ': the application form is still open and unsent after 30 minutes. Submit it, then use "send the email now".' } });
           return;
         }
-        if (got !== 'confirmed' && await cvReachedForm(h)) {
-          const how = got === 'moved-on' ? 'the tab moved on to the next job' : got === 'closed' ? 'the tab was closed' : 'the form has been open 30 minutes';
+        // A tab that moved on to the next job without this one's own
+        // confirmation is NOT taken as submitted: LazyApply moves on after
+        // a timeout or a skip too (Millerknoll, 15 Dec).
+        if (got !== 'confirmed' && got !== 'moved-on' && await cvReachedForm(h)) {
+          const how = got === 'closed' ? 'the tab was closed' : 'the form has been open 30 minutes';
           await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'sending', job: (h.job && h.job.title) || '',
             message: 'Sending: your tailored CV was attached and ' + how + ', so the application is taken as submitted.' } });
           got = 'confirmed';
