@@ -345,6 +345,35 @@ async function isAutoTriggerEnabled() {
   }
 }
 
+// THE TAILORING RUNNER (tailor-runner.js): one per job tab, only while
+// another tool fills that tab and the popup is closed.
+const tailorRunners = new Map();
+async function openTailorRunner(tabId) {
+  const open = tailorRunners.get(tabId);
+  if (open && Date.now() - open.at < 8 * 60000) {
+    try { await chrome.tabs.get(open.runner); return false; } catch (e) { tailorRunners.delete(tabId); }
+  }
+  if (!(await isAutoTriggerEnabled())) return false;
+  if (typeof BulkController !== 'undefined' && await BulkController.isBulkTab(tabId)) return false;
+  let tool = false;
+  try {
+    const r = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: () => !!(window.JGLazy ? window.JGLazy.running() : Date.now() - Number(document.documentElement.getAttribute('data-lazyapply-run') || 0) < 70000) });
+    tool = !!(r && r[0] && r[0].result);
+  } catch (e) { tool = false; }
+  if (!tool) return false;
+  const url = chrome.runtime.getURL('popup.html') + '?tailorTab=' + tabId;
+  tailorRunners.set(tabId, { runner: -1, at: Date.now() });
+  try {
+    const t = globalThis.QuietTab && QuietTab.open ? await QuietTab.open(url) : await chrome.tabs.create({ url, active: false });
+    tailorRunners.set(tabId, { runner: t && t.id, at: Date.now() });
+    console.log('[ATS Tailor] Tailoring runner opened for tab', tabId);
+    return true;
+  } catch (e) { tailorRunners.delete(tabId); return false; }
+}
+chrome.runtime.onMessage.addListener((message) => {
+  if (message && message.action === 'JG_TAILOR_RUNNER_DONE') tailorRunners.delete(Number(message.tabId));
+});
+
 // Main auto-trigger handler
 async function handleAutoTrigger(tabId, url) {
   try {
@@ -883,6 +912,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }).catch(() => {
       console.log('[ATS Tailor Background] Popup not open, stored pending trigger');
       sendResponse({ status: 'queued' });
+      // Nobody opens the popup while LazyApply or Jobright fills a job, so
+      // the note expired and the base CV went in (Genesys, 15 Dec 2026).
+      // A copy of the popup tailors for that tab out of sight instead.
+      if (sender && sender.tab && sender.tab.id) openTailorRunner(sender.tab.id).catch(() => {});
     });
     return true;
   }

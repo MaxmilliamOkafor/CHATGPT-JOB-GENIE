@@ -1254,7 +1254,7 @@ class ATSTailor {
     this.followupStatusBind();
     // Tells the background script when this popup closes, so it can tuck the
     // follow-up window away then rather than while you are using the popup.
-    try { if (!/followupTab=/.test(location.search || '')) chrome.runtime.connect({ name: 'jg-popup' }); } catch (e) {}
+    try { if (!/followupTab=|tailorTab=/.test(location.search || '')) chrome.runtime.connect({ name: 'jg-popup' }); } catch (e) {}
 
     // NEW: Automatic Autofill Toggle (Workday panel)
     document.getElementById('workdayAutofillToggle')?.addEventListener('change', (e) => {
@@ -1324,7 +1324,7 @@ class ATSTailor {
       if (message.action === 'TRIGGER_EXTRACT_APPLY' || message.action === 'POPUP_TRIGGER_EXTRACT_APPLY') {
         // A Bulk Apply runner works on its own job only; a trigger from
         // some other tab is for the popup.
-        if (window.JG_BULK_RUNNER || window.JG_FOLLOWUP_RUNNER) return false;
+        if (window.JG_BULK_RUNNER || window.JG_FOLLOWUP_RUNNER || window.JG_TAILOR_RUNNER) return false;
         // ONLY THE JOB YOU ARE LOOKING AT (4 Dec 2026). Every job page that
         // loaded in any tab started a full tailoring: five job tabs open
         // meant five runs in a row, about a minute each, and the one you
