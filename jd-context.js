@@ -267,6 +267,25 @@
     return false;
   }
 
+  // The posting a URL names on its own, when it does: a Workday job slug
+  // (…/job/Dublin/Capacity-Planning-Engineer_R0077026/apply/…) or a
+  // requisition id the platform table reads from the address.
+  function _jobRef(url) {
+    let u;
+    try { u = new URL(String(url || '')); } catch (e) { return ''; }
+    if (/\.myworkdayjobs\.com$|\.myworkdaysite\.com$/i.test(u.hostname)) {
+      const seg = u.pathname.split('/').filter(Boolean);
+      const at = seg.findIndex((x) => x === 'job' || x === 'details');
+      if (at >= 0) {
+        const stop = seg.findIndex((x, i) => i > at && /^(apply|applyManually|autofillWithResume|useMyLastApplication|login|createAccount|signin)$/i.test(x));
+        const own = seg.slice(at + 1, stop > 0 ? stop : seg.length);
+        if (own.length) return (u.hostname.split('.')[0] + '|' + decodeURIComponent(own[own.length - 1])).toLowerCase();
+      }
+    }
+    try { const AP = _ap(); const id = AP && AP.jobIdFromUrl && AP.jobIdFromUrl(u.href); if (id) return (_domain(u.hostname) + '|' + id).toLowerCase(); } catch (e) {}
+    return '';
+  }
+
   async function recall(url, opts) {
     const o = opts || {};
     const list = _fresh(await _read());
@@ -316,7 +335,14 @@
       // the Workable form in the tab that had just held Fin's Greenhouse
       // posting came back as "Senior Forward Deployed Engineer at Fin", so
       // its CV, follow-up and recipient would all have been Fin's).
-      if (sameTab && !_namesAnotherJob(o.fresh, sameTab.job)) return Object.assign({}, sameTab.job, { _via: 'tab' });
+      // ...nor when this address names its own posting and the tab's last
+      // one was a different posting (eBay, 15 Dec 2026: LazyApply runs every
+      // job in one tab; eBay's form, headed "Sign In", came back as
+      // Salesforce's "Software Engineer, AI Agent Platform", and that CV and
+      // letter went onto eBay's form).
+      const refHere = _jobRef(url), refThen = sameTab ? _jobRef(sameTab.url) : '';
+      const otherPosting = !!(refHere && refThen && refHere !== refThen);
+      if (sameTab && !otherPosting && !_namesAnotherJob(o.fresh, sameTab.job)) return Object.assign({}, sameTab.job, { _via: 'tab' });
     }
 
     // 3. path lineage on the same domain: /jobs/123/apply under /jobs/123
