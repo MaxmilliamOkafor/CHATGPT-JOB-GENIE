@@ -3879,7 +3879,11 @@
   //    (no field is typed), and Save and Continue waits until they are in.
   let wdWatchOn = false, wdBusy = false, wdTailorAsked = '', wdState = '', wdHeld = null, wdHeldAt = 0, wdTries = 0, wdTriesPage = '';
   const WD_NEXT = '[data-automation-id="pageFooterNextButton"], [data-automation-id="bottom-navigation-next-button"]';
-  const WD_HOLD_MAX = 6 * 60000;
+  // Under LazyApply's own 'same step for 4 min' limit (NTT, 15 Dec 2026:
+  // held 6 minutes, LazyApply gave the job up at 4).
+  const WD_HOLD_MAX = 150000;
+  let wdLogged = '';
+  const wdLog = (what, details) => { try { if (window.JGAudit) window.JGAudit.event('workday', what, details); } catch (e) {} };
   const wdKeyNow = () => { try { return window.JobKey.workdayJobKey(location.href); } catch (e) { return ''; } };
   const wdOtherToolFilling = () => { try { return !!(window.JGLazy && window.JGLazy.running()); } catch (e) { return false; } };
   const wdUploadStep = () => { try { return inWorkdayApplication() && wdHasUploadField() && !!document.querySelector('[data-automation-id="progressBar"], [data-automation-id="progressBarActiveStep"]'); } catch (e) { return false; } };
@@ -3898,6 +3902,8 @@
   // Save and Continue may go: the files are in, or there is nothing to wait for.
   const wdMayGo = () => wdState === 'ok' || wdState === 'no-field' || (wdState === 'none' && !jgBusyNow() && wdTailorAsked === wdKeyNow())
     || (wdHeldAt && Date.now() - wdHeldAt > WD_HOLD_MAX)
+    // Four uploads tried and none confirmed: the page goes on rather than stall.
+    || (wdState === 'missing' && wdTries >= 4 && !jgBusyNow())
     // The engine never loaded: not held for nothing.
     || (wdHeldAt && Date.now() - wdHeldAt > 20000 && !(window.JGWorkday && window.JGWorkday.filesInPlace));
   function wdRelease() {
@@ -3934,6 +3940,7 @@
       const W = window.JGWorkday;
       wdState = await W.filesInPlace({});
       const key = wdKeyNow();
+      if (wdState + '|' + key !== wdLogged) { wdLogged = wdState + '|' + key; wdLog('Workday, another tool filling: tailored files ' + wdState, { job: key }); }
       if (wdState === 'none' && key && wdTailorAsked !== key && !jgBusyNow()) {
         wdTailorAsked = key;
         console.log('[ATS Tailor] Workday: nothing tailored for this job yet; tailoring it from the application.');
@@ -3949,6 +3956,7 @@
         try { r = await W.uploadOnly({}); } finally { window.__JG_FILE_ATTACH_AUTHORISED__ = false; }
         wdState = await W.filesInPlace({});
         console.log('[ATS Tailor] Workday upload step: tailored files', wdState === 'ok' ? 'in place' : 'not confirmed', JSON.stringify(r && r.attached || {}));
+        wdLog('Workday upload try ' + wdTries + ': ' + (wdState === 'ok' ? 'tailored files in place' : 'not confirmed'), { job: key, result: r && r.state, attached: r && r.attached, flags: r && r.flags });
         if (wdState === 'ok') updateBanner(r && r.attached && r.attached.cover ? 'Your tailored CV and cover letter are attached.' : 'Your tailored CV is attached. This upload takes one file, so the cover letter could not go in.', 'success');
       }
       if (wdState === 'ok' || wdMayGo()) {

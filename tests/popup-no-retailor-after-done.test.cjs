@@ -22,6 +22,6 @@ let pass = 0;
   assert.strictEqual(await p.alreadyDoneFor(URL1), ''); pass++;
   // Both trigger paths use it.
   assert((src.match(/alreadyDoneFor\(/g) || []).length >= 3); pass++;
-  assert(/pending_extract_apply'\]\);\n\s+const done = await this\.alreadyDoneFor/.test(src)); pass++;
+  assert(/pending_extract_apply'\]\);\n(?:\s+const pendUrl = [^\n]+\n)?\s+const done = await this\.alreadyDoneFor/.test(src)); pass++;
   console.log('popup-no-retailor-after-done: ' + pass + '/7 passed');
 })().catch((e) => { console.error(e); process.exit(1); });

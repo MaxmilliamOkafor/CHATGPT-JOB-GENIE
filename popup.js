@@ -1350,6 +1350,7 @@ class ATSTailor {
             const doneState = await this.alreadyDoneFor(url);
             if (doneState === 'submitted') { sendResponse({ status: 'already-applied' }); this.showAlreadyDone(doneState); return; }
             if (same && doneState === 'tailored') {
+              this._keepWorkdayDocsIfMissing(String((tab && tab.url) || url)).catch(() => {});
               sendResponse({ status: 'already-tailored' });
               // THE FORM ON A LATER PAGE OF THE SAME JOB (Dell, Oracle, 6 Dec
               // 2026): tailored on the ad, then Apply opened /apply/email and
@@ -1431,6 +1432,7 @@ class ATSTailor {
 
   /** This Workday job's tailored CV and letter, as PDFs, for My Experience. */
   async _keepWorkdayDocs() {
+    const say = (ok, why) => { try { jgLog(ok ? 'info' : 'warn', 'workday_docs', why); } catch (e) {} return ok; };
     try {
       const url = this._jobTabUrl || this.currentJob?.url || '';
       if (!url || !window.JobKey || !window.JobKey.saveWorkdayDocs || !window.JobKey.workdayJobKey(url)) return false;
@@ -1439,9 +1441,27 @@ class ATSTailor {
       const cv = this._pdfOf('cv'), cl = this._pdfOf('cover');
       if (cv) files.push({ kind: 'cv', name: cv.name, base64: cv.b64, mime: 'application/pdf' });
       if (cl) files.push({ kind: 'cover', name: cl.name, base64: cl.b64, mime: 'application/pdf' });
-      if (!files.length) return false;
-      return await window.JobKey.saveWorkdayDocs(url, { cv: g.cv || '', coverLetter: g.coverLetter || '', files,
+      if (!files.length) return say(false, 'Workday: no PDF could be made to keep for ' + url);
+      const ok = await window.JobKey.saveWorkdayDocs(url, { cv: g.cv || '', coverLetter: g.coverLetter || '', files,
         title: this.currentJob?.title || '', company: this.currentJob?.company || '', location: this.currentJob?.location || '' });
+      return say(ok, (ok ? 'Workday: tailored files kept for the upload step: ' : 'Workday: could not keep the tailored files for ') + window.JobKey.workdayJobKey(url));
+    } catch (e) { return say(false, 'Workday: keeping the tailored files failed: ' + (e && e.message)); }
+  }
+
+  // Tailored already, but nothing kept for the Workday upload step (NTT,
+  // 15 Dec 2026: tailored on the ad, My Experience then found no files and
+  // Save and Continue was held until LazyApply gave the job up).
+  async _keepWorkdayDocsIfMissing(url) {
+    try {
+      const J = window.JobKey;
+      if (!url || !J || !J.workdayJobKey || !J.workdayJobKey(url) || !J.workdayDocsFor) return false;
+      if (await J.workdayDocsFor(url)) return true;
+      const last = (await chrome.storage.local.get(['jg_last_tailored_for'])).jg_last_tailored_for;
+      if (!last || J.workdayJobKey(last.url || '') !== J.workdayJobKey(url)) return false;
+      if (!this.generatedDocuments || !this.generatedDocuments.cv) return false;
+      const was = this._jobTabUrl;
+      this._jobTabUrl = url;
+      try { return await this._keepWorkdayDocs(); } finally { this._jobTabUrl = was; }
     } catch (e) { return false; }
   }
 
@@ -1961,7 +1981,9 @@ class ATSTailor {
 
         // Clear the pending trigger first (prevents double-runs)
         await chrome.storage.local.remove(['pending_extract_apply']);
-        const done = await this.alreadyDoneFor((pendingTrigger.jobInfo && pendingTrigger.jobInfo.url) || (this.currentJob && this.currentJob.url));
+        const pendUrl = (pendingTrigger.jobInfo && pendingTrigger.jobInfo.url) || (this.currentJob && this.currentJob.url);
+        const done = await this.alreadyDoneFor(pendUrl);
+        if (done === 'tailored') await this._keepWorkdayDocsIfMissing(this._jobTabUrl || pendUrl);
         if (done) { this.showAlreadyDone(done); return; }
 
         // Trigger immediately (visible button animation)
