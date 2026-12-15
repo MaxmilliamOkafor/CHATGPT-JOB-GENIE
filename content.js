@@ -3048,7 +3048,9 @@
   // job is tailored on its ad, never again on each page of the form.
   function inWorkdayApplication() {
     if (!isWorkdayHost()) return false;
-    if (/\/(apply|applyManually|autofillWithResume|useMyLastApplication|login|createAccount)(\/|$|\?)/i.test(window.location.pathname)) return true;
+    // eBay's Workday site is itself named "apply" (/en-US/apply/job/…): a
+    // segment followed by /job/ is the site, not the form (15 Dec 2026).
+    if (/\/(apply|applyManually|autofillWithResume|useMyLastApplication|login|createAccount)(?!\/job\/)(\/|$|\?)/i.test(window.location.pathname)) return true;
     try { return !!(window.JGWorkday && window.JGWorkday.isWizard && window.JGWorkday.isWizard()); } catch (e) { return false; }
   }
 

@@ -435,7 +435,7 @@
 
   function samePosting(a, b) {
     a = throughSignIn(a); b = throughSignIn(b);
-    const key = (u) => canonical(String(u || '').replace(/\/(?:apply|autofillWithResume|applyManually|useMyLastApplication)(?:\/.*)?(?=$|[?#])/i, ''));
+    const key = (u) => canonical(String(u || '').replace(/\/(?:apply|autofillWithResume|applyManually|useMyLastApplication)(?!\/job\/)(?:\/.*)?(?=$|[?#])/i, ''));
     if (!a || !b) return false;
     if (key(a) && key(a) === key(b)) return true;
     const req = (u) => { const m = String(u || '').match(/_((?:J?R|REQ)[-_]?\d{3,})(?=$|[/?#])/i); return m ? m[1].toUpperCase() : ''; };
