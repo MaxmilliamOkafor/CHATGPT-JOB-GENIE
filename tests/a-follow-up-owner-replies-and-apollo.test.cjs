@@ -89,8 +89,11 @@ test('a colleague named in a "not the recruiter" reply becomes that job’s owne
 
 test('WarmContacts.scan never treats a "not the recruiter" reply as a warm contact', async () => {
   global.SharedInboxes = { isShared: () => false, isHiring: () => false };
+  // One time for the one email: both searches return it, and a slow
+  // machine used to stamp it twice (CI, 15 Dec 2026: 2 !== 1).
+  const at = Date.now();
   global.MailboxCodes = { isOn: async () => true, searchMail: async () => ({ ok: true, messages: [
-    { from: 'Alessandro Steidel <alessandro.steidel@elastic.co>', at: Date.now(), subject: 'Re: Software Engineer II - Platform Observability & Analytics',
+    { from: 'Alessandro Steidel <alessandro.steidel@elastic.co>', at, subject: 'Re: Software Engineer II - Platform Observability & Analytics',
       snippet: "I'm actually not the recruiter assigned to this role, but you should hear back from the hiring team soon. Let's schedule nothing." },
   ] }) };
   const W = require('../warm-contacts.js');
