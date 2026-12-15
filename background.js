@@ -5,6 +5,22 @@
 try { importScripts('audit-log.js'); } catch (e) {}
 console.log('[ATS Tailor] Background service worker started');
 try { importScripts('quiet-tab.js'); } catch (e) {}
+// A follow-up lost to a restart is handed over again from the kept
+// Workday files (followup-resume.js, Equinix 15 Dec 2026).
+try { importScripts('job-key.js', 'followup-resume.js'); } catch (e) {}
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || message.action !== 'JG_FOLLOWUP_RESUME') return;
+  if (sender.id !== chrome.runtime.id || !sender.tab || !sender.tab.id) return;
+  // A moment first, so a follow-up handed over by tailoring right now is
+  // found and not made twice.
+  setTimeout(async () => {
+    let r = { ok: false, why: 'unavailable' };
+    try { if (globalThis.FollowupResume) r = await FollowupResume.resume(String(message.url || ''), sender.tab.id); } catch (e) { r = { ok: false, why: String(e && e.message || e) }; }
+    try { if (globalThis.JGAudit && r.ok) JGAudit.event('follow-up', 'Follow-up handed over again from the kept files', { url: message.url }); } catch (e) {}
+    try { sendResponse(r); } catch (e) {}
+  }, 15000);
+  return true;
+});
 // The follow-up window is minimised once the popup closes, never while it
 // is open: taking focus from the popup closes it (6 Nov).
 try {

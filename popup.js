@@ -7463,10 +7463,23 @@ class ATSTailor {
         return false;
       }
 
-      const results = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
+      // LinkedIn draws the job in a sub-frame on some views
+      // (/jobs/collections): every frame is read there, with the LinkedIn
+      // reader put in each, and the one holding the most description wins.
+      const isLinkedIn = /(?:^|\.)linkedin\.com$/i.test(url.hostname);
+      if (isLinkedIn) {
+        try { await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['ats-platforms.js'] }); } catch (e) {}
+      }
+      let results = await chrome.scripting.executeScript({
+        target: { tabId: tab.id, allFrames: isLinkedIn },
         func: extractJobInfoFromPageInjected,
       });
+      if (isLinkedIn && Array.isArray(results) && results.length > 1) {
+        // Only LinkedIn's own frames: an advert's frame is never the job.
+        const own = (r) => { try { return r && r.result && /(?:^|\.)linkedin\.com$/i.test(new URL(r.result.url).hostname); } catch (e) { return false; } };
+        results = results.filter(own).sort((a, b) =>
+          ((b.result.description || '').length - (a.result.description || '').length) || ((a.frameId || 0) - (b.frameId || 0)));
+      }
 
       // Most ATS put the posting on one page and the FORM on another, and
       // the apply page has no description, often no company, and none of
@@ -14575,6 +14588,16 @@ function extractJobInfoFromPageInjected() {
         '.jobs-description-content__text',
         '.jobs-box__html-content',
         '.description__text');
+      // The 2026 layout has hashed class names: the "About the job"
+      // heading and the tab title (ATSPlatforms.linkedinJob).
+      try {
+        const li = window.ATSPlatforms && window.ATSPlatforms.linkedinJob ? window.ATSPlatforms.linkedinJob(document) : null;
+        if (li) {
+          result.title = result.title || li.title;
+          result.company = result.company || li.company;
+          if (li.description.length > (result.description || '').length) result.description = li.description;
+        }
+      } catch (e) {}
       result.companySource = 'selector';
     }
     // --- Lever (3 Dec, live: the tab title "Jobgether - Staff Security

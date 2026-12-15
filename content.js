@@ -2799,7 +2799,10 @@
         (ld.description || '').length, 'chars of description');
     }
 
-    let title = ld.title || (selectors ? getText(selectors.title) : '');
+    // LinkedIn's 2026 layout (ATSPlatforms.linkedinJob): read before the
+    // generic h1/main fallbacks, which there are the results list.
+    const li = platformKey === 'linkedin' && AP && typeof AP.linkedinJob === 'function' ? AP.linkedinJob(document) : null;
+    let title = ld.title || (li && li.title) || (selectors ? getText(selectors.title) : '');
     // A tab title shaped "Job Application for <role> at <employer>" is read
     // whole and unwrapped (job-key.js): splitting it at the first "-" cut
     // "Account Executive, Product (Global Payouts - Hunter)" in half, and
@@ -2812,7 +2815,7 @@
     const unwrapped = window.JobKey && window.JobKey.unwrapTitle ? window.JobKey.unwrapTitle(title) : null;
     if (unwrapped) { title = unwrapped.title; companyFromTab = unwrapped.company; }
 
-    let company = ld.company || (selectors ? getText(selectors.company) : '') || companyFromTab;
+    let company = ld.company || (li && li.company) || (selectors ? getText(selectors.company) : '') || companyFromTab;
     
     // IMPROVED: Multiple fallback strategies for company extraction
     // Oracle Cloud names its site "<Employer> Candidate Experience page".
@@ -2934,7 +2937,7 @@
       return joined;
     })();
 
-    const cssDesc = partsDesc || (selectors ? getBlocks(selectors.description) : '') || '';
+    const cssDesc = partsDesc || (li && li.description.length > 80 ? li.description : '') || (selectors ? getBlocks(selectors.description) : '') || '';
     const ldDesc = ld.description || '';
     const rawDesc = ldDesc.length >= cssDesc.length ? ldDesc : cssDesc;
     const guarded = typeof JobAdGuard !== 'undefined' ? JobAdGuard.cleanText(rawDesc || '') : { text: rawDesc || '', removed: [] };
@@ -3884,7 +3887,7 @@
   // Under LazyApply's own 'same step for 4 min' limit (NTT, 15 Dec 2026:
   // held 6 minutes, LazyApply gave the job up at 4).
   const WD_HOLD_MAX = 150000;
-  let wdLogged = '';
+  let wdLogged = '', wdResumeAsked = '';
   const wdLog = (what, details) => { try { if (window.JGAudit) window.JGAudit.event('workday', what, details); } catch (e) {} };
   const wdKeyNow = () => { try { return window.JobKey.workdayJobKey(location.href); } catch (e) { return ''; } };
   const wdOtherToolFilling = () => { try { return !!(window.JGLazy && window.JGLazy.running()); } catch (e) { return false; } };
@@ -3943,6 +3946,12 @@
       wdState = await W.filesInPlace({});
       const key = wdKeyNow();
       if (wdState + '|' + key !== wdLogged) { wdLogged = wdState + '|' + key; wdLog('Workday, another tool filling: tailored files ' + wdState, { job: key }); }
+      // Files in place: a follow-up lost to a restart is handed over again
+      // from them (followup-resume.js). Asked once per posting per page.
+      if (wdState === 'ok' && key && wdResumeAsked !== key) {
+        wdResumeAsked = key;
+        try { chrome.runtime.sendMessage({ action: 'JG_FOLLOWUP_RESUME', url: location.href }, () => void chrome.runtime.lastError); } catch (e) {}
+      }
       if (wdState === 'none' && key && wdTailorAsked !== key && !jgBusyNow()) {
         wdTailorAsked = key;
         console.log('[ATS Tailor] Workday: nothing tailored for this job yet; tailoring it from the application.');

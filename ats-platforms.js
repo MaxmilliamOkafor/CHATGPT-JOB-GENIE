@@ -800,7 +800,9 @@
       title: ['.job-details-jobs-unified-top-card__job-title', '.top-card-layout__title', 'h1'],
       company: ['.job-details-jobs-unified-top-card__company-name', '.topcard__org-name-link'],
       location: ['.job-details-jobs-unified-top-card__bullet', '.topcard__flavor--bullet'],
-      description: ['.jobs-description__content', '.description__text', '.show-more-less-html'],
+      description: ['[id^="JobDetails_AboutTheJob_"] [data-testid="expandable-text-box"]', '[id^="JobDetails_AboutTheJob_"]',
+        '#job-details', '.jobs-description__content', '.jobs-description-content__text', '.jobs-box__html-content',
+        '.show-more-less-html__markup', '.description__text', '.show-more-less-html'],
       jobId: /linkedin\.com\/jobs\/view\/(\d{6,})/i,
       apply: ['.jobs-apply-button'],
     },
@@ -924,6 +926,48 @@
       weight: heavy[selector] ? 2 : 1,
       label: heavy[selector] || '',
     }));
+  }
+
+  /**
+   * A LINKEDIN POSTING ON THE 2026 LAYOUT (taken from ResumeLens 0.1.2,
+   * 15 Dec 2026). LinkedIn's redesign has hashed class names, so the old
+   * top-card and description classes find nothing and the job read as
+   * "No job here". What stays stable:
+   *   - the "About the job" heading, with the description in the
+   *     expandable text box under it (the JobDetails_AboutTheJob_<id> id
+   *     before it was dropped in December);
+   *   - the tab title, "Role | Company | LinkedIn" (a "(3)" notification
+   *     count may lead).
+   * Scoped to the detail pane on purpose: never `main`, which on
+   * /jobs/search-results/ is the results list.
+   */
+  const LI_TITLE = ['.job-details-jobs-unified-top-card__job-title h1', '.job-details-jobs-unified-top-card__job-title',
+    '.jobs-unified-top-card__job-title', '.topcard__title', 'h1.top-card-layout__title'];
+  const LI_COMPANY = ['.job-details-jobs-unified-top-card__company-name a', '.job-details-jobs-unified-top-card__company-name',
+    '.jobs-unified-top-card__company-name a', '.jobs-unified-top-card__company-name', '.topcard__org-name-link'];
+  const LI_DESC = ['[id^="JobDetails_AboutTheJob_"] [data-testid="expandable-text-box"]', '[id^="JobDetails_AboutTheJob_"]',
+    '#job-details', 'article.jobs-description__container', '.jobs-description__content', '.jobs-description-content__text',
+    '.jobs-box__html-content', '.show-more-less-html__markup', '.description__text'];
+  function linkedinJob(doc) {
+    const d = doc || (typeof document !== 'undefined' ? document : null);
+    const out = { title: '', company: '', description: '' };
+    if (!d || !d.querySelector) return out;
+    const txt = (el) => (el ? String(el.innerText || el.textContent || '').trim() : '');
+    const first = (sels) => { for (const s of sels) { try { const v = txt(d.querySelector(s)); if (v) return v; } catch (e) {} } return ''; };
+    let jd = '';
+    try {
+      let sec = Array.from(d.querySelectorAll('h2')).find((h) => /^about the job$/i.test(txt(h)));
+      for (let i = 0; sec && i < 5 && !sec.querySelector('[data-testid="expandable-text-box"]'); i++) sec = sec.parentElement;
+      jd = txt(sec && sec.querySelector('[data-testid="expandable-text-box"]'));
+    } catch (e) {}
+    for (const s of LI_DESC) { try { const v = txt(d.querySelector(s)); if (v.length > jd.length) jd = v; } catch (e) {} }
+    out.description = jd.replace(/^\s*About the job\s*/i, '').replace(/\s*…\s*(?:see\s+)?more\s*$/i, '').trim();
+    const parts = String(d.title || '').replace(/^\(\d+\+?\)\s*/, '').split(' | ').map((x) => x.trim());
+    const tab = parts.length >= 3 && /^LinkedIn$/i.test(parts[parts.length - 1])
+      ? { title: parts.slice(0, -2).join(' | '), company: parts[parts.length - 2] } : { title: '', company: '' };
+    out.title = first(LI_TITLE) || tab.title;
+    out.company = first(LI_COMPANY) || tab.company;
+    return out;
   }
 
   function selectorsFor(platformKey, field) {
@@ -1335,7 +1379,7 @@
     PLATFORMS, GENERIC, detect, selectorsFor, descriptionPartsFor,
     apiRequestFor, fromApiResponse, autofillCapability,
     allDescriptionSelectors, jobIdFromUrl, list,
-    fromJobPostingLd, closedBlockFor, looksLikeApplicationForm,
+    fromJobPostingLd, closedBlockFor, looksLikeApplicationForm, linkedinJob,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.ATSPlatforms;
 })(typeof window !== 'undefined' ? window : globalThis);
