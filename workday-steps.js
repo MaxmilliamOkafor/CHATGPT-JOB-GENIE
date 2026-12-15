@@ -690,6 +690,14 @@
     });
     return own.concat(rest);
   }
+  // The file box as it is now: the same one if still on the page, else the
+  // one Workday drew in its place.
+  async function freshInput(was, pick) {
+    const d = D();
+    if (was && was.isConnected) return was;
+    const found = await d.waitFor(() => { const all = uploadInputs(); return all.length ? (pick(all) || null) : null; }, 6000, 200);
+    return found || null;
+  }
   async function uploadDocuments(ctx) {
     const d = D();
     const files = (ctx.o.docs && Array.isArray(ctx.o.docs.files) ? ctx.o.docs.files : []).filter((f) => f && f.base64 && f.name);
@@ -720,12 +728,17 @@
       const have = (f) => items().some((it) => fileOf(it) === f.name.toLowerCase());
       if (!have(cv) && !d.uploadedNames(root).some((n) => n.toLowerCase().includes(stem(cv) + '.pdf'))) {
         for (const del of d.qa(d.sel('fileDelete'), root).filter(d.isVisible)) { await d.humanClick(del); await d.sleep(300); }
-        if (await d.uploadFile(cvInput, cv)) { ctx.attached.cv = true; ctx.filled++; }
+        // A delete redraws the drop zone and its file box (Pfizer, 15 Dec
+        // 2026): the box found before it is no longer on the page, so a file
+        // put there never reached Workday. The box is looked up again.
+        const live = await freshInput(cvInput, (all) => all.find((i) => i !== clInput && /resume|cv|lebenslauf|attach|curriculum/i.test(labelFor(i) + ' resume')) || all[0]);
+        if (live && await d.uploadFile(live, cv)) { ctx.attached.cv = true; ctx.filled++; }
         else flag(ctx, 'Resume/CV', 'the upload did not confirm');
         await d.waitStable(400, 10000);
       } else ctx.attached.cv = true;
       if (cl) {
-        const target = clInput || (cvInput.multiple ? cvInput : null);
+        let target = clInput || (cvInput.multiple ? cvInput : null);
+        if (target && !target.isConnected) target = await freshInput(target, (all) => clInput ? all.find((i) => /cover|anschreiben|motivation|lettre/i.test(labelFor(i))) : all.find((i) => i.multiple));
         if (target && !have(cl)) {
           if (await d.uploadFile(target, cl)) { ctx.attached.cover = true; ctx.filled++; }
           await d.waitStable(400, 10000);

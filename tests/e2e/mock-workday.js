@@ -197,10 +197,14 @@ function DateF({ aid, label, required, value, set, parts }) {
 }
 
 function Upload({ aid, label, files, set }) {
+  // Like Workday, a delete redraws the drop zone: the file box is a new
+  // element afterwards (Pfizer, 15 Dec 2026).
+  const [drawn, redraw] = React.useState(0);
   return h(
     Field,
     { aid, label },
     h("input", {
+      key: "in" + drawn,
       type: "file",
       multiple: true,
       "data-automation-id": "file-upload-input-ref",
@@ -211,7 +215,7 @@ function Upload({ aid, label, files, set }) {
         "div",
         { key: n },
         h("span", { "data-automation-id": "file-upload-successful" }, n),
-        h("button", { type: "button", "data-automation-id": "delete-file", onClick: () => set(files.filter((x) => x !== n)) }, t("Delete"))
+        h("button", { type: "button", "data-automation-id": "delete-file", onClick: () => { redraw(drawn + 1); set(files.filter((x) => x !== n)); } }, t("Delete"))
       )
     )
   );
@@ -458,7 +462,10 @@ function Wizard({ data, setData, step, setStep, files, setFiles, onSubmit }) {
         h("button", { type: "button", "data-automation-id": "add-button", onClick: () => setData((p) => ({ ...p, edu: [...p.edu, { k: nextId() }] })) }, t(edu.length ? "Add Another" : "Add"))
       ),
       h(Multi, { key: "skills", aid: "skills", label: t("Type to Add Skills"), options: ["Python (Programming Language)", "Python IDLE", "TypeScript", "Amazon Web Services (AWS)", "PostgreSQL", "REST APIs", "Kubernetes", "Java"].map(t), value: d.skills, set: set("skills") }),
-      h(Upload, { key: "res", aid: "resumeAttachments", label: t("Resume/CV"), files, set: setFiles }),
+      // ?plainup=1: a plain "Attachments" drop zone with no resume label (NTT, 15 Dec 2026)
+      location.search.includes("plainup=1")
+        ? h(Upload, { key: "res", aid: "attachments", label: "Attachments", files, set: setFiles })
+        : h(Upload, { key: "res", aid: "resumeAttachments", label: t("Resume/CV"), files, set: setFiles }),
       h(Text, { key: "li", aid: "linkedInAccount", inputAid: "linkedinQuestion", label: t("LinkedIn Profile"), value: d.linkedin, set: set("linkedin") }),
     ],
     () => [

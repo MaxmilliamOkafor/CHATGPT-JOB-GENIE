@@ -135,6 +135,35 @@ const check = (n, ok, d) => { if (!ok) failed++; console.log((ok ? 'PASS  ' : 'F
   await page4.waitForTimeout(400);
   check('My Information with hidden file inputs from other extensions: Save and Continue is not held', (await page4.evaluate(() => window.__passed)) === 1, 'passed=' + await page4.evaluate(() => window.__passed));
 
+  // 5. NTT (15 Dec 2026): LazyApply's "Automation In Progress" panel is on
+  // screen and the drop zone is a plain "Attachments" box with no resume
+  // label. The tailored files were dropped silently by the page coordinator.
+  await ext.evaluate(async ({ KEY, PDF }) => { await chrome.storage.local.set({ jg_wd_docs: { [KEY]: { cv: 'JANE DOE', coverLetter: 'Dear Acme team,', company: 'Acme', location: 'London', at: Date.now(),
+    files: [{ kind: 'cv', name: 'Jane_Doe_Senior_Software_Engineer_CV.pdf', base64: PDF, mime: 'application/pdf' },
+            { kind: 'cover', name: 'Jane_Doe_Senior_Software_Engineer_Cover_Letter.pdf', base64: PDF, mime: 'application/pdf' }] } } }); }, { KEY, PDF });
+  const page5 = await ctx.newPage();
+  await page5.goto(APPLY + '&plainup=1');
+  await page5.waitForSelector('[data-automation-id="formField-attachments"]');
+  await page5.evaluate(() => {
+    const p = document.createElement('div'); p.id = 'autoFillTemplate';
+    p.textContent = 'Automation In Progress'; p.style.cssText = 'position:fixed;right:0;bottom:0;width:200px;height:40px;background:#eee';
+    document.body.appendChild(p);
+    const beat = () => document.documentElement.setAttribute('data-lazyapply-run', String(Date.now()));
+    beat(); window.__beat = setInterval(beat, 3000);
+    window.__passed = 0;
+    document.addEventListener('click', (e) => { if (e.target.closest('[data-automation-id="pageFooterNextButton"]')) window.__passed++; });
+    const i = document.querySelector('[data-automation-id="formField-attachments"] input[type="file"]');
+    const dt = new DataTransfer(); dt.items.add(new File(['%PDF-1.4'], 'Maxmilliam_Okafor_CV.pdf', { type: 'application/pdf' }));
+    i.files = dt.files; i.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await page5.evaluate(() => document.querySelector('[data-automation-id="pageFooterNextButton"]').click());
+  let got5 = [];
+  for (let t = 0; t < 40; t++) { got5 = await names(page5); if (got5.includes('Jane_Doe_Senior_Software_Engineer_Cover_Letter.pdf') && !got5.includes('Maxmilliam_Okafor_CV.pdf')) break; await page5.waitForTimeout(500); }
+  check('LazyApply panel + plain Attachments box: the tailored CV goes in', got5.includes('Jane_Doe_Senior_Software_Engineer_CV.pdf'), JSON.stringify(got5));
+  check('LazyApply panel + plain Attachments box: the cover letter goes in', got5.includes('Jane_Doe_Senior_Software_Engineer_Cover_Letter.pdf'), JSON.stringify(got5));
+  check('LazyApply panel + plain Attachments box: LazyApply\'s stored CV is taken off', !got5.includes('Maxmilliam_Okafor_CV.pdf'), JSON.stringify(got5));
+  check('LazyApply panel + plain Attachments box: each file once', new Set(got5).size === got5.length && got5.length === 2, JSON.stringify(got5));
+
   await ctx.close();
   console.log(failed ? `\n${failed} failed` : '\nall passed');
   process.exit(failed ? 1 : 0);

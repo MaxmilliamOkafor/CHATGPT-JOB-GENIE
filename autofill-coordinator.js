@@ -358,9 +358,14 @@
     const c = claimOf(field);
 
     if (prop === 'files') {
-      const resume = TAILORED_RESUME_WINS && isResume(field);
+      // Job Genie's own attach (flag set around its upload code) is the
+      // tailored CV or cover letter even when the box has no "resume" label,
+      // as on Workday's plain "Attachments" drop zone (NTT, 15 Dec 2026).
+      // Without this the file was dropped silently while LazyApply ran.
+      const authorised = ME === 'jobgenie' && G.__JG_FILE_ATTACH_AUTHORISED__ === true;
+      const resume = TAILORED_RESUME_WINS && (authorised || isResume(field));
       if (resume && ME === 'jobgenie') {
-        if (leaderRunning() && !isEmpty(field)) { log('LazyApply run: kept its resume'); return { ok: false }; }
+        if (!authorised && leaderRunning() && !isEmpty(field)) { log('LazyApply run: kept its resume'); return { ok: false }; }
         claim(field, ME); log('tailored resume attached'); return { ok: true, v };
       }
       if (resume && c === 'jobgenie') { log('kept Job Genie\'s tailored resume'); return { ok: false }; }
