@@ -83,12 +83,35 @@
 
   // The compose dialog. Gmail marks it role="dialog" and it contains the
   // editable body; both together avoid matching other Gmail dialogs.
-  function findCompose() {
+  // THE RIGHT EMAIL ONLY. Each payload names the subject of the note it
+  // was made for. A Gmail tab still open on an earlier note (Kainos,
+  // 15 Dec 2026) heard the next job's payload (Wolters Kluwer) and put
+  // its CV and cover letter in the Kainos draft, so a compose only takes
+  // files whose subject is its own.
+  const norm = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  function subjectOf(box) {
+    try {
+      const f = (box && box.querySelector('input[name="subjectbox"]')) || document.querySelector('input[name="subjectbox"]');
+      if (f && f.value) return f.value;
+    } catch (e) {}
+    try {
+      const q = new URLSearchParams(location.search);
+      const h = new URLSearchParams((location.hash.split('?')[1]) || '');
+      return q.get('su') || h.get('su') || '';
+    } catch (e) { return ''; }
+  }
+  function matches(box, subject) {
+    if (!box) return false;
+    if (!subject) return true;
+    return norm(subjectOf(box)) === norm(subject);
+  }
+
+  function findCompose(subject) {
     for (const d of document.querySelectorAll('div[role="dialog"], div.nH.Hd, div.AD')) {
       try {
         if (!d.offsetParent && getComputedStyle(d).position !== 'fixed') continue;
         if (d.querySelector('[g_editable="true"], div[role="textbox"][contenteditable="true"], textarea[name="to"]')) {
-          return d;
+          if (matches(d, subject)) return d;
         }
       } catch (e) {}
     }
@@ -99,7 +122,10 @@
     // body is the anchor here, inside its region.
     try {
       const body = document.querySelector('[g_editable="true"], div[role="textbox"][contenteditable="true"]');
-      if (body && body.offsetParent) return body.closest('[role="region"], .M9, [role="main"]') || body.parentElement;
+      if (body && body.offsetParent) {
+        const box = body.closest('[role="region"], .M9, [role="main"]') || body.parentElement;
+        if (matches(box, subject)) return box;
+      }
     } catch (e) {}
     return null;
   }
@@ -177,11 +203,14 @@
     // Wait for the compose window this was opened for.
     let compose = null;
     for (let i = 0; i < 40; i++) {                 // up to ~10s
-      compose = findCompose();
+      compose = findCompose(pending.subject);
       if (compose) break;
       await sleep(250);
     }
-    if (!compose) { log('no compose window appeared'); return; }
+    // Not this tab's email: leave the payload for the tab it was made for.
+    if (!compose) { log(pending.subject ? 'no compose with this subject here' : 'no compose window appeared'); return; }
+    const again = await getPending();
+    if (!again || again.at !== pending.at) { log('payload already taken'); return; }
 
     // Claim the payload BEFORE attaching, so a re-render or a second frame
     // cannot attach the same documents twice.

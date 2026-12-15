@@ -3954,6 +3954,7 @@ class ATSTailor {
         await new Promise((r) => chrome.storage.local.set({
           followup_pending_attachments: {
             at: Date.now(),
+            subject,
             files: files.map((f) => ({ filename: f.filename, base64: f.base64 })),
           },
         }, r));
@@ -8069,6 +8070,18 @@ class ATSTailor {
   guardJobText() {
     const j = this.currentJob;
     if (!j) return [];
+    // A BOT-CHECK PAGE IS NOT THE JOB. EMBL, 15 Dec 2026: the job was read
+    // while Cloudflare showed its check, so the follow-up was filed under
+    // "Just a moment...". Take the title from the posting address instead.
+    if (/^\s*(just a moment|checking your browser|attention required|verifying you|please wait|one moment)/i.test(j.title || '')) {
+      let t = '';
+      try {
+        const seg = new URL(j.url || '').pathname.split('/').filter(Boolean).pop() || '';
+        t = decodeURIComponent(seg).replace(/_[A-Za-z]*[-_]?\d[\w-]*$/, '').replace(/---/g, ' \u2013 ').replace(/-/g, ' ').replace(/\u2013/g, '-').replace(/\s+/g, ' ').trim();
+        if (/^\d+$/.test(t) || t.length < 3) t = '';
+      } catch (e) {}
+      j.title = t;
+    }
     const removed = [].concat(j.guardRemoved || []);
     for (const k of ['description', 'jdText']) {
       if (!j[k]) continue;
