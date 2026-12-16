@@ -134,6 +134,12 @@
     cv.name = nameOnly((lines[i++] || '').trim());
     const head = [];
     while (i < lines.length && lines[i].trim() && !HEAD.test(lines[i].trim())) head.push(lines[i++].trim());
+    // Sentences under the contact line with no SUMMARY heading over them are
+    // the summary, not contact items (Max's own CV, 16 Dec 2026: the AI Apply
+    // layout printed them on the contact row, past the right edge of the page).
+    const prose = (l) => !/@|\+?\d[\d\s()-]{6,}|linkedin|github|https?:/i.test(l) && (l.split(/\s+/).length >= 9 || l.length > 70);
+    const lead = [];
+    while (head.length > 1 && prose(head[head.length - 1])) lead.unshift(head.pop());
     head.forEach((l, n) => {
       // Items joined by " | ", " · " or a run of spaces are separate items:
       // the ABBYY CV (6 Dec 2026) printed "Dublin, Ireland · Relocating to
@@ -154,7 +160,8 @@
     cv.contact = cv.contact.filter((s) => { const k = key(s); if (!k || seen.has(k)) return false; seen.add(k); return true; });
     const kept = new Set(cv.contact);
     cv.contactLines = cv.contactLines.map((r) => r.filter((s) => kept.has(s) && (kept.delete(s), true))).filter((r) => r.length);
-    let cur = null;
+    let cur = lead.length ? { title: 'SUMMARY', lines: lead.slice() } : null;
+    if (cur) cv.sections.push(cur);
     for (; i < lines.length; i++) {
       const t = lines[i].trim();
       if (HEAD.test(t)) { cur = { title: t, lines: [] }; cv.sections.push(cur); continue; }
