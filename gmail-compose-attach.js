@@ -262,6 +262,46 @@
     }
   }
 
+  // SENT ONLY WHEN SENT. A follow-up opened here is logged as a draft
+  // (pending). When Send is pressed on a compose whose subject is that
+  // draft's, it becomes a sent note; a draft left alone stops counting
+  // after two days, so it never blocks that recruiter for good.
+  const SENT_LOG = 'followup_sent_log';
+  function confirmSent(subject) {
+    if (!subject) return;
+    try {
+      chrome.storage.local.get([SENT_LOG], (r) => {
+        const all = (r && r[SENT_LOG]) || {};
+        let hit = false;
+        for (const k of Object.keys(all)) {
+          const e = all[k];
+          if (e && e.pending === true && e.subject && norm(e.subject) === norm(subject)) {
+            delete e.pending; e.sentAt = new Date().toISOString(); hit = true;
+          }
+        }
+        if (hit) chrome.storage.local.set({ [SENT_LOG]: all }, () => log('follow-up confirmed sent'));
+      });
+    } catch (e) {}
+  }
+  function composeOf(el) {
+    return el && el.closest && (el.closest('div[role="dialog"], div.nH.Hd, div.AD, [role="region"], .M9, [role="main"]'));
+  }
+  function isSendButton(el) {
+    const b = el && el.closest && el.closest('[role="button"], button');
+    if (!b) return false;
+    const label = (b.getAttribute('data-tooltip') || b.getAttribute('aria-label') || '').trim();
+    return /^send\b/i.test(label) && !/schedul|later|options/i.test(label);
+  }
+  try {
+    document.addEventListener('click', (ev) => {
+      if (isSendButton(ev.target)) confirmSent(subjectOf(composeOf(ev.target)));
+    }, true);
+    document.addEventListener('keydown', (ev) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') confirmSent(subjectOf(composeOf(ev.target)));
+    }, true);
+  } catch (e) {}
+  try { if (typeof module !== 'undefined' && module.exports) module.exports = { confirmSent, isSendButton }; } catch (e) {}
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => { run(); });
   } else {

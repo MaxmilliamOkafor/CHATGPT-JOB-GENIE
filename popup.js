@@ -3976,7 +3976,8 @@ class ATSTailor {
       if (auto) this._followupComposeOpened = jobKey;
       // Logged only after the compose window opens, so the history stays
       // an honest record of notes the user actually acted on.
-      await FollowupEmail.markSent(jobKey, { company: ctx.company, to: ctx.email, email: ctx.email, name: ctx.contactName || '', title: ctx.title || '', via: 'compose' });
+      // A draft until Gmail's Send is pressed: it is not a sent note yet.
+      await FollowupEmail.markSent(jobKey, { company: ctx.company, to: ctx.email, email: ctx.email, name: ctx.contactName || '', title: ctx.title || '', via: 'compose', pending: true, subject });
       if (!policy.skip) {
         setMsg(files.length
           ? 'Opened in Gmail with ' + files.length + ' attachment(s). Review and press Send.'

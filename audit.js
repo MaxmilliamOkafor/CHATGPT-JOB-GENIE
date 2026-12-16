@@ -53,7 +53,7 @@
       }
     }
     const sent = all.followup_sent_log || {};
-    for (const k of Object.keys(sent)) out.push({ at: Date.parse(sent[k].at) || 0, level: 'success', where: 'follow-up', area: 'follow-up', what: 'Follow-up email sent', details: Object.assign({ posting: k }, sent[k]) });
+    for (const k of Object.keys(sent)) out.push({ at: Date.parse(sent[k].at) || 0, level: sent[k].pending ? 'info' : 'success', where: 'follow-up', area: 'follow-up', what: sent[k].pending ? 'Follow-up opened in Gmail, not sent yet' : 'Follow-up email sent', details: Object.assign({ posting: k }, sent[k]) });
     const sub = all.jg_submitted || {};
     for (const k of Object.keys(sub)) out.push({ at: Number(sub[k]) || 0, level: 'success', where: 'apply', area: 'apply', what: 'Application submitted and confirmed by the site', details: { posting: k } });
     return out;
@@ -95,7 +95,7 @@
       'Job Genie audit summary',
       'Version ' + chrome.runtime.getManifest().version + ', ' + new Date().toISOString(),
       'Last 24 hours: ' + count('error', day) + ' errors, ' + count('warning', day) + ' warnings, ' + count('success', day) + ' done',
-      'Applications confirmed: ' + Object.keys(all.jg_submitted || {}).length + ', follow-ups sent: ' + Object.keys(all.followup_sent_log || {}).length,
+      'Applications confirmed: ' + Object.keys(all.jg_submitted || {}).length + ', follow-ups sent: ' + Object.values(all.followup_sent_log || {}).filter((e) => e && !e.pending).length,
       '',
       'Problems (most frequent first):',
     ];
@@ -147,7 +147,7 @@
     document.getElementById('meta').textContent = 'Version ' + chrome.runtime.getManifest().version + ' - ' + entries.length + ' entries';
     document.getElementById('cards').innerHTML = [
       [n('error'), 'errors, last 24 hours'], [n('warning'), 'warnings, last 24 hours'], [n('success'), 'steps done, last 24 hours'],
-      [Object.keys(all.jg_submitted || {}).length, 'applications confirmed'], [Object.keys(all.followup_sent_log || {}).length, 'follow-ups sent'],
+      [Object.keys(all.jg_submitted || {}).length, 'applications confirmed'], [Object.values(all.followup_sent_log || {}).filter((e) => e && !e.pending).length, 'follow-ups sent'],
       [Object.keys(all.jg_pending_attach || {}).length, 'files waiting for a field'],
     ].map(([v, l]) => '<div class="card"><b>' + v + '</b><span>' + l + '</span></div>').join('');
 

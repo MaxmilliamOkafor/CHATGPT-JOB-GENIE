@@ -102,8 +102,13 @@ try {
         A().event('follow-up', v.message || v.state || 'follow-up update', { state: v.state, job: v.job },
           /not-submitted|failed|error|no address/i.test((v.state || '') + ' ' + (v.message || '')) ? 'warning' : 'info');
       }
-      if (ch.followup_sent_log) for (const k of newKeys(ch.followup_sent_log.oldValue, ch.followup_sent_log.newValue)) {
-        A().event('follow-up', 'Follow-up email sent', Object.assign({ posting: k }, ch.followup_sent_log.newValue[k]), 'success');
+      if (ch.followup_sent_log) {
+        const o = ch.followup_sent_log.oldValue || {}, n = ch.followup_sent_log.newValue || {};
+        for (const k of Object.keys(n)) {
+          const e = n[k] || {}, was = o[k];
+          if (!was) A().event('follow-up', e.pending ? 'Follow-up opened in Gmail, not sent yet' : 'Follow-up email sent', Object.assign({ posting: k }, e), e.pending ? 'info' : 'success');
+          else if (was.pending && !e.pending) A().event('follow-up', 'Follow-up email sent', Object.assign({ posting: k }, e), 'success');
+        }
       }
       if (ch.jg_submitted) for (const k of newKeys(ch.jg_submitted.oldValue, ch.jg_submitted.newValue)) {
         A().event('apply', 'Application submitted and confirmed by the site', { posting: k }, 'success');

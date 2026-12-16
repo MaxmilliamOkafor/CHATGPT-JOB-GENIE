@@ -33,7 +33,8 @@
     const got = await st.get(['followup_enabled', KEY, 'followup_sent_log', DONE]);
     if (got.followup_enabled === false) return { ok: false, why: 'follow-up is off' };
     const sent = got.followup_sent_log || {};
-    if (Object.keys(sent).some((k) => J.workdayJobKey(String(k).split('|')[0]) === key)) return { ok: false, why: 'already sent' };
+    const stale = (e) => !!(e && e.pending === true && Date.now() - new Date(e.at).getTime() > 48 * 3600 * 1000);
+    if (Object.keys(sent).some((k) => !stale(sent[k]) && J.workdayJobKey(String(k).split('|')[0]) === key)) return { ok: false, why: 'already sent' };
     const done = got[DONE] || {};
     if (done[key] && Date.now() - done[key] < DAY) return { ok: false, why: 'already resumed' };
     const all = got[KEY] || {};

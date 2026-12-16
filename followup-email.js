@@ -1569,8 +1569,12 @@
     const log = await _readLog();
     // A note that bounced never arrived: it counts for nothing here (the
     // address itself is on the never-again list).
+    // A note opened in Gmail and never sent within two days never reached
+    // anyone: it must not block that recruiter for good (16 Dec 2026, the
+    // Kainos and Millerknoll drafts were logged as sent the moment they
+    // opened).
     const entries = Object.keys(log).map((k) => Object.assign({ key: k }, log[k]))
-      .filter((e) => e && e.at && !e.bounced);
+      .filter((e) => e && e.at && !e.bounced && !isUnsentDraft(e));
     const now = Date.now();
     const addr = String(email || '').toLowerCase();
     const comp = _normCompany(company);
@@ -1600,7 +1604,7 @@
     const people = [...new Set(toSameCompany.map((e) => String(e.to || e.email || '').toLowerCase()).filter(Boolean))];
 
     // 1. Never twice for the same posting -- that is pure duplication.
-    if (jobKey && log[jobKey]) {
+    if (jobKey && log[jobKey] && !isUnsentDraft(log[jobKey])) {
       return {
         allowed: false, skip: true, sameposting: true,
         reasons: ['Already followed up on this exact posting (' +
@@ -1675,11 +1679,20 @@
       try {
         chrome.storage.local.get([KEY_SENT_LOG], (r) => {
           const log = (r && r[KEY_SENT_LOG]) || {};
-          resolve(!!log[jobKey]);
+          resolve(!!log[jobKey] && !isUnsentDraft(log[jobKey]));
         });
       } catch (e) { resolve(false); }
     });
   }
+
+  // Opened in Gmail (compose), not yet sent: { pending: true }. Gmail's
+  // Send button turns it into a sent note (gmail-compose-attach.js); left
+  // unsent for DRAFT_TTL it stops counting anywhere.
+  const DRAFT_TTL = 48 * 3600 * 1000;
+  function isUnsentDraft(e, now) {
+    return !!(e && e.pending === true && (now || Date.now()) - new Date(e.at).getTime() > DRAFT_TTL);
+  }
+  function isSent(e) { return !!(e && e.pending !== true && !e.bounced); }
 
   function markSent(jobKey, meta) {
     return new Promise((resolve) => {
@@ -1687,6 +1700,7 @@
         chrome.storage.local.get([KEY_SENT_LOG], (r) => {
           const log = (r && r[KEY_SENT_LOG]) || {};
           log[jobKey] = Object.assign({ at: new Date().toISOString() }, meta || {});
+          if (!(meta && meta.pending === true)) delete log[jobKey].pending;
           chrome.storage.local.set({ [KEY_SENT_LOG]: log }, () => resolve(true));
         });
       } catch (e) { resolve(false); }
@@ -1705,7 +1719,7 @@
     loadAccountHint, saveAccountHint, buildAuthUrl,
     buildComposeUrl, openCompose, senderAccount,
     send, sendTest, buildRaw, plainText,
-    alreadySent, markSent, checkSendPolicy, SEND_POLICY,
+    alreadySent, markSent, checkSendPolicy, SEND_POLICY, isUnsentDraft, isSent, DRAFT_TTL,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.FollowupEmail;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));
