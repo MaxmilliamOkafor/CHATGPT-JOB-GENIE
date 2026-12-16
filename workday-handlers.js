@@ -17,6 +17,14 @@
         chrome.storage.local.get(['saved_responses'], resolve);
       });
       this.cache = result.saved_responses || {};
+      // The old start-date default ("Within 2 weeks", saved by this file
+      // before 16 Dec 2026) is dropped so the notice period answers again.
+      let dropped = 0;
+      for (const k of Object.keys(this.cache)) {
+        const v = this.cache[k] && this.cache[k].answer;
+        if (v === 'Within 2 weeks' && /start|availab|when can you/.test(k)) { delete this.cache[k]; dropped++; }
+      }
+      if (dropped) { try { await chrome.storage.local.set({ saved_responses: this.cache }); } catch (e) {} }
       console.log('[SavedResponses] Loaded', Object.keys(this.cache).length, 'saved responses');
       return this.cache;
     },
@@ -158,12 +166,14 @@
       }
       
       // ============ AVAILABILITY / START DATE ============
-      if (q.includes('start date') || q.includes('available to start') || q.includes('when can you') || q.includes('earliest start')) {
-        if (options.length > 0) {
-          const immediateOption = options.find(o => /immediately|2 weeks|two weeks|asap/i.test(o));
-          if (immediateOption) return immediateOption;
-        }
-        return 'Within 2 weeks';
+      // From the profile's notice period through the shared answer engine
+      // (16 Dec 2026: this fallback said "Within 2 weeks" / "Immediately"
+      // against a one-month notice, and saved it for every later form).
+      if (q.includes('start date') || q.includes('available to start') || /when can you (start|join)/.test(q) || q.includes('earliest start') || q.includes('earliest availability') || q.includes('availability date')) {
+        const core = (typeof AutofillCore !== 'undefined' && AutofillCore) || (typeof window !== 'undefined' && window.AutofillCore) || null;
+        const plain = core && core.answerFor ? core.answerFor(question, profile, {}) : '';
+        if (options.length > 0) return (core && core.chooseOption && plain && core.chooseOption(question, options, profile, plain)) || null;
+        return plain || null;
       }
       
       // ============ REMOTE/HYBRID/ONSITE ============
