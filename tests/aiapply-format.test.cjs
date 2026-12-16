@@ -79,8 +79,8 @@ const C = fs.readFileSync(path.join(DIR, 'content.js'), 'utf8');
 const M = JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json'), 'utf8'));
 const H = fs.readFileSync(path.join(DIR, 'popup.html'), 'utf8');
 t('loaded in the popup and the page', H.includes('<script src="aiapply-format.js"></script>') && M.content_scripts.some(c => c.js.includes('aiapply-format.js')));
-t('the popup PDFs use AI Apply\'s template first', (P.match(/this\._aiApplyPdf\('cv', sourceText\) \|\| TextPdf\.buildCv/g) || []).length === 2 && (P.match(/this\._aiApplyPdf\('cover', /g) || []).length === 3);
-t('the form uploads use it too', /AiApplyFormat\.buildLetter\(text, \{\}\) : AiApplyFormat\.buildCv\(text\)/.test(C));
+t('the popup PDFs use AI Apply\'s template first', /\(t\) => this\._aiApplyPdf\(isCover \? 'cover' : 'cv', t\),\s*\(t\) => \(isCover \? TextPdf\.build/.test(P) && (P.match(/this\._aiApplyPdf\('cover', /g) || []).length >= 2);
+t('the form uploads use it too', /\(t\) => \(typeof AiApplyFormat !== 'undefined' \? \(isLetter \? AiApplyFormat\.buildLetter\(t, \{\}\) : AiApplyFormat\.buildCv\(t\)\)/.test(C));
 t('the letter and summary are rebuilt last, after every Job Genie pass', P.indexOf('AiApplyFormat.letter(') > P.indexOf('CvPolish.letterReadsOnce(g.coverLetter'));
 
 // A label-like opener the model sometimes returns gets AI Apply's opener too.

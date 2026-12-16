@@ -2013,11 +2013,14 @@
       // A CV is laid out as its DOCX is (TextPdf.buildCv); a letter keeps
       // its plain page and signature.
       // AI Apply's template first (Max, 3 Dec), the plain builder if it fails.
-      let aa = '';
-      try { if (typeof AiApplyFormat !== 'undefined') aa = isLetter ? AiApplyFormat.buildLetter(text, {}) : AiApplyFormat.buildCv(text); } catch (e) { aa = ''; }
-      const pdf = aa ? aa : !isLetter && typeof TextPdf.buildCv === 'function'
-        ? TextPdf.buildCv(text)
-        : TextPdf.build(text, isLetter && style && style.signature ? { signature: style.signature } : {});
+      const builders = [
+        (t) => (typeof AiApplyFormat !== 'undefined' ? (isLetter ? AiApplyFormat.buildLetter(t, {}) : AiApplyFormat.buildCv(t)) : ''),
+        (t) => (!isLetter && typeof TextPdf.buildCv === 'function' ? TextPdf.buildCv(t) : TextPdf.build(t, isLetter && style && style.signature ? { signature: style.signature } : {})),
+      ];
+      // Read back as an ATS reads it before it goes in (pdf-readback.js).
+      let pdf = '';
+      if (typeof PdfReadback !== 'undefined') pdf = PdfReadback.best(text, isLetter ? 'cover' : 'cv', {}, builders).pdf;
+      else for (const b of builders) { try { pdf = b(text); } catch (e) { pdf = ''; } if (pdf) break; }
       if (!pdf) return null;
       const bytes = new Uint8Array(pdf.length);
       for (let i = 0; i < pdf.length; i++) bytes[i] = pdf.charCodeAt(i) & 0xff;
@@ -3071,10 +3074,12 @@
       const prof = ((await new Promise((r) => chrome.storage.local.get(['ats_profile'], r))) || {}).ats_profile || {};
       const name = [prof.first_name || prof.firstName, prof.last_name || prof.lastName].filter(Boolean).join(' ');
       const pdf = (kind, text) => {
-        try {
-          if (typeof AiApplyFormat !== 'undefined') return kind === 'cv' ? AiApplyFormat.buildCv(text) : AiApplyFormat.buildLetter(text, { name, email: prof.email || '', phone: prof.phone || '' });
-        } catch (e) {}
-        try { if (typeof TextPdf !== 'undefined') return kind === 'cv' ? TextPdf.buildCv(text) : TextPdf.build(text); } catch (e) {}
+        const builders = [
+          (t) => (typeof AiApplyFormat !== 'undefined' ? (kind === 'cv' ? AiApplyFormat.buildCv(t) : AiApplyFormat.buildLetter(t, { name, email: prof.email || '', phone: prof.phone || '' })) : ''),
+          (t) => (typeof TextPdf !== 'undefined' ? (kind === 'cv' ? TextPdf.buildCv(t) : TextPdf.build(t)) : ''),
+        ];
+        if (typeof PdfReadback !== 'undefined') return PdfReadback.best(text, kind, { name, email: prof.email || '', phone: prof.phone || '' }, builders).pdf;
+        for (const b of builders) { try { const out = b(text); if (out) return out; } catch (e) {} }
         return '';
       };
       const files = [];

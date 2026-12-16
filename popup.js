@@ -1472,12 +1472,22 @@ class ATSTailor {
     if (!sourceText || typeof TextPdf === 'undefined') return null;
     let pdf = '';
     try {
-      if (isCover) {
-        let style = null;
-        try { style = typeof DocxGenerator !== 'undefined' && DocxGenerator.getLetterStyle ? DocxGenerator.getLetterStyle() : null; } catch (e) {}
-        pdf = this._aiApplyPdf('cover', sourceText) || TextPdf.build(sourceText, style && style.signature ? { signature: style.signature } : {});
+      let style = null;
+      if (isCover) { try { style = typeof DocxGenerator !== 'undefined' && DocxGenerator.getLetterStyle ? DocxGenerator.getLetterStyle() : null; } catch (e) {} }
+      const builders = [
+        (t) => this._aiApplyPdf(isCover ? 'cover' : 'cv', t),
+        (t) => (isCover ? TextPdf.build(t, style && style.signature ? { signature: style.signature } : {}) : TextPdf.buildCv(t)),
+      ];
+      if (typeof PdfReadback !== 'undefined') {
+        // Read back as an ATS reads it before it is uploaded or sent.
+        const p = this._cachedProfile || this.profileInfo || {};
+        const who = { name: [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' '), email: p.email || '', phone: p.phone || '' };
+        const r = PdfReadback.best(sourceText, isCover ? 'cover' : 'cv', who, builders);
+        pdf = r.pdf;
+        this._pdfReadback = Object.assign({}, this._pdfReadback, { [type]: r.problems });
+        if (r.problems.length) { try { jgLog('warn', 'pdf_readback', r.problems.map((x) => x.message).join(' ')); } catch (e) {} }
       } else {
-        pdf = this._aiApplyPdf('cv', sourceText) || TextPdf.buildCv(sourceText);
+        for (const b of builders) { try { pdf = b(sourceText); } catch (e) { pdf = ''; } if (pdf) break; }
       }
     } catch (e) { pdf = ''; }
     if (!pdf) return null;
