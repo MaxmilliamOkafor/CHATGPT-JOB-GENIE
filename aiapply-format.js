@@ -1438,7 +1438,28 @@
       }
     }
     const right = /([^.]*\b(?:right to work|work authori[sz]|visa sponsorship|EU citizen)[^.]*\.)/i.exec(oldLetter || '');
-    const paras = [greet, opener, p2, p3, p4].filter(Boolean);
+    // AT LEAST 180 WORDS (17 Dec 2026: 15 letters ran 132-199 words). One
+    // more piece of his own work that proves this job, from a role the
+    // letter has not named yet when there is one, until it is long enough.
+    let p5 = '';
+    {
+      const wc = (t) => String(t).split(/\s+/).filter(Boolean).length;
+      const said0 = new Set(Array.from(told).concat(p4 ? [] : []));
+      const usedAll = () => [opener, p2, p3, p4, p5].join(' ');
+      const named = (c) => new RegExp('\\b' + String(c).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(usedAll());
+      for (let k = 0; k < 2 && wc([greet, opener, p2, p3, p4, p5].join(" ")) < 168; k++) {
+        const left = [];
+        ranked.forEach((z) => z.bs.forEach((q) => { if (!said0.has(q.b) && !usedAll().includes(sentence(q.b).slice(0, 40))) left.push({ company: z.r.company, b: q.b, s: q.s + (named(z.r.company) ? 0 : 3) }); }));
+        left.sort((a, b) => b.s - a.s);
+        const q = left.find((z) => proves(z.b) && (salesRole || !SALES.test(z.b)) && (LEAD_ROLE.test(title) || !PEOPLE.test(z.b))) || left.find((z) => (salesRole || !SALES.test(z.b)));
+        if (!q) break;
+        said0.add(q.b);
+        // "I also" only follows the same employer; otherwise the employer is named.
+        const lastCo = (() => { const t = usedAll(); let best = -1, co = ''; ranked.forEach((z) => { const i = t.lastIndexOf(z.r.company); if (i > best) { best = i; co = z.r.company; } }); return co; })();
+        p5 += (p5 ? ' ' : '') + (lastCo === q.company ? 'I also ' : 'At ' + q.company + ', I ') + sentence(q.b) + '.';
+      }
+    }
+    const paras = [greet, opener, p2, p3, p4, p5].filter(Boolean);
     // The right to work and the close share one paragraph: two one-line
     // paragraphs in a row read choppy (Appian review, 8 Dec 2026).
     paras.push((right ? right[1].trim() + ' ' : '') + 'I would welcome the opportunity to discuss how I can contribute.');
