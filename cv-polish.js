@@ -1058,7 +1058,7 @@
     { ad: /\bcuriosity\b/i, as: () => 'Curiosity' },
     { ad: /\bcritical thinking\b/i, as: () => 'Critical thinking' },
     { ad: /\battention to detail\b/i, as: () => 'Attention to detail' },
-    { ad: /\bdecision[- ]making\b/i, as: () => 'Decision-making' },
+    { ad: /\bdecision[- ]making\b/i, as: (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() },
     { ad: /\bteamwork\b/i, as: () => 'Teamwork' },
     { ad: /\bcollaboration\b/i, as: () => 'Collaboration' },
     { ad: /\btime management\b/i, as: () => 'Time management' },
@@ -1093,6 +1093,25 @@
     { ad: /\bmultitasking\b/i, as: () => 'Multitasking' },
     { ad: /\bflexibility\b/i, as: () => 'Flexibility' },
     { ad: /\binitiative\b/i, as: () => 'Initiative' },
+    // Fresh ads (GitLab Data Scientist, 17 Dec 2026): multi-word hard skills
+    // Jobscan listed as missing at 70%, kept in the ad's own wording.
+    { ad: /\bexploratory data analysis\b/i, as: (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() },
+    { ad: /\bbusiness intelligence\b/i, as: (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() },
+    { ad: /\bstatistical model(?:l)?ing\b/i, as: (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() },
+    { ad: /\bpredictive model(?:l)?ing\b/i, as: (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() },
+    { ad: /\bfeature engineering\b/i, as: () => 'Feature engineering' },
+    { ad: /\bdata science\b/i, as: () => 'Data science' },
+    { ad: /\bdata engineering\b/i, as: () => 'Data engineering' },
+    { ad: /\bdata mining\b/i, as: () => 'Data mining' },
+    { ad: /\bdata warehous(?:e|ing)\b/i, as: (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() },
+    { ad: /\bdata governance\b/i, as: () => 'Data governance' },
+    { ad: /\bgo[- ]to[- ]market\b/i, as: () => 'Go-to-market' },
+    { ad: /\bfinanc(?:e|ial) reporting\b/i, as: (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() },
+    { ad: /\bproduct analytics\b/i, as: () => 'Product analytics' },
+    { ad: /\broot cause analysis\b/i, as: () => 'Root cause analysis' },
+    { ad: /\bsoftware engineering\b/i, as: () => 'Software engineering' },
+    { ad: /\btrustworth(?:y|iness)\b/i, as: () => 'Trustworthy' },
+    { ad: /\breliab(?:le|ility)\b/i, as: () => 'Reliability' },
   ];
   // Named tools an ad asks for ("Databricks, Snowflake, Redshift"), in the
   // keyword table's tool categories, written the way the ad writes them.

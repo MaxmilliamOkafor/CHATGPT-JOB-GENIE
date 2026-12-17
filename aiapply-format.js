@@ -886,6 +886,21 @@
       wrapWords(bold + (tail ? ' | ' + tail : ''), room, BODY, true).forEach((ln, n) => { c.text(L, ln, BODY, 2, INK); if (!n && right) c.text(R - rw, right, BODY, 2, INK); c.y += LEAD; });
     };
     const grid = (list, pitch) => {
+      // A long Skills list (the ad's own skills added, 17 Dec 2026) flows as
+      // comma-separated lines rather than a third page, every item whole.
+      // A skill too long for its column is never cut short either.
+      if (F.flow || list.some((v) => width(ansi(v), BODY, true) > TW / 3 - 6)) {
+        let line = '';
+        const rows = [];
+        list.map(ansi).forEach((v) => {
+          const cand = line ? line + ', ' + v : v;
+          if (line && width(cand + ',', BODY, true) > TW - 4) { rows.push(line + ','); line = v; } else line = cand;
+        });
+        if (line) rows.push(line);
+        rows.forEach((r) => { c.need(LEAD); c.text(L, r, BODY, 2, INK); c.y += LEAD; });
+        c.y -= LEAD - LEAD;
+        return;
+      }
       const colW = TW / 3;
       for (let n = 0; n < list.length; n += 3) {
         c.need(LEAD);
@@ -1028,6 +1043,10 @@
     // Same 9.2pt text, tighter spacing only (both Citi roles kept, 11 Dec 2026).
     { body: 9.2, lead: 11.3, gap: 1.2, role: 4, head: 17, sk: 12, top: 20 },
     { body: 9.2, lead: 11, gap: 1, role: 3, head: 16, sk: 11.6, top: 18 },
+    // Then the Skills list flows as lines instead of a three-column grid.
+    { body: 9.6, lead: 12.5, gap: 1.8, role: 6, head: 19, sk: 13.8, flow: true },
+    { body: 9.2, lead: 11.7, gap: 1.4, role: 5, head: 18, sk: 12.6, top: 22, flow: true },
+    { body: 9.2, lead: 11, gap: 1, role: 3, head: 16, sk: 11.6, top: 18, flow: true },
   ];
   function fitAA(text) {
     for (const f of FITS_AA) if (buildCvAA(text, Object.assign({ count: true }, f)) <= 2) return buildCvAA(text, f);
@@ -1576,6 +1595,11 @@
       if (!u || u === lw) return w;
       return w === w.toUpperCase() && w.length > 1 ? u.toUpperCase() : /^[A-Z]/.test(w) ? u[0].toUpperCase() + u.slice(1) : u;
     };
+    // The ad's own skill words (Max's Jobscan exception, 17 Dec 2026) keep the
+    // ad's spelling: "Organizational skills", "Statistical modeling".
+    if (/\n\s*(?:methods|professional skills|soft skills)[^:\n]{0,40}:/i.test('\n' + String(t || ''))) {
+      return String(t || '').split('\n').map((l) => (/^\s*(?:methods|professional skills|soft skills)[^:]{0,40}:/i.test(l) ? l : ukSpell(l))).join('\n');
+    }
     return String(t || '').split(/(\s+)/).map((tok) => (/[@\/\\]|\.(?:com|io|co|org|net|ie|uk)\b|https?:/i.test(tok) ? tok : tok.replace(/[A-Za-z]+/g, fix))).join('');
   }
   // "9+ years of experience in Kubernetes and APIs, at Meta, ..." claims nine
