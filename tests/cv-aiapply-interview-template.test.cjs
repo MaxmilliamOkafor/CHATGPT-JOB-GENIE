@@ -33,7 +33,8 @@ const name = runs.find((r) => r[4] === 'Maxmilliam Okafor');
 t('the name is centred, 22.5pt bold', name && name[2] === 2 && name[3] === 22.5 && Math.abs(name[0] + A.width('Maxmilliam Okafor', 22.5, true) / 2 - 297.96) < 1);
 t('the job title sits in the contact row', runs.some((r) => r[4] === 'CX Engineer' && r[3] === 9));
 t('role lines read "Role | Company" in bold', runs.some((r) => r[4] === 'Software Engineer | Meta' && r[2] === 2));
-t('dates stay as LinkedIn writes them, bold, on the right', runs.some((r) => /^Jan 2023 \x96 Present$/.test(r[4]) && r[2] === 2 && r[0] > 450));
+// LinkedIn's months in one numeric format (Atom's ATS check, 17 Dec 2026).
+t('dates are LinkedIn\'s months as 01/2023 \u2013 Present, bold, on the right', runs.some((r) => /^01\/2023 \x96 Present$/.test(r[4]) && r[2] === 2 && r[0] > 450));
 const sk = texts.indexOf('SKILLS'), lg = texts.indexOf('LANGUAGES');
 const cells = runs.slice(sk + 1, lg);
 t('skills are one per cell, never a comma list or a "Label:" line', cells.length > 30 && cells.every((r) => !/,|:\s/.test(r[4])), cells.filter((r) => /,|:\s/.test(r[4])).map((r) => r[4]).join(' / '));
@@ -50,9 +51,9 @@ t('spoken languages fill the Languages grid', texts.includes('English (Fluent)')
 const pdf2 = bin(A.buildCv(A.summary(base, { baseCv: base }).text));
 const r2 = []; pdf2.replace(/Td \(((?:\\.|[^\\)])*)\) Tj/g, (m, x) => { r2.push(x); return m; });
 const l2 = r2.indexOf('LANGUAGES'), c2 = r2.indexOf('CERTIFICATES');
-t('"Languages: Python, SQL" stays in Skills, never under Languages', l2 > 0 && !r2.slice(l2, c2 > l2 ? c2 : undefined).includes('Python') && r2.slice(r2.indexOf('SKILLS'), l2).includes('Python'));
+t('"Languages: Python, SQL" stays in Skills, never under Languages', l2 > 0 && !r2.slice(l2, c2 > l2 ? c2 : undefined).includes('Python') && r2.slice(r2.indexOf('SKILLS'), l2).some((x) => /\bPython\b/.test(x))); // grid cell or a flowed Skills line
 t('square bullets, as AI Apply drew them', /3\.00 3\.00 re f/.test(pdf));
 t('the blue template stays one option away', /Helvetica/.test(bin(A.buildCv(tailored, { style: 'blue' }))));
-t('nothing invented: every bullet is the tailored text\'s own', runs.filter((r) => r[0] === 45).length > 20);
+t('nothing invented: every bullet is the tailored text\'s own', runs.filter((r) => r[0] === 66).length > 20); // bullet text at the half-inch margin + 30pt (17 Dec 2026)
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

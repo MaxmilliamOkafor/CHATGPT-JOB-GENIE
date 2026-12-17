@@ -4673,6 +4673,44 @@
     if (/engineering$/i.test(core)) core = core.replace(/engineering$/i, 'Engineer');
     return core.charAt(0).toUpperCase() + core.slice(1);
   }
+  // Skill-shaped phrases in the ad ("integration patterns", "business case",
+  // "solutions architecture"): a domain word, then a skill noun. Jobscan lists
+  // these as hard skills; a fixed word list cannot know every ad's.
+  const JF_MINE_HEAD = 'engineering|technologies|patterns|tuning|support|analytics|processing|tools|software|sales|case|cases|architecture|evaluation|evaluations|strategy|security|testing|systems|intelligence|development|management|modeling|modelling|analysis|operations|automation|governance|integration|integrations|pipelines|infrastructure|optimization|optimisation|research|science|learning|quality|migration|migrations|monitoring|reporting|visualization|visualisation|warehousing|compliance|planning|enablement|deployment|frameworks|privacy|consulting|prototyping|experimentation|segmentation|attribution|instrumentation|orchestration|observability|retrieval|onboarding|adoption|implementation|scoping|discovery|forecasting|budgeting|auditing|mapping|requirements|methodology|methodologies|controls|principles|recognition|pricing|licensing|practices|design|models|data|integrity';
+  const JF_MINE_FIRST = new RegExp('^(?:' + ['data', 'cloud', 'solutions?', 'account', 'business', 'product', 'customer', 'technical', 'software', 'sales', 'security', 'platform', 'analytics', 'integration', 'performance', 'production', 'streaming', 'workflow', 'query', 'metadata', 'dimensional', 'statistical', 'feature', 'model', 'machine', 'deep', 'distributed', 'systems?', 'network', 'backend', 'frontend', 'full-stack', 'web', 'mobile', 'enterprise', 'financial', 'revenue', 'risk', 'market', 'marketing', 'user', 'quality', 'process', 'project', 'program', 'change', 'release', 'incident', 'capacity', 'cost', 'pricing', 'contract', 'vendor', 'supply', 'demand', 'workforce', 'inventory', 'portfolio', 'clinical', 'regulatory', 'information', 'knowledge', 'content', 'search', 'recommendation', 'experimentation', 'survival', 'power', 'a/b', 'time-series', 'sql', 'python', 'ci/cd', 'etl', 'elt', 'gtm', 'go-to-market', 'saas', 'devops', 'mlops', 'llm', 'nlp', 'ai', 'ml', 'automated', 'advanced', 'predictive', 'exploratory', 'real-time', 'batch', 'event', 'operational', 'pre-sales', 'presales', 'post-sales', 'digital', 'application', 'applied', 'cloud-native', 'open-source', 'embedded', 'hardware', 'unit', 'regression', 'load', 'penetration', 'threat', 'identity', 'access', 'developer', 'test', 'code', 'database', 'schema', 'pipeline', 'reliability', 'observability', 'prompt', 'retrieval', 'conversational', 'generative', 'language', 'vision', 'speech', 'fraud', 'payments?', 'billing', 'compliance', 'audit', 'tax', 'treasury', 'investment', 'trading', 'credit', 'expansion', 'renewal', 'commercial', 'solution', 'deployment', 'assurance', 'research', 'usability', 'growth', 'lifecycle', 'stakeholder', 'partner', 'channel', 'ecosystem', 'service', 'it',
+    // Finance, analyst and science ads (Datadog, Bosch, Cloudflare, OpenAI, 17 Dec 2026).
+    'internal', 'deal', 'accounting', 'emerging', 'computer', 'google', 'semi-structured', 'structured', 'unstructured', 'big', 'order', 'quote', 'sox', 'gaap', 'ifrs', 'agile', 'scrum', 'waterfall', 'requirements', 'system', 'api', 'interface', 'ux', 'ui', 'territory', 'account-based'].join('|') + ')$');
+  // A skill noun that only reads as a skill after some words.
+  const JF_MINE_ONLY = { integrity: /^(?:data|system|financial)$/, data: /^(?:semi-structured|structured|unstructured|big|time-series|geospatial|financial|clinical|transactional|master|reference)$/, practices: /^(?:accounting|engineering|security|devops|agile|coding|development|data)$/, design: /^(?:solution|system|product|data|api|database|schema|interface|ux|ui|experiment|experimental|software)$/, models: /^(?:predictive|statistical|machine|ml|ai|language|data|financial|risk|pricing|forecasting)$/, recognition: /^(?:revenue|speech|image|pattern)$/, pricing: /^(?:deal|product|usage|dynamic)$/, support: /^(?:production|customer|technical|it|sales|decision|user)$/, adoption: /^(?:product|customer|ai|cloud)$/, systems: /^(?:distributed|ai|ml|data|embedded|recommendation|search|payments?|billing|backend|real-time|accounting|financial|erp|crm)$/ };
+  function jfMine(ad) {
+    const cut = String(ad || '').split(/\n\s*(?:benefits|what we offer|perks|equal (?:employment )?opportunity|our benefits|compensation)\b/i)[0];
+    const re = new RegExp('\\b([A-Za-z][A-Za-z+#/-]{1,24})\\s+(' + JF_MINE_HEAD + ')\\b', 'gi');
+    const out = new Map();
+    let m;
+    while ((m = re.exec(cut))) {
+      const w1 = m[1].toLowerCase(), h = m[2].toLowerCase();
+      re.lastIndex = m.index + m[1].length + 1;
+      if (!JF_MINE_FIRST.test(w1)) continue;
+      if (JF_MINE_ONLY[h] && !JF_MINE_ONLY[h].test(w1)) continue;
+      let form = m[1] + ' ' + m[2];
+      const third = new RegExp('^\\s+(' + JF_MINE_HEAD + ')\\b', 'i').exec(cut.slice(m.index + m[0].length));
+      if (third && /^(?:principles|controls|systems|practices|engineering|design|strategy|management|analytics)$/i.test(third[1])) form += ' ' + third[1];
+      const k = form.toLowerCase();
+      const v = out.get(k) || { form, n: 0 };
+      v.n++; out.set(k, v);
+    }
+    return [...out.values()].sort((a, b) => b.n - a.n).map((v) => ({ t: v.form, n: v.n }));
+  }
+
+  const JF_NUM = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50 };
+  function jfFigures(line) {
+    const W = Object.keys(JF_NUM).join('|');
+    return String(line)
+      .replace(new RegExp('\\b(' + W + ') and a half\\b', 'gi'), (m, w) => JF_NUM[w.toLowerCase()] + '.5')
+      // "a two year backlog" -> "a 2-year backlog"; "five month contract" -> "5-month contract"
+      .replace(new RegExp('\\b(' + W + ')[ -](year|month|week|day|hour|minute|person|step|stage|phase)\\b(?!s)', 'gi'), (m, w, u) => JF_NUM[w.toLowerCase()] + '-' + u)
+      .replace(new RegExp('\\b(' + W + ')\\b(?=\\s+[a-z])', 'g'), (m, w) => String(JF_NUM[w]));
+  }
   function jobscanFit(text, opts) {
     const o = opts || {};
     const ad = String(o.posting || o.jobDescription || '');
@@ -4727,7 +4765,14 @@
         // Nouns only: "Brings analytical" does not read.
         const all = need().filter((x) => !jfRe(x.t, '').test(sum) && !/^[A-Za-z]+(?:al|ous|ive|ible|able|ic|ed|ful)$/i.test(x.t)).map((x) => x.t);
         // One form of a word: "go-to-market" or "GTM", never both.
-        const left = all.filter((t, k) => !(/^[A-Z]{2,5}$/.test(t) && all.some((u, j) => j !== k && /\s|-/.test(u) && initials(u) === t))).slice(0, 5);
+        // No tools and no traits in the sentence (Atom, 17 Dec 2026: "Brings
+        // collaboration, analytics, dagster, growth mindset..." read as an
+        // unbacked list). Tools stay on the Skills rows; a tool is a word the
+        // ad capitalises mid-sentence ("with Dagster").
+        const isTool = (t) => !/\s/.test(t) && /^[a-z]/i.test(t) && !/^[A-Z]{2,}$/.test(t) && new RegExp('[a-z,;(]\\s+' + jfEsc(t.charAt(0).toUpperCase() + t.slice(1)) + '\\b').test(ad) && !new RegExp('[a-z]\\s+' + jfEsc(t.toLowerCase()) + '\\b').test(ad);
+        const trait = /\b(?:mindset|attitude|passion|passionate|curiosity|self-starter|hungry|grit|humble|growth)\b/i;
+        const left = all.filter((t, k) => !(/^[A-Z]{2,5}$/.test(t) && all.some((u, j) => j !== k && /\s|-/.test(u) && initials(u) === t)))
+          .filter((t) => !isTool(t) && !trait.test(t)).slice(0, 4);
         const shortTitle = adTitle.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
         const andJoin = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
         const low = (t) => (/^[A-Z]{2,}|^[A-Z][a-z]*[A-Z]/.test(t) || /^(?:Customer Success)$/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1));
@@ -4765,7 +4810,8 @@
       const cvNow = lines.join('\n');
       const has = (t) => jfRe(t, '').test(cvNow);
       const want = [];
-      const TECH = /^(?:Data Engineering|Machine Learning|Cloud & DevOps|Programming|Databases)$/;
+      // Named business tools too (Salesforce, Looker, NetSuite): Jobscan lists them as hard skills.
+      const TECH = /^(?:Data Engineering|Machine Learning|Cloud & DevOps|Programming|Databases|Tools & Platforms|Analytics & Reporting)$/;
       try {
         if (T && typeof T.sweep === 'function') T.sweep(ad, 80).forEach((h) => {
           const cat = typeof T.categoryOf === 'function' ? T.categoryOf(h.label) : null;
@@ -4795,7 +4841,27 @@
         [/\bcollaborative\b/i, false], [/\bcreative\b/i, false], [/\bcuriou(?:s|sity)\b/i, false], [/\bdetail[- ]oriented\b/i, false],
         [/\bself[- ]starter\b/i, false], [/\bcritical thinking\b/i, false], [/\binterpersonal skills\b/i, false], [/\bpresentation skills\b/i, false],
         [/\btime management\b/i, false], [/\badaptab(?:le|ility)\b/i, false], [/\bproactive\b/i, false], [/\bresourceful\b/i, false],
-        [/\bstrategic thinking\b/i, false], [/\bproblem[- ]solving skills\b/i, false], [/\bhigh agency\b/i, false], [/\bstructured thinking\b/i, false]].forEach(([re, tool, label]) => {
+        // One-word skills Jobscan lists, in the ad's form (17 Dec 2026).
+        [/\bquoting\b/i, false], [/\blicensing\b/i, false], [/\bprocurement\b/i, false], [/\btroubleshooting\b/i, false], [/\btroubleshoot\b/i, false],
+        [/\bscripting\b/i, false], [/\bdebugging\b/i, false], [/\binvoicing\b/i, false], [/\bnegotiation\b/i, false], [/\breconciliations?\b/i, false],
+        [/\bprototyping\b/i, false], [/\bbilling\b/i, false], [/\bscheduling\b/i, false],
+        // Compliance and business acronyms, as the ad writes them.
+        [/\bSOC ?2\b/, true], [/\bSOC\b(?! ?2)/, true], [/\bGRC\b/, true], [/\bSOX\b/, true], [/\bGDPR\b/, true], [/\bHIPAA\b/, true], [/\bPCI(?:[- ]DSS)?\b/, true],
+        [/\bKPIs?\b/, true], [/\bOKRs?\b/, true], [/\bSLAs?\b/, true], [/\bCRM\b/, true], [/\bERP\b/, true],
+        [/\blistening\b/i, false], [/\bcoachable\b/i, false], [/\bwork autonomously\b/i, false], [/\bresilien(?:t|ce)\b/i, false], [/\bempath(?:y|etic)\b/i, false], [/\borgani[sz]ed\b/i, false], [/\b(?:MS|Microsoft) (?:Excel|Office|PowerPoint|Word|Power BI)\b/, true],
+        // Soft skills as Jobscan names them.
+        [/\b(?:verbal and written|written and verbal) communication skills\b/i, false], [/\bcritical thinking skills\b/i, false], [/\borgani[sz]ational skills\b/i, false],
+        [/\bability to work independently\b/i, false], [/\bwork independently\b/i, false], [/\bmanage multiple projects\b/i, false], [/\bcritical thinker\b/i, false],
+        [/\bcreative problem[- ]solver\b/i, false], [/\bproblem[- ]solver\b/i, false], [/\bpositive attitude\b/i, false], [/\bwork cross[- ]functionally\b/i, false],
+        [/\bresolve issues\b/i, false], [/\bidentifying opportunities\b/i, false], [/\battention to detail\b/i, false], [/\bteam player\b/i, false],
+        [/\bself[- ]motivated\b/i, false], [/\bmultitask(?:ing)?\b/i, false], [/\bsound judge?ment\b/i, false], [/\boperational excellence\b/i, false],
+        [/\bstrategic thinking\b/i, false], [/\bproblem[- ]solving skills\b/i, false], [/\bhigh agency\b/i, false], [/\bstructured thinking\b/i, false],
+        // One-word skills Jobscan lists in business and customer-facing ads.
+        [/\bprocurement\b/i, false], [/\btroubleshoot(?:ing)?\b/i, false], [/\bdemonstrations?\b/i, false, 'Demonstrations'], [/\boutreach\b/i, false],
+        [/\bconfidentiality\b/i, false], [/\bpre-?sales\b/i, false, 'Pre-sales'], [/\bnegotiation\b/i, false], [/\bprospecting\b/i, false],
+        [/\bdocumentation\b/i, false], [/\bmentoring\b/i, false], [/\bdebugging\b/i, false], [/\bscripting\b/i, false], [/\bbenchmarking\b/i, false],
+        [/\bability to collaborate\b/i, false], [/\binteracting with customers\b/i, false], [/\b(?:exercise )?sound judg(?:e)?ment\b/i, false],
+        [/\bhighly competitive\b/i, false], [/\bconsistent\b/i, false], [/\bprioriti[sz]ing\b/i, false]].forEach(([re, tool, label]) => {
         const m = re.exec(ad);
         if (!m) return;
         if (new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(m[0]) + '(?![A-Za-z0-9])', 'i').test(cvNow)) return;
@@ -4803,9 +4869,25 @@
         const t = /^[a-z]/.test(raw) ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
         want.push({ t, tool, cur: true });
       });
+      // The ad's own skill phrases (the most repeated first), never the employer's name.
+      jfMine(ad).forEach((x) => {
+        if (has(x.t) || (firm && x.t.toLowerCase().includes(firm))) return;
+        const low = x.t.toLowerCase().replace(/(^|[\s/])(ai|ml|sql|etl|elt|gtm|saas|llm|nlp|ci|cd|a|b|it|api)(?=$|[\s/])/g, (w0, p1, w) => p1 + (w === 'saas' ? 'SaaS' : w.toUpperCase()));
+        const t = low.charAt(0).toUpperCase() + low.slice(1);
+        // One form: "Technical evaluation" or "Technical evaluations", not both.
+        const stem = t.toLowerCase().replace(/s$/, '');
+        const same = want.find((w) => w.t.toLowerCase().replace(/s$/, '') === stem);
+        // A named skill the ad also writes as its own phrase counts among the ad's phrases.
+        if (same) { same.also = true; return; }
+        want.push({ t, tool: false, mined: x.n });
+      });
       const seen = new Set();
-      const rank = (x) => (x.cur ? 0 : x.tool ? 1 : 2);
-      const add = want.filter((x) => { const k = x.t.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => rank(a) - rank(b)).slice(0, 14);
+      const rank = (x) => (x.cur ? 0 : x.tool ? 1 : x.mined ? 3 + 1 / (x.mined + 1) : 2);
+      const uniq = want.filter((x) => { const k = x.t.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => rank(a) - rank(b));
+      // Up to 14 named skills as before, and up to 16 of the ad's own phrases beside them.
+      // A named skill the ad also writes as its own phrase always goes in.
+      const named = uniq.filter((x) => !x.mined);
+      const add = [...named.filter((x, k) => k < 20 || x.also), ...uniq.filter((x) => x.mined).slice(0, 22)];
       if (add.length) {
         const sk3 = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
         let toolRow = -1, methRow = -1;
@@ -4815,6 +4897,16 @@
         }
         if (methRow < 0) methRow = toolRow;
         if (toolRow < 0) toolRow = methRow;
+        // One Skills line and no Tools/Methods rows: the ad's skills join that line.
+        if (toolRow < 0 && sk3 >= 0) {
+          let best = -1;
+          for (let n = sk3 + 1; n < lines.length && !isHead(lines[n]); n++) {
+            const l = lines[n].trim();
+            if (!l || /^(?:languages?|certifications?|interests|awards)\b/i.test(l)) continue;
+            if (best < 0 || l.length > lines[best].trim().length) best = n;
+          }
+          toolRow = methRow = best;
+        }
         if (toolRow >= 0) {
           add.forEach((x) => { const n = x.tool ? toolRow : methRow; lines[n] = lines[n].replace(/\s*$/, '') + ', ' + x.t; changes.push('skill:' + x.t); });
         }
@@ -4903,6 +4995,10 @@
       }
       if (gone.size) { lines = lines.filter((l, n) => !gone.has(n)); changes.push('dropped ' + gone.size + ' bullets'); }
     }
+    // Figures as numerals in bullets: "Mentored two junior engineers" ->
+    // "Mentored 2 junior engineers". Same facts; ATS checks count digits
+    // (Atom, 17 Dec 2026: "25% of bullets contain a figure; aim for 40%+").
+    lines = lines.map((l) => (JF_BUL.test(l) ? jfFigures(l) : l));
     // A rewording can put a vowel sound after "a" ("a AI product"): fix the article.
     const out = lines.join('\n').replace(/\n{3,}/g, '\n\n')
       .replace(/\b([Aa]) (?=(?:AI|ML|NLP|API|SQL|AWS|ETL|LLM|MLOps|SaaS|[AEIOae]\w|i[mn]\w|o[bfnprtuv]\w)\b)/g, (m0, a1) => a1 + 'n ');

@@ -1,0 +1,60 @@
+About Bosch in India
+In India, Bosch is a leading supplier of technology and services in the areas of Mobility, Industrial Technology, Consumer Goods, and Energy and Building Technology. Additionally, Bosch has in India the largest development center outside Germany, for end-to-end engineering and technology solutions. The Bosch Group operates in India through 14 companies: Bosch Limited – the flagship company of the Bosch Group in India – Bosch Chassis Systems India Private Limited, Bosch Rexroth (India) Private Limited, Bosch Global Software Technologies, Bosch Automotive Electronics India Private Limited, BSH Home Appliances Private Limited, ETAS Automotive India Private Limited, Robert Bosch Automotive Steering Private Limited, Bosch Mobility Platform and Solutions India Private Limited, Newtech Filter India Private Limited, Precision Seals Manufacturing Ltd, Robert Bosch India Manufacturing and Technology Private Limited, MICO Trading Private Limited and Mivin Engg. Technologies Private Limited. Since commencing operations in 1951, we have steadily expanded our footprint across 17 manufacturing sites and 7 development and application centers, supporting both domestic and global markets. These facilities enable us to localize solutions, drive innovation, and respond with speed to dynamic customer and industry requirements. In FY 2024–25, we reported net revenue of 373,457 million INR (approximately euros 4.13 billion) and employed 38,655 associates as of March 31, 2025. Bosch Limited continues to anchor the Group’s India presence with a sharp focus on next-generation mobility, smart manufacturing, and digital transformation. It earned revenue from operations of Rs. 18,087 crores ((1,985 million euros) in fiscal year 2024-25.
+
+About the Role
+We are looking for an experienced Senior Data Analyst / Business Analyst with strong expertise in Power BI report development and a solid working knowledge of the Microsoft Power Platform. The ideal candidate will be responsible for transforming business needs into data-driven insights, building interactive dashboards, and supporting process automation initiatives across the organization.
+Key Responsibilities
+
+- Develop, design, and maintain Power BI dashboards, data models, and visualizations.
+
+- Work closely with business stakeholders to gather, analyze, and document business requirements.
+
+- Translate business needs into functional specifications and data solutions.
+
+- Perform in-depth data analysis to identify trends, patterns, anomalies, and business opportunities.
+
+- Create and manage datasets, dataflows, and ETL processes using Power BI and related tools.
+
+- Utilize Power Platform tools (Power Automate, Power Apps, Power Query) to automate workflows and improve business processes.
+
+- Ensure data accuracy, integrity, and consistency across reporting systems.
+
+- Collaborate with cross-functional teams including IT, operations, and leadership to deliver insights and recommendations.
+Support data governance and best practices for reporting and analytics.
+
+Required Skills & Qualifications
+
+- Bachelor’s degree in computer science/information systems/data Analytics or related field.
+
+- 8–10 years of experience in Data Analysis, Business Analysis, or related roles.
+
+- Strong proficiency in Power BI (DAX, Power Query, Data Modelling).
+
+- Hands-on experience with Microsoft Power Platform (Power Automate, Power Apps).
+
+- Solid understanding of SQL, data warehousing concepts, and ETL pipelines.
+
+- Strong analytical and critical thinking skills with attention to detail.
+
+- Excellent communication and stakeholder management abilities.
+
+- Ability to work independently and manage multiple projects simultaneously.
+Preferred Qualifications
+
+- Experience in Azure Data Services (Synapse, Data Factory, SQL Database).
+
+- Knowledge of Python or R or KNIME for advanced analytics.
+
+- Experience in agile project methodology.
+
+- Power BI or Microsoft Power Platform certification(s).
+
+By choice, we are committed to a diverse workforce-EOE/Protected Veteran/Disabled
+Language Skills:
+ Excellent verbal and written communication skills in English, including ability to effectively communicate with internal and external customers
+
+- Must be able to work in rapidly changing environment, while maintaining a positive attitude and providing exemplary customer service
+
+- CRL (Child Raising Leave) benefit is available up to 6 months
+
+- Daycare/Creche facility available at specified locations [Koramangala & Adugodi in Bangalore]

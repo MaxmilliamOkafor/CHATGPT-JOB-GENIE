@@ -29,9 +29,12 @@ for (const [co, d] of LI) {
   const i = S.indexOf(d, at + 1);
   t(co + ' keeps ' + d + ' in the text, in LinkedIn order', i > at, S.slice(0, 600));
   if (i > at) at = i;
-  const sh = d.replace(/([A-Z][a-z]{2})[a-z]* /g, '$1 ');
+  // LinkedIn's months, printed as 01/2023 - Present: one date format for
+  // ATS checkers ("May" reads as a full month name; Atom, 17 Dec 2026).
+  const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const sh = d.replace(/([A-Z][a-z]{2})[a-z]* (\d{4})/g, (m0, mo, y) => String(MO.indexOf(mo) + 1).padStart(2, '0') + '/' + y);
   const jj = pdf.indexOf('(' + sh.replace(' - ', ' \x96 ') + ') Tj', pat + 1);
-  t(co + ' shows ' + sh + ' in the PDF, as LinkedIn writes it, in order', jj > pat, (pdf.match(/\([A-Z][a-z]{2} 20\d\d[^)]*\) Tj/g) || []).join(' '));
+  t(co + ' shows LinkedIn\'s months as ' + sh + ' in the PDF, in order', jj > pat, (pdf.match(/\(\d\d\/20\d\d[^)]*\) Tj/g) || []).join(' '));
   if (jj > pat) pat = jj;
 }
 const dates = S.match(/\b(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4} - (?:Present|(?:January|February|March|April|May|June|July|August|September|October|November|December) \d{4})/g) || [];

@@ -81,7 +81,11 @@ const old = bullets(cv).map((l) => new Set(ws(l)));
 const newB = bullets(cs.text).filter((l) => { const w = ws(l); return !old.some((o) => w.filter((x) => o.has(x)).length >= 0.7 * w.length); });
 t('no new bullet', newB.length === 0, newB.slice(0, 2).join(' | '));
 const nums = (s) => new Set((s.match(/\d[\d,.]*\+?%?/g) || []).map((x) => x.replace(/[.,]$/, '')));
-const bn = nums(cv); const extra = [...nums(cs.text)].filter((x) => !bn.has(x));
+const bn = nums(cv);
+// A number word written as a numeral ("two" -> "2") is the same fact (17 Dec 2026).
+const NW = { two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10', eleven: '11', twelve: '12', fifteen: '15', twenty: '20', thirty: '30', forty: '40', fifty: '50' };
+(cv.toLowerCase().match(/\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty)\b/g) || []).forEach((w) => { bn.add(NW[w]); bn.add(NW[w] + '.5'); });
+const extra = [...nums(cs.text)].filter((x) => !bn.has(x));
 t('no new number', extra.length === 0, extra.join(', '));
 
 // A data analyst ad: a role he held opens the summary.

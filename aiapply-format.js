@@ -291,6 +291,11 @@
   }
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   // "01/2023 to Present" -> "Jan 2023 \x96 Present" (an en dash in WinAnsi)
+  // "01/2023 to Present" -> "01/2023 \x96 Present": one date format throughout.
+  function numDates(s) {
+    if (!s) return '';
+    return dates(s).split(' to ').map((p) => p.trim()).join(' \x96 ');
+  }
   function wordDates(s) {
     if (!s) return '';
     return dates(s).split(' to ').map((p) => {
@@ -805,11 +810,16 @@
   function buildCvAA(text, fit) {
     const F = Object.assign({ body: 10.5, lead: 15, gap: 3.75, role: 10.5, head: 23, sk: 30, top: 28 }, fit || {});
     const cv = parseCv(aaGrammar(text));
-    const L = 15, R = W - 15, TW = R - L;
-    const c = canvas(F.top, 18);
+    // Half-inch margins on every side (Atom's ATS check, 17 Dec 2026: "Margins
+    // down to 0.21in"; Jobscan also asks for 0.5-1in). AI Apply's 15pt
+    // margins read as cramped to both.
+    const MG = 36;
+    const L = MG, R = W - MG, TW = R - L;
+    const c = canvas(MG + 8, MG + 4);
     const BODY = F.body, LEAD = F.lead, INK = NAVY;
     const name = ansi(cv.name);
-    c.y = F.top + 8;
+    const nameY = Math.max(F.top, MG) + 20;
+    c.y = nameY;
     c.text((W - width(name, 22.5, true)) / 2, name, 22.5, 2, INK);
     // Contact row: where, phone, email, the job title, LinkedIn and links.
     const items = [];
@@ -830,7 +840,7 @@
       for (let k = 0; k < items.length; k += per) rows.push(items.slice(k, k + per));
       if (rows.every((r) => rowW(r) <= TW)) break;
     }
-    c.y = F.top + 26;
+    c.y = nameY + 18;
     rows.forEach((r) => {
       let x = (W - rowW(r)) / 2;
       r.forEach((s, n) => {
@@ -846,7 +856,7 @@
     let first = true;
     const heading = (title) => {
       c.need(F.head + LEAD * 3);
-      const lineY = first ? Math.max(F.top + 44, c.y + 4) : c.y + 2;
+      const lineY = first ? Math.max(nameY + 36, c.y + 4) : c.y + 2;
       c.rect(L, lineY, TW, 0.75, LIGHT);
       c.y = lineY + F.head * 0.42 + 9.7;
       c.text(L, ansi(title), 13.5, 2, INK);
@@ -863,7 +873,7 @@
     let curRole = '';
     const carry = () => {};
     const bullet = (s, x0) => {
-      const tx = x0 == null ? 45 : x0;
+      const tx = x0 == null ? L + 30 : x0;
       const lines = wrapWords(s, R - tx, BODY, false);
       if (c.need(LEAD * Math.min(lines.length, 2))) carry();
       c.rect(tx - 11.2, c.y - BODY * 0.36 - 1.5, 3, 3, INK);
@@ -941,9 +951,10 @@
         blocks(body).forEach((b, n) => {
           const r = roleOf(b);
           if (n) c.y += F.role;
-          // Dates as LinkedIn writes them ("Jan 2023 – Present"; Max, 8 Dec
-          // 2026), where AI Apply wrote "01/2023 to Present".
-          twoSided([r.role, r.company].filter(Boolean).join(' | '), '', r.when ? wordDates(r.when) : '');
+          // The months LinkedIn shows (Max, 8 Dec 2026), written "01/2023 –
+          // Present": with "May 2019" beside "Jan 2023" ATS checkers read two
+          // date formats ("May" is a full month name), Atom's check, 17 Dec 2026.
+          twoSided([r.role, r.company].filter(Boolean).join(' | '), '', r.when ? numDates(r.when) : '');
           c.y += LEAD * 0.7;
           curRole = [r.role, r.company].filter(Boolean).join(' | ');
           r.bullets.forEach((x) => bullet(x));
@@ -998,7 +1009,7 @@
           if (n) c.y += LEAD * 0.5;
           b.forEach((l, k) => {
             const m = BULLET.exec(l);
-            if (m) { bullet(m[1], 26); return; }
+            if (m) { bullet(m[1], L + 12); return; }
             let v = l.trim().replace(/https?:\/\/(?:www\.)?/gi, '').replace(/\/(\s|$)/g, '$1');
             if (k === 0) {
               const nm = v.split(/\s+(?:·|\|)\s+/);
@@ -1025,7 +1036,7 @@
         c.y += 4;
       }
     });
-    if (fit && fit.count) return c.pages.length - 1 + Math.min(1, (c.y - F.top) / (H - F.top - 18));
+    if (fit && fit.count) return c.pages.length - 1 + Math.min(1, (c.y - MG - 8) / (H - MG - 8 - MG - 4));
     return pdfDoc(c.pages, ['Times-Roman', 'Times-Bold'], c.annots, (cv.name ? ansi(cv.name) + ' CV' : 'CV'));
   }
   // Two A4 pages: AI Apply's own sizes first, then the same layout a step

@@ -1,0 +1,91 @@
+Job Description:
+
+Data Engineer  
+
+We are seeking a Data Engineer to help build and evolve the analytics platform that powers reporting, workforce planning, forecasting, operational insights, and modernization initiatives across the Fidelity Contact Center ecosystem. The Contact Center platform services over 20M clients and processes more than 35M customer interactions per year while operating on a 24x7 basis. 
+
+This role focuses on designing scalable data models, developing cloud-native and event-driven data solutions, and delivering trusted, analytics-ready data products. The ideal candidate combines strong data modeling expertise with modern software engineering and cloud-native development practices. 
+
+The Expertise We’re Looking For  
+
+- 3+ years of experience in Data Engineering, Analytics Engineering, or Data Platform Engineering. 
+
+- Bachelor’s degree in computer science, Engineering, Mathematics, Statistics, or related field. 
+
+- Strong experience in data modeling, including dimensional modeling and analytical data design. 
+
+- Expertise in SQL development, query optimization, and performance tuning. 
+
+- Expertise with read/write-intensive OLTP databases and/or Operational Data Stores (ODS).  
+
+- Experience with real-time or near-real-time data platforms, databases, or processing systems would be of benefit. 
+
+- Experience designing analytics-ready datasets for reporting, forecasting, and business intelligence. 
+
+- Experience with AWS services and cloud-native architectures. 
+
+- Knowledge of data warehousing, distributed systems, and modern data architectures. 
+
+- Experience with Git, CI/CD pipelines, automated testing, and DevOps practices. 
+
+- Strong analytical, problem-solving, and communication skills.  
+
+The Skills You Bring 
+
+- SQL and Data Warehousing 
+
+- AWS (S3, Lambda, SNS, SQS, IAM, Aurora/RDS, ECS/EKS, CloudWatch) 
+
+- Experience with PySpark, Python and/or Spark SQL is a definite plus 
+
+- Kafka, Kinesis, Apache Flink or other streaming platforms 
+
+- Data Modeling (Conceptual, Logical, Physical, Dimensional) 
+
+- REST APIs and integration patterns would be beneficial 
+
+- CI/CD and Infrastructure-as-Code (Terraform/OpenTofu/CloudFormation) 
+
+- Monitoring, Alerting, Observability, and Production Support 
+
+- Data Governance, Metadata Management, Security, and Data Masking 
+
+- Experience building enterprise analytics platforms on AWS/Azure 
+
+- Experience with Power BI, Tableau or similar tools. 
+
+- Experience with Collibra, Alation, or other data governance platforms. 
+
+Your Key Responsibilities 
+
+- Design and implement conceptual, logical, and physical data models that support real time reporting, forecasting, operational decision-making and analytics. 
+
+- Build event-driven data pipelines and integrations using AWS and streaming technologies. 
+
+- Partner with business and technology teams to translate requirements into scalable data solutions. 
+
+- Implement data quality, monitoring, observability, reconciliation, and resiliency capabilities. 
+
+- Apply data governance, security, privacy, and access-control best practices. 
+
+- Automate deployments and operational processes using CI/CD and Infrastructure-as-Code. 
+
+- Support and continuously improve critical production data platforms. 
+
+- Knowledge of data warehousing, distributed systems, and modern data architectures. 
+
+- Experience with Git, CI/CD pipelines, automated testing, and DevOps practices. 
+
+- Strong analytical, problem-solving, and communication skills. 
+
+Success in the Role 
+The successful candidate will help build the data foundation that powers Contact Center modernization by delivering scalable, governed, and analytics-ready data products that support reporting, workforce planning, forecasting, operational insights, and future AI-driven capabilities 
+
+Company Overview 
+At Fidelity, we are passionate about making our financial expertise broadly accessible and effective in helping people live the lives they want! We are a privately held company that places a high degree of value in creating and nurturing a work environment that attracts the best talent and reflects our commitment to our associates. We are proud of our diverse and inclusive workplace where we respect and value our associates for their unique perspectives and experiences. For information about working at Fidelity, visit FidelityCareers.com. Fidelity Investments is an equal opportunity employer. 
+
+Fidelity will reasonably accommodate applicants with disabilities who need adjustments to complete the application or interview process. Please email us at  AccommodationsIreland@fmr.com or call 800-835-5099, prompt 2, option 2 if you would like to request an accommodation
+
+Category:
+
+Information Technology
