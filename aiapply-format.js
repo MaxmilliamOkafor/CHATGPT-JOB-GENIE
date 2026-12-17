@@ -449,10 +449,10 @@
       const t = sec.title.toUpperCase();
       const body = sec.lines;
       if (/SUMMARY|PROFILE|OBJECTIVE/.test(t)) {
-        heading('Profile');
+        heading('Professional Summary');
         blocks(body).forEach((b) => { para(b.join(' '), L); c.y += 2; });
       } else if (/EXPERIENCE|EMPLOYMENT|WORK HISTORY/.test(t)) {
-        heading('Experience');
+        heading('Professional Experience');
         blocks(body).forEach((b, n) => {
           const r = roleOf(b);
           if (n) c.y += F.role;
@@ -643,11 +643,11 @@
       const t = sec.title.toUpperCase();
       const body = sec.lines;
       if (/SUMMARY|PROFILE|OBJECTIVE/.test(t)) {
-        heading('SUMMARY');
+        heading('PROFESSIONAL SUMMARY');
         blocks(body).forEach((b) => { para(b.join(' '), L); c.y += 3; });
         c.y += 4;
       } else if (/EXPERIENCE|EMPLOYMENT|WORK HISTORY/.test(t)) {
-        heading('EXPERIENCE');
+        heading('PROFESSIONAL EXPERIENCE');
         blocks(body).forEach((b, n) => {
           const r = roleOf(b);
           const left = [r.role, r.company].filter(Boolean).join(' | ');
@@ -769,6 +769,7 @@
   function aaSkills(lines) {
     const skills = [], spoken = [];
     const seen = new Set();
+    let adRow = false;
     // One name per skill: "Google Cloud" and "Google Cloud Platform", "LLMs"
     // and "Large language models" are the same line twice to a recruiter.
     const key = (v) => v.toLowerCase().replace(/\bgcp\b/, 'google cloud').replace(/\bllms?\b|large language models?/, 'llm').replace(/\s+platform$/, '').replace(/\bapis\b/, 'api').trim();
@@ -777,7 +778,7 @@
       if (!v || v.length > 48 || seen.has(key(v))) return;
       // Soft words copied from a job ad ("Prioritising", "Communication",
       // "Operational Efficiency") read as filler beside real tools.
-      if (list === skills && (SOFT.test(v) || /^(?:team building|strategic planning|frontend|front[- ]end|backend|back[- ]end|api)$/i.test(v))) return;
+      if (list === skills && !adRow && (SOFT.test(v) || /^(?:team building|strategic planning|frontend|front[- ]end|backend|back[- ]end|api)$/i.test(v))) return;
       seen.add(key(v)); list.push(/^[a-z]/.test(v) && !/^[a-z]+[A-Z.]|^e[A-Z]|^i[A-Z]/.test(v) ? v[0].toUpperCase() + v.slice(1) : v);
     };
     const split = (s) => { const out = []; let d = 0, cur = ''; for (const ch of s) { if (ch === '(') d++; if (ch === ')') d = Math.max(0, d - 1); if ((ch === ',' || ch === ';' || ch === '\xB7' || ch === '|') && !d) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
@@ -785,7 +786,11 @@
       const m = /^\s*([A-Za-z][\w &/+().-]{1,40}):\s*(.+)$/.exec(l);
       const items = split(m ? m[2] : l);
       const spokenLine = m && /^(spoken\s+)?languages?\b|citizenship/i.test(m[1]) && items.filter((x) => x.trim()).every((x) => SPOKEN.test(x.trim()) || /citizen/i.test(x));
+      // The ad's own soft skills (Methods & professional skills, put there by
+      // adPhrases) stay: Jobscan counts them word for word (Max, 17 Dec 2026).
+      adRow = !!(m && /methods|professional skills|soft skills/i.test(m[1]));
       items.forEach((v) => add(spokenLine ? spoken : skills, spokenLine ? v.replace(/\s+-\s+.*$/, '') : v));
+      adRow = false;
     });
     return { skills, spoken };
   }
@@ -913,11 +918,11 @@
     secs.forEach((sec) => {
       const body = sec.lines;
       if (sec.key === 'SUMMARY') {
-        heading('SUMMARY');
+        heading('PROFESSIONAL SUMMARY');
         blocks(body).forEach((b) => { para(b.join(' '), L); c.y += 3; });
         c.y += 3;
       } else if (sec.key === 'EXPERIENCE') {
-        heading('EXPERIENCE');
+        heading('PROFESSIONAL EXPERIENCE');
         blocks(body).forEach((b, n) => {
           const r = roleOf(b);
           if (n) c.y += F.role;
@@ -1292,23 +1297,35 @@
     // added Citi's IFRS 9 review to a software engineering job (6 Dec 2026).
     const proves = (b) => !mineAll.length || mineAll.some((d) => d.proof.test(b)) || needTerms.some((t) => t.test(b));
     const ranked = roles.map((r, idx) => ({ r, idx, bs: r.bullets.map((b) => ({ b, s: score(b) })).sort((a, b) => b.s - a.s) }));
-    const current = ranked[0];
-    const others = ranked.slice(1).sort((a, b) => (b.bs[0] ? b.bs[0].s : 0) - (a.bs[0] ? a.bs[0].s : 0)).slice(0, 2);
+    // THE ROLE CLOSEST TO THE JOB LEADS (Hiresume study, 17 Dec 2026): for
+    // 2K's Sr. Data Analyst, Hiresume's letter opened with the Citi data
+    // analyst work and its numbers, where Job Genie's always opened with the
+    // current job. A past role leads when its title names the same job
+    // ("Analyst") and its two best bullets fit the posting clearly better.
+    const roleWords = (t) => words(t).filter((w) => !STOP.has(w) && !/^(?:senior|junior|lead|principal|staff|associate|head|chief|manager|engineer|engineering|developer|specialist|consultant|officer|director|data|team|scale|core)$/.test(w));
+    const fitOf = (z) => z.bs.slice(0, 2).reduce((a, q) => a + Math.max(0, q.s), 0) + (roleWords(z.r.role).some((w) => titleWords.has(w)) ? 10 : 0);
+    let leadAt = 0;
+    const sameJob = (z) => roleWords(z.r.role).some((w) => titleWords.has(w));
+    if (!sameJob(ranked[0])) ranked.forEach((z, i) => { if (i && sameJob(z) && fitOf(z) > fitOf(ranked[leadAt]) * 1.2) leadAt = i; });
+    const current = ranked[leadAt];
+    const restRoles = ranked.filter((z, i) => i !== leadAt);
+    const latest = ranked[0];
+    const others = restRoles.slice().sort((a, b) => (b.bs[0] ? b.bs[0].s : 0) - (a.bs[0] ? a.bs[0].s : 0)).slice(0, 2);
     const at = company ? ' at ' + company : '';
     const greet = x.contactName ? 'Dear ' + String(x.contactName).trim().split(/\s+/)[0] + ',' : 'Dear ' + (company ? company + ' team' : 'Hiring Manager') + ',';
     const p1 = 'I am applying for the ' + (title || 'advertised') + ' role' + at + ' because ' +
       (need ? 'it centres on ' + need + ', the work I have been doing in my recent roles.' : 'it matches the work I do best.');
     const cb = current.bs.filter((z, n) => n === 0 || z.s >= 5).slice(0, 2).map((z) => sentence(z.b));
     const presentRole = /present|current/i.test(current.r.when || '');
-    let p2 = (presentRole ? 'In my current role at ' : 'At ') + current.r.company + ', I ' + cb[0] + '.';
+    let p2 = (presentRole ? 'In my current role at ' : leadAt > 0 && current.r.role ? 'As ' + (/^[aeiou]/i.test(current.r.role) ? 'an ' : 'a ') + current.r.role + ' at ' : 'At ') + current.r.company + ', I ' + cb[0] + '.';
     if (cb[1]) p2 += ' I also ' + cb[1] + '.';
     // Earlier roles: the strongest bullet, then the next one that still
     // matches the posting (same employer reads "I also", another one "At X").
     const pool = [];
-    ranked.slice(1).forEach((z) => z.bs.forEach((q) => pool.push({ company: z.r.company, b: q.b, s: q.s })));
+    restRoles.forEach((z) => z.bs.forEach((q) => pool.push({ company: z.r.company, b: q.b, s: q.s, now: leadAt > 0 && z === latest && /present|current/i.test(z.r.when || '') })));
     pool.sort((a, b) => b.s - a.s);
     const picks = pool.filter((q, n) => n === 0 || (q.s >= 6 && proves(q.b))).slice(0, 2);
-    const p3 = picks.map((q, n) => n === 0 ? 'Previously, at ' + q.company + ', I ' + sentence(q.b) + '.'
+    const p3 = picks.map((q, n) => n === 0 ? (q.now ? 'In my current role at ' : 'Previously, at ') + q.company + ', I ' + sentence(q.b) + '.'
       : q.company === picks[0].company ? 'I also ' + sentence(q.b) + '.' : 'At ' + q.company + ', I ' + sentence(q.b) + '.').join(' ');
     // NO NEED THE CV SHOWS, BUT A PROOF THAT FITS (ABBYY treasury, 6 Dec
     // 2026): the opener names that work and where it was done, instead of

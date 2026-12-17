@@ -1025,7 +1025,7 @@
   // down (Databricks, code review). The exception covers the Skills
   // section only: bullets, figures, employers and dates are never made up.
   const AD_PHRASES = [
-    { ad: /\bversion control\b/i, proof: /\b(?:git|github|gitlab|bitbucket)\b/i, as: (w) => w + ' (Git)' },
+    { ad: /\bversion control(?: systems?)?\b/i, proof: /\b(?:git|github|gitlab|bitbucket)\b/i, as: (w) => w + ' (Git)' },
     { ad: /\bcode reviews?\b/i, proof: /\b(?:code reviews?|reviewed (?:code|pull requests)|pull requests?)\b/i },
     { ad: /\bdata quality\b/i, proof: /\b(?:data quality|validat(?:e|es|ed|ion|ing)|reconcil\w+|data integrity|data checks?)\b/i },
     { ad: /\bdata validation\b/i, proof: /\bvalidat(?:e|es|ed|ion|ing)\b/i },
@@ -1067,6 +1067,32 @@
     { ad: /\binfluenc(?:e|ing) (?:decisions|stakeholders)\b/i, as: (w) => w },
     { ad: /\bpresentation skills\b/i, as: () => 'Presentation skills' },
     { ad: /\bnegotiation\b/i, as: () => 'Negotiation' },
+    // Fresh ads (Samsara Senior Data Engineer, 17 Dec 2026): Jobscan listed
+    // these as missing, word for word, at 70%.
+    { ad: /\bpublic cloud\b/i, as: () => 'Public cloud' },
+    { ad: /\bgrowth mindset\b/i, as: () => 'Growth mindset' },
+    { ad: /\bsolve complex problems\b/i, as: () => 'Solve complex problems' },
+    { ad: /\bcustomer[- ]facing\b/i, as: () => 'Customer-facing' },
+    { ad: /\bcustomer success\b/i, as: () => 'Customer success' },
+    { ad: /\bcustomer service\b/i, as: () => 'Customer service' },
+    { ad: /\b(?:highly )?motivated\b/i, as: () => 'Motivated' },
+    { ad: /\bambitious\b/i, as: () => 'Ambitious' },
+    { ad: /\bcommitted\b/i, as: () => 'Committed' },
+    { ad: /\bownership\b/i, as: () => 'Ownership' },
+    { ad: /\baccountability\b/i, as: () => 'Accountability' },
+    { ad: /\bintegrity\b/i, as: () => 'Integrity' },
+    { ad: /\bempathy\b/i, as: () => 'Empathy' },
+    { ad: /\bresilien(?:ce|t)\b/i, as: () => 'Resilience' },
+    { ad: /\bproactive\b/i, as: () => 'Proactive' },
+    { ad: /\bdetail[- ]oriented\b/i, as: () => 'Detail-oriented' },
+    { ad: /\binterpersonal skills\b/i, as: () => 'Interpersonal skills' },
+    { ad: /\borgani[sz]ational skills\b/i, as: (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() },
+    { ad: /\bstrategic thinking\b/i, as: () => 'Strategic thinking' },
+    { ad: /\bwork independently\b/i, as: () => 'Work independently' },
+    { ad: /\bfast[- ]paced\b/i, as: () => 'Fast-paced environments' },
+    { ad: /\bmultitasking\b/i, as: () => 'Multitasking' },
+    { ad: /\bflexibility\b/i, as: () => 'Flexibility' },
+    { ad: /\binitiative\b/i, as: () => 'Initiative' },
   ];
   // Named tools an ad asks for ("Databricks, Snowflake, Redshift"), in the
   // keyword table's tool categories, written the way the ad writes them.
@@ -1111,6 +1137,51 @@
     const pos = (x) => { const i = ad.search(new RegExp('(?:^|[^A-Za-z0-9])' + x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z0-9+#])')); return i < 0 ? 1e9 : i; };
     return out.sort((a, b) => pos(a) - pos(b));
   }
+  // ── THE HEADLINE NAMES THE JOB AND ITS TOP TOOLS (17 Dec 2026) ──────
+  // Hiresume's 2K CV opened "Sr. Data Analyst | SQL, Python & Tableau": the
+  // job title a recruiter searches for, then the three tools the ad asks
+  // for most. Job Genie's said "Sr. Data Analyst" alone. The tools must be
+  // ones the CV's work shows (a bullet, the summary or a project), never
+  // one the Skills list alone names: the headline is the first claim read.
+  // An en dash, not "|": the PDF reads "|" as the contact row.
+  function headlineTools(text, opts) {
+    const o = opts || {};
+    const ad = String(o.posting || o.jobDescription || '');
+    const lines = String(text || '').split('\n');
+    let i = 0;
+    while (i < lines.length && !lines[i].trim()) i++;
+    const h = i + 1;
+    const head = String(lines[h] || '').trim();
+    const T = root.KeywordTaxonomy;
+    if (!ad.trim() || !head || !T || typeof T.sweep !== 'function') return { text, tools: [] };
+    if (/[|@–—]|\d{5,}|linkedin|github|https?:/i.test(head) || head.length > 60 || head.split(/\s+/).length > 8 || /^[A-Z][A-Z &/]{3,}$/.test(head)) return { text, tools: [] };
+    const sk = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    let end = sk + 1;
+    if (sk >= 0) while (end < lines.length && !/^[A-Z][A-Z &/]{3,}$/.test(lines[end].trim())) end++;
+    const work = lines.filter((l, n) => n > h && (sk < 0 || n <= sk || n >= end)).join('\n');
+    const firm = String(o.company || '').trim().toLowerCase();
+    // The ad's named tools (one word: "SQL", "Tableau", "C++", never "AI"
+    // or "Data Science"), most mentioned first, then in the ad's order.
+    const esc2 = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const count = (t) => (ad.match(new RegExp('(?:^|[^A-Za-z0-9])' + esc2(t) + '(?![A-Za-z0-9+#])', 'g')) || []).length;
+    const named = adTools(ad, o.company).filter((t) => /^\S+$/.test(t) && !/^(?:AI|ML|GenAI|Statistics|Make|Git|GitHub|Excel|Office)$/i.test(t) && t.toLowerCase() !== firm);
+    const ranked = named.map((t, n) => ({ t, c: count(t), n })).sort((a, b) => b.c - a.c || a.n - b.n);
+    const tools = [];
+    for (const { t } of ranked) {
+      if (tools.length >= 3) break;
+      const re = new RegExp('(?:^|[^A-Za-z0-9])' + esc2(t) + '(?![A-Za-z0-9+#])', 'i');
+      if (!re.test(work) || re.test(head)) continue;
+      tools.push(t);
+    }
+    if (tools.length < 2) return { text, tools: [] };
+    const list = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' & ' + x[x.length - 1] : x[0]);
+    const pick = tools.slice();
+    while (pick.length > 2 && (head + ' – ' + list(pick)).length > 70) pick.pop();
+    const out = lines.slice();
+    out[h] = lines[h].replace(head, head + ' – ' + list(pick));
+    return { text: out.join('\n'), tools: pick };
+  }
+  const AD_BOILER = /\b(?:fair chance|equal opportunity|pursuant|benefits?|perks|work from home|reasonable accommodations?|disabilit(?:y|ies)|applicants|compensation|salary|paid time off|parental leave|privacy notice|fraudulent|we are committed to ensuring|veteran status)\b/i;
   function adPhrases(text, opts) {
     const o = opts || {};
     const ad = String(o.posting || o.jobDescription || '');
@@ -1129,14 +1200,18 @@
     const rest = lines.slice(0, at).concat(lines.slice(end)).join('\n');
     const shownElsewhere = (w) => new RegExp('(?:^|[^A-Za-z0-9])' + w.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&') + '(?![A-Za-z0-9+#])', 'i').test(rest);
     const have = (w) => new RegExp('(?:^|[^A-Za-z])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z])', 'i').test(skills + '\n' + added.join('\n'));
-    const cap = o.max == null ? 14 : o.max;
+    const cap = o.max == null ? 20 : o.max;
     const stem = (w) => String(w).toLowerCase().replace(/^apache /, '').split(/[^a-z0-9]+/)[0].slice(0, 7);
     const upgrade = [];
+    // Legal, benefits and hiring-process lines are not the job: "Fair Chance
+    // Initiative for Hiring", "flexibility to work from home", "committed to
+    // ensuring equal opportunity" (Intercom, Samsara; 17 Dec 2026).
+    const jobAd = ad.split(/(?<=[.!?])\s+|\n+/).filter((x) => !AD_BOILER.test(x)).join('\n');
     for (const r of AD_PHRASES) {
       if (added.length >= cap) break;
       // The longest way the ad says it: "able to prioritize", not the
       // bare "prioritize" a later line uses.
-      const all = [...ad.matchAll(new RegExp(r.ad.source, 'gi'))];
+      const all = [...jobAd.matchAll(new RegExp(r.ad.source, 'gi'))];
       const m = all.sort((a, b) => b[0].length - a[0].length)[0];
       if (!m) continue;
       // Any way the ad says it already on the CV ("Experiments" for
@@ -1147,6 +1222,13 @@
         // the ad's full wording (Jobscan wants "Able to prioritize").
         const short = all.map((x) => x[0].replace(/^(?:excellent|able to) /i, '')).find((w) => w.length < longest.length && longest.toLowerCase().endsWith(' ' + w.toLowerCase()) && have(w));
         if (short) { upgrade.push([short, longest.charAt(0).toUpperCase() + longest.slice(1).toLowerCase()]); continue; }
+      }
+      // A shorter form of the ad's wording inside a Skills item ("Version
+      // control (Git)" for "version control systems") takes the full wording.
+      const inSkills = r.ad.exec(skills);
+      if (inSkills && !have(longest) && longest.toLowerCase().startsWith(inSkills[0].toLowerCase() + ' ') && !/^(?:excellent|able to) /i.test(longest)) {
+        upgrade.push([inSkills[0], inSkills[0].charAt(0) + longest.slice(1).toLowerCase()]);
+        continue;
       }
       if (all.some((x) => have(x[0].replace(/^(?:excellent|able to) /i, '')) || shownElsewhere(x[0].replace(/^excellent /i, '')))) continue;
       if (r.ad.test(skills) || r.ad.test(added.join('\n'))) continue;
@@ -1168,13 +1250,13 @@
         // "Statistics" next to "Statistical analysis": the same skill twice.
         const st = stem(t);
         if (st.length >= 5 && added.concat(tools).some((a) => stem(a) === st)) continue;
-        tools.push(t);
+        tools.push(/^[a-z]/.test(t) && !/[A-Z]/.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : t);
       }
     }
     if (!added.length && !tools.length && !upgrade.length) return { text, added };
     const out = lines.slice();
     for (const [short, full] of upgrade) {
-      const re = new RegExp('(^\\s*[^:]{1,40}:\\s*(?:[^,]*,\\s*)*?)' + short.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&') + '(?=\\s*(?:,|$))', 'i');
+      const re = new RegExp('(^\\s*[^:]{1,40}:\\s*(?:[^,]*,\\s*)*?)' + short.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&') + '(?=\\s*(?:\\([^)]*\\))?\\s*(?:,|$))', 'i');
       for (let i = at + 1; i < end; i++) if (re.test(out[i])) { out[i] = out[i].replace(re, (_, pre) => pre + full); added.push(full); break; }
     }
     if (tools.length) {
@@ -3816,10 +3898,14 @@
       // declares the pair, or the term is searched both ways.
       const postingHasLong = new RegExp('(?:^|[^\\w-])' + esc(long) + '(?![\\w-])', 'i').test(String(jd || ''));
       const postingHasShort = new RegExp('(?:^|[^\\w/+#.-])' + esc(short) + '(?![\\w/+#-])').test(String(jd || ''));
-      if (!(postingHasLong && postingHasShort) && !BOTH_SEARCHED.has(short)) continue;
       const reShort = new RegExp('(^|[^\\w/+#.-])(' + esc(short) + ')(?![\\w/+#-])');
       const reLong = new RegExp('(^|[^\\w-])(' + esc(long) + ')(?![\\w-])', 'i');
       const hasShort = reShort.test(body), hasLong = reLong.test(body);
+      // The ad writes one form and the CV only the other ("Amazon Web
+      // Services" against "AWS"): the ATS finds neither, so the CV spells
+      // both, "Amazon Web Services (AWS)" (JobAlchemy study, 17 Dec 2026).
+      const crossed = (postingHasLong && !postingHasShort && hasShort && !hasLong) || (postingHasShort && !postingHasLong && hasLong && !hasShort);
+      if (!(postingHasLong && postingHasShort) && !BOTH_SEARCHED.has(short) && !crossed) continue;
       if (hasShort === hasLong) { if (hasShort) seen.add(key); continue; }
       const re = hasShort ? reShort : reLong;
       // The first mention outside brackets: the summary and bullets before
@@ -4443,7 +4529,7 @@
     return { cv: out.join('\n'), letter: letterOut, notes };
   }
 
-  const api = { adPhrases, AD_PHRASES, adTools, lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { adPhrases, AD_PHRASES, adTools, headlineTools, lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

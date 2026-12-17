@@ -25,7 +25,8 @@ const texts = runs.map((r) => r[4]);
 
 t('Times only, as AI Apply set it', /\/BaseFont \/Times-Roman/.test(pdf) && /\/BaseFont \/Times-Bold/.test(pdf) && !/Helvetica/.test(pdf));
 t('two A4 pages (Max\'s rule), not AI Apply\'s four', pages === 2, pages + ' pages');
-const order = ['SUMMARY', 'EXPERIENCE', 'EDUCATION', 'SKILLS', 'LANGUAGES', 'CERTIFICATES', 'TECHNICAL PROJECTS'];
+// Jobscan's standard headings (17 Dec 2026): Professional Summary and Professional Experience.
+const order = ['PROFESSIONAL SUMMARY', 'PROFESSIONAL EXPERIENCE', 'EDUCATION', 'SKILLS', 'LANGUAGES', 'CERTIFICATES', 'TECHNICAL PROJECTS'];
 const idx = order.map((h) => texts.indexOf(h));
 t('sections in AI Apply\'s order: ' + order.join(', '), idx.every((v, n) => v >= 0 && (!n || v > idx[n - 1])), JSON.stringify(idx));
 const name = runs.find((r) => r[4] === 'Maxmilliam Okafor');

@@ -38,7 +38,7 @@ for (const k of Object.keys(LEAD)) {
   t('  CV fits on 2 pages', (F.buildCv(out).match(/\/Type\s*\/Page\b/g) || []).length === 2, 'pages');
   const L = F.letter(fs.readFileSync(R + 'tests/fixtures-virtu-letter.txt', 'utf8').replace(/Virtu Financial/g, meta.company).replace(/Information Security Engineer/g, meta.title), { cv: out, jobTitle: meta.title, company: meta.company, jobDescription: jd, name: 'Maxmilliam Okafor' }).text;
   t('  letter opens on what the job is', OPEN[k].test(L), L.split('\n\n').find((p) => /applying/.test(p)));
-  t('  letter leads with the proof that fits', LEAD[k].test(L.split('\n\n').find((p) => /current role/.test(p)) || ''), L);
+  t('  letter leads with the proof that fits', LEAD[k].test(L.split('\n\n').find((p) => /current role|^As an? .+ at |^At /.test(p)) || ''), L);
   t('  no company-blurb "AI" or office tool in a non-AI opener', /machine learning|scientist|product manager/i.test(meta.title) || !/centres on[^.]*\b(?:AI|excel|reliability and security)\b/.test(L), L);
   t('  "advertiser bid history" is not sales work', k !== 'ml' || /PyTorch/.test(L), L);
   t('  at least 180 words', L.split(/\s+/).length >= 180, L.split(/\s+/).length);

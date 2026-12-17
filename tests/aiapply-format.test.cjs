@@ -64,7 +64,7 @@ const cvPdf = A.buildCv(S.text, { style: 'blue' });
 t('the CV PDF uses AI Apply\'s blue template: Helvetica, italics for the company', ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique'].every((f) => cvPdf.includes('/BaseFont /' + f + ' ')));
 t('headline, headings and rules in navy #2B4C7E, body near-black', /0\.169 0\.298 0\.494 rg/.test(cvPdf) && /0\.114 0\.114 0\.122 rg/.test(cvPdf) && !/0 0 0 rg BT/.test(cvPdf));
 t('role, company and dates are real text ("Jan 2023 – Present")', cvPdf.includes('(Software Engineer)') && cvPdf.includes('( \xB7 Meta)') && cvPdf.includes('(Jan 2023 \x96 Present)'));
-t('AI Apply\'s headings', ['(PROFILE)', '(EXPERIENCE)', '(SKILLS)', '(LANGUAGES)', '(EDUCATION)'].every((h) => cvPdf.includes(h)));
+t('AI Apply\'s headings', ['(PROFESSIONAL SUMMARY)', '(PROFESSIONAL EXPERIENCE)', '(SKILLS)', '(LANGUAGES)', '(EDUCATION)'].every((h) => cvPdf.includes(h)));
 t('the phone in the header is +353 87 426 1508, with no Email: or Phone: label', cvPdf.includes('+353 87 426 1508') && !/\((?:[^)]*\xB7 )?(?:Email|Phone):/.test(cvPdf));
 t('no typed icon or separator glyph between contact items', !/\((?:\||\x95)\)/.test(cvPdf));
 const classic = A.buildCv(S.text, { style: 'classic' });

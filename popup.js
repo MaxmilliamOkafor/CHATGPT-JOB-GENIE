@@ -1796,6 +1796,8 @@ class ATSTailor {
         // The ad's own hard and soft skills, last, so no later pass takes
         // them off (Max, 17 Dec 2026: the Jobscan exception).
         if (g.cv && CvPolish.adPhrases) { try { g.cv = CvPolish.adPhrases(g.cv, { posting: jdText || '', company: this._employerName() }).text; } catch (e) {} }
+        // The headline: the job title and the ad's top tools your work shows.
+        if (g.cv && CvPolish.headlineTools) { try { g.cv = CvPolish.headlineTools(g.cv, { posting: jdText || '', company: this._employerName() }).text; } catch (e) {} }
         if (g.coverLetter) {
           const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
           const loc = [p.city, p.country].filter(Boolean).join(', ') || p.location || '';
