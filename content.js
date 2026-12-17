@@ -1163,7 +1163,7 @@
       
       chrome.storage.local.get(['ats_session', 'ats_profile', 'ats_baseCV'], async (data) => {
         try {
-          const session = data.ats_session;
+          const session = await freshSession(data.ats_session);
           const baseCV = data.ats_baseCV || '';
           const profile = data.ats_profile || {};
           
@@ -1955,6 +1955,38 @@
     _bannerRoot = root;
     (document.body || document.documentElement).appendChild(host);
     requestAnimationFrame(() => { const c = root.querySelector('.c'); if (c) c.classList.add('in'); });
+  }
+
+  // The sign-in token lasts an hour. Only the popup renewed it, so a job
+  // opened more than an hour after the popup was last used failed with
+  // "Could not load profile" while the banner kept saying "Working on it"
+  // (2K Sr. Data Analyst, 17 Dec 2026). Renewed here before any server call;
+  // another tab's newer token is used when this tab's renewal is refused.
+  function _jwtExp(t) {
+    try { const b = String(t || '').split('.')[1].replace(/-/g, '+').replace(/_/g, '/'); return JSON.parse(atob(b)).exp * 1000 || 0; } catch (e) { return 0; }
+  }
+  async function freshSession(session) {
+    if (!session || !session.access_token || !session.refresh_token) return session;
+    if (_jwtExp(session.access_token) - Date.now() > 60000) return session;
+    const stored = await new Promise((r) => chrome.storage.local.get(['ats_session'], (x) => r(x.ats_session)));
+    if (stored && stored.access_token !== session.access_token && _jwtExp(stored.access_token) - Date.now() > 60000) return stored;
+    try {
+      const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY },
+        body: JSON.stringify({ refresh_token: (stored && stored.refresh_token) || session.refresh_token }),
+      });
+      if (res.ok) {
+        const d = await res.json();
+        const next = { ...session, access_token: d.access_token, refresh_token: d.refresh_token, user: d.user || session.user };
+        await new Promise((r) => chrome.storage.local.set({ ats_session: next }, r));
+        console.log('[ATS Tailor] Sign-in renewed');
+        return next;
+      }
+      console.warn('[ATS Tailor] Sign-in renewal refused:', res.status);
+    } catch (e) { console.warn('[ATS Tailor] Sign-in renewal failed:', e && e.message); }
+    const again = await new Promise((r) => chrome.storage.local.get(['ats_session'], (x) => r(x.ats_session)));
+    return (again && _jwtExp(again.access_token) - Date.now() > 60000) ? again : session;
   }
 
   function updateBanner(status, type = 'working') {
@@ -3170,9 +3202,9 @@
 
     try {
       // Get session
-      const session = await new Promise(resolve => {
+      const session = await freshSession(await new Promise(resolve => {
         chrome.storage.local.get(['ats_session'], result => resolve(result.ats_session));
-      });
+      }));
 
       if (!session?.access_token || !session?.user?.id) {
         updateBanner('Sign in to Job Genie to tailor your CV and cover letter.', 'error');
@@ -3203,11 +3235,14 @@
           }
         );
 
-        if (!profileRes.ok) {
+        // The profile saved in the extension stands in when the server
+        // refuses it, so the job is still tailored.
+        const saved = profileRes.ok ? null : await new Promise((r) => chrome.storage.local.get(['ats_profile'], (x) => r(x.ats_profile)));
+        if (!profileRes.ok && !(saved && Object.keys(saved).length)) {
           throw new Error('Could not load profile');
         }
 
-        const profileRows = await profileRes.json();
+        const profileRows = profileRes.ok ? await profileRes.json() : [saved];
         p = profileRows?.[0] || {};
         
         // Cache the profile for 5 minutes
@@ -3404,6 +3439,8 @@
             cvTextOut = CvPolish.yourToolsStay(cvTextOut, { experience: [].concat(p.professional_experience || p.work_experience || p.experience || []), baseCv: typeof p.base_cv === 'string' ? p.base_cv : '' });
           }
           if (cvTextOut && CvPolish.skillsARecruiterReads) cvTextOut = CvPolish.skillsARecruiterReads(cvTextOut, {});
+          // The ad's own skill words, where the CV's work proves them (17 Dec 2026).
+          if (cvTextOut && CvPolish.adPhrases) { try { cvTextOut = CvPolish.adPhrases(cvTextOut, { posting: (jobInfo && jobInfo.description) || '' }).text; } catch (e) {} }
           // Certificates, Languages and Projects stay, as on AI Apply's CVs (11 Dec 2026).
           if (cvTextOut && typeof AiApplyFormat !== 'undefined' && AiApplyFormat.keepSections) { try { cvTextOut = AiApplyFormat.keepSections(cvTextOut, typeof p.base_cv === 'string' ? p.base_cv : ''); } catch (e) {} }
           if (coverTextOut) {
@@ -3483,7 +3520,13 @@
     } catch (error) {
       // Silent log - don't show as error in extension console
       console.log('[ATS Tailor] Auto-tailor completed with notice:', error?.message || error);
-      // Continue silently without disrupting the user
+      // The banner never stays on "Working on it" after the run stopped.
+      if (!stale()) {
+        const why = String((error && error.message) || error || '');
+        updateBanner(/profile|401|jwt|sign/i.test(why)
+          ? 'Job Genie could not reach your profile. Open Job Genie and sign in again, then press Tailor.'
+          : 'Tailoring did not finish. Open Job Genie and press Tailor to try again.', 'error');
+      }
     } finally {
       // A run for an earlier job never touches the flags of the run for
       // the job on screen now.
@@ -4260,7 +4303,7 @@
         chrome.storage.local.get(['ats_session', 'ats_profile', 'ats_baseCV'], resolve);
       });
       
-      const session = data.ats_session;
+      const session = await freshSession(data.ats_session);
       const profile = data.ats_profile || {};
       const baseCV = data.ats_baseCV || '';
       

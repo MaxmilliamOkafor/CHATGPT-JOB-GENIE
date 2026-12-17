@@ -2996,7 +2996,17 @@
       if (!/[A-Za-z]/.test(p)) continue;
       seg = i; break;
     }
-    if (seg === -1) return { text, changed: false };
+    // NO PLACE AT ALL (2K Sr. Data Analyst, 17 Dec 2026): the header came
+    // back as phone | email | links only. An ATS (Jobscan: "We did not find
+    // an address") then cannot place you, so your own city goes first and
+    // the rest of this check runs on that line.
+    if (seg === -1) {
+      if (opts && opts._added) return { text, changed: false };
+      const sep = (/\s*\|\s*/.exec(lines[at]) || ['  |  '])[0];
+      lines[at] = real + sep + lines[at].trim();
+      const again = ensureTruthfulLocation(lines.join('\n'), profileLocation, jobLocation, citizenship, Object.assign({}, opts, { _added: true }));
+      return Object.assign({}, again, { changed: true });
+    }
 
     const shown = parts[seg];
     // A CORRECT CITY IS NOT THE END OF THE JOB.

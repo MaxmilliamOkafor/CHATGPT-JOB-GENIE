@@ -935,7 +935,11 @@
   }
   function yourToolsStay(text, opts) {
     const o = opts || {};
-    const mine = profileBullets(o);
+    // A profile bullet put back here carries no keyword tag run: it was put
+    // back raw after polishCv had cut the tags, so "(MLOps) (distributed
+    // systems at scale, ...)" and "(vector databases, Pinecone/pgvector)"
+    // reached a data analyst CV (2K, 17 Dec 2026).
+    const mine = profileBullets(o).map((s) => Object.assign({}, s, { body: dropTrailingTags(s.body) }));
     if (!mine.length) return text;
     const T = root.KeywordTaxonomy;
     const shows = (hay, term) => (T && typeof T.appearsIn === 'function' ? (() => { try { return T.appearsIn(hay, term); } catch (e) { return false; } })() : new RegExp('(?:^|[^\\w])' + esc(term) + '(?![\\w])', 'i').test(hay));
@@ -1006,6 +1010,73 @@
     }
     adds.sort((a, b) => b.at - a.at || b.seq - a.seq).forEach((a) => { out.splice(a.at + 1, 0, a.line); changed = true; });
     return changed ? out.join('\n') : text;
+  }
+
+  // ── THE AD'S OWN WORDS, WHERE YOUR CV PROVES THEM (17 Dec 2026) ─────
+  // Jobscan scored Job Genie's 2K Sr. Data Analyst CV 60%: the ad asks for
+  // "version control", "data quality", "experiments", "statistics",
+  // "written and verbal communication" and "analytical" skills, and the CV
+  // showed Git, validation, a four week live test and IFRS 9 analysis but
+  // never those words. An ATS matches the words, so each phrase the posting
+  // uses goes into Skills in the posting's own wording, ONLY when the CV's
+  // own lines show the work behind it. Nothing the CV cannot back is added
+  // ("code review", "Databricks", "Mathematics" stay out).
+  const AD_PHRASES = [
+    { ad: /\bversion control\b/i, proof: /\b(?:git|github|gitlab|bitbucket)\b/i, as: (w) => w + ' (Git)' },
+    { ad: /\bcode reviews?\b/i, proof: /\b(?:code reviews?|reviewed (?:code|pull requests)|pull requests?)\b/i },
+    { ad: /\bdata quality\b/i, proof: /\b(?:data quality|validat(?:e|es|ed|ion|ing)|reconcil\w+|data integrity|data checks?)\b/i },
+    { ad: /\bdata validation\b/i, proof: /\bvalidat(?:e|es|ed|ion|ing)\b/i },
+    { ad: /\b(?:a\/b test(?:s|ing)?|experimentation|experiments?)\b/i, proof: /\b(?:a\/b|experiment\w*|live test\w*|split test\w*|controlled test\w*)\b/i },
+    { ad: /\bstatistic(?:s|al analysis)\b/i, proof: /\b(?:statistic\w*|regression|hypothesis|significance|forecast\w*|ifrs 9|credit risk|staging criteria)\b/i },
+    { ad: /\bdata visuali[sz]ation\b/i, proof: /\b(?:tableau|power bi|looker|dashboards?)\b/i },
+    { ad: /\bdashboards?\b/i, proof: /\bdashboards?\b/i },
+    { ad: /\b(?:data modell?ing)\b/i, proof: /\b(?:data models?|schemas?|dimensional|star schema)\b/i },
+    { ad: /\betl\b/i, proof: /\b(?:etl|pipelines?|airflow)\b/i },
+    { ad: /\bdocumentation\b/i, proof: /\b(?:documentation|design documents?|specifications?|runbooks?)\b/i },
+    { ad: /\bstakeholder management\b/i, proof: /\bstakeholders?\b/i },
+    { ad: /\bwritten and verbal communication(?: skills)?\b/i, proof: /\b(?:present(?:ed|ing)|authored|wrote|documentation)\b/i },
+    { ad: /\b(?:excellent )?communication skills\b/i, proof: /\b(?:present(?:ed|ing)|authored|wrote|trained)\b/i, as: () => 'Communication skills' },
+    { ad: /\banalytical\b/i, proof: /\banaly(?:sis|sed|zed|tics|tical)\b/i, as: () => 'Analytical' },
+    { ad: /\bproblem[- ]solving\b/i, proof: /\b(?:resolved|diagnos\w+|root cause|fixed)\b/i, as: () => 'Problem-solving' },
+    { ad: /\bleadership\b/i, proof: /\b(?:led|lead|mentored|managed)\b/i, as: () => 'Leadership' },
+    { ad: /\bmentor(?:ing|ship)?\b/i, proof: /\bmentor\w*/i, as: () => 'Mentoring' },
+    { ad: /\bcoach(?:ing)?\b/i, proof: /\b(?:coach\w*|mentor\w*|trained)\b/i, as: () => 'Coaching' },
+    { ad: /\b(?:able to )?prioriti[sz](?:e|ing|ation)\b/i, proof: /\b(?:prioriti\w+|deadlines?|roadmap|backlog)\b/i },
+    { ad: /\bcross[- ]functional\b/i, proof: /\bcross[- ]?(?:functional|team)\b/i, as: () => 'Cross-functional collaboration' },
+  ];
+  function adPhrases(text, opts) {
+    const o = opts || {};
+    const ad = String(o.posting || o.jobDescription || '');
+    const lines = String(text || '').split('\n');
+    const at = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    if (!ad.trim() || at === -1) return { text, added: [] };
+    let end = at + 1;
+    while (end < lines.length && !/^[A-Z][A-Z &/]{3,}$/.test(lines[end].trim())) end++;
+    const skills = lines.slice(at + 1, end).join('\n');
+    // Proof is the CV's work, not its Skills list: a word in Skills alone
+    // proves nothing.
+    const work = lines.slice(0, at).concat(lines.slice(end)).join('\n') + '\n' + (o.profileText || '');
+    const added = [];
+    const have = (w) => new RegExp('(?:^|[^A-Za-z])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z])', 'i').test(skills + '\n' + added.join('\n'));
+    for (const r of AD_PHRASES) {
+      const m = r.ad.exec(ad);
+      if (!m || !r.proof.test(work)) continue;
+      const words = m[0].replace(/^excellent /i, '');
+      const label = r.as ? r.as(words.charAt(0).toUpperCase() + words.slice(1).toLowerCase()) : words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
+      // Already shown in the CV in the posting's own words: nothing to add.
+      if (have(words) || have(label) || new RegExp('\\b' + words.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '\\b', 'i').test(work.split('\n').slice(0, at).join('\n'))) continue;
+      added.push(label);
+    }
+    if (!added.length) return { text, added };
+    const out = lines.slice();
+    const meth = out.slice(at + 1, end).findIndex((l) => /^\s*(?:methods|professional skills|soft skills|methods & professional skills)\b[^:]*:/i.test(l));
+    if (meth >= 0) {
+      const i = at + 1 + meth;
+      out[i] = out[i].replace(/[,\s]+$/, '') + (/:\s*$/.test(out[i]) ? ' ' : ', ') + added.join(', ');
+    } else {
+      out.splice(end, 0, 'Methods & professional skills: ' + added.join(', '));
+    }
+    return { text: out.join('\n'), added };
   }
 
   // ── THE SKILLS SECTION, READ LAST (Terzo CV, 25 Nov) ─────────────────
@@ -4255,7 +4326,7 @@
     return { cv: out.join('\n'), letter: letterOut, notes };
   }
 
-  const api = { lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { adPhrases, AD_PHRASES, lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
