@@ -4676,12 +4676,16 @@
   // Skill-shaped phrases in the ad ("integration patterns", "business case",
   // "solutions architecture"): a domain word, then a skill noun. Jobscan lists
   // these as hard skills; a fixed word list cannot know every ad's.
-  const JF_MINE_HEAD = 'engineering|technologies|patterns|tuning|support|analytics|processing|tools|software|sales|case|cases|architecture|evaluation|evaluations|strategy|security|testing|systems|intelligence|development|management|modeling|modelling|analysis|operations|automation|governance|integration|integrations|pipelines|infrastructure|optimization|optimisation|research|science|learning|quality|migration|migrations|monitoring|reporting|visualization|visualisation|warehousing|compliance|planning|enablement|deployment|frameworks|privacy|consulting|prototyping|experimentation|segmentation|attribution|instrumentation|orchestration|observability|retrieval|onboarding|adoption|implementation|scoping|discovery|forecasting|budgeting|auditing|mapping|requirements|methodology|methodologies|controls|principles|recognition|pricing|licensing|practices|design|models|data|integrity';
+  const JF_MINE_HEAD = 'engineering|technologies|patterns|tuning|support|analytics|processing|tools|software|sales|case|cases|architecture|evaluation|evaluations|strategy|security|testing|systems|intelligence|development|management|modeling|modelling|analysis|operations|automation|governance|integration|integrations|pipelines|infrastructure|optimization|optimisation|research|science|learning|quality|migration|migrations|monitoring|reporting|visualization|visualisation|warehousing|compliance|planning|enablement|deployment|frameworks|privacy|consulting|prototyping|experimentation|segmentation|attribution|instrumentation|orchestration|observability|retrieval|onboarding|adoption|implementation|scoping|discovery|forecasting|budgeting|auditing|mapping|requirements|methodology|methodologies|controls|principles|recognition|pricing|licensing|practices|design|models|data|integrity|marketing|generation|programming|techniques|assessment|assessments|database|databases|communication|leadership|interaction|interactions|demonstrations|presentations|services|environment|environments|specs|specifications|trails|applications|manipulation|knowledge';
   const JF_MINE_FIRST = new RegExp('^(?:' + ['data', 'cloud', 'solutions?', 'account', 'business', 'product', 'customer', 'technical', 'software', 'sales', 'security', 'platform', 'analytics', 'integration', 'performance', 'production', 'streaming', 'workflow', 'query', 'metadata', 'dimensional', 'statistical', 'feature', 'model', 'machine', 'deep', 'distributed', 'systems?', 'network', 'backend', 'frontend', 'full-stack', 'web', 'mobile', 'enterprise', 'financial', 'revenue', 'risk', 'market', 'marketing', 'user', 'quality', 'process', 'project', 'program', 'change', 'release', 'incident', 'capacity', 'cost', 'pricing', 'contract', 'vendor', 'supply', 'demand', 'workforce', 'inventory', 'portfolio', 'clinical', 'regulatory', 'information', 'knowledge', 'content', 'search', 'recommendation', 'experimentation', 'survival', 'power', 'a/b', 'time-series', 'sql', 'python', 'ci/cd', 'etl', 'elt', 'gtm', 'go-to-market', 'saas', 'devops', 'mlops', 'llm', 'nlp', 'ai', 'ml', 'automated', 'advanced', 'predictive', 'exploratory', 'real-time', 'batch', 'event', 'operational', 'pre-sales', 'presales', 'post-sales', 'digital', 'application', 'applied', 'cloud-native', 'open-source', 'embedded', 'hardware', 'unit', 'regression', 'load', 'penetration', 'threat', 'identity', 'access', 'developer', 'test', 'code', 'database', 'schema', 'pipeline', 'reliability', 'observability', 'prompt', 'retrieval', 'conversational', 'generative', 'language', 'vision', 'speech', 'fraud', 'payments?', 'billing', 'compliance', 'audit', 'tax', 'treasury', 'investment', 'trading', 'credit', 'expansion', 'renewal', 'commercial', 'solution', 'deployment', 'assurance', 'research', 'usability', 'growth', 'lifecycle', 'stakeholder', 'partner', 'channel', 'ecosystem', 'service', 'it',
     // Finance, analyst and science ads (Datadog, Bosch, Cloudflare, OpenAI, 17 Dec 2026).
-    'internal', 'deal', 'accounting', 'emerging', 'computer', 'google', 'semi-structured', 'structured', 'unstructured', 'big', 'order', 'quote', 'sox', 'gaap', 'ifrs', 'agile', 'scrum', 'waterfall', 'requirements', 'system', 'api', 'interface', 'ux', 'ui', 'territory', 'account-based'].join('|') + ')$');
+    'internal', 'deal', 'accounting', 'emerging', 'computer', 'google', 'semi-structured', 'structured', 'unstructured', 'big', 'order', 'quote', 'sox', 'gaap', 'ifrs', 'agile', 'scrum', 'waterfall', 'requirements', 'system', 'api', 'interface', 'ux', 'ui', 'territory', 'account-based',
+    // Lead-in labels and skill phrases of pre-sales, consulting and engineering ads (MongoDB, Airtable, Squarespace, 17 Dec 2026).
+    'relational', 'database', 'design', 'effective', 'written', 'verbal', 'client', 'thought', 'lead', 'vector', 'graph', 'needs', 'executive', 'stakeholder', 'growth', 'content',
+    // Okta, Databricks, Robinhood, Reddit, Affirm (17 Dec 2026).
+    'professional', 'audit', 'domain', 'web', 'large-scale'].join('|') + ')$');
   // A skill noun that only reads as a skill after some words.
-  const JF_MINE_ONLY = { integrity: /^(?:data|system|financial)$/, data: /^(?:semi-structured|structured|unstructured|big|time-series|geospatial|financial|clinical|transactional|master|reference)$/, practices: /^(?:accounting|engineering|security|devops|agile|coding|development|data)$/, design: /^(?:solution|system|product|data|api|database|schema|interface|ux|ui|experiment|experimental|software)$/, models: /^(?:predictive|statistical|machine|ml|ai|language|data|financial|risk|pricing|forecasting)$/, recognition: /^(?:revenue|speech|image|pattern)$/, pricing: /^(?:deal|product|usage|dynamic)$/, support: /^(?:production|customer|technical|it|sales|decision|user)$/, adoption: /^(?:product|customer|ai|cloud)$/, systems: /^(?:distributed|ai|ml|data|embedded|recommendation|search|payments?|billing|backend|real-time|accounting|financial|erp|crm)$/ };
+  const JF_MINE_ONLY = { demonstrations: /^(?:product|technical|live|customer)$/, presentations: /^(?:sales|executive|technical|customer|client)$/, services: /^(?:professional|cloud|web|data|managed|financial)$/, environment: /^(?:production|cloud|test|development|regulated)$/, environments: /^(?:production|cloud|test|development|regulated)$/, specs: /^(?:technical|product|design|api)$/, specifications: /^(?:technical|product|design|api|functional)$/, trails: /^(?:audit)$/, applications: /^(?:web|mobile|cloud|enterprise|data|ai|ml|business)$/, manipulation: /^(?:data)$/, knowledge: /^(?:domain|technical|product|business|industry)$/, marketing: /^(?:account-based|product|content|growth|digital|performance|b2b|field|partner)$/, generation: /^(?:demand|lead|pipeline|code)$/, programming: /^(?:database|systems?|python|sql|java|network|object-oriented|functional)$/, techniques: /^(?:sales|statistical|modell?ing|machine|optimi[sz]ation|design|testing|analytics?)$/, assessment: /^(?:risk|security|needs|technical|impact|vendor|control)$/, assessments: /^(?:risk|security|needs|technical|impact|vendor|control)$/, database: /^(?:relational|sql|vector|graph|cloud|document|distributed)$/, databases: /^(?:relational|sql|vector|graph|cloud|document|distributed)$/, communication: /^(?:effective|written|verbal|customer|technical|executive|stakeholder|business|client)$/, leadership: /^(?:business|technical|thought|product|engineering|executive)$/, interaction: /^(?:client|customer|user)$/, interactions: /^(?:client|customer|user)$/, patterns: /^(?:design|integration|architecture|architectural|data|software|cloud|security|api|usage|access)$/, integrity: /^(?:data|system|financial)$/, data: /^(?:semi-structured|structured|unstructured|big|time-series|geospatial|financial|clinical|transactional|master|reference)$/, practices: /^(?:accounting|engineering|security|devops|agile|coding|development|data)$/, design: /^(?:solution|system|product|data|api|database|schema|interface|ux|ui|experiment|experimental|software)$/, models: /^(?:predictive|statistical|machine|ml|ai|language|data|financial|risk|pricing|forecasting)$/, recognition: /^(?:revenue|speech|image|pattern)$/, pricing: /^(?:deal|product|usage|dynamic)$/, support: /^(?:production|customer|technical|it|sales|decision|user)$/, adoption: /^(?:product|customer|ai|cloud)$/, systems: /^(?:distributed|ai|ml|data|embedded|recommendation|search|payments?|billing|backend|real-time|accounting|financial|erp|crm)$/ };
   function jfMine(ad) {
     const cut = String(ad || '').split(/\n\s*(?:benefits|what we offer|perks|equal (?:employment )?opportunity|our benefits|compensation)\b/i)[0];
     const re = new RegExp('\\b([A-Za-z][A-Za-z+#/-]{1,24})\\s+(' + JF_MINE_HEAD + ')\\b', 'gi');
@@ -4754,7 +4758,15 @@
       if (m) {
         const opener = jfOpener(adTitle);
         const was = m[1].trim();
-        const lead = opener || (/\b(?:customer|client|account|success|support|onboarding|implementation|sales)\b/i.test(adTitle) ? 'Customer-facing Solutions Architect and Software Engineer' : was);
+        let lead = opener || (/\b(?:customer|client|account|success|support|onboarding|implementation|sales)\b/i.test(adTitle) ? 'Customer-facing Solutions Architect and Software Engineer' : was);
+        // The ad's body may name the role another way ("As a Backend Engineer on
+        // the Trust & Safety team"); Jobscan then takes that as the job title.
+        // It joins the opener when a role he held backs it.
+        {
+          const am = /\bAs an?\s+((?:[A-Z][A-Za-z+#/-]*\s+){0,3}(?:Engineer|Developer|Architect|Analyst|Scientist|Consultant|Manager))\b/.exec(ad);
+          const alt = am ? am[1].trim() : '';
+          if (alt && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(lead) && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(adTitle) && JF_HELD.some(([re]) => re.test(alt)) && lead.split(/\s+/).length <= 4) lead = lead + ' and ' + alt;
+        }
         const rest = para.slice(m[0].length).trim();
         // Keep the first proof sentence only when no bullet already says it.
         const work = lines.filter((l) => JF_BUL.test(l)).join(' ').toLowerCase();
@@ -4861,7 +4873,22 @@
         [/\bconfidentiality\b/i, false], [/\bpre-?sales\b/i, false, 'Pre-sales'], [/\bnegotiation\b/i, false], [/\bprospecting\b/i, false],
         [/\bdocumentation\b/i, false], [/\bmentoring\b/i, false], [/\bdebugging\b/i, false], [/\bscripting\b/i, false], [/\bbenchmarking\b/i, false],
         [/\bability to collaborate\b/i, false], [/\binteracting with customers\b/i, false], [/\b(?:exercise )?sound judg(?:e)?ment\b/i, false],
-        [/\bhighly competitive\b/i, false], [/\bconsistent\b/i, false], [/\bprioriti[sz]ing\b/i, false]].forEach(([re, tool, label]) => {
+        // Customer, leadership and engineering phrases Jobscan lists (Datadog, Stripe, Samsara, GitLab, Intercom, 17 Dec 2026).
+        [/\bbuild(?:ing)? (?:strong )?relationships\b/i, false, 'Build relationships'], [/\badvocacy\b/i, false], [/\bbusiness reviews\b/i, false],
+        [/\brelationship management\b/i, false], [/\bbilingual\b/i, false], [/\bmeticulous\b/i, false], [/\bprovide guidance\b/i, false],
+        [/\btechnical experience\b/i, false], [/\bfailure modes\b/i, false], [/\bsolving problems\b/i, false], [/\bmanage a team\b/i, false],
+        [/\brecruitment\b/i, false], [/\bcompetitive landscape\b/i, false], [/\boperational support\b/i, false], [/\bRuby on Rails\b/, true],
+        [/\bcross-functional teams?\b/i, false],
+        [/\bhighly competitive\b/i, false], [/\bconsistent\b/i, false], [/\bprioriti[sz]ing\b/i, false],
+        // Five new ads scanned once each (MongoDB, Figma, Squarespace, Airtable, 17 Dec 2026).
+        [/\bMCP\b/, true], [/\bmarketing\b[\s\S]*\bmarketing\b/i, false, 'Marketing'], [/\bcustomer[- ]centric\b/i, false], [/\bstoryteller\b/i, false], [/\bstorytelling\b/i, false],
+        [/\bbrainstorming\b/i, false], [/\bsupportive\b/i, false], [/\bcommitted\b/i, false], [/\bability to lead\b/i, false], [/\bpersonal connections?\b/i, false],
+        [/\bshipping (?:[a-z-]+ )?(?:features|products|software|code)\b/i, false, 'Shipping features'], [/\bobjection handling\b/i, false], [/\bwhiteboarding\b/i, false],
+        // Okta, Databricks, Robinhood, Reddit, Affirm (17 Dec 2026): acronyms, the ad's verb phrases and traits Jobscan lists.
+        [/\bLDAP\b/, true], [/\bSSL\b/, true], [/\bTLS\b/, true], [/\bSSO\b/, true], [/\bSAML\b/, true], [/\bOAuth\b/, true], [/\bUI\b/, true], [/\bUX\b/, true], [/\bREST\b/, true],
+        [/\beducate customers\b/i, false], [/\btroubleshoot issues\b/i, false], [/\bbest practices?\b/i, false], [/\binstrumentation\b/i, false], [/\bmentorship\b/i, false],
+        [/\bdecision[- ]making\b/i, false, 'Decision making'], [/\bpersistence\b/i, false], [/\bpatience\b/i, false], [/\bdependable\b/i, false], [/\bsocial impact\b/i, false],
+        [/\blarge[- ]scale distributed systems\b/i, false]].forEach(([re, tool, label]) => {
         const m = re.exec(ad);
         if (!m) return;
         if (new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(m[0]) + '(?![A-Za-z0-9])', 'i').test(cvNow)) return;
@@ -4869,6 +4896,33 @@
         const t = /^[a-z]/.test(raw) ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
         want.push({ t, tool, cur: true });
       });
+      // Every "... skills" phrase of the ad, whole ("Written and oral communication
+      // skills", "leadership skills"): Jobscan lists them literally.
+      {
+        const cutAd = ad.split(/\n\s*(?:benefits|what we offer|perks|equal (?:employment )?opportunity|our benefits|compensation)\b/i)[0];
+        const SK_W = /^(?:written|verbal|oral|communication|leadership|interpersonal|presentation|analytical|problem[- ]solving|organi[sz]ational|programming|technical|negotiation|people|management|collaboration|listening|time|critical|thinking|coding|consulting|customer|service|sales|storytelling|writing|research|quantitative|mathematical|relationship|decision[- ]making|and|or|&)$/i;
+        const sre = /((?:[A-Za-z&-]+\s+){1,5})skills\b/g;
+        let sm;
+        while ((sm = sre.exec(cutAd))) {
+          const tok = sm[1].trim().split(/\s+/);
+          let i = tok.length;
+          while (i > 0 && SK_W.test(tok[i - 1])) i--;
+          while (i < tok.length && /^(?:and|or|&)$/i.test(tok[i])) i++;
+          const ph = tok.slice(i).join(' ') + ' skills';
+          if (tok.length - i < 1) continue;
+          if (new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(ph) + '(?![A-Za-z0-9])', 'i').test(cvNow)) continue;
+          want.push({ t: ph.charAt(0).toUpperCase() + ph.slice(1), tool: false, cur: true });
+        }
+      }
+      // The employer's own product, when the ad is built on it ("Databricks" 12
+      // times in a Databricks ad) and it is a named tool: Jobscan lists it.
+      // Only when the ad names its products ("Databricks Lakehouse", "GitLab Duo");
+      // Notion's ads name the firm only, and Jobscan does not list it.
+      try {
+        const T2 = root.KeywordTaxonomy;
+        const nm = String(o.company || '').trim();
+        if (nm && T2 && typeof T2.categoryOf === 'function' && TECH.test(T2.categoryOf(nm) || '') && jfCount(ad, nm) >= 5 && new RegExp('\\b' + jfEsc(nm) + "(?:'s)?\\s+[A-Z][a-z]").test(ad) && !has(nm)) want.push({ t: nm, tool: true, cur: true });
+      } catch (e) {}
       // The ad's own skill phrases (the most repeated first), never the employer's name.
       jfMine(ad).forEach((x) => {
         if (has(x.t) || (firm && x.t.toLowerCase().includes(firm))) return;
@@ -4918,6 +4972,14 @@
       for (let n = sk2 + 1; sk2 >= 0 && n < lines.length && !isHead(lines[n]); n++) {
         if (/\bAI\b/.test(lines[n]) || !/\bMachine Learning\b/i.test(lines[n])) continue;
         lines[n] = lines[n].replace(/\bMachine Learning\b/i, (m) => 'AI & ' + m); changes.push('skills:AI'); break;
+      }
+    }
+    // Jobscan names Microsoft's cloud "Microsoft Azure" and does not count a bare "Azure" for it.
+    {
+      const sk4 = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+      for (let n = sk4 + 1; sk4 >= 0 && n < lines.length && !isHead(lines[n]); n++) {
+        if (/\bMicrosoft Azure\b/.test(lines.join('\n'))) break;
+        if (/(?:^|[,:]\s*)Azure(?=\s*(?:,|$))/.test(lines[n])) { lines[n] = lines[n].replace(/((?:^|[,:]\s*))Azure(?=\s*(?:,|$))/, '$1Microsoft Azure'); changes.push('skills:Microsoft Azure'); break; }
       }
     }
     // A full address line: "Town, Co. County, Ireland" (Jobscan reads "City, Country" as incomplete).
