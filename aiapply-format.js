@@ -1212,6 +1212,11 @@
   // is proved by client-facing work: bids, presentations, requirements.
   const PRESALES_ROLE = /\b(?:solutions? (?:consultant|engineer|specialist)|sales engineer|pre-?sales|technical (?:consultant|account manager)|customer engineer|value engineer|forward deployed (?:engineer|solutions?))\b/i;
   const DOMAIN = [
+    // Customer success, account management and onboarding are proved by work
+    // with clients and stakeholders, not a ranking model (Intercom Customer
+    // Success Manager, 17 Dec 2026: the letter led with Meta's PyTorch work).
+    { label: 'client-facing', role: /\b(?:customer success|client success|account manag(?:er|ement)|customer experience|customer onboarding|onboarding (?:manager|specialist)|implementation (?:manager|consultant|specialist)|customer support|relationship manag(?:er|ement)|engagement manager)\b/i,
+      proof: /\bclients?\b|\bcustomers?\b|stakeholder|onboard|adoption|pre-?sales|workshop|present(?:ed|ing)? (?:\w+ ){0,3}to\b/i },
     { label: 'pre-sales and client-facing solution', role: PRESALES_ROLE,
       proof: /pre-?sales|(?:led|won|wrote|on|five|\d+) (?:\w+ ){0,2}bids\b|\bclients?\b|\bcustomers?\b|present(?:ed|ing|s)?\s+(?:\w+\s+){0,3}(?:to\s+(?:clients?|customers?|executives?|ctos?|prospects?|buyers?)|solutions?|demos?|proposals?)|\bdemos?\b|workshop|stakeholder|requirements|prototyp|proof of concept|sales engineers|acceptance testing/i },
     // Treasury, finance and risk roles are proved by the finance work the
@@ -1325,7 +1330,11 @@
     const fitOf = (z) => z.bs.slice(0, 2).reduce((a, q) => a + Math.max(0, q.s), 0) + (roleWords(z.r.role).some((w) => titleWords.has(w)) ? 10 : 0);
     let leadAt = 0;
     const sameJob = (z) => roleWords(z.r.role).some((w) => titleWords.has(w));
-    if (!sameJob(ranked[0])) ranked.forEach((z, i) => { if (i && sameJob(z) && fitOf(z) > fitOf(ranked[leadAt]) * 1.2) leadAt = i; });
+    // Or a past role whose best work proves what the job is about, when the
+    // current role's best work does not (client work for a CSM job).
+    const provesTop = (z) => !!(z.bs[0] && mineAll.length && mineAll.some((d) => d.proof.test(z.bs[0].b)));
+    const closer = (z) => sameJob(z) || (provesTop(z) && !provesTop(ranked[0]));
+    if (!sameJob(ranked[0])) ranked.forEach((z, i) => { if (i && closer(z) && fitOf(z) > fitOf(ranked[leadAt]) * 1.2) leadAt = i; });
     const current = ranked[leadAt];
     const restRoles = ranked.filter((z, i) => i !== leadAt);
     const latest = ranked[0];
@@ -1343,16 +1352,24 @@
     const pool = [];
     restRoles.forEach((z) => z.bs.forEach((q) => pool.push({ company: z.r.company, b: q.b, s: q.s, now: leadAt > 0 && z === latest && /present|current/i.test(z.r.when || '') })));
     pool.sort((a, b) => b.s - a.s);
-    const picks = pool.filter((q, n) => n === 0 || (q.s >= 6 && proves(q.b))).slice(0, 2);
+    let picks = pool.filter((q, n) => n === 0 || (q.s >= 6 && proves(q.b))).slice(0, 2);
+    // When a past role leads, the job held today is still named: a letter
+    // that never mentions it reads as if the candidate left (Intercom PM).
+    const nowQ = pool.find((q) => q.now);
+    if (nowQ && !picks.some((q) => q.now)) picks = [nowQ].concat(picks.filter((q) => q !== nowQ)).slice(0, 2);
+    if (nowQ && picks.length < 2) { const more = pool.find((q) => q.now && q !== nowQ && q.s >= 5); if (more) picks.push(more); }
     const p3 = picks.map((q, n) => n === 0 ? (q.now ? 'In my current role at ' : 'Previously, at ') + q.company + ', I ' + sentence(q.b) + '.'
       : q.company === picks[0].company ? 'I also ' + sentence(q.b) + '.' : 'At ' + q.company + ', I ' + sentence(q.b) + '.').join(' ');
     // NO NEED THE CV SHOWS, BUT A PROOF THAT FITS (ABBYY treasury, 6 Dec
     // 2026): the opener names that work and where it was done, instead of
     // "it matches the work I do best", which a career change cannot claim.
     let opener = p1;
-    if (!need && picks[0]) {
-      const d = mineAll.find((z) => z.label && z.proof.test(picks[0].b));
-      if (d) opener = 'I am applying for the ' + (title || 'advertised') + ' role' + at + ' because it builds on the ' + d.label + ' work I did at ' + picks[0].company + '.';
+    // The proof named is the one the letter leads with when a past role
+    // leads (Citi's credit risk work for ABBYY's treasury job).
+    const proofQ = leadAt > 0 && current.bs[0] ? { b: current.bs[0].b, company: current.r.company } : picks[0];
+    if (!need && proofQ) {
+      const d = mineAll.find((z) => z.label && z.proof.test(proofQ.b));
+      if (d) opener = 'I am applying for the ' + (title || 'advertised') + ' role' + at + ' because it builds on the ' + d.label + ' work I did at ' + proofQ.company + '.';
     }
     const skillSec = cv.sections.find((s) => /SKILL/.test(s.title));
     const skillList = skillSec ? skillSec.lines.filter((l) => !/^\s*(spoken\s+)?languages?\b|citizenship/i.test(l)).map((l) => l.replace(/^\s*[^:]{1,40}:\s*/, '')).join(',').split(/\s*,\s*/).map((s) => s.trim()).filter((s) => s && s.length < 30 && !/language|citizen/i.test(s)) : [];

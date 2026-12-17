@@ -1112,6 +1112,47 @@
     { ad: /\bsoftware engineering\b/i, as: () => 'Software engineering' },
     { ad: /\btrustworth(?:y|iness)\b/i, as: () => 'Trustworthy' },
     { ad: /\breliab(?:le|ility)\b/i, as: () => 'Reliability' },
+    // Fresh ads (Intercom Customer Success Manager, 17 Dec 2026): customer
+    // and go-to-market skills Jobscan listed as missing at 53%.
+    { ad: /\bproduct adoption\b/i, as: () => 'Product adoption' },
+    { ad: /\boperational excellence\b/i, as: () => 'Operational excellence' },
+    { ad: /\bplaybooks?\b/i, as: () => 'Playbooks' },
+    { ad: /\bdigital engagement\b/i, as: () => 'Digital engagement' },
+    { ad: /\bdigital content\b/i, as: () => 'Digital content' },
+    { ad: /\bdata[- ]driven\b/i, as: () => 'Data-driven' },
+    { ad: /\bSaaS\b/, as: () => 'SaaS' },
+    { ad: /\bentrepreneurial\b/i, as: () => 'Entrepreneurial' },
+    { ad: /\bcustomer onboarding\b/i, as: () => 'Customer onboarding' },
+    { ad: /\bchange management\b/i, as: () => 'Change management' },
+    { ad: /\bproject management\b/i, as: () => 'Project management' },
+    { ad: /\bprocess improvement\b/i, as: () => 'Process improvement' },
+    // Jobscan counts these adjectives as soft skills; written so they read
+    // as skills on the page ('consistent with' is legal wording, not one).
+    { ad: /\bconsistent(?:ly)?\b(?!\s+with)/i, as: () => 'Consistent delivery' },
+    { ad: /\bconfident\b/i, as: () => 'Confident communicator' },
+    // Intercom Principal Product Manager (17 Dec 2026), 52% on Jobscan.
+    { ad: /\bsystems? architecture\b/i, as: () => 'System architecture' },
+    { ad: /\btechnical fluency\b/i, as: () => 'Technical fluency' },
+    { ad: /\bdata analysis\b/i, as: () => 'Data analysis' },
+    { ad: /\bfeasibility\b/i, as: () => 'Feasibility assessment' },
+    { ad: /\b(?:user |customer |market )?research\b(?!ers?\b)/i, as: () => 'Research' },
+    { ad: /\bcustomer needs\b/i, as: () => 'Customer needs' },
+    { ad: /\bcustomer focus\b/i, as: () => 'Customer focus' },
+    { ad: /\barticulate\b/i, as: () => 'Articulate communicator' },
+    // Stripe Backend Engineer (17 Dec 2026), 65% on Jobscan.
+    { ad: /\bdistributed systems?\b/i, as: () => 'Distributed systems' },
+    { ad: /\bdata structures?\b/i, as: () => 'Data structures' },
+    { ad: /\balgorithms?\b/i, as: () => 'Algorithms' },
+    { ad: /\bsoftware development\b/i, as: () => 'Software development' },
+    { ad: /\bdata infrastructure\b/i, as: () => 'Data infrastructure' },
+    { ad: /\bprogramming languages?\b/i, as: () => 'Programming languages' },
+    { ad: /\bcollaboration skills\b/i, as: () => 'Collaboration skills' },
+    // Intercom Director, Solutions Engineering (17 Dec 2026), 65% on Jobscan.
+    { ad: /\b(?:pre-?)?sales experience\b/i, as: (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() },
+    { ad: /\b(?:accurate |sales |revenue )?forecasts\b/i, as: (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() },
+    { ad: /\bPoCs?\b|\bproofs? of concept\b/i, as: () => 'Proofs of concept (PoCs)' },
+    { ad: /\bGTM\b/, as: () => 'GTM' },
+    { ad: /\bwillingness to learn\b/i, as: () => 'Willingness to learn' },
   ];
   // Named tools an ad asks for ("Databricks, Snowflake, Redshift"), in the
   // keyword table's tool categories, written the way the ad writes them.
@@ -1128,11 +1169,18 @@
     try { found = T.sweep(ad, 80) || []; } catch (e) { return []; }
     const out = [];
     for (const f of found) {
-      const label = f && f.label;
+      let label = f && f.label;
       if (!label || label.length < 2) continue;
       let kind = null;
       try { kind = T.categoryOf(label); } catch (e) {}
       if (!AD_TOOL_KIND.has(kind)) continue;
+      // The ad's own casing ("ElasticSearch" for Elasticsearch, Stripe
+      // Backend Engineer, 17 Dec 2026), when it is written as a name.
+      const e0 = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (!new RegExp('(?:^|[^A-Za-z0-9])' + e0 + '(?![A-Za-z0-9+#])').test(ad)) {
+        const m = ad.match(new RegExp('(?:^|[^A-Za-z0-9])(' + e0 + ')(?![A-Za-z0-9+#])', 'i'));
+        if (m && m[1].length > 3 && /^[A-Z]/.test(m[1]) && /[a-z]/.test(m[1])) label = m[1];
+      }
       // Written as a name in the ad, mid-sentence: "What Will Make You"
       // is a heading, not the Make automation tool.
       const e = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
