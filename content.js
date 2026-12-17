@@ -3448,6 +3448,8 @@
           if (cvTextOut && CvPolish.headlineTools) { try { cvTextOut = CvPolish.headlineTools(cvTextOut, { posting: (jobInfo && jobInfo.description) || '', company: (jobInfo && jobInfo.company) || '' }).text; } catch (e) {} }
           // Certificates, Languages and Projects stay, as on AI Apply's CVs (11 Dec 2026).
           if (cvTextOut && typeof AiApplyFormat !== 'undefined' && AiApplyFormat.keepSections) { try { cvTextOut = AiApplyFormat.keepSections(cvTextOut, typeof p.base_cv === 'string' ? p.base_cv : ''); } catch (e) {} }
+          // 95-100% on Jobscan (Max, 17 Dec 2026): the ad's title opens the summary, the ad's words as often as it uses them, under 1,000 words.
+          if (cvTextOut && CvPolish.jobscanFit) { try { cvTextOut = CvPolish.jobscanFit(cvTextOut, { posting: (jobInfo && jobInfo.description) || '', jobTitle: (jobInfo && jobInfo.title) || '', company: (jobInfo && jobInfo.company) || '', address: p.address || '' }).text; } catch (e) {} }
           if (coverTextOut) {
             const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
             coverTextOut = CvPolish.polishLetter(coverTextOut, { usStyle, name, location: [p.city, p.country].filter(Boolean).join(', '),
