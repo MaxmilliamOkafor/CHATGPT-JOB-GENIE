@@ -1967,18 +1967,22 @@
   }
   async function freshSession(session) {
     if (!session || !session.access_token || !session.refresh_token) return session;
-    if (_jwtExp(session.access_token) - Date.now() > 60000) return session;
+    // Expiry from the token, else the session's own expires_at; a session
+    // whose expiry cannot be read is left alone (CI e2e, 17 Dec 2026).
+    const expOf = (x) => _jwtExp(x && x.access_token) || (Number(x && x.expires_at) || 0) * 1000;
+    if (!expOf(session) || expOf(session) - Date.now() > 60000) return session;
     const stored = await new Promise((r) => chrome.storage.local.get(['ats_session'], (x) => r(x.ats_session)));
-    if (stored && stored.access_token !== session.access_token && _jwtExp(stored.access_token) - Date.now() > 60000) return stored;
+    if (stored && stored.access_token !== session.access_token && expOf(stored) - Date.now() > 60000) return stored;
     try {
       const res = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY },
         body: JSON.stringify({ refresh_token: (stored && stored.refresh_token) || session.refresh_token }),
+        signal: (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? AbortSignal.timeout(10000) : undefined,
       });
       if (res.ok) {
         const d = await res.json();
-        const next = { ...session, access_token: d.access_token, refresh_token: d.refresh_token, user: d.user || session.user };
+        const next = { ...session, access_token: d.access_token, refresh_token: d.refresh_token, expires_at: d.expires_at || session.expires_at, user: d.user || session.user };
         await new Promise((r) => chrome.storage.local.set({ ats_session: next }, r));
         console.log('[ATS Tailor] Sign-in renewed');
         return next;
@@ -1986,7 +1990,7 @@
       console.warn('[ATS Tailor] Sign-in renewal refused:', res.status);
     } catch (e) { console.warn('[ATS Tailor] Sign-in renewal failed:', e && e.message); }
     const again = await new Promise((r) => chrome.storage.local.get(['ats_session'], (x) => r(x.ats_session)));
-    return (again && _jwtExp(again.access_token) - Date.now() > 60000) ? again : session;
+    return (again && expOf(again) - Date.now() > 60000) ? again : session;
   }
 
   function updateBanner(status, type = 'working') {
@@ -3439,8 +3443,8 @@
             cvTextOut = CvPolish.yourToolsStay(cvTextOut, { experience: [].concat(p.professional_experience || p.work_experience || p.experience || []), baseCv: typeof p.base_cv === 'string' ? p.base_cv : '' });
           }
           if (cvTextOut && CvPolish.skillsARecruiterReads) cvTextOut = CvPolish.skillsARecruiterReads(cvTextOut, {});
-          // The ad's own skill words, where the CV's work proves them (17 Dec 2026).
-          if (cvTextOut && CvPolish.adPhrases) { try { cvTextOut = CvPolish.adPhrases(cvTextOut, { posting: (jobInfo && jobInfo.description) || '' }).text; } catch (e) {} }
+          // The ad's own hard and soft skills (Max, 17 Dec 2026: the Jobscan exception).
+          if (cvTextOut && CvPolish.adPhrases) { try { cvTextOut = CvPolish.adPhrases(cvTextOut, { posting: (jobInfo && jobInfo.description) || '', company: (jobInfo && jobInfo.company) || '' }).text; } catch (e) {} }
           // Certificates, Languages and Projects stay, as on AI Apply's CVs (11 Dec 2026).
           if (cvTextOut && typeof AiApplyFormat !== 'undefined' && AiApplyFormat.keepSections) { try { cvTextOut = AiApplyFormat.keepSections(cvTextOut, typeof p.base_cv === 'string' ? p.base_cv : ''); } catch (e) {} }
           if (coverTextOut) {

@@ -1012,15 +1012,18 @@
     return changed ? out.join('\n') : text;
   }
 
-  // ── THE AD'S OWN WORDS, WHERE YOUR CV PROVES THEM (17 Dec 2026) ─────
+  // ── THE AD'S OWN SKILL WORDS GO IN (17 Dec 2026) ───────────────────
   // Jobscan scored Job Genie's 2K Sr. Data Analyst CV 60%: the ad asks for
   // "version control", "data quality", "experiments", "statistics",
   // "written and verbal communication" and "analytical" skills, and the CV
-  // showed Git, validation, a four week live test and IFRS 9 analysis but
-  // never those words. An ATS matches the words, so each phrase the posting
-  // uses goes into Skills in the posting's own wording, ONLY when the CV's
-  // own lines show the work behind it. Nothing the CV cannot back is added
-  // ("code review", "Databricks", "Mathematics" stay out).
+  // never used those words. An ATS matches the words, so each skill the
+  // posting names goes into Skills in the posting's own wording.
+  // THE EXCEPTION (Max, 17 Dec 2026): "make exceptions for Jobscan Soft and
+  // Hard skills". A hard skill (a tool, a method, a field of study such as
+  // Mathematics) or a soft skill the ad names goes on the Skills section
+  // WITHOUT needing proof in the CV: Max has skills his CV never wrote
+  // down (Databricks, code review). The exception covers the Skills
+  // section only: bullets, figures, employers and dates are never made up.
   const AD_PHRASES = [
     { ad: /\bversion control\b/i, proof: /\b(?:git|github|gitlab|bitbucket)\b/i, as: (w) => w + ' (Git)' },
     { ad: /\bcode reviews?\b/i, proof: /\b(?:code reviews?|reviewed (?:code|pull requests)|pull requests?)\b/i },
@@ -1043,7 +1046,71 @@
     { ad: /\bcoach(?:ing)?\b/i, proof: /\b(?:coach\w*|mentor\w*|trained)\b/i, as: () => 'Coaching' },
     { ad: /\b(?:able to )?prioriti[sz](?:e|ing|ation)\b/i, proof: /\b(?:prioriti\w+|deadlines?|roadmap|backlog)\b/i },
     { ad: /\bcross[- ]functional\b/i, proof: /\bcross[- ]?(?:functional|team)\b/i, as: () => 'Cross-functional collaboration' },
+    // Fields of study an ad names ("a degree in Mathematics, Statistics,
+    // Economics"): Jobscan counts each as a hard skill.
+    { ad: /\bmathematics\b/i, as: () => 'Mathematics' },
+    { ad: /\beconomics\b/i, as: () => 'Economics' },
+    { ad: /\bphysics\b/i, as: () => 'Physics' },
+    { ad: /\bcomputer science\b/i, as: () => 'Computer Science' },
+    { ad: /\bquantitative analysis\b/i, as: () => 'Quantitative analysis' },
+    // Soft skills Jobscan reads word for word.
+    { ad: /\bcreativity\b/i, as: () => 'Creativity' },
+    { ad: /\bcuriosity\b/i, as: () => 'Curiosity' },
+    { ad: /\bcritical thinking\b/i, as: () => 'Critical thinking' },
+    { ad: /\battention to detail\b/i, as: () => 'Attention to detail' },
+    { ad: /\bdecision[- ]making\b/i, as: () => 'Decision-making' },
+    { ad: /\bteamwork\b/i, as: () => 'Teamwork' },
+    { ad: /\bcollaboration\b/i, as: () => 'Collaboration' },
+    { ad: /\btime management\b/i, as: () => 'Time management' },
+    { ad: /\badaptab(?:le|ility)\b/i, as: () => 'Adaptability' },
+    { ad: /\bself[- ]motivated\b/i, as: () => 'Self-motivated' },
+    { ad: /\binfluenc(?:e|ing) (?:decisions|stakeholders)\b/i, as: (w) => w },
+    { ad: /\bpresentation skills\b/i, as: () => 'Presentation skills' },
+    { ad: /\bnegotiation\b/i, as: () => 'Negotiation' },
   ];
+  // Named tools an ad asks for ("Databricks, Snowflake, Redshift"), in the
+  // keyword table's tool categories, written the way the ad writes them.
+  const AD_TOOL_KIND = new Set(['Data Engineering', 'Programming', 'Programming Languages', 'Cloud & DevOps', 'Analytics & Reporting', 'Machine Learning', 'Tools & Platforms', 'Databases', 'Frameworks', 'Tools']);
+  // A sentence about the company, not the job: "Intercom, now part of
+  // Salesforce", "Together with Salesforce, the #1 AI CRM". A tool named
+  // only there is the employer's brand, not a skill the job asks for.
+  const ABOUT_US = /\b(?:part of|acquired|together with|future of|backed by|our mission|on a mission|we are|we're|founded|investors?|customers? (?:like|include)|trusted by|equal opportunity|headquartered|when you join|join us|applicants|for employment|pursuant|benefits|perks|limitless)\b/i;
+  function adTools(ad, company) {
+    const T = root.KeywordTaxonomy;
+    const firm = String(company || '').trim().toLowerCase();
+    if (!T || typeof T.sweep !== 'function' || typeof T.categoryOf !== 'function') return [];
+    let found = [];
+    try { found = T.sweep(ad, 80) || []; } catch (e) { return []; }
+    const out = [];
+    for (const f of found) {
+      const label = f && f.label;
+      if (!label || label.length < 2) continue;
+      let kind = null;
+      try { kind = T.categoryOf(label); } catch (e) {}
+      if (!AD_TOOL_KIND.has(kind)) continue;
+      // Written as a name in the ad, mid-sentence: "What Will Make You"
+      // is a heading, not the Make automation tool.
+      const e = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const asName = new RegExp('(?:(?:^|\\s)[a-z][a-z-]*\\s+|[,(/:]\\s*)' + e + '(?![A-Za-z0-9+#])', 'm');
+      if (!asName.test(ad)) continue;
+      if (firm && label.toLowerCase() === firm) continue;
+      // Every mention in a sentence about the company: not a job skill.
+      const sentences = ad.split(/(?<=[.!?])\s+|\n+/).filter((x) => new RegExp('(?:^|[^A-Za-z0-9])' + e + '(?![A-Za-z0-9+#])').test(x));
+      if (sentences.length && sentences.every((x) => ABOUT_US.test(x))) continue;
+      // Written the way an ad names its employer ("now part of Salesforce",
+      // "When you join Salesforce", "Salesforce is an equal opportunity
+      // employer"): the employer, never a skill.
+      if (new RegExp('(?:part of|join|joining|acquired by) ' + e + '[,.]|(?:^|\\n|\\. )' + e + ' (?:is an equal|will consider|is committed|offers|provides)').test(ad)) continue;
+      // Only ever the first word of a longer name ("Apache Pinot",
+      // "Google Cloud"): the ad means that product, not this word alone.
+      const uses = [...ad.matchAll(new RegExp('(?:^|[^A-Za-z0-9])' + e + '(?![A-Za-z0-9+#])(.{0,20})', 'g'))];
+      if (!/^[A-Z0-9/&+#.-]+$/.test(label) && uses.length && uses.every((u) => /^ [A-Z][A-Za-z0-9]+/.test(u[1]) && !/^ (?:and|or|for|with|to|in|on|at|the|a|as)\b/i.test(u[1]))) continue;
+      out.push(label);
+    }
+    // In the ad's own order.
+    const pos = (x) => { const i = ad.search(new RegExp('(?:^|[^A-Za-z0-9])' + x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z0-9+#])')); return i < 0 ? 1e9 : i; };
+    return out.sort((a, b) => pos(a) - pos(b));
+  }
   function adPhrases(text, opts) {
     const o = opts || {};
     const ad = String(o.posting || o.jobDescription || '');
@@ -1057,26 +1124,76 @@
     // proves nothing.
     const work = lines.slice(0, at).concat(lines.slice(end)).join('\n') + '\n' + (o.profileText || '');
     const added = [];
+    // The CV outside Skills (summary, bullets, education) already in the
+    // ad's words: nothing to add.
+    const rest = lines.slice(0, at).concat(lines.slice(end)).join('\n');
+    const shownElsewhere = (w) => new RegExp('(?:^|[^A-Za-z0-9])' + w.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&') + '(?![A-Za-z0-9+#])', 'i').test(rest);
     const have = (w) => new RegExp('(?:^|[^A-Za-z])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z])', 'i').test(skills + '\n' + added.join('\n'));
+    const cap = o.max == null ? 14 : o.max;
+    const stem = (w) => String(w).toLowerCase().replace(/^apache /, '').split(/[^a-z0-9]+/)[0].slice(0, 7);
+    const upgrade = [];
     for (const r of AD_PHRASES) {
-      const m = r.ad.exec(ad);
-      if (!m || !r.proof.test(work)) continue;
+      if (added.length >= cap) break;
+      // The longest way the ad says it: "able to prioritize", not the
+      // bare "prioritize" a later line uses.
+      const all = [...ad.matchAll(new RegExp(r.ad.source, 'gi'))];
+      const m = all.sort((a, b) => b[0].length - a[0].length)[0];
+      if (!m) continue;
+      // Any way the ad says it already on the CV ("Experiments" for
+      // "experimentation", "Prioritize" for "able to prioritize") is enough.
+      const longest = m[0].replace(/^excellent /i, '');
+      if (!have(longest) && !shownElsewhere(longest)) {
+        // A shorter form sits in Skills as an item of its own: it becomes
+        // the ad's full wording (Jobscan wants "Able to prioritize").
+        const short = all.map((x) => x[0].replace(/^(?:excellent|able to) /i, '')).find((w) => w.length < longest.length && longest.toLowerCase().endsWith(' ' + w.toLowerCase()) && have(w));
+        if (short) { upgrade.push([short, longest.charAt(0).toUpperCase() + longest.slice(1).toLowerCase()]); continue; }
+      }
+      if (all.some((x) => have(x[0].replace(/^(?:excellent|able to) /i, '')) || shownElsewhere(x[0].replace(/^excellent /i, '')))) continue;
+      if (r.ad.test(skills) || r.ad.test(added.join('\n'))) continue;
+      // Proof only when the caller asks for the old rule.
+      if (o.needProof && (!r.proof || !r.proof.test(work))) continue;
       const words = m[0].replace(/^excellent /i, '');
-      const label = r.as ? r.as(words.charAt(0).toUpperCase() + words.slice(1).toLowerCase()) : words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
+      // "ETL", not "Etl": a word the ad writes in capitals keeps them.
+      const cased = words.split(' ').map((w, i) => (/^[A-Z0-9\/&]{2,6}$/.test(w) ? w : i === 0 ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase())).join(' ');
+      const label = r.as ? r.as(cased) : cased;
       // Already shown in the CV in the posting's own words: nothing to add.
-      if (have(words) || have(label) || new RegExp('\\b' + words.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '\\b', 'i').test(work.split('\n').slice(0, at).join('\n'))) continue;
+      if (have(words) || have(label) || shownElsewhere(words)) continue;
       added.push(label);
     }
-    if (!added.length) return { text, added };
+    const tools = [];
+    if (!o.needProof) {
+      for (const t of adTools(ad, o.company)) {
+        if (added.length + tools.length >= cap) break;
+        if (have(t) || tools.includes(t) || shownElsewhere(t)) continue;
+        // "Statistics" next to "Statistical analysis": the same skill twice.
+        const st = stem(t);
+        if (st.length >= 5 && added.concat(tools).some((a) => stem(a) === st)) continue;
+        tools.push(t);
+      }
+    }
+    if (!added.length && !tools.length && !upgrade.length) return { text, added };
     const out = lines.slice();
+    for (const [short, full] of upgrade) {
+      const re = new RegExp('(^\\s*[^:]{1,40}:\\s*(?:[^,]*,\\s*)*?)' + short.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&') + '(?=\\s*(?:,|$))', 'i');
+      for (let i = at + 1; i < end; i++) if (re.test(out[i])) { out[i] = out[i].replace(re, (_, pre) => pre + full); added.push(full); break; }
+    }
+    if (tools.length) {
+      // On the last tools row, else a row of their own.
+      let row = -1;
+      for (let i = at + 1; i < end; i++) if (/^\s*(?:tools|technical|technologies|tools & technologies)[^:]{0,30}:/i.test(out[i])) row = i;
+      if (row >= 0) out[row] = out[row].replace(/[,\s]+$/, '') + ', ' + tools.join(', ');
+      else { out.splice(end, 0, 'Tools & technologies: ' + tools.join(', ')); end++; }
+    }
+    const fresh = added.filter((a) => !upgrade.some((u) => u[1] === a));
+    if (!fresh.length) return { text: out.join('\n'), added: added.concat(tools) };
     const meth = out.slice(at + 1, end).findIndex((l) => /^\s*(?:methods|professional skills|soft skills|methods & professional skills)\b[^:]*:/i.test(l));
     if (meth >= 0) {
       const i = at + 1 + meth;
-      out[i] = out[i].replace(/[,\s]+$/, '') + (/:\s*$/.test(out[i]) ? ' ' : ', ') + added.join(', ');
+      out[i] = out[i].replace(/[,\s]+$/, '') + (/:\s*$/.test(out[i]) ? ' ' : ', ') + fresh.join(', ');
     } else {
-      out.splice(end, 0, 'Methods & professional skills: ' + added.join(', '));
+      out.splice(end, 0, 'Methods & professional skills: ' + fresh.join(', '));
     }
-    return { text: out.join('\n'), added };
+    return { text: out.join('\n'), added: added.concat(tools) };
   }
 
   // ── THE SKILLS SECTION, READ LAST (Terzo CV, 25 Nov) ─────────────────
@@ -4326,7 +4443,7 @@
     return { cv: out.join('\n'), letter: letterOut, notes };
   }
 
-  const api = { adPhrases, AD_PHRASES, lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { adPhrases, AD_PHRASES, adTools, lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

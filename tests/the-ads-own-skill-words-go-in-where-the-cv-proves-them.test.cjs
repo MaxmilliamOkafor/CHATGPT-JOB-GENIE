@@ -7,6 +7,9 @@
 // prioritize) were missing although the CV showed the work behind them.
 // With both fixed the same CV scored 81%. Nothing the CV cannot back is
 // added: code review, Databricks, Mathematics, Economics stay out.
+// Since Max's Jobscan exception (17 Dec 2026) the proof rule runs only
+// when a caller asks for it (needProof); see
+// the-ads-hard-and-soft-skills-go-in-without-proof.test.cjs.
 let PASS = 0, FAIL = 0;
 const t = (n, c, x) => { c ? PASS++ : FAIL++; console.log((c ? '  PASS  ' : '  FAIL  ') + n + (c ? '' : '\n           >> ' + x)); };
 const path = require('path');
@@ -26,17 +29,17 @@ const cv = [
   '- Presented the findings to the risk committee and met every deadline.',
   '', 'TECHNICAL SKILLS', 'Tools & technologies: Python, SQL, Tableau', '', 'EDUCATION', 'BSc Computer Science',
 ].join('\n');
-const r = P.adPhrases(cv, { posting: ad });
+const r = P.adPhrases(cv, { posting: ad, needProof: true });
 const want = ['Version control (Git)', 'Data quality', 'Experiments', 'Statistics', 'Written and verbal communication skills', 'Analytical', 'Able to prioritize', 'Leadership', 'Mentoring', 'Coaching'];
 for (const w of want) t('added: ' + w, r.added.includes(w), r.added.join(' | '));
 for (const w of ['Code review', 'Databricks', 'Mathematics', 'Economics']) t('not backed, not added: ' + w, !r.added.some((a) => a.toLowerCase() === w.toLowerCase()), r.added.join(' | '));
 t('they sit in Skills, under its own line', /^Methods & professional skills: Version control \(Git\)/m.test(r.text) && r.text.indexOf('Methods &') < r.text.indexOf('EDUCATION'), r.text);
 t('nothing else in the CV changes', r.text.replace(/\nMethods & professional skills:[^\n]*/, '') === cv, '');
-const lonely = P.adPhrases(cv.replace(/GitHub/g, 'the repo'), { posting: ad });
+const lonely = P.adPhrases(cv.replace(/GitHub/g, 'the repo'), { posting: ad, needProof: true });
 t('no Git in the work: no "version control"', !lonely.added.some((a) => /version control/i.test(a)), lonely.added.join(' | '));
-t('a Skills list alone proves nothing', !P.adPhrases(cv.replace('Python, SQL, Tableau', 'Python, SQL, Tableau, Databricks, Code review').replace(/GitHub/g, 'the repo'), { posting: ad }).added.some((a) => /version control/i.test(a)), '');
-t('no posting: CV unchanged', P.adPhrases(cv, { posting: '' }).text === cv, '');
-t('run twice: added once', P.adPhrases(r.text, { posting: ad }).added.length === 0, P.adPhrases(r.text, { posting: ad }).added.join(' | '));
+t('a Skills list alone proves nothing', !P.adPhrases(cv.replace('Python, SQL, Tableau', 'Python, SQL, Tableau, Databricks, Code review').replace(/GitHub/g, 'the repo'), { posting: ad, needProof: true }).added.some((a) => /version control/i.test(a)), '');
+t('no posting: CV unchanged', P.adPhrases(cv, { posting: '', needProof: true }).text === cv, '');
+t('run twice: added once', P.adPhrases(r.text, { posting: ad, needProof: true }).added.length === 0, P.adPhrases(r.text, { posting: ad, needProof: true }).added.join(' | '));
 // The header with no city gets yours.
 const loc = R.ensureTruthfulLocation(cv, 'Dublin, Ireland', 'Dublin, Ireland', 'Ireland', {});
 t('a header with no city gets yours first', loc.text.split('\n')[2].startsWith('Dublin, Ireland  |  +353'), loc.text.split('\n')[2]);

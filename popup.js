@@ -1766,8 +1766,6 @@ class ATSTailor {
             try { g.cv = CvPolish.yourToolsStay(g.cv, { experience: exp, baseCv: typeof p.base_cv === 'string' ? p.base_cv : '', asked }); } catch (e) {}
           }
           try { g.cv = CvPolish.skillsARecruiterReads(g.cv, { profileText: profileText.length > 200 ? profileText : '', keep: asked }); } catch (e) {}
-          // The ad's own skill words, where the CV's work proves them (17 Dec 2026).
-          if (CvPolish.adPhrases) { try { g.cv = CvPolish.adPhrases(g.cv, { posting: jdText || '' }).text; } catch (e) {} }
         }
         // THE LAST WORD BEFORE THE FILE IS BUILT (3 Dec): a rewrite that lost
         // one of your figures goes back to your wording, the bullets that
@@ -1795,6 +1793,9 @@ class ATSTailor {
             }
           } catch (e) { console.warn('[ATS Tailor] 100% top-up skipped:', e && e.message); }
         }
+        // The ad's own hard and soft skills, last, so no later pass takes
+        // them off (Max, 17 Dec 2026: the Jobscan exception).
+        if (g.cv && CvPolish.adPhrases) { try { g.cv = CvPolish.adPhrases(g.cv, { posting: jdText || '', company: this._employerName() }).text; } catch (e) {} }
         if (g.coverLetter) {
           const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
           const loc = [p.city, p.country].filter(Boolean).join(', ') || p.location || '';
