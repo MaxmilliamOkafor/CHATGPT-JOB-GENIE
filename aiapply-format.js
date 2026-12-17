@@ -292,6 +292,16 @@
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   // "01/2023 to Present" -> "Jan 2023 \x96 Present" (an en dash in WinAnsi)
   // "01/2023 to Present" -> "01/2023 \x96 Present": one date format throughout.
+  // The employer on a role line by its full company name (Max, 17 Dec 2026:
+  // "what you recommend"): ATS checkers such as Atom's "Employers are
+  // identifiable" fail a bare "Meta", "Accenture" or "Citi" and pass the
+  // registered name. Only the role line changes; the summary, bullets and
+  // letter keep the short name a person uses.
+  const FULL_CO = { 'meta': 'Meta Platforms, Inc.', 'accenture': 'Accenture plc', 'citi': 'Citigroup (Citi)', 'citibank': 'Citigroup (Citi)' };
+  function fullCo(c) {
+    const k = String(c || '').trim();
+    return FULL_CO[k.toLowerCase()] || k;
+  }
   function numDates(s) {
     if (!s) return '';
     return dates(s).split(' to ').map((p) => p.trim()).join(' \x96 ');
@@ -461,7 +471,7 @@
         blocks(body).forEach((b, n) => {
           const r = roleOf(b);
           if (n) c.y += F.role;
-          roleLine(r.role, r.company, r.when ? wordDates(r.when) : '');
+          roleLine(r.role, fullCo(r.company), r.when ? wordDates(r.when) : '');
           curRole = [r.role, r.company].filter(Boolean).join(' \xB7 ');
           r.bullets.forEach(bullet);
           curRole = '';
@@ -655,7 +665,7 @@
         heading('PROFESSIONAL EXPERIENCE');
         blocks(body).forEach((b, n) => {
           const r = roleOf(b);
-          const left = [r.role, r.company].filter(Boolean).join(' | ');
+          const left = [r.role, fullCo(r.company)].filter(Boolean).join(' | ');
           if (n) c.y += 8;
           roleLine(left, r.when);
           c.y += 9;
@@ -954,7 +964,7 @@
           // The months LinkedIn shows (Max, 8 Dec 2026), written "01/2023 –
           // Present": with "May 2019" beside "Jan 2023" ATS checkers read two
           // date formats ("May" is a full month name), Atom's check, 17 Dec 2026.
-          twoSided([r.role, r.company].filter(Boolean).join(' | '), '', r.when ? numDates(r.when) : '');
+          twoSided([r.role, fullCo(r.company)].filter(Boolean).join(' | '), '', r.when ? numDates(r.when) : '');
           c.y += LEAD * 0.7;
           curRole = [r.role, r.company].filter(Boolean).join(' | ');
           r.bullets.forEach((x) => bullet(x));
