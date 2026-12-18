@@ -1797,7 +1797,8 @@ class ATSTailor {
         // them off (Max, 17 Dec 2026: the Jobscan exception).
         if (g.cv && CvPolish.adPhrases) { try { g.cv = CvPolish.adPhrases(g.cv, { posting: jdText || '', company: this._employerName() }).text; } catch (e) {} }
         // The headline: the job title and the ad's top tools your work shows.
-        if (g.cv && CvPolish.headlineTools) { try { g.cv = CvPolish.headlineTools(g.cv, { posting: jdText || '', company: this._employerName() }).text; } catch (e) {} }
+        // The headline is the ad's title alone, as the hosted step writes it (18 Dec 2026):
+        // no tools appended ("Senior Data Scientist – SQL & Python").
         // 95-100% on Jobscan (Max, 17 Dec 2026): the ad's title opens the summary, the ad's words as often as it uses them, under 1,000 words.
         if (g.cv && CvPolish.jobscanFit) { try { const pf = this._cachedProfile || this.profileInfo || {}; g.cv = CvPolish.jobscanFit(g.cv, { posting: jdText || '', jobTitle: (this.currentJob && this.currentJob.title) || '', company: this._employerName(), address: pf.address || '' }).text; } catch (e) {} }
         if (g.coverLetter) {

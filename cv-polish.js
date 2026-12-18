@@ -4613,7 +4613,11 @@
   const jfNoPlace = (t) => String(t || '').replace(JF_PLACE, ' ').replace(JF_DASH_PLACE, '').replace(/,(?=[A-Za-z])/g, ', ').replace(/\s{2,}/g, ' ').trim();
   // "Data modeling" and "Data Modelling" are one skill in two spellings.
   const jfSpellKey = (t) => String(t || '').toLowerCase().replace(/elling\b/g, 'eling').replace(/elled\b/g, 'eled').replace(/is(ation|e|ed|ing)\b/g, 'iz$1').replace(/our\b/g, 'or').replace(/[\s-]+/g, ' ').trim();
-  const JF_DASH_PLACE = /\s+[-–—]\s+(?:remote|hybrid|dublin|london|ireland|uk|us|usa|emea|new york|san francisco|berlin|paris|amsterdam|toronto|singapore|sydney|europe)(?:,\s*[A-Za-z ]+)?(?=\s+[–—|]|$)/i;
+  // A sales territory is part of the job ("Customer Success Manager II - EMEA",
+  // Tines, 18 Dec 2026: Jobscan reported the title missing once "- EMEA" was
+  // cut). Cities and work modes are not.
+  const JF_TERRITORY = /\s+[-–—]\s+(?:EMEA|APAC|APJ|LATAM|AMER|Americas|North America|Europe|DACH|Nordics|Benelux|UK&I|UKI|CEE|MENA)$/i;
+  const JF_DASH_PLACE = /\s+[-–—]\s+(?:remote|hybrid|dublin|london|ireland|uk|us|usa|new york|san francisco|berlin|paris|amsterdam|toronto|singapore|sydney)(?:,\s*[A-Za-z ]+)?(?=\s+[–—|]|$)/i;
   const JF_PLACE = /\s*\((?=[^)]*(?:,|\b(?:remote|hybrid|on-?site|in-?office|uk|us|usa|emea|apac|ireland|london|dublin|united|europe|anywhere)\b))[^)]{2,60}\)/i;
   const jfEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // Short all-capital terms (AI, SaaS, GTM) count case-sensitively.
@@ -4778,7 +4782,23 @@
     // no part of the title (Figma, 17 Dec 2026).
     if (lines[first + 1]) lines[first + 1] = jfNoPlace(lines[first + 1]);
     const headline = String(lines[first + 1] || '').trim();
-    const adTitle = jfNoPlace(String(o.jobTitle || '').trim()) || headline.split(/\s+[|–—]\s+/)[0];
+    let adTitle = jfNoPlace(String(o.jobTitle || '').trim()) || headline.split(/\s+[|–—]\s+/)[0];
+    // The headline lost the ad's territory upstream ("Customer Success Manager
+    // II" for "... II - EMEA"): it gets it back, as Jobscan reads the title.
+    if (JF_TERRITORY.test(adTitle) && headline && adTitle.toLowerCase() !== headline.toLowerCase() && adTitle.toLowerCase().startsWith(headline.toLowerCase())) {
+      lines[first + 1] = lines[first + 1].replace(headline, adTitle);
+      changes.push('headline keeps the territory');
+    }
+    // The headline is the ad's title alone: tools appended upstream ("Senior
+    // Data Scientist – SQL & Python") go, as the hosted step writes it.
+    {
+      const hNow = String(lines[first + 1] || '').trim();
+      const core = adTitle.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s{2,}/g, ' ').trim();
+      if (core && hNow.toLowerCase().startsWith(core.toLowerCase()) && /^\s+[–—]\s+\S/.test(hNow.slice(core.length))) {
+        lines[first + 1] = lines[first + 1].replace(hNow, core);
+        changes.push('headline is the title alone');
+      }
+    }
     // The ad's words this CV already shows (Skills rows and tools), counted.
     const sk = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
     const items = [];
@@ -4840,7 +4860,7 @@
         const initials = (t) => t.split(/[\s-]+/).map((w) => w.charAt(0)).join('').toUpperCase();
         // Nouns only: "Brings analytical" does not read, nor a hyphenated
         // adjective ("Brings cross-functional", "customer-facing", 18 Dec 2026).
-        const all = need().filter((x) => !jfRe(x.t, '').test(sum) && !/^[A-Za-z-]+(?:al|ous|ive|ible|able|ic|ed|ful)$/i.test(x.t) && !/^[a-z]+-[a-z]+ing$/i.test(x.t)).map((x) => x.t);
+        const all = need().filter((x) => !jfRe(x.t, '').test(sum) && !/^[A-Za-z-]+(?:al|ous|ive|ible|able|ic|ed|ful)$/i.test(x.t) && !/^[a-z]+-[a-z]+ing$/i.test(x.t) && !/^[a-z]+-(?:driven|oriented|focused|based|minded|facing|centric|first|led|level|scale)$/i.test(x.t)).map((x) => x.t);
         // One form of a word: "go-to-market" or "GTM", never both.
         // No tools and no traits in the sentence (Atom, 17 Dec 2026: "Brings
         // collaboration, analytics, dagster, growth mindset..." read as an
@@ -4865,7 +4885,8 @@
         {
           const bul = lines.filter((l) => JF_BUL.test(l)).join('\n');
           const firm = String(o.company || '').trim().toLowerCase();
-          const tl = adTools(ad, o.company).filter((t) => t.toLowerCase() !== firm && !/^(?:AI|ML|GenAI|Git|Excel|Office|Make)$/i.test(t))
+          // Tools, not fields: "working with Data Science, SQL and Python" (Monzo, 18 Dec 2026).
+          const tl = adTools(ad, o.company).filter((t) => t.toLowerCase() !== firm && !/^(?:AI|ML|GenAI|Git|Excel|Office|Make)$/i.test(t) && (/^\S+$/.test(t) || taxTool(t)) && !/^(?:data science|machine learning|statistics|analytics|data analysis|software engineering|data engineering)$/i.test(t))
             .map((t, n) => ({ t, c: jfCount(ad, t), n })).filter((x) => x.c >= 1 && new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(x.t) + '(?![A-Za-z0-9+#])', 'i').test(bul))
             .sort((a, b) => b.c - a.c || a.n - b.n).slice(0, 3).map((x) => x.t);
           // Only tools his bullets prove: earlier steps may already have put the
@@ -4875,6 +4896,13 @@
           const nowAd = nowW.split(/,\s*|\s+and\s+/).some((w) => w.trim() && jfCount(ad, w.trim()) > 0);
           if (tl.length >= 2 || (tl.length === 1 && !nowAd))
             sum = sum.replace(/(years? of experience[^.]*?, working with )([^.]+?)\./, (m0, a) => a + andJoin(tl) + '.');
+          // No tool of the ad's at work in his bullets, and the ones there now are
+          // none of the ad's ("Python, SQL and Tableau" on a Tines CSM CV, 18 Dec
+          // 2026): the clause goes rather than claim tools the job never asks for.
+          else if (!tl.length && nowW && !nowAd) {
+            sum = sum.replace(/, working with [^.]+\./, '.');
+            changes.push('no tools the ad never names');
+          }
         }
         // The proof sentence is the work closest to this ad: the dementia
         // product led a Customer Success Manager CV (Stripe, 17 Dec 2026).

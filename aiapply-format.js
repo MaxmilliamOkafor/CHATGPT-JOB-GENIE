@@ -1208,7 +1208,7 @@
   // "Engineer , European Sovereign Cloud" (stray space), "| Dublin",
   // "- IRELAND", "(m/f/d)", "(12 Month Fixed Term Contract)".
   const TITLE_PLACE = new RegExp('\\s*[|–—-]\\s*(?:' + ['dublin', 'cork', 'galway', 'limerick', 'waterford', 'belfast', 'london',
-    'ireland', 'uk', 'united kingdom', 'emea', 'europe', 'eu', 'remote', 'hybrid', 'on-?site', 'germany', 'berlin', 'munich',
+    'ireland', 'uk', 'united kingdom', 'eu', 'remote', 'hybrid', 'on-?site', 'germany', 'berlin', 'munich',
     'france', 'paris', 'spain', 'madrid', 'barcelona', 'netherlands', 'amsterdam', 'poland', 'portugal', 'lisbon', 'usa', 'us',
     'new york', 'san francisco', 'canada', 'toronto', 'india', 'singapore', 'dubai', 'worldwide', 'global'].join('|') +
     ')(?:\\s*,\\s*[a-z ]+)?\\s*$', 'i');

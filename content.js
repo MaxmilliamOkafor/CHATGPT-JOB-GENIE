@@ -3450,7 +3450,8 @@ var JD_MAX_CHARS = 20000;
           if (cvTextOut && CvPolish.skillsARecruiterReads) cvTextOut = CvPolish.skillsARecruiterReads(cvTextOut, {});
           // The ad's own hard and soft skills (Max, 17 Dec 2026: the Jobscan exception).
           if (cvTextOut && CvPolish.adPhrases) { try { cvTextOut = CvPolish.adPhrases(cvTextOut, { posting: (jobInfo && jobInfo.description) || '', company: (jobInfo && jobInfo.company) || '' }).text; } catch (e) {} }
-          if (cvTextOut && CvPolish.headlineTools) { try { cvTextOut = CvPolish.headlineTools(cvTextOut, { posting: (jobInfo && jobInfo.description) || '', company: (jobInfo && jobInfo.company) || '' }).text; } catch (e) {} }
+          // The headline is the ad's title alone, as the hosted step writes it (18 Dec 2026):
+          // no tools appended ("Senior Data Scientist – SQL & Python").
           // Certificates, Languages and Projects stay, as on AI Apply's CVs (11 Dec 2026).
           if (cvTextOut && typeof AiApplyFormat !== 'undefined' && AiApplyFormat.keepSections) { try { cvTextOut = AiApplyFormat.keepSections(cvTextOut, typeof p.base_cv === 'string' ? p.base_cv : ''); } catch (e) {} }
           // 95-100% on Jobscan (Max, 17 Dec 2026): the ad's title opens the summary, the ad's words as often as it uses them, under 1,000 words.
