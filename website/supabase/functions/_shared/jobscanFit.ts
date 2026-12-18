@@ -1,7 +1,7 @@
 // @ts-nocheck
 // deno-lint-ignore-file
 // Jobscan fit (18 Dec 2026): the extension's jobscanFit and adTools
-// (cv-polish.js 3.13.45) carried to the server so a hosted CV reads the same
+// (cv-polish.js 3.13.47) carried to the server so a hosted CV reads the same
 // as one the extension tailors. Pure and text-in, text-out: the CV is the
 // plain text tailoring already returns (name, headline, contact row,
 // SUMMARY, EXPERIENCE with "Company<TAB>Place / Title / dates / - bullets",
@@ -178,6 +178,32 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
     if (tl.length >= 2 || (tl.length === 1 && !nowAd))
       return sum.replace(/(years? of experience[^.]*?, working with )([^.]+?)\./, (m0, a) => a + jfAndJoin(tl) + '.');
     return sum;
+  }
+  const JF_PAST = { own: 'owned', manage: 'managed', maintain: 'maintained', operate: 'operated', support: 'supported', run: 'ran', lead: 'led' };
+  // "<current title> with N+ years of experience at A, B and C, working with
+  // Python, SQL and Tableau." from the role lines ("Meta<TAB>Dublin" / title /
+  // "Jan 2023 - Present", or "Title | Employer 01/2023 – Present").
+  function jfSeedOpener(lines, sec) {
+    const DATE = /^\s*((?:[A-Z][a-z]{2,8}\.?\s+|\d{1,2}\/)?(\d{4}))\s*(?:[-–—]|to)\s*(?:Present|Current|Now|(?:[A-Z][a-z]{2,8}\.?\s+|\d{1,2}\/)?\d{4})\s*$/i;
+    const shortCo = (c) => { const p = /\(([^)]+)\)\s*$/.exec(c); return (p ? p[1] : c).replace(/\s+Platforms\b/, '').replace(/,?\s+(?:Inc\.?|plc|LLC|Ltd\.?|Limited|GmbH|S\.?A\.?)$/i, '').trim(); };
+    const roles = []; let firstYear = 9999;
+    lines.forEach((l, n) => {
+      if (!/EXPERIENCE|EMPLOYMENT/i.test(sec[n] || '')) return;
+      let d = DATE.exec(l); let title = '', co = '';
+      if (d && n >= 2) { title = String(lines[n - 1] || '').trim(); co = String(lines[n - 2] || '').split('\t')[0].trim(); }
+      else {
+        const m = /^\s*([^|\t]+?)\s+\|\s+(.+?)\s+((?:[A-Z][a-z]{2,8}\.?\s+|\d{1,2}\/)?\d{4}\s*[-–—]\s*\S.*)$/.exec(l);
+        if (!m) return; d = DATE.exec(m[3]); if (!d) return; title = m[1].trim(); co = m[2].trim();
+      }
+      if (!title || !co || /^[-•●▪◦*]/.test(title) || title.split(/\s+/).length > 7) return;
+      firstYear = Math.min(firstYear, +d[2]);
+      roles.push({ title, co: shortCo(co) });
+    });
+    if (!roles.length || firstYear > 3000) return '';
+    const years = Math.max(1, new Date().getFullYear() - firstYear);
+    const cos = roles.map((r) => r.co).filter((c, k, a) => c && a.indexOf(c) === k);
+    const join = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
+    return roles[0].title + ' with ' + years + '+ years of experience at ' + join(cos) + ', working with Python, SQL and Tableau.';
   }
   function jfHeldTitles(lines) {
     const out = []; let sec = '';
@@ -432,7 +458,15 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
     if (sumAt >= 0) {
       let end = sumAt + 1; while (end < lines.length && !isHead(lines[end])) end++;
       const para = lines.slice(sumAt + 1, end).join(' ').replace(/\s+/g, ' ').trim();
-      const m = /^(.+?)\s+with\s+(\d+\+?\s+years?\b[^.]*\.)\s*/i.exec(para);
+      // 3.13.47: a summary that comes back without its opening sentence
+      // ("Background in software engineering. Rebuilt the PySpark...") is rebuilt
+      // from the CV's own roles: current title, years since the first role, employers.
+      let ptxt = para;
+      if (!/^(.+?)\s+with\s+\d+\+?\s+years?\s+of\s+experience\s+at\b/i.test(para)) {
+        const seed = jfSeedOpener(lines, secOf());
+        if (seed) ptxt = seed;
+      }
+      const m = /^(.+?)\s+with\s+(\d+\+?\s+years?\b[^.]*\.)\s*/i.exec(ptxt);
       if (m) {
         const heldTitles = jfHeldTitles(lines);
         const holds = (t) => heldTitles.some((x) => x.toLowerCase().includes(t.toLowerCase()));
@@ -448,15 +482,17 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
           const core = (t) => t.toLowerCase().replace(/^(?:(?:senior|junior|intermediate|associate|lead|staff|principal|sr\.?|jr\.?)\s+)+/, '');
           if (alt && !core(alt).includes(core(lead)) && !core(lead).includes(core(alt)) && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(lead) && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(adTitle) && JF_HELD.some((pair) => pair[0].test(alt) && jfBacked(pair, heldTitles)) && lead.split(/\s+/).length <= 4) lead = lead + ' and ' + alt;
         }
-        const rest = para.slice(m[0].length).trim();
+        const rest = ptxt.slice(m[0].length).trim();
         // Keep the first proof sentence only when no bullet already says it.
         const work = lines.filter((l) => JF_BUL.test(l)).join(' ').toLowerCase();
         const sents = rest.split(/(?<=\.)\s+/).filter(Boolean);
-        const keep = sents.filter((s) => { const k = s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/).slice(0, 7).join(' '); return k.length > 10 && !work.replace(/[^a-z0-9 ]+/g, ' ').includes(k); }).slice(0, 1);
-        // Server summaries are built from the bullets themselves, so the test
-        // above can leave no proof sentence: the first one then stays and the
-        // best-fit step below may replace it. A summary is never the opener alone.
-        if (!keep.length && sents.length) keep.push(sents.find((x) => !/^Brings /.test(x)) || sents[0]);
+        const keep = sents.filter((s) => !/^Brings /.test(s)).filter((s) => { const k = s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/).slice(0, 7).join(' '); return k.length > 10 && !work.replace(/[^a-z0-9 ]+/g, ' ').includes(k); }).slice(0, 1);
+        // A summary is never the opener alone: when no sentence of its own is
+        // left, the placeholder holds the place and the best-fitting bullet's
+        // first clause fills it below. It never survives, a whole bullet is
+        // never kept, and an old "Brings" sentence never stands in for proof.
+        const JF_HOLD = 'Proof to follow.';
+        if (!keep.length) keep.push(JF_HOLD);
         let sum = lead + ' with ' + m[2].trim() + (keep.length ? ' ' + keep.join(' ') : '');
         const initials = (t) => t.split(/[\s-]+/).map((w) => w.charAt(0)).join('').toUpperCase();
         // Nouns only: "Brings analytical" does not read (server: nor a hyphenated
@@ -471,7 +507,9 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
         const trait = /\b(?:mindset|attitude|passion|passionate|curiosity|self-starter|hungry|grit|humble|growth)\b/i;
         const taxTool = (t) => { try { const T = root.KeywordTaxonomy; return !!(T && T.categoryOf && AD_TOOL_KIND.has(T.categoryOf(t))); } catch (e) { return false; } };
         const left = all.filter((t, k) => !(/^[A-Z]{2,5}$/.test(t) && all.some((u, j) => j !== k && /\s|-/.test(u) && initials(u) === t)))
-          .filter((t) => !isTool(t) && !taxTool(t) && !trait.test(t)).slice(0, 4);
+          .filter((t) => !isTool(t) && !taxTool(t) && !trait.test(t))
+          // Nouns, not tasks: "Brings ... solve complex problems".
+          .filter((t) => !/^(?:solve|build|drive|manage|lead|deliver|work|create|develop|evaluate|identify|ensure|support|help|own|partner|collaborate|communicate|influence)\b/i.test(t)).slice(0, 4);
         const shortTitle = adTitle.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
         const andJoin = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
         const low = (t) => (/^[A-Z]{2,}|^[A-Z][a-z]*[A-Z]/.test(t) || /^(?:Customer Success)$/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1));
@@ -510,8 +548,11 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
             });
             // The words the summary will keep: the first clause, or two when
             // the figure is in the second.
-            const clauseOf = (b) => { const parts = b.replace(/\.$/, '').split(/,\s+(?=[a-z])/); let cl = parts[0]; if (!/\d/.test(cl) && parts[1] && /\d/.test(parts[1]) && (cl + ', ' + parts[1]).split(/\s+/).length <= 34) cl += ', ' + parts[1]; return cl; };
-            const best = cand.map((x, k) => ({ x, k, f: fitOf(clauseOf(x.b)) + (/\d/.test(clauseOf(x.b)) ? 3 : 0) })).sort((a, b) => b.f - a.f || a.k - b.k)[0];
+            const clauseOf = (b) => { const parts = String(b).split(/(?<=[A-Za-z0-9)])\.\s+(?=[A-Z])/)[0].replace(/\.$/, '').split(/,\s+(?=[a-z])/); let cl = parts[0]; if (!/\d/.test(cl) && parts[1] && /\d/.test(parts[1]) && (cl + ', ' + parts[1]).split(/\s+/).length <= 34) cl += ', ' + parts[1]; return cl; };
+            // The best bullet whose clause reads as a sentence (7+ words).
+            const ranked = cand.map((x, k) => ({ x, k, f: fitOf(clauseOf(x.b)) + (/\d/.test(clauseOf(x.b)) ? 3 : 0) })).sort((a, b) => b.f - a.f || a.k - b.k);
+            const best = ranked.find((r) => clauseOf(r.x.b).split(/\s+/).length >= 7) || ranked[0];
+            const held = sents[pi] === JF_HOLD;
             // An AI or machine learning ad keeps the AI proof he already leads with.
             const aiAd = jfAiCount(ad) >= 6 && /\b(?:AI|NLP|machine learning)\b/.test(sents[pi]);
             // An AI or machine learning ad whose summary does not lead with the
@@ -526,16 +567,17 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
               sents[pi] = (aiBest.co ? 'At ' + aiBest.co + ', ' + cl.charAt(0).toLowerCase() + cl.slice(1) : cl) + '.';
               sum = sents.join(' ');
             } else
-            if (best && !aiAd && best.f > fitOf(sents[pi]) * 1.25 + 2) {
+            if (best && !aiAd && (held || best.f > fitOf(sents[pi]) * 1.25 + 2)) {
               const cl = clauseOf(best.x.b);
-              if (cl.split(/\s+/).length >= 7) {
-                const verb = (cl.charAt(0).toLowerCase() + cl.slice(1)).replace(/^(\w+ed|built|led|wrote|ran) and own\b/, '$1 and owned');
+              if (held || cl.split(/\s+/).length >= 7) {
+                const verb = (cl.charAt(0).toLowerCase() + cl.slice(1)).replace(/^(\w+ed|built|led|wrote|ran) and (own|manage|maintain|operate|support|run|lead)\b/, (m0, a, v) => a + ' and ' + (JF_PAST[v] || v));
                 sents[pi] = (best.x.co ? 'At ' + best.x.co + ', ' + verb : cl) + '.';
                 sum = sents.join(' ');
               }
             }
           }
         }
+        sum = sum.replace(/\s*Proof to follow\./, '').replace(/\s+/g, ' ').trim();
         if (sum !== para) {
           lines.splice(sumAt + 1, end - sumAt - 1, sum, '');
           changes.push('summary');
@@ -552,6 +594,8 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
         for (let n = 0; n < lines.length && c < x.want; n++) {
           if (!JF_BUL.test(lines[n])) continue;
           if (!re.test(lines[n])) continue;
+          // Once per bullet: never add a word to a bullet that already says it.
+          if (jfCount(lines[n], x.t) > 0) continue;
           const next = lines[n].replace(re, to);
           if (next === lines[n] || jfCount(next, x.t) <= jfCount(lines[n], x.t)) continue;
           c += jfCount(next, x.t) - jfCount(lines[n], x.t);
@@ -711,7 +755,7 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
     // "Mentored 2 junior engineers". Same facts; ATS checks count digits
     // (Atom, 17 Dec 2026: "25% of bullets contain a figure; aim for 40%+").
     // One tense per bullet: "Built and own" reads "Built and owned".
-    lines = lines.map((l) => (JF_BUL.test(l) ? jfFigures(l).replace(/^(\s*(?:[-•●▪◦*])\s+(?:[A-Z][a-z]+ed|Built|Led|Wrote|Ran)) and own\b/, '$1 and owned') : l));
+    lines = lines.map((l) => (JF_BUL.test(l) ? jfFigures(l).replace(/^(\s*(?:[-•●▪◦*])\s+(?:[A-Z][a-z]+ed|Built|Led|Wrote|Ran)) and (own|manage|maintain|operate|support|run|lead)\b/, (m0, a, v) => a + ' and ' + (JF_PAST[v] || v)) : l));
     // A rewording can put a vowel sound after "a" ("a AI product"): fix the article.
     const out = lines.join('\n').replace(/\n{3,}/g, '\n\n')
       .replace(/\b([Aa]) (?=(?:AI|ML|NLP|API|SQL|AWS|ETL|LLM|MLOps|SaaS|[AEIOae]\w|i[mn]\w|o[bfnprtuv]\w)\b)/g, (m0, a1) => a1 + 'n ');

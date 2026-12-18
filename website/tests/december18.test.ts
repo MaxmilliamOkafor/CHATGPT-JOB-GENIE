@@ -485,3 +485,107 @@ describe('18 December second follow-up: the job\'s own work decides the summary'
     expect(summaryOf(fit(jd('openai-applied-ai-architect'), 'Applied AI Architect', 'OpenAI').cv)).toMatch(/AI and NLP systems for early dementia detection/);
   });
 });
+
+// Third follow-up (extension 3.13.47). The CV texts in fixtures/live-18dec are
+// what the hosted step returned in five live runs, before the last step.
+describe('18 December third follow-up: the summary always opens and proves', () => {
+  const live = (name: string) => readFileSync(join(FX, 'live-18dec', `${name}.txt`), 'utf8');
+  const run = (cvFile: string, adFile: string, jobTitle: string, company: string) => { const cv = live(cvFile); return december18Cv(cv, { posting: jd(adFile), jobTitle, company, address: ADDRESS, profileText: cv }); };
+  const OPENER = /^[A-Z][^.]* with 9\+ years of experience at Meta, Solim Health, Accenture and Citi\b/;
+  const PROOF = /\. At (?:Meta|Citi|Accenture|Solim Health), [a-z]/;
+  const skillsText = (cv: string) => cv.split(/\n(?:LANGUAGES|CERTIFICATIONS|CERTIFICATES|EDUCATION)\b/)[0].split(/^[A-Z &]*SKILLS[A-Z &]*$/m).slice(1).join(' ');
+
+  const tines = run('tines-cv-from-extension', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines');
+  test('Tines: a summary with no opening sentence gets one', () => {
+    const s = summaryOf(tines.cv);
+    expect(s).toMatch(OPENER);
+    expect(s).not.toMatch(/Background in/);
+    expect(s).toMatch(PROOF);
+    expect(s).not.toMatch(/Proof to follow/);
+    expect(s).not.toMatch(/Brings[^.]*\bsolve\b/i);
+  });
+  test('Tines: the proof is one clause, never a whole copied bullet', () => {
+    const s = summaryOf(tines.cv);
+    expect(s).not.toMatch(/Rebuilt the PySpark and Presto pipeline behind impression reporting, cutting the overnight run from 6 hours to under one so the data is ready/);
+    expect(s).not.toMatch(/Replaced a 40 tab Excel reporting pack[^.]*removing the manual rebuild entirely/);
+    expect((s.match(/\bAt (?:Meta|Citi|Accenture|Solim Health), /g) || []).length).toBe(1);
+    expect(s.split(/\s+/).length).toBeLessThanOrEqual(90);
+  });
+  test('Tines: Skills hold the names Jobscan listed missing, never "Tines"', () => {
+    const cv = run('tines-cv-from-extension-3.13.46', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines').cv;
+    for (const n of ['Technical account management', 'Risk mitigation', 'Cybersecurity', 'API'])
+      expect(skillsText(cv)).toMatch(new RegExp(`(?:^|[^A-Za-z])${n}(?![A-Za-z])`, 'i'));
+    expect(skillsText(cv)).not.toMatch(/\bTines\b/);
+    expect(skillsText(tines.cv)).not.toMatch(/\bTines\b/);
+  });
+  test('Tines: the requirements sit past the old 3,000-character cut and are still read', () => {
+    const ad = jd('tines-csm-ii-emea');
+    expect(ad.indexOf('technical account management')).toBeGreaterThan(3000);
+  });
+  test('Tines: a second run changes nothing', () => {
+    const again = december18Cv(tines.cv, { posting: jd('tines-csm-ii-emea'), jobTitle: 'Customer Success Manager II - EMEA', company: 'Tines', address: ADDRESS, profileText: live('tines-cv-from-extension') });
+    expect(summaryOf(again.cv)).toBe(summaryOf(tines.cv));
+  });
+
+  const monzo = run('monzo-cv-from-extension', 'monzo-senior-data-scientist', 'Senior Data Scientist', 'Monzo').cv;
+  test('Monzo: a bullet is reworded once, in one tense', () => {
+    expect(monzo).not.toMatch(/data science data science/i);
+    expect(monzo).not.toMatch(/\b(\w+(?: \w+)?) \1\b(?! \d)/i);
+    expect(monzo).not.toMatch(/Built and manage\b/);
+    expect(monzo).not.toMatch(/^- (?:[A-Z][a-z]+ed|Built|Led|Wrote|Ran) and (?:own|manage|maintain|operate|support|run|lead)\b/m);
+    expect(summaryOf(monzo)).toMatch(/with 9\+ years of experience at Meta, Solim Health, Accenture and Citi/);
+    expect(summaryOf(monzo)).toMatch(PROOF);
+  });
+  test('one tense: "Built and manage" reads "Built and managed", for every one of the seven verbs', () => {
+    const PAST: Record<string, string> = { own: 'owned', manage: 'managed', maintain: 'maintained', operate: 'operated', support: 'supported', run: 'ran', lead: 'led' };
+    for (const [verb, past] of Object.entries(PAST)) for (const first of ['Built', 'Developed']) {
+      const cv = baseCv.replace(/^- Built and own /m, `- ${first} and ${verb} `);
+      expect(cv).toContain(`- ${first} and ${verb} Python`);
+      const out = december18Cv(cv, { posting: jd('monzo-senior-data-scientist'), jobTitle: 'Senior Data Scientist', company: 'Monzo', address: ADDRESS, profileText: cv }).cv;
+      expect(out).not.toMatch(new RegExp(`${first} and ${verb}\\b`));
+      expect(out).toMatch(new RegExp(`(?:${first}|${first.toLowerCase()}) and ${past}\\b`));
+    }
+  });
+
+  test('Contentful: one-sentence proof', () => {
+    const s = summaryOf(run('contentful-cv-from-extension', 'contentful-demo-engineer', 'Demo Engineer (f/m/d)', 'Contentful').cv);
+    expect(s).toMatch(/with 9\+ years of experience at Meta, Solim Health, Accenture and Citi/);
+    expect(s).toMatch(PROOF);
+    expect(s).not.toMatch(/It had been slow/);
+    expect(s).not.toMatch(/Proof to follow/);
+  });
+
+  test('every live CV: opener, one proof sentence, no placeholder', () => {
+    for (const [cvFile, adFile, title, company] of [
+      ['tines-cv-from-extension', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines'],
+      ['tines-cv-from-extension-3.13.46', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines'],
+      ['monzo-cv-from-extension', 'monzo-senior-data-scientist', 'Senior Data Scientist', 'Monzo'],
+      ['contentful-cv-from-extension', 'contentful-demo-engineer', 'Demo Engineer (f/m/d)', 'Contentful'],
+    ] as const) {
+      const s = summaryOf(run(cvFile, adFile, title, company).cv);
+      expect(s).toMatch(/^[A-Z][^.]* with \d+\+ years of experience at /);
+      expect(s).toMatch(PROOF);
+      expect(s).not.toMatch(/Proof to follow|Background in/);
+    }
+  });
+
+  test('the Jobscan list has 307 names, the five new ones among them', () => {
+    expect(JOBSCAN_VOCAB.length).toBe(307);
+    for (const n of ['Technical account management', 'Risk mitigation', 'Cybersecurity', 'Contact center', 'Warehousing']) expect(JOBSCAN_VOCAB).toContain(n);
+  });
+
+  test('the whole advert is read: no cut under 20,000 characters', () => {
+    const fn = (p: string) => readFileSync(join(import.meta.dir, '..', 'supabase', 'functions', p), 'utf8');
+    for (const p of ['extract-keywords-ai/index.ts', 'tailor-application/index.ts', 'tailor-application/letterSlots.ts', '_shared/fastTailoring.ts']) {
+      const cuts = [...fn(p).matchAll(/(?:description|posting|JD|jobText|sectioned\.text)[^;\n]{0,60}\.(?:substring|slice)\(0, (\d{4,})\)/gi)].map((m) => +m[1]);
+      for (const c of cuts) expect(c).toBeGreaterThanOrEqual(20000);
+      if (/fastTailoring|extract-keywords/.test(p)) expect(cuts.length).toBeGreaterThan(0);
+    }
+    const tail = 'Requirements: You have run warehousing programmes and contact center migrations.';
+    const long = `${'About the role. You will work with customers every day on their accounts. '.repeat(240)}\n${tail}`;
+    expect(long.length).toBeGreaterThan(15000);
+    const out = december18Cv(baseCv, { posting: long, jobTitle: 'Customer Success Manager', company: 'Larkfield Systems', address: ADDRESS, profileText: baseCv }).cv;
+    expect(skillsText(out)).toMatch(/Warehousing/i);
+    expect(skillsText(out)).toMatch(/Contact center/i);
+  });
+});

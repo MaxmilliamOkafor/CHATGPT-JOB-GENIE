@@ -1,0 +1,66 @@
+Demo Engineer (f/m/d)
+Dublin, Ireland
+
+About The Opportunity
+
+Demo Engineers at Contentful build the demo platform our Solution Engineers put in front of customers every day. You'll write production code for a shared platform that lets our global sales team spin up branded, industry-specific demos of Contentful in minutes, and you'll bring that work into live customer conversations alongside our Solution Engineers. This role is based in London or Dublin and is our Demo Engineering team's presence in EMEA.
+
+What To Expect?
+
+- Build and ship features for our demo platform: Next.js front ends, Contentful content models, provisioning workflows, and integrations with commerce, CRM and marketing platforms.
+
+- Own tools that let Solution Engineers customize demos themselves, such as generating a realistic product catalog for a prospect's brand in a few clicks, instead of waiting for a custom build.
+
+- Join Solution Engineers in customer demos and technical discovery, and help shape the story a demo tells for each industry and buyer.
+
+- Prototype new demo stories when Contentful ships something new, from AI agents to personalization, and turn the ones that work into reusable assets.
+
+- Write the documentation, guides and short videos that help the field adopt what you build, and bring what you hear from customers back to Product.
+
+- Work on a small team that uses AI coding tools every day, reviews each other's code, and ships on a regular release cycle.
+
+- Travel: up to 20% for customer meetings, events and team offsites.
+
+- In-office: hybrid, based in our London or Dublin office in line with the local office attendance policy.
+
+What You Need To Be Successful
+
+- 2+ years of software development experience building web applications with JavaScript or TypeScript and React (Next.js a plus).
+
+- 2+ years in a customer-facing technical role such as sales or solution engineering, solutions architecture, technical consulting or implementation.
+
+- Experience building demos, prototypes, proofs of concept or internal tools, and presenting them to technical and business audiences.
+
+- Hands-on experience with APIs and integrations: REST or GraphQL, webhooks, and third-party SaaS platforms.
+
+- Comfort with cloud and CI/CD environments (for example Vercel, AWS or GitHub Actions) and writing tests for what you ship.
+
+- Daily use of AI coding assistants, and experience building with LLM APIs.
+
+- Clear written communication: you document your work so others can use it without you.
+
+- A degree in Computer Science or a related field, or equivalent practical experience.
+
+- Nice to have: experience with Contentful or another headless CMS, Salesforce (CRM, Agentforce, Marketing Cloud), or e-commerce platforms such as Shopify or commercetools.
+
+More details about our company benefits can be found at the following link: https://www.salesforcebenefits.com.
+
+Contentful is now officially part of Salesforce.
+
+Unleash Your Potential
+
+When you join Salesforce, you’ll be limitless in all areas of your life. Our benefits and resources support you to find balance and be your best, and our AI agents accelerate your impact so you can do your best. Together, we’ll bring the power of Agentforce to organizations of all sizes and deliver amazing experiences that customers love. Apply today to not only shape the future — but to redefine what’s possible — for yourself, for AI, and the world.
+
+More details about company benefits can be found at the following link: https://www.salesforcebenefits.com
+
+If you need reasonable accommodations at any point during the application or interview process, please let your Recruiter know.
+
+Equal Opportunity Statement
+
+Salesforce is an equal opportunity employer and maintains a policy of non-discrimination with all employees and applicants for employment. What does that mean exactly? It means that at Salesforce, we believe in equality for all. And we believe we can lead the path to equality in part by creating a workplace that’s inclusive, and free from discrimination.
+
+Know your rights: workplace discrimination is illegal. Any employee or potential employee will be assessed on the basis of merit, competence and qualifications – without regard to race, religion, color, national origin, sex, sexual orientation, gender expression or identity, transgender status, age, disability, veteran or marital status, political viewpoint, or other classifications protected by law. This policy applies to current and prospective employees, no matter where they are in their Salesforce employment journey. It also applies to recruiting, hiring, job assignment, compensation, promotion, benefits, training, assessment of job performance, discipline, termination, and everything in between. Recruiting, hiring, and promotion decisions at Salesforce are fair and based on merit. The same goes for compensation, benefits, promotions, transfers, reduction in workforce, recall, training, and education.
+
+Please be aware of scammers who may fraudulently claim to be from Contentful. These types of fraud can occur through copycat websites, fake email addresses claiming to be from our company, or social media. We do not ask for your personal information, such as bank account numbers, identification numbers, etc., through social media or chat-based apps, nor do we request or send money to purchase business equipment. If you suspect fraud, please report it to your local authorities and contact us at security@contentful.com with any information you may have.
+
+By clicking “Apply for this job,” I acknowledge that I have read the “Contentful’s Candidate Privacy Notice” and hereby consent to the collection, processing, use, and storage of my personal information as described therein.

@@ -340,7 +340,10 @@ export function december18Cv(cv: string, ctx: December18Context): { cv: string; 
   // A CV already fitted (it carries the "Job skills" row and is under the
   // word limit) is only tidied: the summary, bullets and skills it has stay.
   const fittedRange = skillsRange(lines);
-  if (fittedRange && readRows(lines, fittedRange).some((r) => r.label.toLowerCase() === JOB_SKILLS_LABEL.toLowerCase()) && wordCount(before) < 1000) {
+  // Third follow-up: only a finished CV is left as it is. One whose summary has
+  // no "<title> with N+ years of experience at" opener or no proof sentence,
+  // whose bullets mix tenses, or that misses a skill the ad names, is fitted again.
+  if (fittedRange && readRows(lines, fittedRange).some((r) => r.label.toLowerCase() === JOB_SKILLS_LABEL.toLowerCase()) && wordCount(before) < 1000 && cvIsFinished(before, ad, ctx)) {
     const rows = dedupeSkillRows(readRows(lines, fittedRange));
     const tidy = toolCasing(writeRows(lines, fittedRange, rows).join("\n").replace(/\n{3,}/g, "\n\n"));
     const acted = summaryToolsCheck(tidy, ad, ctx.company);
@@ -428,6 +431,41 @@ export function december18Cv(cv: string, ctx: December18Context): { cv: string; 
     const out = acted.cv;
     return { cv: out, notes, words: wordCount(out), added: [...new Set([...added, ...checked])] };
   }
+}
+
+/** The summary paragraph of a CV text. */
+export function summaryParagraph(cv: string): string {
+  const lines = String(cv || "").split("\n");
+  const at = lines.findIndex((l) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE|PERSONAL STATEMENT)$/i.test(l.trim()));
+  if (at < 0) return "";
+  const out: string[] = [];
+  for (let n = at + 1; n < lines.length && !isHead(lines[n]); n++) if (lines[n].trim()) out.push(lines[n].trim());
+  return out.join(" ").replace(/\s+/g, " ").trim();
+}
+
+const SUMMARY_OPENER = /^\S.*?\s+with\s+\d+\+?\s+years?\s+of\s+experience\s+at\s+\S/i;
+const TWO_TENSES = /^\s*[-•●▪◦*]\s+(?:[A-Z][a-z]+ed|Built|Led|Wrote|Ran) and (?:own|manage|maintain|operate|support|run|lead)\b/m;
+
+/**
+ * What the summary still lacks: the "<title> with N+ years of experience at
+ * <employers>" opener, or a proof sentence after it (a "Brings ..." sentence
+ * is no proof). Empty when the summary is in shape, or the CV has none.
+ */
+export function summaryFaults(cv: string): string[] {
+  const s = summaryParagraph(cv);
+  if (!s) return [];
+  const faults: string[] = [];
+  if (!SUMMARY_OPENER.test(s)) faults.push("no opener");
+  const rest = s.split(/(?<=\.)\s+/).slice(1).filter((x) => !/^Brings /.test(x));
+  if (!rest.length) faults.push("no proof sentence");
+  return faults;
+}
+
+function cvIsFinished(cv: string, ad: string, ctx: December18Context): boolean {
+  if (summaryFaults(cv).length || TWO_TENSES.test(cv)) return false;
+  try {
+    return !keywordCoverage(ad, cv, { company: ctx.company, jobTitle: ctx.jobTitle, profileText: ctx.profileText }).missing_and_why.some((m: any) => /not placed/.test(JSON.stringify(m)));
+  } catch { return true; }
 }
 
 /* ----------------------------------------------------------- the letter */

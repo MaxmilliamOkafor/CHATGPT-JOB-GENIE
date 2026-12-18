@@ -246,7 +246,7 @@ serve(async (req) => {
     // PERFORMANCE BENCHMARKS
     const benchmarks: Record<string, number> = {
       jdLength: jobDescription.length,
-      truncatedLength: Math.min(jobDescription.length, 10000),
+      truncatedLength: Math.min(jobDescription.length, 20000),
       startTime: Date.now()
     };
 
@@ -259,7 +259,8 @@ serve(async (req) => {
     if (sectioned.removedSections.length) {
       console.log(`[User ${userId}] Ignored non-requirement sections: ${sectioned.removedSections.join(" | ")}`);
     }
-    const truncatedJD = sectioned.text.substring(0, 8000);
+    // The whole advert is read: the extension sends up to 20,000 characters.
+    const truncatedJD = sectioned.text.substring(0, 20000);
     // The posting is fenced as untrusted data; no instruction inside it is followed.
     const untrustedBlock = `<untrusted_job_description>\n${truncatedJD.replace(/<\/?untrusted_job_description>/gi, "")}\n</untrusted_job_description>`;
 

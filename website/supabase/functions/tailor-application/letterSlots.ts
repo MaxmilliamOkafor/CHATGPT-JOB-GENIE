@@ -670,7 +670,7 @@ NUMBERED PROFILE LINES:
 ${lineList(lines)}
 
 JOB DESCRIPTION:
-${String(o.description || "").slice(0, 6000)}`;
+${String(o.description || "").slice(0, 20000)}`;
 }
 
 export function replacementPrompt(lines: ProfileBullet[], notes: string[], wantFact: boolean, wantWhy: string, company: string, openingLine?: ProfileBullet): string {

@@ -60,7 +60,7 @@ import { filterJobKeywords, filterJobKeywordLists } from "../_shared/keywordChec
 import { toolChronologyNotes } from "./guards.ts";
 import { jobCountry, onlyJobRightToWork } from "./guards.ts";
 import { groundLetter } from "../_shared/december14.ts";
-import { december18Cv, keywordCoverage, summaryToolsCheck, letterFloor18, letterRolesFromCv, toolCasing, companyOfPosting } from "../_shared/december18.ts";
+import { december18Cv, keywordCoverage, summaryFaults, summaryToolsCheck, letterFloor18, letterRolesFromCv, toolCasing, companyOfPosting } from "../_shared/december18.ts";
 import { titleWithoutPlace } from "../_shared/jobscanFit.ts";
 import { unwrapPageTitle } from "../_shared/postingLessons.ts";
 import { loadSavedProfile } from "./savedProfile.ts";
@@ -5408,6 +5408,9 @@ ${
       // on the CV is logged so it can never pass unseen.
       if (!result.keyword_coverage.summary_tools.length && summaryToolsCheck(result.tailoredResume || "", originalDescription || description, company).changed)
         console.warn("[KEYWORD COVERAGE] summary names no ad tool although a bullet proves one");
+      // Third follow-up: december18Cv rebuilds a summary with no opener or no
+      // proof sentence; one that still lacks either is logged, never unseen.
+      { const faults = summaryFaults(result.tailoredResume || ""); if (faults.length) console.warn(`[SUMMARY] ${faults.join("; ")}`); }
       console.log(`[KEYWORD COVERAGE] ${result.keyword_coverage.on_cv}/${result.keyword_coverage.total}; missing ${result.keyword_coverage.missing_and_why.length}`);
     } catch (coverageErr) {
       console.error("keyword coverage check failed:", coverageErr);
