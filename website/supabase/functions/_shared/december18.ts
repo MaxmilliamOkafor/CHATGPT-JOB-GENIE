@@ -11,7 +11,7 @@
 //  C. Figures as numerals, one tense per bullet, full address line.
 //  D. A letter under 180 words gains one more result from a CV bullet.
 //  E. Tools in their own casing; the company is the posting page's owner.
-import { fitToJobscan, titleWithoutPlace, cleanJobTitle, spellingKey, figuresAsNumerals, adSkillsWanted, adToolsOf, provenAdTools, workingWithProven } from "./jobscanFit.ts";
+import { fitToJobscan, proofBulletOf, titleWithoutPlace, cleanJobTitle, spellingKey, figuresAsNumerals, adSkillsWanted, adToolsOf, provenAdTools, workingWithProven } from "./jobscanFit.ts";
 import { KeywordTaxonomy } from "./jobscanTaxonomy.ts";
 import { JOBSCAN_VOCAB, jobscanLabel } from "./jobscanVocab.ts";
 import { fullEmployerName } from "./employerNames.ts";
@@ -489,6 +489,8 @@ function cvIsFinished(cv: string, ad: string, ctx: December18Context): boolean {
     const named = (/working with ([^.]+)\./.exec(s)?.[1] || "").split(/,\s*|\s+and\s+/).map((v) => v.trim()).filter(Boolean);
     if (named.length && !named.some((v) => wordRe(v).test(body))) return false;
     if (named.some((v) => SUMMARY_FIELD.test(v))) return false;
+    // Fifth follow-up: a bare AI or ML is no tool to be "working with".
+    if (named.some((v) => /^(?:AI|ML|GenAI)$/i.test(v))) return false;
     if (/Brings [^.]*\b[a-z]+-(?:driven|oriented|focused|based|minded|facing|centric|first|led|level|scale)\b/i.test(s)) return false;
   }
   try {
@@ -621,4 +623,21 @@ export function companyOfPosting(company: unknown, url: unknown, posting: unknow
   if (!best) return given;
   const givenCount = given ? (ad.match(new RegExp("\\b" + esc(given) + "\\b", "g")) || []).length : 0;
   return !given || best[1] >= givenCount ? best[0] : given;
+}
+
+/**
+ * 18 Dec fifth follow-up: the bullet this ad's summary proof will quote, read
+ * before any bullet is cut, so the per-role cap can keep it. Runs the same
+ * fit on the uncut CV and returns that bullet as the CV writes it, or "".
+ */
+export function proofBulletFor(cv: string, ctx: December18Context): string {
+  try {
+    const ad = String(ctx.posting || "");
+    const fit = fitToJobscan(String(cv || ""), { posting: ad, jobTitle: cleanJobTitle(String(ctx.jobTitle || "")), company: ctx.company, address: ctx.address, maxWords: 100000 } as any);
+    const quoted = proofBulletOf(fit.text);
+    if (!quoted) return "";
+    // The fit may reword a bullet: return the uncut CV's own line.
+    const key = (t: string) => String(figuresAsNumerals(t.replace(/^\s*[-•*]\s+/, ""))).toLowerCase().split(/\s+/).slice(0, 6).join(" ");
+    return String(cv || "").split("\n").find((l) => /^\s*[-•*]\s+/.test(l) && key(l) === key(quoted)) || "";
+  } catch { return ""; }
 }

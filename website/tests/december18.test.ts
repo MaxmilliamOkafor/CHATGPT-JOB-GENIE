@@ -5,11 +5,12 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { describe, expect, test } from 'bun:test';
 import {
-  adSkillNames, adWithoutBenefits, bulletAsLetterSentence, companyOfPosting, december18Cv, fullAddressLine, fullEmployerName, jobscanNamesFor, keywordCoverage, letterEmployerSentences, summaryToolsCheck,
+  proofBulletFor, adSkillNames, adWithoutBenefits, bulletAsLetterSentence, companyOfPosting, december18Cv, fullAddressLine, fullEmployerName, jobscanNamesFor, keywordCoverage, letterEmployerSentences, summaryToolsCheck,
   letterFloor18, letterRolesFromCv, pdfRoleLines, rolesOf, skillsOf, toolCasing, wordCount,
 } from '../supabase/functions/_shared/december18';
 import { cleanSkillLines } from '../supabase/functions/_shared/december11';
-import { fitToJobscan } from '../supabase/functions/_shared/jobscanFit';
+import { fitToJobscan, proofBulletOf } from '../supabase/functions/_shared/jobscanFit';
+import { limitCvBullets } from '../supabase/functions/_shared/decemberRules';
 import { cleanJobTitle, keepTerritory } from '../supabase/functions/_shared/headlineTitle';
 import { buildEvidenceLetter } from '../supabase/functions/_shared/coverLetter';
 import { groundLetter } from '../supabase/functions/_shared/december14';
@@ -618,10 +619,10 @@ describe('18 December fourth follow-up: the headline is the title alone, the sum
   };
   // [input, expected, ad, the ad's job title, employer, the headline]
   const CASES = [
-    ['tines-cv-from-extension', 'tines-expected-3.13.48', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines', 'Customer Success Manager II - EMEA'],
-    ['tines-cv-from-extension-3.13.46', 'tines-3.13.46-expected-3.13.48', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines', 'Customer Success Manager II - EMEA'],
-    ['monzo-cv-from-extension', 'monzo-expected-3.13.48', 'monzo-senior-data-scientist', 'Senior Data Scientist', 'Monzo', 'Senior Data Scientist'],
-    ['contentful-cv-from-extension', 'contentful-expected-3.13.48', 'contentful-demo-engineer', 'Demo Engineer (f/m/d)', 'Contentful', 'Demo Engineer'],
+    ['tines-cv-from-extension', 'tines-expected-3.13.50', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines', 'Customer Success Manager II - EMEA'],
+    ['tines-cv-from-extension-3.13.46', 'tines-3.13.46-expected-3.13.50', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines', 'Customer Success Manager II - EMEA'],
+    ['monzo-cv-from-extension', 'monzo-expected-3.13.50', 'monzo-senior-data-scientist', 'Senior Data Scientist', 'Monzo', 'Senior Data Scientist'],
+    ['contentful-cv-from-extension', 'contentful-expected-3.13.50', 'contentful-demo-engineer', 'Demo Engineer (f/m/d)', 'Contentful', 'Demo Engineer'],
   ] as const;
 
   for (const [input, expected, adFile, jobTitle, company, headline] of CASES) {
@@ -731,5 +732,159 @@ describe('18 December fourth follow-up: the headline is the title alone, the sum
       const code = readFileSync(join(import.meta.dir, '..', 'supabase', 'functions', '_shared', file), 'utf8').split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/.test(l)).join('\n');
       expect(code).not.toMatch(/\b(?:Tines|Monzo|Contentful|Asana)\b/);
     }
+  });
+});
+
+// Fifth follow-up (extension 3.13.50): the summary's proof sentence is the work
+// the job is about. The expected files are the extension's own output.
+describe('18 December fifth follow-up: the proof sentence is the work the job is about (3.13.50)', () => {
+  const live = (name: string) => readFileSync(join(FX, 'live-18dec', `${name}.txt`), 'utf8');
+  const STREET = '21 Mount Andrew Crescent, Lucan';
+  const parts = (cv: string) => {
+    const lines = cv.replace(/\r/g, '').split('\n');
+    let first = 0; while (first < lines.length && !lines[first].trim()) first++;
+    const rows: string[] = []; let on = false;
+    for (const l of lines) {
+      const t = l.trim();
+      if (/^[A-Z &]*SKILLS[A-Z &]*$/.test(t)) { on = true; continue; }
+      if (on && /^[A-Z][A-Z &]{3,}$/.test(t)) on = false;
+      if (on && t) rows.push(t);
+    }
+    return { headline: lines[first + 1], summary: lines[lines.findIndex((l) => /^PROFESSIONAL SUMMARY$/.test(l.trim())) + 1] || '', rows };
+  };
+  // The employer is the posting page's owner, as the tailoring passes it.
+  const employerOf = (adFile: string) => adFile.split('-')[0].replace(/^./, (c) => c.toUpperCase()).replace(/^Pagerduty$/, 'PagerDuty');
+  const fit = (input: string, adFile: string, jobTitle: string) =>
+    parts(fitToJobscan(live(input), { posting: jd(adFile), jobTitle, company: employerOf(adFile), address: STREET } as any).text);
+  // The proof is the summary's second sentence.
+  const proof = (summary: string) => summary.split(/(?<=\.)\s+/)[1] || '';
+
+  // [input, expected, ad, the ad's job title]
+  const CASES = [
+    ['tines-cv-from-extension', 'tines-expected-3.13.50', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA'],
+    ['tines-cv-from-extension-3.13.46', 'tines-3.13.46-expected-3.13.50', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA'],
+    ['monzo-cv-from-extension', 'monzo-expected-3.13.50', 'monzo-senior-data-scientist', 'Senior Data Scientist'],
+    ['contentful-cv-from-extension', 'contentful-expected-3.13.50', 'contentful-demo-engineer', 'Demo Engineer (f/m/d)'],
+    ['vercel-input-3.13.50', 'vercel-expected-3.13.50', 'vercel-senior-deal-desk-emea', 'Senior Deal Desk Analyst, EMEA'],
+    ['pagerduty-input-3.13.50', 'pagerduty-expected-3.13.50', 'pagerduty-principal-csm', 'Principal Customer Success Manager'],
+    ['asana-input-3.13.50', 'asana-expected-3.13.50', 'asana-solutions-architect', 'Solutions Architect'],
+    ['stripe-backend-input-3.13.50', 'stripe-backend-expected-3.13.50', 'stripe-backend-core-technology', 'Backend Engineer, Core Technology'],
+    ['anthropic-input-3.13.50', 'anthropic-expected-3.13.50', 'anthropic-applied-ai-architect', 'Applied AI Architect, Industries'],
+  ] as const;
+
+  for (const [input, expected, adFile, jobTitle] of CASES) {
+    test(`${input}: headline, summary and every Skills row equal the extension's 3.13.50 output word for word`, () => {
+      const got = fit(input, adFile, jobTitle), want = parts(live(expected));
+      expect(got.headline).toBe(want.headline);
+      expect(got.summary).toBe(want.summary);
+      expect(got.rows).toEqual(want.rows);
+    });
+  }
+
+  for (const [input, adFile, jobTitle] of [
+    ['vercel-input-3.13.50', 'vercel-senior-deal-desk-emea', 'Senior Deal Desk Analyst, EMEA'],
+    ['pagerduty-input-3.13.50', 'pagerduty-principal-csm', 'Principal Customer Success Manager'],
+    ['asana-input-3.13.50', 'asana-solutions-architect', 'Solutions Architect'],
+  ] as const) {
+    test(`${adFile}: the proof is the five pre-sales bids for client CTOs, never the dementia project`, () => {
+      const s = fit(input, adFile, jobTitle).summary;
+      expect(proof(s).startsWith('At Accenture, acted as technical lead on five pre-sales bids')).toBe(true);
+      expect(proof(s).endsWith('to client CTOs.')).toBe(true);
+      expect(s).not.toMatch(/dementia/i);
+    });
+    test(`${adFile}: the whole final step keeps the same proof (the figure as a numeral)`, () => {
+      const cv = live(input);
+      const s = parts(december18Cv(cv, { posting: jd(adFile), jobTitle, company: employerOf(adFile), address: STREET, profileText: cv }).cv).summary;
+      expect(proof(s)).toMatch(/^At Accenture, acted as technical lead on (?:five|5) pre-sales bids/);
+      expect(proof(s).endsWith('to client CTOs.')).toBe(true);
+      expect(s).not.toMatch(/dementia/i);
+    });
+  }
+
+  test('Stripe backend: the proof ends "serving billions of requests daily."', () => {
+    const s = fit('stripe-backend-input-3.13.50', 'stripe-backend-core-technology', 'Backend Engineer, Core Technology').summary;
+    expect(proof(s).endsWith('serving billions of requests daily.')).toBe(true);
+  });
+
+  test('Anthropic: an AI job keeps the dementia AI proof', () => {
+    const s = fit('anthropic-input-3.13.50', 'anthropic-applied-ai-architect', 'Applied AI Architect, Industries').summary;
+    expect(s).toMatch(/dementia/i);
+    expect(s).toMatch(/\b(?:AI|NLP)\b/);
+  });
+
+  for (const [adFile, jobTitle] of [
+    ['monzo-senior-data-scientist', 'Senior Data Scientist'],
+    ['samsara-senior-data-engineer', 'Senior Data Engineer'],
+  ] as const) {
+    test(`${adFile}: a data job's proof never says "pre-sales" or "stakeholder groups"`, () => {
+      const cv = live('monzo-cv-from-extension');
+      const a = fit('monzo-cv-from-extension', adFile, jobTitle).summary;
+      const b = parts(december18Cv(cv, { posting: jd(adFile), jobTitle, company: employerOf(adFile), address: STREET, profileText: cv }).cv).summary;
+      for (const s of [a, b]) {
+        expect(proof(s).length).toBeGreaterThan(20);
+        expect(proof(s)).not.toMatch(/pre-sales|stakeholder groups/i);
+      }
+    });
+  }
+
+  test('an AI product sold by a customer job is not an AI job: the PagerDuty ad says AI often, the proof is still the client work', () => {
+    const s = fit('pagerduty-input-3.13.50', 'pagerduty-principal-csm', 'Principal Customer Success Manager').summary;
+    expect(proof(s)).not.toMatch(/\b(?:AI|NLP|machine learning)\b/);
+  });
+
+  // The website's own path: the proof bullet must reach the final CV, and the
+  // server's summary step must not hand soft words over as tools.
+  describe('the website keeps the proof bullet and names only tools', () => {
+    // An uncut website CV: every saved Accenture bullet, and the summary the
+    // server's own step wrote ("working with AI, Training and Cross-functional").
+    const uncut = live('vercel-uncut-website-cv').replace(/^(PROFESSIONAL SUMMARY\n)[^\n]*/m, '$1Senior Deal Desk Analyst with 9+ years of experience at Meta, Solim Health, Accenture and Citi, working with AI, Training and Cross-functional. At Citi, automated the daily regulatory data feed using Airflow and SQL Server after 3 late submissions in a single year.');
+    const ad = jd('vercel-senior-deal-desk-emea');
+    const ctx = { posting: ad, jobTitle: 'Senior Deal Desk Analyst, EMEA', company: 'Vercel', address: STREET, profileText: uncut };
+    const pinned = proofBulletFor(uncut, ctx);
+    const bulletsOf = (cv: string) => cv.split('\n').filter((l) => /^- /.test(l));
+
+    test('the proof bullet is found before any bullet is cut', () => {
+      expect(pinned).toMatch(/^- Acted as technical lead on five pre-sales bids/);
+    });
+    test('the per-role cap would cut it; pinned, it stays and the role keeps its cap', () => {
+      const plain = limitCvBullets(uncut, ['pricing', 'forecasting'], ctx.jobTitle).cv;
+      const kept = limitCvBullets(uncut, ['pricing', 'forecasting'], ctx.jobTitle, [pinned]).cv;
+      expect(plain).not.toMatch(/pre-sales bids/);
+      expect(kept).toMatch(/pre-sales bids/);
+      expect(bulletsOf(kept).length).toBe(bulletsOf(plain).length);
+    });
+    test('the final CV proves the summary: the pre-sales bullet is on it, and no soft word is a tool', () => {
+      const capped = limitCvBullets(uncut, ['pricing', 'forecasting'], ctx.jobTitle, [pinned]).cv;
+      const out = december18Cv(capped, ctx).cv;
+      const s = parts(out).summary;
+      expect(proof(s)).toMatch(/^At Accenture, acted as technical lead on (?:five|5) pre-sales bids/);
+      expect(proof(s).endsWith('to client CTOs.')).toBe(true);
+      expect(s).not.toMatch(/working with/);
+      expect(s).not.toMatch(/dementia/i);
+      expect(bulletsOf(out).join('\n')).toMatch(/pre-sales bids/);
+      expect(december18Cv(out, ctx).cv).toBe(out);
+    });
+    test('a tight word budget trims other bullets, never the one the summary quotes', () => {
+      const capped = limitCvBullets(uncut, ['pricing', 'forecasting'], ctx.jobTitle, [pinned]).cv;
+      const tight = fitToJobscan(capped, { ...ctx, maxWords: 700 } as any).text;
+      expect(bulletsOf(tight).length).toBeLessThan(bulletsOf(capped).length);
+      expect(bulletsOf(tight).join('\n')).toMatch(/pre-sales bids/);
+      expect(proofBulletOf(tight)).toMatch(/pre-sales bids/);
+    });
+    test('real tools the ad names stay in "working with"; a bare AI and a soft word go', () => {
+      const cv = live('monzo-cv-from-extension').replace(/, working with [^.]+\./, ', working with SQL, Training and AI.');
+      expect(cv).toMatch(/working with SQL, Training and AI\./);
+      const s = parts(fitToJobscan(cv, { posting: jd('monzo-senior-data-scientist'), jobTitle: 'Senior Data Scientist', company: 'Monzo', address: STREET } as any).text).summary;
+      expect(s).toMatch(/working with SQL and Python\./);
+    });
+  });
+
+  test('no proof rule names a tested ad: the themes and the AI test read the ad itself', () => {
+    const src = readFileSync(join(import.meta.dir, '..', 'supabase', 'functions', '_shared', 'jobscanFit.ts'), 'utf8');
+    const at = src.indexOf('const JF_FIGURE');
+    const block = src.slice(at, src.indexOf('];', at)) + src.slice(src.indexOf('const themeW'), src.indexOf("sum.replace(/\\s*Proof to follow"));
+    expect(block.length).toBeGreaterThan(1500);
+    expect(block).not.toMatch(/Vercel|PagerDuty|Asana|Stripe|Anthropic|Samsara|Monzo|Tines|Contentful/);
+    expect(block).not.toMatch(/stakeholder/i);
   });
 });

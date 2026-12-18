@@ -209,7 +209,10 @@ export function bulletTailoringDepth(cv: string, roles: Array<{ bullets?: unknow
 }
 
 /** 5/4/4/3 by newest role, ranked for this posting. Sole requirement evidence survives. */
-export function limitCvBullets(cv: string, requirements: string[], targetTitle = ''): { cv: string; notes: string[] } {
+export function limitCvBullets(cv: string, requirements: string[], targetTitle = '', alwaysKeep: string[] = []): { cv: string; notes: string[] } {
+  // 18 Dec fifth follow-up: a bullet named here (the summary's proof) is kept
+  // whatever the cap ranks it.
+  const pinned = new Set(alwaysKeep.map((b) => String(b || '').replace(/^\s*[-•*]\s+/, '').trim()).filter(Boolean));
   const lines = cv.split('\n');
   const start = lines.findIndex((line) => /^PROFESSIONAL EXPERIENCE$/i.test(line.trim()));
   if (start < 0) return { cv, notes: [] };
@@ -237,6 +240,9 @@ export function limitCvBullets(cv: string, requirements: string[], targetTitle =
     };
     const ranked = [...block].sort((a, b) => score(b) - score(a) || a - b);
     const keep = new Set(block.filter((index) => requirements.some((term) => whole(lines[index], term) && all.filter((j) => whole(lines[j], term)).length === 1)));
+    // The pinned bullet takes one of the role's places rather than adding one.
+    const pin = block.filter((index) => pinned.has(lines[index].replace(/^\s*[-•*]\s+/, '').trim()));
+    pin.forEach((i) => keep.add(i));
     for (const i of ranked) if (keep.size < cap) keep.add(i);
     const ordered = ranked.filter((i) => keep.has(i));
     if (ordered.length > cap) notes.push(`Role ${role + 1} retains ${ordered.length} bullets to preserve sole requirement evidence.`);

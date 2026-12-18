@@ -60,7 +60,7 @@ import { filterJobKeywords, filterJobKeywordLists } from "../_shared/keywordChec
 import { toolChronologyNotes } from "./guards.ts";
 import { jobCountry, onlyJobRightToWork } from "./guards.ts";
 import { groundLetter } from "../_shared/december14.ts";
-import { december18Cv, keywordCoverage, summaryFaults, summaryToolsCheck, letterFloor18, letterRolesFromCv, toolCasing, companyOfPosting } from "../_shared/december18.ts";
+import { december18Cv, proofBulletFor, keywordCoverage, summaryFaults, summaryToolsCheck, letterFloor18, letterRolesFromCv, toolCasing, companyOfPosting } from "../_shared/december18.ts";
 import { titleWithoutPlace } from "../_shared/jobscanFit.ts";
 import { cleanJobTitle, keepTerritory } from "../_shared/headlineTitle.ts";
 import { unwrapPageTitle } from "../_shared/postingLessons.ts";
@@ -4802,7 +4802,11 @@ ${
     if (whole.notes.length || truthful.notes.length) console.log(`[TRUTHFUL AND WHOLE] ${[...whole.notes, ...truthful.notes].join("; ")}`);
     result.tailoredResume = removeMonetaryClaims(tidyHeader(truthful.cv));
     Object.assign(timings, bulletTailoringDepth(result.tailoredResume, userProfile.professionalExperience || []));
-    const capped = limitCvBullets(toolsFirstSkills(educationWording(result.tailoredResume, description)), [...requiredTerms, ...jdKeywords.allKeywords], jobTitle);
+    // 18 Dec fifth follow-up: the bullet the summary's proof will quote is
+    // found before the cap, so the cap never cuts the job's best proof.
+    const proofBullet = proofBulletFor(result.tailoredResume || "", { posting: originalDescription || description, jobTitle, company, address: (userProfile as any).address || "" });
+    if (proofBullet) console.log("[18 DEC] proof bullet kept through the cap");
+    const capped = limitCvBullets(toolsFirstSkills(educationWording(result.tailoredResume, description)), [...requiredTerms, ...jdKeywords.allKeywords], jobTitle, proofBullet ? [proofBullet] : []);
     result.layoutNotes = capped.notes;
     result.tailoredResume = removeMonetaryClaims(tidyHeader(capped.cv));
     summaryContext.experienceBullets = experienceBulletsOf(result.tailoredResume);

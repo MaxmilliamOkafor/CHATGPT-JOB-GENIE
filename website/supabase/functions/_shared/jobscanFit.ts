@@ -153,6 +153,16 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
     const body = jfAdWork(ad);
     return jfCount(body, 'machine learning') + jfCount(body, 'AI') + jfCount(body, 'ML') + jfCount(body, 'NLP');
   }
+// The themes a job ad stresses, each with the words Max's own bullets use
+// for that work (proof-sentence ranking, 3.13.50).
+const JF_FIGURE = /\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|hundreds?|thousands?|millions?|billions?)\b/i;
+const JF_THEMES = [
+  [/\b(?:deals?|quotes?|quote-to-\w+|CPQ|pricing|contracts?|sales|bids?|proposals?|commercial|pre-?sales|go-to-market|GTM|revenue)\b/gi, /\b(?:pre-sales|bids?|sales|deals?|proposals?|commercial|revenue)\b/i],
+  [/\b(?:customers?|clients?|renewals?|retention|adoption|onboarding|executives?|relationships?|accounts?)\b/gi, /\b(?:clients?|customers?|CTOs?|presented|presenting|clinical team|committee)\b/i],
+  [/\b(?:financ\w*|forecast\w*|audits?|reporting|revenue recognition|accounting|month[- ]end)\b/gi, /\b(?:financ\w*|reporting|month end|audit|IFRS|credit risk|regulatory)\b/i],
+  [/\b(?:architect\w*|integrations?|cloud|migrat\w*|infrastructure|platforms?)\b/gi, /\b(?:architecture|AWS|migration|microservices|cloud|infrastructure|platform)\b/i],
+  [/\b(?:process(?:es)?|automat\w*|workflows?|playbooks?|efficien\w*)\b/gi, /\b(?:automated|automation|process|pipeline|cycle)\b/i],
+];
   // The ad's own tools that the CV's experience and project bullets show at
   // work, most-mentioned first, at most 3. Skills rows never count: the ad's
   // tools are already added there by then (3.13.45).
@@ -174,6 +184,20 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
   // never names (one ad tool beats three the ad never names).
   function jfWorkingWith(sum, ad, company, lines) {
     const tl = jfProvenTools(ad, company, lines);
+    // Website only (18 Dec fifth follow-up): the server's own summary step can
+    // hand over soft words as tools ("working with AI, Training and
+    // Cross-functional"). Only a tool stays: one the ad's tool list or the
+    // taxonomy knows, never a bare AI/ML, never a field.
+    {
+      const now0 = (/, working with ([^.]+)\./.exec(sum) || [])[1] || '';
+      if (now0) {
+        const adT = new Set(adTools(ad, company).map((t) => String(t).toLowerCase()));
+        const taxTool = (t) => { try { const T = root.KeywordTaxonomy; return !!(T && T.categoryOf && AD_TOOL_KIND.has(T.categoryOf(t))); } catch (e) { return false; } };
+        const parts = now0.split(/,\s*|\s+and\s+/).map((w) => w.trim()).filter(Boolean);
+        const kept = parts.filter((w) => !/^(?:AI|ML|GenAI)$/i.test(w) && !JF_FIELD.test(w) && (adT.has(w.toLowerCase()) || taxTool(w)));
+        if (kept.length !== parts.length) sum = kept.length ? sum.replace(/(, working with )([^.]+?)\./, (m0, a) => a + jfAndJoin(kept) + '.') : sum.replace(/, working with [^.]+\./, '.');
+      }
+    }
     const nowW = (/working with ([^.]+)\./.exec(sum) || [])[1] || '';
     const nowAd = nowW.split(/,\s*|\s+and\s+/).some((w) => w.trim() && jfCount(ad, w.trim()) > 0);
     // An opener built from the roles carries no tools of its own: it names
@@ -192,6 +216,26 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
       if (kept.length !== parts.length) return kept.length ? sum.replace(/(, working with )([^.]+?)\./, (m0, a) => a + jfAndJoin(kept) + '.') : sum.replace(/, working with [^.]+\./, '.');
     }
     return sum;
+  }
+  // The experience bullet the summary's proof sentence (its second sentence)
+  // quotes: the one sharing the longest run of opening words, 5 or more.
+  function jfProofLine(lines) {
+    const at = lines.findIndex((l) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE|PERSONAL STATEMENT)$/i.test(String(l).trim()));
+    if (at < 0) return -1;
+    const sum = String(lines[at + 1] || '');
+    const proof = (sum.split(/(?<=\.)\s+/)[1] || '').replace(/^At [^,]+,\s+/, '');
+    if (!proof || /^Brings /.test(proof)) return -1;
+    const key = (t) => String(t).toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).filter(Boolean);
+    const want = key(proof); let best = -1, run = 4, sec = '';
+    lines.forEach((l, n) => {
+      const t = String(l).trim();
+      if (JF_HEAD.test(t) && !/\d{4}/.test(t) && t.split(/\s+/).length <= 5) sec = t;
+      if (!JF_BUL.test(l) || !/EXPERIENCE|EMPLOYMENT/i.test(sec)) return;
+      const got = key(l.replace(JF_BUL, '')); let k = 0;
+      while (k < want.length && k < got.length && (want[k] === got[k] || (k < 3 && want[k].slice(0, 4) === got[k].slice(0, 4)))) k++;
+      if (k > run) { run = k; best = n; }
+    });
+    return best;
   }
   const JF_PAST = { own: 'owned', manage: 'managed', maintain: 'maintained', operate: 'operated', support: 'supported', run: 'ran', lead: 'led' };
   // "<current title> with N+ years of experience at A, B and C, working with
@@ -558,7 +602,12 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
           // not a word its company blurb names once.
           const tw = new Set(titleW.map((w) => w.toLowerCase()));
           const adWork = jfAdWork(ad);
-          const fitOf = (t) => { const seen = new Set(); let n = 0; pool.forEach((w) => { const k = String(w).toLowerCase(); if (!seen.has(k) && jfRe(w, '').test(t)) { seen.add(k); n += tw.has(k) ? 5 : Math.min(jfCount(adWork, w), 5); } }); return n; };
+          // The work the ad keeps coming back to, in the candidate's words as
+          // well as the ad's: "five pre-sales bids ... to client CTOs" is the
+          // proof for a deal desk, a customer success or a solutions architect
+          // job though no ad says "bids" (3.13.50).
+          const themeW = JF_THEMES.map(([a, c]) => [Math.min((adWork.match(a) || []).length, 20) / 2, c]).filter((x) => x[0] >= 1.5);
+          const fitOf = (t) => { const seen = new Set(); let n = 0; pool.forEach((w) => { const k = String(w).toLowerCase(); if (!seen.has(k) && jfRe(w, '').test(t)) { seen.add(k); n += tw.has(k) ? 5 : Math.min(jfCount(adWork, w), 5); } }); themeW.forEach(([w, c]) => { if (c.test(t)) n += w; }); return n; };
           const sents = sum.split(/(?<=\.)\s+/);
           const pi = sents.findIndex((x, n) => n > 0 && !/^Brings /.test(x));
           if (pi > 0) {
@@ -572,20 +621,28 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
             });
             // The words the summary will keep: the first clause, or two when
             // the figure is in the second.
-            const clauseOf = (b) => { const parts = String(b).split(/(?<=[A-Za-z0-9)])\.\s+(?=[A-Z])/)[0].replace(/\.$/, '').split(/,\s+(?=[a-z])/); let cl = parts[0]; if (!/\d/.test(cl) && parts[1] && /\d/.test(parts[1]) && (cl + ', ' + parts[1]).split(/\s+/).length <= 34) cl += ', ' + parts[1]; return cl; };
+            const clauseOf = (b) => { const parts = String(b).split(/(?<=[A-Za-z0-9)])\.\s+(?=[A-Z])/)[0].replace(/\.$/, '').split(/,\s+(?=[a-z])/); let cl = parts[0]; if (!JF_FIGURE.test(cl) && parts[1] && JF_FIGURE.test(parts[1]) && (cl + ', ' + parts[1]).split(/\s+/).length <= 34) cl += ', ' + parts[1];
+              // A short clause keeps the "-ing" clause that says for whom
+              // ("five pre-sales bids, ... presenting proposed solutions to client CTOs").
+              else if (cl === parts[0] && parts[1] && cl.split(/\s+/).length < 12 && /^[a-z]+ing\b/.test(parts[1]) && (cl + ', ' + parts[1]).split(/\s+/).length <= 26) cl += ', ' + parts[1];
+              return cl; };
             // The best bullet whose clause reads as a sentence (7+ words).
-            const ranked = cand.map((x, k) => ({ x, k, f: fitOf(clauseOf(x.b)) + (/\d/.test(clauseOf(x.b)) ? 3 : 0) })).sort((a, b) => b.f - a.f || a.k - b.k);
+            const ranked = cand.map((x, k) => ({ x, k, f: fitOf(clauseOf(x.b)) + (JF_FIGURE.test(clauseOf(x.b)) ? 3 : 0) })).sort((a, b) => b.f - a.f || a.k - b.k);
             const best = ranked.find((r) => clauseOf(r.x.b).split(/\s+/).length >= 7) || ranked[0];
             const held = sents[pi] === JF_HOLD;
             // An AI or machine learning ad keeps the AI proof he already leads with.
-            const aiAd = jfAiCount(ad) >= 6 && /\b(?:AI|NLP|machine learning)\b/.test(sents[pi]);
+            // When AI is only the product a customer or commercial job sells,
+            // the job's own theme decides (3.13.50).
+            const aiN = jfAiCount(ad);
+            const aiJob = aiN >= 6 && (/\b(?:AI|ML|machine learning|data|engineer\w*|scientist|research\w*|developer)\b/i.test(shortTitle) || JF_THEMES.every(([a]) => (adWork.match(a) || []).length <= aiN));
+            const aiAd = aiJob && /\b(?:AI|NLP|machine learning)\b/.test(sents[pi]);
             // An AI or machine learning ad whose summary does not lead with the
             // AI work: the AI and NLP achievement is the proof (18 Dec, B4).
-            const aiHeavy = jfAiCount(ad) >= 6;
+            const aiHeavy = aiJob;
             const AI_WORK = /\b(?:AI|NLP|artificial intelligence|natural language processing|machine learning)\b/;
             // No achievement is named here: of the bullets whose kept words say AI
             // work, the one closest to this ad (a figure counts), earliest on a tie.
-            const aiBest = aiHeavy && !aiAd ? (cand.map((x, k) => ({ x, k, f: fitOf(clauseOf(x.b)) + (/\d/.test(clauseOf(x.b)) ? 3 : 0) })).filter((y) => AI_WORK.test(clauseOf(y.x.b))).sort((a, b) => b.f - a.f || a.k - b.k)[0] || {}).x || null : null;
+            const aiBest = aiHeavy && !aiAd ? (cand.map((x, k) => ({ x, k, f: fitOf(clauseOf(x.b)) + (JF_FIGURE.test(clauseOf(x.b)) ? 3 : 0) })).filter((y) => AI_WORK.test(clauseOf(y.x.b))).sort((a, b) => b.f - a.f || a.k - b.k)[0] || {}).x || null : null;
             if (aiBest) {
               const cl = clauseOf(aiBest.b).replace(/\bartificial intelligence and natural language processing\b/i, 'AI and natural language processing (NLP)');
               sents[pi] = (aiBest.co ? 'At ' + aiBest.co + ', ' + cl.charAt(0).toLowerCase() + cl.slice(1) : cl) + '.';
@@ -739,9 +796,13 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
         if (JF_BUL.test(lines[n]) && role) role.idx.push(n);
       }
       const cand = [];
+      // Website only (18 Dec fifth follow-up): the bullet the summary's proof
+      // sentence quotes is never trimmed, so the summary claims nothing the
+      // CV no longer shows.
+      const proofN = jfProofLine(lines);
       roles.forEach((r, k) => {
         const floor = r.idx.length <= 3 ? 2 : (k === 0 ? 4 : 3);
-        const ranked = r.idx.map((n, p) => ({ n, p, f: fit(lines[n]) + (/\d/.test(lines[n]) ? 1 : 0) + (p === 0 ? 100 : 0) })).sort((a, b) => a.f - b.f || b.p - a.p);
+        const ranked = r.idx.filter((n) => n !== proofN).map((n, p) => ({ n, p, f: fit(lines[n]) + (/\d/.test(lines[n]) ? 1 : 0) + (p === 0 ? 100 : 0) })).sort((a, b) => a.f - b.f || b.p - a.p);
         ranked.slice(0, Math.max(0, r.idx.length - floor)).forEach((x) => cand.push({ n: x.n, f: x.f, k }));
       });
       // Least about the ad first; the oldest role gives first on a tie.
@@ -806,3 +867,10 @@ export const provenAdTools: (ad: string, company: string, cvLines: string[]) => 
 export const workingWithProven: (summary: string, ad: string, company: string, cvLines: string[]) => string = jfWorkingWith as any;
 /** The ad without lines about the employer's own use of AI or AI tools. */
 export const adOwnWork: (ad: string) => string = jfAdWork as any;
+
+/** The experience bullet a CV's summary proof sentence quotes, or "". */
+export function proofBulletOf(cv: string): string {
+  const lines = String(cv || '').replace(/\r/g, '').split('\n');
+  const n = (jfProofLine as any)(lines);
+  return n >= 0 ? lines[n] : '';
+}
