@@ -62,6 +62,7 @@ import { jobCountry, onlyJobRightToWork } from "./guards.ts";
 import { groundLetter } from "../_shared/december14.ts";
 import { december18Cv, keywordCoverage, summaryFaults, summaryToolsCheck, letterFloor18, letterRolesFromCv, toolCasing, companyOfPosting } from "../_shared/december18.ts";
 import { titleWithoutPlace } from "../_shared/jobscanFit.ts";
+import { cleanJobTitle, keepTerritory } from "../_shared/headlineTitle.ts";
 import { unwrapPageTitle } from "../_shared/postingLessons.ts";
 import { loadSavedProfile } from "./savedProfile.ts";
 import { guardPosting } from "../_shared/jobAdGuard.ts";
@@ -354,7 +355,9 @@ function validateRequest(data: any): TailorRequest {
   // "Job Application for <role> at <Company>" (a page title) gives the role and the company.
   const pageTitle = unwrapPageTitle(validateString(data.jobTitle, MAX_STRING_SHORT, "jobTitle"));
   const company = validateString(data.company, MAX_STRING_SHORT, "company") || pageTitle.company;
-  const jobTitle = normaliseJobTitle(pageTitle.title, company);
+  // 18 Dec fourth follow-up: a sales territory is part of the job title
+  // ("Customer Success Manager II - EMEA") and survives the tidy-up.
+  const jobTitle = keepTerritory(pageTitle.title, normaliseJobTitle(pageTitle.title, company));
 
   const description = validateString(data.description || "", MAX_STRING_LONG, "description");
   const requirements = validateStringArray(data.requirements || [], MAX_REQUIREMENTS, MAX_STRING_MEDIUM, "requirements");
@@ -5246,7 +5249,7 @@ ${
         fileName: resumeFileName,
         firstName: userProfile.firstName,
         lastName: userProfile.lastName,
-        jobTitle: titleWithoutPlace(jobTitle) || jobTitle,
+        jobTitle: cleanJobTitle(jobTitle) || jobTitle,
         company,
         summary: extractProfessionalSummary(result.tailoredResume || ""),
       };

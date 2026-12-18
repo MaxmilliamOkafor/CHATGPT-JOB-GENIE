@@ -39,7 +39,10 @@ Deno.test("18 Dec: role lines print the full employer name, the Job skills row k
   for (const line of ["Software Engineer | Meta Platforms, Inc.", "Solutions Architect | Accenture plc", "Data Analyst | Citigroup (Citi)", "Junior Analyst | Citigroup (Citi)"]) assert(drawn.includes(line), `missing role line: ${line}\n${drawn.slice(0, 900)}`);
   assert(drawn.includes("Meta's ads delivery platform"));
   for (const skill of ["Effective communication", "Demand generation", "Problem-solving skills"]) assert(trace.includes(skill), `missing job skill: ${skill}`);
-  assert(!trace.includes("Leadership"), "a soft word outside the Job skills row is still left out");
+  // Fourth follow-up: a section that carries the "Job skills" row was fitted to
+  // its job ad and prints as fitted, whichever row the fit put a name on. A
+  // section without the row still drops soft words (december11_test.ts).
+  assert(trace.includes("Leadership"), "a fitted Skills section prints every name on it");
   assert(drawn.includes("Lucan, Co. Dublin, Ireland"));
   assert(!/date of birth/i.test(drawn));
 });

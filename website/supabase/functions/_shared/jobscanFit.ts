@@ -1,7 +1,7 @@
 // @ts-nocheck
 // deno-lint-ignore-file
 // Jobscan fit (18 Dec 2026): the extension's jobscanFit and adTools
-// (cv-polish.js 3.13.47) carried to the server so a hosted CV reads the same
+// (cv-polish.js 3.13.48) carried to the server so a hosted CV reads the same
 // as one the extension tailors. Pure and text-in, text-out: the CV is the
 // plain text tailoring already returns (name, headline, contact row,
 // SUMMARY, EXPERIENCE with "Company<TAB>Place / Title / dates / - bullets",
@@ -10,6 +10,7 @@
 // Skills section takes ad terms without proof (Max's Jobscan exception).
 import { KeywordTaxonomy } from "./jobscanTaxonomy.ts";
 import { JOBSCAN_VOCAB, jobscanLabel } from "./jobscanVocab.ts";
+import { jfNoPlace, jfNoAside, jfCleanTitle, JF_TERRITORY } from "./headlineTitle.ts";
 // One sweep per ad: the extension asks for the ad's terms five times in a
 // fit; the answer is the same list (the first 60 of 80 are the 60).
 let sweptAd = "", swept: any[] = [];
@@ -84,11 +85,8 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
   // the newest keeps the most, nothing is invented.
   const JF_HEAD = /^[A-Z][A-Z0-9 &/,()'-]{2,40}$/;
   const JF_BUL = /^\s*(?:[-•●▪◦*])\s+/;
-  const jfNoPlace = (t) => String(t || '').replace(JF_PLACE, ' ').replace(JF_DASH_PLACE, '').replace(/,(?=[A-Za-z])/g, ', ').replace(/\s{2,}/g, ' ').trim();
   // "Data modeling" and "Data Modelling" are one skill in two spellings.
   const jfSpellKey = (t) => String(t || '').toLowerCase().replace(/elling\b/g, 'eling').replace(/elled\b/g, 'eled').replace(/is(ation|e|ed|ing)\b/g, 'iz$1').replace(/our\b/g, 'or').replace(/[\s-]+/g, ' ').trim();
-  const JF_DASH_PLACE = /\s+[-–—]\s+(?:remote|hybrid|dublin|london|ireland|uk|us|usa|emea|new york|san francisco|berlin|paris|amsterdam|toronto|singapore|sydney|europe)(?:,\s*[A-Za-z ]+)?(?=\s+[–—|]|$)/i;
-  const JF_PLACE = /\s*\((?=[^)]*(?:,|\b(?:remote|hybrid|on-?site|in-?office|uk|us|usa|emea|apac|ireland|london|dublin|united|europe|anywhere)\b))[^)]{2,60}\)/i;
   const jfEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // Short all-capital terms (AI, SaaS, GTM) count case-sensitively.
   function jfRe(term, flags) {
@@ -163,10 +161,13 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
     const isHead = (l) => JF_HEAD.test(String(l || '').trim()) && !/\d{4}/.test(l) && String(l).trim().split(/\s+/).length <= 5;
     const bul = lines.filter((l) => { if (isHead(l)) sec = l.trim(); return JF_BUL.test(l) && /EXPERIENCE|EMPLOYMENT|PROJECT/i.test(sec); }).join('\n');
     const firm = String(company || '').trim().toLowerCase();
-    return adTools(ad, company).filter((t) => t.toLowerCase() !== firm && !/^(?:AI|ML|GenAI|Git|Excel|Office|Make)$/i.test(t))
+    // 3.13.48: tools, never fields ("working with Data Science, SQL and Python").
+    const taxTool = (t) => { try { const T = root.KeywordTaxonomy; return !!(T && T.categoryOf && AD_TOOL_KIND.has(T.categoryOf(t))); } catch (e) { return false; } };
+    return adTools(ad, company).filter((t) => t.toLowerCase() !== firm && !/^(?:AI|ML|GenAI|Git|Excel|Office|Make)$/i.test(t) && (/^\S+$/.test(t) || taxTool(t)) && !JF_FIELD.test(t))
       .map((t, n) => ({ t, c: jfCount(ad, t), n })).filter((x) => x.c >= 1 && new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(x.t) + '(?![A-Za-z0-9+#])', 'i').test(bul))
       .sort((a, b) => b.c - a.c || a.n - b.n).slice(0, 3).map((x) => x.t);
   }
+  const JF_FIELD = /^(?:data science|machine learning|statistics|analytics|data analysis|software engineering|data engineering)$/i;
   const jfAndJoin = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
   // "working with" names only ad tools the bullets prove: 2 or more replace
   // the list; exactly 1 replaces it when the current tools are ones the ad
@@ -175,8 +176,21 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
     const tl = jfProvenTools(ad, company, lines);
     const nowW = (/working with ([^.]+)\./.exec(sum) || [])[1] || '';
     const nowAd = nowW.split(/,\s*|\s+and\s+/).some((w) => w.trim() && jfCount(ad, w.trim()) > 0);
+    // An opener built from the roles carries no tools of its own: it names
+    // the ad's tools the bullets prove, or none.
+    if (!nowW && tl.length) return sum.replace(/^([^.]*?years? of experience at [^.]*?)\./, (m0, a) => a + ', working with ' + jfAndJoin(tl) + '.');
     if (tl.length >= 2 || (tl.length === 1 && !nowAd))
       return sum.replace(/(years? of experience[^.]*?, working with )([^.]+?)\./, (m0, a) => a + jfAndJoin(tl) + '.');
+    // 3.13.48: no tool of the ad's at work in the bullets, and the ones named
+    // now are none of the ad's ("Python, SQL and Tableau" on a customer success
+    // CV): the clause goes rather than claim tools the job never asks for.
+    if (!tl.length && nowW && !nowAd) return sum.replace(/, working with [^.]+\./, '.');
+    // A field among the tools named now goes; the tools beside it stay.
+    if (nowW) {
+      const parts = nowW.split(/,\s*|\s+and\s+/).map((w) => w.trim()).filter(Boolean);
+      const kept = parts.filter((w) => !JF_FIELD.test(w));
+      if (kept.length !== parts.length) return kept.length ? sum.replace(/(, working with )([^.]+?)\./, (m0, a) => a + jfAndJoin(kept) + '.') : sum.replace(/, working with [^.]+\./, '.');
+    }
     return sum;
   }
   const JF_PAST = { own: 'owned', manage: 'managed', maintain: 'maintained', operate: 'operated', support: 'supported', run: 'ran', lead: 'led' };
@@ -203,7 +217,7 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
     const years = Math.max(1, new Date().getFullYear() - firstYear);
     const cos = roles.map((r) => r.co).filter((c, k, a) => c && a.indexOf(c) === k);
     const join = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
-    return roles[0].title + ' with ' + years + '+ years of experience at ' + join(cos) + ', working with Python, SQL and Tableau.';
+    return roles[0].title + ' with ' + years + '+ years of experience at ' + join(cos) + '.';
   }
   function jfHeldTitles(lines) {
     const out = []; let sec = '';
@@ -433,6 +447,17 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
     if (lines[first + 1]) lines[first + 1] = jfNoPlace(lines[first + 1]);
     const headline = String(lines[first + 1] || '').trim();
     const adTitle = jfNoPlace(String(o.jobTitle || '').trim()) || headline.split(/\s+[|–—]\s+/)[0];
+    // 3.13.48: the headline is the ad's title alone. A territory lost upstream
+    // comes back ("Customer Success Manager II" for "... II - EMEA"), tools
+    // appended upstream go ("Senior Data Scientist – SQL & Python"), and so
+    // does any bracketed aside ("Demo Engineer (f/m/d)").
+    {
+      const core = jfNoAside(adTitle);
+      let hNow = jfNoAside(String(lines[first + 1] || ''));
+      if (core && JF_TERRITORY.test(core) && hNow && core.toLowerCase() !== hNow.toLowerCase() && core.toLowerCase().startsWith(hNow.toLowerCase())) { hNow = core; changes.push('headline keeps the territory'); }
+      if (core && hNow.toLowerCase().startsWith(core.toLowerCase()) && /^\s+[-–—|:,]\s*\S/.test(hNow.slice(core.length))) { hNow = core; changes.push('headline is the title alone'); }
+      if (lines[first + 1] && hNow && hNow !== lines[first + 1]) lines[first + 1] = hNow;
+    }
     // The ad's words this CV already shows (Skills rows and tools), counted.
     const sk = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
     const items = [];
@@ -497,7 +522,7 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
         const initials = (t) => t.split(/[\s-]+/).map((w) => w.charAt(0)).join('').toUpperCase();
         // Nouns only: "Brings analytical" does not read (server: nor a hyphenated
         // adjective, "Brings cross-functional").
-        const all = need().filter((x) => !jfRe(x.t, '').test(sum) && !/^[A-Za-z-]+(?:al|ous|ive|ible|able|ic|ed|ful)$/i.test(x.t) && !/^[a-z]+-[a-z]+ing$/i.test(x.t)).map((x) => x.t);
+        const all = need().filter((x) => !jfRe(x.t, '').test(sum) && !/^[A-Za-z-]+(?:al|ous|ive|ible|able|ic|ed|ful)$/i.test(x.t) && !/^[a-z]+-[a-z]+ing$/i.test(x.t) && !/^[a-z]+-(?:driven|oriented|focused|based|minded|facing|centric|first|led|level|scale)$/i.test(x.t)).map((x) => x.t);
         // One form of a word: "go-to-market" or "GTM", never both.
         // No tools and no traits in the sentence (Atom, 17 Dec 2026: "Brings
         // collaboration, analytics, dagster, growth mindset..." read as an
@@ -515,10 +540,9 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
         const low = (t) => (/^[A-Z]{2,}|^[A-Z][a-z]*[A-Z]/.test(t) || /^(?:Customer Success)$/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1));
         // A word the Skills rows already spell keeps that spelling ("Snowflake", never "snowflake").
         const skForm = (t) => items.find((v) => v.toLowerCase() === t.toLowerCase()) || t;
-        // A second pass over a CV already fitted keeps the sentence it wrote.
-        const hadBrings = sents.find((x) => /^Brings .+ to the .+ role\.$/.test(x));
-        if (hadBrings) sum += ' ' + hadBrings;
-        else if (left.length && shortTitle) sum += ' Brings ' + andJoin(left.map(low).map((t) => (/^[a-z]/.test(t) && /^[A-Z]/.test(skForm(t)) && isTool(skForm(t)) ? skForm(t) : t))) + ' to the ' + shortTitle + ' role.';
+        // 3.13.48: the sentence is written fresh from the cleaned list every
+        // time; an old "Brings ..." sentence is never kept.
+        if (left.length && shortTitle) sum += ' Brings ' + andJoin(left.map(low).map((t) => (/^[a-z]/.test(t) && /^[A-Z]/.test(skForm(t)) && isTool(skForm(t)) ? skForm(t) : t))) + ' to the ' + shortTitle + ' role.';
         // "working with Python, SQL and Tableau" on every CV whatever the job
         // (17 Dec 2026): the tools are the ad's, most named first, and only
         // ones his bullets show at work.
@@ -767,6 +791,8 @@ export interface JobscanFitResult { text: string; changes: string[]; words?: num
 export const fitToJobscan: (text: string, opts: JobscanFitOptions) => JobscanFitResult = jobscanFit as any;
 export const adToolsOf: (ad: string, company?: string) => string[] = adTools as any;
 export const titleWithoutPlace: (title: string) => string = jfNoPlace as any;
+/** The job title as the headline writes it: no place, no bracketed aside, the territory kept. */
+export const cleanJobTitle: (title: string) => string = jfCleanTitle as any;
 export const summaryOpenerFor: (adTitle: string) => string = jfOpener as any;
 export const countInText: (text: string, term: string) => number = jfCount as any;
 export const spellingKey: (term: string) => string = jfSpellKey as any;

@@ -9,6 +9,8 @@ import {
   letterFloor18, letterRolesFromCv, pdfRoleLines, rolesOf, skillsOf, toolCasing, wordCount,
 } from '../supabase/functions/_shared/december18';
 import { cleanSkillLines } from '../supabase/functions/_shared/december11';
+import { fitToJobscan } from '../supabase/functions/_shared/jobscanFit';
+import { cleanJobTitle, keepTerritory } from '../supabase/functions/_shared/headlineTitle';
 import { buildEvidenceLetter } from '../supabase/functions/_shared/coverLetter';
 import { groundLetter } from '../supabase/functions/_shared/december14';
 import { isCvSectionHeader } from '../supabase/functions/generate-pdf/templateRules';
@@ -70,10 +72,11 @@ describe('18 Dec: every ad, first scan', () => {
       const summary = summaryOf(out.cv);
       expect(summary).toMatch(/with 9\+ years of experience at Meta, Solim Health, Accenture and Citi/);
       const tools = (/working with ([^.]+)\./.exec(summary)?.[1] || '').split(/,\s*|\s+and\s+/).filter(Boolean);
-      expect(tools.length).toBeGreaterThanOrEqual(2);
-      // Every tool is on the CV's own work; when the ad names two or more of his tools they are the ad's.
+      // Fourth follow-up: the summary names tools only when the ad names one of
+      // them; "Python, SQL and Tableau" is never claimed for an ad that names none.
       const adNamed = tools.filter((tool) => new RegExp(`(?:^|[^A-Za-z0-9])${tool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#])`, 'i').test(ad));
-      if (adNamed.length !== tools.length) expect(tools).toEqual(['Python', 'SQL', 'Tableau']);
+      if (tools.length) expect(adNamed.length).toBeGreaterThanOrEqual(1);
+      for (const field of ['Data Science', 'Machine Learning', 'Statistics', 'Analytics', 'Data Analysis', 'Software Engineering', 'Data Engineering']) expect(tools.map((t) => t.toLowerCase())).not.toContain(field.toLowerCase());
       expect(summary).not.toMatch(/\b([A-Z][\w-]+ (?:Engineer|Architect|Analyst|Consultant|Manager)) and (?:\w+ )\1\b/);
       expect(summary.split(/(?<=\.)\s+/).length).toBeGreaterThanOrEqual(2);
     });
@@ -203,8 +206,12 @@ describe('18 Dec: skills the ad may and may not add', () => {
     expect(jobscanNamesFor('Role text here.\nBenefits\nCRM discounts and cloud hosting credits.', '')).toEqual([]);
   });
   test('the Job skills row keeps soft words that every other row drops', () => {
-    const cleaned = cleanSkillLines(['Tools: Python, Leadership', 'Job skills: Effective communication, Leadership, Problem-solving skills']);
-    expect(cleaned.lines).toEqual(['Tools: Python', 'Job skills: Effective communication, Leadership, Problem-solving skills']);
+    // A section with no "Job skills" row has not been fitted: soft words go.
+    expect(cleanSkillLines(['Tools: Python, Leadership', 'Methods: Agile, Communication']).lines).toEqual(['Tools: Python', 'Methods: Agile']);
+    // Fourth follow-up: a fitted section keeps what the fit put on the other
+    // rows too ("API" with the tools), as the extension writes them.
+    const cleaned = cleanSkillLines(['Tools: Python, API', 'Job skills: Effective communication, Leadership, Problem-solving skills']);
+    expect(cleaned.lines).toEqual(['Tools: Python, API', 'Job skills: Effective communication, Leadership, Problem-solving skills']);
     expect(cleanSkillLines(['Tools: Google Cloud Platform, GCP', 'Job skills: GCP, GCP']).lines).toEqual(['Tools: Google Cloud Platform', 'Job skills: GCP']);
   });
   test('the full Jobscan list: 300+ names, each one in cv-polish.js JF_VOCAB, same spelling and order', () => {
@@ -367,13 +374,17 @@ describe('18 Dec follow-up: an ad never seen before', () => {
     test(`${u.title}: every name the ad writes is on the CV word for word; only credentials are missing`, () => {
       expect(coverage.total).toBeGreaterThanOrEqual(12);
       expect(coverage.on_cv + coverage.missing_and_why.length).toBe(coverage.total);
-      for (const missing of coverage.missing_and_why) expect(missing).toEqual({ name: missing.name, why: WHY_CREDENTIAL });
-      expect(coverage.missing_and_why.map((m) => m.name.toLowerCase()).sort()).toEqual(u.credentials.map((c) => c.toLowerCase()).sort());
+      // A second form of a skill the CV lists ("Forecasts" beside "Forecasting")
+      // is reported as such; everything else missing is a credential not held.
+      const oneSpelling = (m: { why: string }) => /one spelling per skill/.test(m.why);
+      for (const missing of coverage.missing_and_why.filter((m) => !oneSpelling(m))) expect(missing).toEqual({ name: missing.name, why: WHY_CREDENTIAL });
+      expect(coverage.missing_and_why.filter((m) => !oneSpelling(m)).map((m) => m.name.toLowerCase()).sort()).toEqual(u.credentials.map((c) => c.toLowerCase()).sort());
       const skills = skillsOf(out.cv);
       for (const name of u.listNames) expect({ name, onCv: literal(out.cv, name) }).toEqual({ name, onCv: true });
       // A phrase the base CV never says can only be there through Skills.
       for (const phrase of u.phrases) expect({ phrase, inBase: literal(baseCv, phrase), inSkills: skills.some((s) => literal(s, phrase)) }).toEqual({ phrase, inBase: false, inSkills: true });
-      for (const skill of adSkillNames(u.ad, u.company).filter((s) => !s.credential)) expect({ name: skill.name, onCv: literal(out.cv, skill.name) }).toEqual({ name: skill.name, onCv: true });
+      const second = new Set(coverage.missing_and_why.filter(oneSpelling).map((m) => m.name));
+      for (const skill of adSkillNames(u.ad, u.company).filter((s) => !s.credential && !second.has(s.name))) expect({ name: skill.name, onCv: literal(out.cv, skill.name) }).toEqual({ name: skill.name, onCv: true });
     });
     test(`${u.title}: nothing unheld, no Benefits word, never the employer`, () => {
       const joined = skillsOf(out.cv).join(' | ');
@@ -587,5 +598,138 @@ describe('18 December third follow-up: the summary always opens and proves', () 
     const out = december18Cv(baseCv, { posting: long, jobTitle: 'Customer Success Manager', company: 'Larkfield Systems', address: ADDRESS, profileText: baseCv }).cv;
     expect(skillsText(out)).toMatch(/Warehousing/i);
     expect(skillsText(out)).toMatch(/Contact center/i);
+  });
+});
+
+describe('18 December fourth follow-up: the headline is the title alone, the summary names only the ad\'s tools (3.13.48)', () => {
+  const live = (name: string) => readFileSync(join(FX, 'live-18dec', `${name}.txt`), 'utf8');
+  // The headline line, the PROFESSIONAL SUMMARY line and every Skills row.
+  const parts = (cv: string) => {
+    const lines = cv.replace(/\r/g, '').split('\n');
+    let first = 0; while (first < lines.length && !lines[first].trim()) first++;
+    const rows: string[] = []; let on = false;
+    for (const l of lines) {
+      const t = l.trim();
+      if (/^[A-Z &]*SKILLS[A-Z &]*$/.test(t)) { on = true; continue; }
+      if (on && /^[A-Z][A-Z &]{3,}$/.test(t)) on = false;
+      if (on && t) rows.push(t);
+    }
+    return { headline: lines[first + 1], summary: lines[lines.findIndex((l) => /^PROFESSIONAL SUMMARY$/.test(l.trim())) + 1] || '', rows };
+  };
+  // [input, expected, ad, the ad's job title, employer, the headline]
+  const CASES = [
+    ['tines-cv-from-extension', 'tines-expected-3.13.48', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines', 'Customer Success Manager II - EMEA'],
+    ['tines-cv-from-extension-3.13.46', 'tines-3.13.46-expected-3.13.48', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines', 'Customer Success Manager II - EMEA'],
+    ['monzo-cv-from-extension', 'monzo-expected-3.13.48', 'monzo-senior-data-scientist', 'Senior Data Scientist', 'Monzo', 'Senior Data Scientist'],
+    ['contentful-cv-from-extension', 'contentful-expected-3.13.48', 'contentful-demo-engineer', 'Demo Engineer (f/m/d)', 'Contentful', 'Demo Engineer'],
+  ] as const;
+
+  for (const [input, expected, adFile, jobTitle, company, headline] of CASES) {
+    const cv = live(input), ad = jd(adFile), want = parts(live(expected));
+    const fitted = parts(fitToJobscan(cv, { posting: ad, jobTitle, company }).text);
+    const whole = december18Cv(cv, { posting: ad, jobTitle, company, address: ADDRESS, profileText: cv }).cv;
+    const final = parts(whole);
+
+    test(`${input}: the server's jobscanFit gives the extension's headline, summary and Skills rows word for word`, () => {
+      expect(fitted.headline).toBe(want.headline);
+      expect(fitted.summary).toBe(want.summary);
+      expect(fitted.rows).toEqual(want.rows);
+    });
+    test(`${input}: the whole final step returns the same headline, summary and Skills rows`, () => {
+      expect(final.headline).toBe(want.headline);
+      expect(final.summary).toBe(want.summary);
+      expect(final.rows).toEqual(want.rows);
+    });
+    test(`${input}: the headline is exactly "${headline}"`, () => {
+      expect(fitted.headline).toBe(headline);
+      expect(final.headline).toBe(headline);
+      expect(cleanJobTitle(jobTitle)).toBe(headline);
+    });
+    test(`${input}: no tools the ad never names, no field as a tool, no adjective in "Brings", no "Availability"`, () => {
+      for (const p of [fitted, final]) {
+        if (company === 'Tines') expect(p.summary).not.toMatch(/Python, SQL and Tableau/);
+        expect(p.summary).not.toMatch(/working with [^.]*\b(?:Data Science|Machine Learning|Statistics|Analytics|Data Analysis|Software Engineering|Data Engineering)\b/i);
+        expect(p.summary).not.toMatch(/Brings [^.]*\b[a-z]+-(?:driven|oriented|focused|based|minded|facing|centric|first|led|level|scale)\b/i);
+        expect(p.rows.join('\n')).not.toMatch(/(?:^|[,:]\s*)Availability(?:,|$)/im);
+      }
+    });
+    test(`${input}: keyword_coverage reports the headline as the job title, and the PDF step changes no row of a fitted Skills section`, () => {
+      expect(keywordCoverage(ad, whole, { company, jobTitle, profileText: cv }).headline_is_job_title).toBe(true);
+      // A fitted section (it carries the "Job skills" row) prints as fitted.
+      if (final.rows.some((r) => /^Job skills:/.test(r))) expect(cleanSkillLines(final.rows).lines).toEqual(final.rows);
+    });
+    test(`${input}: a second run of the final step changes nothing`, () => {
+      expect(december18Cv(whole, { posting: ad, jobTitle, company, address: ADDRESS, profileText: cv }).cv).toBe(whole);
+    });
+  }
+
+  test('Monzo reads "working with SQL and Python."', () => {
+    expect(parts(fitToJobscan(live('monzo-cv-from-extension'), { posting: jd('monzo-senior-data-scientist'), jobTitle: 'Senior Data Scientist', company: 'Monzo' }).text).summary).toMatch(/, working with SQL and Python\./);
+  });
+  test('Tines keeps "Account management" and gains the new names on the methods row; Contentful keeps "Marketing"', () => {
+    const tines = parts(december18Cv(live('tines-cv-from-extension'), { posting: jd('tines-csm-ii-emea'), jobTitle: 'Customer Success Manager II - EMEA', company: 'Tines', address: ADDRESS, profileText: live('tines-cv-from-extension') }).cv);
+    expect(tines.rows.find((r) => /^Job skills:/.test(r))).toMatch(/\bSAP, Account management, Customer needs\b/);
+    expect(tines.rows).toContain('Methods & professional skills: Curiosity, Integrity, Cybersecurity, Risk mitigation, Sales, Technical account management');
+    const contentful = parts(december18Cv(live('contentful-cv-from-extension'), { posting: jd('contentful-demo-engineer'), jobTitle: 'Demo Engineer (f/m/d)', company: 'Contentful', address: ADDRESS, profileText: live('contentful-cv-from-extension') }).cv);
+    expect(contentful.rows.find((r) => /^Methods/.test(r))).toMatch(/, Marketing$/);
+  });
+
+  test('the title: a territory stays, a city, a work mode and any bracketed aside go', () => {
+    expect(cleanJobTitle('Customer Success Manager II - EMEA')).toBe('Customer Success Manager II - EMEA');
+    expect(cleanJobTitle('Account Executive - DACH')).toBe('Account Executive - DACH');
+    expect(cleanJobTitle('Solutions Engineer – Europe')).toBe('Solutions Engineer – Europe');
+    expect(cleanJobTitle('Enterprise Customer Success Manager - Dublin')).toBe('Enterprise Customer Success Manager');
+    expect(cleanJobTitle('Data Engineer - Remote')).toBe('Data Engineer');
+    expect(cleanJobTitle('Demo Engineer (f/m/d)')).toBe('Demo Engineer');
+    expect(cleanJobTitle('Data Analyst (m/w/d)')).toBe('Data Analyst');
+    expect(cleanJobTitle('Product Manager (all genders)')).toBe('Product Manager');
+    expect(cleanJobTitle('Finance Analyst (12 Month Fixed Term Contract)')).toBe('Finance Analyst');
+  });
+  test('the title tidy-up before tailoring never loses the territory', () => {
+    expect(keepTerritory('Customer Success Manager II - EMEA', 'Customer Success Manager II')).toBe('Customer Success Manager II - EMEA');
+    expect(keepTerritory('Customer Success Manager II - EMEA | Careers', 'Customer Success Manager II')).toBe('Customer Success Manager II - EMEA');
+    expect(keepTerritory('Account Executive – DACH (m/w/d)', 'Account Executive')).toBe('Account Executive – DACH');
+    expect(keepTerritory('Customer Success Manager II - EMEA', 'Customer Success Manager II - EMEA')).toBe('Customer Success Manager II - EMEA');
+    expect(keepTerritory('Enterprise Customer Success Manager - Dublin', 'Enterprise Customer Success Manager')).toBe('Enterprise Customer Success Manager');
+    expect(keepTerritory('Data Engineer - Remote', 'Data Engineer')).toBe('Data Engineer');
+    expect(keepTerritory('Solutions Engineer | Europe Careers', 'Solutions Engineer')).toBe('Solutions Engineer');
+  });
+  test('a headline that arrives without the territory gets it back; tools after the title go', () => {
+    const base = live('tines-cv-from-extension-3.13.46');
+    expect(base.split('\n')[1]).toBe('Customer Success Manager II');
+    expect(parts(fitToJobscan(base, { posting: jd('tines-csm-ii-emea'), jobTitle: 'Customer Success Manager II - EMEA', company: 'Tines' }).text).headline).toBe('Customer Success Manager II - EMEA');
+    const tools = live('monzo-cv-from-extension');
+    expect(tools.split('\n')[1]).toMatch(/^Senior Data Scientist [–—-] /);
+    expect(parts(fitToJobscan(tools, { posting: jd('monzo-senior-data-scientist'), jobTitle: 'Senior Data Scientist', company: 'Monzo' }).text).headline).toBe('Senior Data Scientist');
+  });
+  test('an old "Brings" sentence is never kept: it is written fresh or not at all', () => {
+    const cv = live('monzo-cv-from-extension');
+    expect(cv).toMatch(/Brings experiments and data-driven to the Senior Data Scientist role\./);
+    const out = fitToJobscan(cv, { posting: jd('monzo-senior-data-scientist'), jobTitle: 'Senior Data Scientist', company: 'Monzo' }).text;
+    expect(out).not.toMatch(/Brings experiments and data-driven/);
+    expect(out).not.toMatch(/data-driven to the/);
+  });
+
+  // An ad the code has never seen: no rule names it.
+  test('Asana Solutions Architect (never seen): the headline is the title alone and the summary names only tools from that ad', () => {
+    const ad = jd('asana-solutions-architect');
+    for (const jobTitle of ['Solutions Architect', 'Solutions Architect (f/m/d) - Dublin', 'Solutions Architect - EMEA']) {
+      const out = december18Cv(baseCv, { posting: ad, jobTitle, company: 'Asana', address: ADDRESS, profileText: baseCv }).cv;
+      const p = parts(out);
+      expect(p.headline).toBe(/EMEA/.test(jobTitle) ? 'Solutions Architect - EMEA' : 'Solutions Architect');
+      expect(p.headline).not.toMatch(/[()]|\s[–—|]\s|,/);
+      const tools = (/working with ([^.]+)\./.exec(p.summary)?.[1] || '').split(/,\s*|\s+and\s+/).map((t) => t.trim()).filter(Boolean);
+      for (const tool of tools) expect({ tool, inAd: new RegExp(`(?:^|[^A-Za-z0-9])${tool.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9+#])`, 'i').test(ad) }).toEqual({ tool, inAd: true });
+      if (!tools.length) expect(p.summary).not.toMatch(/working with/);
+      expect(p.summary).toMatch(/with 9\+ years of experience at Meta, Solim Health, Accenture and Citi/);
+      expect(p.rows.join('\n')).not.toMatch(/(?:^|[,:]\s*)Availability(?:,|$)/im);
+      expect(keywordCoverage(ad, out, { company: 'Asana', jobTitle, profileText: baseCv }).headline_is_job_title).toBe(true);
+    }
+  });
+  test('no rule is written for these ads: the fit, the final step and the title clean-up name none of them', () => {
+    for (const file of ['jobscanFit.ts', 'december18.ts', 'headlineTitle.ts']) {
+      const code = readFileSync(join(import.meta.dir, '..', 'supabase', 'functions', '_shared', file), 'utf8').split('\n').filter((l) => !/^\s*(?:\/\/|\*|\/\*)/.test(l)).join('\n');
+      expect(code).not.toMatch(/\b(?:Tines|Monzo|Contentful|Asana)\b/);
+    }
   });
 });

@@ -11,7 +11,7 @@
 //  C. Figures as numerals, one tense per bullet, full address line.
 //  D. A letter under 180 words gains one more result from a CV bullet.
 //  E. Tools in their own casing; the company is the posting page's owner.
-import { fitToJobscan, titleWithoutPlace, spellingKey, figuresAsNumerals, adSkillsWanted, adToolsOf, provenAdTools, workingWithProven } from "./jobscanFit.ts";
+import { fitToJobscan, titleWithoutPlace, cleanJobTitle, spellingKey, figuresAsNumerals, adSkillsWanted, adToolsOf, provenAdTools, workingWithProven } from "./jobscanFit.ts";
 import { KeywordTaxonomy } from "./jobscanTaxonomy.ts";
 import { JOBSCAN_VOCAB, jobscanLabel } from "./jobscanVocab.ts";
 import { fullEmployerName } from "./employerNames.ts";
@@ -81,6 +81,7 @@ export function skillsOf(cv: string): string[] {
 export const CREDENTIAL_SKILL = /\b(?:comptia|security\+|network\+|cissp|cism|cisa|ceh|oscp|pmp|prince2|itil|cfa|cpa|acca|cima|six sigma|clearances?|security cleared|sc cleared|dv cleared|licen[cs]e[ds]?|licensure|certified|certifications?|certificates?|accreditation|chartered)\b/i;
 
 const softRow = (label: string) => /^(?:methods|professional skills|soft skills|job skills)/i.test(label) || /professional skills/i.test(label);
+const JOBSCAN_NAME = new Set(JOBSCAN_VOCAB.map((n) => n.toLowerCase()));
 const stemKey = (t: string) => String(t || "").toLowerCase().trim().replace(/(?:ers?|ing|s)$/, "").replace(/([a-z])\1$/, "$1");
 
 /**
@@ -98,11 +99,18 @@ export function dedupeSkillRows(rows: SkillRow[]): SkillRow[] {
       if (!k || seen.has(k)) return false;
       if (soft) {
         const single = /^[A-Za-z-]{6,}$/.test(v);
+        // Fourth follow-up: only a bare name beside its own "... skills" form
+        // goes ("Communication" beside "Communication skills"). "Account
+        // management" stays beside "Technical account management" and
+        // "Marketing" beside "Marketing Cloud": Jobscan lists each on its own.
         const inside = all.some((u) => u !== v && u.length > v.length && spellingKey(u) !== k &&
-          new RegExp("(?:^|[^A-Za-z0-9])" + esc(v) + (single ? "" : "(?![A-Za-z0-9])"), "i").test(u));
+          new RegExp("^" + esc(v) + (single ? "[a-z]*" : "") + "\\s+(?:skills?|abilit(?:y|ies))$", "i").test(u));
         if (inside) return false;
         const sk = stemKey(v);
-        if (single && [...seen].some((o) => !/\s/.test(o) && o.length >= 6 && stemKey(o) === sk)) return false;
+        // A name Jobscan itself lists ("Forecasts") stays beside its other form.
+        // Only a plural apart ("Automation" beside "Automations") is one name.
+        const plural = [...seen].some((o) => o === k + "s" || o + "s" === k);
+        if (single && (plural || !JOBSCAN_NAME.has(v.toLowerCase())) && [...seen].some((o) => !/\s/.test(o) && o.length >= 6 && stemKey(o) === sk)) return false;
       }
       seen.add(k);
       return true;
@@ -154,7 +162,8 @@ export function adSkillNames(ad: string, company = ""): AdSkill[] {
   const put = (raw: string, credential = false) => {
     const name = String(raw || "").replace(/\s+/g, " ").trim();
     const k = name.toLowerCase();
-    if (name.length < 2 || name.length > 60 || (firm && k === firm) || out.has(k)) return;
+    // "Availability" is a notice-period answer, not a skill.
+    if (name.length < 2 || name.length > 60 || (firm && k === firm) || out.has(k) || k === "availability") return;
     out.set(k, { name, credential: credential || CREDENTIAL_SKILL.test(name) });
   };
   if (body.trim().length < 200) return [];
@@ -207,7 +216,8 @@ export function keywordCoverage(ad: string, cv: string, ctx: { company?: string;
   const missing = names.filter((n) => !wordRe(n.name).test(text));
   const lines = text.split("\n");
   let first = 0; while (first < lines.length && !lines[first].trim()) first++;
-  const title = titleWithoutPlace(String(ctx.jobTitle || ""));
+  // The cleaned title: no place and no bracketed aside, the territory kept.
+  const title = cleanJobTitle(String(ctx.jobTitle || ""));
   const body = adWithoutBenefits(ad);
   const named = /working with ([^.]+)\./.exec(summaryLine(lines))?.[1] || "";
   return {
@@ -332,7 +342,7 @@ export function december18Cv(cv: string, ctx: December18Context): { cv: string; 
   // B1: the headline is the ad's title with no place.
   let lines = src.split("\n");
   let first = 0; while (first < lines.length && !lines[first].trim()) first++;
-  const title = titleWithoutPlace(String(ctx.jobTitle || ""));
+  const title = cleanJobTitle(String(ctx.jobTitle || ""));
   if (title && lines[first + 1] !== undefined && !/[|@]|\d{5,}/.test(lines[first + 1]) && lines[first + 1].trim() !== title) {
     lines[first + 1] = title; notes.push("headline");
   }
@@ -343,7 +353,10 @@ export function december18Cv(cv: string, ctx: December18Context): { cv: string; 
   // Third follow-up: only a finished CV is left as it is. One whose summary has
   // no "<title> with N+ years of experience at" opener or no proof sentence,
   // whose bullets mix tenses, or that misses a skill the ad names, is fitted again.
-  if (fittedRange && readRows(lines, fittedRange).some((r) => r.label.toLowerCase() === JOB_SKILLS_LABEL.toLowerCase()) && wordCount(before) < 1000 && cvIsFinished(before, ad, ctx)) {
+  // Fourth follow-up: the "Job skills" row is no longer the sign of a fitted
+  // CV (the fit may add every name to the tools and methods rows); a finished
+  // CV is one the checks below find nothing to change in.
+  if (fittedRange && wordCount(before) < 1000 && cvIsFinished(before, ad, ctx)) {
     const rows = dedupeSkillRows(readRows(lines, fittedRange));
     const tidy = toolCasing(writeRows(lines, fittedRange, rows).join("\n").replace(/\n{3,}/g, "\n\n"));
     const acted = summaryToolsCheck(tidy, ad, ctx.company);
@@ -382,7 +395,12 @@ export function december18Cv(cv: string, ctx: December18Context): { cv: string; 
       const firm = String(ctx.company || "").trim().toLowerCase();
       const addedKeys = new Set(added.map((a) => a.toLowerCase()));
       const moved: string[] = [];
-      rows = rows.map((row) => JOB_SKILLS_LABEL.toLowerCase() === row.label.toLowerCase() ? row : ({
+      // Fourth follow-up: a CV that already carries the "Job skills" row keeps
+      // the names the fit adds on the rows the fit put them on (tools with the
+      // tools, the rest with the methods), as the extension writes them; the
+      // row is only built from them when the CV has none yet.
+      const hadJobRow = rows.some((r) => JOB_SKILLS_LABEL.toLowerCase() === r.label.toLowerCase());
+      if (!hadJobRow) rows = rows.map((row) => JOB_SKILLS_LABEL.toLowerCase() === row.label.toLowerCase() ? row : ({
         label: row.label,
         items: row.items.filter((v) => { if (addedKeys.has(v.toLowerCase())) { moved.push(v); return false; } return true; }),
       }));
@@ -443,6 +461,7 @@ export function summaryParagraph(cv: string): string {
   return out.join(" ").replace(/\s+/g, " ").trim();
 }
 
+const SUMMARY_FIELD = /^(?:data science|machine learning|statistics|analytics|data analysis|software engineering|data engineering)$/i;
 const SUMMARY_OPENER = /^\S.*?\s+with\s+\d+\+?\s+years?\s+of\s+experience\s+at\s+\S/i;
 const TWO_TENSES = /^\s*[-•●▪◦*]\s+(?:[A-Z][a-z]+ed|Built|Led|Wrote|Ran) and (?:own|manage|maintain|operate|support|run|lead)\b/m;
 
@@ -463,6 +482,15 @@ export function summaryFaults(cv: string): string[] {
 
 function cvIsFinished(cv: string, ad: string, ctx: December18Context): boolean {
   if (summaryFaults(cv).length || TWO_TENSES.test(cv)) return false;
+  // Fourth follow-up: a summary that names a tool the ad never names, or a
+  // field as a tool, or carries a hyphenated adjective in "Brings", is not finished.
+  {
+    const s = summaryParagraph(cv), body = adWithoutBenefits(ad);
+    const named = (/working with ([^.]+)\./.exec(s)?.[1] || "").split(/,\s*|\s+and\s+/).map((v) => v.trim()).filter(Boolean);
+    if (named.length && !named.some((v) => wordRe(v).test(body))) return false;
+    if (named.some((v) => SUMMARY_FIELD.test(v))) return false;
+    if (/Brings [^.]*\b[a-z]+-(?:driven|oriented|focused|based|minded|facing|centric|first|led|level|scale)\b/i.test(s)) return false;
+  }
   try {
     return !keywordCoverage(ad, cv, { company: ctx.company, jobTitle: ctx.jobTitle, profileText: ctx.profileText }).missing_and_why.some((m: any) => /not placed/.test(JSON.stringify(m)));
   } catch { return true; }

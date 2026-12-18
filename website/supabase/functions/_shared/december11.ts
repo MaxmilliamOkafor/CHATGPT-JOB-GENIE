@@ -241,6 +241,10 @@ export function cleanSkillLines(lines: string[], preferred: string[] = []): { li
   const seen = new Map<string, { line: number; at: number }>();
   const out: Array<{ label: string; items: string[] }> = [];
   const spoken: string[] = [], dropped: string[] = [];
+  // 18 Dec fourth follow-up: a section that carries the "Job skills" row has
+  // been fitted to its job ad; the ad's names the fit put on the other rows
+  // ("API" with the tools, a soft word with the methods) stay as written.
+  const fitted = lines.some((raw) => /^[\s•●▪◦‣∙·*-]*job skills\s*:/i.test(raw));
   for (const raw of lines) {
     const clean = raw.replace(/^[\s•●▪◦‣∙·*-]+/, "").trim();
     if (!clean) continue;
@@ -263,7 +267,7 @@ export function cleanSkillLines(lines: string[], preferred: string[] = []): { li
       // Platform"): Jobscan reads the ad's spelling literally.
       const k = adRow && skillKey(v) ? `ad:${v.toLowerCase()}` : skillKey(v);
       if (!k) continue;
-      if (!adRow && (SOFT_SKILL.test(v) || /^(?:front[- ]?end|back[- ]?end|apis?)$/i.test(v))) { dropped.push(v); continue; }
+      if (!adRow && !fitted && (SOFT_SKILL.test(v) || /^(?:front[- ]?end|back[- ]?end|apis?)$/i.test(v))) { dropped.push(v); continue; }
       const first = seen.get(k);
       if (first) {
         // The saved profile's own name wins over a second spelling.

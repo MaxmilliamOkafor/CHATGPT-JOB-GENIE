@@ -3,6 +3,7 @@ import { REGULAR_TTF, BOLD_TTF, ITALIC_TTF, decodeFont } from "./fonts/fontBytes
 import { nameOnly, cleanContactItem, fullCountryNames, educationWording } from "../_shared/decemberRules.ts";
 import { renderAtsResume } from "./cvPdfTemplate.ts";
 import { isCvSectionHeader } from "./templateRules.ts";
+import { cleanJobTitle } from "../_shared/headlineTitle.ts";
 import { fullEmployerName } from "../_shared/employerNames.ts";
 import { renderAtsCoverLetter } from "./coverLetterPdfTemplate.ts";
 import { documentEnvelope, documentFileName } from "./fileDelivery.ts";
@@ -1914,7 +1915,8 @@ async function handleRawContentRequest(body: {
     // ---- Render ----
     let letterPdf: Uint8Array | undefined;
     if (type === "cv") {
-      if (jobTitle) norm.targetTitle = jobTitle;
+      // The heading is the job title alone: no place, no bracketed aside ("(f/m/d)"), the territory kept.
+      if (jobTitle) norm.targetTitle = cleanJobTitle(jobTitle) || jobTitle;
       const { pdfDoc, fonts } = await setupPdf(`${norm.personalInfo.name} CV`, norm.personalInfo.name);
       renderCv(pdfDoc, fonts, norm, (body as any)?.cvTemplate);
       letterPdf = await pdfDoc.save();

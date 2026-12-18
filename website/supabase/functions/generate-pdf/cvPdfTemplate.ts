@@ -39,7 +39,7 @@ function certifications(items: string[]): string[] {
   return items.flatMap((raw) => String(raw || "").replace(/\s*[•▪◦⁃]\s*/g, "\n").split(/\s*(?:;|\n)\s*/).map((item) => item.trim()).filter(Boolean));
 }
 
-/** Every skill once, no group labels, no soft words; spoken languages apart. */
+/** Every skill once, no group labels, no soft words (a section fitted to its job ad prints as fitted); spoken languages apart. */
 function skillCells(data: CvPdfData): { skills: string[]; spoken: string[] } {
   const lines: string[] = [];
   if (data.coreCompetencies?.length) lines.push(data.coreCompetencies.join(", "));
