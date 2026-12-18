@@ -393,10 +393,11 @@
       
       const disclosureDefaults = {
         gender: profile.gender || 'Prefer not to say',
-        ethnicity: profile.ethnicity || 'Prefer not to answer',
+        // Race and ethnicity are declined (Max, 15 Dec 2026; 3.13.53).
+        ethnicity: 'Prefer not to answer',
         veteranStatus: 'I am not a protected veteran',
         disabilityStatus: 'I do not wish to answer',
-        race: 'Two or more races (Not Hispanic or Latino)'
+        race: 'I do not wish to answer'
       };
       
       let filledCount = 0;
@@ -449,7 +450,7 @@
       // EEO Self-Identification - prioritize "Prefer not to answer" options
       const eeoCategoryDefaults = [
         { pattern: /gender|sex/i, preferred: ['Prefer not to say', 'Decline to identify', 'I do not wish to answer', 'Other'] },
-        { pattern: /race|ethnic|origin/i, preferred: ['Two or more races (Not Hispanic or Latino)', 'Prefer not to answer', 'Decline to self-identify', 'Two or more races'] },
+        { pattern: /race|ethnic|origin/i, preferred: ['Decline to self-identify', 'I do not wish to answer', 'Prefer not to answer', 'I choose not to self-identify', 'Prefer not to say'] },
         { pattern: /veteran/i, preferred: ['I am not a protected veteran', 'No', 'Decline', 'I choose not to self-identify'] },
         { pattern: /disability|disabled/i, preferred: ['I do not wish to answer', 'Prefer not to answer', 'No, I do not have a disability', 'No'] }
       ];

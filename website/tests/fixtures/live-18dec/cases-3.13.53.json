@@ -1,0 +1,146 @@
+[
+ {
+  "input": "tines-cv-from-extension.txt",
+  "jd": "tines-csm-ii-emea.txt",
+  "jobTitle": "Customer Success Manager II - EMEA",
+  "company": "Tines",
+  "expected": "tines-expected-3.13.53.txt",
+  "excluded": null
+ },
+ {
+  "input": "tines-cv-from-extension-3.13.46.txt",
+  "jd": "tines-csm-ii-emea.txt",
+  "jobTitle": "Customer Success Manager II - EMEA",
+  "company": "Tines",
+  "expected": "tines-3.13.46-expected-3.13.53.txt",
+  "excluded": null
+ },
+ {
+  "input": "monzo-cv-from-extension.txt",
+  "jd": "monzo-senior-data-scientist.txt",
+  "jobTitle": "Senior Data Scientist",
+  "company": "Monzo",
+  "expected": "monzo-expected-3.13.53.txt",
+  "excluded": null
+ },
+ {
+  "input": "contentful-cv-from-extension.txt",
+  "jd": "contentful-demo-engineer.txt",
+  "jobTitle": "Demo Engineer (f/m/d)",
+  "company": "Contentful",
+  "expected": "contentful-expected-3.13.53.txt",
+  "excluded": null
+ },
+ {
+  "input": "vercel-input-3.13.50.txt",
+  "jd": "vercel-senior-deal-desk-emea.txt",
+  "jobTitle": "Senior Deal Desk Analyst, EMEA",
+  "company": "Vercel",
+  "expected": "vercel-expected-3.13.53.txt",
+  "excluded": null
+ },
+ {
+  "input": "pagerduty-input-3.13.50.txt",
+  "jd": "pagerduty-principal-csm.txt",
+  "jobTitle": "Principal Customer Success Manager",
+  "company": "PagerDuty",
+  "expected": "pagerduty-expected-3.13.53.txt",
+  "excluded": null
+ },
+ {
+  "input": "asana-input-3.13.50.txt",
+  "jd": "asana-solutions-architect.txt",
+  "jobTitle": "Solutions Architect",
+  "company": "Asana",
+  "expected": "asana-expected-3.13.53.txt",
+  "excluded": null
+ },
+ {
+  "input": "stripe-backend-input-3.13.50.txt",
+  "jd": "stripe-backend-core-technology.txt",
+  "jobTitle": "Backend Engineer, Core Technology",
+  "company": "Stripe",
+  "expected": "stripe-backend-expected-3.13.53.txt",
+  "excluded": null
+ },
+ {
+  "input": "anthropic-input-3.13.50.txt",
+  "jd": "anthropic-applied-ai-architect.txt",
+  "jobTitle": "Applied AI Architect, Industries",
+  "company": "Anthropic",
+  "expected": "anthropic-expected-3.13.53.txt",
+  "excluded": null
+ },
+ {
+  "input": "samsara-ai-cs-input-3.13.52.txt",
+  "jd": "samsara-ai-engineer-customer-success.txt",
+  "jobTitle": "AI Engineer, Customer Success",
+  "company": "Samsara",
+  "expected": "samsara-ai-cs-expected-3.13.53.txt",
+  "excluded": null
+ },
+ {
+  "input": "openai-architect-input-3.13.52.txt",
+  "jd": "openai-applied-ai-architect-digital-natives.txt",
+  "jobTitle": "Applied AI Architect, Digital Natives",
+  "company": "OpenAI",
+  "expected": "openai-architect-expected-3.13.53.txt",
+  "excluded": null
+ },
+ {
+  "input": "dataiku-fullstack-input-3.13.52.txt",
+  "jd": "dataiku-fullstack-software-engineer.txt",
+  "jobTitle": "Fullstack Software Engineer - Core Engineering",
+  "company": "Dataiku",
+  "expected": "dataiku-fullstack-expected-3.13.53.txt",
+  "excluded": null
+ },
+ {
+  "input": "dataiku-genai-input-3.13.52.txt",
+  "jd": "dataiku-genai-engineer.txt",
+  "jobTitle": "GenAI Engineer",
+  "company": "Dataiku",
+  "expected": "dataiku-genai-expected-3.13.53.txt",
+  "excluded": null
+ },
+ {
+  "input": "gocardless-dsm-input-3.13.53.txt",
+  "jd": "gocardless-data-science-manager.txt",
+  "jobTitle": "Data Science Manager",
+  "company": "GoCardless",
+  "expected": "gocardless-excluded-expected-3.13.53.txt",
+  "excluded": [
+   {
+    "id": "hiring",
+    "term": "Hiring",
+    "covers": [
+     "Hiring",
+     "Recruiting",
+     "Recruitment",
+     "Talent Acquisition"
+    ],
+    "at": "2026-09-16T00:00:00Z"
+   }
+  ]
+ },
+ {
+  "input": "algolia-se-input-3.13.53.txt",
+  "jd": "algolia-solutions-engineer.txt",
+  "jobTitle": "Solutions Engineer",
+  "company": "Algolia",
+  "expected": "algolia-excluded-expected-3.13.53.txt",
+  "excluded": [
+   {
+    "id": "hiring",
+    "term": "Hiring",
+    "covers": [
+     "Hiring",
+     "Recruiting",
+     "Recruitment",
+     "Talent Acquisition"
+    ],
+    "at": "2026-09-16T00:00:00Z"
+   }
+  ]
+ }
+]

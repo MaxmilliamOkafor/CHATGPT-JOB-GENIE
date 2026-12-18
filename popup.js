@@ -1800,7 +1800,7 @@ class ATSTailor {
         // The headline is the ad's title alone, as the hosted step writes it (18 Dec 2026):
         // no tools appended ("Senior Data Scientist – SQL & Python").
         // 95-100% on Jobscan (Max, 17 Dec 2026): the ad's title opens the summary, the ad's words as often as it uses them, under 1,000 words.
-        if (g.cv && CvPolish.jobscanFit) { try { const pf = this._cachedProfile || this.profileInfo || {}; g.cv = CvPolish.jobscanFit(g.cv, { posting: jdText || '', jobTitle: (this.currentJob && this.currentJob.title) || '', company: this._employerName(), address: pf.address || '' }).text; } catch (e) {} }
+        if (g.cv && CvPolish.jobscanFit) { try { const pf = this._cachedProfile || this.profileInfo || {}; g.cv = CvPolish.jobscanFit(g.cv, { posting: jdText || '', jobTitle: (this.currentJob && this.currentJob.title) || '', company: this._employerName(), address: pf.address || '', excluded: Array.isArray(pf.excluded_keywords) ? pf.excluded_keywords : undefined }).text; } catch (e) {} }
         if (g.coverLetter) {
           const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
           const loc = [p.city, p.country].filter(Boolean).join(', ') || p.location || '';
@@ -1853,7 +1853,7 @@ class ATSTailor {
             const jdT = job.description || job.jdText || '';
             try { if (CvPolish.adPhrases) g.cv = CvPolish.adPhrases(g.cv, { posting: jdT, company: this._employerName() }).text; } catch (e) {}
             try { if (AiApplyFormat.keepSections) g.cv = AiApplyFormat.keepSections(g.cv, typeof p.base_cv === 'string' ? p.base_cv : ''); } catch (e) {}
-            try { if (CvPolish.jobscanFit) g.cv = CvPolish.jobscanFit(g.cv, { posting: jdT, jobTitle: job.title || '', company: this._employerName(), address: p.address || '' }).text; } catch (e) { console.warn('[ATS Tailor] jobscanFit skipped:', e && e.message); }
+            try { if (CvPolish.jobscanFit) g.cv = CvPolish.jobscanFit(g.cv, { posting: jdT, jobTitle: job.title || '', company: this._employerName(), address: p.address || '', excluded: Array.isArray(p.excluded_keywords) ? p.excluded_keywords : undefined }).text; } catch (e) { console.warn('[ATS Tailor] jobscanFit skipped:', e && e.message); }
             g.engineCv = g.cv;
           }
           try {

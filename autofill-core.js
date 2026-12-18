@@ -876,7 +876,10 @@
     take('zip', p.zip_code, p.zipCode, p.postal_code);
     take('degree', p.highest_education, p.highestEducation,
       _firstOf(p.education, ['degree', 'qualification', 'level']));
-    take('ethnicity', p.race_ethnicity, p.raceEthnicity, p.race);
+    // Race and ethnicity always take the form's decline option (Max, 15 Dec
+    // 2026), whatever the profile holds: GoCardless and Smartsheet were
+    // answered from race_ethnicity on 18 Dec (3.13.53).
+    out.ethnicity = DEFAULTS.ethnicity;
     take('drivers_license', p.driving_license, p.drivingLicense, p.drivers_licence);
     take('sponsorship_required', p.visa_required, p.visaRequired);
     take('years', p.total_experience, p.totalExperience, p.years_experience);
@@ -918,7 +921,20 @@
       const five = /\b1\s*(?:-|–|to)\s*5\b|out of 5\b/i.test(q0);
       const m = /\b(?:proficiency|experience|skills?|knowledge|familiarity|expertise|comfort)\s+(?:level\s+)?(?:in|with|of|using)\s+(.+?)\s*\??\s*$/i.exec(q);
       if (!m) return '';
-      const named = m[1].replace(/\b(?:systems?|environments?|platforms?|operating systems?)\b/gi, ' ')
+      // "your overall familiarity with artificial intelligence (AI) concepts
+      // and tools" (Smartsheet, 18 Dec 2026): the subject is AI; "concepts"
+      // and "tools" are not things to find on a CV (3.13.53).
+      const subj = m[1].replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\b(?:concepts?|tools?|technolog(?:y|ies)|in general|overall|generally)\b/gi, ' ');
+      const AI_RX = /\b(?:artificial intelligence|machine learning|generative ai|gen ?ai|ai|ml|llms?)\b/i;
+      if (AI_RX.test(subj)) {
+        const ev0 = _toolEvidence(profile);
+        // Builds and trains models with ML frameworks: the top band of an
+        // AI scale says exactly that; otherwise one below it.
+        if (/\b(?:pytorch|tensorflow|keras|scikit-learn|sklearn|hugging ?face|xgboost)\b/.test(ev0) && /\b(?:machine learning|artificial intelligence|\bai\b|nlp|deep learning|model)/.test(ev0)) return five || !/\b1\s*(?:-|–|to)\s*10\b/.test(q0) ? '5' : '9';
+        if (/\b(?:machine learning|artificial intelligence|nlp|deep learning|llm)\b/.test(ev0)) return five || !/\b1\s*(?:-|–|to)\s*10\b/.test(q0) ? '4' : '8';
+        return '';
+      }
+      const named = subj.replace(/\b(?:systems?|environments?|platforms?|operating systems?)\b/gi, ' ')
         .split(/\s*(?:,|\/|\band\b|\bor\b|&)\s*/i).map((s) => s.trim().toLowerCase()).filter((s) => s.length > 1 && s.length < 30);
       if (!named.length) return '';
       const ev = _toolEvidence(profile);
@@ -1300,9 +1316,9 @@
     // The other two EEO questions. Same reasoning as gender and
     // ethnicity: declining is one of the answers the form itself
     // offers, it asserts nothing, and the question is often required.
-    if (/hispanic|latino|latinx/.test(l)) return P.hispanic_latino === true ? 'Yes' : DEFAULTS.ethnicity;
+    if (/hispanic|latino|latinx/.test(l)) return DEFAULTS.ethnicity;
     if (/lgbt|sexual orientation|transgender/.test(l)) return P.lgbtq || DEFAULTS.gender;
-    if (/ethnic|\brace\b|racial|heritage/.test(l)) return P.ethnicity || P.race || DEFAULTS.ethnicity;
+    if (/ethnic|\brace\b|racial|heritage/.test(l)) return DEFAULTS.ethnicity;
     // The website saves it as veteran_status (a switch): read either (6 Nov).
     if (/veteran|military|armed forces/.test(l)) {
       const v = (P.veteran !== undefined && P.veteran !== null && P.veteran !== '') ? P.veteran : P.veteran_status;
@@ -2123,7 +2139,7 @@
     // questions -- "Are you Hispanic or Latino?", "Do you identify as
     // LGBTQ+?" -- and both were falling to the end and answering
     // nothing on a required EEO block.
-    if (/hispanic|latino|latinx/.test(l)) return _pref(P.hispanic_latino, DEFAULTS.ethnicity);
+    if (/hispanic|latino|latinx/.test(l)) return DEFAULTS.ethnicity;
     if (/lgbt|sexual orientation|transgender/.test(l)) return P.lgbtq || DEFAULTS.gender;
     if (/willing to|are you able to|can you |comfortable (?:with|working)/.test(l)) return '';
 
@@ -2383,6 +2399,14 @@
     }
     const near = options.filter((o) => optionStartsWith(text(o), value));
     if (near.length === 1) return near[0];
+    // A rating is a number and the form writes it "4 - Very familiar"
+    // (Smartsheet, 18 Dec 2026: no option matched "4", and the first one,
+    // "1 - Not familiar at all", was left chosen). 3.13.53.
+    if (/^\s*\d{1,2}\s*$/.test(String(value == null ? '' : value))) {
+      const n = String(value).trim();
+      const rated = options.filter((o) => new RegExp('^\\s*' + n + '\\s*(?:[-–—.:)]|\\s|$)').test(String(text(o) || '')));
+      if (rated.length === 1) return rated[0];
+    }
     // "Prefer not to say" and "I don't wish to answer" are the same
     // answer written by two different form designers. Matched only when
     // the form offers exactly one way of declining, so nothing else can

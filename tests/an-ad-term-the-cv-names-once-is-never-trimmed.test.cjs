@@ -30,8 +30,8 @@ const cases = [
 ];
 for (const [input, jd, title, co, exp] of cases) {
   const cv = fit(input, jd, title, co);
-  const want = rd('live-18dec/' + exp + '-expected-3.13.52.txt');
-  t(co + ': the whole CV equals ' + exp + '-expected-3.13.52.txt', cv === want, cv.split('\n').find((l, n) => l !== want.split('\n')[n]));
+  const want = rd('live-18dec/' + exp + '-expected-3.13.53.txt');
+  t(co + ': the whole CV equals ' + exp + '-expected-3.13.53.txt', cv === want, cv.split('\n').find((l, n) => l !== want.split('\n')[n]));
   const s = summary(cv);
   const b = (/Brings ([^.]+) to the /.exec(s) || [])[1] || '';
   t(co + ': "Brings" names no verb (' + b + ')', !/\b(?:prioriti[sz]e|troubleshoot|educate|resolve|negotiate)\b/i.test(b));
@@ -47,7 +47,10 @@ for (const [input, jd, title, co, exp] of cases) {
 }
 {
   const cv = fit('vercel-input-3.13.50', 'vercel-senior-deal-desk-emea', 'Senior Deal Desk Analyst, EMEA', 'Vercel');
-  t('Vercel: "Brings go-to-market (GTM) experience"', /Brings go-to-market \(GTM\) experience/.test(summary(cv)));
+  // 3.13.53: "Brings" names only what the experience shows. Max's roles never
+  // say go-to-market, so the sentence no longer claims it (Skills still lists GTM).
+  t('Vercel: "Brings" claims no go-to-market the experience never shows', !/Brings[^.]*(?:go-to-market|GTM)/i.test(summary(cv)));
+  t('Vercel: Skills still lists GTM', /\bGTM\b/.test(cv.split(/\nSKILLS|\nTECHNICAL SKILLS/i).slice(1).join('')) || /\bGTM\b/.test(cv));
 }
 {
   // One role in two spellings is one role, and "Brings ... to the <role> role" drops the team or region tag.

@@ -3455,7 +3455,16 @@ var JD_MAX_CHARS = 20000;
           // Certificates, Languages and Projects stay, as on AI Apply's CVs (11 Dec 2026).
           if (cvTextOut && typeof AiApplyFormat !== 'undefined' && AiApplyFormat.keepSections) { try { cvTextOut = AiApplyFormat.keepSections(cvTextOut, typeof p.base_cv === 'string' ? p.base_cv : ''); } catch (e) {} }
           // 95-100% on Jobscan (Max, 17 Dec 2026): the ad's title opens the summary, the ad's words as often as it uses them, under 1,000 words.
-          if (cvTextOut && CvPolish.jobscanFit) { try { cvTextOut = CvPolish.jobscanFit(cvTextOut, { posting: (jobInfo && jobInfo.description) || '', jobTitle: (jobInfo && jobInfo.title) || '', company: (jobInfo && jobInfo.company) || '', address: p.address || '' }).text; } catch (e) {} }
+          // Your excluded terms (website Settings > Excluded terms) reach this step
+          // too (3.13.53): the page never loaded them, so "Recruitment" stayed.
+          if (cvTextOut && typeof KeywordExclusions !== 'undefined' && KeywordExclusions.load) {
+            try {
+              const ss = ((await new Promise((r) => chrome.storage.local.get(['ats_session'], r))) || {}).ats_session || {};
+              if (ss.access_token && ss.user && ss.user.id && KeywordExclusions.connect) KeywordExclusions.connect({ supabaseUrl: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY, accessToken: ss.access_token, userId: ss.user.id });
+              await KeywordExclusions.load({ force: true });
+            } catch (e) {}
+          }
+          if (cvTextOut && CvPolish.jobscanFit) { try { cvTextOut = CvPolish.jobscanFit(cvTextOut, { posting: (jobInfo && jobInfo.description) || '', jobTitle: (jobInfo && jobInfo.title) || '', company: (jobInfo && jobInfo.company) || '', address: p.address || '', excluded: Array.isArray(p.excluded_keywords) ? p.excluded_keywords : undefined }).text; } catch (e) {} }
           if (coverTextOut) {
             const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
             coverTextOut = CvPolish.polishLetter(coverTextOut, { usStyle, name, location: [p.city, p.country].filter(Boolean).join(', '),

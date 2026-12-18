@@ -1,0 +1,170 @@
+--- /tmp/old52/cv-polish.js	2026-12-18 19:22:38.239768817 +0000
++++ cv-polish.js	2026-12-18 20:44:14.360406555 +0000
+@@ -4798,10 +4798,50 @@
+   [/\b(?:architect\w*|integrations?|cloud|migrat\w*|infrastructure|platforms?)\b/gi, /\b(?:architecture|AWS|migration|microservices|cloud|infrastructure|platform)\b/i],
+   [/\b(?:process(?:es)?|automat\w*|workflows?|playbooks?|efficien\w*)\b/gi, /\b(?:automated|automation|process|pipeline|cycle)\b/i],
+ ];
++  // THE OWNER'S EXCLUDED TERMS (website Settings > Excluded terms) are never
++  // added by this step (3.13.53). Max excluded "Hiring" (Recruiting,
++  // Recruitment, Talent Acquisition); the live CVs of 18 Dec still gained
++  // "Recruitment" from the ads' equal-opportunity text, because this last
++  // step never asked. opts.isExcluded wins; else the extension's store.
++  function jfExcluded(term, o) {
++    const t = String(term || '').trim();
++    if (!t) return false;
++    try {
++      if (o && typeof o.isExcluded === 'function') return !!o.isExcluded(t);
++      // The profile's own list (excluded_keywords) or the extension's store:
++      // either one saying so is enough.
++      if (o && Array.isArray(o.excluded) && o.excluded.length) {
++        const k = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
++        const T = root.KeywordTaxonomy; const id = (x) => { try { return T && T.keyOf ? T.keyOf(x) : k(x); } catch (e) { return k(x); } };
++        if (o.excluded.some((e) => { const terms = [].concat(e && e.term ? [e.term] : [], e && Array.isArray(e.covers) ? e.covers : [], typeof e === 'string' ? [e] : []); return terms.some((x) => k(x) === k(t) || id(x) === id(t)); })) return true;
++      }
++      const S = root.KeywordExclusions;
++      return !!(S && typeof S.isExcluded === 'function' && S.isExcluded(t));
++    } catch (e) { return false; }
++  }
++  // THE SAME CV HOWEVER MANY TIMES IT RUNS (3.13.53). The hosted service
++  // already ran this step, and the popup and the page run it again: each
++  // pass raised a count the last one had settled, rebuilt the "Brings"
++  // sentence from different words, and the live Dataiku CV changed between
++  // runs. It now runs until its own output comes back unchanged.
+   function jobscanFit(text, opts) {
++    let r = jobscanFitOnce(text, opts);
++    const all = r.changes.slice();
++    for (let n = 0; n < 4; n++) {
++      const next = jobscanFitOnce(r.text, opts);
++      if (next.text === r.text) break;
++      next.changes.forEach((c) => all.push(c));
++      r = next;
++    }
++    return Object.assign({}, r, { changes: all });
++  }
++  function jobscanFitOnce(text, opts) {
+     const o = opts || {};
+     const ad = String(o.posting || o.jobDescription || '');
+-    const src = String(text || '').replace(/\r/g, '');
++    // The "Brings ..." sentence is rebuilt below from what the CV still
++    // lacks; an old one left in counted its own words as present, so each
++    // run named different ones (3.13.53).
++    const src = String(text || '').replace(/\r/g, '').replace(/[ \t]*\bBrings [^\n]*? to the [^\n]*? role\.(?=[ \t]*(?:\n|$))/g, '');
+     const maxWords = o.maxWords || 990;
+     const changes = [];
+     if (ad.trim().length < 200 || src.length < 400) return { text: src, changes };
+@@ -4844,6 +4884,22 @@
+         if (missing.length) { lines[first + 1] = lines[first + 1].replace(hNow, hNow.slice(0, lm.index).trim()); changes.push('headline drops an unbacked language'); }
+       }
+     }
++    // An excluded term leaves the Skills rows, whichever step put it there:
++    // four of the five live CVs of 18 Dec reached this step with
++    // "Recruitment" already on them (3.13.53).
++    {
++      const sx = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
++      if (sx >= 0) for (let n = sx + 1; n < lines.length && !isHead(lines[n]); n++) {
++        const at = lines[n].indexOf(':');
++        if (at < 0) continue;
++        const parts = lines[n].slice(at + 1).split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
++        const kept = parts.filter((x) => !jfExcluded(x.replace(/\s*\([^)]*\)\s*/g, ' ').trim(), o));
++        if (kept.length !== parts.length) {
++          parts.filter((x) => !kept.includes(x)).forEach((x) => changes.push('excluded:' + x));
++          lines[n] = lines[n].slice(0, at + 1) + ' ' + kept.join(', ');
++        }
++      }
++    }
+     // The ad's words this CV already shows (Skills rows and tools), counted.
+     const sk = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+     const items = [];
+@@ -4853,7 +4909,7 @@
+     }
+     const adLow = ad.toLowerCase();
+     const terms = [];
+-    const addTerm = (t) => { if (t && !terms.some((x) => x.toLowerCase() === t.toLowerCase())) terms.push(t); };
++    const addTerm = (t) => { if (t && !jfExcluded(t, o) && !terms.some((x) => x.toLowerCase() === t.toLowerCase())) terms.push(t); };
+     items.forEach((t) => { if (jfCount(ad, t) >= 2) addTerm(t); });
+     // Ad words Jobscan weighs that the Skills rows may name another way.
+     ['AI', 'Algorithms', 'Analytics', 'Collaboration', 'Customer Success', 'Data analysis', 'Data science', 'Analytical', 'Reliability', 'Automation', 'Research', 'Machine learning', 'Cross-functional'].forEach((t) => {
+@@ -4918,7 +4974,16 @@
+         const initials = (t) => t.split(/[\s-]+/).map((w) => w.charAt(0)).join('').toUpperCase();
+         // Nouns only: "Brings analytical" does not read, nor a hyphenated
+         // adjective ("Brings cross-functional", "customer-facing", 18 Dec 2026).
+-        const all = need().filter((x) => !jfRe(x.t, '').test(sum) && !/^[A-Za-z-]+(?:al|ous|ive|ible|able|ic|ed|ful)$/i.test(x.t) && !/^[a-z]+-[a-z]+ing$/i.test(x.t) && !/^[a-z]+-(?:driven|oriented|focused|based|minded|facing|centric|first|led|level|scale)$/i.test(x.t)
++        // Only what his roles show (3.13.53). The ad's skills go on the Skills
++        // rows without proof (Jobscan rule, 17 Dec 2026), never into a claim:
++        // "Brings contact center" or "Brings recruitment" (the ad's equal
++        // opportunity text) named a word only those rows held. A word his
++        // bullets, roles or projects name, or a way of working he confirmed,
++        // may be named; one he excluded on the website never is.
++        const secs = secOf();
++        const body = lines.filter((l, n) => !isHead(l) && secs[n] && !SKILLS_HEAD.test(secs[n].toUpperCase()) && !/^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE|PERSONAL STATEMENT|LANGUAGES?|CERTIFICATIONS?)$/i.test(secs[n])).join('\n');
++        const WAYS = /^(?:collaboration|ownership|leadership|coaching|mentoring|mentorship|communication|creativity|problem solving|teamwork|customer success)$/i;
++        const all = need().filter((x) => (WAYS.test(x.t) || jfCount(body, x.t) >= 1) && !jfExcluded(x.t, o)).filter((x) => !jfRe(x.t, '').test(sum) && !/^[A-Za-z-]+(?:al|ous|ive|ible|able|ic|ed|ful)$/i.test(x.t) && !/^[a-z]+-[a-z]+ing$/i.test(x.t) && !/^[a-z]+-(?:driven|oriented|focused|based|minded|facing|centric|first|led|level|scale)$/i.test(x.t)
+           // The keyword step may hand it back unhyphenated ("cross Functional",
+           // live GoCardless run, 3.13.52): the last word decides.
+           && !/^[a-z]+\s+(?:[a-z]+(?:al|ous|ive|ic|ful)|driven|oriented|focused|based|minded|facing|centric)$/i.test(x.t)).map((x) => x.t);
+@@ -4940,7 +5005,7 @@
+           .map((t) => (/^(?:GTM|go[- ]to[- ]market)$/i.test(t) ? 'go-to-market (GTM) experience' : t)).slice(0, 4);
+         // The role, not its team or language tag: "the Customer Success Manager
+         // role", never "the Customer Success Manager - French Speaking role" (3.13.52).
+-        const shortTitle = adTitle.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+[-–—]\s+.*$/, '').replace(/\s+/g, ' ').trim();
++        const shortTitle = adTitle.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+[-–—]\s+.*$/, '').replace(/\s+/g, ' ').replace(/\s+([,;])/g, '$1').trim();
+         const andJoin = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
+         const low = (t) => (/^[A-Z]{2,}|^[A-Z][a-z]*[A-Z]/.test(t) || /^(?:Customer Success)$/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1));
+         // A word the Skills rows already spell keeps that spelling ("Snowflake", never "snowflake").
+@@ -5042,12 +5107,22 @@
+             // bullet (live Dataiku GenAI Engineer, website parity, 3.13.52).
+             const AI_WORK = /\b(?:AI|NLP|artificial intelligence|natural language processing|machine learning)\b/;
+             const aiBest = aiJob && !aiAd ? (cand.map((x, k) => ({ x, k, f: fitOf(clauseOf(x.b)) + (JF_FIGURE.test(clauseOf(x.b)) ? 3 : 0) })).filter((y) => AI_WORK.test(clauseOf(y.x.b))).sort((a, b) => b.f - a.f || a.k - b.k)[0] || {}).x || null : null;
++            // The proof already in the summary is scored like the bullet it
++            // came from (3.13.53): read bare, it lost the figure bonus and was
++            // swapped on the next run for a bullet a rewording had just raised
++            // (Samsara Senior Data Engineer: the regulatory feed, then the
++            // stakeholder groups, 18 Dec 2026).
++            const NUMW = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
++            const proofKey = (t) => String(t || '').replace(/^At [^,]+,\s*/, '').toLowerCase().replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g, (w) => String(NUMW[w])).replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/).slice(1, 9).join(' ');
++            const curKey = proofKey(sents[pi]);
++            const inc = !held && curKey.split(' ').length >= 6 ? ranked.find((r) => proofKey(clauseOf(r.x.b)) === curKey) : null;
++            const curF = inc ? Math.max(inc.f, fitOf(sents[pi])) : fitOf(sents[pi]);
+             if (aiBest) {
+               const cl = clauseOf(aiBest.b).replace(/\bartificial intelligence and natural language processing\b/i, 'AI and natural language processing (NLP)');
+               sents[pi] = (aiBest.co ? 'At ' + aiBest.co + ', ' + cl.charAt(0).toLowerCase() + cl.slice(1) : cl) + '.';
+               sum = sents.join(' ');
+             } else
+-            if (best && !aiAd && (held || best.f > fitOf(sents[pi]) * 1.25 + 2)) {
++            if (best && !aiAd && (held || best.f > curF * 1.25 + 2)) {
+               const cl = clauseOf(best.x.b);
+               if (held || cl.split(/\s+/).length >= 7) {
+                 // A present-tense bullet of the current role ("Build and own ...")
+@@ -5253,7 +5328,22 @@
+       // A named skill the ad also writes as its own phrase always goes in.
+       const named = uniq.filter((x) => !x.mined && !x.vocab);
+       // Jobscan's own skill names come on top of the caps: they never push out a skill already chosen.
+-      const add = [...named.filter((x, k) => k < 20 || x.also), ...uniq.filter((x) => x.vocab), ...uniq.filter((x) => x.mined).slice(0, 22)];
++      const add = [...named.filter((x, k) => k < 20 || x.also), ...uniq.filter((x) => x.vocab), ...uniq.filter((x) => x.mined).slice(0, 22)].filter((x) => !jfExcluded(x.t, o));
++      // Never a skill the rows already hold, however it is spelt: a one-line
++      // Skills row without a label gained "Decision making" on every run
++      // (Dataiku GenAI, 3.13.53).
++      {
++        // One word in two forms is one skill: "Technical evaluation" held,
++        // "Technical evaluations" is not added (OpenAI, 3.13.53).
++        const nk = (v) => String(v || '').toLowerCase().replace(/\s*\([^)]*\)\s*/g, ' ').replace(/[^a-z0-9+#]+/g, ' ').trim().split(' ').map((w) => (w.length > 4 && /[^s]s$/.test(w) ? w.slice(0, -1) : w)).join(' ');
++        const held = new Set();
++        const s0 = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
++        for (let n = s0 + 1; s0 >= 0 && n < lines.length && !isHead(lines[n]); n++) {
++          const body = lines[n].includes(':') ? lines[n].slice(lines[n].indexOf(':') + 1) : lines[n];
++          body.split(/\s*,\s*/).forEach((v) => held.add(nk(v)));
++        }
++        for (let k = add.length - 1; k >= 0; k--) { const key = nk(add[k].t); if (held.has(key)) add.splice(k, 1); else held.add(key); }
++      }
+       if (add.length) {
+         const sk3 = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+         let toolRow = -1, methRow = -1;
+@@ -5417,7 +5507,7 @@
+     return { text: out, changes, words: jfWords(out) };
+   }
+ 
+-  const api = { jobscanFit, jfOpener, adPhrases, AD_PHRASES, adTools, headlineTools, lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
++  const api = { jobscanFit, jobscanFitOnce, jfOpener, adPhrases, AD_PHRASES, adTools, headlineTools, lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+     cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
+   root.CvPolish = api;
+   if (typeof module !== 'undefined' && module.exports) module.exports = api;

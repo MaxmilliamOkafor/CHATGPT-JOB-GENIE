@@ -50,7 +50,7 @@ const ME = { first_name: 'Max', last_name: 'Okafor', phone: '+353 087 426 1508',
   t('the website\'s veteran switch off: "I am not a protected veteran"', (core.soleMatch(vet, core.answerFor('Veteran Status', { veteran_status: false })) || {}).textContent === 'I am not a protected veteran');
   t('never set: still declines', (core.soleMatch(vet, core.answerFor('Veteran Status', {})) || {}).textContent === "I don't wish to answer");
   const race = ['American Indian or Alaskan Native', 'Asian', 'Black or African American', 'White', 'Decline To Self Identify'].map((x) => ({ textContent: x }));
-  t('race is the one saved on your profile', (core.soleMatch(race, core.answerFor('Please identify your race', { race_ethnicity: 'Black or African American' })) || {}).textContent === 'Black or African American');
+  t('race is declined whatever the profile holds (Max, 15 Dec 2026)', (core.soleMatch(race, core.answerFor('Please identify your race', { race_ethnicity: 'Black or African American' })) || {}).textContent === 'Decline To Self Identify');
   const engine = fs.readFileSync(path.join(DIR, 'apply-engine.js'), 'utf8');
   t('a question that appears after another is answered gets a second pass', /setTimeout\(r, 700\)\);\s*const again = await core\.fillContainer\(document, profile/.test(engine));
   const quietTab = fs.readFileSync(path.join(DIR, 'quiet-tab.js'), 'utf8');
