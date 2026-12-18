@@ -4610,6 +4610,28 @@
   // the newest keeps the most, nothing is invented.
   const JF_HEAD = /^[A-Z][A-Z0-9 &/,()'-]{2,40}$/;
   const JF_BUL = /^\s*(?:[-•●▪◦*])\s+/;
+  const JF_FIELD = /^(?:data science|machine learning|statistics|analytics|data analysis|software engineering|data engineering)$/i;
+  // The experience bullet the summary's proof sentence (its second sentence)
+  // quotes: the one sharing the longest run of opening words, 5 or more
+  // (3.13.51, server parity with Lovable 7c7e359).
+  function jfProofLine(lines) {
+    const at = lines.findIndex((l) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE|PERSONAL STATEMENT)$/i.test(String(l).trim()));
+    if (at < 0) return -1;
+    const sum = String(lines[at + 1] || '');
+    const proof = (sum.split(/(?<=\.)\s+/)[1] || '').replace(/^At [^,]+,\s+/, '');
+    if (!proof || /^Brings /.test(proof)) return -1;
+    const key = (t) => String(t).toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).filter(Boolean);
+    const want = key(proof); let best = -1, run = 4, sec = '';
+    lines.forEach((l, n) => {
+      const t = String(l).trim();
+      if (JF_HEAD.test(t) && !/\d{4}/.test(t) && t.split(/\s+/).length <= 5) sec = t;
+      if (!JF_BUL.test(l) || !/EXPERIENCE|EMPLOYMENT/i.test(sec)) return;
+      const got = key(l.replace(JF_BUL, '')); let k = 0;
+      while (k < want.length && k < got.length && (want[k] === got[k] || (k < 3 && want[k].slice(0, 4) === got[k].slice(0, 4)))) k++;
+      if (k > run) { run = k; best = n; }
+    });
+    return best;
+  }
   const jfNoPlace = (t) => String(t || '').replace(JF_PLACE, ' ').replace(JF_DASH_PLACE, '').replace(/,(?=[A-Za-z])/g, ', ').replace(/\s{2,}/g, ' ').trim();
   // "Data modeling" and "Data Modelling" are one skill in two spellings.
   const jfSpellKey = (t) => String(t || '').toLowerCase().replace(/elling\b/g, 'eling').replace(/elled\b/g, 'eled').replace(/is(ation|e|ed|ing)\b/g, 'iz$1').replace(/our\b/g, 'or').replace(/[\s-]+/g, ' ').trim();
@@ -4902,6 +4924,19 @@ const JF_THEMES = [
           // Only tools his bullets prove: earlier steps may already have put the
           // ad's tools on the Skills rows (Toast, 18 Dec 2026: Kotlin, DynamoDB).
           // One ad tool still beats three the ad never names.
+          // 3.13.51 (server parity, Lovable 7c7e359): only a tool stays in
+          // "working with": one the ad's tool list or the taxonomy knows, never
+          // a bare AI/ML ("working with AI, Training and Cross-functional"),
+          // never a field.
+          {
+            const now0 = (/, working with ([^.]+)\./.exec(sum) || [])[1] || '';
+            if (now0) {
+              const adT = new Set(adTools(ad, o.company).map((t) => String(t).toLowerCase()));
+              const parts = now0.split(/,\s*|\s+and\s+/).map((w) => w.trim()).filter(Boolean);
+              const kept = parts.filter((w) => !/^(?:AI|ML|GenAI)$/i.test(w) && !JF_FIELD.test(w) && (adT.has(w.toLowerCase()) || taxTool(w)));
+              if (kept.length !== parts.length) { sum = kept.length ? sum.replace(/(, working with )([^.]+?)\./, (m0, a) => a + andJoin(kept) + '.') : sum.replace(/, working with [^.]+\./, '.'); changes.push('working with names tools only'); }
+            }
+          }
           const nowW = (/working with ([^.]+)\./.exec(sum) || [])[1] || '';
           const nowAd = nowW.split(/,\s*|\s+and\s+/).some((w) => w.trim() && jfCount(ad, w.trim()) > 0);
           // 3.13.49 (server parity, Lovable 916fd94): an opener built from the
@@ -5269,17 +5304,34 @@ const JF_THEMES = [
         if (JF_BUL.test(lines[n]) && role) role.idx.push(n);
       }
       const cand = [];
+      // The bullet the summary's proof sentence quotes is never trimmed, so
+      // the summary claims nothing the CV no longer shows (Vercel, PagerDuty,
+      // 3.13.51). It takes one of its role's kept places.
+      const proofN = jfProofLine(lines);
       roles.forEach((r, k) => {
         const floor = r.idx.length <= 3 ? 2 : (k === 0 ? 4 : 3);
-        const ranked = r.idx.map((n, p) => ({ n, p, f: fit(lines[n]) + (/\d/.test(lines[n]) ? 1 : 0) + (p === 0 ? 100 : 0) })).sort((a, b) => a.f - b.f || b.p - a.p);
+        const ranked = r.idx.filter((n) => n !== proofN).map((n, p) => ({ n, p, f: fit(lines[n]) + (/\d/.test(lines[n]) ? 1 : 0) + (p === 0 ? 100 : 0) })).sort((a, b) => a.f - b.f || b.p - a.p);
         ranked.slice(0, Math.max(0, r.idx.length - floor)).forEach((x) => cand.push({ n: x.n, f: x.f, k }));
       });
       // Least about the ad first; the oldest role gives first on a tie.
       cand.sort((a, b) => a.f - b.f || b.k - a.k);
       const gone = new Set();
-      for (const c of cand) {
-        if (jfWords(lines.filter((l, n) => !gone.has(n)).join('\n')) <= maxWords) break;
-        gone.add(c.n);
+      // The newest role keeps the most bullets (Max, 17 Dec 2026): one of its
+      // bullets goes only while it still has at least as many as every other
+      // role (3.13.51, parity with website 92e46b5; Asana had Meta 4,
+      // Accenture 6).
+      const left = roles.map((r) => r.idx.length);
+      const over = () => jfWords(lines.filter((l, n) => !gone.has(n)).join('\n')) > maxWords;
+      const others = () => Math.max(0, ...left.slice(1));
+      let moved = true;
+      while (moved && over()) {
+        moved = false;
+        for (const c of cand) {
+          if (!over()) break;
+          if (gone.has(c.n)) continue;
+          if (c.k === 0 && roles.length > 1 && left[0] - 1 < others()) continue;
+          gone.add(c.n); left[c.k]--; moved = true;
+        }
       }
       if (gone.size) { lines = lines.filter((l, n) => !gone.has(n)); changes.push('dropped ' + gone.size + ' bullets'); }
     }
