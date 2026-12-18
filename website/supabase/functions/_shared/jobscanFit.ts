@@ -133,7 +133,7 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
   const JF_SENIOR = /^(?:principal|staff|lead|director|head|vp|vice president|chief|distinguished)\b[\s,:-]*(?:of\s+)?/i;
   // Job families his CV backs: [ad title test, his role that backs it].
   const JF_HELD = [
-    [/\b(?:software|backend|back-end|platform|full[- ]?stack|data|machine learning|ml|ai|infrastructure|cloud|devops|site reliability|python)\b.*\bengineer/i, 'Software Engineer'],
+    [/\b(?:software|backend|back-end|platform|full[- ]?stack|data|machine learning|ml|ai|gen ?ai|generative ai|infrastructure|cloud|devops|site reliability|python)\b.*\bengineer/i, 'Software Engineer'],
     [/\bsolutions?\s+(?:architect|engineer|engineering|consultant)|\barchitect\b|\bpre[- ]?sales\b/i, 'Solutions Architect'],
     [/\bproduct manager\b|\bproduct management\b|\bproduct owner\b/i, 'AI Product Manager'],
     [/\b(?:data|business|bi|reporting|risk|credit|insights?|analytics)\b.*\banalyst\b|\banalyst\b/i, 'Data Analyst'],
@@ -502,6 +502,19 @@ const JF_THEMES = [
       if (core && hNow.toLowerCase().startsWith(core.toLowerCase()) && /^\s+[-–—|:,]\s*\S/.test(hNow.slice(core.length))) { hNow = core; changes.push('headline is the title alone'); }
       if (lines[first + 1] && hNow && hNow !== lines[first + 1]) lines[first + 1] = hNow;
     }
+    // A spoken-language tag in the title ("Customer Success Manager - French
+    // Speaking") stays in the headline only when the CV lists that language
+    // (3.13.52): the headline never claims what the CV does not show.
+    {
+      const hNow = String(lines[first + 1] || '').trim();
+      const lm = /\s*[-–—,(]\s*((?:[A-Z][a-z]+)(?:\s*(?:\/|and|&|or)\s*[A-Z][a-z]+)*)[- ]speaking\)?$/i.exec(hNow);
+      if (lm) {
+        const langAt = lines.findIndex((l) => /^LANGUAGES$/i.test(l.trim()));
+        const spoken = langAt >= 0 ? lines.slice(langAt + 1, langAt + 4).join(' ') : '';
+        const missing = lm[1].split(/\s*(?:\/|and|&|or)\s*/).filter((x) => !new RegExp('\\b' + x + '\\b', 'i').test(spoken));
+        if (missing.length) { lines[first + 1] = lines[first + 1].replace(hNow, hNow.slice(0, lm.index).trim()); changes.push('headline drops an unbacked language'); }
+      }
+    }
     // The ad's words this CV already shows (Skills rows and tools), counted.
     const sk = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
     const items = [];
@@ -549,7 +562,18 @@ const JF_THEMES = [
           const am = /\bAs an?\s+((?:[A-Z][A-Za-z+#/-]*\s+){0,3}(?:Engineer|Developer|Architect|Analyst|Scientist|Consultant|Manager))\b/.exec(ad);
           const alt = am ? am[1].trim() : '';
           const core = (t) => t.toLowerCase().replace(/^(?:(?:senior|junior|intermediate|associate|lead|staff|principal|sr\.?|jr\.?)\s+)+/, '');
-          if (alt && !core(alt).includes(core(lead)) && !core(lead).includes(core(alt)) && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(lead) && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(adTitle) && JF_HELD.some((pair) => pair[0].test(alt) && jfBacked(pair, heldTitles)) && lead.split(/\s+/).length <= 4) lead = lead + ' and ' + alt;
+          // One role in two spellings is one role: "Fullstack Software Engineer
+          // and Fullstack Engineer", "GenAI Engineer and Generative AI Engineer"
+          // (Dataiku, 3.13.52).
+          const wordsOf = (t) => t.toLowerCase().replace(/\bgen ?ai\b/g, 'generative ai').replace(/\bfull[- ]stack\b/g, 'fullstack').replace(/\bback[- ]end\b/g, 'backend').replace(/\bfront[- ]end\b/g, 'frontend').split(/[^a-z0-9+#]+/).filter(Boolean);
+          const within = (a, b) => wordsOf(a).every((w) => wordsOf(b).includes(w));
+          const same = alt && (within(alt, lead) || within(lead, alt));
+          if (alt && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(lead) && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(adTitle) && JF_HELD.some((pair) => pair[0].test(alt) && jfBacked(pair, heldTitles))) {
+            // Same role: the opener takes the body's spelling, the headline keeps the title's.
+            const nested = core(alt).includes(core(lead)) || core(lead).includes(core(alt));
+            if (same && !nested) lead = alt;
+            else if (!same && !nested && lead.split(/\s+/).length <= 4) lead = lead + ' and ' + alt;
+          }
         }
         const rest = ptxt.slice(m[0].length).trim();
         // Keep the first proof sentence only when no bullet already says it.
@@ -566,7 +590,10 @@ const JF_THEMES = [
         const initials = (t) => t.split(/[\s-]+/).map((w) => w.charAt(0)).join('').toUpperCase();
         // Nouns only: "Brings analytical" does not read (server: nor a hyphenated
         // adjective, "Brings cross-functional").
-        const all = need().filter((x) => !jfRe(x.t, '').test(sum) && !/^[A-Za-z-]+(?:al|ous|ive|ible|able|ic|ed|ful)$/i.test(x.t) && !/^[a-z]+-[a-z]+ing$/i.test(x.t) && !/^[a-z]+-(?:driven|oriented|focused|based|minded|facing|centric|first|led|level|scale)$/i.test(x.t)).map((x) => x.t);
+        const all = need().filter((x) => !jfRe(x.t, '').test(sum) && !/^[A-Za-z-]+(?:al|ous|ive|ible|able|ic|ed|ful)$/i.test(x.t) && !/^[a-z]+-[a-z]+ing$/i.test(x.t) && !/^[a-z]+-(?:driven|oriented|focused|based|minded|facing|centric|first|led|level|scale)$/i.test(x.t)
+          // The keyword step may hand it back unhyphenated ("cross Functional",
+          // live GoCardless run, 3.13.52): the last word decides.
+          && !/^[a-z]+\s+(?:[a-z]+(?:al|ous|ive|ic|ful)|driven|oriented|focused|based|minded|facing|centric)$/i.test(x.t)).map((x) => x.t);
         // One form of a word: "go-to-market" or "GTM", never both.
         // No tools and no traits in the sentence (Atom, 17 Dec 2026: "Brings
         // collaboration, analytics, dagster, growth mindset..." read as an
@@ -578,8 +605,13 @@ const JF_THEMES = [
         const left = all.filter((t, k) => !(/^[A-Z]{2,5}$/.test(t) && all.some((u, j) => j !== k && /\s|-/.test(u) && initials(u) === t)))
           .filter((t) => !isTool(t) && !taxTool(t) && !trait.test(t))
           // Nouns, not tasks: "Brings ... solve complex problems".
-          .filter((t) => !/^(?:solve|build|drive|manage|lead|deliver|work|create|develop|evaluate|identify|ensure|support|help|own|partner|collaborate|communicate|influence)\b/i.test(t)).slice(0, 4);
-        const shortTitle = adTitle.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+          .filter((t) => !/^(?:solve|build|drive|manage|lead|deliver|work|create|develop|evaluate|identify|ensure|support|help|own|partner|collaborate|communicate|influence|prioriti[sz]e|troubleshoot|educate|resolve|negotiate)\b/i.test(t))
+          // A bare acronym or modifier is not a noun: "Brings GTM" reads as
+          // "Brings go-to-market (GTM) experience" (3.13.52).
+          .filter((t, k, a) => !(/^GTM$/i.test(t) && a.some((u) => /^go[- ]to[- ]market$/i.test(u))))
+          .map((t) => (/^(?:GTM|go[- ]to[- ]market)$/i.test(t) ? 'go-to-market (GTM) experience' : t)).slice(0, 4);
+        // The role, not its team or language tag (3.13.52).
+        const shortTitle = adTitle.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+[-–—]\s+.*$/, '').replace(/\s+/g, ' ').trim();
         const andJoin = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
         const low = (t) => (/^[A-Z]{2,}|^[A-Z][a-z]*[A-Z]/.test(t) || /^(?:Customer Success)$/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1));
         // A word the Skills rows already spell keeps that spelling ("Snowflake", never "snowflake").
@@ -651,7 +683,12 @@ const JF_THEMES = [
             if (best && !aiAd && (held || best.f > fitOf(sents[pi]) * 1.25 + 2)) {
               const cl = clauseOf(best.x.b);
               if (held || cl.split(/\s+/).length >= 7) {
-                const verb = (cl.charAt(0).toLowerCase() + cl.slice(1)).replace(/^(\w+ed|built|led|wrote|ran) and (own|manage|maintain|operate|support|run|lead)\b/, (m0, a, v) => a + ' and ' + (JF_PAST[v] || v));
+                // A present-tense bullet of the current role reads in the past
+                // after "At Meta," like every other proof (3.13.52).
+                const PRES = Object.assign({ build: 'built', design: 'designed', develop: 'developed', deliver: 'delivered', drive: 'drove', create: 'created', write: 'wrote', ship: 'shipped', mentor: 'mentored' }, JF_PAST);
+                const verb = (cl.charAt(0).toLowerCase() + cl.slice(1))
+                  .replace(/^(build|design|develop|deliver|drive|create|write|ship|mentor|own|manage|maintain|operate|support|run|lead)(?: and (build|design|develop|deliver|drive|create|write|ship|mentor|own|manage|maintain|operate|support|run|lead))?\b/, (m0, a, b) => PRES[a] + (b ? ' and ' + PRES[b] : ''))
+                  .replace(/^(\w+ed|built|led|wrote|ran) and (own|manage|maintain|operate|support|run|lead)\b/, (m0, a, v) => a + ' and ' + (JF_PAST[v] || v));
                 sents[pi] = (best.x.co ? 'At ' + best.x.co + ', ' + verb : cl) + '.';
                 sum = sents.join(' ');
               }
@@ -813,14 +850,21 @@ const JF_THEMES = [
       const left = roles.map((r) => r.idx.length);
       const over = () => jfWords(lines.filter((l, n) => !gone.has(n)).join('\n')) > maxWords;
       const others = () => Math.max(0, ...left.slice(1));
-      let moved = true;
-      while (moved && over()) {
-        moved = false;
-        for (const c of cand) {
-          if (!over()) break;
-          if (gone.has(c.n)) continue;
-          if (c.k === 0 && roles.length > 1 && left[0] - 1 < others()) continue;
-          gone.add(c.n); left[c.k]--; moved = true;
+      // A bullet holding the CV's only mention of one of the ad's terms is
+      // cut last, after every other candidate (3.13.52); the length limit wins.
+      const adRes = adTerms.filter(Boolean).map((t) => jfRe(t, ''));
+      const sole = (n) => adRes.some((re) => re.test(lines[n]) && !lines.some((l, j) => j !== n && !gone.has(j) && re.test(l)));
+      for (const spare of [true, false]) {
+        let moved = true;
+        while (moved && over()) {
+          moved = false;
+          for (const c of cand) {
+            if (!over()) break;
+            if (gone.has(c.n)) continue;
+            if (c.k === 0 && roles.length > 1 && left[0] - 1 < others()) continue;
+            if (spare && sole(c.n)) continue;
+            gone.add(c.n); left[c.k]--; moved = true;
+          }
         }
       }
       if (gone.size) { lines = lines.filter((l, n) => !gone.has(n)); changes.push('dropped ' + gone.size + ' bullets'); }

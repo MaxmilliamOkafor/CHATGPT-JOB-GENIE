@@ -619,10 +619,10 @@ describe('18 December fourth follow-up: the headline is the title alone, the sum
   };
   // [input, expected, ad, the ad's job title, employer, the headline]
   const CASES = [
-    ['tines-cv-from-extension', 'tines-expected-3.13.50', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines', 'Customer Success Manager II - EMEA'],
-    ['tines-cv-from-extension-3.13.46', 'tines-3.13.46-expected-3.13.50', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines', 'Customer Success Manager II - EMEA'],
-    ['monzo-cv-from-extension', 'monzo-expected-3.13.50', 'monzo-senior-data-scientist', 'Senior Data Scientist', 'Monzo', 'Senior Data Scientist'],
-    ['contentful-cv-from-extension', 'contentful-expected-3.13.50', 'contentful-demo-engineer', 'Demo Engineer (f/m/d)', 'Contentful', 'Demo Engineer'],
+    ['tines-cv-from-extension', 'tines-expected-3.13.52', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines', 'Customer Success Manager II - EMEA'],
+    ['tines-cv-from-extension-3.13.46', 'tines-3.13.46-expected-3.13.52', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines', 'Customer Success Manager II - EMEA'],
+    ['monzo-cv-from-extension', 'monzo-expected-3.13.52', 'monzo-senior-data-scientist', 'Senior Data Scientist', 'Monzo', 'Senior Data Scientist'],
+    ['contentful-cv-from-extension', 'contentful-expected-3.13.52', 'contentful-demo-engineer', 'Demo Engineer (f/m/d)', 'Contentful', 'Demo Engineer'],
   ] as const;
 
   for (const [input, expected, adFile, jobTitle, company, headline] of CASES) {
@@ -761,19 +761,19 @@ describe('18 December fifth follow-up: the proof sentence is the work the job is
 
   // [input, expected, ad, the ad's job title]
   const CASES = [
-    ['tines-cv-from-extension', 'tines-expected-3.13.50', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA'],
-    ['tines-cv-from-extension-3.13.46', 'tines-3.13.46-expected-3.13.50', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA'],
-    ['monzo-cv-from-extension', 'monzo-expected-3.13.50', 'monzo-senior-data-scientist', 'Senior Data Scientist'],
-    ['contentful-cv-from-extension', 'contentful-expected-3.13.50', 'contentful-demo-engineer', 'Demo Engineer (f/m/d)'],
-    ['vercel-input-3.13.50', 'vercel-expected-3.13.50', 'vercel-senior-deal-desk-emea', 'Senior Deal Desk Analyst, EMEA'],
-    ['pagerduty-input-3.13.50', 'pagerduty-expected-3.13.50', 'pagerduty-principal-csm', 'Principal Customer Success Manager'],
-    ['asana-input-3.13.50', 'asana-expected-3.13.50', 'asana-solutions-architect', 'Solutions Architect'],
-    ['stripe-backend-input-3.13.50', 'stripe-backend-expected-3.13.50', 'stripe-backend-core-technology', 'Backend Engineer, Core Technology'],
-    ['anthropic-input-3.13.50', 'anthropic-expected-3.13.50', 'anthropic-applied-ai-architect', 'Applied AI Architect, Industries'],
+    ['tines-cv-from-extension', 'tines-expected-3.13.52', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA'],
+    ['tines-cv-from-extension-3.13.46', 'tines-3.13.46-expected-3.13.52', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA'],
+    ['monzo-cv-from-extension', 'monzo-expected-3.13.52', 'monzo-senior-data-scientist', 'Senior Data Scientist'],
+    ['contentful-cv-from-extension', 'contentful-expected-3.13.52', 'contentful-demo-engineer', 'Demo Engineer (f/m/d)'],
+    ['vercel-input-3.13.50', 'vercel-expected-3.13.52', 'vercel-senior-deal-desk-emea', 'Senior Deal Desk Analyst, EMEA'],
+    ['pagerduty-input-3.13.50', 'pagerduty-expected-3.13.52', 'pagerduty-principal-csm', 'Principal Customer Success Manager'],
+    ['asana-input-3.13.50', 'asana-expected-3.13.52', 'asana-solutions-architect', 'Solutions Architect'],
+    ['stripe-backend-input-3.13.50', 'stripe-backend-expected-3.13.52', 'stripe-backend-core-technology', 'Backend Engineer, Core Technology'],
+    ['anthropic-input-3.13.50', 'anthropic-expected-3.13.52', 'anthropic-applied-ai-architect', 'Applied AI Architect, Industries'],
   ] as const;
 
   for (const [input, expected, adFile, jobTitle] of CASES) {
-    test(`${input}: headline, summary and every Skills row equal the extension's 3.13.50 output word for word`, () => {
+    test(`${input}: headline, summary and every Skills row equal the extension's 3.13.52 output word for word`, () => {
       const got = fit(input, adFile, jobTitle), want = parts(live(expected));
       expect(got.headline).toBe(want.headline);
       expect(got.summary).toBe(want.summary);
@@ -886,5 +886,109 @@ describe('18 December fifth follow-up: the proof sentence is the work the job is
     expect(block.length).toBeGreaterThan(1500);
     expect(block).not.toMatch(/Vercel|PagerDuty|Asana|Stripe|Anthropic|Samsara|Monzo|Tines|Contentful/);
     expect(block).not.toMatch(/stakeholder/i);
+  });
+});
+
+// Sixth follow-up (extension 3.13.52): seven small changes, checked as WHOLE CVs
+// against the extension's own output. No rule may name a tested ad.
+describe('18 December sixth follow-up: whole CVs equal extension 3.13.52', () => {
+  const live = (name: string) => readFileSync(join(FX, 'live-18dec', `${name}.txt`), 'utf8');
+  const STREET = '21 Mount Andrew Crescent, Lucan';
+  const run = (input: string, adFile: string, jobTitle: string, company: string, cv?: string) =>
+    fitToJobscan(cv ?? live(input), { posting: jd(adFile), jobTitle, company, address: STREET } as any).text;
+  const summaryOf = (cv: string) => { const l = cv.split('\n'); return l[l.findIndex((x) => /^PROFESSIONAL SUMMARY$/.test(x.trim())) + 1] || ''; };
+  const headlineOf = (cv: string) => { const l = cv.split('\n'); let f = 0; while (f < l.length && !l[f].trim()) f++; return l[f + 1]; };
+  // [input, expected, ad, the ad's job title, company]
+  const CASES: [string, string, string, string, string][] = [
+    ['tines-cv-from-extension', 'tines-expected-3.13.52', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines'],
+    ['tines-cv-from-extension-3.13.46', 'tines-3.13.46-expected-3.13.52', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines'],
+    ['monzo-cv-from-extension', 'monzo-expected-3.13.52', 'monzo-senior-data-scientist', 'Senior Data Scientist', 'Monzo'],
+    ['contentful-cv-from-extension', 'contentful-expected-3.13.52', 'contentful-demo-engineer', 'Demo Engineer (f/m/d)', 'Contentful'],
+    ['vercel-input-3.13.50', 'vercel-expected-3.13.52', 'vercel-senior-deal-desk-emea', 'Senior Deal Desk Analyst, EMEA', 'Vercel'],
+    ['pagerduty-input-3.13.50', 'pagerduty-expected-3.13.52', 'pagerduty-principal-csm', 'Principal Customer Success Manager', 'PagerDuty'],
+    ['asana-input-3.13.50', 'asana-expected-3.13.52', 'asana-solutions-architect', 'Solutions Architect', 'Asana'],
+    ['stripe-backend-input-3.13.50', 'stripe-backend-expected-3.13.52', 'stripe-backend-core-technology', 'Backend Engineer, Core Technology', 'Stripe'],
+    ['anthropic-input-3.13.50', 'anthropic-expected-3.13.52', 'anthropic-applied-ai-architect', 'Applied AI Architect, Industries', 'Anthropic'],
+    ['samsara-ai-cs-input-3.13.52', 'samsara-ai-cs-expected-3.13.52', 'samsara-ai-engineer-customer-success', 'AI Engineer, Customer Success', 'Samsara'],
+    ['openai-architect-input-3.13.52', 'openai-architect-expected-3.13.52', 'openai-applied-ai-architect-digital-natives', 'Applied AI Architect, Digital Natives', 'OpenAI'],
+    ['dataiku-fullstack-input-3.13.52', 'dataiku-fullstack-expected-3.13.52', 'dataiku-fullstack-software-engineer', 'Fullstack Software Engineer - Core Engineering', 'Dataiku'],
+    ['dataiku-genai-input-3.13.52', 'dataiku-genai-expected-3.13.52', 'dataiku-genai-engineer', 'GenAI Engineer', 'Dataiku'],
+  ];
+  const of = (name: string) => { const c = CASES.find((x) => x[0].startsWith(name))!; return run(c[0], c[2], c[3], c[4]); };
+
+  for (const [input, expected, adFile, jobTitle, company] of CASES) {
+    test(`${input}: the whole CV equals ${expected}`, () => {
+      expect(run(input, adFile, jobTitle, company).trim()).toBe(live(expected).trim());
+    });
+    test(`${input}: the server's final step settles, a further run changes nothing`, () => {
+      const ctx = { posting: jd(adFile), jobTitle, company, address: STREET } as any;
+      const once = december18Cv(live(input), ctx).cv;
+      const twice = december18Cv(once, ctx).cv;
+      expect(december18Cv(twice, ctx).cv).toBe(twice);
+    });
+  }
+
+  test('Samsara: the bullet holding the only mention of an ad term survives the trim', () => {
+    expect(of('samsara-ai-cs')).toMatch(/^- Set up monitoring and alerting in Prometheus, Grafana and Datadog/m);
+  });
+  test('the length limit still wins: a tight budget still trims further', () => {
+    const c = CASES.find((x) => x[0].startsWith('samsara-ai-cs'))!;
+    const tight = fitToJobscan(live(c[0]), { posting: jd(c[2]), jobTitle: c[3], company: c[4], address: STREET, maxWords: 700 } as any).text;
+    const count = (cv: string) => cv.split('\n').filter((l) => /^- /.test(l)).length;
+    expect(count(tight)).toBeLessThan(count(of('samsara-ai-cs')));
+    expect(wordCount(tight)).toBeLessThan(wordCount(of('samsara-ai-cs')));
+  });
+  test('OpenAI: the summary never says "prioritize"', () => {
+    expect(summaryOf(of('openai-architect'))).not.toMatch(/prioriti[sz]e/i);
+  });
+  test('Vercel: the summary says "Brings go-to-market (GTM) experience"', () => {
+    expect(summaryOf(of('vercel-input'))).toContain('Brings go-to-market (GTM) experience');
+  });
+  test('Dataiku: one role in two spellings is one role in the opener', () => {
+    const s = summaryOf(of('dataiku-fullstack'));
+    expect(s.startsWith('Fullstack Engineer with 9+ years')).toBe(true);
+    expect(s).toContain('to the Fullstack Software Engineer role.');
+    expect(s).not.toMatch(/Engineer and Fullstack/);
+    expect(headlineOf(of('dataiku-fullstack'))).toBe('Fullstack Software Engineer - Core Engineering');
+  });
+  test('Dataiku GenAI: the opener is the held role spelled out, the proof is the AI and NLP work', () => {
+    const s = summaryOf(of('dataiku-genai'));
+    expect(s.startsWith('Generative AI Engineer with 9+ years of experience at Meta, Solim Health, Accenture and Citi')).toBe(true);
+    expect(s).toContain('At Solim Health, designed and delivered AI and natural language processing (NLP) systems');
+  });
+  test('a proof from a present-tense bullet of the current role reads in the past', () => {
+    const s = summaryOf(run('dataiku-genai-input-3.13.52', 'stripe-backend-core-technology', 'Backend Engineer, Core Technology', 'Stripe'));
+    expect(s).toContain('At Meta, built and owned Python and C++ backend services');
+    expect(s).not.toMatch(/At Meta, build and own/);
+  });
+  test('Tines: "Brings" drops the tag after the dash, the headline keeps it', () => {
+    const cv = of('tines-cv-from-extension');
+    expect(summaryOf(cv)).toContain('to the Customer Success Manager II role.');
+    expect(headlineOf(cv)).toBe('Customer Success Manager II - EMEA');
+  });
+  test('"Brings" never names an unhyphenated adjective', () => {
+    const cv = live('monzo-cv-from-extension');
+    const ad = 'Data Science Manager\nYou will lead cross functional teams. We need cross functional leadership, data driven decisions and customer facing delivery.\nRequirements: cross functional, data driven, customer facing, payment intelligence, machine learning.';
+    const s = summaryOf(fitToJobscan(cv, { posting: ad, jobTitle: 'Data Science Manager', company: 'Acme', address: STREET } as any).text);
+    expect(s).not.toMatch(/Brings[^.]*\b(?:cross functional|data driven|customer facing)\b/i);
+  });
+  describe('the headline keeps a spoken-language tag only when the CV lists that language', () => {
+    const base = live('tines-cv-from-extension').split('\n');
+    let f = 0; while (f < base.length && !base[f].trim()) f++;
+    const withHead = (extra: string[]) => { const l = base.slice(); l[f + 1] = 'Customer Success Manager - French Speaking'; const at = l.findIndex((x) => /^LANGUAGES$/i.test(x.trim())); const kept = at >= 0 ? l.slice(0, at) : l; return kept.concat(extra).join('\n'); };
+    const go = (cv: string) => headlineOf(fitToJobscan(cv, { posting: jd('stripe-csm-french'), jobTitle: 'Customer Success Manager - French Speaking', company: 'Stripe', address: STREET } as any).text);
+    test('French listed: the tag stays', () => {
+      expect(go(withHead(['LANGUAGES', 'English (Native), French (Native), Spanish (Fluent)']))).toBe('Customer Success Manager - French Speaking');
+    });
+    test('French removed: the tag goes', () => {
+      expect(go(withHead(['LANGUAGES', 'English (Native), Spanish (Fluent)']))).toBe('Customer Success Manager');
+    });
+    test('no LANGUAGES section: the tag goes', () => {
+      expect(go(withHead([]))).toBe('Customer Success Manager');
+    });
+  });
+  test('no rule in the fit names a tested ad', () => {
+    const src = readFileSync(join(import.meta.dir, '../supabase/functions/_shared/jobscanFit.ts'), 'utf8').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+    expect(src).not.toMatch(/\b(?:Samsara|Dataiku|OpenAI|Vercel|GoCardless|Tines)\b/);
   });
 });
