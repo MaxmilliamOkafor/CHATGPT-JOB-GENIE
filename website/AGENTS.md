@@ -54,6 +54,6 @@
 - jobCountry reads Northern Ireland and Belfast before Ireland and matches two-letter country codes exactly as the last part of a place; a code shared with a US state or Canadian province counts as the country only when its own city precedes it.
 - The letter's only right-to-work sentence is the one letterRightToWorkSentence gives for the job's own location; onlyJobRightToWork removes every other one last, so a leftover country can never ship.
 - A held-back job is written to its jobs row as status needs_you with needs_you_reason and needs_you_at through needsYouUpdate/jobOutcomeUpdate, in background-apply and in the website flows; only Retry returns it to pending.
-- The 18 December rules live in the pure shared december18 helper, after december11Cv, before monetary exclusion; jobscanFit and jobscanTaxonomy are the extension's code (ts-nocheck), changed only where a comment says so.
+- 18 December rules: pure december18 helper after december11Cv, before monetary exclusion; jobscanFit/Taxonomy/Vocab mirror the extension, reading only ad and CV; adSkillNames feeds the Skills top-up and keyword_coverage.
 - Job-ad skills need no profile proof in the Skills section only, on the "Job skills" row cleanSkillLines leaves as written; bullets, summary and letter claim nothing unproven.
 - Registered employer names print on PDF role lines only (employerNames in renderCv); tailored text keeps short names. Letters quote final CV bullets (letterRolesFromCv).

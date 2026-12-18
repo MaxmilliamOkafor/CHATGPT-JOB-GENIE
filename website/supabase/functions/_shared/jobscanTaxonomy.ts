@@ -294,6 +294,7 @@ const __host: any = {};
     // plainly the posting asks. These are the ordinary hard and soft
     // skills a screen expects across postings, not one employer's words.
     ['SaaS', 'Software as a Service', 'B2B SaaS'],
+    ['iPaaS', 'Integration Platform as a Service'],
     ['Product Strategy', 'Technology Strategy'],
     ['Strategic Planning', 'Strategy', 'Strategic Thinking'],
     ['Customer Support', 'Customer Service', 'Guest Communication'],
@@ -1447,7 +1448,7 @@ const __host: any = {};
     'Programming': ['Python', 'Java', 'JavaScript', 'TypeScript', 'C++', 'C#', 'Go', 'Rust',
       'Ruby', 'PHP', 'Swift', 'Kotlin', 'Scala', 'R', 'MATLAB', 'Perl', 'Bash', 'PowerShell',
       'SQL', 'HTML', 'CSS', '.NET', 'Node.js', 'React', 'Angular', 'Vue', 'Next.js',
-      'Django', 'Flask', 'Spring', 'Express', 'FastAPI', 'GraphQL', 'REST APIs',
+      'Django', 'Flask', 'Spring', 'Express', 'FastAPI', 'GraphQL', 'REST APIs', 'iPaaS',
       'Frontend', 'Backend', 'Full Stack', 'Object Oriented Programming', 'Design Patterns'],
     'Cloud & DevOps': ['AWS', 'Azure', 'GCP', 'Kubernetes', 'Docker', 'Terraform', 'Helm',
       'Ansible', 'Jenkins', 'GitHub Actions', 'GitLab CI', 'ArgoCD', 'CI/CD', 'Linux',

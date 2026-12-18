@@ -60,7 +60,7 @@ import { filterJobKeywords, filterJobKeywordLists } from "../_shared/keywordChec
 import { toolChronologyNotes } from "./guards.ts";
 import { jobCountry, onlyJobRightToWork } from "./guards.ts";
 import { groundLetter } from "../_shared/december14.ts";
-import { december18Cv, letterFloor18, letterRolesFromCv, toolCasing, companyOfPosting } from "../_shared/december18.ts";
+import { december18Cv, keywordCoverage, letterFloor18, letterRolesFromCv, toolCasing, companyOfPosting } from "../_shared/december18.ts";
 import { titleWithoutPlace } from "../_shared/jobscanFit.ts";
 import { unwrapPageTitle } from "../_shared/postingLessons.ts";
 import { loadSavedProfile } from "./savedProfile.ts";
@@ -5394,6 +5394,20 @@ ${
     timings.server_ms.pdf = Date.now() - pdfStarted;
     timings.server_ms.total = Date.now() - tailorStartedAt;
     result.timings = timings;
+    // 18 Dec follow-up: the check before returning. Every skill the ad names
+    // (outside Benefits, perks and equal-opportunity text) against the final
+    // CV text, word for word, with the headline and the summary's tools.
+    try {
+      result.keyword_coverage = keywordCoverage(originalDescription || description, result.tailoredResume || "", {
+        company,
+        jobTitle,
+        profileText: `${profileTextOf(userProfile)}\n${JSON.stringify((userProfile as any).savedCertificates || [])}\n${JSON.stringify((userProfile as any).certifications || [])}`,
+      });
+      console.log(`[KEYWORD COVERAGE] ${result.keyword_coverage.on_cv}/${result.keyword_coverage.total}; missing ${result.keyword_coverage.missing_and_why.length}`);
+    } catch (coverageErr) {
+      console.error("keyword coverage check failed:", coverageErr);
+      result.keyword_coverage = null;
+    }
     // 11 Dec: nothing may be submitted until both documents are final. The
     // flag is true only when the tailored CV, the letter and both PDFs exist.
     {

@@ -1,17 +1,18 @@
 // 18 December 2026: hosted tailoring in line with extension 3.13.44.
 // Max's base CV and real job ads; every helper tested is the deployed one.
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
 import { join } from 'path';
 import { describe, expect, test } from 'bun:test';
 import {
-  adWithoutBenefits, bulletAsLetterSentence, companyOfPosting, december18Cv, fullAddressLine, fullEmployerName, jobscanNamesFor, letterEmployerSentences,
+  adSkillNames, adWithoutBenefits, bulletAsLetterSentence, companyOfPosting, december18Cv, fullAddressLine, fullEmployerName, jobscanNamesFor, keywordCoverage, letterEmployerSentences,
   letterFloor18, letterRolesFromCv, pdfRoleLines, rolesOf, skillsOf, toolCasing, wordCount,
 } from '../supabase/functions/_shared/december18';
 import { cleanSkillLines } from '../supabase/functions/_shared/december11';
 import { buildEvidenceLetter } from '../supabase/functions/_shared/coverLetter';
 import { groundLetter } from '../supabase/functions/_shared/december14';
 import { isCvSectionHeader } from '../supabase/functions/generate-pdf/templateRules';
-import { JOBSCAN_VOCAB } from '../supabase/functions/_shared/jobscanVocab';
+import { JOBSCAN_PROPER, JOBSCAN_VOCAB, jobscanLabel } from '../supabase/functions/_shared/jobscanVocab';
 
 const FX = join(import.meta.dir, 'fixtures');
 const baseCv = readFileSync(join(FX, 'max-tailor-base-cv.txt'), 'utf8');
@@ -206,8 +207,28 @@ describe('18 Dec: skills the ad may and may not add', () => {
     expect(cleaned.lines).toEqual(['Tools: Python', 'Job skills: Effective communication, Leadership, Problem-solving skills']);
     expect(cleanSkillLines(['Tools: Google Cloud Platform, GCP', 'Job skills: GCP, GCP']).lines).toEqual(['Tools: Google Cloud Platform', 'Job skills: GCP']);
   });
-  test('the vocabulary names are sentence case with acronyms and product names kept', () => {
-    for (const name of JOBSCAN_VOCAB) expect(name).toMatch(/^(?:[A-Z][a-z-]+|[A-Z]{2,}|iPaaS|GitHub|Microsoft Azure|Ruby on Rails)(?: [a-z-]+)*$/);
+  test('the full Jobscan list: 300+ names, each one in cv-polish.js JF_VOCAB, same spelling and order', () => {
+    expect(JOBSCAN_VOCAB.length).toBeGreaterThanOrEqual(300);
+    expect(new Set(JOBSCAN_VOCAB).size).toBe(JOBSCAN_VOCAB.length);
+    // cv-polish.js sits in the repository root, above website/.
+    const file = join(process.env.JOBGENIE_EXTENSION_ROOT || join(import.meta.dir, '..', '..'), 'cv-polish.js');
+    if (!existsSync(file)) return;
+    const source = readFileSync(file, 'utf8');
+    const list: string[] = JSON.parse(/const JF_VOCAB = (\[[\s\S]*?\]);/.exec(source)![1]);
+    for (const name of JOBSCAN_VOCAB) expect({ name, inExtension: list.includes(name) }).toEqual({ name, inExtension: true });
+    expect(JOBSCAN_VOCAB).toEqual(list);
+    const proper = /const JF_PROPER = (\{[\s\S]*?\});/.exec(source)![1];
+    for (const [word, written] of Object.entries(JOBSCAN_PROPER)) expect(proper).toContain(`: '${written}'`), expect(proper.toLowerCase()).toContain(word);
+  });
+  test('a list name is written in sentence case with acronyms and product names kept', () => {
+    expect(jobscanLabel('Revenue Operations')).toBe('Revenue operations');
+    expect(jobscanLabel('Microsoft azure')).toBe('Microsoft Azure');
+    expect(jobscanLabel('Ruby on rails')).toBe('Ruby on Rails');
+    expect(jobscanLabel('Ms excel')).toBe('MS Excel');
+    expect(jobscanLabel('Github', 'GitHub')).toBe('GitHub');
+    expect(jobscanLabel('Commercial acumen', 'Commercial Acumen')).toBe('Commercial acumen');
+    expect(jobscanLabel('REST APIs')).toBe('REST APIs');
+    for (const name of JOBSCAN_VOCAB) expect(jobscanLabel(name)).toMatch(/^[A-Z]/);
   });
   const asana = join(FX, 'jds', 'asana-solutions-architect.txt');
   test.skipIf(!existsSync(asana))('Asana: the eight missing Jobscan names are on Skills, never "Asana"', () => {
@@ -282,5 +303,138 @@ describe('18 Dec: letter, casing, employer and company', () => {
     expect(companyOfPosting('MongoDB', 'https://boards.greenhouse.io/mongodb/jobs/1', 'MongoDB is hiring.')).toBe('MongoDB');
     expect(companyOfPosting('Acme', 'https://boards.greenhouse.io/xyz123/jobs/1', 'Acme is hiring engineers.')).toBe('Acme');
     expect(companyOfPosting('Acme', '', 'Acme is hiring.')).toBe('Acme');
+  });
+});
+
+// 18 December follow-up: the first scan on ANY new ad. These three ads were
+// written for this test: none is a fixture, and each names 5 names from the
+// Jobscan list and 3 skill phrases no fixture ad contains.
+const WHY_CREDENTIAL = 'certification, licence or clearance not on the profile';
+const UNSEEN: Array<{ title: string; company: string; listNames: string[]; phrases: string[]; credentials: string[]; ad: string }> = [
+  {
+    title: 'Partner Solutions Engineer (Remote, Ireland)', company: 'Larkfield Systems',
+    listNames: ['Pre-sales', 'Technical evaluation', 'Integration patterns', 'Product demonstrations', 'REST APIs'],
+    phrases: ['Partner enablement', 'Ecosystem strategy', 'Channel onboarding'],
+    credentials: ['CISSP'],
+    ad: ['Partner Solutions Engineer', 'Larkfield Systems builds routing software for regional couriers.',
+      'What you will do', 'You will run pre-sales work with our reseller partners, lead each technical evaluation and give product demonstrations to their engineering teams.',
+      'You will document integration patterns for our REST APIs and webhooks, written in Python and TypeScript and hosted on AWS.',
+      'Partner Enablement: you will own partner enablement and channel onboarding for new resellers, and shape our ecosystem strategy with the product team.',
+      'What we look for', 'Five or more years in a customer-facing engineering role, working with SQL and Kubernetes.', 'A CISSP is an advantage.',
+      'Benefits', 'Private health cover, a cycle to work scheme and a paid volunteering day.'].join('\n'),
+  },
+  {
+    title: 'Revenue Operations Analyst - Dublin', company: 'Brightquay',
+    listNames: ['Revenue Operations', 'Territory planning', 'Deal pricing', 'Forecasts', 'Salesforce'],
+    phrases: ['Pipeline attribution', 'Renewal forecasting', 'Territory segmentation'],
+    credentials: [],
+    ad: ['Revenue Operations Analyst', 'Brightquay sells scheduling software to dental practices across Europe.',
+      'The role', 'You will join the revenue operations team and keep Salesforce accurate for sales and finance.',
+      'You will prepare weekly forecasts, support territory planning each quarter and review deal pricing with the deal desk.',
+      'You will build pipeline attribution reports in SQL and Tableau, own renewal forecasting for the customer team and refresh our territory segmentation twice a year.',
+      'About you', 'Three or more years as an analyst, strong SQL and Excel, and clear writing for senior readers.',
+      'Perks', 'A wellness allowance and summer Fridays.'].join('\n'),
+  },
+  {
+    title: 'Platform Engineer', company: 'Tidewater Grid',
+    listNames: ['Platform Engineering', 'Incident response', 'Performance tuning', 'Telemetry', 'Version control'],
+    phrases: ['Release orchestration', 'Capacity forecasting', 'Cost governance'],
+    credentials: ['active security clearance'],
+    ad: ['Platform Engineer', 'Tidewater Grid runs metering software for water utilities.',
+      'Your work', 'You will join the platform engineering group that runs our Kubernetes clusters on AWS with Terraform.',
+      'You will take part in incident response, lead performance tuning of our Python and Go services and improve the telemetry they send.',
+      'You will keep every change in version control, own release orchestration for 40 services and bring capacity forecasting and cost governance to our cloud spend.',
+      'Requirements', 'Four or more years running production systems, with Docker, PostgreSQL and CI/CD pipelines.', 'An active security clearance is required for one client.',
+      'Equal opportunity', 'Tidewater Grid is an equal opportunity employer.'].join('\n'),
+  },
+];
+
+describe('18 Dec follow-up: an ad never seen before', () => {
+  const fixtureText = readdirSync(join(FX, 'jds')).map((f) => readFileSync(join(FX, 'jds', f), 'utf8')).join('\n').toLowerCase();
+  const literal = (text: string, name: string) => new RegExp(`(?:^|[^A-Za-z0-9])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[\\s-]+')}(?![A-Za-z0-9+#])`, 'i').test(text);
+  const built = UNSEEN.map((u) => {
+    const out = december18Cv(baseCv, { posting: u.ad, jobTitle: u.title, company: u.company, address: ADDRESS, profileText: baseCv });
+    return { u, out, coverage: keywordCoverage(u.ad, out.cv, { company: u.company, jobTitle: u.title, profileText: baseCv }) };
+  });
+  for (const { u, out, coverage } of built) {
+    test(`${u.title}: the ad is new wording, with 5 list names and 3 phrases no fixture holds`, () => {
+      expect(u.listNames.length).toBe(5);
+      for (const name of u.listNames) expect({ name, inList: JOBSCAN_VOCAB.some((v) => v.toLowerCase() === name.toLowerCase()), inAd: literal(u.ad, name) }).toEqual({ name, inList: true, inAd: true });
+      expect(u.phrases.length).toBe(3);
+      for (const phrase of u.phrases) expect({ phrase, inFixtures: fixtureText.includes(phrase.toLowerCase()), inAd: literal(u.ad, phrase) }).toEqual({ phrase, inFixtures: false, inAd: true });
+      expect(fixtureText).not.toContain(u.company.toLowerCase());
+    });
+    test(`${u.title}: every name the ad writes is on the CV word for word; only credentials are missing`, () => {
+      expect(coverage.total).toBeGreaterThanOrEqual(12);
+      expect(coverage.on_cv + coverage.missing_and_why.length).toBe(coverage.total);
+      for (const missing of coverage.missing_and_why) expect(missing).toEqual({ name: missing.name, why: WHY_CREDENTIAL });
+      expect(coverage.missing_and_why.map((m) => m.name.toLowerCase()).sort()).toEqual(u.credentials.map((c) => c.toLowerCase()).sort());
+      const skills = skillsOf(out.cv);
+      for (const name of u.listNames) expect({ name, onCv: literal(out.cv, name) }).toEqual({ name, onCv: true });
+      // A phrase the base CV never says can only be there through Skills.
+      for (const phrase of u.phrases) expect({ phrase, inBase: literal(baseCv, phrase), inSkills: skills.some((s) => literal(s, phrase)) }).toEqual({ phrase, inBase: false, inSkills: true });
+      for (const skill of adSkillNames(u.ad, u.company).filter((s) => !s.credential)) expect({ name: skill.name, onCv: literal(out.cv, skill.name) }).toEqual({ name: skill.name, onCv: true });
+    });
+    test(`${u.title}: nothing unheld, no Benefits word, never the employer`, () => {
+      const joined = skillsOf(out.cv).join(' | ');
+      expect(joined).not.toMatch(/cissp|clearance|health cover|cycle to work|volunteering|wellness|summer fridays/i);
+      expect(joined.toLowerCase()).not.toContain(u.company.toLowerCase());
+    });
+    test(`${u.title}: headline is the ad's title without the place, the summary names the ad's tools, under 1,000 words`, () => {
+      const lines = out.cv.split('\n');
+      const title = u.title.replace(/\s*\([^)]*\)\s*$/, '').replace(/\s+-\s+Dublin$/, '');
+      expect(lines[1]).toBe(title);
+      expect(coverage.headline_is_job_title).toBe(true);
+      expect(coverage.summary_tools.length).toBeGreaterThanOrEqual(2);
+      for (const tool of coverage.summary_tools) expect(literal(rolesOf(out.cv).flatMap((r) => r.bullets).join(' '), tool)).toBe(true);
+      expect(summaryOf(out.cv).startsWith(`${title} with 9+ years of experience`)).toBe(true);
+      expect(wordCount(out.cv)).toBeLessThan(1000);
+      const roles = rolesOf(out.cv);
+      expect(roles.length).toBe(5);
+      expect(roles[0].bullets.length).toBe(Math.max(...roles.map((r) => r.bullets.length)));
+      expect(december18Cv(out.cv, { posting: u.ad, jobTitle: u.title, company: u.company, address: ADDRESS, profileText: baseCv }).cv).toBe(out.cv);
+    });
+  }
+  const deno = Bun.which('deno');
+  test.skipIf(!deno)('each unseen-ad CV prints on exactly 2 A4 pages', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'cv-pages-')), 'cvs.json');
+    writeFileSync(file, JSON.stringify(built.map((b) => b.out.cv)));
+    const run = Bun.spawnSync([deno!, 'run', '--allow-read', '--allow-net', '--allow-env', join(import.meta.dir, '..', 'scripts', 'cvPageCount.ts'), file]);
+    expect({ code: run.exitCode, error: run.exitCode ? run.stderr.toString().slice(-400) : '' }).toEqual({ code: 0, error: '' });
+    expect(JSON.parse(run.stdout.toString().trim().split('\n').pop()!)).toEqual([2, 2, 2]);
+  }, 120000);
+  test('when the ad\'s skills push the CV over the limit, bullets go and the added skills stay', () => {
+    const { u, out } = built[2];
+    const tight = december18Cv(baseCv, { posting: u.ad, jobTitle: u.title, company: u.company, address: ADDRESS, profileText: baseCv, maxWords: 900 });
+    expect(wordCount(tight.cv)).toBeLessThanOrEqual(900);
+    for (const name of [...u.listNames, ...u.phrases]) expect(literal(tight.cv, name)).toBe(true);
+    expect(rolesOf(tight.cv).flatMap((r) => r.bullets).length).toBeLessThan(rolesOf(out.cv).flatMap((r) => r.bullets).length);
+  });
+  test('a second spelling of a skill the CV lists is reported, not added twice', () => {
+    const ad = `${UNSEEN[1].ad}\nYou will also own data modeling for the finance team.`;
+    const out = december18Cv(baseCv.replace('TECHNICAL SKILLS\n', 'TECHNICAL SKILLS\nMethods: Data modelling\n'), { posting: ad, jobTitle: 'Revenue Operations Analyst', company: 'Brightquay', address: ADDRESS, profileText: baseCv });
+    const skills = skillsOf(out.cv);
+    expect(skills.filter((s) => /^data modell?ing$/i.test(s)).length).toBe(1);
+  });
+});
+
+describe('18 Dec follow-up: no rule is written for a tested ad', () => {
+  const RULES = join(import.meta.dir, '..', 'supabase', 'functions', '_shared');
+  const code = (file: string) => readFileSync(join(RULES, file), 'utf8').split('\n').map((l) => l.replace(/^\s*(?:\/\/|\*|\/\*).*$/, '').replace(/\s\/\/ .*$/, '')).join('\n');
+  const companies = [...new Set([...ADS.map((a) => a[2]), 'Asana', 'Ketch', 'ABBYY', 'Equinix', 'Canonical', ...UNSEEN.map((u) => u.company)])];
+  test('the skill rule files name no fixture employer (a product name may sit in the tool-casing table only)', () => {
+    for (const file of ['jobscanFit.ts', 'december18.ts', 'jobscanVocab.ts', 'keywordEvidence.ts', 'keywordsAtWork.ts']) {
+      const lines = code(file).split('\n');
+      for (const company of companies) {
+        const re = new RegExp(`\\b${company}\\b`, 'i');
+        const hits = lines.filter((l) => re.test(l) && !/\/gi?m?, "|JOBSCAN_PROPER/.test(l));
+        expect({ file, company, hits }).toEqual({ file, company, hits: [] });
+      }
+    }
+  });
+  test('no achievement of one profile is named in the fit rules outside its honest rewordings', () => {
+    const fitCode = code('jobscanFit.ts');
+    const swaps = fitCode.slice(fitCode.indexOf('const JF_SWAPS'), fitCode.indexOf('const JF_SENIOR'));
+    expect(fitCode.replace(swaps, '')).not.toMatch(/dementia|credit risk api|avatar/i);
   });
 });
