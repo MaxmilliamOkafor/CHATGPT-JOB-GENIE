@@ -44,6 +44,20 @@ console.log('\nMONZO: A BULLET IS REWORDED ONCE, IN ONE TENSE');
   t('"Built and managed", never "Built and manage"', !/Built and manage\b/.test(cv) && /Built and managed\b/.test(cv));
   t('summary keeps its opener and proof', /^Senior Data Scientist with 9\+ years/.test(summary(cv)) && /\. At Citi, /.test(summary(cv)), summary(cv));
 }
+console.log('\nTHE WHOLE ADVERT IS READ, AND ITS REQUIREMENTS REACH SKILLS');
+{
+  const src = fs.readFileSync(path.join(R, 'content.js'), 'utf8');
+  const lim = +((/var JD_MAX_CHARS = (\d+)/.exec(src) || [])[1] || 0);
+  t('the advert text limit is at least 15,000 characters (was 3,000)', lim >= 15000, String(lim));
+  t('no advert text is cut at 3,000 or 5,000 characters', !/description[^;\n]{0,60}substring\(0, (?:3000|5000)\)/.test(src) && !/substring\(0, (?:3000|5000)\); \/\/ SPEED/.test(src));
+  const ad = fs.readFileSync(path.join(FX, 'jds', 'tines-csm-ii-emea.txt'), 'utf8');
+  t('the Tines requirements sit past the old 3,000-character cut', ad.indexOf("API's") > 3000 && ad.indexOf('technical account management') > 3000);
+  const cv = global.CvPolish.jobscanFit(fs.readFileSync(path.join(FX, 'live-18dec', 'tines-cv-from-extension-3.13.46.txt'), 'utf8'),
+    { posting: ad, jobTitle: 'Customer Success Manager II - EMEA', company: 'Tines', address: '21 Mount Andrew Crescent, Lucan' }).text;
+  ['Technical account management', 'Risk mitigation', 'Cybersecurity', 'API'].forEach((n) =>
+    t('Skills hold "' + n + '" (Jobscan listed it missing)', new RegExp('(?:^|[^A-Za-z])' + n + '(?![A-Za-z])', 'i').test(cv.split(/\n(?:LANGUAGES|CERTIFICATIONS|CERTIFICATES|EDUCATION)\b/)[0].split(/SKILLS/i).slice(1).join(' '))));
+  t('never "Tines" itself in Skills', !/Skills[^\n]*\bTines\b/i.test(cv));
+}
 console.log('\nAND AN AD THE CODE WAS TUNED ON IS UNCHANGED');
 {
   const base = fs.readFileSync(path.join(FX, 'max-tailor-base-cv.txt'), 'utf8');

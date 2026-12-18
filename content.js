@@ -1,4 +1,6 @@
 // content.js - PERFECTION v3.0 ULTRA BLAZING AUTO-TAILOR
+// Longest job advert text read from a page (18 Dec 2026; was 3,000 / 5,000).
+var JD_MAX_CHARS = 20000;
 // Automatically triggers tailoring on ATS pages with:
 // - Professional PDF Engine for ATS-perfect formatting
 // - Smart CV Parser for intelligent data extraction
@@ -1522,7 +1524,7 @@
     for (const sel of jdSelectors) {
       const el = document.querySelector(sel);
       if (el?.textContent?.trim().length > 200) {
-        description = el.textContent.trim().substring(0, 5000); // SPEED: Reduced from 10000 to 5000
+        description = el.textContent.trim().substring(0, JD_MAX_CHARS); // the whole advert, not its first 5,000 characters
         break;
       }
     }
@@ -1535,7 +1537,7 @@
         if (text.length > 500 && text.length < 15000 && 
             (text.includes('responsibilities') || text.includes('requirements') || 
              text.includes('qualifications') || text.includes('experience'))) {
-          description = text.substring(0, 5000); // SPEED: Reduced from 10000 to 5000
+          description = text.substring(0, JD_MAX_CHARS); // the whole advert, not its first 5,000 characters
           break;
         }
       }
@@ -2980,7 +2982,10 @@
     const ldDesc = ld.description || '';
     const rawDesc = ldDesc.length >= cssDesc.length ? ldDesc : cssDesc;
     const guarded = typeof JobAdGuard !== 'undefined' ? JobAdGuard.cleanText(rawDesc || '') : { text: rawDesc || '', removed: [] };
-    const description = guarded.text.trim().length > 80 ? guarded.text.trim().substring(0, 3000) : '';
+    // The whole advert (18 Dec 2026): at 3,000 characters the requirements of a
+    // long ad were never read, so its skills never reached the CV (Tines live
+    // run: "technical account management", "cybersecurity", "API's" lost).
+    const description = guarded.text.trim().length > 80 ? guarded.text.trim().substring(0, JD_MAX_CHARS) : '';
     const guardRemoved = guardDropped.concat(guarded.removed);
     if (guardRemoved.length) console.warn('[ATS Tailor] Job ad guard: left out', guardRemoved.length, 'hidden or AI-directed line(s):', guardRemoved);
 
