@@ -1,0 +1,77 @@
+Principal Customer Success Manager
+
+PagerDuty, Inc. (NYSE: PD) is the global leader in AI-first digital operations. By automatically detecting, diagnosing, and remediating issues, the PagerDuty Platform orchestrates AI agents and automated workflows with context from over 750 integrations. Trusted by approximately two-thirds of the Fortune 100 and nearly half of the Fortune 500, PagerDuty is the industry standard for organizations scaling resilient, autonomous operations. Notable customers include Chipotle, Cloudflare, Docusign, Fox, Nvidia, Salesforce, Spotify, Zoom and more. We are growing rapidly and hiring top talent with leading AI skills across engineering, sales, product, marketing, and beyond as we build the leading digital operations platform.
+About the role
+As a Principal Customer Success Manager you will be a trusted advisor to a named book of enterprise customers across the UK, Ireland and wider EMEA. You will run each account's journey from kick-off to renewal, work with IT operations and engineering leaders on the outcomes they are accountable for, and bring the same rigour to every account. You will work closely with Sales and the wider CS team, and you will contribute assets that others on the team can use.
+There will be some customer travel within Europe required for this role and you will be working out of our brand new designed London office 2 days a week.
+What you'll do
+Run the customer journey for your accounts, from strategic kick-off and the Sales handover through to QBRs, renewal and expansion, to a consistent standard.
+Build relationships with the leaders who own incident response and alerting outcomes, and grow them beyond the day-to-day users.
+Agree a roadmap and clear objectives with each customer, linked to their incident management and alerting goals.
+Support the change that comes with adoption: process, ownership and behaviour, so customers use the capability they have bought.
+Run business reviews that show progress against the customer's goals and set the next period's priorities.
+Spot risks to customer goals early, agree mitigation with the customer and Sales, and follow it through.
+Work with Sales, Product and Marketing on renewal, expansion and feedback from customers.
+Advise customers on best practice, and contribute playbooks, templates or AI-assisted workflows the wider team can reuse.
+Basic Qualifications:
+Four to six years in enterprise Customer Success, account management or a similar customer-facing role, with experience at director-level engagement.
+A track record of adoption and renewal outcomes on accounts you have owned.
+Experience building value cases and running reviews that customers act on.
+A working understanding of incident management, alerting and DevOps, enough to discuss integrations with practitioners.
+Daily, hands-on use of AI tools such as Claude or OpenAI Codex, and a record of building something others have adopted.
+Preferred Qualifications:
+Experience moving customers to consumption, credit or AI-based pricing.
+Examples of AI skills or workflows you built for your team, and how they changed the way it works.
+Hesitant to apply?
+We encourage you to submit your resume even if you don't meet every requirement. We value potential and consider each candidate's full professional story. Whether you're exploring a career change or taking your next step, we look forward to reviewing your application. If this just isn’t the right role or time - sign up for 
+job alerts
+!
+Where we work
+PagerDuty operates a hybrid work model with 
+offices
+ in 8 major cities: Atlanta, Lisbon, London, San Francisco, Santiago, Sydney, Tokyo, and Toronto. While we offer flexibility within our established locations, we 
+cannot
+ employ candidates residing in:
+Location restrictions: 
+Australia:
+ Northern Territory, Queensland, South Australia, Tasmania, Western Australia
+Canada:
+ Alberta, Manitoba, Newfoundland, Northwest Territories, Nunavut, PEI, Quebec, Saskatchewan, Yukon
+United States:
+ Alaska, Hawaii, Iowa, Louisiana, Mississippi, Nebraska, New Mexico, Oklahoma, Rhode Island, South Dakota, West Virginia, Wyoming
+Candidates must reside in an eligible location, which vary by role.
+How we work
+Our values
+ guide how we support customers, collaborate with colleagues, develop products, and foster a culture of belonging. They define not just our actions, but what it means to be Dutonian.
+People Leaders at PagerDuty are responsible for creating high performance environments that drive accountability. PagerDuty has four key dimensions that define our Leadership Impact: Lead Self, Lead the Team, Lead the Business, and Lead the Future. Each dimension has three associated competencies to give leaders a shared language for guiding their development, career, promotion, and succession planning discussions. Our Manager Expectations serve as a practical guide for managers to understand their responsibilities, prioritize their efforts, and drive engagement and performance.
+What we offer
+As a global organization, our total rewards approach is competitive with industry standards and aligned with local laws and regulations. Learn more, including country-specific offerings, on our 
+benefits site
+.
+Your package may include:
+Competitive salary
+Comprehensive benefits package 
+Flexible work arrangements
+Company equity*
+ESPP (Employee Stock Purchase Program)*
+Retirement or pension plan*
+Generous paid vacation time
+Paid holidays and sick leave
+Dutonian Wellness Days & HibernationDuty - companywide paid days off in addition to PTO
+Paid parental leave: 22 weeks for pregnant parent, 12 weeks for non-pregnant parent (some countries have longer leave standards and we comply with local laws)*
+Paid volunteer time off: 20 hours per year
+Company-wide hack weeks
+Mental wellness programs
+*Eligibility may vary by role, region, and tenure
+About PagerDuty
+PagerDuty, Inc. (NYSE:PD) is a global leader in digital operations management. The PagerDuty Operations Cloud is an AI-powered platform that empowers business resilience and drives operational efficiency for enterprises. With a generative AI assistant at its core, PagerDuty empowers teams to detect and resolve issues in real time, orchestrate complex workflows, and drive continuous improvement across their digital operations. Trusted by nearly half of both the Fortune 500 and the Forbes AI 50, as well as approximately two-thirds of the Fortune 100, PagerDuty is essential for delivering always-on digital experiences to modern businesses
+PagerDuty is Great Place to Work-certified™, a Fortune Best Workplace for Millennials, a Fortune Best Medium Workplace, a Fortune Best Workplace in Technology, and a top rated product on TrustRadius and G2. 
+Go behind-the-scenes on our 
+careers site
+ and @pagerduty on Instagram.
+Additional Information
+PagerDuty is an equal opportunity employer. PagerDuty does not discriminate on the basis of race, religion, color, national origin, gender, sexual orientation, age, marital status, parental status, veteran status, or disability status. Your privacy is important to us. By submitting an application, you confirm that you have read and understand PagerDuty's 
+Privacy Policy
+.
+PagerDuty is committed to providing reasonable accommodations for qualified individuals with disabilities in our job application process. Should you require accommodation, please email accommodation@pagerduty.com and we will work with you to meet your accessibility needs.
+PagerDuty uses the E-Verify employment verification program.

@@ -4766,6 +4766,16 @@
     const body = jfAdWork(ad);
     return jfCount(body, 'machine learning') + jfCount(body, 'AI') + jfCount(body, 'ML') + jfCount(body, 'NLP');
   }
+// The themes a job ad stresses, each with the words Max's own bullets use
+// for that work (proof-sentence ranking, 3.13.50).
+const JF_FIGURE = /\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|twenty|thirty|forty|fifty|hundreds?|thousands?|millions?|billions?)\b/i;
+const JF_THEMES = [
+  [/\b(?:deals?|quotes?|quote-to-\w+|CPQ|pricing|contracts?|sales|bids?|proposals?|commercial|pre-?sales|go-to-market|GTM|revenue)\b/gi, /\b(?:pre-sales|bids?|sales|deals?|proposals?|commercial|revenue)\b/i],
+  [/\b(?:customers?|clients?|renewals?|retention|adoption|onboarding|executives?|relationships?|accounts?)\b/gi, /\b(?:clients?|customers?|CTOs?|presented|presenting|clinical team|committee)\b/i],
+  [/\b(?:financ\w*|forecast\w*|audits?|reporting|revenue recognition|accounting|month[- ]end)\b/gi, /\b(?:financ\w*|reporting|month end|audit|IFRS|credit risk|regulatory)\b/i],
+  [/\b(?:architect\w*|integrations?|cloud|migrat\w*|infrastructure|platforms?)\b/gi, /\b(?:architecture|AWS|migration|microservices|cloud|infrastructure|platform)\b/i],
+  [/\b(?:process(?:es)?|automat\w*|workflows?|playbooks?|efficien\w*)\b/gi, /\b(?:automated|automation|process|pipeline|cycle)\b/i],
+];
   function jobscanFit(text, opts) {
     const o = opts || {};
     const ad = String(o.posting || o.jobDescription || '');
@@ -4921,7 +4931,12 @@
           // not a word its company blurb names once.
           const tw = new Set(titleW.map((w) => w.toLowerCase()));
           const adWork = jfAdWork(ad);
-          const fitOf = (t) => { const seen = new Set(); let n = 0; pool.forEach((w) => { const k = String(w).toLowerCase(); if (!seen.has(k) && jfRe(w, '').test(t)) { seen.add(k); n += tw.has(k) ? 5 : Math.min(jfCount(adWork, w), 5); } }); return n; };
+          // The work the ad keeps coming back to, in Max's words as well as the
+          // ad's: "5 pre-sales bids ... to client CTOs" is the proof for a deal
+          // desk, a CSM or a solutions architect job though no ad says "bids"
+          // (Vercel, PagerDuty, Asana, 18 Dec 2026).
+          const themeW = JF_THEMES.map(([a, c]) => [Math.min((adWork.match(a) || []).length, 20) / 2, c]).filter((x) => x[0] >= 1.5);
+          const fitOf = (t) => { const seen = new Set(); let n = 0; pool.forEach((w) => { const k = String(w).toLowerCase(); if (!seen.has(k) && jfRe(w, '').test(t)) { seen.add(k); n += tw.has(k) ? 5 : Math.min(jfCount(adWork, w), 5); } }); themeW.forEach(([w, c]) => { if (c.test(t)) n += w; }); return n; };
           const sents = sum.split(/(?<=\.)\s+/);
           const pi = sents.findIndex((x, n) => n > 0 && !/^Brings /.test(x));
           if (pi > 0) {
@@ -4935,14 +4950,22 @@
             });
             // The words the summary will keep: the first clause, or two when
             // the figure is in the second.
-            const clauseOf = (b) => { const parts = String(b).split(/(?<=[A-Za-z0-9)])\.\s+(?=[A-Z])/)[0].replace(/\.$/, '').split(/,\s+(?=[a-z])/); let cl = parts[0]; if (!/\d/.test(cl) && parts[1] && /\d/.test(parts[1]) && (cl + ', ' + parts[1]).split(/\s+/).length <= 34) cl += ', ' + parts[1]; return cl; };
+            const clauseOf = (b) => { const parts = String(b).split(/(?<=[A-Za-z0-9)])\.\s+(?=[A-Z])/)[0].replace(/\.$/, '').split(/,\s+(?=[a-z])/); let cl = parts[0]; if (!JF_FIGURE.test(cl) && parts[1] && JF_FIGURE.test(parts[1]) && (cl + ', ' + parts[1]).split(/\s+/).length <= 34) cl += ', ' + parts[1];
+              // A short clause keeps the "-ing" clause that says for whom
+              // ("five pre-sales bids, ... presenting proposed solutions to client CTOs").
+              else if (cl === parts[0] && parts[1] && cl.split(/\s+/).length < 12 && /^[a-z]+ing\b/.test(parts[1]) && (cl + ', ' + parts[1]).split(/\s+/).length <= 26) cl += ', ' + parts[1];
+              return cl; };
             // The best bullet whose clause reads as a sentence (7+ words): a
             // short top clause ("Rewrote internal tools using React") must not
             // leave the summary with no proof at all (Contentful, 18 Dec 2026).
-            const ranked = cand.map((x, k) => ({ x, k, f: fitOf(clauseOf(x.b)) + (/\d/.test(clauseOf(x.b)) ? 3 : 0) })).sort((a, b) => b.f - a.f || a.k - b.k);
+            const ranked = cand.map((x, k) => ({ x, k, f: fitOf(clauseOf(x.b)) + (JF_FIGURE.test(clauseOf(x.b)) ? 3 : 0) })).sort((a, b) => b.f - a.f || a.k - b.k);
             const best = ranked.find((r) => clauseOf(r.x.b).split(/\s+/).length >= 7) || ranked[0];
             // An AI or machine learning ad keeps the AI proof he already leads with.
-            const aiAd = jfAiCount(ad) >= 6 && /\b(?:AI|NLP|machine learning)\b/.test(sents[pi]);
+            // When AI is only the product a customer or commercial job sells
+            // (PagerDuty CSM, 18 Dec 2026), the job's own theme decides.
+            const aiN = jfAiCount(ad);
+            const aiAd = aiN >= 6 && /\b(?:AI|NLP|machine learning)\b/.test(sents[pi])
+              && (/\b(?:AI|ML|machine learning|data|engineer\w*|scientist|research\w*|developer)\b/i.test(shortTitle) || JF_THEMES.every(([a]) => (adWork.match(a) || []).length <= aiN));
             if (best && !aiAd && best.f > fitOf(sents[pi]) * 1.25 + 2) {
               const cl = clauseOf(best.x.b);
               if (cl.split(/\s+/).length >= 7) {
