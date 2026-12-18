@@ -4658,6 +4658,7 @@
     stakeholders: [[/\bstakeholder groups\b/i, 'stakeholder groups']],
     'customer-facing': [[/\bpresenting proposed solutions to client CTOs\b/i, 'presenting proposed solutions to client CTOs in customer-facing meetings']],
   };
+  const JF_PAST = { own: 'owned', manage: 'managed', maintain: 'maintained', operate: 'operated', support: 'supported', run: 'ran', lead: 'led' };
   const JF_SENIOR = /^(?:principal|staff|lead|director|head|vp|vice president|chief|distinguished)\b[\s,:-]*(?:of\s+)?/i;
   // Job families his CV backs: [ad title test, his role that backs it].
   const JF_HELD = [
@@ -4696,6 +4697,31 @@
   // perks, languages and plain traits are left out.
   const JF_PROPER = { azure: 'Azure', microsoft: 'Microsoft', excel: 'Excel', ms: 'MS', github: 'GitHub', gitlab: 'GitLab', javascript: 'JavaScript', typescript: 'TypeScript', graphql: 'GraphQL', numpy: 'NumPy', pandas: 'pandas', rails: 'Rails', ruby: 'Ruby', 'c/c++': 'C/C++', sql: 'SQL', ai: 'AI', api: 'API', apis: 'APIs', rest: 'REST', ci: 'CI', 'ci/cd': 'CI/CD', aws: 'AWS', google: 'Google', 'node.js': 'Node.js', mlops: 'MLOps', 'scikit-learn': 'scikit-learn', saas: 'SaaS', 'go-to-market': 'Go-to-market', crm: 'CRM', b2b: 'B2B', b2c: 'B2C', llms: 'LLMs', nlp: 'NLP', iso: 'ISO', poc: 'PoC', pocs: 'PoCs', gtm: 'GTM', grc: 'GRC', ldap: 'LDAP', ssl: 'SSL', mcp: 'MCP', ui: 'UI', elasticsearch: 'Elasticsearch', salesforce: 'Salesforce', snowflake: 'Snowflake', tableau: 'Tableau', looker: 'Looker', redshift: 'Redshift', spark: 'Spark', hive: 'Hive', git: 'Git', python: 'Python', java: 'Java', french: 'French', 'a/b': 'A/B' };
   const JF_VOCAB = ["A/B Testing", "Ability to collaborate", "Ability to delegate", "Ability to lead", "Ability to work independently", "Able to prioritize", "Access control", "Access management", "Account Management", "Account Strategy", "Account-based marketing", "Accounting practices", "Accounting systems", "Accounts Receivable", "Adaptable", "Advanced analytics", "Advanced sql skills", "Advocacy", "Algorithms", "Analytical", "Analytics", "Analytics Engineering", "Analytics Tools", "API", "Articulate", "Artificial intelligence", "Attention to Detail", "Audit trails", "Automated Testing", "Automation", "AWS", "B2B", "B2C", "Best practice", "Bilingual", "Billing", "Brainstorming", "Build relationships", "Building teams", "Business analysis", "Business Analytics", "Business case", "Business intelligence", "Business leadership", "Business Requirements", "Business reviews", "Business strategy", "C/c++", "CI/CD", "Client interaction", "Cloud architecture", "Cloud hosting", "Cloud infrastructure", "Coachable", "Code review", "Coding", "Collaboration", "Collaboration skills", "Collaborative", "Commercial acumen", "Committed", "Communication", "Communication skills", "Competitive landscape", "Confidentiality", "Consistent", "Consulting", "Creative", "Creative problem solver", "Creativity", "Credit risk", "Critical thinker", "Critical thinking skills", "CRM", "Cross-functional collaboration", "Cross-functional team", "Customer focus", "Customer Needs", "Customer Success", "Customer-centric", "Customer-facing", "Data analysis", "Data analytics", "Data Engineering", "Data governance", "Data Infrastructure", "Data integrity", "Data manipulation", "Data Modeling", "Data processing", "Data processing systems", "Data quality", "Data science", "Data security", "Data Structures", "Data warehouse", "Data warehousing", "Data-driven", "Database Programming", "Database technologies", "Deal pricing", "Debugging", "Decision making", "Deep learning", "Demand generation", "Demonstrations", "Dependable", "Design patterns", "Detail-oriented", "Digital content", "Digital engagement", "Distributed Systems", "Documentation", "Domain knowledge", "Educate customers", "Effective communication", "Elasticsearch", "Emerging technologies", "Empathy", "Encryption", "Engineering practices", "Entrepreneurial", "Excellent written communication", "Exercise sound judgment", "Experiments", "Exploratory data analysis", "Failure modes", "Feasibility", "Feature engineering", "Finance reporting", "Fintech", "Forecasts", "Full Stack", "Git", "Github", "Go-To-Market", "Google analytics", "Graphql", "GRC", "Growth mindset", "GTM", "Highly competitive", "Hive", "Identify trends", "Identifying opportunities", "Incident response", "Independent thinker", "Instrumentation", "Integration patterns", "Interacting with customers", "Internal controls", "Interpersonal skills", "Java", "Javascript", "Large Language Models", "Large scale distributed systems", "LDAP", "Leadership", "Leadership skills", "Licensing", "Listening", "LLMs", "Looker", "Machine learning", "Manage a team", "Manage multiple projects", "Management consulting", "MCP", "Mentoring", "Mentorship", "Meticulous", "Microsoft azure", "Mlops", "Ms excel", "Network security", "Neural networks", "NLP", "Node.js", "Numpy", "Operational excellence", "Operational Support", "Organizational skills", "Outreach", "Pandas", "Patience", "Performance tuning", "Persistence", "Personal connection", "Platform Engineering", "Playbooks", "POCs", "Positive attitude", "Pragmatic", "Pre-sales", "Predictive analytics", "Predictive models", "Presentation Skills", "Pricing", "Prioritization", "Prioritizing", "Problem solver", "Problem-solving skills", "Process automation", "Procurement", "Product adoption", "Product demonstrations", "Product Operations", "Product usage", "Production environment", "Production Support", "Professional services", "Programming languages", "Programming skills", "Project Management", "Project methodology", "Provide guidance", "Public cloud", "Python", "Quoting", "Reconciliation", "Recruitment", "Redshift", "Reinforcement learning", "Relational Database", "Relationship management", "Reliability", "Research", "Researching", "Resilient", "Resolve issues", "REST APIs", "Revenue Operations", "Revenue recognition principles", "Risk Assessment", "Root cause analysis", "Ruby on rails", "SaaS", "Sales", "Sales engineering", "Sales Operations", "Sales presentations", "Sales techniques", "Salesforce", "Scalability", "Scheduling", "Scikit-learn", "Scripting", "Security", "Semi-structured data", "Snowflake", "Social Impact", "Software Development", "Software engineering", "Software sales", "Solution design", "Solutions Architecture", "Solve complex problems", "Solving Problems", "Sound judgement", "Spark", "SQL", "Sql queries", "SSL", "Statistical analysis", "Statistical modeling", "Statistics", "Storyteller", "Strategic thinker", "Streaming technologies", "Strong problem-solving skills", "Supportive", "System architecture", "Tableau", "Technical evaluation", "Technical experience", "Technical fluency", "Technical frameworks", "Technical Projects", "Technical specs", "Telemetry", "Territory planning", "Time management skills", "Troubleshoot", "Troubleshoot issues", "Troubleshooting", "Typescript", "User research", "Verbal and written communication skills", "Verbal communication skills", "Version control", "Version Control Systems", "Web Applications", "Willingness to learn", "Work autonomously", "Work cross-functionally", "Work Independently", "Work management", "Workflow software", "Written and oral communication skills", "Written and verbal communication", "Written Communication", "Written communication skills"];
+  // "<current title> with N+ years of experience at A, B and C, working with
+  // Python, SQL and Tableau." from the role lines ("Meta<TAB>Dublin" / title /
+  // "Jan 2023 - Present", or "Title | Employer 01/2023 – Present").
+  function jfSeedOpener(lines, sec) {
+    const DATE = /^\s*((?:[A-Z][a-z]{2,8}\.?\s+|\d{1,2}\/)?(\d{4}))\s*(?:[-–—]|to)\s*(?:Present|Current|Now|(?:[A-Z][a-z]{2,8}\.?\s+|\d{1,2}\/)?\d{4})\s*$/i;
+    const shortCo = (c) => { const p = /\(([^)]+)\)\s*$/.exec(c); return (p ? p[1] : c).replace(/\s+Platforms\b/, '').replace(/,?\s+(?:Inc\.?|plc|LLC|Ltd\.?|Limited|GmbH|S\.?A\.?)$/i, '').trim(); };
+    const roles = []; let firstYear = 9999;
+    lines.forEach((l, n) => {
+      if (!/EXPERIENCE|EMPLOYMENT/i.test(sec[n] || '')) return;
+      let d = DATE.exec(l); let title = '', co = '';
+      if (d && n >= 2) { title = String(lines[n - 1] || '').trim(); co = String(lines[n - 2] || '').split('\t')[0].trim(); }
+      else {
+        const m = /^\s*([^|\t]+?)\s+\|\s+(.+?)\s+((?:[A-Z][a-z]{2,8}\.?\s+|\d{1,2}\/)?\d{4}\s*[-–—]\s*\S.*)$/.exec(l);
+        if (!m) return; d = DATE.exec(m[3]); if (!d) return; title = m[1].trim(); co = m[2].trim();
+      }
+      if (!title || !co || /^[-•●▪◦*]/.test(title) || title.split(/\s+/).length > 7) return;
+      firstYear = Math.min(firstYear, +d[2]);
+      roles.push({ title, co: shortCo(co) });
+    });
+    if (!roles.length || firstYear > 3000) return '';
+    const years = Math.max(1, new Date().getFullYear() - firstYear);
+    const cos = roles.map((r) => r.co).filter((c, k, a) => c && a.indexOf(c) === k);
+    const join = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
+    return roles[0].title + ' with ' + years + '+ years of experience at ' + join(cos) + ', working with Python, SQL and Tableau.';
+  }
   function jfMine(ad) {
     const cut = String(ad || '').split(/\n\s*(?:benefits|what we offer|perks|equal (?:employment )?opportunity|our benefits|compensation)\b/i)[0];
     const re = new RegExp('\\b([A-Za-z][A-Za-z+#/-]{1,24})\\s+(' + JF_MINE_HEAD + ')\\b', 'gi');
@@ -4778,7 +4804,16 @@
     if (sumAt >= 0) {
       let end = sumAt + 1; while (end < lines.length && !isHead(lines[end])) end++;
       const para = lines.slice(sumAt + 1, end).join(' ').replace(/\s+/g, ' ').trim();
-      const m = /^(.+?)\s+with\s+(\d+\+?\s+years?\b[^.]*\.)\s*/i.exec(para);
+      // The hosted summary sometimes comes back without its opening sentence
+      // ("Background in software engineering. Rebuilt the PySpark...", Tines,
+      // live run 18 Dec 2026: Jobscan 60, job title not found). Build it from
+      // the CV's own roles: current title, years since the first role, employers.
+      let ptxt = para; let seeded = false;
+      if (!/^(.+?)\s+with\s+\d+\+?\s+years?\b/i.test(para)) {
+        const seed = jfSeedOpener(lines, secOf());
+        if (seed) { ptxt = seed; seeded = true; }
+      }
+      const m = /^(.+?)\s+with\s+(\d+\+?\s+years?\b[^.]*\.)\s*/i.exec(ptxt);
       if (m) {
         const opener = jfOpener(adTitle);
         const was = m[1].trim();
@@ -4792,12 +4827,16 @@
           const core = (t) => t.toLowerCase().replace(/^(?:(?:senior|junior|intermediate|associate|lead|staff|principal|sr\.?|jr\.?)\s+)+/, '');
           if (alt && !core(alt).includes(core(lead)) && !core(lead).includes(core(alt)) && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(lead) && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(adTitle) && JF_HELD.some(([re]) => re.test(alt)) && lead.split(/\s+/).length <= 4) lead = lead + ' and ' + alt;
         }
-        const rest = para.slice(m[0].length).trim();
+        const rest = ptxt.slice(m[0].length).trim();
         // Keep the first proof sentence only when no bullet already says it.
         const work = lines.filter((l) => JF_BUL.test(l)).join(' ').toLowerCase();
         const sents = rest.split(/(?<=\.)\s+/).filter(Boolean);
-        const keep = sents.filter((s) => { const k = s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/).slice(0, 7).join(' '); return k.length > 10 && !work.replace(/[^a-z0-9 ]+/g, ' ').includes(k); }).slice(0, 1);
+        const keep = sents.filter((s) => !/^Brings /.test(s)).filter((s) => { const k = s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/).slice(0, 7).join(' '); return k.length > 10 && !work.replace(/[^a-z0-9 ]+/g, ' ').includes(k); }).slice(0, 1);
         let sum = lead + ' with ' + m[2].trim() + (keep.length ? ' ' + keep.join(' ') : '');
+        // A built opener gets the best-fitting bullet as its proof below; the
+        // placeholder only holds its place and never survives.
+        const JF_HOLD = 'Proof to follow.';
+        if (!keep.length) sum += ' ' + JF_HOLD;
         const initials = (t) => t.split(/[\s-]+/).map((w) => w.charAt(0)).join('').toUpperCase();
         // Nouns only: "Brings analytical" does not read, nor a hyphenated
         // adjective ("Brings cross-functional", "customer-facing", 18 Dec 2026).
@@ -4811,7 +4850,9 @@
         const trait = /\b(?:mindset|attitude|passion|passionate|curiosity|self-starter|hungry|grit|humble|growth)\b/i;
         const taxTool = (t) => { try { const T = root.KeywordTaxonomy; return !!(T && T.categoryOf && AD_TOOL_KIND.has(T.categoryOf(t))); } catch (e) { return false; } };
         const left = all.filter((t, k) => !(/^[A-Z]{2,5}$/.test(t) && all.some((u, j) => j !== k && /\s|-/.test(u) && initials(u) === t)))
-          .filter((t) => !isTool(t) && !taxTool(t) && !trait.test(t)).slice(0, 4);
+          .filter((t) => !isTool(t) && !taxTool(t) && !trait.test(t))
+          // Nouns, not tasks: "Brings ... solve complex problems" (Tines, 18 Dec 2026).
+          .filter((t) => !/^(?:solve|build|drive|manage|lead|deliver|work|create|develop|evaluate|identify|ensure|support|help|own|partner|collaborate|communicate|influence)\b/i.test(t)).slice(0, 4);
         const shortTitle = adTitle.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
         const andJoin = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
         const low = (t) => (/^[A-Z]{2,}|^[A-Z][a-z]*[A-Z]/.test(t) || /^(?:Customer Success)$/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1));
@@ -4860,20 +4901,25 @@
             });
             // The words the summary will keep: the first clause, or two when
             // the figure is in the second.
-            const clauseOf = (b) => { const parts = b.replace(/\.$/, '').split(/,\s+(?=[a-z])/); let cl = parts[0]; if (!/\d/.test(cl) && parts[1] && /\d/.test(parts[1]) && (cl + ', ' + parts[1]).split(/\s+/).length <= 34) cl += ', ' + parts[1]; return cl; };
-            const best = cand.map((x, k) => ({ x, k, f: fitOf(clauseOf(x.b)) + (/\d/.test(clauseOf(x.b)) ? 3 : 0) })).sort((a, b) => b.f - a.f || a.k - b.k)[0];
+            const clauseOf = (b) => { const parts = String(b).split(/(?<=[A-Za-z0-9)])\.\s+(?=[A-Z])/)[0].replace(/\.$/, '').split(/,\s+(?=[a-z])/); let cl = parts[0]; if (!/\d/.test(cl) && parts[1] && /\d/.test(parts[1]) && (cl + ', ' + parts[1]).split(/\s+/).length <= 34) cl += ', ' + parts[1]; return cl; };
+            // The best bullet whose clause reads as a sentence (7+ words): a
+            // short top clause ("Rewrote internal tools using React") must not
+            // leave the summary with no proof at all (Contentful, 18 Dec 2026).
+            const ranked = cand.map((x, k) => ({ x, k, f: fitOf(clauseOf(x.b)) + (/\d/.test(clauseOf(x.b)) ? 3 : 0) })).sort((a, b) => b.f - a.f || a.k - b.k);
+            const best = ranked.find((r) => clauseOf(r.x.b).split(/\s+/).length >= 7) || ranked[0];
             // An AI or machine learning ad keeps the AI proof he already leads with.
             const aiAd = jfAiCount(ad) >= 6 && /\b(?:AI|NLP|machine learning)\b/.test(sents[pi]);
             if (best && !aiAd && best.f > fitOf(sents[pi]) * 1.25 + 2) {
               const cl = clauseOf(best.x.b);
               if (cl.split(/\s+/).length >= 7) {
-                const verb = (cl.charAt(0).toLowerCase() + cl.slice(1)).replace(/^(\w+ed|built|led|wrote|ran) and own\b/, '$1 and owned');
+                const verb = (cl.charAt(0).toLowerCase() + cl.slice(1)).replace(/^(\w+ed|built|led|wrote|ran) and (own|manage|maintain|operate|support|run|lead)\b/, (m0, a, v) => a + ' and ' + (JF_PAST[v] || v));
                 sents[pi] = (best.x.co ? 'At ' + best.x.co + ', ' + verb : cl) + '.';
                 sum = sents.join(' ');
               }
             }
           }
         }
+        sum = sum.replace(/\s*Proof to follow\./, '').replace(/\s+/g, ' ').trim();
         if (sum !== para) {
           lines.splice(sumAt + 1, end - sumAt - 1, sum, '');
           changes.push('summary');
@@ -4890,6 +4936,9 @@
         for (let n = 0; n < lines.length && c < x.want; n++) {
           if (!JF_BUL.test(lines[n])) continue;
           if (!re.test(lines[n])) continue;
+          // Once per bullet: the hosted step may have reworded it already
+          // ("data science data science model enhancements", live run 18 Dec 2026).
+          if (jfCount(lines[n], x.t) > 0) continue;
           const next = lines[n].replace(re, to);
           if (next === lines[n] || jfCount(next, x.t) <= jfCount(lines[n], x.t)) continue;
           c += jfCount(next, x.t) - jfCount(lines[n], x.t);
@@ -5192,7 +5241,8 @@
     // "Mentored 2 junior engineers". Same facts; ATS checks count digits
     // (Atom, 17 Dec 2026: "25% of bullets contain a figure; aim for 40%+").
     // One tense per bullet: "Built and own" reads "Built and owned".
-    lines = lines.map((l) => (JF_BUL.test(l) ? jfFigures(l).replace(/^(\s*(?:[-•●▪◦*])\s+(?:[A-Z][a-z]+ed|Built|Led|Wrote|Ran)) and own\b/, '$1 and owned') : l));
+    // Also "Built and manage", "Developed and maintain" (live run, 18 Dec 2026).
+    lines = lines.map((l) => (JF_BUL.test(l) ? jfFigures(l).replace(/^(\s*(?:[-•●▪◦*])\s+(?:[A-Z][a-z]+ed|Built|Led|Wrote|Ran)) and (own|manage|maintain|operate|support|run|lead)\b/, (m0, a, v) => a + ' and ' + (JF_PAST[v] || v)) : l));
     // A rewording can put a vowel sound after "a" ("a AI product"): fix the article.
     const out = lines.join('\n').replace(/\n{3,}/g, '\n\n')
       .replace(/\b([Aa]) (?=(?:AI|ML|NLP|API|SQL|AWS|ETL|LLM|MLOps|SaaS|[AEIOae]\w|i[mn]\w|o[bfnprtuv]\w)\b)/g, (m0, a1) => a1 + 'n ');
