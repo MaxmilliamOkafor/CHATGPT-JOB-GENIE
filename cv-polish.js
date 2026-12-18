@@ -4894,7 +4894,13 @@
           // One ad tool still beats three the ad never names.
           const nowW = (/working with ([^.]+)\./.exec(sum) || [])[1] || '';
           const nowAd = nowW.split(/,\s*|\s+and\s+/).some((w) => w.trim() && jfCount(ad, w.trim()) > 0);
-          if (tl.length >= 2 || (tl.length === 1 && !nowAd))
+          // 3.13.49 (server parity, Lovable 916fd94): an opener built from the
+          // roles carries no tools of its own, so it names the ad's tools the
+          // bullets prove, or none.
+          if (!nowW && tl.length) {
+            const s2 = sum.replace(/^([^.]*?years? of experience at [^.]*?)\./, (m0, a) => a + ', working with ' + andJoin(tl) + '.');
+            if (s2 !== sum) { sum = s2; changes.push('opener names the ad tools at work'); }
+          } else if (tl.length >= 2 || (tl.length === 1 && !nowAd))
             sum = sum.replace(/(years? of experience[^.]*?, working with )([^.]+?)\./, (m0, a) => a + andJoin(tl) + '.');
           // No tool of the ad's at work in his bullets, and the ones there now are
           // none of the ad's ("Python, SQL and Tableau" on a Tines CSM CV, 18 Dec
