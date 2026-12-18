@@ -1,0 +1,55 @@
+Backend Software Engineer II, Funds Management
+
+Backend Software Engineer II, Funds Management
+Toast builds technology that empowers restaurants and businesses to thrive. Our reliable, end-to-end platform provides restaurants and businesses  with the essential tools needed to streamline operations, process payments,  empower employees, increase  sales, and deliver exceptional guest experiences. Today, more than 180,000 restaurants rely on Toast to power and scale their business
+About the team
+The Funds Management team sits at the core of Toasts FinTech platform. We move billions of dollars annually to hundreds of thousands of restaurants, ensuring every payout is accurate, delivered on time, and fully reconciled down to the cent every single day.
+As a Backend Software Engineer, you will  build, and scale critical backend services that process money movement - from initial card payment processing to payment settlement and reconciliation. Collaborating closely with cross-functional engineering and product partners, you’ll develop new features, make technical improvements and help strengthen the reliability, accuracy and scalability of our financial platform.
+This role is ideal for an engineer who is passionate about building high-quality, reliable software, pays close attention to detail and is curious about how money moves and reconciles. You'll have the opportunity to work with real-time payment technologies, leverage AI-assisted development tools and learn from a smart, collaborative team of domain and technical experts..
+A day in the life (Responsibilities)
+Develop, test, deploy and maintain secure, reliable backend microservices in Kotlin.
+Contribute and gain experience at every stage of delivery:  solution design, estimation, coding, code review, testing, debugging, integrating, documenting and monitoring.
+Follow our engineering best practices: continuous delivery, automated and end-to-end testing, performance testing and security reviews.
+Apply PCI-DSS and other financial industry standards in your work.
+Monitor and support your services in production, and resolve issues to keep payouts on time and reconciling to the cent.
+Use AI tooling in your daily work to reduce manual effort and resolve issues faster.
+Take part in technical discussions and code reviews, learn from senior engineers, and share knowledge to help the whole team succeed
+What you’ll need to thrive (Requirements)
+3+ years of professional experience with Kotlin, Java or another strongly typed, object-oriented language.
+Experience building microservices that are modular, reusable and testable.
+Familiarity with event-driven systems that use messaging or streaming platforms (e.g. Pulsar, Kafka) and databases.
+Experience with observability, monitoring and alerting.
+Ability to work through complex, ambiguous problems, ask for guidance when you need it and communicate clearly.
+Enthusiasm for AI tooling to improve how engineers work.
+Curiosity and an eagerness to learn 
+Nice to haves
+Exposure to payments or fintech: bank transfers, ACH/RTP, settlement, reconciliation or PCI.
+Experience with AWS technologies such as DynamoDB and ECS.
+NoSQL experience e.g. DynamoDB.
+Our tech stack
+Java and Kotlin backend services.
+DynamoDB for core persistence.
+Apache Pulsar for message-based integrations.
+Many more technologies that help us build a top-class platform.
+*** This is a hybrid role requiring in-office presence two days per week ***
+#LI-HYBRID #BI-Hybrid
+AI at Toast
+At Toast, one of our company values is that we're hungry to build and learn. We believe learning new AI tools empowers us to build for our customers faster, more independently, and with higher quality. We provide these tools across all disciplines, from Engineering and Product to Sales and Support, and are inspired by how our Toasters are already driving real value with them. The people who thrive here are those who embrace changes that let us build more for our customers; it’s a core part of our culture.
+Our Total Rewards Philosophy 
+We strive to provide competitive compensation and benefits programs that help to attract, retain, and motivate the best and brightest people in our industry. Our total rewards package goes beyond great earnings potential and provides the means to a healthy lifestyle with the flexibility to meet Toasters’ changing needs. Learn more about our benefits at 
+https://careers.toasttab.com/toast-benefits
+.
+How Toast Uses AI in its Hiring Process
+Throughout the hiring process, our goal is to get to know you. We use AI tools to support our recruiters and interviewers with tasks like note-taking, summarization, and documentation of interviews to ensure they can be fully focused on your conversation. All hiring decisions are made by people. We ask that you complete interviews and assessments on your own, without real-time AI tools, recording, or transcription bots, unless we tell you otherwise in advance. To learn more: 
+https://careers.toasttab.com/ai-in-hiring
+Our Approach to Hybrid Working
+We embrace a hybrid work model that fosters in-person collaboration while valuing individual needs. Our goal is to build a strong culture of connection as we work together to empower the hospitality community, regardless of location. Please visit the Locations page on our career site to learn more about our in-office expectations by region: 
+https://careers.toasttab.com/locations-toast
+People Are the Secret Ingredient in Our Recipe for Success
+At Toast, our employees are our secret ingredient—when they thrive, we thrive. The restaurant industry brings together people with a wide range of backgrounds, experiences, and perspectives, and we value that same breadth at Toast. We strive to build a culture grounded in authenticity, respect, and humility, where every Toaster has a real opportunity to grow, contribute, and do their best work—raising the bar in delivering exceptional experiences for our customers and each other.
+Apply today!
+Toast is committed to creating an accessible and inclusive hiring process. As part of this commitment, we strive to provide reasonable accommodations for persons with disabilities to enable them to access the hiring process. If you need an accommodation to access the job application or interview process, please contact 
+candidateaccommodations@toasttab.com
+.
+------
+For roles in the United States, it is unlawful in Massachusetts to require or administer a lie detector test as a condition of employment or continued employment. An employer who violates this law shall be subject to criminal penalties and civil liability.

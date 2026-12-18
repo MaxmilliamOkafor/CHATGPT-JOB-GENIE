@@ -1,11 +1,11 @@
-// 18 December 2026: hosted tailoring in line with extension 3.13.44.
+// 18 December 2026: hosted tailoring in line with extension 3.13.45.
 // Max's base CV and real job ads; every helper tested is the deployed one.
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { describe, expect, test } from 'bun:test';
 import {
-  adSkillNames, adWithoutBenefits, bulletAsLetterSentence, companyOfPosting, december18Cv, fullAddressLine, fullEmployerName, jobscanNamesFor, keywordCoverage, letterEmployerSentences,
+  adSkillNames, adWithoutBenefits, bulletAsLetterSentence, companyOfPosting, december18Cv, fullAddressLine, fullEmployerName, jobscanNamesFor, keywordCoverage, letterEmployerSentences, summaryToolsCheck,
   letterFloor18, letterRolesFromCv, pdfRoleLines, rolesOf, skillsOf, toolCasing, wordCount,
 } from '../supabase/functions/_shared/december18';
 import { cleanSkillLines } from '../supabase/functions/_shared/december11';
@@ -436,5 +436,52 @@ describe('18 Dec follow-up: no rule is written for a tested ad', () => {
     const fitCode = code('jobscanFit.ts');
     const swaps = fitCode.slice(fitCode.indexOf('const JF_SWAPS'), fitCode.indexOf('const JF_SENIOR'));
     expect(fitCode.replace(swaps, '')).not.toMatch(/dementia|credit risk api|avatar/i);
+  });
+});
+
+// Second follow-up, 18 December: an ad in none of the earlier fixtures. The
+// employer's own AI lines do not make a backend job an AI job, and "working
+// with" names only ad tools the bullets prove.
+describe('18 December second follow-up: the job\'s own work decides the summary', () => {
+  const ad = jd('toast-backend-swe-funds-management');
+  const TITLE = 'Backend Software Engineer II, Funds Management';
+  const out = fit(ad, TITLE, 'Toast');
+  const summary = summaryOf(out.cv);
+  const coverage = keywordCoverage(ad, out.cv, { company: 'Toast', jobTitle: TITLE, profileText: baseCv });
+
+  test('the proof is the backend work, never the dementia AI product', () => {
+    expect(summary).not.toMatch(/dementia/i);
+    expect(summary).toContain('backend services');
+  });
+  test('"working with" names the one ad tool his bullets prove, never three the ad does not name', () => {
+    expect(summary).toContain('working with AWS.');
+    expect(summary).not.toContain('Python, SQL and Tableau');
+  });
+  test('tools only the Skills rows hold are never claimed in the summary', () => {
+    expect(skillsOf(out.cv).join(' | ')).toMatch(/Kotlin/);
+    expect(summary).not.toMatch(/Kotlin|DynamoDB/);
+  });
+  test('the check reports the summary tools, and the CV still fits', () => {
+    expect(coverage.summary_tools).toEqual(['AWS']);
+    expect(coverage.headline_is_job_title).toBe(true);
+    expect(wordCount(out.cv)).toBeLessThan(1000);
+  });
+  test('the check acts: a summary naming no ad tool is rewritten, and a second run changes nothing', () => {
+    const stale = out.cv.replace('working with AWS.', 'working with Python, SQL and Tableau.');
+    expect(keywordCoverage(ad, stale, { company: 'Toast', jobTitle: TITLE }).summary_tools).toEqual([]);
+    const acted = summaryToolsCheck(stale, ad, 'Toast');
+    expect(acted.changed).toBe(true);
+    expect(summaryOf(acted.cv)).toContain('working with AWS.');
+    expect(keywordCoverage(ad, acted.cv, { company: 'Toast', jobTitle: TITLE }).summary_tools).toEqual(['AWS']);
+    expect(summaryToolsCheck(acted.cv, ad, 'Toast').changed).toBe(false);
+    expect(december18Cv(out.cv, { posting: ad, jobTitle: TITLE, company: 'Toast', address: ADDRESS, profileText: baseCv }).cv).toBe(out.cv);
+  });
+  test('a tool on the Skills rows alone is no proof', () => {
+    const lines = out.cv.split('\n');
+    const noAws = lines.map((l) => (/^\s*[-•●▪◦*]\s+/.test(l) ? l.replace(/\bAWS\b/g, 'cloud') : l)).join('\n').replace('working with AWS.', 'working with Python, SQL and Tableau.');
+    expect(summaryToolsCheck(noAws, ad, 'Toast').changed).toBe(false);
+  });
+  test('an AI job still keeps the dementia AI and NLP proof', () => {
+    expect(summaryOf(fit(jd('openai-applied-ai-architect'), 'Applied AI Architect', 'OpenAI').cv)).toMatch(/AI and NLP systems for early dementia detection/);
   });
 });

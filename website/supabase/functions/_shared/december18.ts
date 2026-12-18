@@ -11,7 +11,7 @@
 //  C. Figures as numerals, one tense per bullet, full address line.
 //  D. A letter under 180 words gains one more result from a CV bullet.
 //  E. Tools in their own casing; the company is the posting page's owner.
-import { fitToJobscan, titleWithoutPlace, spellingKey, figuresAsNumerals, adSkillsWanted, adToolsOf } from "./jobscanFit.ts";
+import { fitToJobscan, titleWithoutPlace, spellingKey, figuresAsNumerals, adSkillsWanted, adToolsOf, provenAdTools, workingWithProven } from "./jobscanFit.ts";
 import { KeywordTaxonomy } from "./jobscanTaxonomy.ts";
 import { JOBSCAN_VOCAB, jobscanLabel } from "./jobscanVocab.ts";
 import { fullEmployerName } from "./employerNames.ts";
@@ -219,6 +219,31 @@ export function keywordCoverage(ad: string, cv: string, ctx: { company?: string;
   };
 }
 
+/**
+ * The check acts (18 Dec second follow-up, rule 3): when the summary's
+ * "working with" names no tool the ad names while an experience or project
+ * bullet shows one, the summary names the proven ad tools instead (2 or more,
+ * up to 3, most-mentioned first; or the single one alone). Skills rows never
+ * count as proof. Reads the ad and the CV only; a second run changes nothing.
+ */
+export function summaryToolsCheck(cv: string, ad: string, company = ""): { cv: string; changed: boolean } {
+  const text = String(cv || "");
+  const lines = text.split("\n");
+  const at = lines.findIndex((l) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE|PERSONAL STATEMENT)$/i.test(l.trim()));
+  if (at < 0) return { cv: text, changed: false };
+  const body = adWithoutBenefits(ad);
+  const namesAdTool = (line: string) => (/working with ([^.]+)\./.exec(line)?.[1] || "").split(/,\s*|\s+and\s+/).some((v) => v.trim() && wordRe(v.trim()).test(body));
+  if (namesAdTool(summaryLine(lines)) || !provenAdTools(ad, company, lines).length) return { cv: text, changed: false };
+  let changed = false;
+  for (let n = at + 1; n < lines.length && !isHead(lines[n]); n++) {
+    if (!/working with /.test(lines[n])) continue;
+    const next = workingWithProven(lines[n], ad, company, lines);
+    if (next !== lines[n]) { lines[n] = next; changed = true; }
+    break;
+  }
+  return { cv: changed ? lines.join("\n") : text, changed };
+}
+
 /* ---------------------------------------------------------- tool casing */
 
 const TOOL_CASING: Array<[RegExp, string]> = [
@@ -317,8 +342,10 @@ export function december18Cv(cv: string, ctx: December18Context): { cv: string; 
   const fittedRange = skillsRange(lines);
   if (fittedRange && readRows(lines, fittedRange).some((r) => r.label.toLowerCase() === JOB_SKILLS_LABEL.toLowerCase()) && wordCount(before) < 1000) {
     const rows = dedupeSkillRows(readRows(lines, fittedRange));
-    const out = toolCasing(writeRows(lines, fittedRange, rows).join("\n").replace(/\n{3,}/g, "\n\n"));
-    return { cv: out, notes, words: wordCount(out), added: [] };
+    const tidy = toolCasing(writeRows(lines, fittedRange, rows).join("\n").replace(/\n{3,}/g, "\n\n"));
+    const acted = summaryToolsCheck(tidy, ad, ctx.company);
+    if (acted.changed) notes.push("summary tools");
+    return { cv: acted.cv, notes, words: wordCount(acted.cv), added: [] };
   }
   // Under the word limit whatever the ad's skills add: the skills stay and
   // the fit is run again with less room, so the bullets that say least about
@@ -396,7 +423,9 @@ export function december18Cv(cv: string, ctx: December18Context): { cv: string; 
       if (addressed.changed) { lines = addressed.lines; notes.push("address"); }
     }
     for (const c of fit.changes) if (!c.startsWith("skill:") && !notes.includes(c)) notes.push(c);
-    const out = toolCasing(lines.join("\n").replace(/\n{3,}/g, "\n\n"));
+    const acted = summaryToolsCheck(toolCasing(lines.join("\n").replace(/\n{3,}/g, "\n\n")), ad, ctx.company);
+    if (acted.changed) notes.push("summary tools");
+    const out = acted.cv;
     return { cv: out, notes, words: wordCount(out), added: [...new Set([...added, ...checked])] };
   }
 }
