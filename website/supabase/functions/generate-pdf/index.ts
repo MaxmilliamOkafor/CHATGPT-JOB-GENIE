@@ -2,6 +2,8 @@ import { formatContactPhone, normaliseHeaderPhones } from "../_shared/contactPho
 import { REGULAR_TTF, BOLD_TTF, ITALIC_TTF, decodeFont } from "./fonts/fontBytes.ts";
 import { nameOnly, cleanContactItem, fullCountryNames, educationWording } from "../_shared/decemberRules.ts";
 import { renderAtsResume } from "./cvPdfTemplate.ts";
+import { isCvSectionHeader } from "./templateRules.ts";
+import { fullEmployerName } from "../_shared/employerNames.ts";
 import { renderAtsCoverLetter } from "./coverLetterPdfTemplate.ts";
 import { documentEnvelope, documentFileName } from "./fileDelivery.ts";
 
@@ -969,7 +971,10 @@ function embeddedTimesFonts(): [Uint8Array, Uint8Array, Uint8Array] {
  * blue template stays available when a caller asks for cvTemplate "blue".
  */
 function renderCv(pdfDoc: PDFDocument, fonts: Fonts, norm: NormalisedResume, template?: unknown): PDFPage[] {
-  return String(template || "").toLowerCase() === "blue" ? renderResume(pdfDoc, fonts, norm) : renderAtsResume(pdfDoc, fonts, norm);
+  // 18 Dec: role lines carry the registered employer name in every CV
+  // template; the summary and bullets keep the short name.
+  const data = { ...norm, experience: (norm.experience || []).map((entry) => ({ ...entry, company: fullEmployerName(entry.company) })) };
+  return String(template || "").toLowerCase() === "blue" ? renderResume(pdfDoc, fonts, data) : renderAtsResume(pdfDoc, fonts, data);
 }
 
 async function setupPdf(
@@ -1449,9 +1454,7 @@ async function handleRawContentRequest(body: {
         continue;
       }
 
-      const isSectionHeader =
-        sectionHeaders.includes(upperTrimmed) ||
-        sectionHeaders.some((h) => upperTrimmed.startsWith(h) || upperTrimmed.endsWith(h));
+      const isSectionHeader = isCvSectionHeader(trimmed, sectionHeaders);
 
       if (isSectionHeader) {
         if (currentSection) sections.push(currentSection);

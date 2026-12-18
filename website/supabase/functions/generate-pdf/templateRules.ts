@@ -112,3 +112,18 @@ export function coverLetterBodyParagraphs(paragraphs: string[], candidateName: s
     return true;
   });
 }
+
+/**
+ * A section heading is a short line of its own. A Skills row that happens to
+ * end in a heading word ("Job skills: ..., Technical projects", "...,
+ * Leadership skills") is a row of skills, not the start of a new section
+ * (18 Dec: the job ad's skill phrases often end in "skills", "projects" or
+ * "experience").
+ */
+export function isCvSectionHeader(line: string, headers: string[]): boolean {
+  const trimmed = String(line || "").trim();
+  const upper = trimmed.toUpperCase().replace(/[:\s]+$/, "");
+  if (headers.includes(upper)) return true;
+  if (/[,;]/.test(trimmed) || /:\s*\S/.test(trimmed) || trimmed.split(/\s+/).length > 5) return false;
+  return headers.some((h) => upper.startsWith(h) || upper.endsWith(h));
+}

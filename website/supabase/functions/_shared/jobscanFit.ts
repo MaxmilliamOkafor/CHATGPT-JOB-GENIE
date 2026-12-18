@@ -1,0 +1,654 @@
+// @ts-nocheck
+// deno-lint-ignore-file
+// Jobscan fit (18 Dec 2026): the extension's jobscanFit and adTools
+// (cv-polish.js 3.13.43) carried to the server so a hosted CV reads the same
+// as one the extension tailors. Pure and text-in, text-out: the CV is the
+// plain text tailoring already returns (name, headline, contact row,
+// SUMMARY, EXPERIENCE with "Company<TAB>Place / Title / dates / - bullets",
+// SKILLS rows, PROJECTS). Nothing here invents a fact: bullets are only
+// reworded with the ad's word for what they already say, and only the
+// Skills section takes ad terms without proof (Max's Jobscan exception).
+import { KeywordTaxonomy } from "./jobscanTaxonomy.ts";
+// One sweep per ad: the extension asks for the ad's terms five times in a
+// fit; the answer is the same list (the first 60 of 80 are the 60).
+let sweptAd = "", swept: any[] = [];
+const root: any = { KeywordTaxonomy: {
+  categoryOf: (term: string) => KeywordTaxonomy.categoryOf(term),
+  sweep: (ad: string, limit?: number) => {
+    if (ad !== sweptAd) { swept = KeywordTaxonomy.sweep(ad, 80); sweptAd = ad; }
+    return swept.slice(0, Math.max(1, Number(limit) || 40));
+  },
+} };
+const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL PROFICIENCIES|CORE COMPETENCIES)$/;
+  // Named tools an ad asks for ("Databricks, Snowflake, Redshift"), in the
+  // keyword table's tool categories, written the way the ad writes them.
+  const AD_TOOL_KIND = new Set(['Data Engineering', 'Programming', 'Programming Languages', 'Cloud & DevOps', 'Analytics & Reporting', 'Machine Learning', 'Tools & Platforms', 'Databases', 'Frameworks', 'Tools']);
+  // A sentence about the company, not the job: "Intercom, now part of
+  // Salesforce", "Together with Salesforce, the #1 AI CRM". A tool named
+  // only there is the employer's brand, not a skill the job asks for.
+  const ABOUT_US = /\b(?:part of|acquired|together with|future of|backed by|our mission|on a mission|we are|we're|founded|investors?|customers? (?:like|include)|trusted by|equal opportunity|headquartered|when you join|join us|applicants|for employment|pursuant|benefits|perks|limitless)\b/i;
+  function adTools(ad, company) {
+    const T = root.KeywordTaxonomy;
+    const firm = String(company || '').trim().toLowerCase();
+    if (!T || typeof T.sweep !== 'function' || typeof T.categoryOf !== 'function') return [];
+    let found = [];
+    try { found = T.sweep(ad, 80) || []; } catch (e) { return []; }
+    const out = [];
+    for (const f of found) {
+      let label = f && f.label;
+      if (!label || label.length < 2) continue;
+      let kind = null;
+      try { kind = T.categoryOf(label); } catch (e) {}
+      if (!AD_TOOL_KIND.has(kind)) continue;
+      // The ad's own casing ("ElasticSearch" for Elasticsearch, Stripe
+      // Backend Engineer, 17 Dec 2026), when it is written as a name.
+      const e0 = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (!new RegExp('(?:^|[^A-Za-z0-9])' + e0 + '(?![A-Za-z0-9+#])').test(ad)) {
+        const m = ad.match(new RegExp('(?:^|[^A-Za-z0-9])(' + e0 + ')(?![A-Za-z0-9+#])', 'i'));
+        if (m && m[1].length > 3 && /^[A-Z]/.test(m[1]) && /[a-z]/.test(m[1])) label = m[1];
+      }
+      // Written as a name in the ad, mid-sentence: "What Will Make You"
+      // is a heading, not the Make automation tool.
+      const e = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const asName = new RegExp('(?:(?:^|\\s)[a-z][a-z-]*\\s+|[,(/:]\\s*)' + e + '(?![A-Za-z0-9+#])', 'm');
+      if (!asName.test(ad)) continue;
+      if (firm && label.toLowerCase() === firm) continue;
+      // Every mention in a sentence about the company: not a job skill.
+      const sentences = ad.split(/(?<=[.!?])\s+|\n+/).filter((x) => new RegExp('(?:^|[^A-Za-z0-9])' + e + '(?![A-Za-z0-9+#])').test(x));
+      if (sentences.length && sentences.every((x) => ABOUT_US.test(x))) continue;
+      // Written the way an ad names its employer ("now part of Salesforce",
+      // "When you join Salesforce", "Salesforce is an equal opportunity
+      // employer"): the employer, never a skill.
+      if (new RegExp('(?:part of|join|joining|acquired by) ' + e + '[,.]|(?:^|\\n|\\. )' + e + ' (?:is an equal|will consider|is committed|offers|provides)').test(ad)) continue;
+      // Only ever the first word of a longer name ("Apache Pinot",
+      // "Google Cloud"): the ad means that product, not this word alone.
+      const uses = [...ad.matchAll(new RegExp('(?:^|[^A-Za-z0-9])' + e + '(?![A-Za-z0-9+#])(.{0,20})', 'g'))];
+      if (!/^[A-Z0-9/&+#.-]+$/.test(label) && uses.length && uses.every((u) => /^ [A-Z][A-Za-z0-9]+/.test(u[1]) && !/^ (?:and|or|for|with|to|in|on|at|the|a|as)\b/i.test(u[1]))) continue;
+      out.push(label);
+    }
+    // In the ad's own order.
+    const pos = (x) => { const i = ad.search(new RegExp('(?:^|[^A-Za-z0-9])' + x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z0-9+#])')); return i < 0 ? 1e9 : i; };
+    return out.sort((a, b) => pos(a) - pos(b));
+  }
+  // ============ JOBSCAN FIT (Max, 17 Dec 2026) ============
+  //
+  // Max wants 95-100% on Jobscan for every ad. All the ad's skills are
+  // already on the CV (the Jobscan exception), so what was left is how
+  // Jobscan reads the rest: (1) the summary opens with the ad's own job
+  // title when his past roles back it, else with the closest role he held;
+  // (2) the ad's main words appear about as often as in the ad, in the
+  // summary and in bullets, only as honest rewordings (machine learning
+  // work is AI work); (3) under 1,000 words, by dropping the bullets and
+  // projects that say least about this ad. Every role keeps its bullets,
+  // the newest keeps the most, nothing is invented.
+  const JF_HEAD = /^[A-Z][A-Z0-9 &/,()'-]{2,40}$/;
+  const JF_BUL = /^\s*(?:[-•●▪◦*])\s+/;
+  const jfNoPlace = (t) => String(t || '').replace(JF_PLACE, ' ').replace(JF_DASH_PLACE, '').replace(/,(?=[A-Za-z])/g, ', ').replace(/\s{2,}/g, ' ').trim();
+  // "Data modeling" and "Data Modelling" are one skill in two spellings.
+  const jfSpellKey = (t) => String(t || '').toLowerCase().replace(/elling\b/g, 'eling').replace(/elled\b/g, 'eled').replace(/is(ation|e|ed|ing)\b/g, 'iz$1').replace(/our\b/g, 'or').replace(/[\s-]+/g, ' ').trim();
+  const JF_DASH_PLACE = /\s+[-–—]\s+(?:remote|hybrid|dublin|london|ireland|uk|us|usa|emea|new york|san francisco|berlin|paris|amsterdam|toronto|singapore|sydney|europe)(?:,\s*[A-Za-z ]+)?(?=\s+[–—|]|$)/i;
+  const JF_PLACE = /\s*\((?=[^)]*(?:,|\b(?:remote|hybrid|on-?site|in-?office|uk|us|usa|emea|apac|ireland|london|dublin|united|europe|anywhere)\b))[^)]{2,60}\)/i;
+  const jfEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Short all-capital terms (AI, SaaS, GTM) count case-sensitively.
+  function jfRe(term, flags) {
+    const t = String(term || '').trim();
+    const cs = /^[A-Z][A-Za-z]{0,4}$/.test(t) && /[A-Z].*[A-Z]|^[A-Z]{2,}$/.test(t);
+    // One long word counts in every form, as Jobscan counts it (collaborate = collaboration).
+    const stem = /^[A-Za-z]{7,}$/.test(t) && /(?:ation|ion|ive|ing|ed|e)$/i.test(t) ? t.replace(/(?:ation|ion|ive|ing|ed|e)$/i, '') : '';
+    if (stem) return new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(stem) + '[a-z]*(?![A-Za-z0-9+#])', (flags || 'g') + 'i');
+    return new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(t).replace(/\\-|\s+/g, '[\\s-]+') + '(?![A-Za-z0-9+#])', (flags || 'g') + (cs ? '' : 'i'));
+  }
+  const jfCount = (text, term) => (String(text || '').match(jfRe(term)) || []).length;
+  const jfWords = (text) => String(text || '').split(/\s+/).filter(Boolean).length;
+  // Honest rewordings: each turns words the CV already says into the ad's word.
+  const JF_SWAPS = {
+    ai: [
+      [/\bartificial intelligence and natural language processing\b/i, 'AI and natural language processing (NLP)'],
+      [/\bartificial intelligence\b/i, 'AI'],
+      [/\b(ranking|recommendation|prediction|predictive|language|speech|scoring) (models?)\b/i, 'AI $1 $2'],
+      [/\b(?:an|a) LLM\b/, 'an AI language model (LLM)'],
+      [/\bAI and NLP systems\b/, 'AI and NLP systems'],
+      [/\bdeployed model\b/i, 'deployed AI model'],
+      [/\bmodel training\b/i, 'AI model training'],
+      [/\b(dementia detection product)\b/i, 'AI $1'],
+      [/\bcredit risk API\b/i, 'AI credit risk API'],
+      [/\b(speech analysis pipeline)\b/i, 'AI $1'],
+      [/\bTensorFlow\.js avatar\b/, 'TensorFlow.js AI avatar'],
+      [/\bthrough AWS certification\b/i, 'through AWS certification, including machine learning and AI'],
+    ],
+    algorithms: [[/\bRedesigned the grouping and scoring of\b/, 'Redesigned the grouping and scoring algorithms for']],
+    analytics: [[/\bcredit risk reporting\b/i, 'credit risk reporting and analytics'], [/\bcampaign diagnostics tool\b/i, 'campaign diagnostics and analytics tool'], [/\bbehind impression reporting\b/i, 'behind impression reporting and analytics']],
+    consistent: [[/\ball shipped on the dates committed\b/i, 'all shipped with consistent delivery on the dates committed'], [/\band it met every deadline thereafter\b/i, 'and it met every deadline thereafter with consistent delivery']],
+    'data analysis': [[/\b(Led|led) the analysis\b/, '$1 the data analysis'], [/\banalysis of (\w+) data\b/i, 'data analysis of $1 data']],
+    analytical: [[/\bLed the analysis\b/, 'Led the analytical work']],
+    collaboration: [[/\bacross (four|three|two|five) (delivery )?teams\b/i, 'in collaboration with $1 $2teams'], [/\bCollected requirements from (\w+) stakeholder groups\b/, 'Collaborated with $1 stakeholder groups to collect requirements'], [/\bpresenting proposed solutions to client CTOs\b/i, 'presenting proposed solutions to client CTOs in close collaboration with their teams'], [/\bfor cross team changes\b/i, 'for cross team collaboration on changes']],
+    'cross-functional': [[/\bcross team\b/i, 'cross-functional']],
+    automation: [[/\bAutomated the\b/, 'Built automation for the'], [/\badded build pipeline checks\b/i, 'added build automation checks']],
+    'data science': [[/\bmodel enhancements\b/i, 'data science model enhancements']],
+    reliability: [[/\bformal reliability targets\b/i, 'formal reliability targets'], [/\bon-call responsibility\b/i, 'on-call reliability responsibility']],
+    'machine learning': [[/\bmodel training\b/i, 'machine learning model training']],
+    research: [[/\bLed the analysis\b/, 'Led the research and analysis']],
+    stakeholders: [[/\bstakeholder groups\b/i, 'stakeholder groups']],
+    'customer-facing': [[/\bpresenting proposed solutions to client CTOs\b/i, 'presenting proposed solutions to client CTOs in customer-facing meetings']],
+  };
+  const JF_SENIOR = /^(?:principal|staff|lead|director|head|vp|vice president|chief|distinguished)\b[\s,:-]*(?:of\s+)?/i;
+  // Job families his CV backs: [ad title test, his role that backs it].
+  const JF_HELD = [
+    [/\b(?:software|backend|back-end|platform|full[- ]?stack|data|machine learning|ml|ai|infrastructure|cloud|devops|site reliability|python)\b.*\bengineer/i, 'Software Engineer'],
+    [/\bsolutions?\s+(?:architect|engineer|engineering|consultant)|\barchitect\b|\bpre[- ]?sales\b/i, 'Solutions Architect'],
+    [/\bproduct manager\b|\bproduct management\b|\bproduct owner\b/i, 'AI Product Manager'],
+    [/\b(?:data|business|bi|reporting|risk|credit|insights?|analytics)\b.*\banalyst\b|\banalyst\b/i, 'Data Analyst'],
+    [/\b(?:data|machine learning|ml|ai|applied)\s+scientist\b/i, 'Software Engineer'],
+  ];
+  function jfOpener(adTitle) {
+    let t = String(adTitle || '').replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!t) return '';
+    // "Director, Solutions Engineering" -> "Solutions Engineering"; the team after a comma goes.
+    let core = t.replace(JF_SENIOR, '').replace(/^,\s*/, '').trim();
+    if (/,/.test(core) && JF_SENIOR.test(t)) core = core.split(',').slice(-1)[0].trim();
+    else core = core.split(/\s*[,|–—]\s*|\s+-\s+/)[0].trim();
+    const held = JF_HELD.find(([re]) => re.test(core));
+    if (!held) return '';
+    if (/engineering$/i.test(core)) core = core.replace(/engineering$/i, 'Engineer');
+    return core.charAt(0).toUpperCase() + core.slice(1);
+  }
+  // Skill-shaped phrases in the ad ("integration patterns", "business case",
+  // "solutions architecture"): a domain word, then a skill noun. Jobscan lists
+  // these as hard skills; a fixed word list cannot know every ad's.
+  const JF_MINE_HEAD = 'engineering|technologies|patterns|tuning|support|analytics|processing|tools|software|sales|case|cases|architecture|evaluation|evaluations|strategy|security|testing|systems|intelligence|development|management|modeling|modelling|analysis|operations|automation|governance|integration|integrations|pipelines|infrastructure|optimization|optimisation|research|science|learning|quality|migration|migrations|monitoring|reporting|visualization|visualisation|warehousing|compliance|planning|enablement|deployment|frameworks|privacy|consulting|prototyping|experimentation|segmentation|attribution|instrumentation|orchestration|observability|retrieval|onboarding|adoption|implementation|scoping|discovery|forecasting|budgeting|auditing|mapping|requirements|methodology|methodologies|controls|principles|recognition|pricing|licensing|practices|design|models|data|integrity|marketing|generation|programming|techniques|assessment|assessments|database|databases|communication|leadership|interaction|interactions|demonstrations|presentations|services|environment|environments|specs|specifications|trails|applications|manipulation|knowledge';
+  const JF_MINE_FIRST = new RegExp('^(?:' + ['data', 'cloud', 'solutions?', 'account', 'business', 'product', 'customer', 'technical', 'software', 'sales', 'security', 'platform', 'analytics', 'integration', 'performance', 'production', 'streaming', 'workflow', 'query', 'metadata', 'dimensional', 'statistical', 'feature', 'model', 'machine', 'deep', 'distributed', 'systems?', 'network', 'backend', 'frontend', 'full-stack', 'web', 'mobile', 'enterprise', 'financial', 'revenue', 'risk', 'market', 'marketing', 'user', 'quality', 'process', 'project', 'program', 'change', 'release', 'incident', 'capacity', 'cost', 'pricing', 'contract', 'vendor', 'supply', 'demand', 'workforce', 'inventory', 'portfolio', 'clinical', 'regulatory', 'information', 'knowledge', 'content', 'search', 'recommendation', 'experimentation', 'survival', 'power', 'a/b', 'time-series', 'sql', 'python', 'ci/cd', 'etl', 'elt', 'gtm', 'go-to-market', 'saas', 'devops', 'mlops', 'llm', 'nlp', 'ai', 'ml', 'automated', 'advanced', 'predictive', 'exploratory', 'real-time', 'batch', 'event', 'operational', 'pre-sales', 'presales', 'post-sales', 'digital', 'application', 'applied', 'cloud-native', 'open-source', 'embedded', 'hardware', 'unit', 'regression', 'load', 'penetration', 'threat', 'identity', 'access', 'developer', 'test', 'code', 'database', 'schema', 'pipeline', 'reliability', 'observability', 'prompt', 'retrieval', 'conversational', 'generative', 'language', 'vision', 'speech', 'fraud', 'payments?', 'billing', 'compliance', 'audit', 'tax', 'treasury', 'investment', 'trading', 'credit', 'expansion', 'renewal', 'commercial', 'solution', 'deployment', 'assurance', 'research', 'usability', 'growth', 'lifecycle', 'stakeholder', 'partner', 'channel', 'ecosystem', 'service', 'it',
+    // Finance, analyst and science ads (Datadog, Bosch, Cloudflare, OpenAI, 17 Dec 2026).
+    'internal', 'deal', 'accounting', 'emerging', 'computer', 'google', 'semi-structured', 'structured', 'unstructured', 'big', 'order', 'quote', 'sox', 'gaap', 'ifrs', 'agile', 'scrum', 'waterfall', 'requirements', 'system', 'api', 'interface', 'ux', 'ui', 'territory', 'account-based',
+    // Lead-in labels and skill phrases of pre-sales, consulting and engineering ads (MongoDB, Airtable, Squarespace, 17 Dec 2026).
+    'relational', 'database', 'design', 'effective', 'written', 'verbal', 'client', 'thought', 'lead', 'vector', 'graph', 'needs', 'executive', 'stakeholder', 'growth', 'content',
+    // Okta, Databricks, Robinhood, Reddit, Affirm (17 Dec 2026).
+    'professional', 'audit', 'domain', 'web', 'large-scale'].join('|') + ')$');
+  // A skill noun that only reads as a skill after some words.
+  const JF_MINE_ONLY = { demonstrations: /^(?:product|technical|live|customer)$/, presentations: /^(?:sales|executive|technical|customer|client)$/, services: /^(?:professional|cloud|web|data|managed|financial)$/, environment: /^(?:production|cloud|test|development|regulated)$/, environments: /^(?:production|cloud|test|development|regulated)$/, specs: /^(?:technical|product|design|api)$/, specifications: /^(?:technical|product|design|api|functional)$/, trails: /^(?:audit)$/, applications: /^(?:web|mobile|cloud|enterprise|data|ai|ml|business)$/, manipulation: /^(?:data)$/, knowledge: /^(?:domain|technical|product|business|industry)$/, marketing: /^(?:account-based|product|content|growth|digital|performance|b2b|field|partner)$/, generation: /^(?:demand|lead|pipeline|code)$/, programming: /^(?:database|systems?|python|sql|java|network|object-oriented|functional)$/, techniques: /^(?:sales|statistical|modell?ing|machine|optimi[sz]ation|design|testing|analytics?)$/, assessment: /^(?:risk|security|needs|technical|impact|vendor|control)$/, assessments: /^(?:risk|security|needs|technical|impact|vendor|control)$/, database: /^(?:relational|sql|vector|graph|cloud|document|distributed)$/, databases: /^(?:relational|sql|vector|graph|cloud|document|distributed)$/, communication: /^(?:effective|written|verbal|customer|technical|executive|stakeholder|business|client)$/, leadership: /^(?:business|technical|thought|product|engineering|executive)$/, interaction: /^(?:client|customer|user)$/, interactions: /^(?:client|customer|user)$/, patterns: /^(?:design|integration|architecture|architectural|data|software|cloud|security|api|usage|access)$/, integrity: /^(?:data|system|financial)$/, data: /^(?:semi-structured|structured|unstructured|big|time-series|geospatial|financial|clinical|transactional|master|reference)$/, practices: /^(?:accounting|engineering|security|devops|agile|coding|development|data)$/, design: /^(?:solution|system|product|data|api|database|schema|interface|ux|ui|experiment|experimental|software)$/, models: /^(?:predictive|statistical|machine|ml|ai|language|data|financial|risk|pricing|forecasting)$/, recognition: /^(?:revenue|speech|image|pattern)$/, pricing: /^(?:deal|product|usage|dynamic)$/, support: /^(?:production|customer|technical|it|sales|decision|user)$/, adoption: /^(?:product|customer|ai|cloud)$/, systems: /^(?:distributed|ai|ml|data|embedded|recommendation|search|payments?|billing|backend|real-time|accounting|financial|erp|crm)$/ };
+  function jfMine(ad) {
+    const cut = String(ad || '').split(/\n\s*(?:benefits|what we offer|perks|equal (?:employment )?opportunity|our benefits|compensation)\b/i)[0];
+    const re = new RegExp('\\b([A-Za-z][A-Za-z+#/-]{1,24})\\s+(' + JF_MINE_HEAD + ')\\b', 'gi');
+    const out = new Map();
+    let m;
+    while ((m = re.exec(cut))) {
+      const w1 = m[1].toLowerCase(), h = m[2].toLowerCase();
+      re.lastIndex = m.index + m[1].length + 1;
+      if (!JF_MINE_FIRST.test(w1)) continue;
+      if (JF_MINE_ONLY[h] && !JF_MINE_ONLY[h].test(w1)) continue;
+      let form = m[1] + ' ' + m[2];
+      const third = new RegExp('^\\s+(' + JF_MINE_HEAD + ')\\b', 'i').exec(cut.slice(m.index + m[0].length));
+      if (third && /^(?:principles|controls|systems|practices|engineering|design|strategy|management|analytics)$/i.test(third[1])) form += ' ' + third[1];
+      const k = form.toLowerCase();
+      const v = out.get(k) || { form, n: 0 };
+      v.n++; out.set(k, v);
+    }
+    return [...out.values()].sort((a, b) => b.n - a.n).map((v) => ({ t: v.form, n: v.n }));
+  }
+
+  const JF_NUM = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50 };
+  function jfFigures(line) {
+    const W = Object.keys(JF_NUM).join('|');
+    return String(line)
+      .replace(new RegExp('\\b(' + W + ') and a half\\b', 'gi'), (m, w) => JF_NUM[w.toLowerCase()] + '.5')
+      // "a two year backlog" -> "a 2-year backlog"; "five month contract" -> "5-month contract"
+      .replace(new RegExp('\\b(' + W + ')[ -](year|month|week|day|hour|minute|person|step|stage|phase)\\b(?!s)', 'gi'), (m, w, u) => JF_NUM[w.toLowerCase()] + '-' + u)
+      .replace(new RegExp('\\b(' + W + ')\\b(?=\\s+[a-z])', 'g'), (m, w) => String(JF_NUM[w]));
+  }
+  function jobscanFit(text, opts) {
+    const o = opts || {};
+    const ad = String(o.posting || o.jobDescription || '');
+    const src = String(text || '').replace(/\r/g, '');
+    const maxWords = o.maxWords || 990;
+    const changes = [];
+    if (ad.trim().length < 200 || src.length < 400) return { text: src, changes };
+    let lines = src.split('\n');
+    const isHead = (l) => JF_HEAD.test(String(l || '').trim()) && !/\d{4}/.test(l) && String(l).trim().split(/\s+/).length <= 5;
+    const secOf = () => { const s = []; let cur = ''; lines.forEach((l, n) => { if (isHead(l)) cur = l.trim(); s[n] = cur; }); return s; };
+    // Headline (line 2): the ad's title. Never touched here.
+    let first = 0; while (first < lines.length && !lines[first].trim()) first++;
+    // "Software Engineer - AI Product (London, United Kingdom)": the place is
+    // no part of the title (Figma, 17 Dec 2026).
+    if (lines[first + 1]) lines[first + 1] = jfNoPlace(lines[first + 1]);
+    const headline = String(lines[first + 1] || '').trim();
+    const adTitle = jfNoPlace(String(o.jobTitle || '').trim()) || headline.split(/\s+[|–—]\s+/)[0];
+    // The ad's words this CV already shows (Skills rows and tools), counted.
+    const sk = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+    const items = [];
+    if (sk >= 0) for (let n = sk + 1; n < lines.length && !isHead(lines[n]); n++) {
+      const body = lines[n].includes(':') ? lines[n].slice(lines[n].indexOf(':') + 1) : lines[n];
+      body.split(/\s*,\s*/).map((x) => x.replace(/\s*\([^)]*\)\s*/g, ' ').trim()).filter((x) => x.length >= 2 && x.length <= 40).forEach((x) => items.push(x));
+    }
+    const adLow = ad.toLowerCase();
+    const terms = [];
+    const addTerm = (t) => { if (t && !terms.some((x) => x.toLowerCase() === t.toLowerCase())) terms.push(t); };
+    items.forEach((t) => { if (jfCount(ad, t) >= 2) addTerm(t); });
+    // Ad words Jobscan weighs that the Skills rows may name another way.
+    ['AI', 'Algorithms', 'Analytics', 'Collaboration', 'Customer Success', 'Data analysis', 'Data science', 'Analytical', 'Reliability', 'Automation', 'Research', 'Machine learning', 'Cross-functional'].forEach((t) => {
+      if (jfCount(ad, t) >= 2 && (jfCount(src, t) >= 1 || (JF_SWAPS[t.toLowerCase()] || []).some(([re]) => re.test(src)))) addTerm(t);
+    });
+    const need = () => {
+      const cvNow = lines.join('\n');
+      return terms.map((t) => { const a = jfCount(ad, t), c = jfCount(cvNow, t); return { t, a, c, want: Math.min(a, 12) }; })
+        .filter((x) => x.c < x.want).sort((x, y) => (y.want - y.c) - (x.want - x.c));
+    };
+    // (1) The summary: the ad's title when his roles back it, the ad's words, short.
+    const sumAt = lines.findIndex((l) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE|PERSONAL STATEMENT)$/i.test(l.trim()));
+    if (sumAt >= 0) {
+      let end = sumAt + 1; while (end < lines.length && !isHead(lines[end])) end++;
+      const para = lines.slice(sumAt + 1, end).join(' ').replace(/\s+/g, ' ').trim();
+      const m = /^(.+?)\s+with\s+(\d+\+?\s+years?\b[^.]*\.)\s*/i.exec(para);
+      if (m) {
+        const opener = jfOpener(adTitle);
+        const was = m[1].trim();
+        let lead = opener || (/\b(?:customer|client|account|success|support|onboarding|implementation|sales)\b/i.test(adTitle) ? 'Customer-facing Solutions Architect and Software Engineer' : was);
+        // The ad's body may name the role another way ("As a Backend Engineer on
+        // the Trust & Safety team"); Jobscan then takes that as the job title.
+        // It joins the opener when a role he held backs it.
+        {
+          const am = /\bAs an?\s+((?:[A-Z][A-Za-z+#/-]*\s+){0,3}(?:Engineer|Developer|Architect|Analyst|Scientist|Consultant|Manager))\b/.exec(ad);
+          const alt = am ? am[1].trim() : '';
+          const core = (t) => t.toLowerCase().replace(/^(?:(?:senior|junior|intermediate|associate|lead|staff|principal|sr\.?|jr\.?)\s+)+/, '');
+          if (alt && !core(alt).includes(core(lead)) && !core(lead).includes(core(alt)) && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(lead) && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(adTitle) && JF_HELD.some(([re]) => re.test(alt)) && lead.split(/\s+/).length <= 4) lead = lead + ' and ' + alt;
+        }
+        const rest = para.slice(m[0].length).trim();
+        // Keep the first proof sentence only when no bullet already says it.
+        const work = lines.filter((l) => JF_BUL.test(l)).join(' ').toLowerCase();
+        const sents = rest.split(/(?<=\.)\s+/).filter(Boolean);
+        const keep = sents.filter((s) => { const k = s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/).slice(0, 7).join(' '); return k.length > 10 && !work.replace(/[^a-z0-9 ]+/g, ' ').includes(k); }).slice(0, 1);
+        // Server summaries are built from the bullets themselves, so the test
+        // above can leave no proof sentence: the first one then stays and the
+        // best-fit step below may replace it. A summary is never the opener alone.
+        if (!keep.length && sents.length) keep.push(sents.find((x) => !/^Brings /.test(x)) || sents[0]);
+        let sum = lead + ' with ' + m[2].trim() + (keep.length ? ' ' + keep.join(' ') : '');
+        const initials = (t) => t.split(/[\s-]+/).map((w) => w.charAt(0)).join('').toUpperCase();
+        // Nouns only: "Brings analytical" does not read.
+        const all = need().filter((x) => !jfRe(x.t, '').test(sum) && !/^[A-Za-z]+(?:al|ous|ive|ible|able|ic|ed|ful)$/i.test(x.t)).map((x) => x.t);
+        // One form of a word: "go-to-market" or "GTM", never both.
+        // No tools and no traits in the sentence (Atom, 17 Dec 2026: "Brings
+        // collaboration, analytics, dagster, growth mindset..." read as an
+        // unbacked list). Tools stay on the Skills rows; a tool is a word the
+        // ad capitalises mid-sentence ("with Dagster").
+        const isTool = (t) => !/\s/.test(t) && /^[a-z]/i.test(t) && !/^[A-Z]{2,}$/.test(t) && new RegExp('[a-z,;(]\\s+' + jfEsc(t.charAt(0).toUpperCase() + t.slice(1)) + '\\b').test(ad) && !new RegExp('[a-z]\\s+' + jfEsc(t.toLowerCase()) + '\\b').test(ad);
+        const trait = /\b(?:mindset|attitude|passion|passionate|curiosity|self-starter|hungry|grit|humble|growth)\b/i;
+        const taxTool = (t) => { try { const T = root.KeywordTaxonomy; return !!(T && T.categoryOf && AD_TOOL_KIND.has(T.categoryOf(t))); } catch (e) { return false; } };
+        const left = all.filter((t, k) => !(/^[A-Z]{2,5}$/.test(t) && all.some((u, j) => j !== k && /\s|-/.test(u) && initials(u) === t)))
+          .filter((t) => !isTool(t) && !taxTool(t) && !trait.test(t)).slice(0, 4);
+        const shortTitle = adTitle.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+        const andJoin = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
+        const low = (t) => (/^[A-Z]{2,}|^[A-Z][a-z]*[A-Z]/.test(t) || /^(?:Customer Success)$/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1));
+        // A word the Skills rows already spell keeps that spelling ("Snowflake", never "snowflake").
+        const skForm = (t) => items.find((v) => v.toLowerCase() === t.toLowerCase()) || t;
+        // A second pass over a CV already fitted keeps the sentence it wrote.
+        const hadBrings = sents.find((x) => /^Brings .+ to the .+ role\.$/.test(x));
+        if (hadBrings) sum += ' ' + hadBrings;
+        else if (left.length && shortTitle) sum += ' Brings ' + andJoin(left.map(low).map((t) => (/^[a-z]/.test(t) && /^[A-Z]/.test(skForm(t)) && isTool(skForm(t)) ? skForm(t) : t))) + ' to the ' + shortTitle + ' role.';
+        // "working with Python, SQL and Tableau" on every CV whatever the job
+        // (17 Dec 2026): the tools are the ad's, most named first, and only
+        // ones his bullets show at work.
+        {
+          const bul = lines.filter((l) => JF_BUL.test(l)).join('\n');
+          const firm = String(o.company || '').trim().toLowerCase();
+          const tl = adTools(ad, o.company).filter((t) => t.toLowerCase() !== firm && !/^(?:AI|ML|GenAI|Git|Excel|Office|Make)$/i.test(t))
+            .map((t, n) => ({ t, c: jfCount(ad, t), n })).filter((x) => x.c >= 1 && new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(x.t) + '(?![A-Za-z0-9+#])', 'i').test(bul))
+            .sort((a, b) => b.c - a.c || a.n - b.n).slice(0, 3).map((x) => x.t);
+          if (tl.length >= 2) sum = sum.replace(/(years? of experience[^.]*?, working with )([^.]+?)\./, (m0, a) => a + andJoin(tl) + '.');
+        }
+        // The proof sentence is the work closest to this ad: the dementia
+        // product led a Customer Success Manager CV (Stripe, 17 Dec 2026).
+        {
+          const titleW = shortTitle.split(/[\s,/&-]+/).filter((w) => w.length > 3 && !/^(?:senior|junior|lead|staff|principal|associate|with|team)$/i.test(w));
+          const pool = terms.concat(adTools(ad, o.company)).concat(titleW);
+          try { const T = root.KeywordTaxonomy; if (T && typeof T.sweep === 'function') T.sweep(ad, 60).forEach((h) => pool.push(h.label)); } catch (e) {}
+          if (/\bcustomer|\bclient/i.test(shortTitle)) pool.push('client', 'customer', 'stakeholder', 'presented');
+          // Weighted by how often the ad says it: the ad's main themes decide,
+          // not a word its company blurb names once.
+          const tw = new Set(titleW.map((w) => w.toLowerCase()));
+          const fitOf = (t) => { const seen = new Set(); let n = 0; pool.forEach((w) => { const k = String(w).toLowerCase(); if (!seen.has(k) && jfRe(w, '').test(t)) { seen.add(k); n += tw.has(k) ? 5 : Math.min(jfCount(ad, w), 5); } }); return n; };
+          const sents = sum.split(/(?<=\.)\s+/);
+          const pi = sents.findIndex((x, n) => n > 0 && !/^Brings /.test(x));
+          if (pi > 0) {
+            let co = ''; const cand = [];
+            const sec = secOf();
+            lines.forEach((l, n) => {
+              if (!/EXPERIENCE|EMPLOYMENT/.test(sec[n] || '')) return;
+              if (!JF_BUL.test(l) && /\t/.test(l)) co = l.split('\t')[0].trim();
+              // Teaching and mentoring are no proof of the job itself.
+              if (JF_BUL.test(l) && !/^(?:mentor|train|coach|taught|chaired)/i.test(l.replace(JF_BUL, '').trim())) cand.push({ b: l.replace(JF_BUL, '').trim().replace(/(?:\s*\([^()]*\))+\s*\.?\s*$/, '.'), co });
+            });
+            // The words the summary will keep: the first clause, or two when
+            // the figure is in the second.
+            const clauseOf = (b) => { const parts = b.replace(/\.$/, '').split(/,\s+(?=[a-z])/); let cl = parts[0]; if (!/\d/.test(cl) && parts[1] && /\d/.test(parts[1]) && (cl + ', ' + parts[1]).split(/\s+/).length <= 34) cl += ', ' + parts[1]; return cl; };
+            const best = cand.map((x, k) => ({ x, k, f: fitOf(clauseOf(x.b)) + (/\d/.test(clauseOf(x.b)) ? 3 : 0) })).sort((a, b) => b.f - a.f || a.k - b.k)[0];
+            // An AI or machine learning ad keeps the AI proof he already leads with.
+            const aiAd = jfCount(ad, 'machine learning') + jfCount(ad, 'AI') + jfCount(ad, 'ML') + jfCount(ad, 'NLP') >= 6 && /\b(?:AI|NLP|machine learning)\b/.test(sents[pi]);
+            // An AI or machine learning ad whose summary does not lead with the
+            // AI work: the AI and NLP achievement is the proof (18 Dec, B4).
+            const aiHeavy = jfCount(ad, 'machine learning') + jfCount(ad, 'AI') + jfCount(ad, 'ML') + jfCount(ad, 'NLP') >= 6;
+            const AI_WORK = /\b(?:AI|NLP|artificial intelligence|natural language processing|machine learning)\b/;
+            const aiBest = aiHeavy && !aiAd ? (cand.filter((x) => /dementia/i.test(x.b) && AI_WORK.test(x.b))[0] || cand.filter((x) => AI_WORK.test(clauseOf(x.b)))[0]) : null;
+            if (aiBest) {
+              const cl = clauseOf(aiBest.x ? aiBest.x.b : aiBest.b).replace(/\bartificial intelligence and natural language processing\b/i, 'AI and natural language processing (NLP)');
+              sents[pi] = (aiBest.co ? 'At ' + aiBest.co + ', ' + cl.charAt(0).toLowerCase() + cl.slice(1) : cl) + '.';
+              sum = sents.join(' ');
+            } else
+            if (best && !aiAd && best.f > fitOf(sents[pi]) * 1.25 + 2) {
+              const cl = clauseOf(best.x.b);
+              if (cl.split(/\s+/).length >= 7) {
+                const verb = (cl.charAt(0).toLowerCase() + cl.slice(1)).replace(/^(\w+ed|built|led|wrote|ran) and own\b/, '$1 and owned');
+                sents[pi] = (best.x.co ? 'At ' + best.x.co + ', ' + verb : cl) + '.';
+                sum = sents.join(' ');
+              }
+            }
+          }
+        }
+        if (sum !== para) {
+          lines.splice(sumAt + 1, end - sumAt - 1, sum, '');
+          changes.push('summary');
+        }
+      }
+    }
+    // (2) The ad's words as often as the ad says them: honest rewordings in bullets.
+    for (const x of need()) {
+      const swaps = JF_SWAPS[x.t.toLowerCase()];
+      if (!swaps) continue;
+      let c = x.c;
+      for (const [re, to] of swaps) {
+        if (c >= x.want) break;
+        for (let n = 0; n < lines.length && c < x.want; n++) {
+          if (!JF_BUL.test(lines[n])) continue;
+          if (!re.test(lines[n])) continue;
+          const next = lines[n].replace(re, to);
+          if (next === lines[n] || jfCount(next, x.t) <= jfCount(lines[n], x.t)) continue;
+          c += jfCount(next, x.t) - jfCount(lines[n], x.t);
+          lines[n] = next; changes.push('reworded:' + x.t);
+        }
+      }
+    }
+    // The ad's hard skills Jobscan lists that no row names yet (Max, 17 Dec
+    // 2026: the ad's hard skills go on Skills, no proof needed). Named tools
+    // join the tools row, methods the methods row; never the employer.
+    {
+      const T = root.KeywordTaxonomy;
+      const firm = String(o.company || '').trim().toLowerCase();
+      const parent = (/\bpart of ([A-Z][A-Za-z0-9]+)|\bacquired by ([A-Z][A-Za-z0-9]+)/.exec(ad) || []).slice(1).filter(Boolean).map((x) => x.toLowerCase());
+      const cvNow = lines.join('\n');
+      const has = (t) => jfRe(t, '').test(cvNow);
+      const want = [];
+      // Named business tools too (Salesforce, Looker, NetSuite): Jobscan lists them as hard skills.
+      const TECH = /^(?:Data Engineering|Machine Learning|Cloud & DevOps|Programming|Databases|Tools & Platforms|Analytics & Reporting)$/;
+      try {
+        if (T && typeof T.sweep === 'function') T.sweep(ad, 80).forEach((h) => {
+          const cat = typeof T.categoryOf === 'function' ? T.categoryOf(h.label) : null;
+          if (!cat || !TECH.test(cat) || h.label.length < 3 || /^(?:Make|R|C|Go|Rust)$/.test(h.label)) return;
+          if (h.label.toLowerCase() === firm || parent.includes(h.label.toLowerCase()) || new RegExp('\\b' + jfEsc(h.label) + '\\b', 'i').test(firm)) return;
+          if (/\bagents?\b/i.test(h.label)) return;
+          if (!has(h.label)) want.push({ t: h.label, tool: /^[A-Z][A-Za-z0-9.+#]*$/.test(h.label) && !/\s/.test(h.label) });
+        });
+      } catch (e) {}
+      // Words Jobscan lists as skills that no tool list names; the ad's own form is used.
+      [[/\bMLOps\b/i, true], [/\bB2C\b/, false], [/\bB2B\b/, false], [/\bpricing\b/i, false], [/\bforecast(?:s|ing)?\b/i, false, 'Forecasting'],
+        [/\bproduct usage\b/i, false], [/\breinforcement learning\b/i, false], [/\bneural networks?\b/i, false], [/\bprogramming skills\b/i, false],
+        [/\bmath(?:ematics)?\b/i, false], [/\bcomputer vision\b/i, false], [/\bdata visuali[sz]ation\b/i, false], [/\bdata modell?ing\b/i, false],
+        [/\bETL\b/, true], [/\bpragmatic\b/i, false], [/\blarge language models?\b/i, false], [/\bLLMs?\b/, true],
+        [/\bgenerative AI\b/i, false], [/\bstatistical analysis\b/i, false], [/\bdata quality\b/i, false], [/\bunit testing\b/i, false],
+        [/\bsystem design\b/i, false], [/\bAPIs?\b/, true], [/\bmicroservices\b/i, false], [/\bstakeholder management\b/i, false],
+        // Named in the ad's own form, which Jobscan reads literally.
+        [/\bC\/C\+\+/, true], [/\bHive\b/, true], [/\bAI\/ML\b/, true], [/\bGCP\b/, true], [/\bK8s\b/, true], [/\bJS\b/, true], [/\bdata warehouse\b/i, false],
+        // Strategy, operations and business ads.
+        [/\bmanagement consulting\b/i, false], [/\bbusiness analytics\b/i, false], [/\bbusiness strategy\b/i, false], [/\bidentify trends\b/i, false],
+        [/\buser research\b/i, false], [/\bfintech\b/i, false], [/\bmarket research\b/i, false], [/\bcompetitive analysis\b/i, false],
+        [/\bfinancial model(?:l)?ing\b/i, false], [/\bproduct strategy\b/i, false], [/\bstrategic planning\b/i, false], [/\bbudgeting\b/i, false],
+        [/\bdata storytelling\b/i, false], [/\bprocess improvement\b/i, false], [/\broot cause analysis\b/i, false], [/\bproduct roadmaps?\b/i, false],
+        [/\bExcel\b/, true], [/\bLooker\b/, true], [/\bdbt\b/, true], [/\bSnowflake\b/, true], [/\bBigQuery\b/, true], [/\bJira\b/, true],
+        // Soft skills in the ad's own words (counted literally by Jobscan).
+        [/\bexcellent (?:written|verbal|oral)? ?communication\b/i, false], [/\b(?:written|verbal|oral) communication skills\b/i, false],
+        [/\bcollaborative\b/i, false], [/\bcreative\b/i, false], [/\bcuriou(?:s|sity)\b/i, false], [/\bdetail[- ]oriented\b/i, false],
+        [/\bself[- ]starter\b/i, false], [/\bcritical thinking\b/i, false], [/\binterpersonal skills\b/i, false], [/\bpresentation skills\b/i, false],
+        [/\btime management\b/i, false], [/\badaptab(?:le|ility)\b/i, false], [/\bproactive\b/i, false], [/\bresourceful\b/i, false],
+        // One-word skills Jobscan lists, in the ad's form (17 Dec 2026).
+        [/\bquoting\b/i, false], [/\blicensing\b/i, false], [/\bprocurement\b/i, false], [/\btroubleshooting\b/i, false], [/\btroubleshoot\b/i, false],
+        [/\bscripting\b/i, false], [/\bdebugging\b/i, false], [/\binvoicing\b/i, false], [/\bnegotiation\b/i, false], [/\breconciliations?\b/i, false],
+        [/\bprototyping\b/i, false], [/\bbilling\b/i, false], [/\bscheduling\b/i, false],
+        // Compliance and business acronyms, as the ad writes them.
+        [/\bSOC ?2\b/, true], [/\bSOC\b(?! ?2)/, true], [/\bGRC\b/, true], [/\bSOX\b/, true], [/\bGDPR\b/, true], [/\bHIPAA\b/, true], [/\bPCI(?:[- ]DSS)?\b/, true],
+        [/\bKPIs?\b/, true], [/\bOKRs?\b/, true], [/\bSLAs?\b/, true], [/\bCRM\b/, true], [/\bERP\b/, true],
+        [/\blistening\b/i, false], [/\bcoachable\b/i, false], [/\bwork autonomously\b/i, false], [/\bresilien(?:t|ce)\b/i, false], [/\bempath(?:y|etic)\b/i, false], [/\borgani[sz]ed\b/i, false], [/\b(?:MS|Microsoft) (?:Excel|Office|PowerPoint|Word|Power BI)\b/, true],
+        // Soft skills as Jobscan names them.
+        [/\b(?:verbal and written|written and verbal) communication skills\b/i, false], [/\bcritical thinking skills\b/i, false], [/\borgani[sz]ational skills\b/i, false],
+        [/\bability to work independently\b/i, false], [/\bwork independently\b/i, false], [/\bmanage multiple projects\b/i, false], [/\bcritical thinker\b/i, false],
+        [/\bcreative problem[- ]solver\b/i, false], [/\bproblem[- ]solver\b/i, false], [/\bpositive attitude\b/i, false], [/\bwork cross[- ]functionally\b/i, false],
+        [/\bresolve issues\b/i, false], [/\bidentifying opportunities\b/i, false], [/\battention to detail\b/i, false], [/\bteam player\b/i, false],
+        [/\bself[- ]motivated\b/i, false], [/\bmultitask(?:ing)?\b/i, false], [/\bsound judge?ment\b/i, false], [/\boperational excellence\b/i, false],
+        [/\bstrategic thinking\b/i, false], [/\bproblem[- ]solving skills\b/i, false], [/\bhigh agency\b/i, false], [/\bstructured thinking\b/i, false],
+        // One-word skills Jobscan lists in business and customer-facing ads.
+        [/\bprocurement\b/i, false], [/\btroubleshoot(?:ing)?\b/i, false], [/\bdemonstrations?\b/i, false, 'Demonstrations'], [/\boutreach\b/i, false],
+        [/\bconfidentiality\b/i, false], [/\bpre-?sales\b/i, false, 'Pre-sales'], [/\bnegotiation\b/i, false], [/\bprospecting\b/i, false],
+        [/\bdocumentation\b/i, false], [/\bmentoring\b/i, false], [/\bdebugging\b/i, false], [/\bscripting\b/i, false], [/\bbenchmarking\b/i, false],
+        [/\bability to collaborate\b/i, false], [/\binteracting with customers\b/i, false], [/\b(?:exercise )?sound judg(?:e)?ment\b/i, false],
+        // Customer, leadership and engineering phrases Jobscan lists (Datadog, Stripe, Samsara, GitLab, Intercom, 17 Dec 2026).
+        [/\bbuild(?:ing)? (?:strong )?relationships\b/i, false, 'Build relationships'], [/\badvocacy\b/i, false], [/\bbusiness reviews\b/i, false],
+        [/\brelationship management\b/i, false], [/\bbilingual\b/i, false], [/\bmeticulous\b/i, false], [/\bprovide guidance\b/i, false],
+        [/\btechnical experience\b/i, false], [/\bfailure modes\b/i, false], [/\bsolving problems\b/i, false], [/\bmanage a team\b/i, false],
+        [/\brecruitment\b/i, false], [/\bcompetitive landscape\b/i, false], [/\boperational support\b/i, false], [/\bRuby on Rails\b/, true],
+        [/\bcross-functional teams?\b/i, false],
+        [/\bhighly competitive\b/i, false], [/\bconsistent\b/i, false], [/\bprioriti[sz]ing\b/i, false],
+        // Five new ads scanned once each (MongoDB, Figma, Squarespace, Airtable, 17 Dec 2026).
+        [/\bMCP\b/, true], [/\bmarketing\b[\s\S]*\bmarketing\b/i, false, 'Marketing'], [/\bcustomer[- ]centric\b/i, false], [/\bstoryteller\b/i, false], [/\bstorytelling\b/i, false],
+        [/\bbrainstorming\b/i, false], [/\bsupportive\b/i, false], [/\bcommitted\b/i, false], [/\bability to lead\b/i, false], [/\bpersonal connections?\b/i, false],
+        [/\bshipping (?:[a-z-]+ )?(?:features|products|software|code)\b/i, false, 'Shipping features'], [/\bobjection handling\b/i, false], [/\bwhiteboarding\b/i, false],
+        // Okta, Databricks, Robinhood, Reddit, Affirm (17 Dec 2026): acronyms, the ad's verb phrases and traits Jobscan lists.
+        [/\bLDAP\b/, true], [/\bSSL\b/, true], [/\bTLS\b/, true], [/\bSSO\b/, true], [/\bSAML\b/, true], [/\bOAuth\b/, true], [/\bUI\b/, true], [/\bUX\b/, true], [/\bREST\b/, true],
+        [/\beducate customers\b/i, false], [/\btroubleshoot issues\b/i, false], [/\bbest practices?\b/i, false], [/\binstrumentation\b/i, false], [/\bmentorship\b/i, false],
+        [/\bdecision[- ]making\b/i, false, 'Decision making'], [/\bpersistence\b/i, false], [/\bpatience\b/i, false], [/\bdependable\b/i, false], [/\bsocial impact\b/i, false],
+        [/\blarge[- ]scale distributed systems\b/i, false]].forEach(([re, tool, label]) => {
+        const m = re.exec(ad);
+        if (!m) return;
+        if (new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(m[0]) + '(?![A-Za-z0-9])', 'i').test(cvNow)) return;
+        const raw = label || m[0];
+        const t = /^[a-z]/.test(raw) ? raw.charAt(0).toUpperCase() + raw.slice(1) : raw;
+        want.push({ t, tool, cur: true });
+      });
+      // Every "... skills" phrase of the ad, whole ("Written and oral communication
+      // skills", "leadership skills"): Jobscan lists them literally.
+      {
+        const cutAd = ad.split(/\n\s*(?:benefits|what we offer|perks|equal (?:employment )?opportunity|our benefits|compensation)\b/i)[0];
+        const SK_W = /^(?:written|verbal|oral|communication|leadership|interpersonal|presentation|analytical|problem[- ]solving|organi[sz]ational|programming|technical|negotiation|people|management|collaboration|listening|time|critical|thinking|coding|consulting|customer|service|sales|storytelling|writing|research|quantitative|mathematical|relationship|decision[- ]making|and|or|&)$/i;
+        const sre = /((?:[A-Za-z&-]+\s+){1,5})skills\b/g;
+        let sm;
+        while ((sm = sre.exec(cutAd))) {
+          const tok = sm[1].trim().split(/\s+/);
+          let i = tok.length;
+          while (i > 0 && SK_W.test(tok[i - 1])) i--;
+          while (i < tok.length && /^(?:and|or|&)$/i.test(tok[i])) i++;
+          const ph = tok.slice(i).join(' ') + ' skills';
+          if (tok.length - i < 1) continue;
+          if (new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(ph) + '(?![A-Za-z0-9])', 'i').test(cvNow)) continue;
+          want.push({ t: ph.charAt(0).toUpperCase() + ph.slice(1), tool: false, cur: true });
+        }
+      }
+      // The employer's own product, when the ad is built on it ("Databricks" 12
+      // times in a Databricks ad) and it is a named tool: Jobscan lists it.
+      // Only when the ad names its products ("Databricks Lakehouse", "GitLab Duo");
+      // Notion's ads name the firm only, and Jobscan does not list it.
+      try {
+        const T2 = root.KeywordTaxonomy;
+        const nm = String(o.company || '').trim();
+        if (nm && T2 && typeof T2.categoryOf === 'function' && TECH.test(T2.categoryOf(nm) || '') && jfCount(ad, nm) >= 5 && new RegExp('\\b' + jfEsc(nm) + "(?:'s)?\\s+[A-Z][a-z]").test(ad) && !has(nm)) want.push({ t: nm, tool: true, cur: true });
+      } catch (e) {}
+      // The ad's own skill phrases (the most repeated first), never the employer's name.
+      jfMine(ad).forEach((x) => {
+        if (has(x.t) || (firm && x.t.toLowerCase().includes(firm))) return;
+        const low = x.t.toLowerCase().replace(/(^|[\s/])(ai|ml|sql|etl|elt|gtm|saas|llm|nlp|ci|cd|a|b|it|api)(?=$|[\s/])/g, (w0, p1, w) => p1 + (w === 'saas' ? 'SaaS' : w.toUpperCase()));
+        const t = low.charAt(0).toUpperCase() + low.slice(1);
+        // One form: "Technical evaluation" or "Technical evaluations", not both.
+        const stem = t.toLowerCase().replace(/s$/, '');
+        const same = want.find((w) => w.t.toLowerCase().replace(/s$/, '') === stem);
+        // A named skill the ad also writes as its own phrase counts among the ad's phrases.
+        if (same) { same.also = true; return; }
+        want.push({ t, tool: false, mined: x.n });
+      });
+      const seen = new Set();
+      const rank = (x) => (x.cur ? 0 : x.tool ? 1 : x.mined ? 3 + 1 / (x.mined + 1) : 2);
+      const uniq = want.filter((x) => { const k = x.t.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => rank(a) - rank(b));
+      // Up to 14 named skills as before, and up to 16 of the ad's own phrases beside them.
+      // A named skill the ad also writes as its own phrase always goes in.
+      const named = uniq.filter((x) => !x.mined);
+      const add = [...named.filter((x, k) => k < 20 || x.also), ...uniq.filter((x) => x.mined).slice(0, 22)];
+      if (add.length) {
+        const sk3 = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+        let toolRow = -1, methRow = -1;
+        for (let n = sk3 + 1; sk3 >= 0 && n < lines.length && !isHead(lines[n]); n++) {
+          if (/^\s*Tools/i.test(lines[n])) toolRow = n;
+          if (/^\s*Methods/i.test(lines[n])) methRow = n;
+        }
+        if (methRow < 0) methRow = toolRow;
+        if (toolRow < 0) toolRow = methRow;
+        // One Skills line and no Tools/Methods rows: the ad's skills join that line.
+        if (toolRow < 0 && sk3 >= 0) {
+          let best = -1;
+          for (let n = sk3 + 1; n < lines.length && !isHead(lines[n]); n++) {
+            const l = lines[n].trim();
+            if (!l || /^(?:languages?|certifications?|interests|awards)\b/i.test(l)) continue;
+            if (best < 0 || l.length > lines[best].trim().length) best = n;
+          }
+          toolRow = methRow = best;
+        }
+        if (toolRow >= 0) {
+          add.forEach((x) => { const n = x.tool ? toolRow : methRow; lines[n] = lines[n].replace(/\s*$/, '') + ', ' + x.t; changes.push('skill:' + x.t); });
+        }
+      }
+    }
+    // The Skills row names AI beside the machine learning it lists.
+    if (jfCount(ad, 'AI') >= 3) {
+      const sk2 = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+      for (let n = sk2 + 1; sk2 >= 0 && n < lines.length && !isHead(lines[n]); n++) {
+        if (/\bAI\b/.test(lines[n]) || !/\bMachine Learning\b/i.test(lines[n])) continue;
+        lines[n] = lines[n].replace(/\bMachine Learning\b/i, (m) => 'AI & ' + m); changes.push('skills:AI'); break;
+      }
+    }
+    // Jobscan names Microsoft's cloud "Microsoft Azure" and does not count a bare "Azure" for it.
+    {
+      const sk4 = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+      for (let n = sk4 + 1; sk4 >= 0 && n < lines.length && !isHead(lines[n]); n++) {
+        if (/\bMicrosoft Azure\b/.test(lines.join('\n'))) break;
+        if (/(?:^|[,:]\s*)Azure(?=\s*(?:,|$))/.test(lines[n])) { lines[n] = lines[n].replace(/((?:^|[,:]\s*))Azure(?=\s*(?:,|$))/, '$1Microsoft Azure'); changes.push('skills:Microsoft Azure'); break; }
+      }
+    }
+    // A full address line: "Town, Co. County, Ireland" (Jobscan reads "City, Country" as incomplete).
+    // The town from the profile's street address ("21 Mount Andrew Crescent, Lucan" gives Lucan).
+    const fromAddr = String(o.address || '').split(',').map((x) => x.trim())
+      .filter((x) => x && !/\d/.test(x) && !/\b(?:street|st|road|rd|avenue|ave|lane|drive|crescent|court|close|park|way|place|square|grove|terrace|apartment|apt|unit|suite|co\.?)\b/i.test(x)).pop() || '';
+    const town = String(o.town || fromAddr).trim();
+    if (town && /^[A-Za-z .'-]{2,30}$/.test(town)) {
+      const c = lines.findIndex((l, n) => n <= first + 4 && /@|\+\d/.test(l));
+      if (c >= 0) {
+        const seg = lines[c].split(/\s*\|\s*/)[0].trim();
+        const m2 = /^([A-Za-z .'-]+),\s*([A-Za-z .'-]+)$/.exec(seg);
+        if (m2 && !new RegExp('\\b' + jfEsc(town) + '\\b', 'i').test(seg) && town.toLowerCase() !== m2[1].trim().toLowerCase()) {
+          const IE = /^(?:carlow|cavan|clare|cork|donegal|dublin|galway|kerry|kildare|kilkenny|laois|leitrim|limerick|longford|louth|mayo|meath|monaghan|offaly|roscommon|sligo|tipperary|waterford|westmeath|wexford|wicklow)$/i;
+          const mid = /^ireland$/i.test(m2[2].trim()) && IE.test(m2[1].trim()) ? 'Co. ' + m2[1].trim() : m2[1].trim();
+          lines[c] = lines[c].replace(seg, town + ', ' + mid + ', ' + m2[2].trim()); changes.push('address');
+        }
+      }
+    }
+    // (3) Under maxWords: projects first (the two that fit the ad stay), then bullets.
+    const adTerms = (() => {
+      const T = root.KeywordTaxonomy;
+      const out = terms.slice();
+      try { if (T && typeof T.sweep === 'function') T.sweep(ad, 60).forEach((h) => out.push(h.label)); } catch (e) {}
+      return out;
+    })();
+    const fit = (s) => adTerms.reduce((n, t) => n + (jfRe(t, '').test(s) ? 1 : 0), 0);
+    const words = () => jfWords(lines.join('\n'));
+    if (words() > maxWords) {
+      const sec = secOf();
+      const pAt = lines.findIndex((l, n) => /^PROJECTS?$|^(?:TECHNICAL|KEY|SELECTED|PERSONAL) PROJECTS$/.test(l.trim()));
+      if (pAt >= 0) {
+        let end = pAt + 1; while (end < lines.length && !isHead(lines[end])) end++;
+        const groups = []; let g = null;
+        for (let n = pAt + 1; n < end; n++) {
+          if (!lines[n].trim()) { g = null; continue; }
+          if (!g) { g = { from: n, to: n, text: '' }; groups.push(g); }
+          g.to = n; g.text += ' ' + lines[n];
+        }
+        if (groups.length > 2) {
+          const ranked = groups.map((x, k) => ({ x, k, f: fit(x.text) })).sort((a, b) => b.f - a.f || a.k - b.k);
+          const drop = ranked.slice(2).map((r) => r.x).sort((a, b) => b.from - a.from);
+          for (const d of drop) {
+            if (words() <= maxWords) break;
+            let to = d.to + 1; while (to < end && !lines[to].trim()) to++;
+            lines.splice(d.from, to - d.from); end -= to - d.from;
+            changes.push('dropped project');
+          }
+        }
+      }
+      void sec;
+    }
+    if (words() > maxWords) {
+      // Roles in order; each keeps at least 3 bullets (2 for a role of 3 or fewer).
+      const sec = secOf();
+      const roles = []; let role = null;
+      for (let n = 0; n < lines.length; n++) {
+        if (!/EXPERIENCE|EMPLOYMENT/.test(sec[n] || '')) { role = null; continue; }
+        const t = lines[n].trim();
+        if (!JF_BUL.test(lines[n]) && /(?:19|20)\d{2}/.test(t) && t.length < 60) { role = { idx: [] }; roles.push(role); continue; }
+        if (JF_BUL.test(lines[n]) && role) role.idx.push(n);
+      }
+      const cand = [];
+      roles.forEach((r, k) => {
+        const floor = r.idx.length <= 3 ? 2 : (k === 0 ? 4 : 3);
+        const ranked = r.idx.map((n, p) => ({ n, p, f: fit(lines[n]) + (/\d/.test(lines[n]) ? 1 : 0) + (p === 0 ? 100 : 0) })).sort((a, b) => a.f - b.f || b.p - a.p);
+        ranked.slice(0, Math.max(0, r.idx.length - floor)).forEach((x) => cand.push({ n: x.n, f: x.f, k }));
+      });
+      // Least about the ad first; the oldest role gives first on a tie.
+      cand.sort((a, b) => a.f - b.f || b.k - a.k);
+      const gone = new Set();
+      // 18 Dec: the newest role keeps the most bullets, so one of its bullets
+      // goes only while it still has at least as many as every other role.
+      const left = roles.map((r) => r.idx.length);
+      const over = () => jfWords(lines.filter((l, n) => !gone.has(n)).join('\n')) > maxWords;
+      const others = () => Math.max(0, ...left.slice(1));
+      let moved = true;
+      while (moved && over()) {
+        moved = false;
+        for (const c of cand) {
+          if (!over()) break;
+          if (gone.has(c.n)) continue;
+          if (c.k === 0 && roles.length > 1 && left[0] - 1 < others()) continue;
+          gone.add(c.n); left[c.k]--; moved = true;
+        }
+      }
+      if (gone.size) { lines = lines.filter((l, n) => !gone.has(n)); changes.push('dropped ' + gone.size + ' bullets'); }
+    }
+    // One phrase once on the professional-skills row: "Verbal Communication"
+    // beside "Written and verbal communication skills", "Troubleshoot" beside
+    // "Troubleshooting" (17 Dec 2026). The longer form keeps the ad's words.
+    lines = lines.map((l) => {
+      const m = /^(\s*(?:methods|professional skills|soft skills)[^:]{0,40}:\s*)(.*)$/i.exec(l);
+      if (!m) return l;
+      const its = m[2].split(/\s*,\s*/).filter(Boolean);
+      const keep = its.filter((v, k) => !its.some((u, j) => j !== k && u.length > v.length && new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(v) + (/^[A-Za-z]{6,}$/.test(v) ? '' : '(?![A-Za-z0-9])'), 'i').test(u))
+        && its.findIndex((u) => jfSpellKey(u) === jfSpellKey(v)) === k);
+      return keep.length === its.length ? l : m[1] + keep.join(', ');
+    });
+    // Figures as numerals in bullets: "Mentored two junior engineers" ->
+    // "Mentored 2 junior engineers". Same facts; ATS checks count digits
+    // (Atom, 17 Dec 2026: "25% of bullets contain a figure; aim for 40%+").
+    // One tense per bullet: "Built and own" reads "Built and owned".
+    lines = lines.map((l) => (JF_BUL.test(l) ? jfFigures(l).replace(/^(\s*(?:[-•●▪◦*])\s+(?:[A-Z][a-z]+ed|Built|Led|Wrote|Ran)) and own\b/, '$1 and owned') : l));
+    // A rewording can put a vowel sound after "a" ("a AI product"): fix the article.
+    const out = lines.join('\n').replace(/\n{3,}/g, '\n\n')
+      .replace(/\b([Aa]) (?=(?:AI|ML|NLP|API|SQL|AWS|ETL|LLM|MLOps|SaaS|[AEIOae]\w|i[mn]\w|o[bfnprtuv]\w)\b)/g, (m0, a1) => a1 + 'n ');
+    return { text: out, changes, words: jfWords(out) };
+  }
+
+export interface JobscanFitOptions { posting: string; jobTitle?: string; company?: string; address?: string; town?: string; maxWords?: number }
+export interface JobscanFitResult { text: string; changes: string[]; words?: number }
+export const fitToJobscan: (text: string, opts: JobscanFitOptions) => JobscanFitResult = jobscanFit as any;
+export const adToolsOf: (ad: string, company?: string) => string[] = adTools as any;
+export const titleWithoutPlace: (title: string) => string = jfNoPlace as any;
+export const summaryOpenerFor: (adTitle: string) => string = jfOpener as any;
+export const countInText: (text: string, term: string) => number = jfCount as any;
+export const spellingKey: (term: string) => string = jfSpellKey as any;
+export const figuresAsNumerals: (line: string) => string = jfFigures as any;
+export const adSkillPhrases: (ad: string) => Array<{ t: string; n: number }> = jfMine as any;

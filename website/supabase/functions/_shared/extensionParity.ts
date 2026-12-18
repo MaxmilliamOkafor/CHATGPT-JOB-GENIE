@@ -6,6 +6,8 @@
 //     already had literally falls back to the saved wording;
 //  C. skills list only terms the profile shows, no vague single words, no
 //     perks, capitalised, no empty categories;
+//     (18 Dec: job-ad terms are the exception. They sit on the "Job skills"
+//     row added by december18Cv after this step, and need no proof there.)
 //  D. contact details on at most two lines, tidy links, phones untouched
 //     except the Irish layout;
 //  E. letter: no keyword brackets, every achievement names its own employer,

@@ -212,6 +212,9 @@ export function grammarFixes(text: string): string {
 export const SOFT_SKILL = /^(?:communication(?: skills)?|leadership|collaboration|teamwork|team ?work|team building|problem[- ]solving|decision[- ]making|innovation|delivery|delivering|ownership|accountability|attention to detail|execution|prioriti[sz](?:ation|ing)|trade-offs|accuracy|international|recruit(?:ing|ment)|hiring|mentoring|stakeholder (?:management|engagement)|cross[- ]functional(?: collaboration)?|time management|adaptability|creativity|critical thinking|presentation(?: skills)?|interpersonal(?: skills)?|documentation|policy|strategic planning|technical leadership|performance management|continuous improvement|operational efficiency|self[- ]starter|work ethic|empathy|negotiation|influencing)$/i;
 export const SPOKEN = /^(?:english|irish|gaelic|french|spanish|german|italian|portuguese|dutch|polish|romanian|russian|ukrainian|arabic|hindi|urdu|bengali|punjabi|mandarin|chinese|cantonese|japanese|korean|turkish|greek|swedish|norwegian|danish|finnish|hungarian|czech|slovak|bulgarian|croatian|serbian|hebrew|persian|farsi|swahili|yoruba|igbo|hausa|tagalog|vietnamese|thai|malay|indonesian|catalan|welsh)\b/i;
 
+/** The Skills row that carries the job ad's own skill names (18 Dec Jobscan exception). */
+export const JOB_SKILLS_ROW = /^job skills$/i;
+
 /** "Google Cloud" and "Google Cloud Platform", "LLMs" and "large language models" are one skill. */
 export const skillKey = (v: string) =>
   String(v || "").toLowerCase().replace(/\s*\([^)]*\)\s*$/, "").replace(/\bgcp\b/, "google cloud").replace(/\bllms?\b|large language models?/, "llm")
@@ -251,11 +254,16 @@ export function cleanSkillLines(lines: string[], preferred: string[] = []): { li
     }
     const group = { label: m ? m[1].trim() : "", items: [] as string[] };
     out.push(group);
+    // 18 Dec: the "Job skills" row holds the job ad's own skill names; they
+    // stay as the ad writes them, soft words included.
+    const adRow = JOB_SKILLS_ROW.test(group.label);
     for (let v of items) {
       v = v.replace(/[.;]+$/, "").trim();
-      const k = skillKey(v);
+      // The ad's own form stays beside the profile's ("GCP" with "Google Cloud
+      // Platform"): Jobscan reads the ad's spelling literally.
+      const k = adRow && skillKey(v) ? `ad:${v.toLowerCase()}` : skillKey(v);
       if (!k) continue;
-      if (SOFT_SKILL.test(v) || /^(?:front[- ]?end|back[- ]?end|apis?)$/i.test(v)) { dropped.push(v); continue; }
+      if (!adRow && (SOFT_SKILL.test(v) || /^(?:front[- ]?end|back[- ]?end|apis?)$/i.test(v))) { dropped.push(v); continue; }
       const first = seen.get(k);
       if (first) {
         // The saved profile's own name wins over a second spelling.

@@ -452,7 +452,8 @@ export function buildEvidenceLetter(input: EvidenceLetterInput): string {
       const count = (value: string) => value.split(/\s+/).filter(Boolean).length;
       for (const item of more) {
         if (extra.length >= 3 || words() + count(extra.join(' ')) >= 180) break;
-        extra.push(sentence(`At ${String(item.role.company).trim()}, I also ${lowerBullet(item.text)}`));
+        // 18 Dec: opened "At <employer>, I ..." with the bullet's own words, no "also".
+        extra.push(sentence(`At ${String(item.role.company).trim()}, I ${lowerBullet(item.text)}`));
       }
       if (extra.length) {
         if (paragraphs.length >= 3) paragraphs[paragraphs.length - 1] = `${paragraphs[paragraphs.length - 1]} ${extra.join(' ')}`;

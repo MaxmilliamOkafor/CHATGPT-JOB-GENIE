@@ -60,6 +60,8 @@ import { filterJobKeywords, filterJobKeywordLists } from "../_shared/keywordChec
 import { toolChronologyNotes } from "./guards.ts";
 import { jobCountry, onlyJobRightToWork } from "./guards.ts";
 import { groundLetter } from "../_shared/december14.ts";
+import { december18Cv, letterFloor18, letterRolesFromCv, toolCasing, companyOfPosting } from "../_shared/december18.ts";
+import { titleWithoutPlace } from "../_shared/jobscanFit.ts";
 import { unwrapPageTitle } from "../_shared/postingLessons.ts";
 import { loadSavedProfile } from "./savedProfile.ts";
 import { guardPosting } from "../_shared/jobAdGuard.ts";
@@ -2281,7 +2283,9 @@ const handleTailor = async (req: Request): Promise<Response> => {
         rawData.company = posting.company; rawData.location = posting.location;
       }
     }
-    rawData.company = employerBrand(String(rawData.company || ''));
+    // 18 Dec (E3): the company is the one the posting page belongs to, not a
+    // recruiter or parent named in the ad body.
+    rawData.company = employerBrand(companyOfPosting(rawData.company, rawData.jobUrl || rawData.jobId, rawData.description || rawData.jobDescription));
 
     // Always replace caller snapshots, even non-empty ones, with saved evidence.
     try {
@@ -4866,6 +4870,32 @@ ${
         result.summaryShape = { ...(result.summaryShape || {}), summary: shipped, words: shipped.split(/\s+/).filter(Boolean).length, violations: findViolations(shipped, summaryContext) };
       }
     }
+    {
+      // 18 Dec (extension 3.13.44 parity): the ad's own skills on the Skills
+      // section, the ad's title as headline and summary opener, figures as
+      // numerals, under 1,000 words. Runs after every other CV rule; only
+      // monetary exclusion follows it.
+      const dec18 = december18Cv(result.tailoredResume || "", {
+        posting: originalDescription || description,
+        jobTitle,
+        company,
+        address: (userProfile as any).address || "",
+        profileText: `${profileTextOf(userProfile)}\n${JSON.stringify((userProfile as any).savedCertificates || [])}\n${JSON.stringify((userProfile as any).certifications || [])}`,
+      });
+      if (dec18.notes.length) console.log(`[18 DEC] ${dec18.notes.join("; ")}`);
+      result.tailoredResume = removeMonetaryClaims(dec18.cv);
+      result.december18 = dec18.notes;
+      result.jobSkills = dec18.added;
+      result.cvWords = dec18.words;
+      const shipped = summarySectionOf(result.tailoredResume || "")?.body?.trim() || "";
+      if (shipped) {
+        if (result.resumeStructured) result.resumeStructured.summary = shipped;
+        // The 18 Dec summary is the opener, one achievement and an optional
+        // closing line, so the earlier 60 to 90 word shape and its
+        // rebuilt-summary comparison no longer apply.
+        result.summaryShape = { ...(result.summaryShape || {}), summary: shipped, words: shipped.split(/\s+/).filter(Boolean).length, violations: findViolations(shipped, summaryContext).filter((v) => !/words|sentences|closest evidenced field/.test(v)) };
+      }
+    }
     const checkedLetter = finalLetterChecks(polished.letter, shortTitle(jobTitle), profileBullets(userProfile.professionalExperience || []).map((b) => b.text), result.tailoredResume);
     const letterRules = finalLetterRules(checkedLetter, {
       role: jobTitle,
@@ -4882,13 +4912,15 @@ ${
     if (letterRules.notes.length) console.log(`[FINAL LETTER RULES] ${letterRules.notes.join("; ")}`);
     const letterTidy = letterParity(tidyHeader(letterRules.letter), { roles: userProfile.professionalExperience || [], jobTitle: shortTitle(jobTitle), company });
     if (letterTidy.notes.length) console.log(`[LETTER PARITY] ${letterTidy.notes.join("; ")}`);
+    // 18 Dec: the letter quotes the bullets the final CV prints.
+    const letterRoles = letterRolesFromCv(userProfile.professionalExperience || [], result.tailoredResume || "");
     const evidenceLetter = buildEvidenceLetter({
       role: jobTitle,
       company,
       candidateName,
       posting: originalDescription,
       requirements: topRequirements.length >= 2 ? topRequirements : jdKeywords.allKeywords.filter(handsOnTerm).slice(0, 3),
-      roles: userProfile.professionalExperience || [],
+      roles: letterRoles,
       profileText: profileTextOf(userProfile),
       rightToWork: letterRightToWorkSentence(userProfile.citizenship || "", userProfile.workAuthorizedCountries || [], location || ""),
     });
@@ -4900,10 +4932,15 @@ ${
         company,
         role: jobTitle,
         postingTerms: [...new Set([...requiredTerms, ...jdKeywords.allKeywords])],
-        roles: userProfile.professionalExperience || [],
+        roles: letterRoles,
       });
       const rightOnly = onlyJobRightToWork(grounded.letter, letterRight);
-      result.tailoredCoverLetter = december11Prose(rightOnly.text);
+      // 18 Dec: a short letter gains one more result from a CV bullet of a
+      // role it has not used; tools keep their own casing.
+      const floor = letterFloor18(december11Prose(rightOnly.text), result.tailoredResume || "", description);
+      if (floor.added.length) console.log(`[LETTER 18 DEC] added ${floor.added.length} grounded sentence(s)`);
+      result.tailoredCoverLetter = toolCasing(removeMonetaryClaims(floor.letter));
+      result.letterAdded = floor.added.length;
       result.letterGrounding = { dropped: grounded.dropped.length, strengthened: grounded.strengthened, rightToWork: letterRight, rightToWorkRemoved: rightOnly.removed.length };
       if (grounded.dropped.length || rightOnly.removed.length) console.log(`[LETTER 14 DEC] generic or unsupported sentences removed: ${grounded.dropped.length}; right-to-work sentences removed: ${rightOnly.removed.length}`);
     }
@@ -5209,7 +5246,7 @@ ${
         fileName: resumeFileName,
         firstName: userProfile.firstName,
         lastName: userProfile.lastName,
-        jobTitle,
+        jobTitle: titleWithoutPlace(jobTitle) || jobTitle,
         company,
         summary: extractProfessionalSummary(result.tailoredResume || ""),
       };
