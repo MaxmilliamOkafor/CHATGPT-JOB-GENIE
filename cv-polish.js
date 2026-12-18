@@ -4725,6 +4725,17 @@
       .replace(new RegExp('\\b(' + W + ')[ -](year|month|week|day|hour|minute|person|step|stage|phase)\\b(?!s)', 'gi'), (m, w, u) => JF_NUM[w.toLowerCase()] + '-' + u)
       .replace(new RegExp('\\b(' + W + ')\\b(?=\\s+[a-z])', 'g'), (m, w) => String(JF_NUM[w]));
   }
+  // How much AI work the job itself asks for. Lines about the employer's own
+  // use of AI (hiring process, "AI at Toast") and about using AI tools day to
+  // day do not make a backend job an AI job (Toast, 18 Dec 2026: 8 "AI", none
+  // of them the work).
+  function jfAdWork(ad) {
+    return String(ad || '').split('\n').filter((l) => !/\bhiring process\b|\b(?:uses?|using|learning new) AI\b|\bAI tool(?:s|ing)?\b|^\s*AI at \w/i.test(l)).join('\n');
+  }
+  function jfAiCount(ad) {
+    const body = jfAdWork(ad);
+    return jfCount(body, 'machine learning') + jfCount(body, 'AI') + jfCount(body, 'ML') + jfCount(body, 'NLP');
+  }
   function jobscanFit(text, opts) {
     const o = opts || {};
     const ad = String(o.posting || o.jobDescription || '');
@@ -4788,8 +4799,9 @@
         const keep = sents.filter((s) => { const k = s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/).slice(0, 7).join(' '); return k.length > 10 && !work.replace(/[^a-z0-9 ]+/g, ' ').includes(k); }).slice(0, 1);
         let sum = lead + ' with ' + m[2].trim() + (keep.length ? ' ' + keep.join(' ') : '');
         const initials = (t) => t.split(/[\s-]+/).map((w) => w.charAt(0)).join('').toUpperCase();
-        // Nouns only: "Brings analytical" does not read.
-        const all = need().filter((x) => !jfRe(x.t, '').test(sum) && !/^[A-Za-z]+(?:al|ous|ive|ible|able|ic|ed|ful)$/i.test(x.t)).map((x) => x.t);
+        // Nouns only: "Brings analytical" does not read, nor a hyphenated
+        // adjective ("Brings cross-functional", "customer-facing", 18 Dec 2026).
+        const all = need().filter((x) => !jfRe(x.t, '').test(sum) && !/^[A-Za-z-]+(?:al|ous|ive|ible|able|ic|ed|ful)$/i.test(x.t) && !/^[a-z]+-[a-z]+ing$/i.test(x.t)).map((x) => x.t);
         // One form of a word: "go-to-market" or "GTM", never both.
         // No tools and no traits in the sentence (Atom, 17 Dec 2026: "Brings
         // collaboration, analytics, dagster, growth mindset..." read as an
@@ -4815,7 +4827,13 @@
           const tl = adTools(ad, o.company).filter((t) => t.toLowerCase() !== firm && !/^(?:AI|ML|GenAI|Git|Excel|Office|Make)$/i.test(t))
             .map((t, n) => ({ t, c: jfCount(ad, t), n })).filter((x) => x.c >= 1 && new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(x.t) + '(?![A-Za-z0-9+#])', 'i').test(bul))
             .sort((a, b) => b.c - a.c || a.n - b.n).slice(0, 3).map((x) => x.t);
-          if (tl.length >= 2) sum = sum.replace(/(years? of experience[^.]*?, working with )([^.]+?)\./, (m0, a) => a + andJoin(tl) + '.');
+          // Only tools his bullets prove: earlier steps may already have put the
+          // ad's tools on the Skills rows (Toast, 18 Dec 2026: Kotlin, DynamoDB).
+          // One ad tool still beats three the ad never names.
+          const nowW = (/working with ([^.]+)\./.exec(sum) || [])[1] || '';
+          const nowAd = nowW.split(/,\s*|\s+and\s+/).some((w) => w.trim() && jfCount(ad, w.trim()) > 0);
+          if (tl.length >= 2 || (tl.length === 1 && !nowAd))
+            sum = sum.replace(/(years? of experience[^.]*?, working with )([^.]+?)\./, (m0, a) => a + andJoin(tl) + '.');
         }
         // The proof sentence is the work closest to this ad: the dementia
         // product led a Customer Success Manager CV (Stripe, 17 Dec 2026).
@@ -4827,7 +4845,8 @@
           // Weighted by how often the ad says it: the ad's main themes decide,
           // not a word its company blurb names once.
           const tw = new Set(titleW.map((w) => w.toLowerCase()));
-          const fitOf = (t) => { const seen = new Set(); let n = 0; pool.forEach((w) => { const k = String(w).toLowerCase(); if (!seen.has(k) && jfRe(w, '').test(t)) { seen.add(k); n += tw.has(k) ? 5 : Math.min(jfCount(ad, w), 5); } }); return n; };
+          const adWork = jfAdWork(ad);
+          const fitOf = (t) => { const seen = new Set(); let n = 0; pool.forEach((w) => { const k = String(w).toLowerCase(); if (!seen.has(k) && jfRe(w, '').test(t)) { seen.add(k); n += tw.has(k) ? 5 : Math.min(jfCount(adWork, w), 5); } }); return n; };
           const sents = sum.split(/(?<=\.)\s+/);
           const pi = sents.findIndex((x, n) => n > 0 && !/^Brings /.test(x));
           if (pi > 0) {
@@ -4844,7 +4863,7 @@
             const clauseOf = (b) => { const parts = b.replace(/\.$/, '').split(/,\s+(?=[a-z])/); let cl = parts[0]; if (!/\d/.test(cl) && parts[1] && /\d/.test(parts[1]) && (cl + ', ' + parts[1]).split(/\s+/).length <= 34) cl += ', ' + parts[1]; return cl; };
             const best = cand.map((x, k) => ({ x, k, f: fitOf(clauseOf(x.b)) + (/\d/.test(clauseOf(x.b)) ? 3 : 0) })).sort((a, b) => b.f - a.f || a.k - b.k)[0];
             // An AI or machine learning ad keeps the AI proof he already leads with.
-            const aiAd = jfCount(ad, 'machine learning') + jfCount(ad, 'AI') + jfCount(ad, 'ML') + jfCount(ad, 'NLP') >= 6 && /\b(?:AI|NLP|machine learning)\b/.test(sents[pi]);
+            const aiAd = jfAiCount(ad) >= 6 && /\b(?:AI|NLP|machine learning)\b/.test(sents[pi]);
             if (best && !aiAd && best.f > fitOf(sents[pi]) * 1.25 + 2) {
               const cl = clauseOf(best.x.b);
               if (cl.split(/\s+/).length >= 7) {
