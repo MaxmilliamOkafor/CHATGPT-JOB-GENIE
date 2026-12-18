@@ -1,0 +1,85 @@
+Maxmilliam Okafor
+Customer Success Manager II - EMEA
+Lucan, Co. Dublin, Ireland  |  +353 87 426 1508  |  maxokafordev@gmail.com  |  linkedin.com/in/maxokafor  |  github.com/MaxmilliamOkafor  |  maxmilliamlabs-ai.web.app
+
+PROFESSIONAL SUMMARY
+Customer-facing Solutions Architect and Software Engineer with 9+ years of experience at Meta, Solim Health, Accenture and Citi. At Accenture, built a UK retail client's move from a legacy application to AWS microservices on EKS, delivering 47 services in 11 months and cutting annual infrastructure cost through right sizing and reserved instances. Brings Customer Success, business reviews and customer needs to the Customer Success Manager II role.
+
+PROFESSIONAL EXPERIENCE
+Meta	Dublin, Ireland
+Software Engineer
+Jan 2023 - Present
+- Built and owned Python and C++ backend services for Meta's ads delivery platform, serving billions of requests daily, and cut response times by running downstream calls in parallel.
+- Delivered ranking model improvements in Python and PyTorch, including new inputs derived from advertiser bid history, which produced a revenue increase that held across a 4-week live test.
+- Rebuilt the PySpark and Presto pipeline behind impression reporting, cutting the overnight run from 6 hours to under one so the data is ready before the reporting team's deadline rather than after it.
+- Held primary on-call responsibility for 2 critical services, wrote the incident response documentation the team uses, and led the review that resolved a failure recurring monthly for over a year.
+- Raised automated test coverage with pytest and added build pipeline checks that block unsafe database queries before release, ending routine production rollbacks.
+
+Solim Health	Dallas, Texas, United States
+AI Product Manager
+Aug 2022 - Dec 2022
+- Designed and delivered artificial intelligence and natural language processing systems for a dementia detection product that identified cognitive decline early enough for clinicians to intervene.
+- Built the speech analysis pipeline with AWS Transcribe and NLTK, converting recorded patient conversations into the language measures clinicians assess, with better accuracy than the manual scoring it replaced.
+- Developed a clinician dashboard in React and TypeScript with a TensorFlow.js avatar that ran cognitive screenings in the browser and kept patients engaged through an uncomfortable assessment.
+
+Accenture	London, United Kingdom
+Solutions Architect
+Apr 2021 - Jul 2022
+- Built a UK retail client's move from a legacy application to AWS microservices on EKS, delivering 47 services in 11 months and cutting annual infrastructure cost through right sizing and reserved instances.
+- Authored the Terraform modules and Helm charts the client continues to operate, reducing environment provisioning from a multi week request to a single automated pipeline run.
+- Replaced Jenkins with GitHub Actions and ArgoCD across 4 delivery teams and introduced Go based deployment tooling, taking the client from a release every 2 weeks to daily deployment.
+- Set up monitoring and alerting in Prometheus, Grafana and Datadog with formal reliability targets, so the platform detected production issues before customers reported them.
+- Led the security architecture for a regulated financial services client, covering access control, credential rotation, network segmentation and encryption, and closed all but 3 gaps found in their ISO 27001 pre-audit.
+
+Citi	London, United Kingdom
+Data Analyst
+May 2019 - Mar 2021
+- Rebuilt the credit risk reporting suite in SQL and Python for a consumer lending portfolio, replacing 4 conflicting sources with a single agreed set of exposure figures used daily by risk and finance.
+- Redesigned the grouping and scoring of anti money laundering alerts in Python, cutting the volume of false alerts without missing genuine cases, which enabled the investigations team to clear a 2-year backlog.
+- Automated the daily regulatory data feed using Airflow and SQL Server after 3 late submissions in a single year, and it met every deadline thereafter.
+- Led the analysis behind the IFRS 9 staging criteria review, testing it across 4 years of loan performance data, and presented the recommendation the risk committee adopted into policy.
+
+Citi	London, United Kingdom
+Junior Analyst
+Aug 2017 - Apr 2019
+- Replaced a 40 tab Excel reporting pack with a Power BI and Tableau suite, cutting the month end reporting cycle from 9 working days to 3 and removing the manual rebuild entirely.
+- Collected requirements from 9 stakeholder groups for a data warehouse migration, authored the specification and test scripts, and led acceptance testing across 3 releases that went live without a defect.
+- Trained 24 analysts across the London and Belfast offices in SQL and Power BI, reducing turnaround on routine data requests to same day.
+
+TECHNICAL SKILLS
+Tools & technologies: Python, Java, TypeScript, C++, SQL, Node.js, React, AWS, Microsoft Azure, Google Cloud Platform
+Tools & technologies continued: Kubernetes, Docker, Terraform, CI/CD, Jenkins, GitHub Actions, Machine Learning, Deep Learning, PyTorch, TensorFlow
+Tools & technologies continued: NLP, Apache Spark, Airflow, Kafka, Power BI, Tableau
+Job skills: Process improvement, Business reviews, Committed, Dashboards, DevOps, KPI, SAP, Account management, Customer needs, SaaS, Solve complex problems, Business operations, Thought leadership, Technical requirements, API, Automations, Metrics
+
+Methods & professional skills: Curiosity, Integrity, Cybersecurity, Risk mitigation, Sales, Technical account management
+CERTIFICATIONS
+AWS Certified Machine Learning - Specialty
+AWS Certified Solutions Architect - Professional
+Google Cloud Professional Machine Learning Engineer
+Microsoft Certified: Azure AI Engineer Associate
+Microsoft Certified: Azure Solutions Architect Expert
+TensorFlow Developer Certificate
+Certified Kubernetes Administrator (CKA)
+
+PROJECTS
+
+SignalDesk
+Python, LLMs (RAG), Kafka, FastAPI, React, AWS
+• Streams live financial news and filings through an LLM that extracts ticker level sentiment, citing the source line behind every signal and testing itself for hallucination.
+Live demo: https://maxmilliamokafor.github.io/signaldesk/ | Code: https://github.com/MaxmilliamOkafor/signaldesk
+
+DriftGuard
+Python, MLflow, Evidently, Docker, Kubernetes, GitHub Actions
+• Framework that detects data and concept drift in a deployed model, then retrains, validates and canary deploys the replacement without human intervention.
+Live demo: https://maxmilliamokafor.github.io/driftguard/ | Code: https://github.com/MaxmilliamOkafor/driftguard
+
+EDUCATION
+MSc Artificial Intelligence and Machine Learning
+Imperial College London 2021
+
+BSc Computer Science
+University of Derby 2020
+
+LANGUAGES
+English (Native), French (Native), Spanish (Advanced), German (Advanced)

@@ -1,0 +1,92 @@
+GenAI Engineer
+Dataiku is the Platform for AI Success, the enterprise orchestration layer for building, deploying, and governing AI. In a single environment, teams design and operate analytics, machine learning, and AI agents with the transparency, collaboration, and control enterprises require. Sitting above data platforms, cloud infrastructure, and AI services, Dataiku connects the full enterprise AI stack - empowering organizations to run AI across multi-vendor environments with centralized governance.
+
+The world’s leading companies rely on Dataiku to operationalize AI and run it as a true business performance engine delivering measurable value. For more, visit the Dataiku blog, LinkedIn, X, and YouTube.
+
+As a Generative AI Engineer on the ED&A team, you will design, develop, and deploy enterprise AI applications for internal stakeholders — primarily using Dataiku’s platform and associated tooling. You’ll work with large language models (LLMs) from third-party providers (OpenAI, Anthropic, AWS Bedrock, Azure, etc.), build full-stack web applications, and create specialized “Agents” (and corresponding “Agent Tools”) capable of executing complex tasks. Success in this role requires strong programming abilities (Python, SQL, HTML/CSS/JS), excellent communication skills, and a deep interest in operationalizing generative AI across the company.
+
+How you’ll make an impact 
+
+Solution Development & Integration
+
+- Design end-to-end Generative AI solutions on Dataiku’s platform (or Python-based frameworks where needed).
+
+- Integrate and optimize third-party LLM APIs (OpenAI, Anthropic, AWS Bedrock, Azure etc), focusing on prompt engineering and orchestration (e.g., LangChain).
+
+- Build and maintain robust data pipelines, ensuring AI applications are performant and secure.
+
+Agent & Agent Tool Creation
+
+- Develop and implement autonomous or semi-autonomous AI “Agents” that interact with multiple data sources and services.
+
+- Design Agent Tools (e.g., data retrieval modules, decisioning logic, automated workflows) that Agents can leverage to fulfill complex tasks.
+
+- Monitor Agent performance and iterate based on usage data, business feedback, and changing requirements.
+
+Web Application Development
+
+- Create front-end user interfaces (UI) for AI applications using HTML, CSS, and JavaScript—often within Dataiku’s webapps framework.
+
+- Collaborate on UX design, ensuring internal stakeholders find solutions intuitive and responsive.
+
+Collaboration & Governance
+
+- Work closely with analytics and data engineering teams to maintain metadata on reference datasets for LLM consumption.
+
+- Adhere to data governance, security, and regulatory compliance requirements for all GenAI solutions.
+
+- Partner with stakeholders to identify opportunities for AI-driven process optimization and automation.
+
+Continuous Learning & Thought Leadership
+
+- Provide product feedback to the development team to improve the product.
+
+- Stay current with industry trends, particularly around AI agent frameworks and LLM best practices (LangChain, prompt engineering, vector databases).
+
+What you’ll need to be successful
+
+Technical Proficiency
+
+- Must have strong Python skills (including familiarity with typical data science libraries).
+
+- Experience developing AI, ML, or analytics solutions in a production setting; familiarity with agentic workflows (task decomposition, tool chaining, autonomous decision-making) and hands-on experience building AI agents is a plus.
+
+- Web development fundamentals (HTML, CSS, JavaScript); experience with Dataiku webapps or similar frameworks a bonus.
+
+- Familiarity with LangChain or similar LLM orchestration libraries is strongly preferred.
+
+- Exposure to third-party LLMs (OpenAI, Anthropic, AWS Bedrock, Azure) or other NLP/AI APIs.
+
+Educational & Professional Background
+
+- Bachelor’s or Master’s in Computer Science, Data Science, Engineering, or a related field; equivalent experience also considered.
+
+- Demonstrated ability to integrate multiple technologies, optimize workflows, and deliver user-friendly AI solutions.
+
+Soft Skills
+
+- Strong communication and presentation skills, capable of collaborating effectively with both technical and non-technical stakeholders.
+
+- Problem-solving mindset with a passion for innovation and delivering measurable business value.
+
+- Openness to learning new tools (e.g., Dataiku) and adapting to an evolving tech landscape.
+
+Why Join Our Team?
+
+- Work with Cutting-Edge Tech: You’ll gain hands-on experience with Dataiku’s platform, LangChain, and leading LLM providers.
+
+- Impact & Visibility: Our GenAI solutions address critical business needs, offering high visibility and meaningful impact.
+
+- Collaborative Environment: We prioritize teamwork, mentorship, and continuous learning—perfect for both experienced engineers and those just starting out.
+
+- Career Growth: From contributing to technical roadmaps to presenting results to stakeholders, you’ll have countless opportunities to develop your skills and influence the company’s AI strategy.
+
+What are you waiting for!
+
+At Dataiku, you'll be part of a journey to shape the ever-evolving world of AI. We're not just building a product; we're crafting the future of AI. If you're ready to make a significant impact in a company that values innovation, collaboration, and your personal growth, we can't wait to welcome you to Dataiku! And if you’d like to learn even more about working here, you can visit our Dataiku LinkedIn page.
+
+Our practices are rooted in the idea that everyone should be treated with dignity, decency and fairness. Dataiku also believes that a diverse identity is a source of strength and allows us to optimize across the many dimensions that are needed for our success. Therefore, we are proud to be an equal opportunity employer. All employment practices are based on business needs, without regard to race, ethnicity, gender identity or expression, sexual orientation, religion, age, neurodiversity, disability status, citizenship, veteran status or any other aspect which makes an individual unique or protected by laws and regulations in the locations where we operate. This applies to all policies and procedures related to recruitment and hiring, compensation, benefits, performance, promotion and termination and all other conditions and terms of employment. If you need assistance or an accommodation, please contact us at: reasonable-accommodations@dataiku.com
+
+Protect yourself from fraudulent recruitment activity
+
+Dataiku will never ask you for payment of any type during the interview or hiring process. Other than our video-conference application, Zoom, we will also never ask you to make purchases or download third-party applications during the process. If you experience something out of the ordinary or suspect fraudulent activity, please review our page on identifying and reporting fraudulent activity here.

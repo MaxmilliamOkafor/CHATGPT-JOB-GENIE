@@ -1842,6 +1842,20 @@ class ATSTailor {
           // Every path, the engine's included: a summary under 50 words grows from
           // your own best-matching bullets (ABBYY live, 7 Dec 2026: 30 words).
           try { if (g.cv) g.cv = AiApplyFormat.summary(g.cv, { jobDescription: job.description || job.jdText || '', jobTitle: job.title || '', baseCv: this._ownCvText || '' }).text; } catch (e) { console.warn('[ATS Tailor] AI Apply summary skipped:', e && e.message); }
+          // THE BUTTON TAILORS LIKE THE PAGE DOES (3.13.52). With the engine's
+          // CV restored just above, every pass before it was thrown away,
+          // jobscanFit included: Dataiku's live CV came out at 1,021 words with
+          // the engine's summary, the base bullets ("six hours", "Build and
+          // own") and no ad skills. The same last steps as auto-tailoring
+          // (content.js) run here: the ad's skills, the kept sections, then
+          // jobscanFit, before the letter is built from this CV.
+          if (engineCv && g.cv) {
+            const jdT = job.description || job.jdText || '';
+            try { if (CvPolish.adPhrases) g.cv = CvPolish.adPhrases(g.cv, { posting: jdT, company: this._employerName() }).text; } catch (e) {}
+            try { if (AiApplyFormat.keepSections) g.cv = AiApplyFormat.keepSections(g.cv, typeof p.base_cv === 'string' ? p.base_cv : ''); } catch (e) {}
+            try { if (CvPolish.jobscanFit) g.cv = CvPolish.jobscanFit(g.cv, { posting: jdT, jobTitle: job.title || '', company: this._employerName(), address: p.address || '' }).text; } catch (e) { console.warn('[ATS Tailor] jobscanFit skipped:', e && e.message); }
+            g.engineCv = g.cv;
+          }
           try {
             // NO LETTER FROM THE SERVICE (Primark, SmartRecruiters, 13 Dec
             // 2026: tailoredCoverLetter came back empty) is no reason to
