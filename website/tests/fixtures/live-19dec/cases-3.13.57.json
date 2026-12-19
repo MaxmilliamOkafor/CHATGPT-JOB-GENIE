@@ -1,82 +1,102 @@
 [
- {
-  "input": "scaleai-input-3.13.57.txt",
-  "jd": "scaleai-senior-applied-ai-engineer.txt",
-  "jobTitle": "Senior Applied AI Engineer",
-  "company": "Scale AI",
-  "expected": "scaleai-expected-3.13.59.txt",
-  "excluded": [
-   "Hiring"
-  ]
- },
- {
-  "input": "rubrik-input-3.13.57.txt",
-  "jd": "rubrik-global-solutions-architect-cloud.txt",
-  "jobTitle": "Global Solutions Architect - Cloud",
-  "company": "Rubrik",
-  "expected": "rubrik-expected-3.13.59.txt",
-  "excluded": [
-   "Hiring"
-  ]
- },
- {
-  "input": "rubrik-live-input-3.13.57.txt",
-  "jd": "rubrik-global-solutions-architect-cloud.txt",
-  "jobTitle": "Global Solutions Architect - Cloud",
-  "company": "Rubrik",
-  "expected": "rubrik-live-expected-3.13.59.txt",
-  "excluded": [
-   "Hiring"
-  ]
- },
- {
-  "input": "carta-input-3.13.57.txt",
-  "jd": "carta-senior-software-engineer-ii.txt",
-  "jobTitle": "Senior Software Engineer II, London",
-  "company": "Carta",
-  "expected": "carta-expected-3.13.59.txt",
-  "excluded": [
-   "Hiring"
-  ]
- },
- {
-  "input": "zscaler-input-3.13.57.txt",
-  "jd": "zscaler-sales-engineer-uk.txt",
-  "jobTitle": "Sales Engineer - UK",
-  "company": "Zscaler",
-  "expected": "zscaler-expected-3.13.59.txt",
-  "excluded": [
-   "Hiring"
-  ]
- },
- {
-  "input": "tripadvisor-input-3.13.57.txt",
-  "jd": "tripadvisor-senior-ml-scientist.txt",
-  "jobTitle": "Senior Machine Learning Scientist (Viator)",
-  "company": "Tripadvisor",
-  "expected": "tripadvisor-expected-3.13.59.txt",
-  "excluded": [
-   "Hiring"
-  ]
- },
- {
-  "input": "connectwise-input-3.13.57.txt",
-  "jd": "connectwise-technical-support-engineer.txt",
-  "jobTitle": "Technical Support Engineer",
-  "company": "ConnectWise",
-  "expected": "connectwise-expected-3.13.57.txt",
-  "excluded": [
-   "Hiring"
-  ]
- },
- {
-  "input": "gocardless-input-3.13.57.txt",
-  "jd": "gocardless-data-science-manager.txt",
-  "jobTitle": "Data Science Manager",
-  "company": "GoCardless",
-  "expected": "gocardless-expected-3.13.59.txt",
-  "excluded": [
-   "Hiring"
-  ]
- }
+  {
+    "input": "scaleai-input-3.13.57.txt",
+    "jd": "scaleai-senior-applied-ai-engineer.txt",
+    "jobTitle": "Senior Applied AI Engineer",
+    "company": "Scale AI",
+    "expected": "scaleai-expected-3.13.59.txt",
+    "excluded": [
+      "Hiring"
+    ]
+  },
+  {
+    "input": "rubrik-input-3.13.57.txt",
+    "jd": "rubrik-global-solutions-architect-cloud.txt",
+    "jobTitle": "Global Solutions Architect - Cloud",
+    "company": "Rubrik",
+    "expected": "rubrik-expected-3.13.59.txt",
+    "excluded": [
+      "Hiring"
+    ]
+  },
+  {
+    "input": "rubrik-live-input-3.13.57.txt",
+    "jd": "rubrik-global-solutions-architect-cloud.txt",
+    "jobTitle": "Global Solutions Architect - Cloud",
+    "company": "Rubrik",
+    "expected": "rubrik-live-expected-3.13.59.txt",
+    "excluded": [
+      "Hiring"
+    ]
+  },
+  {
+    "input": "carta-input-3.13.57.txt",
+    "jd": "carta-senior-software-engineer-ii.txt",
+    "jobTitle": "Senior Software Engineer II, London",
+    "company": "Carta",
+    "expected": "carta-expected-3.13.59.txt",
+    "excluded": [
+      "Hiring"
+    ]
+  },
+  {
+    "input": "zscaler-input-3.13.57.txt",
+    "jd": "zscaler-sales-engineer-uk.txt",
+    "jobTitle": "Sales Engineer - UK",
+    "company": "Zscaler",
+    "expected": "zscaler-expected-3.13.59.txt",
+    "excluded": [
+      "Hiring"
+    ]
+  },
+  {
+    "input": "tripadvisor-input-3.13.57.txt",
+    "jd": "tripadvisor-senior-ml-scientist.txt",
+    "jobTitle": "Senior Machine Learning Scientist (Viator)",
+    "company": "Tripadvisor",
+    "expected": "tripadvisor-expected-3.13.59.txt",
+    "excluded": [
+      "Hiring"
+    ]
+  },
+  {
+    "input": "connectwise-input-3.13.57.txt",
+    "jd": "connectwise-technical-support-engineer.txt",
+    "jobTitle": "Technical Support Engineer",
+    "company": "ConnectWise",
+    "expected": "connectwise-expected-3.13.57.txt",
+    "excluded": [
+      "Hiring"
+    ]
+  },
+  {
+    "input": "gocardless-input-3.13.57.txt",
+    "jd": "gocardless-data-science-manager.txt",
+    "jobTitle": "Data Science Manager",
+    "company": "GoCardless",
+    "expected": "gocardless-expected-3.13.59.txt",
+    "excluded": [
+      "Hiring"
+    ]
+  },
+  {
+    "input": "klaviyo-input-3.13.57.txt",
+    "jd": "klaviyo-software-engineer-ii-sms-international.txt",
+    "jobTitle": "Software Engineer II - SMS International",
+    "company": "Klaviyo",
+    "expected": "klaviyo-expected-3.13.60.txt",
+    "excluded": [
+      "Hiring"
+    ]
+  },
+  {
+    "input": "airbnb-input-3.13.57.txt",
+    "jd": "airbnb-staff-software-engineer-hosting-services.txt",
+    "jobTitle": "Staff Software Engineer - Hosting Services",
+    "company": "Airbnb",
+    "expected": "airbnb-expected-3.13.60.txt",
+    "excluded": [
+      "Hiring"
+    ]
+  }
 ]

@@ -59,7 +59,10 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
       // is a heading, not the Make automation tool.
       const e = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const asName = new RegExp('(?:(?:^|\\s)[a-z][a-z-]*\\s+|[,(/:]\\s*)' + e + '(?![A-Za-z0-9+#])', 'm');
-      if (!asName.test(ad)) continue;
+      // A tool list written as a bullet ("- Python, Django, Go, React", Klaviyo,
+      // 19 Dec 2026) names its first tool at the line's start (3.13.60).
+      const inList = new RegExp('^\\s*[-\u2022*\u25cf\u25aa]\\s*' + e + ',\\s*[A-Z]', 'm');
+      if (!asName.test(ad) && !inList.test(ad)) continue;
       if (firm && label.toLowerCase() === firm) continue;
       // Every mention in a sentence about the company: not a job skill.
       const sentences = ad.split(/(?<=[.!?])\s+|\n+/).filter((x) => new RegExp('(?:^|[^A-Za-z0-9])' + e + '(?![A-Za-z0-9+#])').test(x));
@@ -319,6 +322,28 @@ const JF_THEMES = [
     return best;
   }
   const JF_PAST = { own: 'owned', manage: 'managed', maintain: 'maintained', operate: 'operated', support: 'supported', run: 'ran', lead: 'led' };
+  // An engineering ad that names no tools ("Staff Software Engineer - Hosting
+  // Services", Airbnb, 19 Dec 2026) left the opener at "Software Engineer with
+  // 9+ years of experience at Meta, ...": nothing of the job. It names the
+  // ad's main kinds of work, most named first, that his jobs' bullets show
+  // (3.13.60). Never beside a "working with" list.
+  const JF_AREAS = [
+    ['backend systems', /\bback[- ]?end\b/gi, /\bback[- ]?end\b/i],
+    ['APIs', /\bAPIs?\b/g, /\bAPIs?\b|\bREST\b|GraphQL|\bendpoints?\b/],
+    ['distributed systems', /\bdistributed (?:systems?|services|architectures?)\b/gi, /\bdistributed\b|\bmicroservices?\b/i],
+    ['data pipelines', /\bdata pipelines?\b/gi, /\b(?:data|etl|elt|spark|pyspark|presto|streaming)\b[^.\n]{0,20}\bpipelines?\b/i],
+    ['microservices', /\bmicroservices?\b/gi, /\bmicroservices?\b/i],
+    ['cloud infrastructure', /\bcloud infrastructure\b/gi, /\b(?:AWS|Azure|GCP|EKS|Terraform)\b/],
+  ];
+  function jfOpenerAreas(sum, ad, bul, adTitle) {
+    if (!/\b(?:engineer|developer|architect|programmer)\b/i.test(String(adTitle || ''))) return sum;
+    if (/, (?:working with|building) [^.]+\./.test(sum.split(/(?<=\.)\s+/)[0] || '')) return sum;
+    const hits = JF_AREAS.map(([label, adRe, workRe], n) => ({ label, c: (String(ad).match(adRe) || []).length, n, ok: workRe.test(bul) }))
+      .filter((x) => x.c >= 2 && x.ok).sort((a, b) => b.c - a.c || a.n - b.n).slice(0, 3).map((x) => x.label);
+    if (!hits.length) return sum;
+    const join = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
+    return sum.replace(/^([^.]*?years? of experience at [^.]*?)\./, (m0, a) => a + ', building ' + join(hits) + '.');
+  }
   // "<current title> with N+ years of experience at A, B and C, working with
   // Python, SQL and Tableau." from the role lines ("Meta<TAB>Dublin" / title /
   // "Jan 2023 - Present", or "Title | Employer 01/2023 – Present").
@@ -787,7 +812,9 @@ const JF_THEMES = [
           // One role in two spellings is one role: "Fullstack Software Engineer
           // and Fullstack Engineer", "GenAI Engineer and Generative AI Engineer"
           // (Dataiku, 3.13.52).
-          const wordsOf = (t) => t.toLowerCase().replace(/\bgen ?ai\b/g, 'generative ai').replace(/\bfull[- ]stack\b/g, 'fullstack').replace(/\bback[- ]end\b/g, 'backend').replace(/\bfront[- ]end\b/g, 'frontend').split(/[^a-z0-9+#]+/).filter(Boolean);
+          // A level is no other role: "Software Engineer II and Fullstack Software
+          // Engineer" (Klaviyo, 19 Dec 2026) is one role, the body's fuller name (3.13.60).
+          const wordsOf = (t) => t.toLowerCase().replace(/\bgen ?ai\b/g, 'generative ai').replace(/\bfull[- ]stack\b/g, 'fullstack').replace(/\bback[- ]end\b/g, 'backend').replace(/\bfront[- ]end\b/g, 'frontend').split(/[^a-z0-9+#]+/).filter((w) => w && !/^(?:i{1,3}|iv|[1-4])$/.test(w));
           const within = (a, b) => wordsOf(a).every((w) => wordsOf(b).includes(w));
           const same = alt && (within(alt, lead) || within(lead, alt));
           if (alt && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(lead) && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(adTitle) && JF_HELD.some((pair) => pair[0].test(alt) && jfBacked(pair, heldTitles))) {
@@ -880,6 +907,12 @@ const JF_THEMES = [
         // (17 Dec 2026): the tools are the ad's, most named first, and only
         // ones his bullets show at work.
         sum = jfWorkingWith(sum, ad, o.company, lines);
+        {
+          let secA = '';
+          const isHeadA = (l) => JF_HEAD.test(String(l || '').trim()) && !/\d{4}/.test(l) && String(l).trim().split(/\s+/).length <= 5;
+          const bulA = lines.filter((l) => { if (isHeadA(l)) secA = l.trim(); return JF_BUL.test(l) && /EXPERIENCE|EMPLOYMENT|WORK HISTORY/i.test(secA); }).join('\n');
+          sum = jfOpenerAreas(sum, ad, bulA, adTitle);
+        }
         // The proof sentence is the work closest to this ad: the dementia
         // product led a Customer Success Manager CV (Stripe, 17 Dec 2026).
         {

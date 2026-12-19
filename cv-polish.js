@@ -1189,7 +1189,10 @@
       // is a heading, not the Make automation tool.
       const e = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const asName = new RegExp('(?:(?:^|\\s)[a-z][a-z-]*\\s+|[,(/:]\\s*)' + e + '(?![A-Za-z0-9+#])', 'm');
-      if (!asName.test(ad)) continue;
+      // A tool list written as a bullet ("- Python, Django, Go, React", Klaviyo,
+      // 19 Dec 2026) names its first tool at the line's start (3.13.60).
+      const inList = new RegExp('^\\s*[-\u2022*\u25cf\u25aa]\\s*' + e + ',\\s*[A-Z]', 'm');
+      if (!asName.test(ad) && !inList.test(ad)) continue;
       if (firm && label.toLowerCase() === firm) continue;
       // Every mention in a sentence about the company: not a job skill.
       const sentences = ad.split(/(?<=[.!?])\s+|\n+/).filter((x) => new RegExp('(?:^|[^A-Za-z0-9])' + e + '(?![A-Za-z0-9+#])').test(x));
@@ -4760,6 +4763,28 @@
   // perks, languages and plain traits are left out.
   const JF_PROPER = { azure: 'Azure', microsoft: 'Microsoft', excel: 'Excel', ms: 'MS', github: 'GitHub', gitlab: 'GitLab', javascript: 'JavaScript', typescript: 'TypeScript', graphql: 'GraphQL', numpy: 'NumPy', pandas: 'pandas', rails: 'Rails', ruby: 'Ruby', 'c/c++': 'C/C++', sql: 'SQL', ai: 'AI', api: 'API', apis: 'APIs', rest: 'REST', ci: 'CI', 'ci/cd': 'CI/CD', aws: 'AWS', google: 'Google', 'node.js': 'Node.js', mlops: 'MLOps', 'scikit-learn': 'scikit-learn', saas: 'SaaS', 'go-to-market': 'Go-to-market', crm: 'CRM', b2b: 'B2B', b2c: 'B2C', llms: 'LLMs', nlp: 'NLP', iso: 'ISO', poc: 'PoC', pocs: 'PoCs', gtm: 'GTM', grc: 'GRC', ldap: 'LDAP', ssl: 'SSL', mcp: 'MCP', ui: 'UI', elasticsearch: 'Elasticsearch', salesforce: 'Salesforce', snowflake: 'Snowflake', tableau: 'Tableau', looker: 'Looker', redshift: 'Redshift', spark: 'Spark', hive: 'Hive', git: 'Git', python: 'Python', java: 'Java', french: 'French', 'a/b': 'A/B' };
   const JF_VOCAB = ["A/B Testing", "Ability to collaborate", "Ability to delegate", "Ability to lead", "Ability to work independently", "Able to prioritize", "Access control", "Access management", "Account Management", "Account Strategy", "Account-based marketing", "Accounting practices", "Accounting systems", "Accounts Receivable", "Adaptable", "Advanced analytics", "Advanced sql skills", "Advocacy", "Algorithms", "Analytical", "Analytics", "Analytics Engineering", "Analytics Tools", "API", "Articulate", "Artificial intelligence", "Attention to Detail", "Audit trails", "Automated Testing", "Automation", "AWS", "B2B", "B2C", "Best practice", "Bilingual", "Billing", "Brainstorming", "Build relationships", "Building teams", "Business analysis", "Business Analytics", "Business case", "Business intelligence", "Business leadership", "Business Requirements", "Business reviews", "Business strategy", "C/c++", "CI/CD", "Client interaction", "Cloud architecture", "Cloud hosting", "Cloud infrastructure", "Coach", "Coachable", "CloudFormation", "Code review", "Coding", "Collaboration", "Collaboration skills", "Collaborative", "Commercial acumen", "Committed", "Communication", "Communication skills", "Competitive landscape", "Computer systems", "Confidentiality", "Consistent", "Consulting", "Contact center", "Creative", "Creative problem solver", "Creativity", "Credit risk", "Critical thinker", "Critical thinking skills", "CRM", "Cross-functional collaboration", "Cross-functional team", "Customer focus", "Customer Needs", "Customer Success", "Customer-centric", "Customer-facing", "Cybersecurity", "Data analysis", "Data analytics", "Data Engineering", "Data governance", "Data Infrastructure", "Data integrity", "Data manipulation", "Data Modeling", "Data processing", "Data processing systems", "Data protection", "Data quality", "Data science", "Data security", "Data Structures", "Data warehouse", "Data warehousing", "Data-driven", "Database Programming", "Database technologies", "Deal pricing", "Debugging", "Decision making", "Deep learning", "Demand generation", "Demonstrations", "Dependable", "Design patterns", "Design templates", "Detail-oriented", "Digital content", "Digital engagement", "Distributed Systems", "Django", "Documentation", "Domain knowledge", "Educate customers", "Effective communication", "Elasticsearch", "Emerging technologies", "Empathy", "Encryption", "Engineering practices", "Entrepreneurial", "Excellent written communication", "Exercise sound judgment", "Experiments", "Exploratory data analysis", "Failure modes", "Feasibility", "Feature engineering", "Finance reporting", "Fintech", "Forecasts", "Full Stack", "Git", "Github", "Go-To-Market", "Google analytics", "Graphql", "GRC", "Growth mindset", "GTM", "Highly competitive", "Hive", "Honest", "Identify trends", "Identifying opportunities", "Incident response", "Independent thinker", "Instrumentation", "Integration patterns", "Intellectual property", "Interacting with customers", "Internal controls", "Interpersonal skills", "Java", "Knowledge base", "Javascript", "KYC", "Large Language Models", "Large scale distributed systems", "LDAP", "Leadership", "Leadership skills", "Licensing", "Listening", "LLMs", "Localization", "Looker", "Machine learning", "Manage a team", "Manage multiple projects", "Management consulting", "MCP", "Mentoring", "Mentorship", "Meticulous", "Microsoft azure", "Mlops", "Ms excel", "Network security", "Neural networks", "NLP", "Node.js", "Numpy", "Operational excellence", "Operational Support", "Organizational skills", "Outreach", "Pandas", "Patience", "Performance tuning", "Persistence", "Personal connection", "Platform Engineering", "Playbooks", "POCs", "Positive attitude", "Postgres", "Pragmatic", "Pre-sales", "Predictive analytics", "Predictive models", "Presentation Skills", "Pricing", "Prioritization", "Prioritizing", "Problem solver", "Problem-solving skills", "Process automation", "Procurement", "Product adoption", "Product demonstrations", "Product Operations", "Product usage", "Production environment", "Production Support", "Production systems", "Professional services", "Programming languages", "Programming skills", "Project Management", "Project methodology", "Provide guidance", "Public cloud", "Python", "Quoting", "Reconciliation", "Recruitment", "Redshift", "Reinforcement learning", "Relational Database", "Relationship management", "Reliability", "Research", "Researching", "Resilient", "Resolve issues", "REST APIs", "Revenue Operations", "Revenue recognition principles", "Risk Assessment", "Risk mitigation", "Root cause analysis", "Ruby on rails", "SaaS", "Sales", "Sales engineering", "Sales Operations", "Sales presentations", "Sales techniques", "Salesforce", "Scalability", "Scheduling", "Scikit-learn", "Scripting", "Security", "Semi-structured data", "Snowflake", "Social Impact", "Software Development", "Software engineering", "Software sales", "Solution design", "Solutions Architecture", "Solve complex problems", "Solving Problems", "Sound judgement", "Spark", "SQL", "Sql queries", "SSL", "Statistical analysis", "Statistical modeling", "Statistics", "Storyteller", "Strategic thinker", "Streaming technologies", "Strong problem-solving skills", "Supportive", "System architecture", "Systems analysis", "Tableau", "Technical account management", "Technical documentation", "Technical evaluation", "Technical experience", "Technical fluency", "Technical frameworks", "Technical Projects", "Technical specs", "Technical support", "Telemetry", "Territory planning", "Time management skills", "Troubleshoot", "Troubleshoot issues", "Troubleshooting", "Typescript", "User research", "User stories", "Verbal and written communication skills", "Verbal communication skills", "Version control", "Version Control Systems", "Warehousing", "Web Applications", "Willingness to learn", "Work autonomously", "Work cross-functionally", "Work Independently", "Work management", "Workflow software", "Written and oral communication skills", "Written and verbal communication", "Written Communication", "Written communication skills"];
+  // An engineering ad that names no tools ("Staff Software Engineer - Hosting
+  // Services", Airbnb, 19 Dec 2026) left the opener at "Software Engineer with
+  // 9+ years of experience at Meta, ...": nothing of the job. It names the
+  // ad's main kinds of work, most named first, that his jobs' bullets show
+  // (3.13.60). Never beside a "working with" list.
+  const JF_AREAS = [
+    ['backend systems', /\bback[- ]?end\b/gi, /\bback[- ]?end\b/i],
+    ['APIs', /\bAPIs?\b/g, /\bAPIs?\b|\bREST\b|GraphQL|\bendpoints?\b/],
+    ['distributed systems', /\bdistributed (?:systems?|services|architectures?)\b/gi, /\bdistributed\b|\bmicroservices?\b/i],
+    ['data pipelines', /\bdata pipelines?\b/gi, /\b(?:data|etl|elt|spark|pyspark|presto|streaming)\b[^.\n]{0,20}\bpipelines?\b/i],
+    ['microservices', /\bmicroservices?\b/gi, /\bmicroservices?\b/i],
+    ['cloud infrastructure', /\bcloud infrastructure\b/gi, /\b(?:AWS|Azure|GCP|EKS|Terraform)\b/],
+  ];
+  function jfOpenerAreas(sum, ad, bul, adTitle) {
+    if (!/\b(?:engineer|developer|architect|programmer)\b/i.test(String(adTitle || ''))) return sum;
+    if (/, (?:working with|building) [^.]+\./.test(sum.split(/(?<=\.)\s+/)[0] || '')) return sum;
+    const hits = JF_AREAS.map(([label, adRe, workRe], n) => ({ label, c: (String(ad).match(adRe) || []).length, n, ok: workRe.test(bul) }))
+      .filter((x) => x.c >= 2 && x.ok).sort((a, b) => b.c - a.c || a.n - b.n).slice(0, 3).map((x) => x.label);
+    if (!hits.length) return sum;
+    const join = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
+    return sum.replace(/^([^.]*?years? of experience at [^.]*?)\./, (m0, a) => a + ', building ' + join(hits) + '.');
+  }
   // "<current title> with N+ years of experience at A, B and C, working with
   // Python, SQL and Tableau." from the role lines ("Meta<TAB>Dublin" / title /
   // "Jan 2023 - Present", or "Title | Employer 01/2023 – Present").
@@ -5111,7 +5136,9 @@ const JF_THEMES = [
           // One role in two spellings is one role: "Fullstack Software Engineer
           // and Fullstack Engineer", "GenAI Engineer and Generative AI Engineer"
           // (Dataiku, 3.13.52).
-          const wordsOf = (t) => t.toLowerCase().replace(/\bgen ?ai\b/g, 'generative ai').replace(/\bfull[- ]stack\b/g, 'fullstack').replace(/\bback[- ]end\b/g, 'backend').replace(/\bfront[- ]end\b/g, 'frontend').split(/[^a-z0-9+#]+/).filter(Boolean);
+          // A level is no other role: "Software Engineer II and Fullstack Software
+          // Engineer" (Klaviyo, 19 Dec 2026) is one role, the body's fuller name (3.13.60).
+          const wordsOf = (t) => t.toLowerCase().replace(/\bgen ?ai\b/g, 'generative ai').replace(/\bfull[- ]stack\b/g, 'fullstack').replace(/\bback[- ]end\b/g, 'backend').replace(/\bfront[- ]end\b/g, 'frontend').split(/[^a-z0-9+#]+/).filter((w) => w && !/^(?:i{1,3}|iv|[1-4])$/.test(w));
           const within = (a, b) => wordsOf(a).every((w) => wordsOf(b).includes(w));
           const same = alt && (within(alt, lead) || within(lead, alt));
           if (alt && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(lead) && !new RegExp('\\b' + jfEsc(alt) + '\\b', 'i').test(adTitle) && JF_HELD.some(([re]) => re.test(alt))) {
@@ -5252,6 +5279,10 @@ const JF_THEMES = [
           else if (!tl.length && nowW && !nowAd) {
             sum = sum.replace(/, working with [^.]+\./, '.');
             changes.push('no tools the ad never names');
+          }
+          {
+            const s3 = jfOpenerAreas(sum, ad, bul, adTitle);
+            if (s3 !== sum) { sum = s3; changes.push('opener names the ad work he did'); }
           }
         }
         // The proof sentence is the work closest to this ad: the dementia

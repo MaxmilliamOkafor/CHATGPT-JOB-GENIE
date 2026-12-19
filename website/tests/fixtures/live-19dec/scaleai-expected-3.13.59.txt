@@ -3,7 +3,7 @@ Senior Applied AI Engineer
 Lucan, Co. Dublin, Ireland  |  +353 87 426 1508  |  maxokafordev@gmail.com  |  linkedin.com/in/maxokafor  |  github.com/MaxmilliamOkafor  |  maxmilliamlabs-ai.web.app
 
 PROFESSIONAL SUMMARY
-Senior Applied AI Engineer with 9+ years of experience at Meta, Solim Health, Accenture and Citi. Designed and implemented AI and NLP systems for early dementia detection, enabling timely clinician intervention.
+Senior Applied AI Engineer with 9+ years of experience at Meta, Solim Health, Accenture and Citi, building backend systems. Designed and implemented AI and NLP systems for early dementia detection, enabling timely clinician intervention.
 
 PROFESSIONAL EXPERIENCE
 Meta	Dublin, Ireland
