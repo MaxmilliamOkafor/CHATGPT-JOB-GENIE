@@ -1217,6 +1217,29 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
+  // ============ A GREENHOUSE/LEVER FORM ON A CAREERS SITE (19 Dec 2026) ============
+  // careers-site-form.js found one (Rubrik draws Greenhouse's form in its own
+  // page): the page script goes in that frame as it would on greenhouse.io,
+  // only when "Tailor automatically" is on and never twice.
+  if (message.action === 'JG_CAREERS_SITE_FORM') {
+    const tabId = sender && sender.tab && sender.tab.id;
+    const frameId = (sender && sender.frameId) || 0;
+    if (!tabId || _isAutofillBlockedUrl(sender.tab.url || '')) { sendResponse({ ok: false, reason: 'not-here' }); return true; }
+    (async () => {
+      const st = await new Promise((r) => chrome.storage.local.get(['autoTriggerEnabled'], r));
+      if (st && st.autoTriggerEnabled === false) return sendResponse({ ok: false, reason: 'auto-tailor-off' });
+      const target = { tabId, frameIds: [frameId] };
+      const there = await chrome.scripting.executeScript({ target, func: () => !!window.__JG_CONTENT__ });
+      if (there && there[0] && there[0].result) return sendResponse({ ok: true, already: true });
+      const cs = (chrome.runtime.getManifest().content_scripts || []).find((c) => (c.js || []).indexOf('content.js') !== -1);
+      if (!cs) return sendResponse({ ok: false, reason: 'no-bundle' });
+      if (cs.css && cs.css.length) { try { await chrome.scripting.insertCSS({ target, files: cs.css }); } catch (e) {} }
+      await chrome.scripting.executeScript({ target, files: cs.js });
+      sendResponse({ ok: true, injected: cs.js.length });
+    })().catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+    return true;
+  }
+
   // ============ AI PAGE AUTOFILL INJECTION (Jobright v1.5.4 engine) ============
   if (message.action === 'JG_AUTOFILL_INJECT') {
     // From a page, its own tab; from the popup (after tailoring), the

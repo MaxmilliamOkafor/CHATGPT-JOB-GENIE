@@ -259,7 +259,8 @@
     // held a 50% reading down.
     ['Payroll', 'Global Payroll', 'Payroll Operations', 'Payroll Management',
       'Payroll Delivery', 'Payroll Processing', 'Payroll Administration'],
-    ['Multi-country', 'Multi Country', 'Multinational', 'Cross-border', 'International'],
+    // Not "International": a team's name ("International Fund Administration", Carta 19 Dec 2026).
+    ['Multi-country', 'Multi Country', 'Multinational', 'Cross-border'],
     ['HRIS', 'HR Information System', 'Core HR'],
     ['Benefits Administration', 'Benefits'], ['Compensation', 'Comp & Ben', 'Total Rewards'],
     ['Time and Attendance', 'Timekeeping'],
@@ -960,6 +961,9 @@
         const after = haystack.slice(match.index + match[0].length, match.index + match[0].length + 60);
         // "Go-Live support" and "go-to-market" are not the Go language
         // (Elite Technology, 5 Nov); "Go-based tooling" and "in Go" are.
+        // "excels at rapid prototyping" is the verb, not Microsoft Excel
+        // (Tripadvisor, 19 Dec 2026).
+        if (/^excel/i.test(match[0]) && (/^excels$/.test(match[0]) || (/^excel/.test(match[0]) && /^\s+(?:at|in|on|with|when|under|across)\b/i.test(after)) || /^Excels\s+(?:at|in)\b/.test(match[0] + after))) continue;
         if (/^go$/i.test(match[0]) && /^[\s-]+(?:live|to\b|getter|ahead|forward|back\b|out\b|over\b|through|with\b|beyond|above)/i.test(after)) continue;
         const negatedNoun = negativeBefore.test(scope)
           && /^\s*(?:experience|knowledge|exposure|proficiency|familiarity|background)\b/i.test(after);
@@ -1640,7 +1644,9 @@
   const _NOT_THE_JOB = new RegExp([
     // "About <anything>" is the company pitch -- "About us", "About
     // Extenteam" -- EXCEPT when it is about the job itself.
-    '^about\\b(?!\\s+(?:the\\s+)?(?:role|job|position|opportunity|team|work))',
+    // "About You" is the candidate list, not the pitch: Carta put Python,
+    // Django, React, Postgres and Kafka under it (19 Dec 2026).
+    '^about\\b(?!\\s+(?:the\\s+)?(?:role|job|position|opportunity|team|work|you\\b|yourself|the candidate|the ideal|the person))',
     'who we are', 'our (?:story|values|mission|culture|team)',
     'core values', 'company (?:overview|profile)', 'why (?:join|work|us)', 'life at',
     'benefits', 'perks', 'what we offer', 'compensation( and benefits)?', 'the package',

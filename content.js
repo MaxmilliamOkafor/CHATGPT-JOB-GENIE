@@ -12,6 +12,11 @@ var JD_MAX_CHARS = 20000;
 (function() {
   'use strict';
 
+  // Loaded once per page: careers-site-form.js may load it on a careers site
+  // that draws a Greenhouse form itself (Rubrik, 19 Dec 2026).
+  if (window.__JG_CONTENT__) return;
+  window.__JG_CONTENT__ = true;
+
   console.log('[Job Genie] v3.1.0 loaded on:', window.location.hostname);
   console.log('[Job Genie] Features: Auto-Trigger | Professional PDF | Smart Parser | Cover Letter | Location Strategy');
 
@@ -212,6 +217,12 @@ var JD_MAX_CHARS = 20000;
     if (ATS_ONLY_HOSTS.some((h) => normalizedHost === h || normalizedHost.endsWith(`.${h}`))) {
       return true;
     }
+
+    // An employer's careers site that draws a Greenhouse or Lever form in
+    // its own page (Rubrik, 19 Dec 2026): careers-site-form.js found it.
+    try {
+      if (window.JGCareersSiteForm && window.JGCareersSiteForm.formOf(document)) return true;
+    } catch (e) {}
 
     // Tier 1/2 company domains — only on career/job paths
     if (matchTier1Domain(normalizedHost)) {
@@ -1605,7 +1616,7 @@ var JD_MAX_CHARS = 20000;
     ];
     let rawLocation = '';
     for (const sel of locationSelectors) {
-      const el = document.querySelector(sel);
+      const el = Array.from(document.querySelectorAll(sel)).find((x) => !x.closest('form, fieldset') && !x.querySelector('input, select, textarea, button'));
       if (el?.textContent?.trim()) {
         rawLocation = el.textContent.trim();
         break;
@@ -2800,6 +2811,23 @@ var JD_MAX_CHARS = 20000;
       return '';
     };
 
+    // A job's location, never a form's location QUESTION: on Rubrik's careers
+    // site the Greenhouse field "Location * Locate Me" (later filled with your
+    // own town) was read as where the job is (19 Dec 2026).
+    const notAField = (el) => !(el.closest && el.closest('form, fieldset, [role="form"]')) && !(el.querySelector && el.querySelector('input, select, textarea, button'));
+    const getLocText = (sels) => {
+      for (const sel of sels || []) {
+        try {
+          for (const el of document.querySelectorAll(sel)) {
+            if (!notAField(el)) continue;
+            const val = elementText(el);
+            if (val && /[A-Za-z]/.test(val) && val.length < 160 && !/\blocate me\b|\*\s*$/i.test(val)) return val;
+          }
+        } catch {}
+      }
+      return '';
+    };
+
     const getMeta = (name) =>
       document.querySelector(`meta[name="${name}"]`)?.getAttribute('content') ||
       document.querySelector(`meta[property="${name}"]`)?.getAttribute('content') || '';
@@ -2938,7 +2966,7 @@ var JD_MAX_CHARS = 20000;
       }
     }
 
-    const rawLocation = ld.location || (selectors ? getText(selectors.location) : '');
+    const rawLocation = ld.location || (selectors ? getLocText(selectors.location) : '');
     const location = stripRemoteFromLocation(rawLocation) || rawLocation;
 
     // Whichever source gives the FULLER description wins. JSON-LD is

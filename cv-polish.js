@@ -4722,11 +4722,15 @@
   // Job families his CV backs: [ad title test, his role that backs it].
   const JF_HELD = [
     [/\b(?:software|backend|back-end|platform|full[- ]?stack|data|machine learning|ml|ai|gen ?ai|generative ai|infrastructure|cloud|devops|site reliability|python)\b.*\bengineer/i, 'Software Engineer'],
-    [/\bsolutions?\s+(?:architect|engineer|engineering|consultant)|\barchitect\b|\bpre[- ]?sales\b/i, 'Solutions Architect'],
+    // A Sales Engineer is pre-sales work: his Accenture technical lead on five
+    // pre-sales bids backs it (Zscaler, 19 Dec 2026).
+    [/\bsolutions?\s+(?:architect|engineer|engineering|consultant)|\barchitect\b|\bpre[- ]?sales\b|\bsales\s+engineer(?:ing)?\b/i, 'Solutions Architect'],
     [/\bproduct manager\b|\bproduct management\b|\bproduct owner\b/i, 'AI Product Manager'],
     [/\b(?:data|business|bi|reporting|risk|credit|insights?|analytics)\b.*\banalyst\b|\banalyst\b/i, 'Data Analyst'],
     [/\b(?:data|machine learning|ml|ai|applied)\s+scientist\b/i, 'Software Engineer'],
   ];
+  // Kinds of work the keyword table files with the tools; never "working with" ones.
+  const JF_NOT_TOOL = /^(?:back[- ]?end|front[- ]?end|full[- ]?stack|software engineering|cloud|cloud infrastructure|apis?|automation|observability|reliability|architecture|security|localization|microservices|distributed systems|data pipelines|monitoring|scripting|programming|coding|ci\/cd)$/i;
   function jfOpener(adTitle) {
     let t = String(adTitle || '').replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
     if (!t) return '';
@@ -4894,6 +4898,15 @@ const JF_THEMES = [
       lines[first + 1] = lines[first + 1].replace(headline, adTitle);
       changes.push('headline keeps the territory');
     }
+    // The headline lost the part of the title after a dash upstream
+    // ("Global Solutions Architect" for "Global Solutions Architect - Cloud",
+    // Rubrik live run 19 Dec 2026: Jobscan's job title match failed). The
+    // whole title goes back; places were taken off it above.
+    else if (headline && adTitle.length <= 70 && adTitle.toLowerCase() !== headline.toLowerCase() && adTitle.toLowerCase().startsWith(headline.toLowerCase())
+      && /^\s+[-\u2013\u2014]\s+[A-Za-z0-9]/.test(adTitle.slice(headline.length)) && !/speaking\)?$/i.test(adTitle)) {
+      lines[first + 1] = lines[first + 1].replace(headline, adTitle);
+      changes.push('headline keeps the whole title');
+    }
     // The headline is the ad's title alone: tools appended upstream ("Senior
     // Data Scientist – SQL & Python") go, as the hosted step writes it.
     {
@@ -5051,7 +5064,8 @@ const JF_THEMES = [
           const bul = lines.filter((l) => JF_BUL.test(l)).join('\n');
           const firm = String(o.company || '').trim().toLowerCase();
           // Tools, not fields: "working with Data Science, SQL and Python" (Monzo, 18 Dec 2026).
-          const tl = adTools(ad, o.company).filter((t) => t.toLowerCase() !== firm && !/^(?:AI|ML|GenAI|Git|Excel|Office|Make)$/i.test(t) && (/^\S+$/.test(t) || taxTool(t)) && !/^(?:data science|machine learning|statistics|analytics|data analysis|software engineering|data engineering)$/i.test(t))
+          // A kind of work is not a tool: "working with backend" (Scale AI, 19 Dec 2026).
+          const tl = adTools(ad, o.company).filter((t) => t.toLowerCase() !== firm && !/^(?:AI|ML|GenAI|Git|Excel|Office|Make)$/i.test(t) && !JF_NOT_TOOL.test(t) && (/^\S+$/.test(t) || taxTool(t)) && !/^(?:data science|machine learning|statistics|analytics|data analysis|software engineering|data engineering)$/i.test(t))
             .map((t, n) => ({ t, c: jfCount(ad, t), n })).filter((x) => x.c >= 1 && new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(x.t) + '(?![A-Za-z0-9+#])', 'i').test(bul))
             .sort((a, b) => b.c - a.c || a.n - b.n).slice(0, 3).map((x) => x.t);
           // Only tools his bullets prove: earlier steps may already have put the
@@ -5066,7 +5080,7 @@ const JF_THEMES = [
             if (now0) {
               const adT = new Set(adTools(ad, o.company).map((t) => String(t).toLowerCase()));
               const parts = now0.split(/,\s*|\s+and\s+/).map((w) => w.trim()).filter(Boolean);
-              const kept = parts.filter((w) => !/^(?:AI|ML|GenAI)$/i.test(w) && !JF_FIELD.test(w) && (adT.has(w.toLowerCase()) || taxTool(w)));
+              const kept = parts.filter((w) => !/^(?:AI|ML|GenAI)$/i.test(w) && !JF_FIELD.test(w) && !JF_NOT_TOOL.test(w) && (adT.has(w.toLowerCase()) || taxTool(w)));
               if (kept.length !== parts.length) { sum = kept.length ? sum.replace(/(, working with )([^.]+?)\./, (m0, a) => a + andJoin(kept) + '.') : sum.replace(/, working with [^.]+\./, '.'); changes.push('working with names tools only'); }
             }
           }

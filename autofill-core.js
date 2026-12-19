@@ -2010,7 +2010,15 @@
     // "Have you worked here before" is not "are you employed" -- and a
     // wrong Yes here is a claim about a relationship that can be checked.
     if (/(?:current(?:ly)?|previous(?:ly)?|former(?:ly)?|ever) .{0,24}(?:employee|employed|worked|intern)\b.{0,4}(?:at|for|with|by|of)\b/.test(l)
-        || /(?:employee|worked|intern) (?:at|for|with|of) (?:this|our) (?:company|organi)/.test(l)) {
+        || /(?:employee|worked|intern) (?:at|for|with|of) (?:this|our) (?:company|organi)/.test(l)
+        // "Have you worked for Carta at any other time previously?" (Carta,
+        // 19 Dec 2026): the word "previously" comes after the employer, and
+        // the question was left blank. The employer is named (capitalised),
+        // is this job's, or is "us".
+        || (/\b(?:have|had) you (?:ever |previously |already )?(?:worked|been employed|been an? (?:employee|intern|contractor)|interned) (?:for|at|by) /.test(l)
+          && (/\b(?:worked|employed|employee|intern|contractor|interned) (?:for|at|by) (?:us\b|(?:this|our) (?:company|organi|firm|business|employer))/.test(l)
+            || /\b(?:worked|employed|employee|intern|contractor|interned) (?:for|at|by) [A-Z]/.test(String(question || ''))
+            || (_norm(P._company || '') && l.indexOf(' ' + _norm(P._company)) >= 0)))) {
       const stated = _pref(P.worked_here_before, '');
       if (stated) return stated;
       const exp = P.professional_experience || P.professionalExperience || [];

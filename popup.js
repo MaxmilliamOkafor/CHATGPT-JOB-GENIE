@@ -14029,6 +14029,24 @@ function extractJobInfoFromPageInjected() {
       return '';
     };
 
+    // A job's location, never a form's location QUESTION: on Rubrik's careers
+    // site '[class*="location"]' found the Greenhouse field "Location *
+    // Locate Me" (19 Dec 2026). An element in a form or holding a field is skipped.
+    const locText = (...selectors) => {
+      for (const sel of selectors) {
+        try {
+          for (const el of document.querySelectorAll(sel)) {
+            if (el.closest('form, fieldset, [role="form"]') || el.querySelector('input, select, textarea, button')) continue;
+            const text = (el.textContent || '').replace(/\s+/g, ' ').trim();
+            if (text && text.length < 160 && !/\blocate me\b|\*\s*$/i.test(text)) return text;
+            const attr = !text && el.getAttribute ? String(el.getAttribute('content') || el.getAttribute('alt') || '').trim() : '';
+            if (attr) return attr;
+          }
+        } catch (e) {}
+      }
+      return '';
+    };
+
     // ============ TIER 1-2 COMPANY CAREER SITE SELECTORS (70+) ============
     // Maps domain → { company name, title selectors, description selectors }
     const COMPANY_CAREER_SELECTORS = {
@@ -14584,7 +14602,7 @@ function extractJobInfoFromPageInjected() {
       // Use company-specific selectors
       if (!onAtsHost) {
         result.title = getText(...companyConfig.title);
-        result.location = getText(...companyConfig.location);
+        result.location = locText(...companyConfig.location);
         result.description = getText(...companyConfig.description);
       }
 
@@ -14611,7 +14629,7 @@ function extractJobInfoFromPageInjected() {
         '.job-details-jobs-unified-top-card__company-name',
         '.jobs-unified-top-card__company-name',
         '.topcard__org-name-link', '.topcard__flavor');
-      result.location = getText(
+      result.location = locText(
         '.job-details-jobs-unified-top-card__primary-description-container .tvm__text',
         '.jobs-unified-top-card__bullet',
         '.topcard__flavor--bullet');
@@ -14638,14 +14656,14 @@ function extractJobInfoFromPageInjected() {
     // the posting page and the /apply page both carry it. ---
     else if (!result.title && /(?:^|\.)lever\.co$/i.test(host)) {
       result.title = getText('.posting-headline h2', '.posting-header h2', '[data-qa="posting-name"]', 'h2');
-      result.location = result.location || getText('.posting-categories .location', '.posting-category.location', '.sort-by-location');
+      result.location = result.location || locText('.posting-categories .location', '.posting-category.location', '.sort-by-location');
       result.description = result.description || getText('[data-qa="job-description"]', '.posting-page .content .section-wrapper', '.posting-page .content');
     }
     // --- Greenhouse ---
     else if (!result.title && host.includes('greenhouse')) {
       result.title = getText('h1.app-title', '.job-title h1', 'h1[class*="job"]', '.posting-headline h1', 'h1');
       result.company = result.company || getText('.company-name', '[class*="company"]') || document.querySelector('meta[property="og:site_name"]')?.content || '';
-      result.location = result.location || getText('.location', '[class*="location"]', '.posting-categories .location');
+      result.location = result.location || locText('.location', '[class*="location"]', '.posting-categories .location');
       result.description = result.description || getText('#content', '.content', '.posting-content', '.job-post-content', '[class*="description"]', 'main');
       result.companySource = 'selector';
     }
@@ -14714,7 +14732,7 @@ function extractJobInfoFromPageInjected() {
     else if (!result.title && host.includes('smartrecruiters')) {
       result.title = getText('h1.job-title', 'h1[class*="title"]', 'h1');
       result.company = result.company || getText('.company-name', '[class*="company"]');
-      result.location = result.location || getText('.job-location', '[class*="location"]');
+      result.location = result.location || locText('.job-location', '[class*="location"]');
       result.description = result.description || getText('.job-description', '.job-sections', '[class*="description"]', 'main');
       result.companySource = 'selector';
     }
@@ -14722,7 +14740,7 @@ function extractJobInfoFromPageInjected() {
     else if (!result.title && host.includes('workable')) {
       result.title = getText('h1[data-ui="job-title"]', 'h1');
       result.company = result.company || getText('[data-ui="company-name"]', '.company-name');
-      result.location = result.location || getText('[data-ui="job-location"]', '.job-location');
+      result.location = result.location || locText('[data-ui="job-location"]', '.job-location');
       result.description = result.description || getText('[data-ui="job-description"]', '.job-description', 'main');
       result.companySource = 'selector';
     }
@@ -14732,7 +14750,7 @@ function extractJobInfoFromPageInjected() {
     else if (!result.title && host.includes('teamtailor')) {
       result.title = getText('h1.job-title', 'h1');
       result.company = result.company || getText('.company-name', '[class*="company"]') || document.querySelector('meta[property="og:site_name"]')?.content || '';
-      result.location = result.location || getText('.location', '[class*="location"]');
+      result.location = result.location || locText('.location', '[class*="location"]');
       result.description = result.description || getText('.job-ad-body', '.job-body', '.description', 'main');
       result.companySource = 'selector';
     }
@@ -14740,7 +14758,7 @@ function extractJobInfoFromPageInjected() {
     else if (!result.title && host.includes('icims')) {
       result.title = getText('.iCIMS_Header h1', 'h1.title', 'h1');
       result.company = result.company || getText('.iCIMS_CompanyName', '[class*="company"]');
-      result.location = result.location || getText('.iCIMS_JobLocation', '[class*="location"]');
+      result.location = result.location || locText('.iCIMS_JobLocation', '[class*="location"]');
       result.description = result.description || getText('.iCIMS_JobContent', '.iCIMS_MainWrapper', 'main');
       result.companySource = 'selector';
     }
@@ -14748,7 +14766,7 @@ function extractJobInfoFromPageInjected() {
     else if (!result.title && host.includes('bullhorn')) {
       result.title = getText('h1.job-title', 'h1');
       result.company = result.company || getText('.company-name');
-      result.location = result.location || getText('.job-location', '[class*="location"]');
+      result.location = result.location || locText('.job-location', '[class*="location"]');
       result.description = result.description || getText('.job-description', '.job-details', 'main');
       result.companySource = 'selector';
     }
@@ -14756,21 +14774,21 @@ function extractJobInfoFromPageInjected() {
     // screen-reader heading, "Single Position"; the title is an h2.
     else if (!result.title && /(?:^|\.)eightfold\.ai$/.test(host)) {
       result.title = getText('h2[class*="position-title"]', '[class*="position-title"]');
-      result.location = result.location || getText('[class*="position-location"]');
+      result.location = result.location || locText('[class*="position-location"]');
       result.description = result.description || getText('#job-description-container', '[class*="job-description"]');
       result.companySource = result.companySource || 'selector';
     }
     // --- UKG Pro Recruiting --- (verified live 2026-11-09)
     else if (!result.title && /(?:^|\.)(?:ultipro\.com|ukg\.net)$/.test(host)) {
       result.title = getText('[data-automation="opportunity-title"]', 'h1');
-      result.location = result.location || getText('[data-automation="city-state-zip-country-label"]', '[data-automation="physical-location"]');
+      result.location = result.location || locText('[data-automation="city-state-zip-country-label"]', '[data-automation="physical-location"]');
       result.description = result.description || getText('[data-automation="job-description"]');
       result.companySource = result.companySource || 'selector';
     }
     // --- ClearCompany --- (verified live 2026-11-09)
     else if (!result.title && /(?:^|\.)(?:clearcompany\.com|hrmdirect\.com)$/.test(host)) {
       result.title = getText('h1.ccs-job-description-title', 'h1');
-      result.location = result.location || getText('.ccs-job-description-meta-field-value-custom');
+      result.location = result.location || locText('.ccs-job-description-meta-field-value-custom');
       result.description = result.description || getText('.ccs-job-description-text', '.ccs-job-description-body-card');
       // "Asylee Outreach Project Intern at HIAS Inc": the page title names
       // the employer; the "at" rule further down reads it.
@@ -14797,7 +14815,7 @@ function extractJobInfoFromPageInjected() {
       // document.title fallback still runs further down.
       result.title = getText('h1');
       result.company = result.company || document.querySelector('meta[property="og:site_name"]')?.content || '';
-      result.location = result.location || getText('[class*="location"]', '[data-testid*="location"]');
+      result.location = result.location || locText('[class*="location"]', '[data-testid*="location"]');
       result.description = result.description || getText('main', 'article', '[class*="description"]', '#content', '[role="main"]');
       result.companySource = 'auto';
     }
