@@ -582,7 +582,7 @@ describe('18 December third follow-up: the summary always opens and proves', () 
   });
 
   test('the Jobscan list has 307 names, the five new ones among them', () => {
-    expect(JOBSCAN_VOCAB.length).toBe(307);
+    expect(JOBSCAN_VOCAB.length).toBe(324);
     for (const n of ['Technical account management', 'Risk mitigation', 'Cybersecurity', 'Contact center', 'Warehousing']) expect(JOBSCAN_VOCAB).toContain(n);
   });
 
@@ -768,7 +768,7 @@ describe('18 December fifth follow-up: the proof sentence is the work the job is
     ['vercel-input-3.13.50', 'vercel-expected-3.13.53', 'vercel-senior-deal-desk-emea', 'Senior Deal Desk Analyst, EMEA'],
     ['pagerduty-input-3.13.50', 'pagerduty-expected-3.13.53', 'pagerduty-principal-csm', 'Principal Customer Success Manager'],
     ['asana-input-3.13.50', 'asana-expected-3.13.53', 'asana-solutions-architect', 'Solutions Architect'],
-    ['stripe-backend-input-3.13.50', 'stripe-backend-expected-3.13.53', 'stripe-backend-core-technology', 'Backend Engineer, Core Technology'],
+    ['stripe-backend-input-3.13.50', 'stripe-backend-expected-3.13.57', 'stripe-backend-core-technology', 'Backend Engineer, Core Technology'],
     ['anthropic-input-3.13.50', 'anthropic-expected-3.13.53', 'anthropic-applied-ai-architect', 'Applied AI Architect, Industries'],
   ] as const;
 
@@ -908,12 +908,12 @@ describe('18 December sixth follow-up: whole CVs equal the extension (3.13.53 fi
     ['vercel-input-3.13.50', 'vercel-expected-3.13.53', 'vercel-senior-deal-desk-emea', 'Senior Deal Desk Analyst, EMEA', 'Vercel'],
     ['pagerduty-input-3.13.50', 'pagerduty-expected-3.13.53', 'pagerduty-principal-csm', 'Principal Customer Success Manager', 'PagerDuty'],
     ['asana-input-3.13.50', 'asana-expected-3.13.53', 'asana-solutions-architect', 'Solutions Architect', 'Asana'],
-    ['stripe-backend-input-3.13.50', 'stripe-backend-expected-3.13.53', 'stripe-backend-core-technology', 'Backend Engineer, Core Technology', 'Stripe'],
+    ['stripe-backend-input-3.13.50', 'stripe-backend-expected-3.13.57', 'stripe-backend-core-technology', 'Backend Engineer, Core Technology', 'Stripe'],
     ['anthropic-input-3.13.50', 'anthropic-expected-3.13.53', 'anthropic-applied-ai-architect', 'Applied AI Architect, Industries', 'Anthropic'],
     ['samsara-ai-cs-input-3.13.52', 'samsara-ai-cs-expected-3.13.53', 'samsara-ai-engineer-customer-success', 'AI Engineer, Customer Success', 'Samsara'],
     ['openai-architect-input-3.13.52', 'openai-architect-expected-3.13.53', 'openai-applied-ai-architect-digital-natives', 'Applied AI Architect, Digital Natives', 'OpenAI'],
     ['dataiku-fullstack-input-3.13.52', 'dataiku-fullstack-expected-3.13.53', 'dataiku-fullstack-software-engineer', 'Fullstack Software Engineer - Core Engineering', 'Dataiku'],
-    ['dataiku-genai-input-3.13.52', 'dataiku-genai-expected-3.13.53', 'dataiku-genai-engineer', 'GenAI Engineer', 'Dataiku'],
+    ['dataiku-genai-input-3.13.52', 'dataiku-genai-expected-3.13.57', 'dataiku-genai-engineer', 'GenAI Engineer', 'Dataiku'],
   ];
   const of = (name: string) => { const c = CASES.find((x) => x[0].startsWith(name))!; return run(c[0], c[2], c[3], c[4]); };
 

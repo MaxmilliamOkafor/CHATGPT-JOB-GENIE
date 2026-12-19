@@ -42,6 +42,8 @@ export async function generateDocument(opts: {
   firstName?: string;
   lastName?: string;
   format?: DocumentFormat;
+  /** The job ad: the PDF keeps a soft skill it names and both spellings it uses (extension 3.13.54). */
+  jobDescription?: string;
 }): Promise<DocumentResult> {
   const format: DocumentFormat = 'pdf';
   const label = 'PDF';
@@ -59,6 +61,7 @@ export async function generateDocument(opts: {
       fileName: opts.fileName,
       firstName: opts.firstName ?? '',
       lastName: opts.lastName ?? '',
+      jobDescription: opts.jobDescription ?? '',
       format,
     },
   });

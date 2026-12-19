@@ -60,7 +60,7 @@
   "jd": "stripe-backend-core-technology.txt",
   "jobTitle": "Backend Engineer, Core Technology",
   "company": "Stripe",
-  "expected": "stripe-backend-expected-3.13.53.txt",
+  "expected": "stripe-backend-expected-3.13.57.txt",
   "excluded": null
  },
  {
@@ -100,7 +100,7 @@
   "jd": "dataiku-genai-engineer.txt",
   "jobTitle": "GenAI Engineer",
   "company": "Dataiku",
-  "expected": "dataiku-genai-expected-3.13.53.txt",
+  "expected": "dataiku-genai-expected-3.13.57.txt",
   "excluded": null
  },
  {
@@ -108,7 +108,7 @@
   "jd": "gocardless-data-science-manager.txt",
   "jobTitle": "Data Science Manager",
   "company": "GoCardless",
-  "expected": "gocardless-excluded-expected-3.13.53.txt",
+  "expected": "gocardless-excluded-expected-3.13.57.txt",
   "excluded": [
    {
     "id": "hiring",

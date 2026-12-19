@@ -69,10 +69,10 @@ describe('application lists load no document text', () => {
     };
     const first = await loadApplicationDocuments(client, 'app-1', 'user-1');
     const again = await loadApplicationDocuments(client, 'app-1', 'user-1');
-    expect(first).toEqual({ tailored_resume: 'CV text', tailored_cover_letter: null });
+    expect(first).toEqual({ tailored_resume: 'CV text', tailored_cover_letter: null, job_description: null });
     expect(again).toEqual(first);
     expect(reads).toBe(1);
-    expect(selected).toBe('tailored_resume, tailored_cover_letter');
+    expect(selected).toBe('tailored_resume, tailored_cover_letter, job:jobs(description)');
     expect(seen).toEqual([['id', 'app-1'], ['user_id', 'user-1']]);
   });
 });

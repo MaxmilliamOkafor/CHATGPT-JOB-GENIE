@@ -16,6 +16,9 @@ import { jfNoPlace, jfNoAside, jfCleanTitle, JF_TERRITORY } from "./headlineTitl
 let sweptAd = "", swept: any[] = [];
 const root: any = { KeywordTaxonomy: {
   categoryOf: (term: string) => KeywordTaxonomy.categoryOf(term),
+  // One skill under any of its names (19 Dec 2026): the owner's Excluded term
+  // "Hiring" also keeps out Recruitment, as it does in the extension.
+  keyOf: (term: string) => KeywordTaxonomy.keyOf(term),
   sweep: (ad: string, limit?: number) => {
     if (ad !== sweptAd) { swept = KeywordTaxonomy.sweep(ad, 80); sweptAd = ad; }
     return swept.slice(0, Math.max(1, Number(limit) || 40));
@@ -134,7 +137,9 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
   // Job families his CV backs: [ad title test, his role that backs it].
   const JF_HELD = [
     [/\b(?:software|backend|back-end|platform|full[- ]?stack|data|machine learning|ml|ai|gen ?ai|generative ai|infrastructure|cloud|devops|site reliability|python)\b.*\bengineer/i, 'Software Engineer'],
-    [/\bsolutions?\s+(?:architect|engineer|engineering|consultant)|\barchitect\b|\bpre[- ]?sales\b/i, 'Solutions Architect'],
+    // A Sales Engineer is pre-sales work: his Accenture technical lead on five
+    // pre-sales bids backs it (Zscaler, 19 Dec 2026, extension 3.13.57).
+    [/\bsolutions?\s+(?:architect|engineer|engineering|consultant)|\barchitect\b|\bpre[- ]?sales\b|\bsales\s+engineer(?:ing)?\b/i, 'Solutions Architect'],
     [/\bproduct manager\b|\bproduct management\b|\bproduct owner\b/i, 'AI Product Manager'],
     [/\b(?:data|business|bi|reporting|risk|credit|insights?|analytics)\b.*\banalyst\b|\banalyst\b/i, 'Data Analyst'],
     [/\b(?:data|machine learning|ml|ai|applied)\s+scientist\b/i, 'Software Engineer'],
@@ -173,10 +178,12 @@ const JF_THEMES = [
     const firm = String(company || '').trim().toLowerCase();
     // 3.13.48: tools, never fields ("working with Data Science, SQL and Python").
     const taxTool = (t) => { try { const T = root.KeywordTaxonomy; return !!(T && T.categoryOf && AD_TOOL_KIND.has(T.categoryOf(t))); } catch (e) { return false; } };
-    return adTools(ad, company).filter((t) => t.toLowerCase() !== firm && !/^(?:AI|ML|GenAI|Git|Excel|Office|Make)$/i.test(t) && (/^\S+$/.test(t) || taxTool(t)) && !JF_FIELD.test(t))
+    return adTools(ad, company).filter((t) => t.toLowerCase() !== firm && !/^(?:AI|ML|GenAI|Git|Excel|Office|Make)$/i.test(t) && !JF_NOT_TOOL.test(t) && (/^\S+$/.test(t) || taxTool(t)) && !JF_FIELD.test(t))
       .map((t, n) => ({ t, c: jfCount(ad, t), n })).filter((x) => x.c >= 1 && new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(x.t) + '(?![A-Za-z0-9+#])', 'i').test(bul))
       .sort((a, b) => b.c - a.c || a.n - b.n).slice(0, 3).map((x) => x.t);
   }
+  // Kinds of work the keyword table files with the tools; never "working with" ones (extension 3.13.57).
+  const JF_NOT_TOOL = /^(?:back[- ]?end|front[- ]?end|full[- ]?stack|software engineering|cloud|cloud infrastructure|apis?|automation|observability|reliability|architecture|security|localization|microservices|distributed systems|data pipelines|monitoring|scripting|programming|coding|ci\/cd)$/i;
   const JF_FIELD = /^(?:data science|machine learning|statistics|analytics|data analysis|software engineering|data engineering)$/i;
   const jfAndJoin = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
   // "working with" names only ad tools the bullets prove: 2 or more replace
@@ -194,7 +201,7 @@ const JF_THEMES = [
         const adT = new Set(adTools(ad, company).map((t) => String(t).toLowerCase()));
         const taxTool = (t) => { try { const T = root.KeywordTaxonomy; return !!(T && T.categoryOf && AD_TOOL_KIND.has(T.categoryOf(t))); } catch (e) { return false; } };
         const parts = now0.split(/,\s*|\s+and\s+/).map((w) => w.trim()).filter(Boolean);
-        const kept = parts.filter((w) => !/^(?:AI|ML|GenAI)$/i.test(w) && !JF_FIELD.test(w) && (adT.has(w.toLowerCase()) || taxTool(w)));
+        const kept = parts.filter((w) => !/^(?:AI|ML|GenAI)$/i.test(w) && !JF_FIELD.test(w) && !JF_NOT_TOOL.test(w) && (adT.has(w.toLowerCase()) || taxTool(w)));
         if (kept.length !== parts.length) sum = kept.length ? sum.replace(/(, working with )([^.]+?)\./, (m0, a) => a + jfAndJoin(kept) + '.') : sum.replace(/, working with [^.]+\./, '.');
       }
     }
@@ -287,7 +294,7 @@ const JF_THEMES = [
   // Skill-shaped phrases in the ad ("integration patterns", "business case",
   // "solutions architecture"): a domain word, then a skill noun. Jobscan lists
   // these as hard skills; a fixed word list cannot know every ad's.
-  const JF_MINE_HEAD = 'engineering|technologies|patterns|tuning|support|analytics|processing|tools|software|sales|case|cases|architecture|evaluation|evaluations|strategy|security|testing|systems|intelligence|development|management|modeling|modelling|analysis|operations|automation|governance|integration|integrations|pipelines|infrastructure|optimization|optimisation|research|science|learning|quality|migration|migrations|monitoring|reporting|visualization|visualisation|warehousing|compliance|planning|enablement|deployment|frameworks|privacy|consulting|prototyping|experimentation|segmentation|attribution|instrumentation|orchestration|observability|retrieval|onboarding|adoption|implementation|scoping|discovery|forecasting|budgeting|auditing|mapping|requirements|methodology|methodologies|controls|principles|recognition|pricing|licensing|practices|design|models|data|integrity|marketing|generation|programming|techniques|assessment|assessments|database|databases|communication|leadership|interaction|interactions|demonstrations|presentations|services|environment|environments|specs|specifications|trails|applications|manipulation|knowledge';
+  const JF_MINE_HEAD = 'engineering|technologies|patterns|tuning|support|analytics|processing|tools|software|sales|case|cases|architecture|evaluation|evaluations|strategy|security|testing|systems|intelligence|development|management|modeling|modelling|analysis|operations|automation|governance|integration|integrations|pipelines|infrastructure|optimization|optimisation|research|science|learning|quality|migration|migrations|monitoring|reporting|visualization|visualisation|warehousing|compliance|planning|enablement|deployment|frameworks|privacy|consulting|prototyping|experimentation|segmentation|attribution|instrumentation|orchestration|observability|retrieval|onboarding|adoption|implementation|scoping|discovery|forecasting|budgeting|auditing|mapping|requirements|methodology|methodologies|controls|principles|recognition|pricing|licensing|practices|design|models|data|integrity|marketing|generation|programming|techniques|assessment|assessments|database|databases|communication|leadership|interaction|interactions|demonstrations|presentations|services|environment|environments|specs|specifications|trails|applications|manipulation|knowledge|documentation|base';
   const JF_MINE_FIRST = new RegExp('^(?:' + ['data', 'cloud', 'solutions?', 'account', 'business', 'product', 'customer', 'technical', 'software', 'sales', 'security', 'platform', 'analytics', 'integration', 'performance', 'production', 'streaming', 'workflow', 'query', 'metadata', 'dimensional', 'statistical', 'feature', 'model', 'machine', 'deep', 'distributed', 'systems?', 'network', 'backend', 'frontend', 'full-stack', 'web', 'mobile', 'enterprise', 'financial', 'revenue', 'risk', 'market', 'marketing', 'user', 'quality', 'process', 'project', 'program', 'change', 'release', 'incident', 'capacity', 'cost', 'pricing', 'contract', 'vendor', 'supply', 'demand', 'workforce', 'inventory', 'portfolio', 'clinical', 'regulatory', 'information', 'knowledge', 'content', 'search', 'recommendation', 'experimentation', 'survival', 'power', 'a/b', 'time-series', 'sql', 'python', 'ci/cd', 'etl', 'elt', 'gtm', 'go-to-market', 'saas', 'devops', 'mlops', 'llm', 'nlp', 'ai', 'ml', 'automated', 'advanced', 'predictive', 'exploratory', 'real-time', 'batch', 'event', 'operational', 'pre-sales', 'presales', 'post-sales', 'digital', 'application', 'applied', 'cloud-native', 'open-source', 'embedded', 'hardware', 'unit', 'regression', 'load', 'penetration', 'threat', 'identity', 'access', 'developer', 'test', 'code', 'database', 'schema', 'pipeline', 'reliability', 'observability', 'prompt', 'retrieval', 'conversational', 'generative', 'language', 'vision', 'speech', 'fraud', 'payments?', 'billing', 'compliance', 'audit', 'tax', 'treasury', 'investment', 'trading', 'credit', 'expansion', 'renewal', 'commercial', 'solution', 'deployment', 'assurance', 'research', 'usability', 'growth', 'lifecycle', 'stakeholder', 'partner', 'channel', 'ecosystem', 'service', 'it',
     // Finance, analyst and science ads (Datadog, Bosch, Cloudflare, OpenAI, 17 Dec 2026).
     'internal', 'deal', 'accounting', 'emerging', 'computer', 'google', 'semi-structured', 'structured', 'unstructured', 'big', 'order', 'quote', 'sox', 'gaap', 'ifrs', 'agile', 'scrum', 'waterfall', 'requirements', 'system', 'api', 'interface', 'ux', 'ui', 'territory', 'account-based',
@@ -296,7 +303,7 @@ const JF_THEMES = [
     // Okta, Databricks, Robinhood, Reddit, Affirm (17 Dec 2026).
     'professional', 'audit', 'domain', 'web', 'large-scale'].join('|') + ')$');
   // A skill noun that only reads as a skill after some words.
-  const JF_MINE_ONLY = { demonstrations: /^(?:product|technical|live|customer)$/, presentations: /^(?:sales|executive|technical|customer|client)$/, services: /^(?:professional|cloud|web|data|managed|financial)$/, environment: /^(?:production|cloud|test|development|regulated)$/, environments: /^(?:production|cloud|test|development|regulated)$/, specs: /^(?:technical|product|design|api)$/, specifications: /^(?:technical|product|design|api|functional)$/, trails: /^(?:audit)$/, applications: /^(?:web|mobile|cloud|enterprise|data|ai|ml|business)$/, manipulation: /^(?:data)$/, knowledge: /^(?:domain|technical|product|business|industry)$/, marketing: /^(?:account-based|product|content|growth|digital|performance|b2b|field|partner)$/, generation: /^(?:demand|lead|pipeline|code)$/, programming: /^(?:database|systems?|python|sql|java|network|object-oriented|functional)$/, techniques: /^(?:sales|statistical|modell?ing|machine|optimi[sz]ation|design|testing|analytics?)$/, assessment: /^(?:risk|security|needs|technical|impact|vendor|control)$/, assessments: /^(?:risk|security|needs|technical|impact|vendor|control)$/, database: /^(?:relational|sql|vector|graph|cloud|document|distributed)$/, databases: /^(?:relational|sql|vector|graph|cloud|document|distributed)$/, communication: /^(?:effective|written|verbal|customer|technical|executive|stakeholder|business|client)$/, leadership: /^(?:business|technical|thought|product|engineering|executive)$/, interaction: /^(?:client|customer|user)$/, interactions: /^(?:client|customer|user)$/, patterns: /^(?:design|integration|architecture|architectural|data|software|cloud|security|api|usage|access)$/, integrity: /^(?:data|system|financial)$/, data: /^(?:semi-structured|structured|unstructured|big|time-series|geospatial|financial|clinical|transactional|master|reference)$/, practices: /^(?:accounting|engineering|security|devops|agile|coding|development|data)$/, design: /^(?:solution|system|product|data|api|database|schema|interface|ux|ui|experiment|experimental|software)$/, models: /^(?:predictive|statistical|machine|ml|ai|language|data|financial|risk|pricing|forecasting)$/, recognition: /^(?:revenue|speech|image|pattern)$/, pricing: /^(?:deal|product|usage|dynamic)$/, support: /^(?:production|customer|technical|it|sales|decision|user)$/, adoption: /^(?:product|customer|ai|cloud)$/, systems: /^(?:distributed|ai|ml|data|embedded|recommendation|search|payments?|billing|backend|real-time|accounting|financial|erp|crm)$/ };
+  const JF_MINE_ONLY = { demonstrations: /^(?:product|technical|live|customer)$/, presentations: /^(?:sales|executive|technical|customer|client)$/, services: /^(?:professional|cloud|web|data|managed|financial)$/, environment: /^(?:production|cloud|test|development|regulated)$/, environments: /^(?:production|cloud|test|development|regulated)$/, specs: /^(?:technical|product|design|api)$/, specifications: /^(?:technical|product|design|api|functional)$/, trails: /^(?:audit)$/, applications: /^(?:web|mobile|cloud|enterprise|data|ai|ml|business)$/, manipulation: /^(?:data)$/, documentation: /^(?:technical|product|api|user|system|process|engineering|software)$/, base: /^(?:knowledge)$/, knowledge: /^(?:domain|technical|product|business|industry)$/, marketing: /^(?:account-based|product|content|growth|digital|performance|b2b|field|partner)$/, generation: /^(?:demand|lead|pipeline|code)$/, programming: /^(?:database|systems?|python|sql|java|network|object-oriented|functional)$/, techniques: /^(?:sales|statistical|modell?ing|machine|optimi[sz]ation|design|testing|analytics?)$/, assessment: /^(?:risk|security|needs|technical|impact|vendor|control)$/, assessments: /^(?:risk|security|needs|technical|impact|vendor|control)$/, database: /^(?:relational|sql|vector|graph|cloud|document|distributed)$/, databases: /^(?:relational|sql|vector|graph|cloud|document|distributed)$/, communication: /^(?:effective|written|verbal|customer|technical|executive|stakeholder|business|client)$/, leadership: /^(?:business|technical|thought|product|engineering|executive)$/, interaction: /^(?:client|customer|user)$/, interactions: /^(?:client|customer|user)$/, patterns: /^(?:design|integration|architecture|architectural|data|software|cloud|security|api|usage|access)$/, integrity: /^(?:data|system|financial)$/, data: /^(?:semi-structured|structured|unstructured|big|time-series|geospatial|financial|clinical|transactional|master|reference)$/, practices: /^(?:accounting|engineering|security|devops|agile|coding|development|data)$/, design: /^(?:solution|system|product|data|api|database|schema|interface|ux|ui|experiment|experimental|software)$/, models: /^(?:predictive|statistical|machine|ml|ai|language|data|financial|risk|pricing|forecasting)$/, recognition: /^(?:revenue|speech|image|pattern)$/, pricing: /^(?:deal|product|usage|dynamic)$/, support: /^(?:production|customer|technical|it|sales|decision|user)$/, adoption: /^(?:product|customer|ai|cloud)$/, systems: /^(?:distributed|ai|ml|data|embedded|recommendation|search|payments?|billing|backend|real-time|accounting|financial|erp|crm|computer|information|operating)$/ };
   function jfMine(ad) {
     const cut = String(ad || '').split(/\n\s*(?:benefits|what we offer|perks|equal (?:employment )?opportunity|our benefits|compensation)\b/i)[0];
     const re = new RegExp('\\b([A-Za-z][A-Za-z+#/-]{1,24})\\s+(' + JF_MINE_HEAD + ')\\b', 'gi');
@@ -330,7 +337,11 @@ const JF_THEMES = [
   // first. Server change: the extension's block, lifted out of jobscanFit
   // unchanged so the final check (keyword_coverage) reads the ad with the
   // very same rules; an empty CV text gives every skill the ad names.
-  function jfWanted(ad, company, cvNow) {
+  // fx (website, extension 3.13.55-3.13.56 parity): { lines, first, changes } of
+  // the CV being fitted, so a Jobscan name the ad repeats is not taken as
+  // covered by the headline alone, and the CV's spelling of a name takes the
+  // ad's hyphenation in place. Without fx (the exported helper) it only lists.
+  function jfWanted(ad, company, cvNow, fx) {
       const T = root.KeywordTaxonomy;
       const firm = String(company || '').trim().toLowerCase();
       const parent = (/\bpart of ([A-Z][A-Za-z0-9]+)|\bacquired by ([A-Z][A-Za-z0-9]+)/.exec(ad) || []).slice(1).filter(Boolean).map((x) => x.toLowerCase());
@@ -420,7 +431,28 @@ const JF_THEMES = [
           const re = new RegExp('(?:^|[^A-Za-z0-9])(' + jfEsc(name).replace(/(?:\\s|[ -])+/g, '[\\s-]+') + ')(?![A-Za-z0-9])', 'i');
           const m = re.exec(cutAd);
           if (!m) return;
-          if (re.test(cvNow) || has(name) || want.some((w) => w.t.toLowerCase() === name.toLowerCase())) return;
+          // A name the ad repeats counts in Skills even when the headline already
+          // says it: "Technical support" 3 times in the ConnectWise ad, the CV's
+          // only one was "Technical Support Engineer" under the name (3.13.55).
+          const fl = fx && Array.isArray(fx.lines) ? fx.lines : null;
+          const headOnly = !!fl && jfCount(ad, name) >= 2 && re.test(fl[fx.first + 1] || '');
+          const notHead = headOnly ? fl.filter((l, k) => k !== fx.first + 1).join('\n') : cvNow;
+          // The ad's own joining: "root-cause analysis" in the ad, "Root cause
+          // analysis" on the CV read 0 of 2 on Jobscan (Scale AI, 3.13.56). Only
+          // when the ad never writes the CV's way (Affirm writes both).
+          if (fl) {
+            const cvM = re.exec(notHead);
+            const sep = (x) => x.replace(/[^\s-]+/g, '').replace(/\s+/g, ' ');
+            const adAlso = cvM && new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(cvM[1]) + '(?![A-Za-z0-9])', 'i').test(cutAd);
+            if (cvM && !adAlso && cvM[1] !== m[1] && sep(cvM[1]) !== sep(m[1]) && /-/.test(m[1] + cvM[1])) {
+              const form = /^[A-Z]/.test(cvM[1]) ? m[1].charAt(0).toUpperCase() + m[1].slice(1) : m[1];
+              const exact = new RegExp('(^|[^A-Za-z0-9])' + jfEsc(cvM[1]) + '(?![A-Za-z0-9])', 'g');
+              for (let k = 0; k < fl.length; k++) if (k !== fx.first + 1) fl[k] = fl[k].replace(exact, (x, pre) => pre + form);
+              if (Array.isArray(fx.changes)) fx.changes.push('spelt "' + cvM[1] + '" as the ad does: "' + form + '"');
+              return;
+            }
+          }
+          if (re.test(notHead) || (!headOnly && has(name)) || want.some((w) => w.t.toLowerCase() === name.toLowerCase())) return;
           // "Microsoft Azure" when the CV says "Azure": the tools row is renamed later.
           const bare = name.replace(/^(?:Microsoft|MS|Google)\s+/i, '');
           if (bare !== name && has(bare)) return;
@@ -534,6 +566,11 @@ const JF_THEMES = [
       const core = jfNoAside(adTitle);
       let hNow = jfNoAside(String(lines[first + 1] || ''));
       if (core && JF_TERRITORY.test(core) && hNow && core.toLowerCase() !== hNow.toLowerCase() && core.toLowerCase().startsWith(hNow.toLowerCase())) { hNow = core; changes.push('headline keeps the territory'); }
+      // The headline lost the part of the title after a dash upstream
+      // ("Global Solutions Architect" for "Global Solutions Architect - Cloud",
+      // Rubrik live run 19 Dec 2026, extension 3.13.57): the whole title goes back.
+      else if (core && hNow && core.length <= 70 && core.toLowerCase() !== hNow.toLowerCase() && core.toLowerCase().startsWith(hNow.toLowerCase())
+        && /^\s+[-\u2013\u2014]\s+[A-Za-z0-9]/.test(core.slice(hNow.length)) && !/speaking\)?$/i.test(core)) { hNow = core; changes.push('headline keeps the whole title'); }
       if (core && hNow.toLowerCase().startsWith(core.toLowerCase()) && /^\s+[-–—|:,]\s*\S/.test(hNow.slice(core.length))) { hNow = core; changes.push('headline is the title alone'); }
       if (lines[first + 1] && hNow && hNow !== lines[first + 1]) lines[first + 1] = hNow;
     }
@@ -787,7 +824,7 @@ const JF_THEMES = [
     // join the tools row, methods the methods row; never the employer.
     {
       const cvNow = lines.join('\n');
-      const uniq = jfWanted(ad, o.company, cvNow);
+      const uniq = jfWanted(ad, o.company, cvNow, { lines, first, changes });
       // Up to 14 named skills as before, and up to 16 of the ad's own phrases beside them.
       // A named skill the ad also writes as its own phrase always goes in.
       const named = uniq.filter((x) => !x.mined && !x.vocab);

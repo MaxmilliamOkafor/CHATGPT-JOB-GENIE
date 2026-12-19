@@ -46,7 +46,7 @@ function skillCells(data: CvPdfData): { skills: string[]; spoken: string[] } {
   for (const group of data.skillGroups || []) lines.push(`${group.label}: ${group.items.join(", ")}`);
   if (data.skills?.primary?.length) lines.push(data.skills.primary.join(", "));
   if (data.skills?.secondary?.length) lines.push(data.skills.secondary.join(", "));
-  const cleaned = cleanSkillLines(lines);
+  const cleaned = cleanSkillLines(lines, [], String((data as any).posting || ""));
   return { skills: cleaned.skills.map((item) => (/^[a-z]/.test(item) && !/^[a-z]+[A-Z.]/.test(item) ? item[0].toUpperCase() + item.slice(1) : item)), spoken: cleaned.spoken };
 }
 

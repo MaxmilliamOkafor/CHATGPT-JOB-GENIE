@@ -971,10 +971,10 @@ function embeddedTimesFonts(): [Uint8Array, Uint8Array, Uint8Array] {
  * The interview-winning Times layout is the default CV template. The earlier
  * blue template stays available when a caller asks for cvTemplate "blue".
  */
-function renderCv(pdfDoc: PDFDocument, fonts: Fonts, norm: NormalisedResume, template?: unknown): PDFPage[] {
+function renderCv(pdfDoc: PDFDocument, fonts: Fonts, norm: NormalisedResume, template?: unknown, posting?: unknown): PDFPage[] {
   // 18 Dec: role lines carry the registered employer name in every CV
   // template; the summary and bullets keep the short name.
-  const data = { ...norm, experience: (norm.experience || []).map((entry) => ({ ...entry, company: fullEmployerName(entry.company) })) };
+  const data = { ...norm, posting: typeof posting === "string" ? posting : "", experience: (norm.experience || []).map((entry) => ({ ...entry, company: fullEmployerName(entry.company) })) };
   return String(template || "").toLowerCase() === "blue" ? renderResume(pdfDoc, fonts, data) : renderAtsResume(pdfDoc, fonts, data);
 }
 
@@ -1078,7 +1078,7 @@ serve(async (req) => {
         languages: normaliseLanguages(sanitizedData.languages),
         achievements: sanitizedData.achievements,
       };
-      renderCv(pdfDoc, fonts, norm, (requestBody as any)?.cvTemplate);
+      renderCv(pdfDoc, fonts, norm, (requestBody as any)?.cvTemplate, (requestBody as any)?.posting || (requestBody as any)?.jobDescription);
       letterPdf = await pdfDoc.save();
     } else if (sanitizedData.type === "cover_letter" && sanitizedData.coverLetter) {
       const contact: ContactInfo = {
@@ -1283,7 +1283,7 @@ async function handleStructuredCvRequest(body: StructuredCvRequest, letterStyle?
         languages: normaliseLanguages(structuredCv.languages),
       };
       const { pdfDoc, fonts } = await setupPdf(`${candidateName} CV`, candidateName);
-      renderCv(pdfDoc, fonts, norm, (body as any)?.cvTemplate);
+      renderCv(pdfDoc, fonts, norm, (body as any)?.cvTemplate, (body as any)?.posting || (body as any)?.jobDescription);
       letterPdf = await pdfDoc.save();
     } else if (type === "coverletter") {
       if (!pInfo || !plainText) {
@@ -1918,7 +1918,7 @@ async function handleRawContentRequest(body: {
       // The heading is the job title alone: no place, no bracketed aside ("(f/m/d)"), the territory kept.
       if (jobTitle) norm.targetTitle = cleanJobTitle(jobTitle) || jobTitle;
       const { pdfDoc, fonts } = await setupPdf(`${norm.personalInfo.name} CV`, norm.personalInfo.name);
-      renderCv(pdfDoc, fonts, norm, (body as any)?.cvTemplate);
+      renderCv(pdfDoc, fonts, norm, (body as any)?.cvTemplate, (body as any)?.posting || (body as any)?.jobDescription);
       letterPdf = await pdfDoc.save();
     } else {
       // The builder prints the letterhead, date, subject line, salutation and

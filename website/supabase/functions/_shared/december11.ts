@@ -236,7 +236,7 @@ const splitItems = (s: string): string[] => {
  * words, and spoken languages apart. A "Languages: Python, SQL" line is code
  * and stays in Skills. `preferred` are the saved profile's own skill names.
  */
-export function cleanSkillLines(lines: string[], preferred: string[] = []): { lines: string[]; skills: string[]; spoken: string[]; dropped: string[] } {
+export function cleanSkillLines(lines: string[], preferred: string[] = [], posting = ""): { lines: string[]; skills: string[]; spoken: string[]; dropped: string[] } {
   const own = new Map(preferred.map((p) => [skillKey(p), p.trim()] as const));
   const seen = new Map<string, { line: number; at: number }>();
   const out: Array<{ label: string; items: string[] }> = [];
@@ -245,6 +245,16 @@ export function cleanSkillLines(lines: string[], preferred: string[] = []): { li
   // been fitted to its job ad; the ad's names the fit put on the other rows
   // ("API" with the tools, a soft word with the methods) stay as written.
   const fitted = lines.some((raw) => /^[\s•●▪◦‣∙·*-]*job skills\s*:/i.test(raw));
+  // The ad the CV is for (extension 3.13.54): a soft word the ad names stays,
+  // and so does the ad's own spelling beside the profile's ("GCP" and "Google
+  // Cloud Platform"). GoCardless asked for leadership, mentoring and Google
+  // Cloud Platform; the PDF had dropped them (Jobscan 83 -> 79).
+  const adText = String(posting || "").toLowerCase();
+  const adSays = (v: string) => {
+    if (!adText || !v) return false;
+    const w = v.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/[- ]+/g, "[- ]?");
+    return new RegExp("(?:^|[^a-z0-9])" + w + "(?:$|[^a-z0-9])").test(adText);
+  };
   for (const raw of lines) {
     const clean = raw.replace(/^[\s•●▪◦‣∙·*-]+/, "").trim();
     if (!clean) continue;
@@ -267,8 +277,11 @@ export function cleanSkillLines(lines: string[], preferred: string[] = []): { li
       // Platform"): Jobscan reads the ad's spelling literally.
       const k = adRow && skillKey(v) ? `ad:${v.toLowerCase()}` : skillKey(v);
       if (!k) continue;
-      if (!adRow && !fitted && (SOFT_SKILL.test(v) || /^(?:front[- ]?end|back[- ]?end|apis?)$/i.test(v))) { dropped.push(v); continue; }
+      const said = adSays(v);
+      if (!adRow && !fitted && !said && (SOFT_SKILL.test(v) || /^(?:front[- ]?end|back[- ]?end|apis?)$/i.test(v))) { dropped.push(v); continue; }
       const first = seen.get(k);
+      // Both spellings stay when the ad uses this one.
+      if (first && said && !out.some((g) => g.items.some((x) => x.toLowerCase() === v.toLowerCase()))) { group.items.push(v); continue; }
       if (first) {
         // The saved profile's own name wins over a second spelling.
         if (own.get(k) === v && out[first.line].items[first.at] !== v) out[first.line].items[first.at] = v;

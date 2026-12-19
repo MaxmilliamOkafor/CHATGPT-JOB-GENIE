@@ -65,6 +65,7 @@ export default function Documents() {
       const fresh: ApplicationDocuments = {
         tailored_resume: updated.tailored_resume ?? null,
         tailored_cover_letter: updated.tailored_cover_letter ?? null,
+        job_description: docs?.job_description ?? null,
       };
       rememberApplicationDocuments(open.id, user.id, fresh);
       setDocs(fresh);
@@ -260,6 +261,7 @@ export default function Documents() {
                             format,
                             firstName: profile?.first_name ?? '',
                             lastName: profile?.last_name ?? '',
+                            jobDescription: docs?.job_description ?? '',
                           });
 
                           downloadBase64Document(out.base64, out.fileName, format);

@@ -5257,6 +5257,8 @@ ${
         jobTitle: cleanJobTitle(jobTitle) || jobTitle,
         company,
         summary: extractProfessionalSummary(result.tailoredResume || ""),
+        // The ad the CV is for: its soft skills and spellings stay in the PDF's Skills (extension 3.13.54).
+        posting: originalDescription || description,
       };
 
       // Clean the cover letter text - remove AI-generated headers/footers that duplicate our PDF formatting

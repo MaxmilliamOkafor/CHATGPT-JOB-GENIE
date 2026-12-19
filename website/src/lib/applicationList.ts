@@ -19,6 +19,8 @@ export const APPLICATION_LIST_SELECT = `${APPLICATION_LIST_COLUMNS}, job:jobs(${
 export interface ApplicationDocuments {
   tailored_resume: string | null;
   tailored_cover_letter: string | null;
+  /** The job ad, so an exported CV keeps the soft skills and spellings it names. */
+  job_description?: string | null;
 }
 
 /** Mark each listed application with whether a CV and a letter are saved for it. */
@@ -58,7 +60,7 @@ export function loadApplicationDocuments(client: any, applicationId: string, use
   const pending = (async () => {
     const { data, error } = await client
       .from('applications')
-      .select('tailored_resume, tailored_cover_letter')
+      .select('tailored_resume, tailored_cover_letter, job:jobs(description)')
       .eq('id', applicationId)
       .eq('user_id', userId)
       .maybeSingle();
@@ -66,6 +68,7 @@ export function loadApplicationDocuments(client: any, applicationId: string, use
     return {
       tailored_resume: data.tailored_resume ?? null,
       tailored_cover_letter: data.tailored_cover_letter ?? null,
+      job_description: (Array.isArray(data.job) ? data.job[0] : data.job)?.description ?? null,
     };
   })();
   cache.set(key, pending);
