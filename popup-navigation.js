@@ -387,7 +387,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // service saying whether it is on, and a click goes to its card.
   const CONNECTIONS = [
     ['leadocean', 'LeadOcean', 'Finds the recruiter'],
-    ['flow', 'Flow', 'Sends a LinkedIn note'],
+    ['flow', 'Flow AI', 'Sends a LinkedIn note'],
     ['gmail', 'Gmail', 'Sends the follow-up email'],
     ['ai', 'AI model', 'Writes the CV and cover letter'],
   ];

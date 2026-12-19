@@ -506,12 +506,12 @@
               <div id="enrichStatus" class="fu-note"></div>
             </div>
 
-            <!-- 2c. Flow: the recruiter, their email and one LinkedIn note. -->
+            <!-- 2c. LeadOcean: the recruiter, their LinkedIn profile and a checked work email. -->
             <div class="fu-card">
               <div class="fu-card-title">The right person through LeadOcean <span class="fu-hint">optional</span></div>
               <p class="fu-note" style="margin-top:0;">
                 Finds the recruiter for each role, with their LinkedIn profile and a checked work email.
-                Your follow-up email and Flow's LinkedIn note both go to that person. About 10 to 25 search
+                Your follow-up email and Flow AI's LinkedIn note both go to that person. About 10 to 25 search
                 records and 1 to 2 email records per job.
               </p>
               <div class="fu-field">
@@ -533,22 +533,24 @@
               <div id="leadOceanActivity" class="jg-activity" aria-live="polite"></div>
             </div>
 
+            <!-- 2d. Flow AI (chooseflow.ai): one LinkedIn note, and the recruiter when LeadOcean has nobody. -->
             <div class="fu-card">
-              <div class="fu-card-title">LinkedIn through Flow <span class="fu-hint">optional</span></div>
+              <div class="fu-card-title">LinkedIn through Flow AI <span class="fu-hint">optional</span></div>
               <p class="fu-note" style="margin-top:0;">
                 Once the job site confirms your application, sends the recruiter one LinkedIn connection
                 request with a note (a message if you are already connected), from the account you linked in
-                Flow, at Flow's pace. One note per job, and never twice to the same person.
+                Flow AI (chooseflow.ai, not the flow.ai chatbot service), at Flow AI's pace. When LeadOcean finds
+                nobody, Flow AI also finds the recruiter and their email. One note per job, and never twice to the same person.
               </p>
               <div class="fu-field">
                 <label class="fu-label" for="flowEnabledLabel">On</label>
-                <label class="toggle-switch" for="flowEnabledToggle" id="flowEnabledLabel" aria-label="Toggle LinkedIn through Flow">
+                <label class="toggle-switch" for="flowEnabledToggle" id="flowEnabledLabel" aria-label="Toggle LinkedIn through Flow AI">
                   <input type="checkbox" id="flowEnabledToggle" />
                   <span class="toggle-slider"></span>
                 </label>
               </div>
               <div class="fu-field" style="margin-top:9px;">
-                <label class="fu-label" for="flowApiKey">Flow API key <span class="fu-hint">kept with your account when signed in</span></label>
+                <label class="fu-label" for="flowApiKey">Flow AI API key <span class="fu-hint">kept with your account when signed in</span></label>
                 <input type="password" id="flowApiKey" class="fu-input fu-input-mono" placeholder="flow_live_..." autocomplete="off" />
               </div>
               <div class="fu-actions">

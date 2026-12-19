@@ -4135,7 +4135,7 @@ class ATSTailor {
         const enrichState = await this.followupEnrichmentState();
         await outcome('no-recipient',
           'No address found for this role, so no note was sent. ' + enrichState
-          + (this._flowReason ? ' Flow: ' + this._flowReason : ''), 'warning');
+          + (this._flowReason ? ' LeadOcean/Flow AI: ' + this._flowReason : ''), 'warning');
         return;
       }
       const sharedWhy = typeof SharedInboxes !== 'undefined' ? SharedInboxes.why(ctx.email) : '';
@@ -4253,8 +4253,9 @@ class ATSTailor {
   }
 
   /**
-   * No address from the posting or Apollo: the recruiter Flow finds on
-   * LinkedIn for this job, with the email Flow has for them. A work address
+   * No address from the posting: LeadOcean's recruiter for this job first,
+   * then the one Flow AI finds on LinkedIn, with their email (Apollo comes
+   * after both). A work address
    * at the employer's own domain goes out unseen like a verified Apollo
    * contact; anything else opens in Gmail for you to check, as before.
    */
@@ -4269,8 +4270,8 @@ class ATSTailor {
       if (!loOn && !flowOn) return false;
       if (!this.followupAttachments().length) return false;
       const job = Object.assign({}, this.currentJob || {}, { title: ctx.title, company: ctx.company, url: ctx.jobUrl || (this.currentJob && this.currentJob.url) || '' });
-      // Asked once per job: Flow first, and again after Apollo only if Flow
-      // was never asked (Apollo switched off).
+      // Asked once per job (LeadOcean, then Flow AI); asked again after
+      // Apollo only if it was never asked (Apollo switched off).
       const jk = FlowLinkedIn.jobKey(job);
       this._flowAsked = this._flowAsked || {};
       if (this._flowAsked[jk] && this._flowAsked[jk] !== 'used') { this._flowReason = this._flowAsked[jk]; return false; }
@@ -4301,7 +4302,7 @@ class ATSTailor {
       }
       if (!r && flowOn) r = await FlowLinkedIn.findEmail({ job, contact, domain });
       if (!r || !r.email) {
-        this._flowReason = this._flowAsked[jk] = [loReason, (r && r.reason && r.reason !== 'off') ? r.reason : (flowOn ? 'Flow found no email.' : '')].filter(Boolean).join(' ') || 'No email found.';
+        this._flowReason = this._flowAsked[jk] = [loReason, (r && r.reason && r.reason !== 'off') ? r.reason : (flowOn ? 'Flow AI found no email.' : '')].filter(Boolean).join(' ') || 'No email found.';
         return false;
       }
       // One note per person, ever, and never someone who asked you to stop.
@@ -4343,7 +4344,7 @@ class ATSTailor {
         // LeadOcean on with no Flow key: say so once, where it is seen.
         if (typeof LeadOcean !== 'undefined' && await LeadOcean.isOn().catch(() => false)) {
           const cur0 = (await chrome.storage.local.get(['followup_last_outcome'])).followup_last_outcome || {};
-          const add = 'No LinkedIn note: add your Flow key in Settings, Connections.';
+          const add = 'No LinkedIn note: add your Flow AI key in Settings, Connections.';
           if (!String(cur0.message || '').includes(add)) await chrome.storage.local.set({ followup_last_outcome: Object.assign({}, cur0, { at: Date.now(), message: (cur0.message ? cur0.message + ' ' : '') + add }) });
         }
         return;
@@ -4562,7 +4563,7 @@ class ATSTailor {
         return null;
       }
     }
-    // Flow first, after the checks above; Apollo if Flow has no one.
+    // LeadOcean, then Flow AI, after the checks above; Apollo if neither has anyone.
     if (!(opts && opts.noWarm) && await this.followupFlowEmail(ctx)) { this._apolloAvoid = []; return null; }
     this._apolloNow = true;
     try { await this.followupEnrich(); } finally { this._apolloNow = false; this._apolloAvoid = []; }

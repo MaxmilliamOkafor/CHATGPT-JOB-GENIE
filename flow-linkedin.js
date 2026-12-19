@@ -1,18 +1,19 @@
 // flow-linkedin.js: THE RECRUITER, THEIR EMAIL AND ONE LINKEDIN NOTE, THROUGH YOUR FLOW ACCOUNT.
 //
-// Flow (chooseflow.ai) searches LinkedIn from the account you connected in
+// Flow AI (chooseflow.ai, not flow.ai) searches LinkedIn from the account you connected in
 // Flow. For each application it:
 //   1. finds the recruiter for the posting at that employer: the person the
 //      posting names when there is one, otherwise the recruiter whose
 //      headline, place and field fit the job best;
-//   2. finds their work email (only when the posting and Apollo found
-//      nobody), which the follow-up email then uses;
+//   2. finds their work email (only when the posting and LeadOcean found
+//      nobody; Apollo is tried after Flow AI), which the follow-up email uses;
 //   3. after the site confirms the application, queues one connection
 //      request with a short note, or a message when you are already
 //      connected. Flow sends it at a human pace inside its daily limits.
 // Job Genie never signs in to LinkedIn.
 //
-// Off until a Flow API key is saved in Settings (Flow: Settings, API Keys).
+// Off until a Flow AI API key is saved in Settings, Connections (get it in
+// Flow AI: Settings, API Keys).
 // The key stays on this device.
 //
 // Never twice: one note per job, one per person ever, one per employer a
@@ -337,11 +338,11 @@
   function why(status, body) {
     const e = body && body.error;
     const m = clean((body && typeof body.message === 'string' && body.message) || (e && typeof e.message === 'string' && e.message) || (typeof e === 'string' && e) || '');
-    if (status === 401) return 'Flow did not accept the API key. Save a new one from Flow, Settings, API Keys.';
-    if (status === 403) return 'Flow refused: ' + (m || 'check that your Flow subscription is active and LinkedIn is connected in Flow') + '.';
-    if (status === 423) return 'Flow\'s LinkedIn limit for now is used up' + (m ? ' (' + m.replace(/\.$/, '') + ')' : '') + '.';
-    if (status === 429) return 'LinkedIn or Flow asked to slow down, so nothing was sent this time.';
-    return 'Flow answered ' + status + (m ? ': ' + m.replace(/\.$/, '') : '') + '.';
+    if (status === 401) return 'Flow AI did not accept the API key. Save a new one from Flow AI, Settings, API Keys.';
+    if (status === 403) return 'Flow AI refused: ' + (m || 'check that your Flow AI subscription is active and LinkedIn is connected in Flow AI') + '.';
+    if (status === 423) return 'Flow AI\'s LinkedIn limit for now is used up' + (m ? ' (' + m.replace(/\.$/, '') + ')' : '') + '.';
+    if (status === 429) return 'LinkedIn or Flow AI asked to slow down, so nothing was sent this time.';
+    return 'Flow AI answered ' + status + (m ? ': ' + m.replace(/\.$/, '') : '') + '.';
   }
 
   function client(apiKey, fetchImpl) {
@@ -364,8 +365,8 @@
   async function testKey(apiKey, fetchImpl) {
     const me = await client(apiKey, fetchImpl)('GET', '/auth/me');
     const u = me.user || me;
-    const warn = u.company_active === false ? 'your Flow subscription is not active'
-      : u.linkedin_connected === false ? 'LinkedIn is not connected in Flow (Flow, Settings, Team)' : '';
+    const warn = u.company_active === false ? 'your Flow AI subscription is not active'
+      : u.linkedin_connected === false ? 'LinkedIn is not connected in Flow AI (Flow AI, Settings, Team)' : '';
     return { ok: true, who: clean(u.display_name || u.name || u.email || ''), warn };
   }
 
@@ -477,7 +478,7 @@
         const p = pickPerson(rows, Object.assign({}, opts, { filtered: false }));
         if (p) out = { person: p, role: 'recruiter' };
       }
-      out = out || { person: null, reason: 'Flow could not match ' + company + ' to a LinkedIn company page.' };
+      out = out || { person: null, reason: 'Flow AI could not match ' + company + ' to a LinkedIn company page.' };
       found.set(jk, out);
       return out;
     }
@@ -515,7 +516,7 @@
       }
       if (lead) out = { person: lead, role: 'hiring-manager' };
     }
-    out = out || { person: null, reason: 'Flow found no recruiter or team lead at ' + company + ' on LinkedIn.' };
+    out = out || { person: null, reason: 'Flow AI found no recruiter or team lead at ' + company + ' on LinkedIn.' };
     found.set(jk, out);
     return out;
   }
@@ -548,7 +549,7 @@
         member_urn: person.member_urn || null, network_distance: person.network_distance || null,
       }] });
       const leadId = (added && added.leads && added.leads[0] && added.leads[0].lead_id) || person.existing_lead_id || '';
-      if (!leadId) return { email: '', reason: 'Flow did not keep ' + clean(person.name) + ' as a lead.' };
+      if (!leadId) return { email: '', reason: 'Flow AI did not keep ' + clean(person.name) + ' as a lead.' };
       let lead = await call('GET', '/leads/' + leadId);
       if (!lead.email && !lead.email_lookup_at) {
         for (let i = 0; i < 3; i++) {
@@ -558,7 +559,7 @@
         lead = await call('GET', '/leads/' + leadId);
       }
       const email = clean(lead.email).toLowerCase();
-      if (!email || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) return { email: '', person, reason: 'Flow has no email on record for ' + clean(person.name) + '.' };
+      if (!email || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) return { email: '', person, reason: 'Flow AI has no email on record for ' + clean(person.name) + '.' };
       const personal = PERSONAL.test(email);
       const host = email.split('@')[1];
       const d = clean(domain).toLowerCase().replace(/^www\./, '');
@@ -605,7 +606,7 @@
         : await call('POST', '/scheduled/invitations', { items: [Object.assign({}, addr, { note: connectNote(words), target })] });
       if (res && Array.isArray(res.failed) && res.failed.length) {
         const f = res.failed[0] || {};
-        const m = clean((f.error && f.error.message) || f.message || 'Flow refused it');
+        const m = clean((f.error && f.error.message) || f.message || 'Flow AI refused it');
         return { state: 'failed', message: 'No LinkedIn note: ' + m.replace(/\.$/, '') + '.' };
       }
       const row = (res && res.data && res.data[0]) || {};
@@ -616,7 +617,7 @@
       log.companies[ck] = { at: entry.at, who: entry.who };
       await set(LOG, log);
       const what = connected ? 'LinkedIn message to ' : 'LinkedIn connection request with a note to ';
-      return { state: 'queued', message: what + entry.who + (entry.headline ? ' (' + entry.headline.slice(0, 80) + ')' : '') + ' is queued in Flow and goes out at a human pace.' };
+      return { state: 'queued', message: what + entry.who + (entry.headline ? ' (' + entry.headline.slice(0, 80) + ')' : '') + ' is queued in Flow AI and goes out at a human pace.' };
     } catch (e) {
       return { state: 'failed', message: 'No LinkedIn note: ' + clean(e && e.message) };
     }
@@ -632,19 +633,19 @@
       const c = await loadConfig();
       const on = $('flowEnabledToggle'); if (on) on.checked = c.enabled !== false;
       const k = $('flowApiKey'); if (k) { k.value = ''; k.placeholder = isKey(c.apiKey) ? 'Saved: flow_live_...' + c.apiKey.slice(-4) : 'flow_live_...'; }
-      if (!isKey(c.apiKey)) status('Off: no Flow key saved.');
+      if (!isKey(c.apiKey)) status('Off: no Flow AI key saved.');
       else if (c.enabled === false) status('Key saved, switched off.');
-      else status('On, ahead of Apollo: the recruiter is found for each job, emailed when the posting gives no address, and sent one LinkedIn note after the site confirms your application.', true);
+      else status('On: when the posting and LeadOcean give no address, Flow AI finds the recruiter and their email (before Apollo), and it sends them one LinkedIn note after the site confirms your application.', true);
     };
     $('flowSaveBtn').addEventListener('click', async () => {
       const k = clean($('flowApiKey') && $('flowApiKey').value);
-      if (!isKey(k)) { status('That is not a Flow API key. It starts with flow_live_.', false); return; }
-      status('Checking the key with Flow...');
+      if (!isKey(k)) { status('That is not a Flow AI API key. It starts with flow_live_.', false); return; }
+      status('Checking the key with Flow AI...');
       try {
         const t = await testKey(k);
         await saveConfig({ apiKey: k });
         await refresh();
-        status('Saved. Flow account: ' + (t.who || 'connected') + '.' + (t.warn ? ' But ' + t.warn + ', so nothing sends yet.' : ''), !t.warn);
+        status('Saved. Flow AI account: ' + (t.who || 'connected') + '.' + (t.warn ? ' But ' + t.warn + ', so nothing sends yet.' : ''), !t.warn);
       } catch (e) { status(clean(e && e.message), false); }
     });
     if ($('flowClearBtn')) $('flowClearBtn').addEventListener('click', async () => { await clearKey(); await refresh(); });
