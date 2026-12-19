@@ -26,7 +26,8 @@ const cases = [
   ['monzo-cv-from-extension.txt', 'monzo-senior-data-scientist.txt', 'Senior Data Scientist', 'Monzo'],
   ['contentful-cv-from-extension.txt', 'contentful-demo-engineer.txt', 'Demo Engineer', 'Contentful'],
 ];
-const bringsOf = (cv) => ((cv.match(/Brings ([^\n]*?) to the [^\n]*? role\./) || [])[1] || '');
+// 3.13.58: "Brings <words> experience from <employers>[ to the <title> role]."
+const bringsOf = (cv) => ((cv.match(/Brings ([^\n.]*?)(?: experience from [^\n.]*?)?(?: to the [^\n]*? role)?\./) || [])[1] || '');
 const bodyOf = (cv) => {
   const L = cv.split('\n'); let sec = ''; const out = [];
   for (const l of L) { if (/^[A-Z][A-Z &/-]{3,}$/.test(l.trim())) { sec = l.trim(); continue; } if (!/SKILLS|SUMMARY|PROFILE|LANGUAGES|CERTIFICATIONS/.test(sec)) out.push(l); }

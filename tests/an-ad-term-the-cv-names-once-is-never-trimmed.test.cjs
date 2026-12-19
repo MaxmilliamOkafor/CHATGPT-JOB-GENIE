@@ -30,8 +30,10 @@ const cases = [
 ];
 for (const [input, jd, title, co, exp] of cases) {
   const cv = fit(input, jd, title, co);
-  const want = rd('live-18dec/' + exp + '-expected-3.13.53.txt');
-  t(co + ': the whole CV equals ' + exp + '-expected-3.13.53.txt', cv === want, cv.split('\n').find((l, n) => l !== want.split('\n')[n]));
+  // 3.13.58: the Brings sentence names where he did it; unchanged cases keep 3.13.53.
+  const ver = fs.existsSync(path.join(F, 'live-18dec/' + exp + '-expected-3.13.58.txt')) ? '3.13.58' : '3.13.53';
+  const want = rd('live-18dec/' + exp + '-expected-' + ver + '.txt');
+  t(co + ': the whole CV equals ' + exp + '-expected-' + ver + '.txt', cv === want, cv.split('\n').find((l, n) => l !== want.split('\n')[n]));
   const s = summary(cv);
   const b = (/Brings ([^.]+) to the /.exec(s) || [])[1] || '';
   t(co + ': "Brings" names no verb (' + b + ')', !/\b(?:prioriti[sz]e|troubleshoot|educate|resolve|negotiate)\b/i.test(b));
@@ -59,7 +61,9 @@ for (const [input, jd, title, co, exp] of cases) {
   t('Dataiku: the opener never names the role twice (' + s.split(' with ')[0] + ')', !/Fullstack Software Engineer and Fullstack Engineer/.test(s) && /^Fullstack Engineer with /.test(s));
   t('Dataiku: "to the Fullstack Software Engineer role"', /to the Fullstack Software Engineer role\./.test(s));
   const ti = summary(fit('tines-cv-from-extension', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines'));
-  t('Tines: "to the Customer Success Manager II role"', /to the Customer Success Manager II role\./.test(ti), ti);
+  // 3.13.58: no bullet shows customer success work, so no "Brings" sentence;
+  // when one is written it names the role without its territory.
+  t('Tines: never "the Customer Success Manager II - EMEA role", never an unbacked "Brings Customer Success"', !/EMEA role/.test(ti) && !/Brings Customer Success/.test(ti), ti);
   t('Tines: the headline still holds the full title', /^Customer Success Manager II - EMEA$/m.test(fit('tines-cv-from-extension', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines')));
 }
 console.log('\n' + pass + ' passed, ' + fail + ' failed');

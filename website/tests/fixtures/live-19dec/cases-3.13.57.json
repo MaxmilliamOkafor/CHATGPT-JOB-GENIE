@@ -14,7 +14,7 @@
   "jd": "rubrik-global-solutions-architect-cloud.txt",
   "jobTitle": "Global Solutions Architect - Cloud",
   "company": "Rubrik",
-  "expected": "rubrik-expected-3.13.57.txt",
+  "expected": "rubrik-expected-3.13.58.txt",
   "excluded": [
    "Hiring"
   ]
@@ -24,7 +24,7 @@
   "jd": "rubrik-global-solutions-architect-cloud.txt",
   "jobTitle": "Global Solutions Architect - Cloud",
   "company": "Rubrik",
-  "expected": "rubrik-live-expected-3.13.57.txt",
+  "expected": "rubrik-live-expected-3.13.58.txt",
   "excluded": [
    "Hiring"
   ]
@@ -44,7 +44,7 @@
   "jd": "zscaler-sales-engineer-uk.txt",
   "jobTitle": "Sales Engineer - UK",
   "company": "Zscaler",
-  "expected": "zscaler-expected-3.13.57.txt",
+  "expected": "zscaler-expected-3.13.58.txt",
   "excluded": [
    "Hiring"
   ]
@@ -54,7 +54,7 @@
   "jd": "tripadvisor-senior-ml-scientist.txt",
   "jobTitle": "Senior Machine Learning Scientist (Viator)",
   "company": "Tripadvisor",
-  "expected": "tripadvisor-expected-3.13.57.txt",
+  "expected": "tripadvisor-expected-3.13.58.txt",
   "excluded": [
    "Hiring"
   ]
@@ -74,7 +74,7 @@
   "jd": "gocardless-data-science-manager.txt",
   "jobTitle": "Data Science Manager",
   "company": "GoCardless",
-  "expected": "gocardless-expected-3.13.57.txt",
+  "expected": "gocardless-expected-3.13.58.txt",
   "excluded": [
    "Hiring"
   ]

@@ -509,6 +509,33 @@ const JF_THEMES = [
   // THE OWNER'S EXCLUDED TERMS (Settings > Excluded terms) are never added by
   // this step (3.13.53): the entry's term or any of its covers, compared on
   // lowercase letters and digits only.
+  // The ways of working the summary may name, and the bullet words that show
+  // each one at a given employer (19 Dec 2026).
+  const JF_WAYS_AT = {
+    leadership: /\bled\b|\blead(?:s|ing)?\b|\bleadership\b|\bheaded\b/i,
+    collaboration: /collaborat|\bpartner(?:ed|ing)\b|cross[- ](?:team|functional)|\bwith (?:product|design|sales|engineering|clinicians|the client)\b/i,
+    mentoring: /\bmentor/i, mentorship: /\bmentor/i, coaching: /\bcoach|\bmentor/i,
+    communication: /\bpresent(?:ed|ing)\b|communicat|\bauthored\b|\bdocumentation\b/i,
+    ownership: /\bown(?:ed|ership)\b|\bprimary on-call\b|\bresponsib/i,
+    teamwork: /\bteams?\b/i, 'problem solving': /\bresolv|\bdiagnos|\btroubleshoot/i,
+    creativity: /\b(?:re)?design(?:ed)?\b|\binvent/i, 'customer success': /\bcustomer success\b|\b(?:customer|client)[- ]facing\b/i,
+  };
+  // Each employer of the experience section with the text of its bullets, in
+  // CV order ("Meta<TAB>Dublin, Ireland" opens a role block).
+  function jfBringsAt(lines, secs) {
+    const out = []; let cur = null;
+    lines.forEach((l, n) => {
+      if (!/EXPERIENCE|EMPLOYMENT/.test(String(secs[n] || '').toUpperCase())) return;
+      if (!JF_BUL.test(l) && /\t/.test(l)) {
+        const co = l.split('\t')[0].trim();
+        cur = out.find((r) => r.co === co) || null;
+        if (!cur && co) { cur = { co, text: '' }; out.push(cur); }
+        return;
+      }
+      if (cur && JF_BUL.test(l)) cur.text += ' ' + l.replace(JF_BUL, '').trim();
+    });
+    return out.filter((r) => r.text.trim());
+  }
   function jfExcluded(term, o) {
     const t = String(term || '').trim();
     if (!t) return false;
@@ -544,7 +571,7 @@ const JF_THEMES = [
     const ad = String(o.posting || o.jobDescription || '');
     // An old "Brings ..." sentence counted its own words as present, so each
     // run named different ones (3.13.53): it goes before anything is counted.
-    const src = String(text || '').replace(/\r/g, '').replace(/[ \t]*\bBrings [^\n]*? to the [^\n]*? role\.(?=[ \t]*(?:\n|$))/g, '');
+    const src = String(text || '').replace(/\r/g, '').replace(/[ \t]*\bBrings [^\n]*? (?:to the [^\n]*? role|experience from [^\n.]*?)\.(?=[ \t]*(?:\n|$))/g, '');
     const maxWords = o.maxWords || 990;
     const changes = [];
     if (ad.trim().length < 200 || src.length < 400) return { text: src, changes };
@@ -709,7 +736,37 @@ const JF_THEMES = [
         const skForm = (t) => items.find((v) => v.toLowerCase() === t.toLowerCase()) || t;
         // 3.13.48: the sentence is written fresh from the cleaned list every
         // time; an old "Brings ..." sentence is never kept.
-        if (left.length && shortTitle) sum += ' Brings ' + andJoin(left.map(low).map((t) => (/^[a-z]/.test(t) && /^[A-Z]/.test(skForm(t)) && isTool(skForm(t)) ? skForm(t) : t))) + ' to the ' + shortTitle + ' role.';
+        // Where he did it, or not at all (Max, 19 Dec 2026: "Brings research
+        // to the Lead Data Analyst role" and "Brings pre-sales to the ...
+        // role" read as generic). Each word names the employers whose bullets
+        // show it; a word no role shows goes, and with none left the sentence
+        // goes too.
+        const atWork = jfBringsAt(lines, secs);
+        let named = left;
+        let from = '';
+        if (atWork.length) {
+          const cos = [];
+          const reOf = (t) => JF_WAYS_AT[t.toLowerCase()] || jfRe(t.replace(/ experience$/i, ''), '');
+          named = left.filter((t) => {
+            const hit = atWork.filter((r) => reOf(t).test(r.text)).map((r) => r.co);
+            hit.forEach((c) => { if (!cos.includes(c)) cos.push(c); });
+            return hit.length > 0;
+          }).slice(0, 3);
+          // The roles that show every word named come first ("research and
+          // collaboration ... from Meta", not "from Meta and Accenture" when
+          // Accenture shows only one of them).
+          const all = atWork.filter((r) => named.every((t) => reOf(t).test(r.text))).map((r) => r.co);
+          const order = (all.length ? all : atWork.map((r) => r.co).filter((c) => cos.includes(c))).slice(0, 2);
+          from = order.length ? ' experience from ' + andJoin(order) : '';
+          if (!from) named = [];
+        }
+        const nameOf = (t) => (from ? t.replace(/ experience$/i, '') : t);
+        // "to the <title> role" only when the opener names another title
+        // (Airbnb: "Software Engineer with ..." for a Staff Software Engineer
+        // ad); otherwise it repeats the opener, and its words cost a bullet
+        // under the 990-word cap (Rubrik, 19 Dec 2026).
+        const toRole = !from || !sum.toLowerCase().startsWith(shortTitle.toLowerCase() + ' with ') ? ' to the ' + shortTitle + ' role' : '';
+        if (named.length && shortTitle) sum += ' Brings ' + andJoin(named.map(low).map((t) => nameOf(/^[a-z]/.test(t) && /^[A-Z]/.test(skForm(t)) && isTool(skForm(t)) ? skForm(t) : t))) + from + toRole + '.';
         // "working with Python, SQL and Tableau" on every CV whatever the job
         // (17 Dec 2026): the tools are the ad's, most named first, and only
         // ones his bullets show at work.
