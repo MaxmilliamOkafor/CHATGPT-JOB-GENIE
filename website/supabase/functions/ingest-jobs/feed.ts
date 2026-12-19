@@ -53,6 +53,55 @@ export interface PoolJob {
   remote_region: string | null;
 }
 
+// ------------------------------------------------- write only what changed
+//
+// Every run used to rewrite every vacancy it saw, description and search
+// index included, which starved the database's disk. A vacancy now carries a
+// fingerprint of what the feed says; one whose fingerprint is unchanged is
+// not written at all.
+
+/** A saved vacancy as the import reads it back: no description, no text. */
+export interface SavedJob { id: string; external_id: string; content_hash: string | null; link_status: string | null }
+
+/**
+ * What the feed says about a vacancy, as stable text. The import time is left
+ * out. A vacancy with no posting date carries the import time as its date, so
+ * its dates count by the day only: it is refreshed once a day, which keeps the
+ * nightly clean-up from removing a vacancy that is still listed.
+ */
+export function fingerprintText(job: PoolJob): string {
+  const { last_seen_in_feed_at: _seen, ...rest } = job;
+  const day = (v: string) => String(v || '').slice(0, 10);
+  const stable = job.posted_at_known ? rest : { ...rest, posted_at: day(job.posted_at), updated_at: day(job.updated_at) };
+  return JSON.stringify(Object.keys(stable).sort().map((k) => [k, (stable as Record<string, unknown>)[k] ?? null]));
+}
+
+export async function contentHash(job: PoolJob): Promise<string> {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fingerprintText(job))));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** The vacancies to write (new, or changed since last saved) and how many were left alone. */
+export async function planWrites(jobs: PoolJob[], saved: SavedJob[]): Promise<{ write: Array<PoolJob & { content_hash: string }>; unchanged: number }> {
+  const known = new Map(saved.map((r) => [r.external_id, r.content_hash]));
+  const write: Array<PoolJob & { content_hash: string }> = [];
+  let unchanged = 0;
+  for (const job of jobs) {
+    const content_hash = await contentHash(job);
+    if (known.get(job.external_id) === content_hash) unchanged++;
+    else write.push({ ...job, content_hash });
+  }
+  return { write, unchanged };
+}
+
+export const OPEN_LINK_STATUSES = ['active', 'unverified', 'redirected'];
+
+/** Saved open vacancies the employer's whole feed no longer lists. */
+export function delistedIds(saved: SavedJob[], jobs: PoolJob[]): string[] {
+  const listed = new Set(jobs.map((j) => j.external_id));
+  return saved.filter((r) => OPEN_LINK_STATUSES.includes(String(r.link_status)) && !listed.has(r.external_id)).map((r) => r.id);
+}
+
 /** A provider result plus whether we saw the employer's whole board. */
 export interface FeedResult {
   jobs: PoolJob[];

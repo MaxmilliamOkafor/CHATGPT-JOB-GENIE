@@ -7,10 +7,12 @@ import {
   PROVIDERS,
   RUN_BUDGET_MS,
   SOURCES_PER_RUN,
+  delistedIds,
   leaseDecision,
   leaseFreeFilter,
+  planWrites,
   runPool,
-  type PoolJob,
+  type SavedJob,
   type SourceRow,
 } from './feed.ts';
 
@@ -21,6 +23,8 @@ const corsHeaders = {
 
 const JOB_NAME = 'ingest-jobs';
 const UPSERT_CHUNK = 250;
+const SAVED_PAGE = 1000;
+const ID_CHUNK = 100;
 
 async function getJson(url: string, timeoutMs = 20_000): Promise<any> {
   const controller = new AbortController();
@@ -107,6 +111,8 @@ Deno.serve(async (req) => {
     let seen = 0;
     let failed = 0;
     let delisted = 0;
+    let written = 0;
+    let skipped = 0;
     const errors: string[] = [];
 
     const canStart = () => Date.now() - startedAt < RUN_BUDGET_MS && seen < POSTINGS_BUDGET;
@@ -126,9 +132,29 @@ Deno.serve(async (req) => {
         const { jobs, truncated } = await handler(source, getJson);
         seen += jobs.length;
 
+        // What is already saved for this source: ids and fingerprints only,
+        // never the descriptions. Read in pages, in a fixed order.
+        const saved: SavedJob[] = [];
+        for (let from = 0; ; from += SAVED_PAGE) {
+          const { data: page, error: savedError } = await supabase
+            .from('job_pool')
+            .select('id, external_id, content_hash, link_status')
+            .eq('source_id', source.id)
+            .order('id', { ascending: true })
+            .range(from, from + SAVED_PAGE - 1);
+          if (savedError) throw new Error(savedError.message);
+          saved.push(...((page ?? []) as SavedJob[]));
+          if (!page || page.length < SAVED_PAGE) break;
+        }
+
+        // Only new or changed vacancies are written; an unchanged one is left
+        // alone, so its description and search index are not rewritten.
         // Upsert keeps a vacancy's discovery time while refreshing what the feed says.
-        for (let i = 0; i < jobs.length; i += UPSERT_CHUNK) {
-          const chunk: PoolJob[] = jobs.slice(i, i + UPSERT_CHUNK);
+        const { write, unchanged } = await planWrites(jobs, saved);
+        skipped += unchanged;
+        written += write.length;
+        for (let i = 0; i < write.length; i += UPSERT_CHUNK) {
+          const chunk = write.slice(i, i + UPSERT_CHUNK);
           const { data: upserted, error: upsertError } = await supabase
             .from('job_pool')
             .upsert(chunk, { onConflict: 'provider,external_id' })
@@ -140,20 +166,22 @@ Deno.serve(async (req) => {
         }
 
         // 2b. Delisting: a vacancy the employer's own feed no longer lists is closed.
-        // Only when we saw the whole board: anything this fetch did not touch is gone.
+        // Only when we saw the whole board: a saved open vacancy the feed did not list is gone.
         if (!truncated) {
-          const { data: gone } = await supabase
-            .from('job_pool')
-            .update({
-              link_status: 'closed',
-              link_note: 'No longer listed on the employer career feed',
-              link_checked_at: new Date().toISOString(),
-            })
-            .eq('source_id', source.id)
-            .in('link_status', ['active', 'unverified', 'redirected'])
-            .or(`last_seen_in_feed_at.is.null,last_seen_in_feed_at.lt.${stamp}`)
-            .select('id');
-          delisted += gone?.length ?? 0;
+          const goneIds = delistedIds(saved, jobs);
+          for (let i = 0; i < goneIds.length; i += ID_CHUNK) {
+            const { data: gone, error: goneError } = await supabase
+              .from('job_pool')
+              .update({
+                link_status: 'closed',
+                link_note: 'No longer listed on the employer career feed',
+                link_checked_at: new Date().toISOString(),
+              })
+              .in('id', goneIds.slice(i, i + ID_CHUNK))
+              .select('id');
+            if (goneError) throw new Error(goneError.message);
+            delisted += gone?.length ?? 0;
+          }
         }
 
         await supabase
@@ -199,6 +227,8 @@ Deno.serve(async (req) => {
       sources_due: sources?.length ?? 0,
       jobs_seen: seen,
       jobs_inserted: inserted,
+      jobs_written: written,
+      jobs_unchanged: skipped,
       jobs_delisted: delisted,
       sources_failed: failed,
       run_ms: Date.now() - startedAt,

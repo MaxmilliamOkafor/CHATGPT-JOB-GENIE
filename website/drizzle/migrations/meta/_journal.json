@@ -50,6 +50,13 @@
       "when": 1797244842078,
       "tag": "0006_jobs_needs_you",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797640276422,
+      "tag": "0007_job_pool_content_hash",
+      "breakpoints": true
     }
   ]
 }

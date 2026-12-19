@@ -212,3 +212,61 @@ describe('New since your last visit, apostrophes and skills', () => {
     expect(profileSkillNames(grouped)).toEqual(['Python', 'Java', 'SQL', 'Kafka', 'Spark', 'AWS', 'Azure', 'Docker', 'Kubernetes']);
   });
 });
+
+// 19 Dec: the import writes only new or changed vacancies.
+import { contentHash, delistedIds, fingerprintText, finish, planWrites, type PoolJob, type SavedJob } from '../supabase/functions/ingest-jobs/feed';
+
+describe('the job import writes only new or changed vacancies', () => {
+  const src = { id: 's1', provider: 'greenhouse', company_name: 'Acme', board_token: 'acme' };
+  const make = (id: string, over: Record<string, unknown> = {}, date: unknown = '2026-12-01T09:00:00Z'): PoolJob =>
+    finish({ provider: src.provider, external_id: id, title: 'Data Engineer', company: 'Acme', location: 'Dublin, Ireland', workplace_type: null, employment_type: null, department: null, url: `https://example.test/${id}`, description: 'Build pipelines.', salary: null, source_id: src.id, ...over } as any, [date]);
+  const savedFrom = async (jobs: PoolJob[], status = 'active'): Promise<SavedJob[]> =>
+    Promise.all(jobs.map(async (j, n) => ({ id: `row-${n}`, external_id: j.external_id, content_hash: await contentHash(j), link_status: status })));
+
+  it('an unchanged vacancy is not written, whatever time the import runs', async () => {
+    const first = [make('1'), make('2')];
+    const saved = await savedFrom(first);
+    const later = [{ ...make('1'), last_seen_in_feed_at: '2027-01-05T00:00:00Z' }, { ...make('2'), last_seen_in_feed_at: '2027-01-05T00:00:00Z' }];
+    const plan = await planWrites(later, saved);
+    expect(plan.write).toEqual([]);
+    expect(plan.unchanged).toBe(2);
+  });
+  it('a new vacancy and a changed one are written with their fingerprint', async () => {
+    const saved = await savedFrom([make('1'), make('2')]);
+    const plan = await planWrites([make('1'), make('2', { description: 'Build and run pipelines.' }), make('3')], saved);
+    expect(plan.write.map((j) => j.external_id)).toEqual(['2', '3']);
+    expect(plan.unchanged).toBe(1);
+    expect(plan.write.every((j) => /^[0-9a-f]{64}$/.test(j.content_hash))).toBe(true);
+  });
+  it('every field the feed gives counts as a change', async () => {
+    const base = make('1');
+    for (const over of [{ title: 'Senior Data Engineer' }, { location: 'Cork, Ireland' }, { salary: 'EUR 90,000' }, { url: 'https://example.test/other' }, { department: 'Data' }])
+      expect(await contentHash(make('1', over))).not.toBe(await contentHash(base));
+    expect(await contentHash(make('1', {}, '2026-12-02T09:00:00Z'))).not.toBe(await contentHash(base));
+  });
+  it('a saved vacancy with no fingerprint yet is written once', async () => {
+    const plan = await planWrites([make('1')], [{ id: 'row-0', external_id: '1', content_hash: null, link_status: 'active' }]);
+    expect(plan.write.length).toBe(1);
+  });
+  it('a vacancy with no posting date is refreshed once a day, not on every run', () => {
+    const undated = make('1', {}, null);
+    expect(undated.posted_at_known).toBe(false);
+    const sameDay = { ...undated, posted_at: undated.posted_at.slice(0, 10) + 'T23:59:00.000Z', updated_at: undated.updated_at.slice(0, 10) + 'T23:59:00.000Z' };
+    expect(fingerprintText(sameDay)).toBe(fingerprintText(undated));
+    const nextDay = { ...undated, posted_at: '2099-01-01T00:00:00.000Z', updated_at: '2099-01-01T00:00:00.000Z' };
+    expect(fingerprintText(nextDay)).not.toBe(fingerprintText(undated));
+  });
+  it('only open saved vacancies the feed no longer lists are closed', async () => {
+    const jobs = [make('1'), make('2')];
+    const saved: SavedJob[] = [
+      { id: 'a', external_id: '1', content_hash: 'x', link_status: 'active' },
+      { id: 'b', external_id: '9', content_hash: 'x', link_status: 'active' },
+      { id: 'c', external_id: '8', content_hash: 'x', link_status: 'unverified' },
+      { id: 'd', external_id: '7', content_hash: 'x', link_status: 'closed' },
+      { id: 'e', external_id: '6', content_hash: 'x', link_status: 'removed' },
+      { id: 'f', external_id: '5', content_hash: 'x', link_status: 'redirected' },
+    ];
+    expect(delistedIds(saved, jobs)).toEqual(['b', 'c', 'f']);
+    expect(delistedIds(saved, [...jobs, make('9'), make('8'), make('5')])).toEqual([]);
+  });
+});
