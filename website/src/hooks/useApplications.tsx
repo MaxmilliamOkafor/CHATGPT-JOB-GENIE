@@ -4,6 +4,7 @@ import { useAuth } from './useAuth';
 import { toast } from 'sonner';
 import { displayJob } from '@/lib/jobRecords';
 import { loadCompanyAliases } from './companyAliases';
+import { APPLICATION_LIST_SELECT, readAllPages, withDocumentFlags } from '@/lib/applicationList';
 
 export interface Application {
   id: string;
@@ -11,10 +12,10 @@ export interface Application {
   user_id: string;
   status: 'pending' | 'applied' | 'interviewing' | 'offered' | 'rejected' | null;
   applied_at: string | null;
-  tailored_resume: string | null;
-  tailored_cover_letter: string | null;
-  referral_email: string | null;
-  referral_contacts: string[] | null;
+  /** Whether a CV / cover letter is saved. The text itself is loaded on demand
+   *  with loadApplicationDocuments, never with the list. */
+  has_resume: boolean;
+  has_letter: boolean;
   email_sent: boolean | null;
   email_sent_at: string | null;
   created_at: string | null;
@@ -35,6 +36,7 @@ export function useApplications() {
   const { user } = useAuth();
   const [applications, setApplications] = useState<Application[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const fetchApplications = useCallback(async () => {
     if (!user) return;
@@ -42,25 +44,45 @@ export function useApplications() {
     try {
       setIsLoading(true);
       const aliasesPromise = loadCompanyAliases(user.id);
-      const { data, error } = await supabase
-        .from('applications')
-        .select(`
-          *,
-          job:jobs(id, title, company, location, url, salary)
-        `)
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
+      // Lists and counts load small columns only. Which rows hold a CV or a
+      // letter comes from two id-only reads, so no document text is downloaded.
+      const withText = (column: 'tailored_resume' | 'tailored_cover_letter') =>
+        readAllPages<{ id: string }>((from, to) =>
+          supabase
+            .from('applications')
+            .select('id')
+            .eq('user_id', user.id)
+            .not(column, 'is', null)
+            .neq(column, '')
+            .order('id')
+            .range(from, to),
+        );
+      const [data, cvRows, letterRows] = await Promise.all([
+        readAllPages<any>((from, to) =>
+          supabase
+            .from('applications')
+            .select(APPLICATION_LIST_SELECT)
+            .eq('user_id', user.id)
+            .order('created_at', { ascending: false })
+            .order('id')
+            .range(from, to),
+        ),
+        withText('tailored_resume'),
+        withText('tailored_cover_letter'),
+      ]);
 
       // Old rows can hold page-title wrappers, web-address company names or
       // "Dublin, US"; they are shown tidy without rewriting what is stored.
       const aliases = await aliasesPromise;
       setApplications(
-        (data || []).map((app: any) => (app.job ? { ...app, job: displayJob(app.job, aliases) } : app)),
+        withDocumentFlags(data, cvRows.map((r) => r.id), letterRows.map((r) => r.id)).map((app: any) =>
+          app.job ? { ...app, job: displayJob(app.job, aliases) } : app,
+        ),
       );
+      setLoadFailed(false);
     } catch (error) {
       console.error('Error fetching applications:', error);
+      setLoadFailed(true);
       toast.error('Failed to load applications');
     } finally {
       setIsLoading(false);
@@ -115,6 +137,7 @@ export function useApplications() {
   return {
     applications,
     isLoading,
+    loadFailed,
     fetchApplications,
     deleteApplications,
     updateApplicationStatus,

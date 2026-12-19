@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 interface StatsCardProps {
@@ -13,10 +14,12 @@ interface StatsCardProps {
   };
   className?: string;
   valueClassName?: string;
+  /** Shows a placeholder instead of the value while its data is loading. */
+  loading?: boolean;
 }
 
 export const StatsCard = React.forwardRef<HTMLDivElement, StatsCardProps>(
-  ({ title, value, subtitle, icon, trend, className, valueClassName }, ref) => {
+  ({ title, value, subtitle, icon, trend, className, valueClassName, loading }, ref) => {
     return (
       <Card ref={ref} className={cn('hover:shadow-md transition-shadow', className)}>
         <CardHeader className="flex flex-row items-center justify-between pb-2">
@@ -29,7 +32,11 @@ export const StatsCard = React.forwardRef<HTMLDivElement, StatsCardProps>(
         </CardHeader>
         <CardContent>
           <div className={cn('text-3xl font-bold', valueClassName)}>
-            {value}
+            {loading ? (
+              <Skeleton className="h-9 w-14" role="status" aria-label={`Loading ${title}`} />
+            ) : (
+              value
+            )}
           </div>
           {(subtitle || trend) && (
             <div className="flex items-center gap-2 mt-1">

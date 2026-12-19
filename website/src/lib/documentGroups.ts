@@ -15,6 +15,9 @@ export interface VersionLike {
   applied_at?: string | null;
   tailored_resume?: string | null;
   tailored_cover_letter?: string | null;
+  /** Set by lists that load no document text. */
+  has_resume?: boolean;
+  has_letter?: boolean;
   job?: { title?: string | null; company?: string | null; url?: string | null } | null;
 }
 
@@ -28,6 +31,10 @@ export interface DocumentGroup<T extends VersionLike> {
   /** True when any version of this job was reported as submitted. */
   submitted: boolean;
 }
+
+/** True when a CV / letter is saved, whether the row carries the text or only the flag. */
+export const hasCv = (v: VersionLike) => Boolean(v.has_resume ?? v.tailored_resume);
+export const hasLetter = (v: VersionLike) => Boolean(v.has_letter ?? v.tailored_cover_letter);
 
 const when = (v: VersionLike) => Date.parse(v.updated_at || v.created_at || '') || 0;
 
@@ -60,7 +67,7 @@ export function documentJobKey(v: VersionLike): string {
 export function groupDocumentsByJob<T extends VersionLike>(versions: T[]): DocumentGroup<T>[] {
   const byKey = new Map<string, T[]>();
   for (const v of versions) {
-    if (!v.tailored_resume && !v.tailored_cover_letter) continue;
+    if (!hasCv(v) && !hasLetter(v)) continue;
     const key = documentJobKey(v);
     const list = byKey.get(key) ?? [];
     list.push(v);
@@ -72,8 +79,8 @@ export function groupDocumentsByJob<T extends VersionLike>(versions: T[]): Docum
     groups.push({
       key,
       latest: sorted[0],
-      latestCv: sorted.find((v) => v.tailored_resume) ?? null,
-      latestLetter: sorted.find((v) => v.tailored_cover_letter) ?? null,
+      latestCv: sorted.find(hasCv) ?? null,
+      latestLetter: sorted.find(hasLetter) ?? null,
       earlier: sorted.slice(1),
       submitted: sorted.some((v) => Boolean(v.applied_at)),
     });

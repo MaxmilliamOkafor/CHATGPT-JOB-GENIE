@@ -14,6 +14,8 @@ import { groupDocumentsByJob } from '@/lib/documentGroups';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { refreshDocuments } from '@/lib/refreshDocuments';
+import { loadApplicationDocuments, rememberApplicationDocuments, type ApplicationDocuments } from '@/lib/applicationList';
+import { Skeleton } from '@/components/ui/skeleton';
 import { WhatChangedBox } from '@/components/documents/WhatChangedBox';
 import { toast } from 'sonner';
 import {
@@ -35,13 +37,38 @@ export default function Documents() {
   const [exporting, setExporting] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [changes, setChanges] = useState<string[]>([]);
+  /** Text of the open application only; null while it is being fetched. */
+  const [docs, setDocs] = useState<ApplicationDocuments | null>(null);
+
+  // The list holds no document text: it is fetched when one entry is opened.
+  useEffect(() => {
+    setDocs(null);
+    if (!open?.id || !user) return;
+    let live = true;
+    loadApplicationDocuments(supabase, open.id, user.id)
+      .then((loaded) => live && setDocs(loaded))
+      .catch((error) => {
+        if (!live) return;
+        setDocs({ tailored_resume: null, tailored_cover_letter: null });
+        toast.error(error instanceof Error ? error.message : 'This document could not be loaded.');
+      });
+    return () => {
+      live = false;
+    };
+  }, [open?.id, user]);
 
   const refresh = async () => {
     if (!open || !user || refreshing) return;
     setRefreshing(true);
     try {
       const { whatChanged, ...updated } = await refreshDocuments(supabase, open.id, user.id);
-      setOpen({ ...open, ...updated, job: open.job });
+      const fresh: ApplicationDocuments = {
+        tailored_resume: updated.tailored_resume ?? null,
+        tailored_cover_letter: updated.tailored_cover_letter ?? null,
+      };
+      rememberApplicationDocuments(open.id, user.id, fresh);
+      setDocs(fresh);
+      setOpen({ ...open, updated_at: updated.updated_at ?? open.updated_at, has_resume: true, has_letter: true });
       setChanges(whatChanged);
       setExported({});
       await fetchApplications();
@@ -126,8 +153,8 @@ export default function Documents() {
                   </CardHeader>
                   <CardContent className="mt-auto space-y-3">
                     <div className="flex flex-wrap gap-2">
-                      {a.tailored_resume && <Badge variant="secondary">CV</Badge>}
-                      {a.tailored_cover_letter && <Badge variant="secondary">Cover letter</Badge>}
+                      {a.has_resume && <Badge variant="secondary">CV</Badge>}
+                      {a.has_letter && <Badge variant="secondary">Cover letter</Badge>}
                       <Badge variant="outline">{g.submitted ? 'Applied' : 'Prepared'}</Badge>
                       {a.updated_at && (
                         <Badge variant="outline">
@@ -157,7 +184,7 @@ export default function Documents() {
                                 <span className="text-muted-foreground">
                                   {v.updated_at ? new Date(v.updated_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Date not recorded'}
                                   {' - '}
-                                  {[v.tailored_resume && 'CV', v.tailored_cover_letter && 'cover letter'].filter(Boolean).join(' and ')}
+                                  {[v.has_resume && 'CV', v.has_letter && 'cover letter'].filter(Boolean).join(' and ')}
                                 </span>
                                 <Button variant="outline" size="sm" onClick={() => setOpen(v)}>
                                   Open
@@ -183,7 +210,7 @@ export default function Documents() {
               {open?.job?.title} — {open?.job?.company}
             </DialogTitle>
           </DialogHeader>
-          <Button variant="secondary" disabled={refreshing || !!exporting || !user} onClick={refresh}>
+          <Button variant="secondary" disabled={refreshing || !!exporting || !user || docs === null} onClick={refresh}>
             {refreshing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
             {refreshing ? 'Updating documents...' : 'Update from latest profile'}
           </Button>
@@ -195,7 +222,7 @@ export default function Documents() {
             </TabsList>
             {(['cv', 'letter'] as const).map((kind) => {
               const text =
-                (kind === 'cv' ? open?.tailored_resume : open?.tailored_cover_letter) ?? '';
+                (kind === 'cv' ? docs?.tailored_resume : docs?.tailored_cover_letter) ?? '';
               const base = [profile?.first_name, profile?.last_name, open?.job?.title, kind === 'cv' ? 'CV' : 'Cover_Letter'].filter(Boolean).map((part) => slug(part ?? '').replace(/-/g, '_')).join('_');
               const docKind: DocKind = kind === 'cv' ? 'cv' : 'coverletter';
               const version = documentVersion(
@@ -276,9 +303,17 @@ export default function Documents() {
                         date - download it again.
                       </p>
                     )}
-                  <pre className="max-h-[55vh] overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-background p-4 text-sm">
-                    {text || 'Not generated yet.'}
-                  </pre>
+                  {docs === null ? (
+                    <div className="space-y-3 rounded-lg border border-border bg-background p-4" role="status" aria-label="Loading document">
+                      {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+                        <Skeleton key={i} className={`h-4 ${i % 3 === 2 ? 'w-3/5' : 'w-full'}`} />
+                      ))}
+                    </div>
+                  ) : (
+                    <pre className="max-h-[55vh] overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-background p-4 text-sm">
+                      {text || 'Not generated yet.'}
+                    </pre>
+                  )}
                 </TabsContent>
               );
             })}

@@ -37,27 +37,24 @@ import {
 
 const Dashboard = () => {
   const { user, signOut } = useAuth();
-  const { jobs } = useJobs();
+  const { jobs, isLoading: jobsLoading } = useJobs();
   const { profile } = useProfile();
-  const { applications } = useApplications();
-  const [stats, setStats] = useState({
-    applied: 0,
-    interviewing: 0,
-    offered: 0,
-    pending: 0,
-  });
-
+  const { applications, isLoading: applicationsLoading, loadFailed, fetchApplications } = useApplications();
   const { preferences } = useJobPreferences();
 
-  useEffect(() => {
-    // Applied counts submissions the extension reported (an application with a
-    // sent date), one per job; a job only marked or tailored is not "applied".
-    const applied = countSubmitted(applications || []);
-    const interviewing = jobs.filter(j => j.status === 'interviewing').length;
-    const offered = jobs.filter(j => j.status === 'offered').length;
-    const pending = jobs.filter(j => j.status === 'pending').length;
-    setStats({ applied, interviewing, offered, pending });
-  }, [jobs, applications]);
+  // Applied counts submissions the extension reported (an application with a
+  // sent date), one per job; a job only marked or tailored is not "applied".
+  const stats = useMemo(
+    () => ({
+      applied: countSubmitted(applications || []),
+      interviewing: jobs.filter((j) => j.status === 'interviewing').length,
+      offered: jobs.filter((j) => j.status === 'offered').length,
+      pending: jobs.filter((j) => j.status === 'pending').length,
+    }),
+    [jobs, applications],
+  );
+  // A number is shown only once its data has arrived, never a provisional 0.
+  const jobCountsLoading = jobsLoading && jobs.length === 0;
 
   // Candidates for Top Matches: the newest saved jobs still waiting to be applied to.
   const [candidates, setCandidates] = useState<any[]>([]);
@@ -164,23 +161,27 @@ const Dashboard = () => {
           <StatsCard
             title="Pending"
             value={stats.pending}
+            loading={jobCountsLoading}
             subtitle="Ready to apply"
             icon={<Target className="h-5 w-5" />}
           />
           <StatsCard
             title="Applied"
-            value={stats.applied}
+            value={loadFailed ? '-' : stats.applied}
+            loading={applicationsLoading}
             subtitle="Submissions reported"
             icon={<CheckCircle2 className="h-5 w-5" />}
           />
           <StatsCard
             title="Interviewing"
             value={stats.interviewing}
+            loading={jobCountsLoading}
             icon={<MessageCircle className="h-5 w-5" />}
           />
           <StatsCard
             title="Offers"
             value={stats.offered}
+            loading={jobCountsLoading}
             icon={<Gift className="h-5 w-5" />}
             valueClassName="text-green-500"
           />
@@ -194,7 +195,12 @@ const Dashboard = () => {
           )}
 
           {/* Generation History */}
-          <GenerationHistory applications={applications || []} />
+          <GenerationHistory
+            applications={applications || []}
+            isLoading={applicationsLoading}
+            loadFailed={loadFailed}
+            onRetry={fetchApplications}
+          />
         </div>
 
         {/* Top Matches */}
