@@ -1423,7 +1423,7 @@ class ATSTailor {
   _aiApplyPdf(kind, text) {
     if (typeof AiApplyFormat === 'undefined' || !text) return '';
     try {
-      if (kind === 'cv') return AiApplyFormat.buildCv(text);
+      if (kind === 'cv') return AiApplyFormat.buildCv(text, { posting: String((this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '') });
       const p = this._cachedProfile || this.profileInfo || {};
       const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
       return AiApplyFormat.buildLetter(text, { name, email: p.email || '', phone: p.phone || '' });
@@ -1877,7 +1877,7 @@ class ATSTailor {
         if (CvPolish.lastWordFacts && g.cv) {
           try {
             const langs = JSON.stringify([p.languages, p.spoken_languages, p.spokenLanguages, p.languages_spoken]) + '\n' + (this._ownCvText || '');
-            const lw = CvPolish.lastWordFacts(g.cv, g.coverLetter || '', { languages: langs, jobTitle: (this.currentJob && this.currentJob.title) || '' });
+            const lw = CvPolish.lastWordFacts(g.cv, g.coverLetter || '', { languages: langs, jobTitle: (this.currentJob && this.currentJob.title) || '', posting: (this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '' });
             g.cv = lw.cv;
             if (g.coverLetter) g.coverLetter = lw.letter;
             if (lw.notes.length) console.log('[ATS Tailor] last word on facts:', lw.notes.join('; '));

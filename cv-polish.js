@@ -4539,6 +4539,11 @@
     let section = '';
     const out = [];
     const title = String(o.jobTitle || '');
+    const adText = String(o.posting || o.jobDescription || '').toLowerCase();
+    const adNames = (t) => {
+      const w = String(t || '').toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[- ]/g, '[- ]?');
+      return !!adText && new RegExp('(?:^|[^a-z])' + w + '(?:$|[^a-z])').test(adText);
+    };
     let seenName = false, titleDone = !title;
     for (const l of lines) {
       const t = l.trim();
@@ -4565,11 +4570,29 @@
         const lang = /^\s*(?:spoken\s+)?languages?(?:\s*&\s*citizenship)?\s*:/i.test(l);
         if (lang && hasLangSection) { notes.push('second languages line in Skills'); continue; }
         const m = /^(\s*(?:[A-Za-z][A-Za-z &/+-]{0,40}:\s*)?)(.*)$/.exec(l);
-        const items = m[2].split(/\s*,\s*/);
+        // "Technical Leadership" counted as the ad's "leadership" in
+        // jobscanFit, then went as a soft word and took the ad's word with
+        // it (GoCardless live, 19 Dec 2026). A soft phrase holding a soft
+        // word the ad names keeps that word.
+        let renamed = false;
+        const items = m[2].split(/\s*,\s*/).map((x) => {
+          const bare = x.trim().replace(/[.;]$/, '');
+          if (!bare || !LAST_SOFT_SKILL.test(bare) || adNames(bare)) return x;
+          const ws = bare.split(/\s+/);
+          for (let i = 1; i < ws.length; i++) {
+            const sub = ws.slice(i).join(' ');
+            if (LAST_SOFT_SKILL.test(sub) && adNames(sub)) { notes.push('soft phrase ' + bare + ' kept as ' + sub); renamed = true; return sub.charAt(0).toUpperCase() + sub.slice(1); }
+          }
+          return x;
+        });
         const keep = items.filter((x) => {
           const bare = x.trim().replace(/[.;]$/, '');
           if (!bare) return false;
-          if (LAST_SOFT_SKILL.test(bare)) { notes.push('soft word ' + bare); return false; }
+          // The ad's own soft skills stay (Max, 17 Dec 2026, the Jobscan
+          // exception): GoCardless asked for leadership and mentoring, and
+          // this pass took them back off after jobscanFit put them on
+          // (live 3.13.53: 83 -> 79). A soft word the ad never uses still goes.
+          if (LAST_SOFT_SKILL.test(bare) && !adNames(bare)) { notes.push('soft word ' + bare); return false; }
           if (bareWord(bare, items, title)) { notes.push('bare word ' + bare); return false; }
           if (spokenUnknown(bare)) { notes.push('language not in profile ' + bare); return false; }
           return true;
@@ -4583,7 +4606,7 @@
         });
         if (deduped.length !== keep.length) notes.push('repeated skill');
         if (!deduped.length) continue;
-        if (deduped.length !== items.length) { out.push(m[1] + deduped.join(', ')); continue; }
+        if (renamed || deduped.length !== items.length) { out.push(m[1] + deduped.join(', ')); continue; }
       }
       if (/^(?:SPOKEN\s+)?LANGUAGES?$/.test(section) && known.size) {
         const items = t.split(/\s*,\s*/);

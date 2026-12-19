@@ -781,6 +781,18 @@
   // Every skill once, in the order the tailored CV ranks them; group labels
   // go ("Data and ML:"), a "Languages:" line goes to Languages only when it
   // names spoken languages (cv-main's "Languages: Python, SQL..." is code).
+  // THE AD THE CV IS FOR (3.13.54). The PDF dropped every soft word not on
+  // the "Methods & professional skills" row and folded "Google Cloud
+  // Platform" into "GCP": GoCardless asks for leadership, mentoring,
+  // accountability and Google Cloud Platform, the CV text had them, the
+  // uploaded PDF did not (Jobscan 79). A word the ad names now stays as the
+  // ad spells it.
+  let AD_TEXT = '';
+  const adSays = (v) => {
+    if (!AD_TEXT || !v) return false;
+    const w = String(v).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[- ]+/g, '[- ]?');
+    return new RegExp('(?:^|[^a-z0-9])' + w + '(?:$|[^a-z0-9])').test(AD_TEXT);
+  };
   function aaSkills(lines) {
     const skills = [], spoken = [];
     const seen = new Set();
@@ -790,10 +802,15 @@
     const key = (v) => v.toLowerCase().replace(/\bgcp\b/, 'google cloud').replace(/\bllms?\b|large language models?/, 'llm').replace(/\s+platform$/, '').replace(/\bapis\b/, 'api').trim();
     const add = (list, v) => {
       v = v.replace(/^[\s•●▪◦‣∙·*-]+/, '').replace(/[.;]+$/, '').trim();
-      if (!v || v.length > 48 || seen.has(key(v))) return;
+      if (!v || v.length > 48) return;
+      // Both spellings stay when the ad uses this one ("GCP" and "Google
+      // Cloud Platform"); otherwise one name per skill.
+      const said = list === skills && adSays(v);
+      if (seen.has(key(v)) && !(said && !list.some((x) => x.toLowerCase() === v.toLowerCase()))) return;
       // Soft words copied from a job ad ("Prioritising", "Communication",
-      // "Operational Efficiency") read as filler beside real tools.
-      if (list === skills && !adRow && (SOFT.test(v) || /^(?:team building|strategic planning|frontend|front[- ]end|backend|back[- ]end|api)$/i.test(v))) return;
+      // "Operational Efficiency") read as filler beside real tools, unless
+      // the ad itself asks for them.
+      if (list === skills && !adRow && !said && (SOFT.test(v) || /^(?:team building|strategic planning|frontend|front[- ]end|backend|back[- ]end|api)$/i.test(v))) return;
       seen.add(key(v)); list.push(/^[a-z]/.test(v) && !/^[a-z]+[A-Z.]|^e[A-Z]|^i[A-Z]/.test(v) ? v[0].toUpperCase() + v.slice(1) : v);
     };
     const split = (s) => { const out = []; let d = 0, cur = ''; for (const ch of s) { if (ch === '(') d++; if (ch === ')') d = Math.max(0, d - 1); if ((ch === ',' || ch === ';' || ch === '\xB7' || ch === '|') && !d) { out.push(cur); cur = ''; } else cur += ch; } out.push(cur); return out; };
@@ -2046,10 +2063,16 @@
   function buildCv(text, opts) {
     const st = opts && opts.style;
     text = ukSpell(aaYears(text));
-    return st === 'classic' ? buildCvClassic(text) : st === 'blue' ? fitBlue(text) : fitAA(text);
+    const before = AD_TEXT;
+    if (opts && typeof opts.posting === 'string') AD_TEXT = opts.posting.toLowerCase();
+    try {
+      return st === 'classic' ? buildCvClassic(text) : st === 'blue' ? fitBlue(text) : fitAA(text);
+    } finally { AD_TEXT = before; }
   }
+  /** The ad the next PDFs are for, when the caller cannot pass it (content.js). */
+  function setPosting(text) { AD_TEXT = String(text || '').toLowerCase(); }
 
-  const api = { capsWritten, summary, keepSections, ukSpell, buildCv, buildCvAA, buildCvBlue, buildCvClassic, buildLetter, letter, parseCv, roleOf, phone, dates, width };
+  const api = { setPosting, capsWritten, summary, keepSections, ukSpell, buildCv, buildCvAA, buildCvBlue, buildCvClassic, buildLetter, letter, parseCv, roleOf, phone, dates, width };
   // The text the popup shows and pastes into forms is UK English too.
   ['summary', 'letter'].forEach((k) => { const f = api[k]; api[k] = function () { const r = f.apply(this, arguments); if (r && typeof r.text === 'string') r.text = ukSpell(k === 'summary' ? aaYears(r.text) : r.text); return r; }; });
   global.AiApplyFormat = api;

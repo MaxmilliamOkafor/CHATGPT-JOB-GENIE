@@ -3280,6 +3280,8 @@ var JD_MAX_CHARS = 20000;
         }
       }
       
+      // The PDF builder keeps the ad's own words as the ad spells them (3.13.54).
+      try { if (typeof AiApplyFormat !== 'undefined' && AiApplyFormat.setPosting) AiApplyFormat.setPosting(jobInfo.description || ''); } catch (e) {}
       if (!jobInfo.title) {
         updateBanner('Could not read this job. Open Job Genie to tailor it.', 'error');
         tailoringInProgress = false;
