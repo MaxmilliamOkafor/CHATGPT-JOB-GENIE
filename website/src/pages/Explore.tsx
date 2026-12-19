@@ -594,7 +594,7 @@ const ExplorePage = () => {
     if (!user) return;
     setSavingId(job.id);
     try {
-      const tidy = tidyJobForSave({ title: job.title, company: job.company, location: tidyLocation(job.location) });
+      const tidy = tidyJobForSave({ title: job.title, company: job.company, location: tidyLocation(job.location), url: job.url });
       const { error: saveError } = await supabase.from('jobs').insert({
         user_id: user.id,
         title: tidy.title,

@@ -22,9 +22,17 @@ const corsHeaders = {
 };
 
 const JOB_NAME = 'ingest-jobs';
-const UPSERT_CHUNK = 250;
+// Small saves keep each write well inside the database time limit while six boards run at once.
+const UPSERT_CHUNK = 50;
 const SAVED_PAGE = 1000;
 const ID_CHUNK = 100;
+// Catch-up pacing: once a run has written this many vacancies no new board
+// starts, so a backlog is worked off over several runs. A normal run writes
+// far fewer (unchanged vacancies are skipped) and never reaches it.
+const WRITE_BUDGET = 1_500;
+// No save starts after this point, so the run always ends inside the function's
+// time limit and records its result. What is left is written on the board's next visit.
+const HARD_STOP_MS = 115_000;
 
 async function getJson(url: string, timeoutMs = 20_000): Promise<any> {
   const controller = new AbortController();
@@ -115,7 +123,27 @@ Deno.serve(async (req) => {
     let skipped = 0;
     const errors: string[] = [];
 
-    const canStart = () => Date.now() - startedAt < RUN_BUDGET_MS && seen < POSTINGS_BUDGET;
+    const canStart = () => Date.now() - startedAt < RUN_BUDGET_MS && seen < POSTINGS_BUDGET && written < WRITE_BUDGET;
+
+    // Boards are fetched six at a time, but only one writes to the database at
+    // a time: parallel writers queue behind each other on the search index and
+    // time out, which also slows every other read.
+    let writeQueue: Promise<unknown> = Promise.resolve();
+    // After each save the queue rests for as long as the save took (two seconds
+    // at most), so the database is free for readers at least half of the time.
+    const oneWriter = <T>(work: () => Promise<T>): Promise<T> => {
+      const paced = async () => {
+        const began = Date.now();
+        try {
+          return await work();
+        } finally {
+          await new Promise((resolve) => setTimeout(resolve, Math.min(Date.now() - began, 2_000)));
+        }
+      };
+      const next = writeQueue.then(paced, paced);
+      writeQueue = next.catch(() => undefined);
+      return next;
+    };
 
     const pollSource = async (source: SourceRow) => {
       const handler = PROVIDERS[source.provider];
@@ -127,6 +155,10 @@ Deno.serve(async (req) => {
           .eq('id', source.id);
         return;
       }
+
+      // Stamped before the fetch: if the run is cut off, the next run moves on
+      // to other boards instead of starting with the same ones again.
+      await supabase.from('job_sources').update({ last_fetched_at: stamp }).eq('id', source.id);
 
       try {
         const { jobs, truncated } = await handler(source, getJson);
@@ -153,12 +185,17 @@ Deno.serve(async (req) => {
         const { write, unchanged } = await planWrites(jobs, saved);
         skipped += unchanged;
         written += write.length;
+        let cutShort = false;
         for (let i = 0; i < write.length; i += UPSERT_CHUNK) {
+          if (Date.now() - startedAt > HARD_STOP_MS) {
+            cutShort = true;
+            written -= write.length - i;
+            break;
+          }
           const chunk = write.slice(i, i + UPSERT_CHUNK);
-          const { data: upserted, error: upsertError } = await supabase
-            .from('job_pool')
-            .upsert(chunk, { onConflict: 'provider,external_id' })
-            .select('first_seen_at');
+          const { data: upserted, error: upsertError } = await oneWriter(() =>
+            supabase.from('job_pool').upsert(chunk, { onConflict: 'provider,external_id' }).select('first_seen_at'),
+          );
           if (upsertError) throw new Error(upsertError.message);
           inserted += (upserted ?? []).filter(
             (r: { first_seen_at: string }) => new Date(r.first_seen_at).getTime() >= startedAt - 1_000,
@@ -167,18 +204,20 @@ Deno.serve(async (req) => {
 
         // 2b. Delisting: a vacancy the employer's own feed no longer lists is closed.
         // Only when we saw the whole board: a saved open vacancy the feed did not list is gone.
-        if (!truncated) {
+        if (!truncated && !cutShort) {
           const goneIds = delistedIds(saved, jobs);
           for (let i = 0; i < goneIds.length; i += ID_CHUNK) {
-            const { data: gone, error: goneError } = await supabase
-              .from('job_pool')
-              .update({
-                link_status: 'closed',
-                link_note: 'No longer listed on the employer career feed',
-                link_checked_at: new Date().toISOString(),
-              })
-              .in('id', goneIds.slice(i, i + ID_CHUNK))
-              .select('id');
+            const { data: gone, error: goneError } = await oneWriter(() =>
+              supabase
+                .from('job_pool')
+                .update({
+                  link_status: 'closed',
+                  link_note: 'No longer listed on the employer career feed',
+                  link_checked_at: new Date().toISOString(),
+                })
+                .in('id', goneIds.slice(i, i + ID_CHUNK))
+                .select('id'),
+            );
             if (goneError) throw new Error(goneError.message);
             delisted += gone?.length ?? 0;
           }

@@ -17,7 +17,7 @@ import { Link } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useJobPreferences } from '@/hooks/useJobPreferences';
 import { loadCompanyAliases } from '@/hooks/companyAliases';
-import { displayJob } from '@/lib/jobRecords';
+import { displayJob, hasRealTitle } from '@/lib/jobRecords';
 import { countSubmitted } from '@/lib/documentGroups';
 import { matchLabel, rankTopMatches } from '@/lib/profileMatch';
 import {
@@ -71,7 +71,8 @@ const Dashboard = () => {
         .order('created_at', { ascending: false })
         .limit(200);
       const aliases = await aliasesPromise;
-      if (live) setCandidates((data ?? []).map((j) => displayJob(j, aliases)));
+      // A job whose title is still a bot-check or error page waits out of Top Matches.
+      if (live) setCandidates((data ?? []).map((j) => displayJob(j, aliases)).filter(hasRealTitle));
     })();
     return () => {
       live = false;

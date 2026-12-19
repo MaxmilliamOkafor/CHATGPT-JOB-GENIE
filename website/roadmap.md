@@ -46,3 +46,12 @@
 - Extension sync: application_answers + screening_answers + always_confirm_questions; pending_screening_answers inbox
 - Tests: tests/screeningAnswers.test.ts (bun test) 13 pass
 - Open: extension side must write pending_screening_answers and verify committed selections via selectionCommitted()
+
+- [x] Seventh follow-up release: deploy tailor-application and answer-questions, push to GitHub main with the no-delete check
+- [x] Job import writes only new or changed vacancies (ingest-jobs), deployed; first live run still to be observed (database not answering)
+
+## 19 December: job names and import catch-up
+- [ ] Job import: saves of 50, timed-out boards re-enabled, deployed, schedule restarted and watched
+- [x] Job names: rules, tests, one-time clean-up of saved jobs (3,339 rows renamed, 26 help-centre rows dropped)
+- [x] Deploy search-jobs-google after tests pass
+- [ ] Push to GitHub main

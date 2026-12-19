@@ -1,5 +1,8 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.89.0";
+import { boardOf, isNotAJobUrl, nameJob, type Board } from "../_shared/jobNames.ts";
+import { boardKey, resolveBoardNames } from "../_shared/boardNames.ts";
+import { readPostingTitle } from "../_shared/postingTitle.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -222,6 +225,8 @@ function formatCompanyName(name: string): string {
 // Validates that a URL points to a SPECIFIC job listing, not a careers/company page
 function isValidJobUrl(url: string): boolean {
   if (!url) return false;
+  // A help-centre or documentation article is not a job.
+  if (isNotAJobUrl(url)) return false;
   
   // Greenhouse - MUST have /jobs/{id} pattern for direct job link
   if (url.includes('greenhouse.io')) {
@@ -617,6 +622,29 @@ serve(async (req) => {
     }
     
     console.log(`Total: ${allJobs.length} unique jobs across all ATS platforms`);
+
+    // Names as a saved job should hold them: the employer's own name from its
+    // board (cached per board), no legal-entity code, address or job id, and
+    // never a bot-check or error page as the title. Such a title is re-read
+    // once; if it is still not real the job is saved as unread, which keeps it
+    // out of Top Matches.
+    const boards = allJobs.map((job) => boardOf(job.url)).filter((b): b is Board => b !== null);
+    const boardNames = await resolveBoardNames(supabase, boards, { maxFetches: 40 }).catch(() => new Map<string, string>());
+    let reReads = 0;
+    for (const job of allJobs) {
+      const named = nameJob(job.title, job.company, {
+        url: job.url,
+        platform: job.platform,
+        boardName: (board) => boardNames.get(boardKey(board)),
+      });
+      job.company = named.company;
+      job.title = named.title;
+      if (named.unread && reReads < 10) {
+        reReads++;
+        const reRead = await readPostingTitle(job.url).catch(() => '');
+        if (reRead) job.title = reRead;
+      }
+    }
     
     // Calculate match scores
     for (const job of allJobs) {

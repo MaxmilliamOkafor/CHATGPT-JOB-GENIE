@@ -112,7 +112,7 @@ export function isNew(card: EttCard, lastSeen: number | null): boolean {
 /** The row a job you apply to is kept as in Saved jobs. */
 export function savedJobOf(card: EttCard, url: string, userId: string) {
   const workplace = card.workplace === 'hybrid' ? 'Hybrid' : card.workplace === 'onsite' ? 'Onsite' : /remote/.test(card.workplace) ? 'Remote' : null;
-  const tidy = tidyJobForSave({ title: card.title, company: card.company, location: card.location });
+  const tidy = tidyJobForSave({ title: card.title, company: card.company, location: card.location, url });
   return {
     user_id: userId,
     title: tidy.title,

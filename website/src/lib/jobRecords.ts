@@ -11,6 +11,21 @@
  */
 
 import { CITY_COUNTRY, COUNTRY_ALIASES } from '../../supabase/functions/_shared/jobPlace';
+import { isPlaceholderTitle, nameJob } from '../../supabase/functions/_shared/jobNames';
+
+// Naming rules (legal-entity codes, addresses, job ids, bot-check titles) are shared with the server.
+export {
+  UNREAD_TITLE,
+  cleanCompanyName,
+  isNotAJobUrl,
+  isPlaceholderTitle,
+  nameJob,
+} from '../../supabase/functions/_shared/jobNames';
+
+/** A job whose posting has not given a real title yet: kept out of Top Matches. */
+export function hasRealTitle(job: { title?: string | null }): boolean {
+  return !isPlaceholderTitle(job.title);
+}
 
 const WRAPPER = /^\s*(?:job\s+)?application\s+for\s+(?:the\s+)?/i;
 const SITE_WORDS =
@@ -199,17 +214,20 @@ export interface JobLike {
   title: string;
   company: string;
   location?: string | null;
+  url?: string | null;
+  platform?: string | null;
 }
 
 /** What a job row should hold when it is saved. */
 export function tidyJobForSave<T extends JobLike>(job: T): T {
   const unwrapped = unwrapJobTitle(job.title, job.company);
+  const named = nameJob(unwrapped.title, unwrapped.company, { url: job.url, platform: job.platform });
   const location = displayLocation(job.location ?? '');
-  const placed = stripPlaceFromTitle(unwrapped.title, location);
+  const placed = stripPlaceFromTitle(named.title, location);
   return {
     ...job,
     title: placed.title,
-    company: unwrapped.company,
+    company: named.company,
     ...(job.location !== undefined ? { location: placed.location } : {}),
   };
 }

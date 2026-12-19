@@ -182,6 +182,28 @@ export type Database = {
         }
         Relationships: []
       }
+      board_names: {
+        Row: {
+          fetched_at: string
+          name: string | null
+          provider: string
+          token: string
+        }
+        ComputedFields: never
+        Insert: {
+          fetched_at?: string
+          name?: string | null
+          provider: string
+          token: string
+        }
+        Update: {
+          fetched_at?: string
+          name?: string | null
+          provider?: string
+          token?: string
+        }
+        Relationships: []
+      }
       broken_link_reports: {
         Row: {
           created_at: string
@@ -517,6 +539,7 @@ export type Database = {
         Row: {
           city: string | null
           company: string
+          content_hash: string | null
           country_code: string | null
           dedupe_key: string | null
           department: string | null
@@ -554,6 +577,7 @@ export type Database = {
         Insert: {
           city?: string | null
           company: string
+          content_hash?: string | null
           country_code?: string | null
           dedupe_key?: string | null
           department?: string | null
@@ -590,6 +614,7 @@ export type Database = {
         Update: {
           city?: string | null
           company?: string
+          content_hash?: string | null
           country_code?: string | null
           dedupe_key?: string | null
           department?: string | null

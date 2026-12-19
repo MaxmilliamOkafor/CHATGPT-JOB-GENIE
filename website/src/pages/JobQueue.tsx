@@ -271,6 +271,7 @@ const JobQueuePage = () => {
               title: data.jobTitle || 'Unknown Position',
               company: data.company || 'Unknown Company',
               location: data.location || 'Remote',
+              url: item.url,
             });
             const { data: row } = await supabase.from('jobs').insert({
               user_id: user?.id,
@@ -300,6 +301,7 @@ const JobQueuePage = () => {
             title: data.jobTitle || 'Unknown Position',
             company: data.company || 'Unknown Company',
             location: data.location || 'Remote',
+            url: item.url,
           });
           const appliedRow = {
             title: tidy.title,
