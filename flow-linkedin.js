@@ -49,6 +49,22 @@
   const stems = (s) => new Set(norm(s).split(' ').filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.slice(0, 5)));
   const NEVER = /\b(?:sales (?:manager|director|executive|representative|rep)|account (?:executive|manager)|business development|bdr|sdr|legal|counsel|attorney|lawyer|privacy|press|public relations|customer (?:support|success|service)|support (?:engineer|specialist|agent)|accessibility)\b/i;
   const LEFT = /\b(?:former(?:ly)?|ex|previously|retired|open to work|seeking)\b/i;
+  // LEFT THIS EMPLOYER, NOT A PAST ONE. "Director of Engineering @ Terzo |
+  // ex-Freshworks" still works at Terzo: "ex-" names where they were
+  // before (Terzo, 19 Dec: both engineering directors were skipped and a
+  // data director got the note). Gone only when the marker comes before
+  // this employer's name, or the headline never names it.
+  const LEFT_ALWAYS = /\b(?:retired|open to work|seeking)\b/i;
+  function leftJob(head, company) {
+    const h = clean(head);
+    if (LEFT_ALWAYS.test(h)) return true;
+    if (!LEFT.test(h)) return false;
+    const c = norm(company), n = norm(h);
+    if (!c) return true;
+    const at = n.search(new RegExp('(?:^| )' + c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?: |$)'));
+    const was = n.search(/(?:^| )(?:former(?:ly)?|ex|previously)(?: |$)/);
+    return !(at >= 0 && (was < 0 || at < was));
+  }
   const TECH_JOB = /\b(?:engineer\w*|developer|software|data|devops|sre|cloud|security|machine learning|ml|ai|architect|platform|infrastructure|it|technical|analyst|scientist|qa|test\w*|programmer|sysadmin|administrator)\b/i;
 
   // WHICH DESK HIRES FOR THE JOB, AND WHICH DESK A RECRUITER SITS ON.
@@ -189,7 +205,7 @@
       const recruits = RECRUITER.test(head);
       if (!isNamed && !recruits) continue;
       if (NEVER.test(head) && !recruits) continue;
-      if (LEFT.test(head) && !isNamed) continue;
+      if (leftJob(head, o.company) && !isNamed) continue;
       if (!o.filtered && !atEmployer(r, o.company)) continue;
       if (atAnother(r, o.company)) continue;
       let score = (isNamed ? 1000 : 0) + (recruits ? 10 : 0);
@@ -228,7 +244,7 @@
     for (const r of rows || []) {
       if (!r || (!r.provider_id && !r.public_identifier) || r.pending_invitation === true) continue;
       const head = clean(r.headline);
-      if (!LEADER.test(head) || NOT_LEADER_DESK.test(head) || NEVER.test(head) || LEFT.test(head)) continue;
+      if (!LEADER.test(head) || NOT_LEADER_DESK.test(head) || NEVER.test(head) || leftJob(head, o.company)) continue;
       if (!o.filtered && !atEmployer(r, o.company)) continue;
       if (atAnother(r, o.company)) continue;
       let fit = 0;

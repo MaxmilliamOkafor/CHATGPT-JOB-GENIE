@@ -166,7 +166,7 @@
   const AREAS = [
     ['campus', /\b(?:campus|early careers?|graduates?|internships?|interns?|university)\b/i],
     ['exec', /\b(?:executive search|executive hiring|executive recruit\w*|leadership hiring)\b/i],
-    ['gtm', /\b(?:gtm|go.to.market|sales|commercial|revenue|account (?:executive|manager)|business development|bdr|sdr|marketing|customer success|partnerships?|solutions? (?:engineer|consultant|architect)|pre.?sales)\b/i],
+    ['gtm', /\b(?:gtm|go.to.market|business recruit\w*|non.?tech(?:nical)?|sales|commercial|revenue|account (?:executive|manager)|business development|bdr|sdr|marketing|customer success|partnerships?|solutions? (?:engineer|consultant|architect)|pre.?sales)\b/i],
     ['security', /\b(?:security|cyber\w*|appsec|infosec)\b/i],
     ['data', /\b(?:data|analytics?|analyst|machine learning|ml|ai|scientists?|research(?:er)?)\b/i],
     ['product', /\b(?:product (?:manager|owner|lead|management|design\w*|ops)|head of product|product|designers?|design|ux|ui)\b/i],
@@ -176,7 +176,11 @@
     ['ops', /\b(?:g&a|corporate functions?|business functions?|operations|ops|admin\w*|office|facilities|people|hr|human resources)\b/i],
   ];
   const TECH = new Set(['engineering', 'data', 'security', 'product']);
-  const areasIn = (s) => AREAS.filter(([, re]) => re.test(s || '')).map(([a]) => a);
+  // "Sales Engineering", "Solutions Engineers" and "Pre-sales" are GTM
+  // desks: a recruiter for them never hires software engineers (Klaviyo,
+  // 19 Dec).
+  const GTM_ENG = /\b(?:sales|solutions?|pre.?sales|customer|support|field)\s+engineer\w*/gi;
+  const areasIn = (s) => { const t = String(s || '').replace(GTM_ENG, ' sales '); return AREAS.filter(([, re]) => re.test(t)).map(([a]) => a); };
 
   /** The job's own area: the first one its title names. */
   function areaOfJob(title) {
@@ -239,7 +243,7 @@
   // ---- what a recruiter hires for -----------------------------------------
 
   const HIRE_WORD = /\b(?:hiring|recruit\w*|sourc(?:ing|er)|talent (?:acquisition|partner)|ta)\b/i;
-  const NOW_HIRING = /\b(?:currently|now)\s+(?:hiring|recruiting)\b|\bhiring\s+(?:world.class\s+|top\s+|amazing\s+|great\s+)?\w|\brecruiting\s+(?:for\s+)?\w|\b(?:focus(?:ed)? on|supporting|partnering with)\b/i;
+  const NOW_HIRING = /\b(?:currently|now)\s+(?:hiring|recruiting)\b|\bhiring\s+(?:world.class\s+|top\s+|amazing\s+|great\s+)?\w|\brecruiting\s+(?!(?:tools?|software|platforms?|tech(?:nology)?|products?|automation|operations|ops)\b)(?:for\s+)?\w|\b(?:focus(?:ed)? on|supporting|partnering with)\b/i;
   /**
    * The areas a recruiter hires for, from their job title and headline.
    * What they say they hire NOW ("Currently hiring GTM") outranks their
@@ -268,6 +272,15 @@
     // "Technical Sourcer (AI Research)": the brackets name the desk.
     const br = /\(([^)]{2,40})\)/.exec(title);
     if (br) areasIn(br[1]).filter((a) => a !== 'ops').forEach((a) => strong.add(a));
+    // THE JOB TITLE SAYS THE DESK. "Senior Gtm Recruiter" hires GTM even
+    // when the bio says "Building AI Recruiting Tools", and "Senior Talent
+    // Partner, EMEA (Sales + Marketing + Partnerships + Sales Engineering)"
+    // hires GTM, not engineering (Klaviyo, 19 Dec: both were ranked level
+    // with the general recruiter and one of them won). Only a title that
+    // names no desk leaves the headline to decide.
+    const tb = title.replace(/\b(?:talent acquisition|talent partner|people partner)\b/gi, ' ').replace(/@\s*\S+|\bat\s+\S+/gi, ' ');
+    const own = areasIn(tb).filter((a) => a !== 'ops' || /\b(?:g&a|corporate|business functions|operations)\b/i.test(tb));
+    if (own.length) return { areas: own, strong: true };
     const areas = strong.size ? [...strong] : [...weak];
     return { areas, strong: strong.size > 0 };
   }
@@ -287,7 +300,7 @@
       const F = Flow();
       if (F && F.atAnother && F.atAnother(row, row.company)) return { score: -Infinity, why: ['works elsewhere now'], away: true };
     }
-    let s = 0;
+    let s = 0, offDesk = false;
     const r0 = recruitsFor(row);
     // Campus and executive search are levels, not desks: an early-careers
     // recruiter hires interns in every area.
@@ -302,7 +315,11 @@
       const other = r.areas.some((a) => a !== 'engineering' && TECH.has(a) && a !== job);
       s += job === 'product' || r.areas.every((a) => a === 'product') ? 4 : other ? 3 : 6; why.push('recruits ' + r.areas.filter((a) => TECH.has(a)).map(label).join(' and ')); }
     else if (job === 'other') { s += 1; }
-    else { s -= 10; why.push('recruits ' + r.areas.map(label).join(' and ') + ', not ' + label(job)); }
+    // A technical sales job (Sales Engineer, Solutions Architect, Pre-sales)
+    // is hired by technical recruiters too (Fivetran, 19 Dec).
+    else if (job === 'gtm' && /\b(?:sales|solutions?|pre.?sales|field|customer)\s+(?:engineer|architect|consultant)\w*|\bpre.?sales\b/i.test(brief.title || '')
+      && r.areas.some((a) => TECH.has(a))) { s += 6; why.push('recruits technical roles'); }
+    else { s -= 10; why.push('recruits ' + r.areas.map(label).join(' and ') + ', not ' + label(job)); offDesk = true; }
     // THE JOB'S OWN TEAM. Elastic files 8477762 under "Platform - SRE";
     // the EMEA-wide technical recruiter it went to was not assigned. A
     // profile that names the team ("hiring for SRE and Platform") is the
@@ -339,7 +356,7 @@
     // email walks down this same ranking to the next usable address.
     if (!row.has_email || st === 'none' || !st || /^(?:invalid|bounced|undeliverable)$/.test(st) || ty === 'work_other') s -= 1;
     else if (st === 'verified' || st === 'catch_all_valid') { s += 1; why.push('checked work email'); }
-    return { score: s, why, away: false };
+    return { score: s, why, away: false, offDesk };
   }
   const label = (a) => ({ engineering: 'engineering', data: 'data and AI', security: 'security', product: 'product', gtm: 'go-to-market', finance: 'finance', legal: 'legal', ops: 'operations', campus: 'early careers', exec: 'leadership', other: 'this role' })[a] || a;
 
@@ -430,16 +447,16 @@
       if (brief.level === 'leader' && brief.reportsTo.length) {
         const rows = await search(Object.assign({ title: brief.reportsTo, limit: 5 }, brief.cc && !brief.remote ? { country: brief.cc } : {}));
         const m = rows.find((r) => !AWAY.test(r.headline) && emailable(r)) || rows.find((r) => !AWAY.test(r.headline));
-        if (m) out = { person: m, role: 'hiring-manager', pool: [m].concat(ranked.map((x) => x.row)), why: ['the ' + brief.reportsTo[0] + ' this role reports to'] };
+        if (m) out = { person: m, role: 'hiring-manager', pool: [m].concat(ranked.filter((x) => !x.offDesk).map((x) => x.row)), why: ['the ' + brief.reportsTo[0] + ' this role reports to'] };
       }
-      if (!out && top && top.score >= GOOD) out = { person: top.row, role: 'recruiter', pool: ranked.map((x) => x.row), why: top.why };
+      if (!out && top && top.score >= GOOD) out = { person: top.row, role: 'recruiter', pool: ranked.filter((x) => !x.offDesk).map((x) => x.row), why: top.why };
       // The manager the posting names beats a recruiter for another desk.
       if (!out && brief.reportsTo.length) {
         const rows = await search(Object.assign({ title: brief.reportsTo, limit: 5 }, brief.cc && !brief.remote ? { country: brief.cc } : {}));
         const m = rows.find((r) => !AWAY.test(r.headline) && emailable(r)) || rows.find((r) => !AWAY.test(r.headline));
-        if (m) out = { person: m, role: 'hiring-manager', pool: ranked.map((x) => x.row), why: ['the ' + brief.reportsTo[0] + ' this role reports to'] };
+        if (m) out = { person: m, role: 'hiring-manager', pool: ranked.filter((x) => !x.offDesk).map((x) => x.row), why: ['the ' + brief.reportsTo[0] + ' this role reports to'] };
       }
-      if (!out && top) out = { person: top.row, role: 'recruiter', pool: ranked.map((x) => x.row), why: top.why.concat('the closest fit there') };
+      if (!out && top) out = { person: top.row, role: 'recruiter', pool: ranked.filter((x) => !x.offDesk).map((x) => x.row), why: top.why.concat('the closest fit there') };
     }
     if (!out && F.pickLeader) {
       const desk = LEADER_TITLES[brief.area] ? brief.area : (F.deskOfJob ? F.deskOfJob(job.title) : 'other');
@@ -450,7 +467,25 @@
       const o = { company, named, jobTitle: job.title, jobLocation: job.location, filtered: true, small: rows.length + pool.length <= 5 };
       const all = rows.concat(pool).filter((r) => !AWAY.test(r.headline));
       const p = F.pickLeader(all.filter(emailable), o) || F.pickLeader(all, o);
-      if (p) out = { person: p, role: 'hiring-manager', why: ['leads this area; nobody recruits there'] };
+      // The next leaders of the same area, best first: one with no address
+      // on record never ends the search (Terzo, 19 Dec: the Director of
+      // Engineering for Platforms had none; his peer did).
+      const next = [];
+      // Only leaders of the job's own area: a data director never stands in
+      // for the engineering lead.
+      const DESK = { tech: /\b(?:engineering|software|platform|technology|technical|cto|developer|infrastructure|devops)\b/i, data: /\b(?:data|ai|machine learning|ml|analytics)\b/i,
+        security: /\b(?:security|ciso)\b/i, product: /\b(?:product|cpo)\b/i }[desk === 'engineering' ? 'tech' : desk];
+      let left = all.filter((r) => r !== p && emailable(r) && (!DESK || DESK.test(r.headline || '')));
+      for (let i = 0; p && i < 4; i++) { const q = F.pickLeader(left, o); if (!q) break; next.push(q); left = left.filter((r) => r !== q); }
+      if (p) out = { person: p, role: 'hiring-manager', pool: [p].concat(next), why: ['leads this area; nobody recruits there'] };
+    }
+    // NOBODY UNDER THAT DOMAIN: THE EXACT COMPANY NAME. LeadOcean files
+    // Fivetran's recruiters under another domain (19 Dec): fivetran.com
+    // returned nobody while [Fivetran] returned its whole team.
+    if (!out && d && company) {
+      const alt = await findPerson({ job, contact, domain: '', fetchImpl, call });
+      found.set(jk, alt);
+      return alt;
     }
     out = out || { person: null, reason: 'LeadOcean holds no recruiter or team lead at ' + company + '.' };
     // Named by the posting, the job site or LinkedIn = the owner. Anything
@@ -571,13 +606,18 @@
         // work email" of a Stripe recruiter came back at a bank she had left
         // (10 Nov). A note sent there reaches nobody, or the wrong company.
         const theirs = homes.concat(person.domain ? [bareDomain(person.domain)] : []).some((h) => host === h || host.endsWith('.' + h));
+        // THE EMPLOYER'S OWN OLDER DOMAIN. Terzo (terzo.ai) still mails from
+        // terzocloud.com (19 Dec). A host whose name starts with the
+        // employer's own name (5+ letters) is theirs, but never sent unseen.
+        const brand = clean(job.company).toLowerCase().replace(/[^a-z0-9]+/g, '');
+        const alias = !theirs && brand.length >= 5 && host.replace(/^(?:mail|email|e)\./, '').split('.')[0].replace(/-/g, '').startsWith(brand);
         if (!email || !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(email)) { why = 'LeadOcean has no checked work email for ' + person.name + '.'; continue; }
-        if (!theirs) { why = 'The address LeadOcean holds for ' + person.name + ' is at another employer (' + host + '), so it was not used.'; continue; }
+        if (!theirs && !alias) { why = 'The address LeadOcean holds for ' + person.name + ' is at another employer (' + host + '), so it was not used.'; continue; }
         const status = clean(rec.status);
         // Sent unseen only when the address was checked: LeadOcean sent to it
         // and it was accepted, or the mailbox was confirmed on a catch-all
         // domain. A plain catch-all cannot be checked, so you see it first.
-        const verified = status === 'verified' || status === 'catch_all_valid';
+        const verified = !alias && (status === 'verified' || status === 'catch_all_valid');
         await remember(job, person, got.role, email);
         return { email, person, role: got.role || 'recruiter', name: person.name, headline: person.headline, personal: false, verified, status, domain: dom,
           why: person === got.person ? got.why : ['next best after ' + got.person.name],
