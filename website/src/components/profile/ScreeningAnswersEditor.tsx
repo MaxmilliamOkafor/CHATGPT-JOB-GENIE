@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Skeleton } from '@/components/ui/skeleton';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -112,18 +113,27 @@ export function ScreeningAnswersEditor() {
   const [testQuestion, setTestQuestion] = useState('');
   const [testScope, setTestScope] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  // A failed load must never be saved over: saving stays off until a reload works.
+  const [loadFailed, setLoadFailed] = useState(false);
+  const notReady = isLoading || loadFailed;
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Keyed on the user's id, not the user object: a refreshed sign-in hands
+  // back a new object for the same person and must not reload the list.
+  const userId = user?.id;
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
+    let live = true;
     (async () => {
+      try {
       const { data, error } = await supabase
         .from('profiles')
         .select('learned_preferences')
-        .eq('user_id', user.id)
+        .eq('user_id', userId)
         .maybeSingle();
-      if (error) setError(error.message);
+      if (!live) return;
+      if (error) { setError(error.message); setLoadFailed(true); return; }
       const prefs = (data?.learned_preferences ?? {}) as Record<string, unknown>;
       const stored = Array.isArray(prefs.screening_answers)
         ? (prefs.screening_answers as ScreeningAnswer[])
@@ -142,12 +152,20 @@ export function ScreeningAnswersEditor() {
           ? (prefs.pending_screening_answers as PendingScreeningAnswer[])
           : []
       );
-      setIsLoading(false);
+      } catch (e) {
+        if (!live) return;
+        setError(e instanceof Error ? e.message : 'Your saved answers could not be loaded.');
+        setLoadFailed(true);
+      } finally {
+        if (live) setIsLoading(false);
+      }
     })();
-  }, [user]);
+    return () => { live = false; };
+  }, [userId]);
 
   const persist = async (next: ScreeningAnswer[], nextPending = pending, message?: string) => {
-    if (!user) return false;
+    // Never save before the saved list has loaded: it would overwrite it.
+    if (!user || notReady) return false;
     setIsSaving(true);
     setError(null);
     const { data } = await supabase
@@ -244,14 +262,6 @@ export function ScreeningAnswersEditor() {
   );
 
   const payloadPreview = useMemo(() => JSON.stringify(buildMemoryPayload(answers), null, 2), [answers]);
-
-  if (isLoading) {
-    return (
-      <div className="flex items-center gap-2 text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" /> Loading screening answers
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6">
@@ -380,7 +390,7 @@ export function ScreeningAnswersEditor() {
               />
             </div>
           )}
-          <Button onClick={add} disabled={isSaving} className="min-h-11">
+          <Button onClick={add} disabled={isSaving || notReady} className="min-h-11">
             {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
             Confirm and save
           </Button>
@@ -391,7 +401,9 @@ export function ScreeningAnswersEditor() {
       <Card>
         <CardHeader className="gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle className="text-lg">Saved answers ({answers.length})</CardTitle>
+            <CardTitle className="text-lg">
+              {isLoading ? 'Saved answers' : `Saved answers (${answers.length})`}
+            </CardTitle>
             {needsReview > 0 && (
               <Badge variant="outline" className="gap-1 text-amber-400">
                 <AlertTriangle className="h-3.5 w-3.5" /> {needsReview} need a fresh confirmation
@@ -409,7 +421,16 @@ export function ScreeningAnswersEditor() {
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          {answers.length === 0 ? (
+          {isLoading ? (
+            <div className="space-y-3" role="status" aria-label="Loading your saved answers" data-testid="saved-answers-skeleton">
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-16 w-full" />
+            </div>
+          ) : loadFailed ? (
+            <p className="text-sm text-destructive">
+              Your saved answers could not be loaded, so nothing can be saved over them. Reload the page to try again.
+            </p>
+          ) : answers.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No answers saved yet. Work authorisation is never assumed from where you live or from
               citizenship, so add each country you want answered.

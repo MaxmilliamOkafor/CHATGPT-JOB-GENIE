@@ -173,6 +173,9 @@ export const mockJobs: Job[] = [
 ];
 
 export const atsPlatforms = [
+  "Greenhouse",
+  "Lever",
+  "Ashby",
   "Workday",
   "SmartRecruiters",
   "Company Website (LinkedIn and Indeed)",

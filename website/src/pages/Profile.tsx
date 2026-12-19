@@ -22,7 +22,7 @@ import { DataPreviewPanel } from '@/components/profile/DataPreviewPanel';
 import {
   User, Briefcase, GraduationCap, Award, Download, Save, Plus, X,
   Shield, CheckCircle, Globe, FileText, Languages, Key,
-  Loader2, Activity, Zap, AlertTriangle, Upload, FolderDown, FolderGit2, GripVertical, Lightbulb
+  Loader2, Activity, Zap, AlertTriangle, Upload, FolderDown, FolderGit2, GripVertical, Lightbulb, Check
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -219,7 +219,7 @@ const Profile = () => {
         // Save to database
         if (!await updateProfile(profileData)) return;
         
-        toast.success(`Profile imported successfully! (exported ${new Date(importData.exportedAt).toLocaleDateString()})`);
+        toast.success(`Profile imported successfully! (exported ${new Date(importData.exportedAt).toLocaleDateString('en-GB')})`);
       } catch (error) {
         console.error('Import error:', error);
         toast.error('Failed to import profile. Please check the file format.');
@@ -1038,13 +1038,17 @@ const Profile = () => {
                         const next = on ? list.filter((x) => x !== c.code) : [...list, c.code];
                         updateLocalField('work_authorized_countries' as any, next);
                       }}
-                      className={`rounded-full border px-3 py-1 text-xs transition-colors ${
-                        on ? 'border-primary bg-primary/15 text-primary' : 'border-border text-muted-foreground'
-                      } ${editMode ? 'hover:border-primary' : 'opacity-70 cursor-default'}`}
-                      title={`${c.name} (${c.code})`}
+                      aria-pressed={on}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${
+                        on
+                          ? 'border-primary bg-primary text-primary-foreground'
+                          : 'border-border bg-transparent text-foreground'
+                      } ${editMode ? (on ? 'hover:bg-primary/90' : 'hover:border-primary') : 'cursor-default'}`}
+                      title={`${c.name} (${c.code})${on ? ', selected' : ''}`}
                     >
+                      {on && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                       {c.name}
-                      <span className="ml-1.5 opacity-60">{c.code}</span>
+                      <span className={on ? 'opacity-90' : 'text-muted-foreground'}>{c.code}</span>
                     </button>
                   );
                 })}

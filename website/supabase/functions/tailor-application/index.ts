@@ -4804,7 +4804,7 @@ ${
     Object.assign(timings, bulletTailoringDepth(result.tailoredResume, userProfile.professionalExperience || []));
     // 18 Dec fifth follow-up: the bullet the summary's proof will quote is
     // found before the cap, so the cap never cuts the job's best proof.
-    const proofBullet = proofBulletFor(result.tailoredResume || "", { posting: originalDescription || description, jobTitle, company, address: (userProfile as any).address || "" });
+    const proofBullet = proofBulletFor(result.tailoredResume || "", { posting: originalDescription || description, jobTitle, company, address: (userProfile as any).address || "", excluded: userProfile.excludedKeywords });
     if (proofBullet) console.log("[18 DEC] proof bullet kept through the cap");
     const capped = limitCvBullets(toolsFirstSkills(educationWording(result.tailoredResume, description)), [...requiredTerms, ...jdKeywords.allKeywords], jobTitle, proofBullet ? [proofBullet] : []);
     result.layoutNotes = capped.notes;
@@ -4888,6 +4888,7 @@ ${
         company,
         address: (userProfile as any).address || "",
         profileText: `${profileTextOf(userProfile)}\n${JSON.stringify((userProfile as any).savedCertificates || [])}\n${JSON.stringify((userProfile as any).certifications || [])}`,
+        excluded: userProfile.excludedKeywords,
       });
       if (dec18.notes.length) console.log(`[18 DEC] ${dec18.notes.join("; ")}`);
       result.tailoredResume = removeMonetaryClaims(dec18.cv);
@@ -5409,6 +5410,7 @@ ${
         company,
         jobTitle,
         profileText: `${profileTextOf(userProfile)}\n${JSON.stringify((userProfile as any).savedCertificates || [])}\n${JSON.stringify((userProfile as any).certifications || [])}`,
+        excluded: userProfile.excludedKeywords,
       });
       // Second follow-up, rule 3: december18Cv already made the summary name
       // the ad tools the bullets prove; an empty list here with a proven tool

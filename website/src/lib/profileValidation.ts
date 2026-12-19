@@ -632,6 +632,7 @@ export const SKILL_GROUPS = [
   'Security',
   'Support & Platforms',
   'Architecture & Systems',
+  'Leadership & ways of working',
   'Core Competencies',
   'Additional',
 ] as const;
@@ -640,7 +641,7 @@ export type SkillGroup = (typeof SKILL_GROUPS)[number];
 
 export const UNGROUPED_LABEL: SkillGroup = 'Additional';
 
-const GROUP_TERMS: Record<Exclude<SkillGroup, 'Additional' | 'Core Competencies'>, string[]> = {
+const GROUP_TERMS: Record<Exclude<SkillGroup, 'Additional' | 'Core Competencies' | 'Leadership & ways of working'>, string[]> = {
   'Programming Languages': [
     'python', 'java', 'javascript', 'typescript', 'c', 'c++', 'c#', 'go', 'golang', 'rust',
     'ruby', 'php', 'swift', 'kotlin', 'scala', 'r', 'matlab', 'perl', 'bash', 'shell',
@@ -700,8 +701,27 @@ export const SKILL_VOCABULARY: string[] = Array.from(
   new Set(Object.values(GROUP_TERMS).flat()),
 );
 
+/**
+ * Grouping only (18 Dec seventh follow-up): these land a saved skill in a
+ * labelled group on the preview. They are kept out of SKILL_VOCABULARY so
+ * reading skills out of a job description is unchanged.
+ */
+const GROUP_ONLY_TERMS: Partial<Record<SkillGroup, string[]>> = {
+  'Leadership & ways of working': [
+    'technical leadership', 'team building', 'strategic planning', 'mentoring', 'agile/scrum',
+  ],
+  'Cloud & DevOps': ['saas'],
+  'Frameworks & Libraries': ['frontend'],
+};
+
 const GROUP_LOOKUP: Map<string, SkillGroup> = (() => {
   const map = new Map<string, SkillGroup>();
+  (Object.keys(GROUP_ONLY_TERMS) as SkillGroup[]).forEach((group) => {
+    (GROUP_ONLY_TERMS[group] || []).forEach((term) => {
+      const k = skillKey(term);
+      if (k && !map.has(k)) map.set(k, group);
+    });
+  });
   (Object.keys(GROUP_TERMS) as Array<keyof typeof GROUP_TERMS>).forEach((group) => {
     GROUP_TERMS[group].forEach((term) => {
       const k = skillKey(term);

@@ -61,7 +61,20 @@ describe('honest application answers', () => {
   test('verification consent matches exactly', () => { expect(answer('Screenshot or verification consent?', ['I Agree', 'I Disagree'])).toBe('I Agree'); });
   test('preferred contact is Email', () => { expect(answer('Preferred contact method?', ['Email', 'Phone'])).toBe('Email'); });
   test('job opportunity marketing is never selected', () => { expect(answer('Updates about new job opportunities?', ['Yes', 'No'])).toBe('No'); });
-  test('Irish ethnicity matches African Ireland, not another country', () => { expect(answer('Ethnicity', ['African (Ireland)', 'African (United States)'])).toBe('African (Ireland)'); });
+  // 18 Dec seventh follow-up: race, ethnicity and Hispanic/Latino are always declined.
+  test('race is declined although the profile says Black or African American', () => {
+    expect(profile.race_ethnicity).toBe('Black or African American');
+    expect(answer('Race', ['Asian', 'Black or African American', 'White', 'Decline to self-identify'])).toBe('Decline to self-identify');
+    expect(answer('What is your ethnicity?', ['African (Ireland)', 'I do not wish to answer'])).toBe('I do not wish to answer');
+    expect(answer('Are you Hispanic/Latino?', ['Yes', 'No', 'Prefer not to say'])).toBe('Prefer not to say');
+    expect(answer('Race / Ethnicity', ['Black or African American', 'I prefer not to say'])).toBe('I prefer not to say');
+    expect(answer('Ethnic origin', ['Black', "I don't wish to answer"])).toBe("I don't wish to answer");
+  });
+  test('race with no decline option is left unanswered, and gender stays his own', () => {
+    expect(answer('Ethnicity', ['African (Ireland)', 'African (United States)'])).toBeNull();
+    expect(answer('Race')).toBeNull();
+    expect(profileAnswer({ id: 'g', label: 'Gender', options: ['Male', 'Female', 'Decline to self-identify'] }, { ...profile, gender: 'Male' }, { company: 'Dell', country: 'Ireland' })).toBe('Male');
+  });
   test('Non EU is not EU or another country citizen', () => { expect(answer('Citizenship status', ['EU Citizen', 'Non EU Citizen', 'EU Citizen (Ireland)'])).toBe('Non EU Citizen'); });
   test('contact fields use profile and never learned answers', () => {
     expect(answer('Eircode / postcode')).toBe('K78 Y940');

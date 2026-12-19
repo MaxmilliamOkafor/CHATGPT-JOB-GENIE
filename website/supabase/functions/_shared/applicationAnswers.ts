@@ -2,6 +2,8 @@ export interface ApplicationQuestion { id: string; label: string; type?: string;
 export interface AnswerContext { country?: string; company?: string; now?: Date }
 const norm = (s: unknown) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const aliases: Record<string, string> = { ireland: 'Ireland', irish: 'Ireland', ie: 'Ireland', nigeria: 'Nigeria', nigerian: 'Nigeria', ng: 'Nigeria', 'united states': 'United States', usa: 'United States', us: 'United States', american: 'United States', 'united kingdom': 'United Kingdom', uk: 'United Kingdom', british: 'United Kingdom', germany: 'Germany', german: 'Germany', france: 'France', french: 'France', canada: 'Canada', canadian: 'Canada', india: 'India', indian: 'India', cuba: 'Cuba', iran: 'Iran', 'north korea': 'North Korea', syria: 'Syria', crimea: 'Crimea' };
+/** A form's choice that declines to answer a demographic question. */
+export const DECLINE_CHOICE = /^(?:(?:i\s+)?(?:decline|prefer not|do not wish|don[’']?t wish|do not want|choose not|would rather not)\b.*|(?:i\s+)?prefer not to (?:say|answer|disclose|self[- ]identify).*)$/i;
 export function answerCountry(raw: unknown): string {
   const text = norm(raw).replace(/\b(?:citizen|citizenship|resident|permanent)\b/g, '').trim();
   return aliases[text] || Object.entries(aliases).find(([key]) => new RegExp(`\\b${key}\\b`).test(text))?.[1] || '';
@@ -95,12 +97,11 @@ export function profileAnswer(q: ApplicationQuestion, p: Record<string, any>, ct
     }
     return `Citizen (${citizen})`;
   }
-  if (/ethnic|race/.test(label)) {
-    if (!p.race_ethnicity) return null;
-    const exact = option(p.race_ethnicity, choices);
-    if (exact) return exact;
-    if (/black|african/i.test(p.race_ethnicity)) return choices?.find((item) => /african/i.test(item) && (!answerCountry(item) || answerCountry(item) === jobCountry)) || null;
-    return null;
+  // Race, ethnicity and Hispanic/Latino always take the form's decline option,
+  // whatever the profile's Race/Ethnicity field says (owner's rule, 18 Dec
+  // seventh follow-up); null when the form offers none. Gender stays his own.
+  if (/ethnic|race|hispanic|latin[oax]\b/.test(label)) {
+    return choices?.find((item) => DECLINE_CHOICE.test(String(item).trim())) || null;
   }
   const fields: Array<[RegExp, string]> = [[/willing.*relocat/, 'willing_to_relocate'], [/willing.*travel/, 'willing_to_travel'], [/driv.*licen[cs]e/, 'driving_license'], [/accommodation/, 'needs_accommodation'], [/veteran/, 'veteran_status'], [/criminal record/, 'criminal_record'], [/over 18|at least 18/, 'over_18'], [/disability/, 'disability']];
   for (const [pattern, field] of fields) if (pattern.test(label)) return boolean(p[field]);

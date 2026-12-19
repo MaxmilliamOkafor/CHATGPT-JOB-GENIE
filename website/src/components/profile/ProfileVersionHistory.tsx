@@ -186,10 +186,10 @@ export function ProfileVersionHistory({ onRestore }: ProfileVersionHistoryProps)
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="font-medium">
-                      {new Date(version.exportedAt).toLocaleDateString()} 
+                      {new Date(version.exportedAt).toLocaleDateString('en-GB')} 
                       {' '}
                       <span className="text-muted-foreground text-xs">
-                        {new Date(version.exportedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        {new Date(version.exportedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}
                       </span>
                     </span>
                     {index === 0 && <Badge variant="default" className="text-xs">Latest</Badge>}

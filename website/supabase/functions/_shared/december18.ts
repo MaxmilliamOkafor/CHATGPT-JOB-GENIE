@@ -11,7 +11,7 @@
 //  C. Figures as numerals, one tense per bullet, full address line.
 //  D. A letter under 180 words gains one more result from a CV bullet.
 //  E. Tools in their own casing; the company is the posting page's owner.
-import { fitToJobscan, proofBulletOf, titleWithoutPlace, cleanJobTitle, spellingKey, figuresAsNumerals, adSkillsWanted, adToolsOf, provenAdTools, workingWithProven } from "./jobscanFit.ts";
+import { fitToJobscan, isExcludedTerm, proofBulletOf, titleWithoutPlace, cleanJobTitle, spellingKey, figuresAsNumerals, adSkillsWanted, adToolsOf, provenAdTools, workingWithProven } from "./jobscanFit.ts";
 import { KeywordTaxonomy } from "./jobscanTaxonomy.ts";
 import { JOBSCAN_VOCAB, jobscanLabel } from "./jobscanVocab.ts";
 import { fullEmployerName } from "./employerNames.ts";
@@ -210,9 +210,10 @@ function whyMissing(skill: AdSkill, cv: string, profile: string): string {
  * names against the final CV text, word for word, with the headline and the
  * summary's tools. Reads the ad and the CV only.
  */
-export function keywordCoverage(ad: string, cv: string, ctx: { company?: string; jobTitle?: string; profileText?: string } = {}): KeywordCoverage {
+export function keywordCoverage(ad: string, cv: string, ctx: { company?: string; jobTitle?: string; profileText?: string; excluded?: unknown[] } = {}): KeywordCoverage {
   const text = String(cv || "");
-  const names = adSkillNames(ad, ctx.company);
+  // A term the owner excluded is never asked for, so it is not counted as missing.
+  const names = adSkillNames(ad, ctx.company).filter((n) => !isExcludedTerm(n.name, ctx.excluded));
   const missing = names.filter((n) => !wordRe(n.name).test(text));
   const lines = text.split("\n");
   let first = 0; while (first < lines.length && !lines[first].trim()) first++;
@@ -316,6 +317,8 @@ export interface December18Context {
   /** Saved profile text (certificates included): a credential it names may stay. */
   profileText?: string;
   maxWords?: number;
+  /** The profile's excluded_keywords ({ term, covers[] }): never added, removed from Skills if present. */
+  excluded?: unknown[];
 }
 
 export interface CvRole { company: string; title: string; bullets: string[] }
@@ -376,7 +379,7 @@ export function december18Cv(cv: string, ctx: December18Context): { cv: string; 
 
   function build(maxWords: number): { cv: string; notes: string[]; words: number; added: string[] } {
     const notes: string[] = [];
-    const fit = fitToJobscan(before, { posting: ad, jobTitle: title, company: ctx.company, address: ctx.address, maxWords });
+    const fit = fitToJobscan(before, { posting: ad, jobTitle: title, company: ctx.company, address: ctx.address, maxWords, excluded: ctx.excluded, freshSummary: true });
     let lines = fit.text.split("\n");
     // The summary quotes a bullet: its figures read as the bullet's do.
     {
@@ -415,6 +418,7 @@ export function december18Cv(cv: string, ctx: December18Context): { cv: string; 
         const listed = rows.flatMap((r) => r.items);
         for (const skill of adSkillNames(ad, ctx.company)) {
           if (wordRe(skill.name).test(cvNow)) continue;
+          if (isExcludedTerm(skill.name, ctx.excluded)) continue;
           if (skill.credential && !wordRe(skill.name).test(profile)) continue;
           const key = spellingKey(skill.name);
           if (listed.some((v) => spellingKey(v) === key)) continue;
@@ -481,6 +485,8 @@ export function summaryFaults(cv: string): string[] {
 }
 
 function cvIsFinished(cv: string, ad: string, ctx: December18Context): boolean {
+  // Seventh follow-up: a Skills row holding a term the owner excluded is not finished.
+  if (Array.isArray(ctx.excluded) && ctx.excluded.length && skillsOf(cv).some((v) => isExcludedTerm(v.replace(/\s*\([^)]*\)\s*/g, " ").trim(), ctx.excluded))) return false;
   if (summaryFaults(cv).length || TWO_TENSES.test(cv)) return false;
   // Fourth follow-up: a summary that names a tool the ad never names, or a
   // field as a tool, or carries a hyphenated adjective in "Brings", is not finished.
@@ -494,7 +500,7 @@ function cvIsFinished(cv: string, ad: string, ctx: December18Context): boolean {
     if (/Brings [^.]*\b[a-z]+-(?:driven|oriented|focused|based|minded|facing|centric|first|led|level|scale)\b/i.test(s)) return false;
   }
   try {
-    return !keywordCoverage(ad, cv, { company: ctx.company, jobTitle: ctx.jobTitle, profileText: ctx.profileText }).missing_and_why.some((m: any) => /not placed/.test(JSON.stringify(m)));
+    return !keywordCoverage(ad, cv, { company: ctx.company, jobTitle: ctx.jobTitle, profileText: ctx.profileText, excluded: ctx.excluded }).missing_and_why.some((m: any) => /not placed/.test(JSON.stringify(m)));
   } catch { return true; }
 }
 
@@ -633,7 +639,7 @@ export function companyOfPosting(company: unknown, url: unknown, posting: unknow
 export function proofBulletFor(cv: string, ctx: December18Context): string {
   try {
     const ad = String(ctx.posting || "");
-    const fit = fitToJobscan(String(cv || ""), { posting: ad, jobTitle: cleanJobTitle(String(ctx.jobTitle || "")), company: ctx.company, address: ctx.address, maxWords: 100000 } as any);
+    const fit = fitToJobscan(String(cv || ""), { posting: ad, jobTitle: cleanJobTitle(String(ctx.jobTitle || "")), company: ctx.company, address: ctx.address, maxWords: 100000, excluded: ctx.excluded, freshSummary: true } as any);
     const quoted = proofBulletOf(fit.text);
     if (!quoted) return "";
     // The fit may reword a bullet: return the uncut CV's own line.

@@ -80,7 +80,7 @@ export const ApiUsageChart = () => {
       const grouped: Record<string, UsageDataPoint> = {};
       
       allData?.forEach((row) => {
-        const date = new Date(row.created_at).toLocaleDateString('en-US', { 
+        const date = new Date(row.created_at).toLocaleDateString('en-GB', { 
           month: 'short', 
           day: 'numeric' 
         });

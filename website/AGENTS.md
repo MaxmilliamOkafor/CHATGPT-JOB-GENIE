@@ -55,6 +55,7 @@
 - The letter's only right-to-work sentence is the one letterRightToWorkSentence gives for the job's own location; onlyJobRightToWork removes every other one last, so a leftover country can never ship.
 - A held-back job is written to its jobs row as status needs_you with needs_you_reason and needs_you_at through needsYouUpdate/jobOutcomeUpdate, in background-apply and in the website flows; only Retry returns it to pending.
 - 18 December rules: pure december18 helper after december11Cv, before monetary exclusion; jobscanFit/Taxonomy/Vocab mirror the extension; adSkillNames feeds the Skills top-up and keyword_coverage.
-- Job-ad skills need no profile proof in Skills only; a section with a "Job skills" row prints as fitted; bullets, summary and letter claim nothing unproven.
-- Headline titles use the headlineTitle helper (territory kept, no place or aside) in text and PDF.
+- Job-ad skills need no profile proof in Skills only; a section with a "Job skills" row prints as fitted.
+- Headline titles use headlineTitle in text and PDF.
 - Registered employer names print on PDF role lines only; letters quote final CV bullets (letterRolesFromCv).
+- Website fitToJobscan calls pass excludedKeywords and freshSummary; parity tests omit freshSummary.

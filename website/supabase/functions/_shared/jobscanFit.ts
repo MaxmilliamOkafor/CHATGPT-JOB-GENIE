@@ -474,10 +474,45 @@ const JF_THEMES = [
       const uniq = want.filter((x) => { const k = x.t.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => rank(a) - rank(b));
       return uniq;
   }
+  // THE OWNER'S EXCLUDED TERMS (Settings > Excluded terms) are never added by
+  // this step (3.13.53): the entry's term or any of its covers, compared on
+  // lowercase letters and digits only.
+  function jfExcluded(term, o) {
+    const t = String(term || '').trim();
+    if (!t) return false;
+    try {
+      if (o && typeof o.isExcluded === 'function') return !!o.isExcluded(t);
+      if (o && Array.isArray(o.excluded) && o.excluded.length) {
+        const k = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+        const T = root.KeywordTaxonomy; const id = (x) => { try { return T && T.keyOf ? T.keyOf(x) : k(x); } catch (e) { return k(x); } };
+        if (o.excluded.some((e) => { const terms = [].concat(e && e.term ? [e.term] : [], e && Array.isArray(e.covers) ? e.covers : [], typeof e === 'string' ? [e] : []); return terms.some((x) => k(x) === k(t) || id(x) === id(t)); })) return true;
+      }
+      return false;
+    } catch (e) { return false; }
+  }
+  // THE SAME CV HOWEVER MANY TIMES IT RUNS (3.13.53): run once, then up to 4
+  // more times until the output comes back unchanged.
   function jobscanFit(text, opts) {
+    let r = jobscanFitOnce(text, opts);
+    const all = r.changes.slice();
+    // Website only (opts.freshSummary): the summary handed in was written by
+    // the tailoring model, not by this step, so its proof earns no bonus on
+    // the first run; every further run scores it like its bullet.
+    const later = opts && opts.freshSummary ? Object.assign({}, opts, { freshSummary: false }) : opts;
+    for (let n = 0; n < 4; n++) {
+      const next = jobscanFitOnce(r.text, later);
+      if (next.text === r.text) break;
+      next.changes.forEach((c) => all.push(c));
+      r = next;
+    }
+    return Object.assign({}, r, { changes: all });
+  }
+  function jobscanFitOnce(text, opts) {
     const o = opts || {};
     const ad = String(o.posting || o.jobDescription || '');
-    const src = String(text || '').replace(/\r/g, '');
+    // An old "Brings ..." sentence counted its own words as present, so each
+    // run named different ones (3.13.53): it goes before anything is counted.
+    const src = String(text || '').replace(/\r/g, '').replace(/[ \t]*\bBrings [^\n]*? to the [^\n]*? role\.(?=[ \t]*(?:\n|$))/g, '');
     const maxWords = o.maxWords || 990;
     const changes = [];
     if (ad.trim().length < 200 || src.length < 400) return { text: src, changes };
@@ -515,6 +550,20 @@ const JF_THEMES = [
         if (missing.length) { lines[first + 1] = lines[first + 1].replace(hNow, hNow.slice(0, lm.index).trim()); changes.push('headline drops an unbacked language'); }
       }
     }
+    // An excluded term leaves the Skills rows, whichever step put it there (3.13.53).
+    {
+      const sx = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+      if (sx >= 0) for (let n = sx + 1; n < lines.length && !isHead(lines[n]); n++) {
+        const at = lines[n].indexOf(':');
+        if (at < 0) continue;
+        const parts = lines[n].slice(at + 1).split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
+        const kept = parts.filter((x) => !jfExcluded(x.replace(/\s*\([^)]*\)\s*/g, ' ').trim(), o));
+        if (kept.length !== parts.length) {
+          parts.filter((x) => !kept.includes(x)).forEach((x) => changes.push('excluded:' + x));
+          lines[n] = lines[n].slice(0, at + 1) + ' ' + kept.join(', ');
+        }
+      }
+    }
     // The ad's words this CV already shows (Skills rows and tools), counted.
     const sk = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
     const items = [];
@@ -524,7 +573,7 @@ const JF_THEMES = [
     }
     const adLow = ad.toLowerCase();
     const terms = [];
-    const addTerm = (t) => { if (t && !terms.some((x) => x.toLowerCase() === t.toLowerCase())) terms.push(t); };
+    const addTerm = (t) => { if (t && !jfExcluded(t, o) && !terms.some((x) => x.toLowerCase() === t.toLowerCase())) terms.push(t); };
     items.forEach((t) => { if (jfCount(ad, t) >= 2) addTerm(t); });
     // Ad words Jobscan weighs that the Skills rows may name another way.
     ['AI', 'Algorithms', 'Analytics', 'Collaboration', 'Customer Success', 'Data analysis', 'Data science', 'Analytical', 'Reliability', 'Automation', 'Research', 'Machine learning', 'Cross-functional'].forEach((t) => {
@@ -590,7 +639,12 @@ const JF_THEMES = [
         const initials = (t) => t.split(/[\s-]+/).map((w) => w.charAt(0)).join('').toUpperCase();
         // Nouns only: "Brings analytical" does not read (server: nor a hyphenated
         // adjective, "Brings cross-functional").
-        const all = need().filter((x) => !jfRe(x.t, '').test(sum) && !/^[A-Za-z-]+(?:al|ous|ive|ible|able|ic|ed|ful)$/i.test(x.t) && !/^[a-z]+-[a-z]+ing$/i.test(x.t) && !/^[a-z]+-(?:driven|oriented|focused|based|minded|facing|centric|first|led|level|scale)$/i.test(x.t)
+        // Only what his roles show (3.13.53): a word the experience, roles or
+        // projects name, or a way of working; never an excluded term.
+        const secs = secOf();
+        const body = lines.filter((l, n) => !isHead(l) && secs[n] && !SKILLS_HEAD.test(secs[n].toUpperCase()) && !/^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE|PERSONAL STATEMENT|LANGUAGES?|CERTIFICATIONS?)$/i.test(secs[n])).join('\n');
+        const WAYS = /^(?:collaboration|ownership|leadership|coaching|mentoring|mentorship|communication|creativity|problem solving|teamwork|customer success)$/i;
+        const all = need().filter((x) => (WAYS.test(x.t) || jfCount(body, x.t) >= 1) && !jfExcluded(x.t, o)).filter((x) => !jfRe(x.t, '').test(sum) && !/^[A-Za-z-]+(?:al|ous|ive|ible|able|ic|ed|ful)$/i.test(x.t) && !/^[a-z]+-[a-z]+ing$/i.test(x.t) && !/^[a-z]+-(?:driven|oriented|focused|based|minded|facing|centric|first|led|level|scale)$/i.test(x.t)
           // The keyword step may hand it back unhyphenated ("cross Functional",
           // live GoCardless run, 3.13.52): the last word decides.
           && !/^[a-z]+\s+(?:[a-z]+(?:al|ous|ive|ic|ful)|driven|oriented|focused|based|minded|facing|centric)$/i.test(x.t)).map((x) => x.t);
@@ -611,7 +665,7 @@ const JF_THEMES = [
           .filter((t, k, a) => !(/^GTM$/i.test(t) && a.some((u) => /^go[- ]to[- ]market$/i.test(u))))
           .map((t) => (/^(?:GTM|go[- ]to[- ]market)$/i.test(t) ? 'go-to-market (GTM) experience' : t)).slice(0, 4);
         // The role, not its team or language tag (3.13.52).
-        const shortTitle = adTitle.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+[-–—]\s+.*$/, '').replace(/\s+/g, ' ').trim();
+        const shortTitle = adTitle.replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+[-–—]\s+.*$/, '').replace(/\s+/g, ' ').replace(/\s+([,;])/g, '$1').trim();
         const andJoin = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
         const low = (t) => (/^[A-Z]{2,}|^[A-Z][a-z]*[A-Z]/.test(t) || /^(?:Customer Success)$/.test(t) ? t : t.charAt(0).toLowerCase() + t.slice(1));
         // A word the Skills rows already spell keeps that spelling ("Snowflake", never "snowflake").
@@ -675,12 +729,19 @@ const JF_THEMES = [
             // No achievement is named here: of the bullets whose kept words say AI
             // work, the one closest to this ad (a figure counts), earliest on a tie.
             const aiBest = aiHeavy && !aiAd ? (cand.map((x, k) => ({ x, k, f: fitOf(clauseOf(x.b)) + (JF_FIGURE.test(clauseOf(x.b)) ? 3 : 0) })).filter((y) => AI_WORK.test(clauseOf(y.x.b))).sort((a, b) => b.f - a.f || a.k - b.k)[0] || {}).x || null : null;
+            // The proof already in the summary is scored like the bullet it
+            // came from (3.13.53): read bare, it lost the figure bonus.
+            const NUMW = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+            const proofKey = (t) => String(t || '').replace(/^At [^,]+,\s*/, '').toLowerCase().replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g, (w) => String(NUMW[w])).replace(/[^a-z0-9 ]+/g, ' ').trim().split(/\s+/).slice(1, 9).join(' ');
+            const curKey = proofKey(sents[pi]);
+            const inc = !held && !o.freshSummary && curKey.split(' ').length >= 6 ? ranked.find((r) => proofKey(clauseOf(r.x.b)) === curKey) : null;
+            const curF = inc ? Math.max(inc.f, fitOf(sents[pi])) : fitOf(sents[pi]);
             if (aiBest) {
               const cl = clauseOf(aiBest.b).replace(/\bartificial intelligence and natural language processing\b/i, 'AI and natural language processing (NLP)');
               sents[pi] = (aiBest.co ? 'At ' + aiBest.co + ', ' + cl.charAt(0).toLowerCase() + cl.slice(1) : cl) + '.';
               sum = sents.join(' ');
             } else
-            if (best && !aiAd && (held || best.f > fitOf(sents[pi]) * 1.25 + 2)) {
+            if (best && !aiAd && (held || best.f > curF * 1.25 + 2)) {
               const cl = clauseOf(best.x.b);
               if (held || cl.split(/\s+/).length >= 7) {
                 // A present-tense bullet of the current role reads in the past
@@ -731,7 +792,19 @@ const JF_THEMES = [
       // A named skill the ad also writes as its own phrase always goes in.
       const named = uniq.filter((x) => !x.mined && !x.vocab);
       // Jobscan's own skill names come on top of the caps: they never push out a skill already chosen.
-      const add = [...named.filter((x, k) => k < 20 || x.also), ...uniq.filter((x) => x.vocab), ...uniq.filter((x) => x.mined).slice(0, 22)];
+      const add = [...named.filter((x, k) => k < 20 || x.also), ...uniq.filter((x) => x.vocab), ...uniq.filter((x) => x.mined).slice(0, 22)].filter((x) => !jfExcluded(x.t, o));
+      // Never a skill the rows already hold, however it is spelt; a word in
+      // its singular and plural is one skill (3.13.53).
+      {
+        const nk = (v) => String(v || '').toLowerCase().replace(/\s*\([^)]*\)\s*/g, ' ').replace(/[^a-z0-9+#]+/g, ' ').trim().split(' ').map((w) => (w.length > 4 && /[^s]s$/.test(w) ? w.slice(0, -1) : w)).join(' ');
+        const held = new Set();
+        const s0 = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+        for (let n = s0 + 1; s0 >= 0 && n < lines.length && !isHead(lines[n]); n++) {
+          const body = lines[n].includes(':') ? lines[n].slice(lines[n].indexOf(':') + 1) : lines[n];
+          body.split(/\s*,\s*/).forEach((v) => held.add(nk(v)));
+        }
+        for (let k = add.length - 1; k >= 0; k--) { const key = nk(add[k].t); if (held.has(key)) add.splice(k, 1); else held.add(key); }
+      }
       if (add.length) {
         const sk3 = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
         let toolRow = -1, methRow = -1;
@@ -891,9 +964,11 @@ const JF_THEMES = [
     return { text: out, changes, words: jfWords(out) };
   }
 
-export interface JobscanFitOptions { posting: string; jobTitle?: string; company?: string; address?: string; town?: string; maxWords?: number }
+export interface JobscanFitOptions { posting: string; jobTitle?: string; company?: string; address?: string; town?: string; maxWords?: number; excluded?: unknown[]; /** Website only: the summary came from the tailoring model, so its proof is scored bare on the first run. */ freshSummary?: boolean }
 export interface JobscanFitResult { text: string; changes: string[]; words?: number }
 export const fitToJobscan: (text: string, opts: JobscanFitOptions) => JobscanFitResult = jobscanFit as any;
+/** True when the owner's Excluded terms list (term or any cover) names this term. */
+export const isExcludedTerm: (term: string, excluded?: unknown[]) => boolean = ((term: string, excluded?: unknown[]) => jfExcluded(term, { excluded: Array.isArray(excluded) ? excluded : [] })) as any;
 export const adToolsOf: (ad: string, company?: string) => string[] = adTools as any;
 export const titleWithoutPlace: (title: string) => string = jfNoPlace as any;
 /** The job title as the headline writes it: no place, no bracketed aside, the territory kept. */

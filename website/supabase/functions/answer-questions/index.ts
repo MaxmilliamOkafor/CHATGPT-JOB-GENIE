@@ -35,7 +35,7 @@ serve(async (req) => {
       let fromMemory = false;
       // Identity and eligibility never come from old answers. Only explicitly
       // confirmed, exact-in-scope non-legal free-text answers can be reused.
-      const factual = /citizen|authori[sz]|sponsor|graduate|employ|reseller|personnel|tax|ethnic|race|non.compete|agree|consent|marketing|job.alert/i.test(q.label);
+      const factual = /citizen|authori[sz]|sponsor|graduate|employ|reseller|personnel|tax|ethnic|race|hispanic|latin|non.compete|agree|consent|marketing|job.alert/i.test(q.label);
       if (answer === null && !factual && !profileIdentityQuestion(q.label) && !secretQuestion(q.label) && q.type === 'textarea') {
         const memory = saved.find((item) => normal(item.question) === normal(q.label) && item.confirmed_at && !item.review_after && (!item.scope || item.scope === 'Any employer' || normal(item.scope) === normal(input.company)) && !secretQuestion(q.label, item.answer));
         if (memory && typeof memory.answer === 'string') { answer = memory.answer; fromMemory = true; }

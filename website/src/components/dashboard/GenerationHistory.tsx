@@ -104,7 +104,7 @@ export function GenerationHistory({ applications }: GenerationHistoryProps) {
   );
 
   return (
-    <Card>
+    <Card className="flex h-full flex-col">
       <CardHeader className="flex flex-row items-center justify-between pb-2">
         <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
           <FileCheck className="h-4 w-4" />
@@ -119,7 +119,7 @@ export function GenerationHistory({ applications }: GenerationHistoryProps) {
           </Link>
         )}
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex min-h-0 flex-1 flex-col">
         {groups.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-8 text-center">
             <span className="text-3xl mb-2">{'\uD83D\uDC49'}</span>
@@ -129,7 +129,17 @@ export function GenerationHistory({ applications }: GenerationHistoryProps) {
           </div>
         ) : (
           <Dialog>
-            <ScrollArea className={groups.length > 5 ? 'h-[400px]' : undefined}>
+            {/* The list takes all the height the card has left and scrolls inside
+                it: on wide screens it fills the grid cell beside Profile Strength,
+                on small screens it keeps a max height. A soft fade marks more below. */}
+            <div className="relative min-h-0 flex-1 lg:min-h-[320px]">
+            <div
+              data-testid="generation-history-list"
+              tabIndex={0}
+              role="region"
+              aria-label="Generation history list"
+              className="max-h-[400px] overflow-y-auto pr-1 pb-10 lg:absolute lg:inset-0 lg:max-h-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-lg"
+            >
               <div className="space-y-2">
                 {groups.map((g, index) => {
                   const app = g.latest;
@@ -195,7 +205,9 @@ export function GenerationHistory({ applications }: GenerationHistoryProps) {
                   );
                 })}
               </div>
-            </ScrollArea>
+            </div>
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-12 rounded-b-lg bg-gradient-to-t from-card via-card/80 to-transparent" />
+            </div>
             <DialogContent className="max-w-2xl">
               <DialogHeader>
                 <DialogTitle>{viewContent?.title}</DialogTitle>

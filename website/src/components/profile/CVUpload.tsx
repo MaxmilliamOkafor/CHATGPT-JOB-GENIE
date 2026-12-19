@@ -292,7 +292,7 @@ export function CVUpload({ cvFileName, cvFilePath, cvUploadedAt, onUploadComplet
                   <p className="font-medium">{cvFileName}</p>
                   {cvUploadedAt && (
                     <p className="text-xs text-muted-foreground">
-                      Uploaded {new Date(cvUploadedAt).toLocaleDateString()}
+                      Uploaded {new Date(cvUploadedAt).toLocaleDateString('en-GB')}
                     </p>
                   )}
                 </div>
