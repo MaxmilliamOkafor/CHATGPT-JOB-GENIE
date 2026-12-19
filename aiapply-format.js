@@ -857,7 +857,9 @@
       if (PHONE_RE.test(v) && !/@|\//.test(v)) v = phone(v);
       return v;
     }).map((v, n) => [v, n]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).forEach(([v]) => push(ansi(v)));
-    if (cv.headline && !items.some((s) => s.toLowerCase() === ansi(cv.headline).toLowerCase())) { const at = items.findIndex((s) => rank(s) > 2); items.splice(at < 0 ? items.length : at, 0, ansi(cv.headline)); }
+    // The job title gets its own line under the name: squeezed into the
+    // contact row it read as one more contact item (Terzo, 19 Dec 2026).
+    const headLine = cv.headline && !items.some((s) => s.toLowerCase() === ansi(cv.headline).toLowerCase()) ? ansi(cv.headline) : '';
     const GAP = 21, CS = 9;
     const rowW = (r) => r.reduce((a, s) => a + width(s, CS, false), 0) + GAP * (r.length - 1);
     let rows = [items];
@@ -868,6 +870,7 @@
       if (rows.every((r) => rowW(r) <= TW)) break;
     }
     c.y = nameY + 18;
+    if (headLine) { const HS = 11; c.text((W - width(headLine, HS, true)) / 2, headLine, HS, 2, INK); c.y += 15; }
     rows.forEach((r) => {
       let x = (W - rowW(r)) / 2;
       r.forEach((s, n) => {
@@ -1307,14 +1310,33 @@
     // and API" (McKesson, 6 Dec 2026).
     const ROLEN = /\b(?:engineer|developer|architect|manager|analyst|consultant|scientist|designer|specialist|lead|director)s?$/i;
     const MF = (typeof global !== 'undefined' && global.AiApplyEngine && global.AiApplyEngine.mustFirst) || ((t) => t);
-    const engineNeeds = Array.isArray(x.needs) ? MF(x.needs, x.jobDescription || '').filter((k) => capsWritten(k, x.jobDescription || '') && !SOFTN.test(k) && !ROLEN.test(String(k).trim()) && !GENERIC.test(String(k).trim()) && !PRACTICE.test(String(k).trim())).slice(0, 3)
+    // The opener says "the work I have been doing in my recent roles", so a
+    // need it names has to be in his jobs' bullets: Azure on the Skills row
+    // and Kafka in a side project are not (Terzo, 19 Dec 2026).
+    const jobText = roles.map((r) => r.bullets.join('\n')).join('\n').toLowerCase();
+    // A need his bullets show in their own words: "AI ranking model ... PyTorch"
+    // is machine learning work, "microservices on EKS" is Kubernetes.
+    const WORK_ALIAS = { 'machine learning': 'machine learning|ml|ai|pytorch|tensorflow|models?|nlp', ai: 'ai|ml|machine learning|llms?|nlp|models?', 'ai and llms': 'ai|llms?', llms: 'llms?|language models?|nlp', llm: 'llms?|language models?|nlp', 'data pipelines': 'data pipelines?|pipelines?|etl|airflow|spark', kubernetes: 'kubernetes|eks|gke|aks|k8s|helm', 'ci/cd': 'ci/cd|github actions|jenkins|build pipelines?|pipeline checks|release pipelines?|deployment pipelines?', api: 'apis?|rest|graphql|endpoints?', apis: 'apis?|rest|graphql|endpoints?', security: 'security|secure|cisa|soc 2|iam' };
+    const atWork = (k) => { const lk = String(k || '').trim().toLowerCase().replace(/^(back[- ]?end) (?:systems|services|platforms?)$/, '$1'); const a = WORK_ALIAS[lk] || NEED_ALIAS[lk]; return !!lk && new RegExp('(^|[^a-z0-9])(?:' + (a || lk.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')) + ')([^a-z0-9]|$)').test(jobText); };
+    const engineNeeds = Array.isArray(x.needs) ? MF(x.needs, x.jobDescription || '').filter((k) => capsWritten(k, x.jobDescription || '') && !SOFTN.test(k) && !ROLEN.test(String(k).trim()) && !GENERIC.test(String(k).trim()) && !PRACTICE.test(String(k).trim()) && atWork(k)).slice(0, 3)
       // "API Design" mid-sentence is "API design" (AVEVA, 6 Dec 2026).
       .map((k) => (/^[A-Z]{2,}(?:\s+[A-Z][a-z]+)+$/.test(k) ? k.split(' ')[0] + ' ' + k.split(' ').slice(1).join(' ').toLowerCase() : k))
       .map((k) => /^[A-Z0-9]{2,}s?$/.test(k) || /^[A-Z]{2,}\s+[a-z]/.test(k) ? k : /[A-Z].*[A-Z]|[\/&.]|^[A-Z]{2,}/.test(k.replace(/^[A-Z]/, '')) || /^(?:GitHub|JavaScript|TypeScript|Node\.js|AWS|Kubernetes|Python|Java|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|Salesforce|Workday|SAP|Oracle|Excel|Tableau|Power BI)\b/.test(k) ? k : k.toLowerCase()) : [];
     const joinN = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
     // "backend and API" reads "backend and APIs" (AVEVA, 6 Dec 2026).
     engineNeeds.forEach((k, n) => { if (k === 'API') engineNeeds[n] = 'APIs'; });
+    // A bare "backend" reads as the ad's noun: "backend systems" (Terzo, 19 Dec 2026).
+    engineNeeds.forEach((k, n) => { const m = /^(?:backend|back-end)$/i.test(k) && /\b(?:backend|back-end) (systems|services|platforms?)\b/i.exec(x.jobDescription || ''); if (m) engineNeeds[n] = k + ' ' + m[1].toLowerCase(); });
     let need = (engineNeeds.length >= 2 ? joinN(engineNeeds) : '') || jdNeeds(x.jobDescription, x.cv || '', x.jobTitle, company) || needsOf(oldLetter);
+    // Whatever named them, the opener keeps only needs his jobs show ("AI
+    // agents" came from the Skills row, Terzo 19 Dec 2026).
+    {
+      const parts = String(need || '').split(/\s*,\s*|\s+and\s+/).map((k) => k.trim()).filter(Boolean);
+      const kept = parts.filter(atWork);
+      if (kept.length !== parts.length) need = kept.length ? joinN(kept.map((k) => (k === 'API' ? 'APIs' : k))) : '';
+      const m = /(^|, )(backend|back-end)(?=,| and |$)/i.exec(need) && /\b(?:backend|back-end) (systems|services|platforms?)\b/i.exec(x.jobDescription || '');
+      if (m) need = need.replace(/(^|, )(backend|back-end)(?=,| and |$)/i, (a, b, c) => b + c + ' ' + m[1].toLowerCase());
+    }
     // A pre-sales role centres on pre-sales work the CV shows, named as the
     // posting names it; never the product's own pitch ("AI").
     if (PRESALES_ROLE.test(title)) {
@@ -1421,7 +1443,7 @@
     // "Microservices" mid-sentence is a word, not a name; Java, Kubernetes stay.
     const NAMED = /^(?:Java|JavaScript|TypeScript|Python|Go|Rust|Ruby|Scala|Kotlin|Swift|React|Angular|Vue|Spring|Docker|Kubernetes|Terraform|Azure|Linux|Kafka|Spark|Snowflake|PostgreSQL|MongoDB|Redis|GraphQL|FastAPI|Jenkins|Helm|ArgoCD|PyTorch|TensorFlow|Airflow|Tableau|Excel|Salesforce|Node\.js)$/;
     // "backend and API" reads "backend and APIs" (AVEVA, 6 Dec 2026).
-    const said = topSkills.map((t) => ((/\s/.test(t) && !/[A-Z]{2}/.test(t)) || (/^[A-Z][a-z]+$/.test(t) && !NAMED.test(t)) ? t.toLowerCase() : t))
+    const said0 = topSkills.map((t) => ((/\s/.test(t) && !/[A-Z]{2}/.test(t)) || (/^[A-Z][a-z]+$/.test(t) && !NAMED.test(t)) ? t.toLowerCase() : t))
       .map((t) => (t === 'API' ? 'APIs' : t)).filter((t, n, a) => a.indexOf(t) === n);
     // THE TOOLS THE POSTING NAMES, SHOWN AT WORK (Appian, 8 Dec 2026):
     // "With hands-on experience in Python and SQL, I can take on this work
@@ -1431,6 +1453,11 @@
     const usesTool = (b, t) => new RegExp('(^|[^a-z0-9])' + String(t).toLowerCase().replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '([^a-z0-9]|$)').test(String(b).toLowerCase());
     let p4 = '';
     {
+      // A tool the letter already showed at work is nothing the role "also"
+      // calls for ("The role also calls for Python" after the Meta paragraph's
+      // Python backend services, Terzo 19 Dec 2026).
+      const shown = Array.from(told).join('\n');
+      const said = said0.filter((t) => !usesTool(shown, t));
       const spare = [];
       ranked.forEach((z) => z.bs.forEach((q) => { if (!told.has(q.b)) { const ts = said.filter((t) => usesTool(q.b, t)); if (ts.length) spare.push({ company: z.r.company, b: q.b, ts, s: q.s + ts.length * 4 }); } }));
       spare.sort((a, b) => b.s - a.s);
@@ -1452,6 +1479,19 @@
         const where = []; ranked.forEach((z) => { if (z.r.bullets.some((b) => said.some((t) => usesTool(b, t))) && !where.includes(z.r.company)) where.push(z.r.company); });
         const used = said.filter((t) => ranked.some((z) => z.r.bullets.some((b) => usesTool(b, t))));
         if (used.length && where.length) p4 = 'The role also calls for ' + join(used) + (used.length > 1 ? (used.length > 2 ? ', all of which' : ', both of which') : ', which') + ' I have used at ' + join(where.slice(0, 3)) + '.';
+      }
+    }
+    // AN AI JOB HEARS ABOUT HIS AI WORK (Terzo Agent Platform, 19 Dec 2026:
+    // a letter for an AI agent platform never said AI). When the ad is about
+    // AI and nothing told so far shows it, his strongest AI bullet is named.
+    {
+      const AI_RE = /\b(?:AI|ML|NLP|LLMs?|machine learning|natural language|generative|agents?|models?)\b/;
+      const aiAd = (String(x.jobDescription || '').match(/\b(?:AI|LLMs?|machine learning|agents?|agentic)\b/g) || []).length >= 4;
+      if (aiAd && !AI_RE.test([p2, p3, p4].join(' '))) {
+        const ai = [];
+        ranked.forEach((z) => z.bs.forEach((q) => { if (!told.has(q.b) && /\b(?:AI|ML|NLP|LLMs?|machine learning|natural language)\b/.test(q.b)) ai.push({ company: z.r.company, b: q.b, s: q.s }); }));
+        ai.sort((a, b) => b.s - a.s);
+        if (ai[0]) { told.add(ai[0].b); p4 = 'The role is built around AI: at ' + ai[0].company + ', I ' + sentence(ai[0].b) + '.' + (p4 ? ' ' + p4.replace(/^The role also calls for /, 'It also calls for ') : ''); }
       }
     }
     const right = /([^.]*\b(?:right to work|work authori[sz]|visa sponsorship|EU citizen)[^.]*\.)/i.exec(oldLetter || '');

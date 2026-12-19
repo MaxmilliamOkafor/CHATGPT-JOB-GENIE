@@ -13,15 +13,18 @@ import { JOBSCAN_VOCAB, jobscanLabel } from "./jobscanVocab.ts";
 import { jfNoPlace, jfNoAside, jfCleanTitle, JF_TERRITORY } from "./headlineTitle.ts";
 // One sweep per ad: the extension asks for the ad's terms five times in a
 // fit; the answer is the same list (the first 60 of 80 are the 60).
-let sweptAd = "", swept: any[] = [];
+const sweptMemo = new Map<string, any[]>();
 const root: any = { KeywordTaxonomy: {
   categoryOf: (term: string) => KeywordTaxonomy.categoryOf(term),
   // One skill under any of its names (19 Dec 2026): the owner's Excluded term
   // "Hiring" also keeps out Recruitment, as it does in the extension.
   keyOf: (term: string) => KeywordTaxonomy.keyOf(term),
   sweep: (ad: string, limit?: number) => {
-    if (ad !== sweptAd) { swept = KeywordTaxonomy.sweep(ad, 80); sweptAd = ad; }
-    return swept.slice(0, Math.max(1, Number(limit) || 40));
+    // A few ads at once: the fit reads the whole ad and the ad without its
+    // pitch and EEO lines in turn (3.13.59), and one slot made each re-scan.
+    let hit = sweptMemo.get(ad);
+    if (!hit) { if (sweptMemo.size > 8) sweptMemo.clear(); hit = KeywordTaxonomy.sweep(ad, 80); sweptMemo.set(ad, hit); }
+    return hit.slice(0, Math.max(1, Number(limit) || 40));
   },
 } };
 const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL PROFICIENCIES|CORE COMPETENCIES)$/;
@@ -154,6 +157,67 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
   function jfAdWork(ad) {
     return String(ad || '').split('\n').filter((l) => !/\bhiring process\b|\b(?:uses?|using|learning new) AI\b|\bAI tool(?:s|ing)?\b|^\s*AI at \w/i.test(l)).join('\n');
   }
+  // The ad as far as its skills go (Terzo, 19 Dec 2026): not the employer's
+  // pitch under "About <firm>" ("gives procurement and finance teams real
+  // time answers"), not the equal opportunity lines ("We are committed to
+  // building a team…" became the skill "Committed"), and not what the job
+  // takes away ("without waiting on a human in the loop" became
+  // "Human-in-the-loop Review").
+  const JF_EEO = /\b(?:equal (?:employment )?opportunit|committed to (?:building|creating|fostering|providing|ensuring|diversity)|evaluate (?:all )?candidates|without regard to|protected (?:veteran|characteristic)|reasonable accommodations?|privacy (?:policy|notice)|e-verify)/i;
+  // Both pure and asked for on every pass of the fit: kept once per ad.
+  const JF_SKILL_AD_MEMO = new Map();
+  function jfSkillAd(ad, company) {
+    const mk = String(company || '') + '\u0000' + String(ad || '');
+    if (JF_SKILL_AD_MEMO.has(mk)) return JF_SKILL_AD_MEMO.get(mk);
+    if (JF_SKILL_AD_MEMO.size > 50) JF_SKILL_AD_MEMO.clear();
+    const res = jfSkillAdOnce(ad, company);
+    JF_SKILL_AD_MEMO.set(mk, res);
+    return res;
+  }
+  function jfSkillAdOnce(ad, company) {
+    const firm = String(company || '').trim().split(/\s+/)[0] || '';
+    const ABOUT = new RegExp('^\\s*(?:about (?:us|the company|the business' + (firm.length > 1 ? '|' + jfEsc(firm) + '(?:\\s+[A-Z][a-z]+)?' : '') + ')|who we are|our (?:company|story))\\s*:?\\s*$', 'i');
+    // "ABOUT THE ROLE:" ends the pitch too (Notion, 19 Dec 2026).
+    const heading = (l) => { const t = l.trim(); return t.length > 1 && t.length <= 60 && !/[.!?;,]$/.test(t) && !/^[-•*●▪]/.test(t); };
+    const out = [];
+    let about = false;
+    const all = String(ad || '').split('\n');
+    all.forEach((l, i) => {
+      // Only the pitch at the top: an "About <firm>" at the foot sits over the
+      // legal lines Jobscan reads ("Confidentiality", OpenAI 17 Dec 2026).
+      if (ABOUT.test(l) && i < all.length * 0.4) { about = true; return; }
+      if (about && heading(l)) about = false;
+      if (about) return;
+      // Jobscan still reads these lines ("Building teams" in Asana's, 18 Dec
+      // 2026): only "committed", a pledge and no skill, goes.
+      out.push(l.split(/(?<=[.!?])\s+/).map((q) => (JF_EEO.test(q) ? q.replace(/\bcommitted\b/gi, ' ') : q)).join(' ')
+        .replace(/\b(?:without|no longer|instead of|rather than|removing|remove|eliminat\w*)\s+(?:\w+\s+){0,3}(?:a\s+|the\s+)?humans?[- ]in[- ]the[- ]loop\b/gi, ' '));
+    });
+    return out.join('\n');
+  }
+  // The ad's own spelling of a keyword-table name: "Performance optimization"
+  // and "Data modeling" in an American ad, never the table's "Optimisation"
+  // or "Modelling" (Terzo, 19 Dec 2026: both forms on one CV).
+  const JF_SPELL_MEMO = new Map();
+  function jfAdSpelling(label, ad) {
+    const mk = String(label) + '\u0000' + String(ad || '');
+    if (JF_SPELL_MEMO.has(mk)) return JF_SPELL_MEMO.get(mk);
+    if (JF_SPELL_MEMO.size > 2000) JF_SPELL_MEMO.clear();
+    const res = jfAdSpellingOnce(label, ad);
+    JF_SPELL_MEMO.set(mk, res);
+    return res;
+  }
+  function jfAdSpellingOnce(label, ad) {
+    const pat = jfEsc(String(label)).replace(/is(?=ation|e\b|ed\b|ing\b|er\b)/gi, 'i[sz]').replace(/iz(?=ation|e\b|ed\b|ing\b|er\b)/gi, 'i[sz]')
+      .replace(/ll(?=ing\b|ed\b|er\b)/gi, 'll?').replace(/(?:\\s|[ -])+/g, '[\\s-]+');
+    const m = new RegExp('(?:^|[^A-Za-z0-9])(' + pat + ')(?![A-Za-z0-9])', 'i').exec(String(ad || ''));
+    if (!m) return label;
+    const got = m[1].replace(/\s+/g, ' ');
+    if (got.toLowerCase() === String(label).toLowerCase()) return label;
+    const lw = String(label).split(/[\s-]+/), gw = got.split(/([\s-]+)/);
+    let k = 0;
+    return gw.map((w) => { if (/^[\s-]+$/.test(w)) return w; const L = lw[k++] || ''; return /^[A-Z]{2,}$/.test(L) ? w.toUpperCase() : /^[A-Z]/.test(L) ? w.charAt(0).toUpperCase() + w.slice(1) : w; }).join('');
+  }
   function jfAiCount(ad) {
     const body = jfAdWork(ad);
     return jfCount(body, 'machine learning') + jfCount(body, 'AI') + jfCount(body, 'ML') + jfCount(body, 'NLP');
@@ -174,7 +238,7 @@ const JF_THEMES = [
   function jfProvenTools(ad, company, lines) {
     let sec = '';
     const isHead = (l) => JF_HEAD.test(String(l || '').trim()) && !/\d{4}/.test(l) && String(l).trim().split(/\s+/).length <= 5;
-    const bul = lines.filter((l) => { if (isHead(l)) sec = l.trim(); return JF_BUL.test(l) && /EXPERIENCE|EMPLOYMENT|PROJECT/i.test(sec); }).join('\n');
+    const bul = lines.filter((l) => { if (isHead(l)) sec = l.trim(); return JF_BUL.test(l) && /EXPERIENCE|EMPLOYMENT|WORK HISTORY/i.test(sec); }).join('\n');
     const firm = String(company || '').trim().toLowerCase();
     // 3.13.48: tools, never fields ("working with Data Science, SQL and Python").
     const taxTool = (t) => { try { const T = root.KeywordTaxonomy; return !!(T && T.categoryOf && AD_TOOL_KIND.has(T.categoryOf(t))); } catch (e) { return false; } };
@@ -201,7 +265,13 @@ const JF_THEMES = [
         const adT = new Set(adTools(ad, company).map((t) => String(t).toLowerCase()));
         const taxTool = (t) => { try { const T = root.KeywordTaxonomy; return !!(T && T.categoryOf && AD_TOOL_KIND.has(T.categoryOf(t))); } catch (e) { return false; } };
         const parts = now0.split(/,\s*|\s+and\s+/).map((w) => w.trim()).filter(Boolean);
-        const kept = parts.filter((w) => !/^(?:AI|ML|GenAI)$/i.test(w) && !JF_FIELD.test(w) && !JF_NOT_TOOL.test(w) && (adT.has(w.toLowerCase()) || taxTool(w)));
+        // His jobs' bullets only: a project's stack line is no job done with
+        // the tool ("working with Kafka" from SignalDesk alone, Terzo 19 Dec 2026).
+        let sec2 = '';
+        const isHead2 = (l) => JF_HEAD.test(String(l || '').trim()) && !/\d{4}/.test(l) && String(l).trim().split(/\s+/).length <= 5;
+        const bul = lines.filter((l) => { if (isHead2(l)) sec2 = l.trim(); return JF_BUL.test(l) && /EXPERIENCE|EMPLOYMENT|WORK HISTORY/i.test(sec2); }).join('\n');
+        const atJob = (w) => new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(w) + '(?![A-Za-z0-9+#])', 'i').test(bul);
+        const kept = parts.filter((w) => !/^(?:AI|ML|GenAI)$/i.test(w) && !JF_FIELD.test(w) && !JF_NOT_TOOL.test(w) && (adT.has(w.toLowerCase()) || taxTool(w)) && atJob(w));
         if (kept.length !== parts.length) sum = kept.length ? sum.replace(/(, working with )([^.]+?)\./, (m0, a) => a + jfAndJoin(kept) + '.') : sum.replace(/, working with [^.]+\./, '.');
       }
     }
@@ -210,7 +280,11 @@ const JF_THEMES = [
     // An opener built from the roles carries no tools of its own: it names
     // the ad's tools the bullets prove, or none.
     if (!nowW && tl.length) return sum.replace(/^([^.]*?years? of experience at [^.]*?)\./, (m0, a) => a + ', working with ' + jfAndJoin(tl) + '.');
-    if (tl.length >= 2 || (tl.length === 1 && !nowAd))
+    if (tl.length >= 2 || (tl.length === 1 && !nowAd)
+      // Some of the ad's tools at work, beside ones it never names
+      // ("working with Python, SQL and Tableau" for a Python-only ad,
+      // Terzo 19 Dec 2026): only the ad's stay.
+      || (tl.length && nowW.split(/,\s*|\s+and\s+/).some((w) => w.trim() && jfCount(ad, w.trim()) === 0)))
       return sum.replace(/(years? of experience[^.]*?, working with )([^.]+?)\./, (m0, a) => a + jfAndJoin(tl) + '.');
     // 3.13.48: no tool of the ad's at work in the bullets, and the ones named
     // now are none of the ad's ("Python, SQL and Tableau" on a customer success
@@ -303,7 +377,7 @@ const JF_THEMES = [
     // Okta, Databricks, Robinhood, Reddit, Affirm (17 Dec 2026).
     'professional', 'audit', 'domain', 'web', 'large-scale'].join('|') + ')$');
   // A skill noun that only reads as a skill after some words.
-  const JF_MINE_ONLY = { demonstrations: /^(?:product|technical|live|customer)$/, presentations: /^(?:sales|executive|technical|customer|client)$/, services: /^(?:professional|cloud|web|data|managed|financial)$/, environment: /^(?:production|cloud|test|development|regulated)$/, environments: /^(?:production|cloud|test|development|regulated)$/, specs: /^(?:technical|product|design|api)$/, specifications: /^(?:technical|product|design|api|functional)$/, trails: /^(?:audit)$/, applications: /^(?:web|mobile|cloud|enterprise|data|ai|ml|business)$/, manipulation: /^(?:data)$/, documentation: /^(?:technical|product|api|user|system|process|engineering|software)$/, base: /^(?:knowledge)$/, knowledge: /^(?:domain|technical|product|business|industry)$/, marketing: /^(?:account-based|product|content|growth|digital|performance|b2b|field|partner)$/, generation: /^(?:demand|lead|pipeline|code)$/, programming: /^(?:database|systems?|python|sql|java|network|object-oriented|functional)$/, techniques: /^(?:sales|statistical|modell?ing|machine|optimi[sz]ation|design|testing|analytics?)$/, assessment: /^(?:risk|security|needs|technical|impact|vendor|control)$/, assessments: /^(?:risk|security|needs|technical|impact|vendor|control)$/, database: /^(?:relational|sql|vector|graph|cloud|document|distributed)$/, databases: /^(?:relational|sql|vector|graph|cloud|document|distributed)$/, communication: /^(?:effective|written|verbal|customer|technical|executive|stakeholder|business|client)$/, leadership: /^(?:business|technical|thought|product|engineering|executive)$/, interaction: /^(?:client|customer|user)$/, interactions: /^(?:client|customer|user)$/, patterns: /^(?:design|integration|architecture|architectural|data|software|cloud|security|api|usage|access)$/, integrity: /^(?:data|system|financial)$/, data: /^(?:semi-structured|structured|unstructured|big|time-series|geospatial|financial|clinical|transactional|master|reference)$/, practices: /^(?:accounting|engineering|security|devops|agile|coding|development|data)$/, design: /^(?:solution|system|product|data|api|database|schema|interface|ux|ui|experiment|experimental|software)$/, models: /^(?:predictive|statistical|machine|ml|ai|language|data|financial|risk|pricing|forecasting)$/, recognition: /^(?:revenue|speech|image|pattern)$/, pricing: /^(?:deal|product|usage|dynamic)$/, support: /^(?:production|customer|technical|it|sales|decision|user)$/, adoption: /^(?:product|customer|ai|cloud)$/, systems: /^(?:distributed|ai|ml|data|embedded|recommendation|search|payments?|billing|backend|real-time|accounting|financial|erp|crm|computer|information|operating)$/ };
+  const JF_MINE_ONLY = { intelligence: /^(?:business|threat|competitive|market|artificial|signals|customer|sales|revenue|security|cyber|geospatial|conversation|document)$/, demonstrations: /^(?:product|technical|live|customer)$/, presentations: /^(?:sales|executive|technical|customer|client)$/, services: /^(?:professional|cloud|web|data|managed|financial)$/, environment: /^(?:production|cloud|test|development|regulated)$/, environments: /^(?:production|cloud|test|development|regulated)$/, specs: /^(?:technical|product|design|api)$/, specifications: /^(?:technical|product|design|api|functional)$/, trails: /^(?:audit)$/, applications: /^(?:web|mobile|cloud|enterprise|data|ai|ml|business)$/, manipulation: /^(?:data)$/, documentation: /^(?:technical|product|api|user|system|process|engineering|software)$/, base: /^(?:knowledge)$/, knowledge: /^(?:domain|technical|product|business|industry)$/, marketing: /^(?:account-based|product|content|growth|digital|performance|b2b|field|partner)$/, generation: /^(?:demand|lead|pipeline|code)$/, programming: /^(?:database|systems?|python|sql|java|network|object-oriented|functional)$/, techniques: /^(?:sales|statistical|modell?ing|machine|optimi[sz]ation|design|testing|analytics?)$/, assessment: /^(?:risk|security|needs|technical|impact|vendor|control)$/, assessments: /^(?:risk|security|needs|technical|impact|vendor|control)$/, database: /^(?:relational|sql|vector|graph|cloud|document|distributed)$/, databases: /^(?:relational|sql|vector|graph|cloud|document|distributed)$/, communication: /^(?:effective|written|verbal|customer|technical|executive|stakeholder|business|client)$/, leadership: /^(?:business|technical|thought|product|engineering|executive)$/, interaction: /^(?:client|customer|user)$/, interactions: /^(?:client|customer|user)$/, patterns: /^(?:design|integration|architecture|architectural|data|software|cloud|security|api|usage|access)$/, integrity: /^(?:data|system|financial)$/, data: /^(?:semi-structured|structured|unstructured|big|time-series|geospatial|financial|clinical|transactional|master|reference)$/, practices: /^(?:accounting|engineering|security|devops|agile|coding|development|data)$/, design: /^(?:solution|system|product|data|api|database|schema|interface|ux|ui|experiment|experimental|software)$/, models: /^(?:predictive|statistical|machine|ml|ai|language|data|financial|risk|pricing|forecasting)$/, recognition: /^(?:revenue|speech|image|pattern)$/, pricing: /^(?:deal|product|usage|dynamic)$/, support: /^(?:production|customer|technical|it|sales|decision|user)$/, adoption: /^(?:product|customer|ai|cloud)$/, systems: /^(?:distributed|ai|ml|data|embedded|recommendation|search|payments?|billing|backend|real-time|accounting|financial|erp|crm|computer|information|operating)$/ };
   function jfMine(ad) {
     const cut = String(ad || '').split(/\n\s*(?:benefits|what we offer|perks|equal (?:employment )?opportunity|our benefits|compensation)\b/i)[0];
     const re = new RegExp('\\b([A-Za-z][A-Za-z+#/-]{1,24})\\s+(' + JF_MINE_HEAD + ')\\b', 'gi');
@@ -342,6 +416,7 @@ const JF_THEMES = [
   // covered by the headline alone, and the CV's spelling of a name takes the
   // ad's hyphenation in place. Without fx (the exported helper) it only lists.
   function jfWanted(ad, company, cvNow, fx) {
+      ad = jfSkillAd(ad, company);
       const T = root.KeywordTaxonomy;
       const firm = String(company || '').trim().toLowerCase();
       const parent = (/\bpart of ([A-Z][A-Za-z0-9]+)|\bacquired by ([A-Z][A-Za-z0-9]+)/.exec(ad) || []).slice(1).filter(Boolean).map((x) => x.toLowerCase());
@@ -355,7 +430,8 @@ const JF_THEMES = [
           if (!cat || !TECH.test(cat) || h.label.length < 3 || /^(?:Make|R|C|Go|Rust)$/.test(h.label)) return;
           if (h.label.toLowerCase() === firm || parent.includes(h.label.toLowerCase()) || new RegExp('\\b' + jfEsc(h.label) + '\\b', 'i').test(firm)) return;
           if (/\bagents?\b/i.test(h.label)) return;
-          if (!has(h.label)) want.push({ t: h.label, tool: /^[A-Z][A-Za-z0-9.+#]*$/.test(h.label) && !/\s/.test(h.label) });
+          const lab = jfAdSpelling(h.label, ad);
+          if (!has(h.label) && !has(lab)) want.push({ t: lab, tool: /^[A-Z][A-Za-z0-9.+#]*$/.test(lab) && !/\s/.test(lab) });
         });
       } catch (e) {}
       // Words Jobscan lists as skills that no tool list names; the ad's own form is used.
@@ -413,7 +489,14 @@ const JF_THEMES = [
         [/\bLDAP\b/, true], [/\bSSL\b/, true], [/\bTLS\b/, true], [/\bSSO\b/, true], [/\bSAML\b/, true], [/\bOAuth\b/, true], [/\bUI\b/, true], [/\bUX\b/, true], [/\bREST\b/, true],
         [/\beducate customers\b/i, false], [/\btroubleshoot issues\b/i, false], [/\bbest practices?\b/i, false], [/\binstrumentation\b/i, false], [/\bmentorship\b/i, false],
         [/\bdecision[- ]making\b/i, false, 'Decision making'], [/\bpersistence\b/i, false], [/\bpatience\b/i, false], [/\bdependable\b/i, false], [/\bsocial impact\b/i, false],
-        [/\blarge[- ]scale distributed systems\b/i, false]].forEach(([re, tool, label]) => {
+        [/\blarge[- ]scale distributed systems\b/i, false],
+        [/\blarge[- ]scale distributed systems\b/i, false],
+        // Platform and agent ads (Terzo Agent Platform, 19 Dec 2026): the ad's
+        // own terms Max listed as missing.
+        [/\bdistributed systems\b/i, false], [/\bcloud[- ]native\b/i, false], [/\bevent[- ]driven (?:systems|architectures?)\b/i, false],
+        [/\bworkflow engines?\b/i, false], [/\bstate machines?\b/i, false], [/\bagent orchestration\b/i, false], [/\bknowledge graphs?\b/i, false],
+        [/\bdistributed,? (?:cloud[- ]native )?(?:environments|systems)\b/i, false, 'Distributed systems'], [/\brelational (?:and non[- ]?relational )?(?:data ?stores|databases)\b/i, false],
+        [/\bAzure Service Bus\b/, true], [/\bdistributed compute frameworks?\b/i, false]].forEach(([re, tool, label]) => {
         const m = re.exec(ad);
         if (!m) return;
         if (new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(m[0]) + '(?![A-Za-z0-9])', 'i').test(cvNow)) return;
@@ -578,6 +661,32 @@ const JF_THEMES = [
     let lines = src.split('\n');
     const isHead = (l) => JF_HEAD.test(String(l || '').trim()) && !/\d{4}/.test(l) && String(l).trim().split(/\s+/).length <= 5;
     const secOf = () => { const s = []; let cur = ''; lines.forEach((l, n) => { if (isHead(l)) cur = l.trim(); s[n] = cur; }); return s; };
+    // One skill, one spelling: "Data modelling" and "Data modeling" both in
+    // Skills (Terzo, 19 Dec 2026). The ad's spelling stays, the other goes.
+    {
+      const sk = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
+      const key = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9+#]+/g, ' ').trim().split(' ')
+        .map((w) => w.replace(/is(?=ation|e$|ed$|ing$|er$)/, 'iz').replace(/ll(?=ing$|ed$|er$)/, 'l')).join(' ');
+      const inAd = (t) => new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(t).replace(/(?:\\s|[ -])+/g, '[\\s-]+') + '(?![A-Za-z0-9])', 'i').test(ad);
+      const seen = new Map();
+      for (let n = sk + 1; sk >= 0 && n < lines.length && !isHead(lines[n]); n++) {
+        const c = lines[n].indexOf(':');
+        const pre = c >= 0 && c < 45 ? lines[n].slice(0, c + 1) : '';
+        const items = (pre ? lines[n].slice(c + 1) : lines[n]).split(/\s*,\s*/).map((v) => v.trim());
+        items.forEach((v, i) => { if (!v) return; const k = key(v); const was = seen.get(k); if (!was) { seen.set(k, { n, i, v }); return; }
+          if (was.v.toLowerCase() === v.toLowerCase()) return;
+          seen.set(k, { n, i, v, other: was }); });
+      }
+      const drop = [];
+      seen.forEach((x) => { if (!x.other) return; const a = x.other, b = x; const lose = inAd(b.v) && !inAd(a.v) ? a : b; drop.push(lose); if (lose === a) changes.push('one spelling: "' + b.v + '" as the ad writes it'); else changes.push('one spelling: "' + a.v + '"'); });
+      drop.sort((a, b) => b.n - a.n || b.i - a.i).forEach((d) => {
+        const c = lines[d.n].indexOf(':'); const pre = c >= 0 && c < 45 ? lines[d.n].slice(0, c + 1) + ' ' : '';
+        const items = (pre ? lines[d.n].slice(c + 1) : lines[d.n]).split(/\s*,\s*/).map((v) => v.trim());
+        items.splice(d.i, 1);
+        lines[d.n] = pre + items.filter(Boolean).join(', ');
+      });
+      if (drop.length) lines = lines.filter((l, n) => !(drop.some((d) => d.n === n) && /^[^:,]{1,45}:\s*$/.test(l)));
+    }
     // Headline (line 2): the ad's title. Never touched here.
     let first = 0; while (first < lines.length && !lines[first].trim()) first++;
     // "Software Engineer - AI Product (London, United Kingdom)": the place is
@@ -890,14 +999,32 @@ const JF_THEMES = [
       // Never a skill the rows already hold, however it is spelt; a word in
       // its singular and plural is one skill (3.13.53).
       {
-        const nk = (v) => String(v || '').toLowerCase().replace(/\s*\([^)]*\)\s*/g, ' ').replace(/[^a-z0-9+#]+/g, ' ').trim().split(' ').map((w) => (w.length > 4 && /[^s]s$/.test(w) ? w.slice(0, -1) : w)).join(' ');
-        const held = new Set();
+        // UK and US spellings are one skill too: "Data modelling" held and
+        // "Data modeling" added made two (Terzo, 19 Dec 2026); the ad's
+        // spelling is the one kept.
+        const nk = (v) => String(v || '').toLowerCase().replace(/\s*\([^)]*\)\s*/g, ' ').replace(/[^a-z0-9+#]+/g, ' ').trim().split(' ').map((w) => (w.length > 4 && /[^s]s$/.test(w) ? w.slice(0, -1) : w))
+          .map((w) => w.replace(/is(?=ation|e$|ed$|ing$|er$)/, 'iz').replace(/ll(?=ing$|ed$|er$)/, 'l')).join(' ');
+        const held = new Map();
         const s0 = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));
         for (let n = s0 + 1; s0 >= 0 && n < lines.length && !isHead(lines[n]); n++) {
           const body = lines[n].includes(':') ? lines[n].slice(lines[n].indexOf(':') + 1) : lines[n];
-          body.split(/\s*,\s*/).forEach((v) => held.add(nk(v)));
+          body.split(/\s*,\s*/).forEach((v) => { if (v.trim()) held.set(nk(v), { v: v.trim(), n }); });
         }
-        for (let k = add.length - 1; k >= 0; k--) { const key = nk(add[k].t); if (held.has(key)) add.splice(k, 1); else held.add(key); }
+        const adSk59 = jfSkillAd(ad, o.company);
+        const inAd = (t) => new RegExp('(?:^|[^A-Za-z0-9])' + jfEsc(t).replace(/(?:\\s|[ -])+/g, '[\\s-]+') + '(?![A-Za-z0-9])', 'i').test(adSk59);
+        for (let k = add.length - 1; k >= 0; k--) {
+          const key = nk(add[k].t);
+          const h = held.get(key);
+          if (h) {
+            if (h.n != null && h.v.toLowerCase() !== add[k].t.toLowerCase() && inAd(add[k].t) && !inAd(h.v)) {
+              const form = /^[A-Z]/.test(h.v) ? add[k].t.charAt(0).toUpperCase() + add[k].t.slice(1) : add[k].t;
+              lines[h.n] = lines[h.n].replace(new RegExp('(^|[,:]\\s*)' + jfEsc(h.v) + '(?=\\s*(?:,|$))'), (x, pre) => pre + form);
+              changes.push('spelt "' + h.v + '" as the ad does: "' + form + '"');
+              held.set(key, { v: form, n: h.n });
+            }
+            add.splice(k, 1);
+          } else held.set(key, { v: add[k].t, n: null });
+        }
       }
       if (add.length) {
         const sk3 = lines.findIndex((l) => SKILLS_HEAD.test(l.trim().toUpperCase()));

@@ -31,7 +31,8 @@ const cases = [
 for (const [input, jd, title, co, exp] of cases) {
   const cv = fit(input, jd, title, co);
   // 3.13.58: the Brings sentence names where he did it; unchanged cases keep 3.13.53.
-  const ver = fs.existsSync(path.join(F, 'live-18dec/' + exp + '-expected-3.13.58.txt')) ? '3.13.58' : '3.13.53';
+  // 3.13.59 (Terzo): only jobs' bullets back "working with"; the employer's pitch and EEO lines add no skills.
+  const ver = ['3.13.59', '3.13.58'].find((v) => fs.existsSync(path.join(F, 'live-18dec/' + exp + '-expected-' + v + '.txt'))) || '3.13.53';
   const want = rd('live-18dec/' + exp + '-expected-' + ver + '.txt');
   t(co + ': the whole CV equals ' + exp + '-expected-' + ver + '.txt', cv === want, cv.split('\n').find((l, n) => l !== want.split('\n')[n]));
   const s = summary(cv);

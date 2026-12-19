@@ -141,7 +141,7 @@ describe('18 Dec: named cases from the brief', () => {
   test('Figma: the headline drops "(London, United Kingdom)" and the summary works with React and LLM', () => {
     const out = fit(jd('figma-swe-ai-product'), 'Software Engineer - AI Product (London, United Kingdom)', 'Figma');
     expect(out.cv.split('\n')[1]).toBe('Software Engineer - AI Product');
-    expect(summaryOf(out.cv)).toContain('working with React and LLM.');
+    expect(summaryOf(out.cv)).toContain('working with React.'); // 3.13.59: LLM is only in a side project
   });
   test('Datadog: "Enterprise Customer Success Manager - Dublin" loses the city', () => {
     expect(fit(jd('datadog-enterprise-csm'), 'Enterprise Customer Success Manager - Dublin', 'Datadog').cv.split('\n')[1]).toBe('Enterprise Customer Success Manager');
@@ -766,11 +766,11 @@ describe('18 December fifth follow-up: the proof sentence is the work the job is
     ['tines-cv-from-extension-3.13.46', 'tines-3.13.46-expected-3.13.58', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA'],
     ['monzo-cv-from-extension', 'monzo-expected-3.13.53', 'monzo-senior-data-scientist', 'Senior Data Scientist'],
     ['contentful-cv-from-extension', 'contentful-expected-3.13.53', 'contentful-demo-engineer', 'Demo Engineer (f/m/d)'],
-    ['vercel-input-3.13.50', 'vercel-expected-3.13.53', 'vercel-senior-deal-desk-emea', 'Senior Deal Desk Analyst, EMEA'],
+    ['vercel-input-3.13.50', 'vercel-expected-3.13.59', 'vercel-senior-deal-desk-emea', 'Senior Deal Desk Analyst, EMEA'],
     ['pagerduty-input-3.13.50', 'pagerduty-expected-3.13.58', 'pagerduty-principal-csm', 'Principal Customer Success Manager'],
-    ['asana-input-3.13.50', 'asana-expected-3.13.58', 'asana-solutions-architect', 'Solutions Architect'],
-    ['stripe-backend-input-3.13.50', 'stripe-backend-expected-3.13.57', 'stripe-backend-core-technology', 'Backend Engineer, Core Technology'],
-    ['anthropic-input-3.13.50', 'anthropic-expected-3.13.58', 'anthropic-applied-ai-architect', 'Applied AI Architect, Industries'],
+    ['asana-input-3.13.50', 'asana-expected-3.13.59', 'asana-solutions-architect', 'Solutions Architect'],
+    ['stripe-backend-input-3.13.50', 'stripe-backend-expected-3.13.59', 'stripe-backend-core-technology', 'Backend Engineer, Core Technology'],
+    ['anthropic-input-3.13.50', 'anthropic-expected-3.13.59', 'anthropic-applied-ai-architect', 'Applied AI Architect, Industries'],
   ] as const;
 
   for (const [input, expected, adFile, jobTitle] of CASES) {
@@ -906,15 +906,15 @@ describe('18 December sixth follow-up: whole CVs equal the extension (3.13.53 fi
     ['tines-cv-from-extension-3.13.46', 'tines-3.13.46-expected-3.13.58', 'tines-csm-ii-emea', 'Customer Success Manager II - EMEA', 'Tines'],
     ['monzo-cv-from-extension', 'monzo-expected-3.13.53', 'monzo-senior-data-scientist', 'Senior Data Scientist', 'Monzo'],
     ['contentful-cv-from-extension', 'contentful-expected-3.13.53', 'contentful-demo-engineer', 'Demo Engineer (f/m/d)', 'Contentful'],
-    ['vercel-input-3.13.50', 'vercel-expected-3.13.53', 'vercel-senior-deal-desk-emea', 'Senior Deal Desk Analyst, EMEA', 'Vercel'],
+    ['vercel-input-3.13.50', 'vercel-expected-3.13.59', 'vercel-senior-deal-desk-emea', 'Senior Deal Desk Analyst, EMEA', 'Vercel'],
     ['pagerduty-input-3.13.50', 'pagerduty-expected-3.13.58', 'pagerduty-principal-csm', 'Principal Customer Success Manager', 'PagerDuty'],
-    ['asana-input-3.13.50', 'asana-expected-3.13.58', 'asana-solutions-architect', 'Solutions Architect', 'Asana'],
-    ['stripe-backend-input-3.13.50', 'stripe-backend-expected-3.13.57', 'stripe-backend-core-technology', 'Backend Engineer, Core Technology', 'Stripe'],
-    ['anthropic-input-3.13.50', 'anthropic-expected-3.13.58', 'anthropic-applied-ai-architect', 'Applied AI Architect, Industries', 'Anthropic'],
-    ['samsara-ai-cs-input-3.13.52', 'samsara-ai-cs-expected-3.13.58', 'samsara-ai-engineer-customer-success', 'AI Engineer, Customer Success', 'Samsara'],
-    ['openai-architect-input-3.13.52', 'openai-architect-expected-3.13.58', 'openai-applied-ai-architect-digital-natives', 'Applied AI Architect, Digital Natives', 'OpenAI'],
-    ['dataiku-fullstack-input-3.13.52', 'dataiku-fullstack-expected-3.13.58', 'dataiku-fullstack-software-engineer', 'Fullstack Software Engineer - Core Engineering', 'Dataiku'],
-    ['dataiku-genai-input-3.13.52', 'dataiku-genai-expected-3.13.58', 'dataiku-genai-engineer', 'GenAI Engineer', 'Dataiku'],
+    ['asana-input-3.13.50', 'asana-expected-3.13.59', 'asana-solutions-architect', 'Solutions Architect', 'Asana'],
+    ['stripe-backend-input-3.13.50', 'stripe-backend-expected-3.13.59', 'stripe-backend-core-technology', 'Backend Engineer, Core Technology', 'Stripe'],
+    ['anthropic-input-3.13.50', 'anthropic-expected-3.13.59', 'anthropic-applied-ai-architect', 'Applied AI Architect, Industries', 'Anthropic'],
+    ['samsara-ai-cs-input-3.13.52', 'samsara-ai-cs-expected-3.13.59', 'samsara-ai-engineer-customer-success', 'AI Engineer, Customer Success', 'Samsara'],
+    ['openai-architect-input-3.13.52', 'openai-architect-expected-3.13.59', 'openai-applied-ai-architect-digital-natives', 'Applied AI Architect, Digital Natives', 'OpenAI'],
+    ['dataiku-fullstack-input-3.13.52', 'dataiku-fullstack-expected-3.13.59', 'dataiku-fullstack-software-engineer', 'Fullstack Software Engineer - Core Engineering', 'Dataiku'],
+    ['dataiku-genai-input-3.13.52', 'dataiku-genai-expected-3.13.59', 'dataiku-genai-engineer', 'GenAI Engineer', 'Dataiku'],
   ];
   const of = (name: string) => { const c = CASES.find((x) => x[0].startsWith(name))!; return run(c[0], c[2], c[3], c[4]); };
 

@@ -52,7 +52,7 @@ function skillCells(data: CvPdfData): { skills: string[]; spoken: string[] } {
 
 /**
  * The layout of the CVs that won interviews (extension buildCvAA): centred
- * name, one " | " contact row carrying the job title, fixed section order,
+ * name, the job title on its own line, one " | " contact row, fixed section order,
  * "Role | Company" with dates, square bullets, skills three per row, and
  * "Name | Issuer" certificates. Two A4 pages are reached by tightening size
  * and spacing in small steps, never by cutting a role, a figure or a section,
@@ -207,17 +207,24 @@ function layoutCv(pdfDoc: PDFDocument, fonts: { regular: PDFFont; bold: PDFFont;
   const nameWidth = measure(name, fonts.bold, C.nameSize);
   text(name, C.left + (contentWidth - nameWidth) / 2, C.nameSize, fonts.bold);
   y -= 18;
+  // The job title gets its own line under the name: squeezed into the
+  // contact row it read as one more contact item (Terzo, 19 Dec 2026).
+  const headTitle = sanitizeText(String(data.targetTitle || "")).trim();
+  if (headTitle) {
+    const HS = 11;
+    text(headTitle, C.left + (contentWidth - measure(headTitle, fonts.bold, HS)) / 2, HS, fonts.bold);
+    y -= 15;
+  }
   const contact = data.personalInfo.contact;
   const placeItems = String(contact.location || "").split(" · ").map((item) => item.trim()).filter(Boolean);
   const contactItems = [
-    data.targetTitle || "",
     formatContactPhone(contact.phone || ""),
     contact.email || "",
     ...placeItems,
     contact.linkedin ? displayUrl(contact.linkedin) : "",
     contact.github ? displayUrl(contact.github) : "",
     contact.portfolio ? displayUrl(contact.portfolio) : "",
-  ].map((item) => sanitizeText(String(item || "")).trim()).filter((item, index, all) => item && all.findIndex((other) => other.toLowerCase() === item.toLowerCase()) === index);
+  ].map((item) => sanitizeText(String(item || "")).trim()).filter((item, index, all) => item && item.toLowerCase() !== headTitle.toLowerCase() && all.findIndex((other) => other.toLowerCase() === item.toLowerCase()) === index);
   const SEPARATOR = " | ";
   // One line first: the type tightens in small steps before the row may wrap.
   const rowAt = (size: number) => contactItems.reduce((sum, item) => sum + measure(item, fonts.regular, size), 0) + Math.max(0, contactItems.length - 1) * measure(SEPARATOR, fonts.regular, size);

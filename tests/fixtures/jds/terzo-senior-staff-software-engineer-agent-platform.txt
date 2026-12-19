@@ -1,0 +1,115 @@
+Location: Remote, US
+
+Level: Senior/Staff
+
+Team: Engineering
+
+About Terzo
+
+Every company negotiates contracts to save money. But once those contracts are signed, very few organizations know whether they're actually paying what they negotiated.
+
+That's where Terzo comes in.
+
+Terzo is the Enterprise AI platform that connects contracts with real world spend, helping the world's largest organizations instantly identify cost savings, financial risk, and opportunities hiding across billions of dollars in enterprise spend.
+
+Our platform transforms millions of contracts, invoices, purchase orders, and financial records into one intelligent system that continuously answers questions like:
+
+- Are we paying the prices we negotiated?
+
+- Where are we overspending?
+
+- Which suppliers should we renegotiate?
+
+- What savings opportunities can AI uncover today?
+
+Instead of spending months manually searching through documents and spreadsheets, Terzo gives procurement and finance teams real time answers, and AI agents that help them take action.
+
+Our mission is simple: Help every organization save millions.
+
+We're building enterprise software that's as intuitive as the best consumer products while solving some of the world's largest financial challenges.
+
+At Terzo, we move fast, think big, and obsess over customer outcomes. We hire builders who take ownership, embrace ambitious goals, and want to help define the future of AI powered financial intelligence. If you're excited about building technology that saves organizations millions of dollars and changes how the world's largest companies operate, we'd love to build it with you.
+
+The Opportunity
+
+Terzo is building the AI platform layer that sits between structured enterprise intelligence and the people who act on it. The Financial Intelligence Graph gives our customers visibility into contracts, vendors, spend, obligations, and risk. The Agent Platform is how that intelligence becomes autonomous by powering AI agents, workflows, recommendations, and search experiences that move enterprise teams from insight to action without waiting on a human in the loop.
+
+What You'll Do
+
+- As a Sr/Staff Engineer on the Agent Platform team, you will design and build the core infrastructure that makes this possible.
+
+- You will own the platform APIs, orchestration layers, and runtime systems that power Terzo's AI agents, NirvanAI search, and the marketplace where customers deploy autonomous intelligence against their most critical commercial data.
+
+- The services you build will be the substrate every AI powered experience at Terzo runs on.
+
+What We're Looking For
+
+- 5+ years building backend systems or developer platforms in distributed, cloud native environments
+
+- Experience building platforms where AI capabilities are first class primitives, not bolted on features
+
+- Strong API design instincts for services processing highly sensitive enterprise data
+
+- Solid understanding of relational and non relational data stores, data modeling, and performance optimization
+
+- Strong backend development especially Python
+
+- Experience building agent orchestration systems, tool use runtimes, or autonomous reasoning infrastructure in production
+
+- Prior work on workflow engines, state machines, or event driven systems coordinating long running, multi step processes
+
+- Background in B2B SaaS, enterprise data platforms, or financial systems where correctness and auditability are non negotiable
+
+- Exposure to graph databases, knowledge graph systems, or commercial ontology modeling
+
+- Familiarity with streaming technologies (Kafka, Azure Service Bus) or distributed compute frameworks (Ray)
+
+- Prior work at a high growth startup where you built platform foundations other teams shipped on top of
+
+Ways of Working
+
+- Comfortable making architectural decisions with incomplete information.
+
+- Strong product intuition where you understand why something is being built, not just how.
+
+- High ownership mentality where you treat system reliability and customer outcomes as your responsibility.
+
+Why Terzo
+
+- Opportunity to build and own a foundational enterprise data platform.
+
+- High impact role with real influence on architecture and technical direction.
+
+- Complex problems involving data, AI, scale, and enterprise customers.
+
+- Small, senior team with strong ownership and minimal bureaucracy.
+
+- Clear runway for technical and leadership growth as the platform scales.
+
+Our Core Values
+
+- Find the Money: Customer results define our success. Prove the value.
+
+- Raise the Bar. Stay Coachable: Expect excellence. Be willing to change.
+
+- Own the Outcome: No one is coming. It's up to us.
+
+- Radical Candor. Earn Trust: Be direct. Show the evidence. Share it wide.
+
+- Move Fast. Learn Faster: Shorten the distance from idea to impact.
+
+- Win as One Team: The best idea wins, and we all win when it does.
+
+Benefits & Perks
+
+- Base salary range of $205,000 to $255,000, depending on experience, plus annual performance bonus and employee stock option plan
+
+- 100% premium paid medical, dental, and vision coverage for self, spouse, and family
+
+- 401(k) with 3% employer contribution of salary
+
+- Flexible work arrangements and generous PTO
+
+Terzo is an equal opportunity employer. We are committed to building a team that reflects a wide range of backgrounds, experiences, and perspectives, and we evaluate candidates based on qualifications, impact, and alignment with the needs of the role.
+
+Link to Terzo Technologies Privacy Policy

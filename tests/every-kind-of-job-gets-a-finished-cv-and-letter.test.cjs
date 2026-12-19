@@ -19,7 +19,8 @@ const LEAD = {
 };
 const OPEN = {
   sre: /centres on Kubernetes, reliability and incident response/, data: /centres on data pipelines/,
-  ml: /centres on machine learning/, pm: /centres on AI and LLMs,/, sa: /centres on machine learning, Python and SQL/,
+  ml: /centres on machine learning/, pm: /centres on AI,/, // 3.13.59: LLMs are only in a side project, not in his jobs
+  sa: /centres on machine learning, Python and SQL/,
   cloudsec: /centres on security/,
 };
 for (const k of Object.keys(LEAD)) {

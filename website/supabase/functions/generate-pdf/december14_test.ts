@@ -31,16 +31,19 @@ Deno.test("14 Dec: the contact row fits one A4 line and prints the short LinkedI
   const trace: string[] = [];
   renderAtsResume(pdf, fonts, data, 0, trace);
   const items = ["Sr. Manager, Treasury", "+353 87 426 1508", "maxokafordev@gmail.com", "Dublin, Ireland", "Relocating to Budapest, Hungary", "EU work authorised", "linkedin.com/in/maxokafor"];
+  // The title on its own line first (Terzo, 19 Dec 2026), then the contact
+  // items in order with a separator between every pair: one row, never split.
   const start = trace.indexOf(items[0]);
-  // Drawn in order with a separator between every pair: one row, never split.
-  assertEquals(trace.slice(start, start + items.length * 2 - 1), items.flatMap((item, index) => index ? [" | ", item] : [item]));
+  assertEquals(trace[start + 1], items[1]);
+  const row = items.slice(1);
+  assertEquals(trace.slice(start + 1, start + 1 + row.length * 2 - 1), row.flatMap((item, index) => index ? [" | ", item] : [item]));
   assert(!trace.some((line) => /https?:|www\./.test(line)));
 
   const width = CV_TEMPLATE.right - CV_TEMPLATE.left;
-  const rowAt = (size: number) => items.reduce((sum, item) => sum + fonts.regular.widthOfTextAtSize(item, size), 0) + (items.length - 1) * fonts.regular.widthOfTextAtSize(" | ", size);
-  assert(rowAt(9) > width, "this header is the one that used to wrap");
+  const rowAt = (size: number) => row.reduce((sum, item) => sum + fonts.regular.widthOfTextAtSize(item, size), 0) + (row.length - 1) * fonts.regular.widthOfTextAtSize(" | ", size);
+  // With the title on its own line the row no longer needs to shrink.
   const size = contactRowSize(rowAt, width);
-  assert(size !== null && size < 9 && rowAt(size) <= width);
+  assert(size !== null && size <= 9 && rowAt(size) <= width);
 });
 
 Deno.test("14 Dec: the document envelope carries a PDF and nothing else", async () => {

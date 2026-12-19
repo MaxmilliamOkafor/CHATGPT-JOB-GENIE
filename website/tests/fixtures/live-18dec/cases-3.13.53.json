@@ -36,7 +36,7 @@
   "jd": "vercel-senior-deal-desk-emea.txt",
   "jobTitle": "Senior Deal Desk Analyst, EMEA",
   "company": "Vercel",
-  "expected": "vercel-expected-3.13.53.txt",
+  "expected": "vercel-expected-3.13.59.txt",
   "excluded": null
  },
  {
@@ -52,7 +52,7 @@
   "jd": "asana-solutions-architect.txt",
   "jobTitle": "Solutions Architect",
   "company": "Asana",
-  "expected": "asana-expected-3.13.58.txt",
+  "expected": "asana-expected-3.13.59.txt",
   "excluded": null
  },
  {
@@ -60,7 +60,7 @@
   "jd": "stripe-backend-core-technology.txt",
   "jobTitle": "Backend Engineer, Core Technology",
   "company": "Stripe",
-  "expected": "stripe-backend-expected-3.13.57.txt",
+  "expected": "stripe-backend-expected-3.13.59.txt",
   "excluded": null
  },
  {
@@ -68,7 +68,7 @@
   "jd": "anthropic-applied-ai-architect.txt",
   "jobTitle": "Applied AI Architect, Industries",
   "company": "Anthropic",
-  "expected": "anthropic-expected-3.13.58.txt",
+  "expected": "anthropic-expected-3.13.59.txt",
   "excluded": null
  },
  {
@@ -76,7 +76,7 @@
   "jd": "samsara-ai-engineer-customer-success.txt",
   "jobTitle": "AI Engineer, Customer Success",
   "company": "Samsara",
-  "expected": "samsara-ai-cs-expected-3.13.58.txt",
+  "expected": "samsara-ai-cs-expected-3.13.59.txt",
   "excluded": null
  },
  {
@@ -84,7 +84,7 @@
   "jd": "openai-applied-ai-architect-digital-natives.txt",
   "jobTitle": "Applied AI Architect, Digital Natives",
   "company": "OpenAI",
-  "expected": "openai-architect-expected-3.13.58.txt",
+  "expected": "openai-architect-expected-3.13.59.txt",
   "excluded": null
  },
  {
@@ -92,7 +92,7 @@
   "jd": "dataiku-fullstack-software-engineer.txt",
   "jobTitle": "Fullstack Software Engineer - Core Engineering",
   "company": "Dataiku",
-  "expected": "dataiku-fullstack-expected-3.13.58.txt",
+  "expected": "dataiku-fullstack-expected-3.13.59.txt",
   "excluded": null
  },
  {
@@ -100,7 +100,7 @@
   "jd": "dataiku-genai-engineer.txt",
   "jobTitle": "GenAI Engineer",
   "company": "Dataiku",
-  "expected": "dataiku-genai-expected-3.13.58.txt",
+  "expected": "dataiku-genai-expected-3.13.59.txt",
   "excluded": null
  },
  {
@@ -128,7 +128,7 @@
   "jd": "algolia-solutions-engineer.txt",
   "jobTitle": "Solutions Engineer",
   "company": "Algolia",
-  "expected": "algolia-excluded-expected-3.13.58.txt",
+  "expected": "algolia-excluded-expected-3.13.59.txt",
   "excluded": [
    {
     "id": "hiring",

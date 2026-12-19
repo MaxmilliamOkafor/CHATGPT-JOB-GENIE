@@ -57,10 +57,11 @@ Deno.test("11 Dec CV template: two A4 pages, fixed section order, no continued l
   assertEquals(trace.filter((line) => order.includes(line)), order);
   assert(!trace.some((line) => /\(continued\)/i.test(line)));
 
-  // One contact row: job title, phone, email, location, LinkedIn, separated by " | ".
+  // The job title on its own line, then one contact row: phone, email, location, LinkedIn, separated by " | ".
   const at = (value: string) => trace.indexOf(value);
   assert(at("CX Engineer") > 0 && at("CX Engineer") < at("+353 87 426 1508") && at("+353 87 426 1508") < at("maxokafordev@gmail.com") && at("maxokafordev@gmail.com") < at("Dublin, Ireland") && at("Dublin, Ireland") < at("linkedin.com/in/maxokafor"));
-  assertEquals(trace[at("CX Engineer") + 1], " | ");
+  // The title has its own line (Terzo, 19 Dec 2026): no separator after it.
+  assertEquals(trace[at("CX Engineer") + 1], "+353 87 426 1508");
 
   // Five roles, each "Role | Company" with its own dates as LinkedIn writes them.
   const roles = [["Software Engineer | Meta", "Jan 2023 \u2013 Present"], ["AI Product Manager | Solim Health", "Aug 2022 \u2013 Dec 2022"], ["Solutions Architect | Accenture", "Apr 2021 \u2013 Jul 2022"], ["Data Analyst | Citi", "May 2019 \u2013 Mar 2021"], ["Junior Analyst | Citi", "Aug 2017 \u2013 Apr 2019"]];
