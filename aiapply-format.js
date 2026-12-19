@@ -1334,8 +1334,9 @@
       const parts = String(need || '').split(/\s*,\s*|\s+and\s+/).map((k) => k.trim()).filter(Boolean);
       const kept = parts.filter(atWork);
       if (kept.length !== parts.length) need = kept.length ? joinN(kept.map((k) => (k === 'API' ? 'APIs' : k))) : '';
-      const m = /(^|, )(backend|back-end)(?=,| and |$)/i.exec(need) && /\b(?:backend|back-end) (systems|services|platforms?)\b/i.exec(x.jobDescription || '');
-      if (m) need = need.replace(/(^|, )(backend|back-end)(?=,| and |$)/i, (a, b, c) => b + c + ' ' + m[1].toLowerCase());
+      // "APIs and backend" too, not only a first or comma-led backend.
+      const m = /(^|, | and )(backend|back-end)(?=,| and |$)/i.exec(need) && /\b(?:backend|back-end) (systems|services|platforms?)\b/i.exec(x.jobDescription || '');
+      if (m) need = need.replace(/(^|, | and )(backend|back-end)(?=,| and |$)/i, (a, b, c) => b + c + ' ' + m[1].toLowerCase());
     }
     // A pre-sales role centres on pre-sales work the CV shows, named as the
     // posting names it; never the product's own pitch ("AI").

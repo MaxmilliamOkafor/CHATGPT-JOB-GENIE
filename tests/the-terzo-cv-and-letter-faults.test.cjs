@@ -55,5 +55,13 @@ const yT = yOf(title);
 const sameLine = yT ? (pdf.match(new RegExp(' ' + yT.replace('.', '\\.') + ' Td \\(', 'g')) || []).length : 0;
 t('the PDF prints the title on its own line', yT && sameLine === 1 && yT !== yOf('Lucan, Co. Dublin, Ireland'), 'y=' + yT + ' items on that line=' + sameLine);
 t('a second run changes nothing', P.jobscanFit(cv, o).text === cv);
+// With no engine list, the posting's own needs lead, and a bare "backend"
+// after "and" still reads as the ad's noun (3.13.59 follow-up).
+{
+  const L0 = A.letter('', { cv: live, jobTitle: title, company: 'Terzo', jobDescription: jd, name: 'Maxmilliam Okafor' }).text;
+  const op = L0.split('\n\n').find((p) => /applying/.test(p)) || '';
+  t('no-needs opener names the work, not "the work I do best"', /centres on /.test(op) && !/work I do best/.test(op), op);
+  t('no-needs opener never ends on a bare "backend"', !/\bbackend(?:,| the work)/.test(op), op);
+}
 console.log('\n' + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);
