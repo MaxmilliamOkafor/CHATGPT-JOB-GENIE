@@ -276,6 +276,10 @@
       // The employer's client list ("client names such as DHL, FDA, DMV
       // ... H&R BLOCK", ABBYY 6 Dec 2026) names customers, not skills.
       if (/\bnames such as\b|\b(?:clients?|customers?)\b[^.]{0,60}\b(?:such as|including|include)\b|\bfortune\s+500\b/i.test(line)) return;
+      // A shouted legal line run into a sentence ("... equipment. EEO IS THE LAW
+      // NOTIFICATION OF EMPLOYEE RIGHTS UNDER FEDERAL LABOR LAWS", Rubrik 19 Dec
+      // 2026) is words in capitals: three or more in a row are never acronyms.
+      line = line.replace(/\b[A-Z]{2,}(?: [A-Z]{2,}){2,}\b/g, (x) => ' '.repeat(x.length));
       const re = /(?:^|[\s(,;:/])((?:[a-z]?[A-Z]{3,6}[a-z]?\+?(?: (?:[A-Z]{2,6}|\d{1,5})(?![\w/]))?)|(?:[A-Z][a-z]+[A-Z][A-Za-z]+))(?=$|[\s),;:./])/g;
       let m;
       while ((m = re.exec(line))) {

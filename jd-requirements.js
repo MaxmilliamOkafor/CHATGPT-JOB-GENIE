@@ -522,7 +522,10 @@
       // Never half of a hyphenated word: "PRE-EMPLOYMENT" is not PRE.
       // Never half of "FP&A" or "R&D" ("FP" went on a CV, 9 Nov), and
       // never the second half of "US GAAP", which is its own requirement.
-      for (const m of text.matchAll(/(?<![A-Za-z]-|&)\b[A-Z]{2,6}(?:\s\d{1,5})?s?\b(?!-[A-Za-z]|&)/g)) {
+      // Three or more words in capitals in a row are a shouted line, not
+      // acronyms ("EMPLOYEE RIGHTS UNDER FEDERAL LABOR LAWS", 19 Dec 2026).
+      const unshout = text.replace(/\b[A-Z]{2,}(?: [A-Z]{2,}){2,}\b/g, (x) => ' '.repeat(x.length));
+      for (const m of unshout.matchAll(/(?<![A-Za-z]-|&)\b[A-Z]{2,6}(?:\s\d{1,5})?s?\b(?!-[A-Za-z]|&)/g)) {
         const raw = m[0];
         if (/\b(?:US|UK|EU|Irish|German|French)\s$/.test(text.slice(0, m.index))) continue;
         const w = /^[A-Z]{2,6}s$/.test(raw) ? raw.slice(0, -1) : raw;

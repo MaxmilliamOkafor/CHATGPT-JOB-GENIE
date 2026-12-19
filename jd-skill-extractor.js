@@ -317,10 +317,20 @@
     }
 
     // 2. Shapes that name a product or a standard, no list required.
+    // A line in capitals ("EEO IS THE LAW") and three or more capitals words
+    // in a row inside a sentence ("NOTIFICATION OF EMPLOYEE RIGHTS UNDER
+    // FEDERAL LABOR LAWS") are shouted words, not acronyms: "RIGHTS" went on
+    // a Rubrik CV (19 Dec 2026).
+    const calm = text.split('\n').map((l) => {
+      const letters = l.replace(/[^A-Za-z]/g, '');
+      if (letters.length > 6 && letters.replace(/[^A-Z]/g, '').length / letters.length > 0.6) return ' '.repeat(l.length);
+      return l.replace(/\b[A-Z]{2,}(?: [A-Z]{2,}){2,}\b/g, (w) => ' '.repeat(w.length));
+    }).join('\n');
     for (const re of [INTERNAL_CAP, STANDARD, ACRONYM]) {
       re.lastIndex = 0;
       let x;
-      while ((x = re.exec(text)) !== null) _addCandidate(cands, x[0], 5);
+      const src = re === ACRONYM ? calm : text;
+      while ((x = re.exec(src)) !== null) _addCandidate(cands, x[0], 5);
     }
 
     // 3. Phrases ending in a skill head noun, anywhere in the posting.
