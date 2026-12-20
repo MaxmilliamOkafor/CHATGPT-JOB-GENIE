@@ -34,7 +34,7 @@ const WANT = [
   '',
   'Kind regards,',
   '',
-  'Maxmilliam',
+  'Maxmilliam Okafor',
   '+353 87 426 1508',
   'maxokafordev@gmail.com',
   'https://www.linkedin.com/in/maxokafor/',

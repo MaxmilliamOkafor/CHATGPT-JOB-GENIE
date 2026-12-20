@@ -3122,7 +3122,7 @@ class ATSTailor {
         const loc = this.currentJob?.location || job.location || '';
         if (loc) lines.push('Location: ' + loc);
         const posting = job.sitePostingUrl || url;
-        if (posting) lines.push('Posting: ' + posting.split('#')[0]);
+        if (posting) lines.push('Posting: ' + ((typeof JDContactExtractor !== 'undefined' && JDContactExtractor.postingLink) ? JDContactExtractor.postingLink(posting) : posting.split('#')[0]));
         return lines.join('\n');
       })(),
       attachmentNames: this.followupAttachments().map((a) => a.filename),

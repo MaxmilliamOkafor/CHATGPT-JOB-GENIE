@@ -42,10 +42,20 @@
   // scored above a real careers@ inbox.
   const ROLE_WORDS = /(accommodat|accessib|disabilit|apply|application|support|help|admin|info|contact|enquir|inquir|general|no[-_.]?reply|do[-_.]?not)/;
 
+  // AN INBOX FOR REPORTING SCAMS IS NOT A RECRUITER (Jump Trading, 20 Dec
+  // 2026): the page's "Beware of scams" box published
+  // recruitingsecurity@jumptrading.com so a candidate can check that a
+  // message is genuine. "recruit" in it scored it as a recruiting inbox and
+  // the follow-up went there. Security, fraud and scam inboxes are never
+  // a recipient, whatever else the address says.
+  const SCAM_LOCAL = /security|fraud|scam|phish|abuse|impersonat|verif/i;
+  const SCAM_TEXT = /\bscams?\b|fraud|phishing|impersonat|beware|suspicious|(?:genuine|legitimate|authentic)(?:ity)?\b|verify (?:that|whether|if|the)|report (?:it|this|any)/i;
+
   function _scoreEmail(email) {
     const [local, domain] = email.toLowerCase().split('@');
     if (!local || !domain) return -1;
     if (BLOCKED_LOCAL.test(local)) return -1;
+    if (SCAM_LOCAL.test(local)) return -1;
     if (BLOCKED_DOMAIN.test(domain)) return -1;
     // Checked before the human-name heuristic below, which it would
     // otherwise satisfy.
@@ -92,6 +102,7 @@
   // dpo@remote.com, a data protection officer, on a follow-up).
   const DECLINE_REASON = [
     [UNATTENDED, 'an unattended mailbox', 0, false],
+    [/fraud|scam|phish|impersonat|recruit\w*security|security\w*recruit/i, 'the inbox for reporting recruitment scams', 0, false],
     [/privacy|dpo|gdpr|data[-_.]?protection/i, 'the privacy and data-protection inbox', 2, false],
     [/legal|compliance|ethics|whistle/i, 'the legal and compliance inbox', 2, false],
     [/security|abuse/i, 'the security inbox', 1, false],
@@ -105,6 +116,9 @@
     const local = String(email).split('@')[0];
     for (const [re, why, rank, usable] of DECLINE_REASON) {
       if (re.test(local)) return { reason: why, rank, usable };
+    }
+    if (SCAM_TEXT.test(evidence || '')) {
+      return { reason: 'published to report recruitment scams, not for applications', rank: 0, usable: false };
     }
     if (/accommodat|accessibility|privacy|data protection|gdpr|legal notice/i.test(evidence || '')) {
       return { reason: 'published for accessibility or privacy requests, not for applications',
@@ -162,6 +176,7 @@
     if (score <= 0) return note();
     const local = email.split('@')[0];
     if (/accommodat|accessibility|technical (?:issue|support)|privacy|data protection|unsubscribe/i.test(evidence)) return note();
+    if (SCAM_TEXT.test(evidence)) return note();
     const hiring = /recruit|hiring|talent acquisition|applicationContact|contact.{0,45}(?:role|position|job)|(?:role|position|job).{0,45}contact|send.{0,30}(?:cv|resume|application)/i.test(evidence);
     const mailbox = RECRUITING_LOCAL.test(local) || /recruit|talent|hiring/i.test(local);
     // Not a rejection: an ordinary company address with nothing around it
@@ -209,6 +224,8 @@
       /myworkdayjobs?\.com\/.*?[_-](R-?\d{4,})/i,
       /\/jobs?\/(\d{5,})/i,
       /[?&](?:jobId|job_id|requisitionId|gh_jid)=([A-Za-z0-9_-]{3,})/i,
+      // Greenhouse's embedded form names the job as ?token=.
+      /greenhouse\.io\/embed\/job_app\?(?:[^#]*&)?token=(\d{4,})/i,
     ];
     for (const re of urlPatterns) {
       const m = u.match(re);
@@ -240,18 +257,55 @@
   }
 
   // Department / team, when the posting names one.
+  //
+  // A NAME, NOT A SENTENCE (Jump Trading, 20 Dec 2026): "...point of
+  // contact for the team: Understand the business needs" and a duty run
+  // into a "team -" gave "Team: Serve as the primary point of contact
+  // for" in the follow-up. A team's name is a few capitalised words
+  // ("Research and Development", "Data Platform"); anything else is
+  // left out, and the line with it.
+  const DEPT_JOIN = /^(?:and|of|&|\/|for|the)$/i;
+  function looksLikeTeamName(v) {
+    const words = String(v || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    if (!words.length || words.length > 5) return false;
+    if (DEPT_JOIN.test(words[0]) || DEPT_JOIN.test(words[words.length - 1])) return false;
+    return words.every((w, i) => /^[A-Z0-9&]/.test(w) || (i > 0 && /^(?:and|of|&|\/)$/.test(w)));
+  }
   function extractDepartment(text) {
     const t = String(text || '');
     const patterns = [
-      /\b(?:department|team|function|business unit|org)\s*[:\-]\s*([A-Z][A-Za-z &/'\-]{2,40})/,
+      /(?:^|\n|\|)\s*(?:Department|Team|Function|Business [Uu]nit)\s*:\s*([A-Z][A-Za-z &/'\-]{1,40}?)\s*(?=\n|\||$)/,
       /\bpart of (?:the|our)\s+([A-Z][A-Za-z &/'\-]{2,40})\s+(?:team|department|organisation|organization)/,
       /\bjoin (?:the|our)\s+([A-Z][A-Za-z &/'\-]{2,40})\s+team\b/,
     ];
     for (const re of patterns) {
       const m = t.match(re);
-      if (m && m[1]) return m[1].replace(/\s+/g, ' ').trim();
+      const v = m && m[1] ? m[1].replace(/\s+/g, ' ').trim() : '';
+      if (v && looksLikeTeamName(v)) return v;
     }
     return '';
+  }
+
+  // THE PUBLIC POSTING, NOT THE FORM (Jump Trading, 20 Dec 2026): the
+  // form a careers site embeds lives at
+  // job-boards.greenhouse.io/embed/job_app?for=jumptrading&validityToken=...&token=8236517,
+  // a one-time address the follow-up put under "Posting". The job's own
+  // page is job-boards.greenhouse.io/jumptrading/jobs/8236517. Session
+  // tokens are dropped from any other address.
+  function postingLink(url) {
+    const raw = String(url || '').split('#')[0].trim();
+    if (!raw) return '';
+    let u;
+    try { u = new URL(raw); } catch (e) { return raw; }
+    if (/(^|\.)greenhouse\.io$/i.test(u.hostname) && /^\/embed\/job_app\/?$/i.test(u.pathname)) {
+      const board = u.searchParams.get('for') || '';
+      const id = u.searchParams.get('token') || u.searchParams.get('gh_jid') || '';
+      if (/^[A-Za-z0-9_-]+$/.test(board) && /^\d{4,}$/.test(id)) {
+        return 'https://job-boards.' + (/\.eu\.greenhouse/i.test(u.hostname) ? 'eu.' : '') + 'greenhouse.io/' + board + '/jobs/' + id;
+      }
+    }
+    for (const k of ['validityToken', 'validity_token', 'security_code', 'session', 'sessionId', 'auth', 'access_token']) u.searchParams.delete(k);
+    return u.toString();
   }
 
   /**
@@ -270,8 +324,8 @@
     // ".../Senior-Data-Platform-Engineer_JR0156682/apply/applyManually"
     // opens a sign-in for the recruiter (McKesson, 13 Dec 2026).
     // The ad the feed names, not SmartRecruiters' one-click form.
-    if (d.postingUrl) lines.push('Posting: ' + String(d.postingUrl).split('#')[0]);
-    else if (d.url) lines.push('Posting: ' + String(d.url).split('#')[0].replace(/(myworkday(?:jobs|site)?(?:-impl)?\.com\/.*?\/job\/[^?#]*?)\/apply(?:\/[^?#]*)?(?=[?#]|$)/i, '$1'));
+    if (d.postingUrl) lines.push('Posting: ' + postingLink(d.postingUrl));
+    else if (d.url) lines.push('Posting: ' + postingLink(d.url).replace(/(myworkday(?:jobs|site)?(?:-impl)?\.com\/.*?\/job\/[^?#]*?)\/apply(?:\/[^?#]*)?(?=[?#]|$)/i, '$1'));
     return lines;
   }
 
@@ -421,7 +475,7 @@
 
   const JDContactExtractor = {
     extract, extractJobId, extractContactName,
-    extractLocation, extractDepartment, buildReferenceLines,
+    extractLocation, extractDepartment, buildReferenceLines, postingLink, looksLikeTeamName,
   };
   global.JDContactExtractor = JDContactExtractor;
   if (typeof module !== 'undefined' && module.exports) module.exports = JDContactExtractor;
