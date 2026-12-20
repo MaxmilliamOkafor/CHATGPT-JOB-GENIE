@@ -33,7 +33,7 @@
 
   // Tags the boards and job sites hang off shared links. The same posting
   // behind a different one is the same posting.
-  const TRACKING = /^(?:gh_src|gh_jid_src|utm_[a-z_]+|ref|refid|referrer|source|src|lever-source(?:\[\])?|lever-origin|ashby_src|trk|trackingid|originalsubdomain|eblast|campaign|codes|iis|iisn|mode|fbclid|gclid)$/i;
+  const TRACKING = /^(?:gh_src|gh_jid_src|utm_[a-z_]+|ref|refid|referrer|source|src|lever-source(?:\[\])?|lever-origin|ashby_src|trk|trackingid|originalsubdomain|eblast|campaign|codes|iis|iisn|mode|fbclid|gclid|validitytoken|validity_token)$/i;
 
   function canonical(url) {
     let u;
@@ -433,8 +433,23 @@
     try { return new URL(back, u.origin).toString(); } catch (_) { return String(url); }
   }
 
+  // A GREENHOUSE JOB, WHEREVER IT IS SHOWN (Jump Trading, 20 Dec 2026): the
+  // board page (/jobs/N), the form a careers site embeds (embed/job_app?
+  // token=N) and the careers page itself (?gh_jid=N) are one job. Greenhouse
+  // job numbers are unique across boards, so the number alone decides.
+  function greenhouseId(url) {
+    let u;
+    try { u = new URL(throughSignIn(url)); } catch (_) { return ''; }
+    const host = u.hostname.toLowerCase();
+    const gh = u.searchParams.get('gh_jid')
+      || (/(^|\.)greenhouse\.io$/.test(host) && /\/embed\/job_app/.test(u.pathname) ? u.searchParams.get('token') : '')
+      || (/(^|\.)greenhouse\.io$/.test(host) ? (u.pathname.match(/\/jobs\/(\d{4,})/) || [])[1] : '');
+    return gh && /^\d{4,}$/.test(gh) ? gh : '';
+  }
+
   function samePosting(a, b) {
     a = throughSignIn(a); b = throughSignIn(b);
+    if (a && b && greenhouseId(a) && greenhouseId(a) === greenhouseId(b)) return true;
     const key = (u) => canonical(String(u || '').replace(/\/(?:apply|autofillWithResume|applyManually|useMyLastApplication)(?!\/job\/)(?:\/.*)?(?=$|[?#])/i, ''));
     if (!a || !b) return false;
     if (key(a) && key(a) === key(b)) return true;
@@ -449,7 +464,7 @@
   function postingId(url) {
     let u;
     try { u = new URL(throughSignIn(url)); } catch (_) { return ''; }
-    const q = u.searchParams.get('gh_jid') || u.searchParams.get('jobId') || u.searchParams.get('jobid') || u.searchParams.get('currentJobId');
+    const q = greenhouseId(url) || u.searchParams.get('jobId') || u.searchParams.get('jobid') || u.searchParams.get('currentJobId');
     if (q) return q.toLowerCase();
     const p = u.pathname;
     const m = p.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)
@@ -510,7 +525,7 @@
 
   const api = {
     STORAGE_KEY, JOB_TIMEOUT_MS, GAP_MS, STATUS, FINISHED,
-    canonical, samePosting, postingId, anotherPosting, parseInput, jobsFromText, csvRows, isJobLink, empty, normalise, appliedIndex, addJobs, find, next, holdFor, companyKey, employerOf,
+    canonical, samePosting, postingId, greenhouseId, anotherPosting, parseInput, jobsFromText, csvRows, isJobLink, empty, normalise, appliedIndex, addJobs, find, next, holdFor, companyKey, employerOf,
     classify, start, finish, requeue, remove, clearFinished, isStale, counts, toCsv,
   };
   root.BulkQueue = api;

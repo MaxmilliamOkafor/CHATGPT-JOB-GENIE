@@ -13576,9 +13576,17 @@ class ATSTailor {
       if (!a || !b) return '';
       const Q = window.BulkQueue;
       if (Q && Q.samePosting && Q.samePosting(a, b)) return '';
+      // The embedded Greenhouse form and the careers page around it (Jump
+      // Trading, 20 Dec 2026) are one job: same job number.
+      if (window.JobKey && window.JobKey.same && window.JobKey.same(a, b) && /^gh:/.test(window.JobKey.of(a))) return '';
       const host = (u) => { try { return new URL(u).hostname.replace(/^(?:www|apply|jobs|careers|job-boards|boards)\./, ''); } catch (e) { return ''; } };
-      const id = (a.match(/\d{6,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}|[A-Z0-9]{10}/) || [])[0];
-      const other = (Q && Q.anotherPosting && Q.anotherPosting(a, b)) || (host(a) !== host(b) && !(id && b.indexOf(id) !== -1));
+      // The job's number, read from the address without its one-time
+      // tokens: Jump's form address carries a validityToken whose letters
+      // ("P3D7D7YH16") were taken for the job number, so the files were
+      // never attached to the form and the form was never filled.
+      const bare = (u) => { try { const x = new URL(u); for (const k of [...x.searchParams.keys()]) if (/token|session|signature|^sig$|nonce|^state$|^code$/i.test(k) && !/^token$/i.test(k)) x.searchParams.delete(k); return x.toString(); } catch (e) { return u; } };
+      const id = (Q && Q.postingId && Q.postingId(a)) || (bare(a).match(/\d{6,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}|[A-Z0-9]{10}/) || [])[0];
+      const other = (Q && Q.anotherPosting && Q.anotherPosting(a, b)) || (host(a) !== host(b) && !(id && b.toLowerCase().indexOf(String(id).toLowerCase()) !== -1));
       return other ? (f.title || 'another job') : '';
     } catch (e) { return ''; }
   }
