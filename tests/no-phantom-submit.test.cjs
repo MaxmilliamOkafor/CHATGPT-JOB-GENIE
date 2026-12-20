@@ -43,12 +43,15 @@ const consts = [
   /const DIALOG_SEL = \[[\s\S]*?\]\.join\(','\);/.exec(src)[0],
   /const APPLYISH = .*;/.exec(src)[0],
   'let _lastRejections = [];',
+  // The dialog can be drawn inside #interop-outlet's shadow root (3.13.66).
+  /const SHADOW_HOSTS = .*;/.exec(src)[0],
 ].join('\n');
 const body = [
   consts,
   // The detector records which element it matched, so the trace can name
   // a false positive instead of leaving it invisible. Stubbed here.
   'const _traced = []; function trace(ev, d) { _traced.push([ev, d]); }',
+  extract('_roots'), extract('_qsa'),
   extract('_rendered'), extract('_containerFor'), extract('_describe'),
   extract('_isDialogish'), extract('_hasStepMachinery'), extract('_submissionConfirmed'),
   extract('_directDialog'),

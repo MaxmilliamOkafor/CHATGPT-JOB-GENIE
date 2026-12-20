@@ -81,8 +81,16 @@
   let _traceFlush = null;
   const _t0 = Date.now();
 
+  let _lastFound = '';
   function trace(event, data) {
     try {
+      // The dialog is looked for every second while one is open; the same
+      // "found" line each time would fill the log with nothing new.
+      if (event === 'modal.found') {
+        const k = JSON.stringify(data || {}).slice(0, 300);
+        if (k === _lastFound) return;
+        _lastFound = k;
+      }
       _traceBuf.push({
         ms: Date.now() - _t0,
         at: new Date().toISOString(),
@@ -146,6 +154,27 @@
   window.__JG_LINKEDIN_TRACE__ = () => _traceBuf.slice();
 
   function core() { return window.AutofillCore; }
+
+  // WHERE THE DIALOG IS DRAWN. On /jobs/search-results/ (LinkedIn's
+  // newer job search, Dec 2026) Easy Apply is drawn inside the OPEN
+  // shadow root of div#interop-outlet, which document.querySelectorAll
+  // never enters: the dialog was open in front of the user and Job Genie
+  // reported none. Every search below covers the page and those roots.
+  const SHADOW_HOSTS = '#interop-outlet, [data-testid="interop-shadowdom"], [data-testid*="interop" i]';
+  function _roots() {
+    const out = [document];
+    try {
+      for (const h of document.querySelectorAll(SHADOW_HOSTS)) {
+        if (h.shadowRoot && out.indexOf(h.shadowRoot) === -1) out.push(h.shadowRoot);
+      }
+    } catch (e) {}
+    return out;
+  }
+  function _qsa(sel) {
+    const out = [];
+    for (const r of _roots()) { try { out.push(...r.querySelectorAll(sel)); } catch (e) {} }
+    return out;
+  }
 
   // ---- Easy Apply dialog detection ------------------------------------
   // Matching container classes is fragile: LinkedIn rotates them, ships
@@ -258,7 +287,7 @@
   /** LinkedIn's own confirmation that the application went. */
   function _submissionConfirmed() {
     try {
-      const t = (document.body.textContent || '').toLowerCase();
+      const t = _roots().map((r) => ((r === document ? document.body : r) || {}).textContent || '').join(' ').toLowerCase();
       return /your application was sent|application sent|application submitted|premium can help you/.test(t);
     } catch (e) {
       return false;
@@ -299,7 +328,7 @@
 
   function _directDialog() {
     _lastRejections = [];
-    for (const el of document.querySelectorAll(DIALOG_SEL)) {
+    for (const el of _qsa(DIALOG_SEL)) {
       let note = null;
       try {
         const rendered = _rendered(el);
@@ -316,10 +345,13 @@
         // The dialog's own heading, "Apply to SheMed" -- not any text that
         // happens to contain the words ("Easy Apply to 3 new jobs").
         const lb = el.getAttribute('aria-labelledby');
-        const head = (lb && document.getElementById(lb)) || el.querySelector('h1, h2, h3');
-        const titled = !!head && /^s*apply to S/i.test(head.textContent || '');
+        const rn = el.getRootNode && el.getRootNode();
+        const head = (lb && ((rn && rn.getElementById && rn.getElementById(lb)) || document.getElementById(lb))) || el.querySelector('h1, h2, h3');
+        // "Apply to Katapult": the backslashes were missing here, so only
+        // an employer whose name starts with S was recognised.
+        const titled = !!head && /^\s*apply to \S/i.test(head.textContent || '');
         const footer = titled && !machinery && Array.from(el.querySelectorAll('button, [role="button"]')).some((b) => {
-          const t = (b.textContent || '').replace(/s+/g, ' ').trim().toLowerCase();
+          const t = (b.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
           return STEP_TEXT.test(t) || WEAK_STEP_TEXT.test(t);
         });
         if (rendered && applyish && (machinery || fields || footer)) {
@@ -341,7 +373,7 @@
     if (direct) return direct;
 
     // 1. Button-first. The most reliable signal on the page.
-    for (const btn of document.querySelectorAll(FOOTER_BTN_SEL)) {
+    for (const btn of _qsa(FOOTER_BTN_SEL)) {
       try {
         if (!_rendered(btn)) continue;
         const c = _containerFor(btn);
@@ -350,7 +382,7 @@
     }
 
     // 2. Text-first fallback: a button labelled by its text, not aria.
-    for (const btn of document.querySelectorAll('button, [role="button"]')) {
+    for (const btn of _qsa('button, [role="button"]')) {
       try {
         if (!_rendered(btn)) continue;
         const t = (btn.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -367,7 +399,7 @@
     }
 
     // 3. Container-first, as before, for a step with no footer button yet.
-    const candidates = document.querySelectorAll(
+    const candidates = _qsa(
       '.jobs-easy-apply-modal, [data-test-modal][role="dialog"], [role="dialog"], .artdeco-modal,' +
       // A native <dialog> carries an IMPLICIT dialog role, so [role="dialog"]
       // never matches one. LinkedIn has been migrating Easy Apply onto native
@@ -404,7 +436,7 @@
         rects: el.getClientRects ? el.getClientRects().length : -1,
       };
     };
-    const btns = [...document.querySelectorAll('button, [role="button"]')]
+    const btns = _qsa('button, [role="button"]')
       .filter((b) => _rendered(b))
       .map((b) => ({
         text: (b.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40),
@@ -443,9 +475,10 @@
         easyApplyLaunch: (() => { try { return !!findEasyApplyLaunch(); } catch (e) { return 'err'; } })(),
         selectorHits: listProbe,
       },
-      dialogs: [...document.querySelectorAll('[role="dialog"], dialog, .artdeco-modal')].slice(0, 5).map(brief),
+      dialogs: _qsa('[role="dialog"], dialog, .artdeco-modal').slice(0, 5).map(brief),
+      shadowRoots: _roots().length - 1,
       footerButtons: btns,
-      inputsOnPage: document.querySelectorAll('input, select, textarea').length,
+      inputsOnPage: _qsa('input, select, textarea').length,
       easyApplyCandidates: _easyApplyCandidates().slice(0, 8).map((c) => ({
         why: c.why, ok: c.ok, txt: c.txt.slice(0, 45), aria: c.aria.slice(0, 60),
         chosen: c.el === findEasyApplyLaunch(),
@@ -519,7 +552,13 @@
       // Before the fields: the resume step blocks Continue on a click,
       // not on a value, so filling everything else still leaves it stuck.
       trace('resume.step', { outcome: selectResumeIfNone(modal) });
-      const r = await C.fillContainer(modal, profile, {});
+      // allowConsent: a required "I have read the privacy notice" box
+      // blocked Next. Only affirmative agree/privacy/terms boxes are ever
+      // ticked, never a marketing opt-in (autofill-core decides).
+      const r = await C.fillContainer(modal, profile, { allowConsent: true });
+      // A second pass for what the first one made appear (a follow-up
+      // question shown after a Yes).
+      if (r.filled > 0) { await sleep(350); try { const r2 = await C.fillContainer(modal, profile, { allowConsent: true }); r.filled += r2.filled; } catch (e) {} }
       trace('fill.done', { reason, filled: r.filled, alreadySet: r.alreadySet, answerable: r.answerable,
         step: sig.slice(0, 120) });
       _lastSignature = sig;
@@ -950,6 +989,53 @@
 
   let _running = false;
 
+  // LinkedIn's inline error under a field names what it wants. A number
+  // box given "60,000" says "Enter a whole number"; a date box given
+  // "1 month" says mm/dd/yyyy. Returns true when something was changed.
+  const _repaired = new Set();
+  async function repairFromErrors(modal) {
+    const C = core();
+    if (!C || !modal) return false;
+    let profile = {};
+    try { profile = await C.loadProfile(); } catch (x) {}
+    let changed = false;
+    for (const e of modal.querySelectorAll('.artdeco-inline-feedback--error, [role="alert"]')) {
+      try {
+        const msg = (e.textContent || '').toLowerCase();
+        const box = e.closest('[data-test-form-element], fieldset, .fb-dash-form-element, [class*="form-element" i]') || e.parentElement;
+        const el = box && box.querySelector('input:not([type=hidden]):not([type=radio]):not([type=checkbox]):not([type=file]), textarea');
+        if (!el) continue;
+        const had = String(el.value || '');
+        let v = '';
+        if (/whole number|decimal number|enter a number|numeric/.test(msg)) {
+          v = C._asNumber(had);
+          if (v && /whole number/.test(msg)) v = String(Math.round(parseFloat(v)));
+        } else if (/mm\/dd\/yyyy|valid date|date format/.test(msg)) {
+          const fmt = /dd\/mm\/yyyy/.test(msg) ? 'dmy' : 'mdy';
+          v = C._asTypedDate(fmt, C._startDate('start date', '', profile));
+        }
+        if (v && v !== had && C.setValue(el, v)) changed = true;
+      } catch (x) {}
+    }
+    return changed;
+  }
+
+  // LinkedIn's "Your application was sent" box stays over the job list
+  // until Done is pressed. Pressed only once LinkedIn says it was sent,
+  // and only its own Done.
+  function _closeSentNotice() {
+    setTimeout(() => {
+      try {
+        if (!_submissionConfirmed()) return;
+        for (const b of _qsa('button')) {
+          if ((b.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase() !== 'done' || !_rendered(b)) continue;
+          const box = b.closest(DIALOG_SEL) || b.parentElement;
+          if (box && /application (?:was )?sent|sent to /i.test(box.textContent || '')) { b.click(); trace('sent.closed', {}); return; }
+        }
+      } catch (e) {}
+    }, 700);
+  }
+
   async function runAutoFlow(reason) {
     const C = core();
     const done = (status, detail, steps) => {
@@ -1031,6 +1117,7 @@
               'Pressed Submit but nothing on the page changed. The application was NOT sent.',
               steps + 1);
           }
+          _closeSentNotice();
           return done('submitted', 'Application submitted.', steps + 1);
         }
 
@@ -1042,6 +1129,15 @@
           return _submissionConfirmed()
             ? done('submitted', 'LinkedIn confirmed the application was sent.', steps + 1)
             : done('closed', 'The dialog closed after ' + btn.kind + '. Nothing was submitted by Job Genie.', steps + 1);
+        }
+        if (!moved.changed && !_repaired.has(sig) && await repairFromErrors(moved.modal || modal)) {
+          // LinkedIn refused a value and said why ("Enter a whole number").
+          // That one value is put right and the step tried once more.
+          _repaired.add(sig);
+          trace('step.repaired', { step: steps + 1 });
+          await sleep(400);
+          steps--;
+          continue;
         }
         if (!moved.changed) {
           // Clicked, nothing moved: LinkedIn rejected something on this step.
@@ -1195,6 +1291,9 @@
       }, 250);
     });
     try { obs.observe(document.body, { childList: true, subtree: true }); _obs = obs; } catch (e) {}
+    // The steps inside #interop-outlet's shadow root change there, and a
+    // page observer never hears about it.
+    _observeShadows();
   }
 
   /**
@@ -1209,6 +1308,32 @@
    * starts messing up" -- no single failure, just steady cost on every
    * page the user spends time on.
    */
+  const _watchedRoots = new WeakSet();
+  // A dialog drawn straight into a shadow root makes no change the page
+  // observer sees, and the root may already hold it when first found.
+  // So each newly found root, and each new step seen there, is checked
+  // once -- never the same step twice, so a run that stopped on a
+  // question it cannot answer is not restarted every second.
+  let _shadowSig = '';
+  function _observeShadows() {
+    if (!_obs) return;
+    let fresh = false;
+    for (const r of _roots()) {
+      if (r === document || _watchedRoots.has(r)) continue;
+      try { _obs.observe(r, { childList: true, subtree: true }); _watchedRoots.add(r); fresh = true; } catch (e) {}
+    }
+    if (_roots().length < 2) return;
+    try {
+      const m = findEasyApplyModal();
+      const inShadow = m && m.getRootNode && m.getRootNode() !== document;
+      if (!inShadow) { _shadowSig = ''; return; }
+      const sig = stepSignature(m);
+      // While a run is going it drives the steps itself: only noted.
+      if (_running) { _shadowSig = sig; return; }
+      if (fresh || sig !== _shadowSig) { _shadowSig = sig; schedule('shadow-dialog'); }
+    } catch (e) {}
+  }
+
   function onJobsSection() {
     return /\/jobs(\/|$)/.test(location.pathname);
   }
@@ -1237,6 +1362,7 @@
     // comparison is cheap enough to run forever; a DOM sweep is not.
     let lastPath = location.pathname;
     setInterval(() => {
+      _observeShadows();
       if (location.pathname === lastPath) return;
       lastPath = location.pathname;
       _attempted.clear();

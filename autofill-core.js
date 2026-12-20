@@ -169,17 +169,39 @@
     } catch (e) { return false; }
   }
 
+  // LINKEDIN WRITES EVERY LABEL TWICE (Dec 2026): once for the eye
+  // (aria-hidden) and once for screen readers (.visually-hidden), and a
+  // legend ends in a hidden "Required". Read whole, "Earliest start
+  // date" became "Earliest start dateEarliest start date" and was cut at
+  // 160 characters, so long questions lost their end. The copy shown to
+  // the eye is dropped when the same words are there again, and a bare
+  // "Required" or "Optional" hint is dropped.
+  function _textOf(n) {
+    try {
+      if (!n || !n.querySelector || !n.querySelector('[aria-hidden="true"], .visually-hidden, .a11y-text, .sr-only')) return n ? n.textContent : '';
+      const c = n.cloneNode(true);
+      for (const x of c.querySelectorAll('.visually-hidden, .a11y-text, .sr-only')) {
+        if (/^\s*\(?(?:required|optional)\)?\s*$/i.test(x.textContent || '')) x.remove();
+      }
+      for (const x of c.querySelectorAll('[aria-hidden="true"]')) {
+        const t = _clean(x.textContent);
+        if (t && _clean(c.textContent).split(t).length > 2) x.remove();
+      }
+      return c.textContent;
+    } catch (e) { return n ? n.textContent : ''; }
+  }
+
   function labelFor(el) {
     try {
       if (!el) return '';
       // 1. <label for="id">
       if (el.id) {
         const l = _rootOf(el).querySelector('label[for="' + escapeSelector(el.id) + '"]');
-        if (l && _clean(l.textContent)) return _clean(l.textContent).slice(0, 160);
+        if (l && _clean(_textOf(l))) return _clean(_textOf(l)).slice(0, 160);
       }
       // 2. wrapping <label>
       const wrap = el.closest('label');
-      if (wrap && _clean(wrap.textContent)) return _clean(wrap.textContent).slice(0, 160);
+      if (wrap && _clean(_textOf(wrap))) return _clean(_textOf(wrap)).slice(0, 160);
       // 3. ARIA
       const aria = el.getAttribute('aria-label');
       if (_clean(aria)) return _clean(aria).slice(0, 160);
@@ -227,7 +249,10 @@
 
   function questionFor(el) {
     try {
-      const grp = el.closest('fieldset, [role="radiogroup"], [role="group"], [class*="form-element" i], [class*="question" i], [class*="form-group" i]');
+      // From the PARENT: LinkedIn's radio carries the class
+      // fb-form-element__checkbox, so closest() from the radio returned the
+      // radio itself and every Yes/No was read as the question "Yes".
+      const grp = (el.parentElement || el).closest('fieldset, [role="radiogroup"], [role="group"], [class*="form-element" i], [class*="question" i], [class*="form-group" i]');
       if (grp) {
         const aria = grp.getAttribute('aria-label');
         if (_clean(aria)) return _clean(aria).slice(0, 160);
@@ -253,7 +278,7 @@
           // Skip anything that labels an individual option.
           if (cand.tagName === 'LABEL') continue;
           if (cand.querySelector('input, select, textarea')) continue;
-          const t = _clean(cand.textContent);
+          const t = _clean(_textOf(cand));
           if (t && t.length > 3) return t.slice(0, 160);
         }
       }
@@ -331,7 +356,9 @@
   // Workday writes "Not Declared" and "I do not wish to self-identify".
   const _DECLINE_RE = /^(i )?(prefer not|would rather not|do ?n(?:o|')t wish|do not wish|do ?n(?:o|')t want to|decline|choose not|wish not|rather not)\b|^(not disclosed|undisclosed|not declared|undeclared|no answer|n\/a)$/i;
   function _isDecline(text) {
-    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    // LinkedIn writes "I don’t wish to answer" with a curly apostrophe,
+    // which the straight one here never matched: Race was left empty.
+    const s = String(text || '').replace(/[\u2018\u2019\u02bc]/g, "'").replace(/\s+/g, ' ').trim();
     return !!s && _DECLINE_RE.test(s);
   }
 
@@ -1089,7 +1116,13 @@
       // it arrives twice and the field is rejected. See fillContainer.
       if (o.dialCodeBeside) return _nationalPhone(P.phone, o.dialCodeBeside, { afterCode: true });
       const full = _dropTrunkZero(P.phone || '', P.phoneCountryCode || P.phone_country_code);
-      const ph = o.hasCountryCodeField ? _nationalPhone(full, P.phoneCountryCode) : full;
+      // With no code stored apart from the number (+353 87 426 1508 is how
+      // the profile holds it), the code was never taken off, and LinkedIn's
+      // number box got +353 beside its own "Ireland (+353)" box. The code is
+      // read from the number itself.
+      const ph = o.hasCountryCodeField
+        ? (P.phoneCountryCode || P.phone_country_code ? _nationalPhone(full, P.phoneCountryCode || P.phone_country_code) : _nationalPhone(full, '', { afterCode: true }))
+        : full;
       // Paylocity refuses a number with spaces ("Invalid phone number format").
       return o.compactPhone ? String(ph).replace(/[\s().-]+/g, '') : ph;
     }
@@ -2450,6 +2483,37 @@
   }
   // "1 month" notice, asked as a date: the day you could start.
   function _isoDay(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function _typedDateFormat(el) {
+    try {
+      const t = ((el.getAttribute('placeholder') || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.getAttribute('aria-describedby') && /date/i.test(el.getAttribute('aria-describedby')) ? '' : '')).toLowerCase();
+      if (/mm\s*\/\s*dd\s*\/\s*yyyy/.test(t)) return 'mdy';
+      if (/dd\s*\/\s*mm\s*\/\s*yyyy/.test(t)) return 'dmy';
+      if (/yyyy\s*-\s*mm\s*-\s*dd/.test(t)) return 'iso';
+      if (/^artdeco-date/i.test(el.getAttribute('name') || '') || el.closest('[data-test-date-form-component]')) return 'mdy';
+    } catch (e) {}
+    return '';
+  }
+  function _asTypedDate(fmt, iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+    if (!m) return '';
+    return fmt === 'mdy' ? m[2] + '/' + m[3] + '/' + m[1] : fmt === 'dmy' ? m[3] + '/' + m[2] + '/' + m[1] : iso;
+  }
+  function _numericBox(el) {
+    try {
+      if (String(el.type || '').toLowerCase() === 'number') return true;
+      if (/-numeric$/i.test(el.id || '')) return true;
+      return /^(?:numeric|decimal)$/i.test(el.getAttribute('inputmode') || '');
+    } catch (e) { return false; }
+  }
+  // "60,000" -> "60000", "60k" -> "60000", "7 years" -> "7". No number, no answer.
+  function _asNumber(v) {
+    const s = String(v).replace(/(\d)[,\u00a0 ](?=\d{3}\b)/g, '$1');
+    const m = s.match(/(\d+(?:\.\d+)?)\s*(k\b)?/i);
+    if (!m) return '';
+    const n = parseFloat(m[1]) * (m[2] ? 1000 : 1);
+    return String(Math.round(n * 100) / 100);
+  }
+
   function _startDate(label, value, profile) {
     // The date you sign a self-identification form on is today.
     if (/^\s*(?:today'?s )?date\s*\*?\s*$|signature date|date signed|today'?s date/i.test(String(label || ''))) return _isoDay(new Date());
@@ -2719,6 +2783,12 @@
                 : [/professional working|intermediate|conversational|\bb[12]\b/, /fluent|full professional/];
           const hit = _pick(opts, order.map((re) => (t) => re.test(t) && !/\bno\b|none|not/.test(t)));
           if (hit) return hit;
+        } else if (mine.length) {
+          // A LANGUAGE YOU DO NOT SPEAK (LinkedIn, "proficiency in Dutch"):
+          // the list was left on "Select an option" and the step refused.
+          // The honest answer is the list's own "None".
+          const none = opts.find((t) => /^\s*(?:none|no proficiency|not proficient|i do not speak (?:it|this language))\s*$/i.test(t));
+          if (none) return none;
         }
       } else if (mine.length) {
         const ranked = mine.slice().sort((a, b) => (/native|mother|first|bilingual/.test(b.level) ? 1 : 0) - (/native|mother|first|bilingual/.test(a.level) ? 1 : 0));
@@ -3367,6 +3437,13 @@
         // A date box: the day you could start (today plus your notice
         // period), or today on a form you sign. Anything else is left.
         if (type === 'date') value = _startDate(label, value, profile);
+        // A DATE TYPED AS TEXT (LinkedIn's "Earliest start date", mm/dd/yyyy):
+        // "1 month" went in and the step was refused. The day you could
+        // start, written the way the box asks for it.
+        else if (el.tagName === 'INPUT' && _typedDateFormat(el)) value = _asTypedDate(_typedDateFormat(el), _startDate(label, value, profile));
+        // A BOX THAT TAKES ONLY A NUMBER (LinkedIn marks it "-numeric"):
+        // "60,000" was refused with "Enter a whole number larger than 0".
+        else if (value && el.tagName === 'INPUT' && _numericBox(el)) value = _asNumber(value);
         if (!value && !isChoice) continue;
         if (value) answerable++;
 
@@ -3742,6 +3819,7 @@
     // Exported so the boundary between "motivation" and "claim", and the
     // length clamp, can be asserted directly rather than through a DOM.
     _isMotivationQuestion, _clampToMaxLength, _nationalPhone, _dropTrunkZero, _dialCodeBeside,
+    _textOf, _typedDateFormat, _asTypedDate, _numericBox, _asNumber, _startDate,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.AutofillCore;
 })(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this));
