@@ -3108,11 +3108,76 @@
       'poland', 'czechia', 'czech republic', 'greece', 'hungary', 'romania',
       'bulgaria', 'croatia', 'slovakia', 'slovenia', 'estonia', 'latvia',
       'lithuania', 'luxembourg', 'malta', 'cyprus']);
-    const jobCountry = norm(countryOf(job));
     const realCountry = norm(countryOf(real));
+    // SEVERAL CITIES TO CHOOSE FROM (Jump Trading, 19 Dec 2026): "Mumbai,
+    // Hong Kong or London" was cut at "or" and "Mumbai, Hong Kong" read as
+    // a city and its country, so the header said "Relocating to Mumbai,
+    // Hong Kong". Each place the posting offers is now read on its own;
+    // one in the candidate's own country means no move at all, otherwise
+    // the line names one real place: in the EU first, then the UK, then
+    // the first the posting gives.
+    const CITY_COUNTRY = { london: 'united kingdom', manchester: 'united kingdom', edinburgh: 'united kingdom',
+      belfast: 'united kingdom', glasgow: 'united kingdom', cambridge: 'united kingdom', oxford: 'united kingdom',
+      dublin: 'ireland', cork: 'ireland', galway: 'ireland', limerick: 'ireland',
+      mumbai: 'india', bangalore: 'india', bengaluru: 'india', pune: 'india', hyderabad: 'india', chennai: 'india',
+      delhi: 'india', 'new delhi': 'india', gurgaon: 'india', gurugram: 'india', noida: 'india',
+      'hong kong': 'hong kong', singapore: 'singapore', tokyo: 'japan', shanghai: 'china', beijing: 'china', sydney: 'australia',
+      melbourne: 'australia', toronto: 'canada', vancouver: 'canada', montreal: 'canada',
+      'new york': 'united states', 'new york city': 'united states', chicago: 'united states', 'san francisco': 'united states',
+      austin: 'united states', boston: 'united states', seattle: 'united states', 'los angeles': 'united states', miami: 'united states',
+      amsterdam: 'netherlands', rotterdam: 'netherlands', berlin: 'germany', munich: 'germany', frankfurt: 'germany', hamburg: 'germany',
+      paris: 'france', madrid: 'spain', barcelona: 'spain', lisbon: 'portugal', milan: 'italy', rome: 'italy',
+      zurich: 'switzerland', geneva: 'switzerland', stockholm: 'sweden', copenhagen: 'denmark', oslo: 'norway', helsinki: 'finland',
+      warsaw: 'poland', krakow: 'poland', prague: 'czechia', budapest: 'hungary', bucharest: 'romania', sofia: 'bulgaria',
+      brussels: 'belgium', vienna: 'austria', athens: 'greece', 'tel aviv': 'israel', dubai: 'united arab emirates' };
+    const CITY_STATES = new Set(['hong kong', 'singapore', 'luxembourg', 'monaco']);
+    const countryForCity = (c) => {
+      const k = String(c || '').toLowerCase().trim();
+      if (CITY_COUNTRY[k]) return CITY_COUNTRY[k];
+      try {
+        const DB = typeof globalThis !== 'undefined' ? globalThis.ATSLocationDB : null;
+        const hit = DB && DB.findCity && DB.findCity(c);
+        if (hit && hit.countryCode) return ISO[String(hit.countryCode).toLowerCase()] || '';
+      } catch (e) {}
+      return '';
+    };
+    const optionsOf = (v) => {
+      const raw = String(v || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+      const segs = raw.split(/\s*(?:;|\/|\bor\b)\s*/i).map((x) => x.trim()).filter(Boolean);
+      if (segs.length < 2) return [placeOf(raw)];
+      const fill = (o) => ({ city: o.city, country: o.country || countryForCity(o.city) });
+      // "A, B or C": when the last option is one bare place, the commas
+      // before it separate places too; a country after a city stays its
+      // country ("London, UK or Dublin").
+      if (!segs[segs.length - 1].includes(',')) {
+        const out = [];
+        for (const sg of segs) {
+          for (const piece of sg.split(',').map((x) => x.trim()).filter(Boolean)) {
+            const k = piece.toLowerCase().replace(/\./g, '');
+            const isCountry = !!(ISO[k] || COUNTRY_NAMES.has(k)) && !CITY_STATES.has(norm(k));
+            if (isCountry && out.length && !out[out.length - 1].country) { out[out.length - 1].country = norm(k); continue; }
+            out.push(placeOf(piece));
+          }
+        }
+        return out.map(fill);
+      }
+      return segs.map((sg) => fill(placeOf(sg)));
+    };
+    const offered = optionsOf(job);
+    let jobPlace = offered[0] || { city: '', country: '' };
+    let homeOffered = false;
+    if (offered.length > 1) {
+      const EU_PICK = new Set(['ireland', 'germany', 'france', 'netherlands', 'spain', 'italy', 'portugal', 'belgium',
+        'austria', 'sweden', 'denmark', 'finland', 'poland', 'czechia', 'greece', 'hungary', 'romania', 'bulgaria',
+        'croatia', 'slovakia', 'slovenia', 'estonia', 'latvia', 'lithuania', 'luxembourg', 'malta', 'cyprus']);
+      homeOffered = !!realCountry && offered.some((o) => o.country === realCountry);
+      jobPlace = offered.find((o) => EU_PICK.has(o.country)) || offered.find((o) => o.country === 'united kingdom')
+        || offered.find((o) => o.country) || jobPlace;
+    }
+    const jobCountry = norm(jobPlace.country || '');
     // Abroad only when BOTH countries are known and they differ. An
     // unknown country is not evidence of anything, so it says nothing.
-    const abroad = !!job && !REMOTE.test(job)
+    const abroad = !!job && !REMOTE.test(job) && !homeOffered
       && !!jobCountry && !!realCountry && jobCountry !== realCountry;
 
     // A REGION IS A PLACE TOO.
@@ -3159,8 +3224,10 @@
         // The first place the posting names, as city and country. "Hybrid
         // - London, England, United Kingdom; Manchester" and "UK - London"
         // both become "London, United Kingdom".
-        const pl = placeOf(job);
-        where = 'to ' + [pl.city, pl.country ? titleCase(pl.country) : ''].filter(Boolean).join(', ');
+        const pl = jobPlace;
+        // A city-state is named once: "Singapore", never "Singapore, Singapore".
+        const plCountry = pl.country && pl.country !== String(pl.city || '').toLowerCase() ? titleCase(pl.country) : '';
+        where = 'to ' + [pl.city, plCountry].filter(Boolean).join(', ');
       }
       const date = String(opts.relocationDate || '').trim();
       reloc = 'Relocating ' + where + (date ? ' from ' + date : '')

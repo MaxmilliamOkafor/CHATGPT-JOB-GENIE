@@ -125,6 +125,75 @@ export interface CvHeaderInput {
   rightToWork?: string;
 }
 
+// SEVERAL CITIES TO CHOOSE FROM (Jump Trading, 19 Dec 2026): "Mumbai, Hong Kong
+// or London" printed as one place. Each offered place is read on its own; one in
+// the candidate's own country means no move, otherwise one real place is named:
+// in the EU first, then the UK, then the first the posting gives. Same rule as
+// the extension's recruiter-audit.js.
+const OFFER_CITY_COUNTRY: Record<string, string> = {
+  london: 'United Kingdom', manchester: 'United Kingdom', edinburgh: 'United Kingdom', belfast: 'United Kingdom',
+  glasgow: 'United Kingdom', cambridge: 'United Kingdom', oxford: 'United Kingdom',
+  dublin: 'Ireland', cork: 'Ireland', galway: 'Ireland', limerick: 'Ireland',
+  mumbai: 'India', bangalore: 'India', bengaluru: 'India', pune: 'India', hyderabad: 'India', chennai: 'India',
+  delhi: 'India', 'new delhi': 'India', gurgaon: 'India', gurugram: 'India', noida: 'India',
+  'hong kong': 'Hong Kong', singapore: 'Singapore', tokyo: 'Japan', shanghai: 'China', beijing: 'China',
+  sydney: 'Australia', melbourne: 'Australia', toronto: 'Canada', vancouver: 'Canada', montreal: 'Canada',
+  'new york': 'United States', 'new york city': 'United States', chicago: 'United States', 'san francisco': 'United States',
+  austin: 'United States', boston: 'United States', seattle: 'United States', 'los angeles': 'United States', miami: 'United States',
+  amsterdam: 'Netherlands', rotterdam: 'Netherlands', berlin: 'Germany', munich: 'Germany', frankfurt: 'Germany', hamburg: 'Germany',
+  paris: 'France', madrid: 'Spain', barcelona: 'Spain', lisbon: 'Portugal', milan: 'Italy', rome: 'Italy',
+  zurich: 'Switzerland', geneva: 'Switzerland', stockholm: 'Sweden', copenhagen: 'Denmark', oslo: 'Norway', helsinki: 'Finland',
+  warsaw: 'Poland', krakow: 'Poland', prague: 'Czechia', budapest: 'Hungary', bucharest: 'Romania', sofia: 'Bulgaria',
+  brussels: 'Belgium', vienna: 'Austria', athens: 'Greece', 'tel aviv': 'Israel', dubai: 'United Arab Emirates',
+};
+const OFFER_COUNTRIES: Record<string, string> = {
+  uk: 'United Kingdom', gb: 'United Kingdom', 'united kingdom': 'United Kingdom', england: 'United Kingdom', scotland: 'United Kingdom',
+  ie: 'Ireland', ireland: 'Ireland', us: 'United States', usa: 'United States', 'united states': 'United States',
+  in: 'India', india: 'India', de: 'Germany', germany: 'Germany', fr: 'France', france: 'France', nl: 'Netherlands', netherlands: 'Netherlands',
+  es: 'Spain', spain: 'Spain', it: 'Italy', italy: 'Italy', pt: 'Portugal', portugal: 'Portugal', pl: 'Poland', poland: 'Poland',
+  ch: 'Switzerland', switzerland: 'Switzerland', ca: 'Canada', canada: 'Canada', au: 'Australia', australia: 'Australia',
+  jp: 'Japan', japan: 'Japan', cn: 'China', china: 'China', hu: 'Hungary', hungary: 'Hungary', be: 'Belgium', belgium: 'Belgium',
+};
+const OFFER_EU = new Set(['Ireland', 'Germany', 'France', 'Netherlands', 'Spain', 'Italy', 'Portugal', 'Belgium', 'Austria', 'Sweden',
+  'Denmark', 'Finland', 'Poland', 'Czechia', 'Greece', 'Hungary', 'Romania', 'Bulgaria', 'Croatia', 'Slovakia', 'Slovenia',
+  'Estonia', 'Latvia', 'Lithuania', 'Luxembourg', 'Malta', 'Cyprus']);
+
+/** One place from a posting that offers several; null when it offers just one. */
+export function pickOfferedPlace(jobLocation: string, homeCountry: string): { home: boolean; place: string } | null {
+  const raw = String(jobLocation || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  const segs = raw.split(/\s*(?:;|\/|\bor\b)\s*/i).map((x) => x.trim()).filter(Boolean);
+  if (segs.length < 2) return null;
+  const places: { city: string; country: string }[] = [];
+  const add = (piece: string) => {
+    const city = piece.replace(/^\s*(hybrid|on[- ]?site|onsite|in[- ]office|office)\s*[-–:,]?\s*/i, '').trim();
+    places.push({ city, country: OFFER_CITY_COUNTRY[city.toLowerCase()] || '' });
+  };
+  if (!segs[segs.length - 1].includes(',')) {
+    for (const sg of segs) {
+      for (const piece of sg.split(',').map((x) => x.trim()).filter(Boolean)) {
+        const k = piece.toLowerCase().replace(/\./g, '');
+        const last = places[places.length - 1];
+        if (OFFER_COUNTRIES[k] && last && (!last.country || last.country === OFFER_COUNTRIES[k]) && !OFFER_CITY_COUNTRY[k]) { last.country = OFFER_COUNTRIES[k]; continue; }
+        add(piece);
+      }
+    }
+  } else {
+    for (const sg of segs) {
+      const bits = sg.split(',').map((x) => x.trim()).filter(Boolean);
+      add(bits[0] || sg);
+      const tail = (bits[bits.length - 1] || '').toLowerCase().replace(/\./g, '');
+      if (bits.length > 1 && OFFER_COUNTRIES[tail]) places[places.length - 1].country = OFFER_COUNTRIES[tail];
+    }
+  }
+  const home = fullCountryNames(String(homeCountry || '')).trim().toLowerCase();
+  if (home && places.some((p) => p.country.toLowerCase() === home)) return { home: true, place: '' };
+  const pick = places.find((p) => OFFER_EU.has(p.country)) || places.find((p) => p.country === 'United Kingdom')
+    || places.find((p) => p.country) || places[0];
+  if (!pick || !pick.city) return null;
+  const place = pick.country && pick.country.toLowerCase() !== pick.city.toLowerCase() ? `${pick.city}, ${pick.country}` : pick.city;
+  return { home: false, place };
+}
+
 /** Rebuild the header from saved evidence, with relocation only across cities. */
 export function normaliseCvHeader(document: string, input: CvHeaderInput): string {
   const lines = String(document || '').split('\n');
@@ -132,7 +201,8 @@ export function normaliseCvHeader(document: string, input: CvHeaderInput): strin
   const body = summary >= 0 ? lines.slice(summary) : lines;
   const home = fullCountryNames([input.city, input.country].map((v) => String(v || '').trim()).filter(Boolean).join(', '));
   // "Budapest, Hungary (Hybrid)" is a place plus a working pattern; only the place is printed.
-  const job = fullCountryNames(String(input.jobLocation || '').replace(/\s*\((?:hybrid|remote|on-?site|in[- ]office)[^)]*\)/gi, '').trim()).replace(/^Co\.\s*/i, '');
+  const offered = pickOfferedPlace(String(input.jobLocation || ''), String(input.country || ''));
+  const job = offered ? offered.place : fullCountryNames(String(input.jobLocation || '').replace(/\s*\((?:hybrid|remote|on-?site|in[- ]office)[^)]*\)/gi, '').trim()).replace(/^Co\.\s*/i, '');
   const homeCity = String(input.city || '').trim().toLowerCase();
   const jobCity = job.split(',').slice(0, -1).join(',').replace(/^Co\.\s*/i, '').trim() || job.split(',')[0].trim();
   // 14 Dec: a remote or "anywhere" job has nowhere to relocate to. The check
@@ -141,7 +211,7 @@ export function normaliseCvHeader(document: string, input: CvHeaderInput): strin
   // A job given only as the home country ("Ireland" for someone in Dublin) is not a move.
   const plainCountry = (value: string) => fullCountryNames(String(value || '')).trim().toLowerCase().replace(/^(?:the\s+)?republic of\s+/, '');
   const homeCountryOnly = !job.includes(',') && !!plainCountry(input.country || '') && plainCountry(job) === plainCountry(input.country || '');
-  const relocating = !remote && !homeCountryOnly && jobCity && homeCity && jobCity.toLowerCase() !== homeCity ? `Relocating to ${job}` : '';
+  const relocating = !(offered && offered.home) && !remote && !homeCountryOnly && jobCity && homeCity && jobCity.toLowerCase() !== homeCity ? `Relocating to ${job}` : '';
   const right = /EU citizen|EU work/i.test(String(input.rightToWork || ''))
     ? 'EU work authorised'
     : String(input.rightToWork || '').trim();
