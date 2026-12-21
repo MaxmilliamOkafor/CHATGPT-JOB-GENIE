@@ -78,7 +78,8 @@ const file = (bytes, type) => ({ ok: true, status: 200, headers: { get: () => ty
     const li = fs.readFileSync(path.join(ROOT, 'linkedin-autofill.js'), 'utf8');
     assert.ok(/await useProfileCv\(modal, profile\)/.test(li));
     assert.ok(!/cvPDF|ats_lastGeneratedDocuments|tailorDocuments/.test(li), 'reads a tailored file');
-    assert.ok(/\/cover\/i\.test\(near\)\) continue/.test(li), 'cover-letter upload not skipped');
+    // 21 Dec 2026: only CVs already saved on LinkedIn; nothing uploaded.
+    assert.ok(!/\.files\s*=|new DataTransfer|type="file"\]'\)/.test(li), 'the filler uploads a file');
   });
   await t('the popup does not tailor a LinkedIn job, and Tailor-then-Apply stops there', async () => {
     const src = fs.readFileSync(path.join(ROOT, 'popup.js'), 'utf8');

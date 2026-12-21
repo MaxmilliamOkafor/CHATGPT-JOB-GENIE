@@ -2,9 +2,10 @@
 // Max: "easy apply jobs shouldn't be tailored, just attach my current CV on
 // my profile without creating new ones". LinkedIn pre-selects the resume
 // used last -- here a CV tailored for another job (Datadog). Job Genie must
-// choose the profile CV's own card, find it behind "Show more resumes", or
-// upload that exact file when LinkedIn does not have it; never upload a
-// cover letter and never tailor anything.
+// choose the profile CV's own saved card, also behind "Show more resumes".
+// 21 Dec 2026, Max: "it should only select what is already saved on the
+// profile": nothing is ever uploaded; with no matching card, LinkedIn's own
+// selection stays. Never a cover letter, never any tailoring.
 //   NODE_PATH=<dir with playwright-core> node tests/e2e/linkedin-easy-apply-uses-profile-cv.e2e.cjs
 const { chromium } = require('playwright-core'); const fs = require('fs'), os = require('os'), path = require('path');
 let failed = 0; const check = (n, ok, d) => { if (!ok) failed++; console.log((ok ? 'PASS  ' : 'FAIL  ') + n + (ok ? '' : '  ' + d)); };
@@ -55,20 +56,18 @@ const URL0 = 'https://www.linkedin.com/jobs/search-results/?currentJobId=4502923
   check('...and nothing was uploaded', a.uploads.length === 0, JSON.stringify(a.uploads));
 
   const b = await run('hidden');
-  check('profile CV behind "Show more resumes": it is found and sent', b.submitted && b.answers.resume === 'jobsDocumentCardToggle-r1', JSON.stringify({ resume: b.answers.resume, errors: b.errors }));
+  check('profile CV behind "Show more resumes": it is found and sent', b.submitted && b.uploads.length === 0 && b.answers.resume === 'jobsDocumentCardToggle-r1', JSON.stringify({ resume: b.answers.resume, errors: b.errors }));
 
   const c = await run('missing');
   check('LinkedIn lacks the profile CV: submitted', c.submitted && c.errors.length === 0, JSON.stringify({ clicks: c.clicks, errors: c.errors }));
-  check('...the profile file is uploaded once, under its own name', c.uploads.length === 1 && c.uploads[0].name === 'Maxmilliam_Okafor_CV.pdf' && c.uploads[0].type === 'application/pdf', JSON.stringify(c.uploads));
-  check('...byte for byte (no new PDF made)', c.uploads[0] && c.uploads[0].size === PDF.length && c.uploads[0].head === '%PDF-', JSON.stringify(c.uploads[0]));
-  check('...and it is the CV sent', c.answers.resume === 'jobsDocumentCardToggle-up1', c.answers.resume);
-
+  check('...nothing is uploaded (only saved CVs are used)', c.uploads.length === 0, JSON.stringify(c.uploads));
+  check('...the CV LinkedIn already has selected is the one sent', c.answers.resume === 'jobsDocumentCardToggle-r0', c.answers.resume);
   check('no cover letter is ever uploaded', !a.coverUploaded && !b.coverUploaded && !c.coverUploaded, 'a cover letter went in');
   const after = await ext.evaluate(async () => (await chrome.storage.local.get(['cvPDF', 'jg_last_tailored_for'])));
   check('nothing was tailored', JSON.stringify(before) === JSON.stringify(after), JSON.stringify(Object.keys(after)));
   const outs = [a, b, c].map((x) => x.trace.filter((t) => /resume\.step/.test(t) && !/no-resume-step/.test(t)).join(' | '));
   console.log('      traces: ' + outs.join('  //  '));
-  check('the trace says which CV went in', outs.every((o) => /profile-cv/.test(o)), outs.join('  //  '));
+  check('the trace says which CV went in', outs.every((o) => /profile-cv|saved-cv/.test(o)), outs.join('  //  '));
 
   await ctx.close();
   console.log(failed ? failed + ' failed' : 'all passed');

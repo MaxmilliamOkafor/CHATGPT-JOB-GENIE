@@ -63,13 +63,13 @@ const URL0 = 'https://www.linkedin.com/jobs/view/4493430067/?x=1';
   check('commute select: in Dublin', /^Yes, I’m in Dublin/.test(a.answers.commute || ''), a.answers.commute);
   check('privacy notice acknowledged', a.answers.privacy === 'Acknowledge', a.answers.privacy);
   check('salary and how-heard filled', /60/.test(a.answers.salary || '') && !!a.answers.heard, a.answers.salary + ' / ' + a.answers.heard);
-  check('the profile PDF is uploaded once, byte for byte, and is the CV sent', a.uploads.length === 1 && a.uploads[0].name === 'Maxmilliam_Okafor_CV.pdf' && a.uploads[0].size === PDF.length && a.uploads[0].head === '%PDF-' && a.answers.resume === 'Maxmilliam_Okafor_CV.pdf', JSON.stringify({ up: a.uploads, sent: a.answers.resume }));
-  check('LinkedIn\'s old Word CV is not taken for the profile PDF', a.answers.resume !== 'Maxmilliam-Okafor-CV.docx', a.answers.resume);
+  check('nothing is uploaded: only a CV already saved on LinkedIn is used', a.uploads.length === 0, JSON.stringify(a.uploads));
+  check('the saved CV (same name, Word format) is the CV sent', a.answers.resume === 'Maxmilliam-Okafor-CV.docx', a.answers.resume);
   check('no file picker ever opens on screen', pickers === 0, pickers + ' picker(s)');
   check('no cover letter uploaded', !a.coverUploaded, 'a cover letter went in');
 
   const b = await run('&resumes=mine');
-  check('profile PDF already on LinkedIn: chosen over the pre-selected Word CV, nothing uploaded', b.submitted && b.answers.resume === 'Maxmilliam_Okafor_CV.pdf' && b.uploads.length === 0, JSON.stringify({ sent: b.answers.resume, up: b.uploads, errors: b.errors }));
+  check('profile PDF already saved on LinkedIn: chosen over the pre-selected Word CV, nothing uploaded', b.submitted && b.answers.resume === 'Maxmilliam_Okafor_CV.pdf' && b.uploads.length === 0, JSON.stringify({ sent: b.answers.resume, up: b.uploads, errors: b.errors }));
   console.log('      resume traces: ' + [a, b].map((x) => x.trace.filter((t) => /resume\./.test(t)).join(' | ')).join('  //  '));
 
   await ctx.close();

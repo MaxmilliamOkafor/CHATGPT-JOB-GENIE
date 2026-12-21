@@ -47,10 +47,10 @@
  *   - MAX_STEPS, so a loop can never run away
  *
  *   Nothing is ever tailored for Easy Apply (Max, 20 Dec 2026). The resume
- *   step gets the CV on the Job Genie profile as it is: its card on
- *   LinkedIn's list is chosen, or that same file is uploaded once when
- *   LinkedIn does not have it yet (useProfileCv). The cover-letter upload
- *   is never touched.
+ *   step only chooses a CV already saved on LinkedIn: the one named like
+ *   the profile CV, else LinkedIn's own selection. Nothing is uploaded
+ *   (Max, 21 Dec 2026; useProfileCv). The cover-letter upload is never
+ *   touched.
  *
  * All field intelligence lives in autofill-core.js -- this module only
  * supplies the LinkedIn-specific scoping and step detection.
@@ -643,11 +643,9 @@
    * other job. On the resume step:
    *   1. the card whose file is the CV on the Job Genie profile
    *      (cv_file_name) is chosen, whatever was pre-selected;
-   *   2. not on LinkedIn's list yet: that very file (downloaded from the
-   *      profile by background.js, never rebuilt) goes into "Upload resume"
-   *      and the new card is chosen;
-   *   3. no profile CV to be had (signed out, none uploaded): the old rule,
-   *      keep a selection or choose the first card.
+   *   2. else the same CV saved in another format (.docx for .pdf);
+   *   3. else LinkedIn's own selection, or its first saved card.
+   * Nothing is ever uploaded (Max, 21 Dec 2026).
    * Nothing is tailored here, nothing is generated, and the cover-letter
    * upload is never touched.
    */
@@ -691,13 +689,11 @@
     return ((named || label || box || {}).textContent || '').trim().split('\n')[0].trim();
   }
 
-  // Same file name, and the same kind of file when both say: LinkedIn's
-  // "Maxmilliam-Okafor-CV.docx" is an older Word file, not the PDF on
-  // the Job Genie profile (live, 20 Dec 2026).
-  function sameCvName(a, b) {
+  // Same file name; with sameKind, also the same format (.pdf/.docx).
+  function sameCvName(a, b, sameKind) {
     const n = (s) => String(s || '').trim().toLowerCase().replace(/\.(pdf|docx?|rtf|txt)\b.*$/i, '').replace(/[^a-z0-9]+/g, '');
     const ext = (s) => { const m = /\.(pdf|docx?|rtf|txt)\s*$/i.exec(String(s || '').trim()); return m ? m[1].toLowerCase() : ''; };
-    if (ext(a) && ext(b) && ext(a) !== ext(b)) return false;
+    if (sameKind && ext(a) !== ext(b)) return false;
     return !!n(a) && n(a) === n(b);
   }
 
@@ -709,103 +705,36 @@
     return radio.checked;
   }
 
-  function resumeFileInput(modal) {
-    for (const el of modal.querySelectorAll('input[type="file"]')) {
-      const id = (el.id || '') + ' ' + (el.name || '');
-      const label = el.id ? modal.querySelector('label[for="' + CSS.escape(el.id) + '"]') : null;
-      const near = ((label && label.textContent) || el.getAttribute('aria-label') || '') + ' ' + id;
-      if (/cover/i.test(near)) continue;
-      if (/resume|\bcv\b|curriculum/i.test(near)) return el;
-    }
-    return null;
-  }
-
-  // THE FILE BOX ONLY EXISTS ONCE "UPLOAD RESUME" IS PRESSED (LinkedIn,
-  // live 20 Dec 2026). The button adds an <input type=file> straight under
-  // <body>, outside the dialog, and clicks it to open the file picker.
-  // The click is caught on its way down: the picker is never opened
-  // (preventDefault), and the box it was meant for gets the file.
-  function uploadButton(modal) {
-    return [...modal.querySelectorAll('button, [role="button"], label')].find((b) => {
-      const t = (b.textContent || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
-      return /^upload (?:a )?(?:resume|cv)\b/i.test(t) && !/cover/i.test(t);
-    }) || null;
-  }
-  function catchFileInput(trigger, ms) {
-    return new Promise((resolve) => {
-      let done = false;
-      const finish = (el) => { if (done) return; done = true; document.removeEventListener('click', onClick, true); window.removeEventListener('click', onClick, true); resolve(el); };
-      const onClick = (e) => {
-        const t = e.target;
-        if (t && t.tagName === 'INPUT' && String(t.type).toLowerCase() === 'file') { e.preventDefault(); finish(t); }
-      };
-      window.addEventListener('click', onClick, true);
-      document.addEventListener('click', onClick, true);
-      setTimeout(() => finish(null), ms || 3000);
-      try { trigger.click(); } catch (e) { finish(null); }
-    });
-  }
-
-  function askProfileCv() {
-    return new Promise((resolve) => {
-      try {
-        chrome.runtime.sendMessage({ action: 'JG_PROFILE_CV' }, (r) => {
-          if (chrome.runtime.lastError) return resolve({ ok: false, reason: chrome.runtime.lastError.message });
-          resolve(r || { ok: false, reason: 'no-answer' });
-        });
-      } catch (e) { resolve({ ok: false, reason: e && e.message }); }
-    });
-  }
-
+  // ONLY A CV ALREADY SAVED ON LINKEDIN IS EVER CHOSEN; NOTHING IS
+  // UPLOADED (Max, 21 Dec 2026: "why am I seeing two, it should only
+  // select what is already saved on the profile"). Order:
+  //   1. the saved card with the profile CV's exact file name;
+  //   2. the saved card with the same name in another format
+  //      ("Maxmilliam-Okafor-CV.docx" for "Maxmilliam_Okafor_CV.pdf"),
+  //      looking behind "Show N more resumes" too;
+  //   3. whatever LinkedIn already has selected, else its first card.
   async function useProfileCv(modal, profile) {
     try {
-      let group = resumeCards(modal);
-      let upload = resumeFileInput(modal);
-      const button = upload ? null : uploadButton(modal);
-      if (!group.length && !upload && !button) return 'no-resume-step';
+      const group = resumeCards(modal);
+      if (!group.length) return 'no-resume-step';
       const want = (profile && (profile.cv_file_name || profile.cvFileName)) || '';
-
-      const findMine = () => resumeCards(modal).find((r) => sameCvName(cardFileName(r, modal), want));
-      let mine = want ? findMine() : null;
-      // "Show 2 more resumes": the profile CV can be behind it.
+      const find = () => {
+        const cards = resumeCards(modal);
+        return cards.find((r) => sameCvName(cardFileName(r, modal), want, true))
+          || cards.find((r) => sameCvName(cardFileName(r, modal), want));
+      };
+      let mine = want ? find() : null;
       if (want && !mine) {
         const more = [...modal.querySelectorAll('button')].find((b) => /show\s+\d*\s*more\s+resumes?/i.test(b.textContent || b.getAttribute('aria-label') || ''));
-        if (more) { more.click(); await sleep(400); mine = findMine(); }
+        if (more) { more.click(); await sleep(400); mine = find(); }
       }
       if (mine) {
         const was = mine.checked;
         const ok = chooseCard(mine, modal);
-        if (ok) log('profile CV selected: ' + want);
+        if (ok) log('saved CV selected: ' + cardFileName(mine, modal));
         return ok ? (was ? 'profile-cv-already-selected' : 'profile-cv-selected') : 'could-not-select';
       }
-
-      // Not on LinkedIn's list: upload that exact file.
-      if (upload || button) {
-        const cv = await askProfileCv();
-        if (cv && cv.ok && cv.base64 && !upload && button) {
-          upload = await catchFileInput(button, 3000);
-          if (!upload) trace('resume.upload', { outcome: 'no-file-box-after-button' });
-        }
-        if (cv && cv.ok && cv.base64 && upload) {
-          const bin = atob(cv.base64); const bytes = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-          const file = new File([bytes], cv.name || want || 'CV.pdf', { type: cv.mime || 'application/pdf' });
-          const dt = new DataTransfer(); dt.items.add(file);
-          upload.files = dt.files;
-          upload.dispatchEvent(new Event('input', { bubbles: true }));
-          upload.dispatchEvent(new Event('change', { bubbles: true }));
-          const name = cv.name || want;
-          for (let i = 0; i < 40; i++) {
-            await sleep(250);
-            const card = resumeCards(modal).find((r) => sameCvName(cardFileName(r, modal), name));
-            if (card) { chooseCard(card, modal); log('profile CV uploaded: ' + name); return card.checked ? 'profile-cv-uploaded' : 'profile-cv-uploaded-not-selected'; }
-          }
-          log('profile CV uploaded, no card appeared yet: ' + name);
-          return 'profile-cv-uploaded-no-card';
-        }
-        trace('resume.profile-cv', { unavailable: (cv && cv.reason) || 'unknown' });
-      }
-      return 'fallback:' + selectResumeIfNone(modal);
+      return 'saved-cv:' + selectResumeIfNone(modal);
     } catch (e) {
       return 'error:' + (e && e.message);
     }
@@ -850,6 +779,17 @@
     }
   }
 
+  // LinkedIn's notification toasts ("Resume uploaded successfully") are
+  // role=alert inside the dialog too (live, 21 Dec 2026). They are news,
+  // not a refused answer.
+  function isToast(e) {
+    try {
+      if (e.closest('section') && e.closest('section').querySelector('[data-testid="toasts-title"]')) return true;
+      if (e.closest('.artdeco-toast-item, [data-test-artdeco-toast-item-type]')) return true;
+      return /\b(uploaded successfully|successfully uploaded|saved successfully|has been saved)\b/i.test(e.textContent || '');
+    } catch (x) { return false; }
+  }
+
   function unansweredRequired(modal) {
     const out = [];
     const C = core();
@@ -874,6 +814,7 @@
     }
     // LinkedIn's own inline validation, if it has already rendered.
     for (const e of modal.querySelectorAll('[role="alert"], .artdeco-inline-feedback--error')) {
+      if (isToast(e)) continue;
       const t = (e.textContent || '').trim();
       if (t && out.indexOf(t) === -1) out.push(t);
     }
@@ -1218,6 +1159,7 @@
       } catch (x) {}
     }
     for (const e of modal.querySelectorAll('.artdeco-inline-feedback--error, [role="alert"]')) {
+      if (isToast(e)) continue;
       try {
         const msg = (e.textContent || '').toLowerCase();
         const box = e.closest('[data-test-form-element], fieldset, .fb-dash-form-element, [class*="form-element" i]') || e.parentElement;

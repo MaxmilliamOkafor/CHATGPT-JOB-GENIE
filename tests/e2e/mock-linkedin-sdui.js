@@ -114,6 +114,10 @@
             dlg.querySelectorAll('input[name="radio-group-resume"]').forEach((r) => { r.checked = false; });
             dlg.querySelector('#res-cards').insertAdjacentHTML('afterbegin', card(f0.name, true));
             hook(dlg.querySelector('#res-cards input'));
+            // As live: a success toast inside the dialog, role=alert, that
+            // stays up while the next step is checked.
+            let t = dlg.querySelector('#ea-toasts');
+            if (!t) { dlg.insertAdjacentHTML('beforeend', '<section id="ea-toasts"><h2 data-testid="toasts-title">1 notification</h2><div><div tabindex="0" aria-hidden="false"><div role="alert"><div><div><p>Resume uploaded successfully</p></div><button type="button" aria-label="Dismiss"><span></span></button></div></div></div></div></section>'); }
           }, 600);
         }));
         LI.pickerOpened++;
