@@ -121,6 +121,9 @@
     return out;
   }
   // The document or shadow root an element lives in, for id lookups.
+  function _onLinkedIn() {
+    try { return /(^|\.)linkedin\.com$/i.test(global.location.hostname || ''); } catch (e) { return false; }
+  }
   function _rootOf(el) {
     try { const r = el.getRootNode && el.getRootNode(); if (r && r.querySelector) return r; } catch (e) {}
     return (el && el.ownerDocument) || document;
@@ -191,6 +194,35 @@
     } catch (e) { return n ? n.textContent : ''; }
   }
 
+  // THE OPTION'S OWN WORDS (LinkedIn, live 20 Dec 2026). LinkedIn's
+  // newest Easy Apply form gives each radio an EMPTY <label for> and puts
+  // the question in the radio's aria-label; "Yes" and "No" sit in a <p>
+  // beside it. labelFor read the question for both options, so neither
+  // looked like Yes or No and the required question was left blank.
+  // The text of the radio's own row -- the nearest wrapper that holds no
+  // other radio -- is the option.
+  function optionTextFor(r) {
+    try {
+      if (r.id) {
+        const l = _rootOf(r).querySelector('label[for="' + escapeSelector(r.id) + '"]');
+        const t = l && _clean(_textOf(l));
+        if (t) return t.slice(0, 160);
+      }
+      const wrap = r.closest('label');
+      if (wrap && _clean(_textOf(wrap))) return _clean(_textOf(wrap)).slice(0, 160);
+      const aria = _clean(r.getAttribute('aria-label') || '');
+      const name = r.name;
+      let node = r.parentElement;
+      for (let i = 0; node && i < 5; i++, node = node.parentElement) {
+        const radios = node.querySelectorAll('input[type="radio"]');
+        if (radios.length > 1 || (name && Array.prototype.some.call(radios, (x) => x !== r && x.name === name))) break;
+        const t = _clean(_textOf(node));
+        if (t && t !== aria) return t.slice(0, 160);
+      }
+    } catch (e) {}
+    return labelFor(r);
+  }
+
   function labelFor(el) {
     try {
       if (!el) return '';
@@ -234,6 +266,19 @@
       // 5. Weak fallbacks
       const prev = el.previousElementSibling;
       if (prev && _clean(prev.textContent)) return _clean(prev.textContent).slice(0, 160);
+      // 6. A question written in a <p> above the field's own wrapper
+      // (LinkedIn, live 20 Dec 2026: "Location (city)*" sat in a <p>, the
+      // input two divs down, and the placeholder "Enter city or location"
+      // was read as the question). Only a wrapper holding this one field.
+      {
+        let node = el.parentElement;
+        for (let i = 0; node && i < 5; i++, node = node.parentElement) {
+          if (node.querySelectorAll('input:not([type="hidden"]), select, textarea').length > 1) break;
+          const q = Array.prototype.find.call(node.children, (c) => /^(?:P|LABEL|LEGEND|H[1-6]|SPAN)$/.test(c.tagName)
+            && !c.querySelector('input, select, textarea') && _clean(c.textContent) && !/^\(?(?:optional|required|\*)\)?$/i.test(_clean(c.textContent)));
+          if (q) return _clean(q.textContent).replace(/\s*\*\s*$/, '').slice(0, 160);
+        }
+      }
       return _clean(el.getAttribute('placeholder') || el.name || el.id || '');
     } catch (e) {
       return '';
@@ -249,6 +294,18 @@
 
   function questionFor(el) {
     try {
+      // Every radio of the group carrying the same aria-label, which is
+      // not the option's own text: that aria-label IS the question
+      // (LinkedIn, 20 Dec 2026 -- the question <p> sits outside the
+      // fieldset, and the first <p> inside it is "Yes").
+      if (el.type === 'radio' && el.name) {
+        const aria = _clean(el.getAttribute('aria-label') || '');
+        if (aria.length > 3) {
+          const group = _rootOf(el).querySelectorAll('input[type="radio"][name="' + escapeSelector(el.name) + '"]');
+          const same = Array.prototype.every.call(group, (x) => _clean(x.getAttribute('aria-label') || '') === aria);
+          if (same && group.length > 1 && optionTextFor(el) !== aria) return aria.slice(0, 160);
+        }
+      }
       // From the PARENT: LinkedIn's radio carries the class
       // fb-form-element__checkbox, so closest() from the radio returned the
       // radio itself and every Yes/No was read as the question "Yes".
@@ -2969,11 +3026,11 @@
     for (const r of group) if (r.checked) return false;   // already answered
     const usable = Array.prototype.filter.call(group, (r) => !r.disabled && isVisible(r));
     for (const r of usable) {
-      const t = labelFor(r) || r.value;
+      const t = optionTextFor(r) || r.value;
       if (value && optionMatches(t, value)) { r.click(); return r.checked; }
     }
     if (question) {
-      const texts = usable.map((r) => labelFor(r) || r.value);
+      const texts = usable.map((r) => optionTextFor(r) || r.value);
       const text = chooseOption(question, texts, profile, value);
       const r = text ? usable[texts.indexOf(text)] : null;
       if (r) { r.click(); return r.checked; }
@@ -3067,7 +3124,8 @@
         if (value && /city|location|town|where .*(?:live|based)/i.test(question || '')) {
           const P = (profile && profile.profile) || profile || {};
           const ctry = String(_country(P) || P.country || '').toLowerCase();
-          const same = list.filter((o) => optText(o).toLowerCase().startsWith(String(value).toLowerCase()));
+          const head = String(value).split(',')[0].trim().toLowerCase();
+          const same = list.filter((o) => optText(o).toLowerCase().startsWith(head));
           const home = ctry ? same.filter((o) => optText(o).toLowerCase().includes(ctry)) : [];
           if (home.length) return home[0];
         }
@@ -3137,7 +3195,14 @@
       }
 
       if (chosen) {
-        chosen.click();
+        // THE ROW IS NOT THE BUTTON (LinkedIn, live 20 Dec 2026): each
+        // suggestion is a role=option row holding a role=button, and the
+        // handler sits on the button. A click on the row went nowhere.
+        const hit = (chosen.querySelector && chosen.querySelector('[role="button"], button')) || chosen;
+        for (const type of ['mousedown', 'mouseup']) {
+          try { hit.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })); } catch (e) {}
+        }
+        hit.click();
         await new Promise((r) => setTimeout(r, 120));
         // A widget that reports its own state is believed. One that
         // reports nothing is judged on what the control now shows: a
@@ -3382,7 +3447,12 @@
       if (o.shouldContinue && !o.shouldContinue()) break;
       try {
         const type = (el.type || '').toLowerCase();
-        const customDropdown = el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup') === 'listbox';
+        // LinkedIn's Dec 2026 typeahead (Location (city)) is a bare input
+        // with data-testid="typeahead-input" and aria-autocomplete="list":
+        // no combobox role, so it was typed into as text and never picked.
+        const customDropdown = el.getAttribute('role') === 'combobox' || el.getAttribute('aria-haspopup') === 'listbox'
+          || (el.tagName === 'INPUT' && el.getAttribute('data-testid') === 'typeahead-input')
+          || (el.tagName === 'INPUT' && /^(?:list|both)$/i.test(el.getAttribute('aria-autocomplete') || '') && _onLinkedIn());
         if (['hidden', 'file', 'submit', 'reset', 'image', 'password'].includes(type) || (type === 'button' && !customDropdown)) continue;
         if (!isVisible(el) && !(el.tagName === 'SELECT' && !el.disabled && _enhancedUi(el))) continue;
         if (datePart.has(el)) continue;           // filled as one date below
@@ -3403,7 +3473,7 @@
         } else if (type === 'radio' && el.name) {
           boolOpts = Array.prototype.map.call(
             _rootOf(el).querySelectorAll('input[type="radio"][name="' + escapeSelector(el.name) + '"]'),
-            (r) => labelFor(r) || r.value
+            (r) => optionTextFor(r) || r.value
           );
         } else if (type === 'checkbox') {
           boolOpts = null;                       // a checkbox is its own consent path
@@ -3810,7 +3880,7 @@
 
   global.AutofillCore = {
     __jg: true,
-    labelFor, questionFor, answerFor, yesNoFor, isYesNoOptions, fillContainer, loadProfile, isToggleOn, DEFAULT_ON,
+    labelFor, optionTextFor, questionFor, answerFor, yesNoFor, isYesNoOptions, fillContainer, loadProfile, isToggleOn, DEFAULT_ON,
     authorisedCountries, countryInQuestion, authorisedForQuestion, _citizenshipCodes, deepQueryAll, isForeignUi, isTrapField,
     normaliseProfile, _fieldOfStudy, _degreeLevel,
     setValue, valueFitsField, fillSelect, fillRadioGroup, fillCustomDropdown, chooseOption, HOW_HEARD, _fieldFallbacks, _FIELD_Q,

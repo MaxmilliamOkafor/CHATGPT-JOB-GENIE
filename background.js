@@ -8,6 +8,20 @@ try { importScripts('quiet-tab.js'); } catch (e) {}
 // A follow-up lost to a restart is handed over again from the kept
 // Workday files (followup-resume.js, Equinix 15 Dec 2026).
 try { importScripts('job-key.js', 'followup-resume.js'); } catch (e) {}
+// LinkedIn Easy Apply gets the CV on your profile as it is, never a
+// tailored one (profile-cv.js, 20 Dec 2026). Only this extension's own
+// LinkedIn page script asks, and only for that file.
+try { importScripts('profile-cv.js'); } catch (e) {}
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!message || message.action !== 'JG_PROFILE_CV') return;
+  if (sender.id !== chrome.runtime.id) return;
+  (async () => {
+    let r = { ok: false, reason: 'unavailable' };
+    try { if (globalThis.JGProfileCv) r = await JGProfileCv.getProfileCv(); } catch (e) { r = { ok: false, reason: String(e && e.message || e) }; }
+    try { sendResponse(r); } catch (e) {}
+  })();
+  return true;
+});
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || message.action !== 'JG_FOLLOWUP_RESUME') return;
   if (sender.id !== chrome.runtime.id || !sender.tab || !sender.tab.id) return;

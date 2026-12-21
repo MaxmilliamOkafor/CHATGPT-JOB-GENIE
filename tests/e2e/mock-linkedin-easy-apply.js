@@ -83,13 +83,23 @@
     + select('phoneCountry', 'Phone country code', ['Afghanistan (+93)', 'France (+33)', 'Ireland (+353)', 'Netherlands (+31)', 'United Kingdom (+44)', 'United States (+1)'])
     + text('phone', 'Mobile phone number', phone)
     + text('city', 'Location (city)', { typeahead: true })), 'next');
+  // resumes=list    Max's CV and an old one, nothing chosen (default)
+  //         other   a CV tailored for another job is pre-selected, Max's CV below it
+  //         hidden  Max's CV is behind "Show 1 more resume"
+  //         missing LinkedIn has only the tailored one: Max's must be uploaded
+  const RES = P.get('resumes') || 'list';
+  const card = (id, name, used, checked) => '<div class="jobs-document-upload-redesign-card__container"><input type="radio" id="jobsDocumentCardToggle-' + id + '" name="jobsDocumentCardToggle" class="jobs-document-upload-redesign-card__toggle-input visually-hidden"' + (checked ? ' checked' : '') + '>'
+    + '<label for="jobsDocumentCardToggle-' + id + '" class="jobs-document-upload-redesign-card__toggle-label"><h3 class="jobs-document-upload-redesign-card__file-name">' + esc(name) + '</h3><p>' + used + '</p></label></div>';
+  LI.uploads = LI.uploads || [];
   step('Resume', () => {
     F.push({ key: 'resume', kind: 'resume' });
-    return sect('Resume', '<span>Be sure to include an updated resume</span>'
-      + '<div class="jobs-document-upload-redesign-card__container"><input type="radio" id="jobsDocumentCardToggle-r1" name="jobsDocumentCardToggle" class="jobs-document-upload-redesign-card__toggle-input visually-hidden">'
-      + '<label for="jobsDocumentCardToggle-r1" class="jobs-document-upload-redesign-card__toggle-label"><h3 class="jobs-document-upload-redesign-card__file-name">Maxmilliam_Okafor_CV.pdf</h3><p>Last used on 12/19/2026</p></label></div>'
-      + '<div class="jobs-document-upload-redesign-card__container"><input type="radio" id="jobsDocumentCardToggle-r2" name="jobsDocumentCardToggle" class="jobs-document-upload-redesign-card__toggle-input visually-hidden">'
-      + '<label for="jobsDocumentCardToggle-r2" class="jobs-document-upload-redesign-card__toggle-label"><h3 class="jobs-document-upload-redesign-card__file-name">Old_CV_2024.pdf</h3><p>Last used on 01/03/2025</p></label></div>'
+    let cards;
+    if (RES === 'other') cards = card('r0', 'Maxmilliam_Okafor_Enterprise_Sales_Engineer_UK_CV.pdf', 'Last used on 12/20/2026', true) + card('r1', 'Maxmilliam_Okafor_CV.pdf', 'Last used on 12/19/2026');
+    else if (RES === 'hidden') cards = card('r0', 'Maxmilliam_Okafor_Enterprise_Sales_Engineer_UK_CV.pdf', 'Last used on 12/20/2026', true)
+      + '<div id="more-res" hidden>' + card('r1', 'Maxmilliam_Okafor_CV.pdf', 'Last used on 12/19/2026') + '</div><button type="button" class="artdeco-button artdeco-button--tertiary" id="show-more-res">Show 1 more resume</button>';
+    else if (RES === 'missing') cards = card('r0', 'Maxmilliam_Okafor_Enterprise_Sales_Engineer_UK_CV.pdf', 'Last used on 12/20/2026', true);
+    else cards = card('r1', 'Maxmilliam_Okafor_CV.pdf', 'Last used on 12/19/2026') + card('r2', 'Old_CV_2024.pdf', 'Last used on 01/03/2025');
+    return sect('Resume', '<span>Be sure to include an updated resume</span><div id="res-cards">' + cards + '</div>'
       + '<label class="jobs-document-upload__upload-button" for="jobs-document-upload-file-input-upload-resume">Upload resume</label><input id="jobs-document-upload-file-input-upload-resume" type="file" class="hidden" style="display:none">'
       + '<h3 class="t-16">Cover letter</h3><label for="cl-up">Upload cover letter</label><input id="cl-up" type="file" style="display:none">');
   }, 'next');
@@ -178,7 +188,27 @@
       root.querySelectorAll('input[name="' + f.name.replace(/"/g, '\\"') + '"]').forEach((r) => r.addEventListener('change', () => { if (r.checked) state[f.key] = r.value; }));
       return;
     }
-    if (f.kind === 'resume') { root.querySelectorAll('input[name=jobsDocumentCardToggle]').forEach((r) => r.addEventListener('change', () => { state.resume = r.id; })); return; }
+    if (f.kind === 'resume') {
+      const hook = (r) => r.addEventListener('change', () => { if (r.checked) state.resume = r.id; });
+      root.querySelectorAll('input[name=jobsDocumentCardToggle]').forEach((r) => { hook(r); if (r.checked) state.resume = r.id; });
+      const more = root.querySelector('#show-more-res');
+      if (more) more.addEventListener('click', () => { root.querySelector('#more-res').hidden = false; more.remove(); });
+      // LinkedIn uploads the file, adds its card at the top and selects it.
+      const up = root.querySelector('#jobs-document-upload-file-input-upload-resume');
+      up.addEventListener('change', () => {
+        const f0 = up.files && up.files[0]; if (!f0) return;
+        f0.arrayBuffer().then((b) => {
+          LI.uploads.push({ name: f0.name, type: f0.type, size: f0.size, head: String.fromCharCode.apply(null, new Uint8Array(b).slice(0, 5)) });
+          setTimeout(() => {
+            root.querySelector('#res-cards').insertAdjacentHTML('afterbegin', card('up' + LI.uploads.length, f0.name, 'Uploaded just now', true));
+            const r = root.querySelector('#jobsDocumentCardToggle-up' + LI.uploads.length); hook(r); state.resume = r.id;
+          }, 600);
+        });
+      });
+      const cl = root.querySelector('#cl-up');
+      if (cl) cl.addEventListener('change', () => { LI.coverUploaded = true; });
+      return;
+    }
     const el = root.getElementById ? root.getElementById(f.id) : document.getElementById(f.id);
     if (f.kind === 'checkbox') { el.addEventListener('change', () => { state[f.key] = el.checked; }); return; }
     const upd = () => { state[f.key] = el.value; if (f.kind === 'typeahead') delete state[f.key + '__picked']; };

@@ -922,6 +922,7 @@ class ATSTailor {
     document.getElementById('tailorBtn')?.addEventListener('click', async () => {
       try {
         await this.tailorDocuments({ force: true });
+        if (this._onLinkedInJob()) return;   // Easy Apply: profile CV, no Apply-for-me
         const g = this.generatedDocuments || {};
         if (window.JG_BULK_RUNNER || !g.cv || String(g.cv).length < 80 || !window.JGApplyForMe) return;
         const on = (await chrome.storage.local.get(['jg_apply_after_tailor'])).jg_apply_after_tailor !== false;
@@ -10126,6 +10127,17 @@ class ATSTailor {
     return true;
   }
 
+  // LINKEDIN EASY APPLY IS NEVER TAILORED (Max, 20 Dec 2026): "just
+  // attach my current CV on my profile without creating new ones". The
+  // Easy Apply filler (linkedin-autofill.js) puts the profile CV in as it
+  // is; a job that applies on the employer's own site is tailored there.
+  _onLinkedInJob(say) {
+    let on = false;
+    try { on = /(^|\.)linkedin\.com$/i.test(new URL((this.currentJob && this.currentJob.url) || '').hostname); } catch (e) {}
+    if (on && say) this.showToast('LinkedIn Easy Apply uses the CV on your profile as it is. Nothing is tailored here.', 'info');
+    return on;
+  }
+
   async tailorDocuments(options = {}) {
     if (!this.currentJob) {
       this.showToast(this._notAJobHeading
@@ -10141,6 +10153,7 @@ class ATSTailor {
       throw new Error('Not a job posting: ' + String(this.currentJob.title || '').slice(0, 60));
     }
     if (this._onNeverAJobHost()) return;
+    if (this._onLinkedInJob(true)) return 'linkedin-easy-apply';
     // THE GAUGE IS AN ANSWER, NOT A PROGRESS BAR.
     //
     // Coverage is measured four times during a run -- once on the raw

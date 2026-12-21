@@ -46,11 +46,11 @@
  *   - the Submit button, unless auto-submit is on
  *   - MAX_STEPS, so a loop can never run away
  *
- *   It never uploads a resume file, and never changes a resume that is
- *   already selected. It WILL pick one when the step has none selected,
- *   because that step blocks Continue on a click rather than a value --
- *   so a run that had answered every question correctly still stalled
- *   there, reported as "stuck" with no field to point at.
+ *   Nothing is ever tailored for Easy Apply (Max, 20 Dec 2026). The resume
+ *   step gets the CV on the Job Genie profile as it is: its card on
+ *   LinkedIn's list is chosen, or that same file is uploaded once when
+ *   LinkedIn does not have it yet (useProfileCv). The cover-letter upload
+ *   is never touched.
  *
  * All field intelligence lives in autofill-core.js -- this module only
  * supplies the LinkedIn-specific scoping and step detection.
@@ -544,14 +544,14 @@
 
     _busy = true;
     try {
-      const profile = await C.loadProfile();
+      const profile = await linkedInProfile(C);
       if (!profile || !(profile.first_name || profile.firstName || profile.email)) {
         log('no profile data -- skipping');
         return none('no-profile');
       }
       // Before the fields: the resume step blocks Continue on a click,
       // not on a value, so filling everything else still leaves it stuck.
-      trace('resume.step', { outcome: selectResumeIfNone(modal) });
+      trace('resume.step', { outcome: await useProfileCv(modal, profile) });
       // allowConsent: a required "I have read the privacy notice" box
       // blocked Next. Only affirmative agree/privacy/terms boxes are ever
       // ticked, never a marketing opt-in (autofill-core decides).
@@ -634,6 +634,183 @@
    * changed and no file is ever uploaded. This only chooses when nothing
    * is chosen, which is the difference between blocked and not.
    */
+  /**
+   * YOUR PROFILE CV, NOT A TAILORED ONE (20 Dec 2026).
+   *
+   * Max: "Easy Apply jobs shouldn't be tailored, just attach my current CV
+   * on my profile without creating new ones". LinkedIn pre-selects the
+   * resume used last, which can be an old upload or a CV tailored for some
+   * other job. On the resume step:
+   *   1. the card whose file is the CV on the Job Genie profile
+   *      (cv_file_name) is chosen, whatever was pre-selected;
+   *   2. not on LinkedIn's list yet: that very file (downloaded from the
+   *      profile by background.js, never rebuilt) goes into "Upload resume"
+   *      and the new card is chosen;
+   *   3. no profile CV to be had (signed out, none uploaded): the old rule,
+   *      keep a selection or choose the first card.
+   * Nothing is tailored here, nothing is generated, and the cover-letter
+   * upload is never touched.
+   */
+  function resumeCards(modal) {
+    let group = [...modal.querySelectorAll(
+      '[class*="jobs-document-upload"] input[type="radio"],'
+      + '[class*="document-upload"] input[type="radio"],'
+      + '[class*="resume"] input[type="radio"]')];
+    if (!group.length) {
+      for (const r of modal.querySelectorAll('input[type="radio"]')) {
+        const scope = r.closest('fieldset, [role="radiogroup"], section, div');
+        const txt = ((scope && scope.textContent) || '').toLowerCase();
+        if (/resume|\bcv\b|curriculum/.test(txt) && !/cover/.test(txt)) group.push(r);
+      }
+    }
+    // LINKEDIN'S DEC 2026 FORM (live, ESW): the CV list is a bare
+    // radiogroup with no classes; each radio is named by its file in
+    // aria-label ("Maxmilliam-Okafor-CV.docx") and its <label> is empty.
+    // The group holds #easyApplyUploadedResumeRef; the cover letter's
+    // holds #easyApplyUploadedCoverLetterRef.
+    if (!group.length) {
+      for (const r of modal.querySelectorAll('input[type="radio"]')) {
+        const fs = r.closest('fieldset, [role="radiogroup"]');
+        if (!fs) continue;
+        if (fs.querySelector('[id*="CoverLetter" i], [componentkey*="CoverLetter" i]')) continue;
+        const named = /\.(?:pdf|docx?|rtf|txt)$/i.test((r.getAttribute('aria-label') || '').trim());
+        const ref = !!fs.querySelector('[id*="UploadedResume" i], [componentkey*="UploadedResume" i]');
+        const head = ((fs.parentElement && fs.parentElement.parentElement && fs.parentElement.parentElement.textContent) || '').slice(0, 120);
+        if (ref || (named && /resume|\bcv\b|curriculum/i.test(head) && !/^\s*cover/i.test(head))) group.push(r);
+      }
+    }
+    return group;
+  }
+
+  function cardFileName(radio, modal) {
+    const aria = (radio.getAttribute('aria-label') || '').trim();
+    if (/\.(?:pdf|docx?|rtf|txt)$/i.test(aria)) return aria;
+    const label = radio.id ? modal.querySelector('label[for="' + CSS.escape(radio.id) + '"]') : null;
+    const box = radio.closest('[class*="document-upload"], [class*="card"], li, div') || label;
+    const named = (label && label.querySelector('[class*="file-name"], h3')) || (box && box.querySelector('[class*="file-name"], h3'));
+    return ((named || label || box || {}).textContent || '').trim().split('\n')[0].trim();
+  }
+
+  // Same file name, and the same kind of file when both say: LinkedIn's
+  // "Maxmilliam-Okafor-CV.docx" is an older Word file, not the PDF on
+  // the Job Genie profile (live, 20 Dec 2026).
+  function sameCvName(a, b) {
+    const n = (s) => String(s || '').trim().toLowerCase().replace(/\.(pdf|docx?|rtf|txt)\b.*$/i, '').replace(/[^a-z0-9]+/g, '');
+    const ext = (s) => { const m = /\.(pdf|docx?|rtf|txt)\s*$/i.exec(String(s || '').trim()); return m ? m[1].toLowerCase() : ''; };
+    if (ext(a) && ext(b) && ext(a) !== ext(b)) return false;
+    return !!n(a) && n(a) === n(b);
+  }
+
+  function chooseCard(radio, modal) {
+    if (radio.checked) return true;
+    const label = radio.id ? modal.querySelector('label[for="' + CSS.escape(radio.id) + '"]') : radio.closest('label');
+    (label || radio).click();
+    if (!radio.checked) { try { radio.click(); } catch (e) {} }
+    return radio.checked;
+  }
+
+  function resumeFileInput(modal) {
+    for (const el of modal.querySelectorAll('input[type="file"]')) {
+      const id = (el.id || '') + ' ' + (el.name || '');
+      const label = el.id ? modal.querySelector('label[for="' + CSS.escape(el.id) + '"]') : null;
+      const near = ((label && label.textContent) || el.getAttribute('aria-label') || '') + ' ' + id;
+      if (/cover/i.test(near)) continue;
+      if (/resume|\bcv\b|curriculum/i.test(near)) return el;
+    }
+    return null;
+  }
+
+  // THE FILE BOX ONLY EXISTS ONCE "UPLOAD RESUME" IS PRESSED (LinkedIn,
+  // live 20 Dec 2026). The button adds an <input type=file> straight under
+  // <body>, outside the dialog, and clicks it to open the file picker.
+  // The click is caught on its way down: the picker is never opened
+  // (preventDefault), and the box it was meant for gets the file.
+  function uploadButton(modal) {
+    return [...modal.querySelectorAll('button, [role="button"], label')].find((b) => {
+      const t = (b.textContent || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
+      return /^upload (?:a )?(?:resume|cv)\b/i.test(t) && !/cover/i.test(t);
+    }) || null;
+  }
+  function catchFileInput(trigger, ms) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (el) => { if (done) return; done = true; document.removeEventListener('click', onClick, true); window.removeEventListener('click', onClick, true); resolve(el); };
+      const onClick = (e) => {
+        const t = e.target;
+        if (t && t.tagName === 'INPUT' && String(t.type).toLowerCase() === 'file') { e.preventDefault(); finish(t); }
+      };
+      window.addEventListener('click', onClick, true);
+      document.addEventListener('click', onClick, true);
+      setTimeout(() => finish(null), ms || 3000);
+      try { trigger.click(); } catch (e) { finish(null); }
+    });
+  }
+
+  function askProfileCv() {
+    return new Promise((resolve) => {
+      try {
+        chrome.runtime.sendMessage({ action: 'JG_PROFILE_CV' }, (r) => {
+          if (chrome.runtime.lastError) return resolve({ ok: false, reason: chrome.runtime.lastError.message });
+          resolve(r || { ok: false, reason: 'no-answer' });
+        });
+      } catch (e) { resolve({ ok: false, reason: e && e.message }); }
+    });
+  }
+
+  async function useProfileCv(modal, profile) {
+    try {
+      let group = resumeCards(modal);
+      let upload = resumeFileInput(modal);
+      const button = upload ? null : uploadButton(modal);
+      if (!group.length && !upload && !button) return 'no-resume-step';
+      const want = (profile && (profile.cv_file_name || profile.cvFileName)) || '';
+
+      const findMine = () => resumeCards(modal).find((r) => sameCvName(cardFileName(r, modal), want));
+      let mine = want ? findMine() : null;
+      // "Show 2 more resumes": the profile CV can be behind it.
+      if (want && !mine) {
+        const more = [...modal.querySelectorAll('button')].find((b) => /show\s+\d*\s*more\s+resumes?/i.test(b.textContent || b.getAttribute('aria-label') || ''));
+        if (more) { more.click(); await sleep(400); mine = findMine(); }
+      }
+      if (mine) {
+        const was = mine.checked;
+        const ok = chooseCard(mine, modal);
+        if (ok) log('profile CV selected: ' + want);
+        return ok ? (was ? 'profile-cv-already-selected' : 'profile-cv-selected') : 'could-not-select';
+      }
+
+      // Not on LinkedIn's list: upload that exact file.
+      if (upload || button) {
+        const cv = await askProfileCv();
+        if (cv && cv.ok && cv.base64 && !upload && button) {
+          upload = await catchFileInput(button, 3000);
+          if (!upload) trace('resume.upload', { outcome: 'no-file-box-after-button' });
+        }
+        if (cv && cv.ok && cv.base64 && upload) {
+          const bin = atob(cv.base64); const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          const file = new File([bytes], cv.name || want || 'CV.pdf', { type: cv.mime || 'application/pdf' });
+          const dt = new DataTransfer(); dt.items.add(file);
+          upload.files = dt.files;
+          upload.dispatchEvent(new Event('input', { bubbles: true }));
+          upload.dispatchEvent(new Event('change', { bubbles: true }));
+          const name = cv.name || want;
+          for (let i = 0; i < 40; i++) {
+            await sleep(250);
+            const card = resumeCards(modal).find((r) => sameCvName(cardFileName(r, modal), name));
+            if (card) { chooseCard(card, modal); log('profile CV uploaded: ' + name); return card.checked ? 'profile-cv-uploaded' : 'profile-cv-uploaded-not-selected'; }
+          }
+          log('profile CV uploaded, no card appeared yet: ' + name);
+          return 'profile-cv-uploaded-no-card';
+        }
+        trace('resume.profile-cv', { unavailable: (cv && cv.reason) || 'unknown' });
+      }
+      return 'fallback:' + selectResumeIfNone(modal);
+    } catch (e) {
+      return 'error:' + (e && e.message);
+    }
+  }
+
   function selectResumeIfNone(modal) {
     try {
       const cards = modal.querySelectorAll(
@@ -651,6 +828,7 @@
           if (/resume|\bcv\b|curriculum/.test(txt) && !/cover/.test(txt)) group.push(r);
         }
       }
+      if (!group.length) group = resumeCards(modal);
       if (!group.length) return 'no-resume-step';
       if (group.some((r) => r.checked)) return 'already-selected';
 
@@ -679,7 +857,7 @@
     for (const el of modal.querySelectorAll('input, select, textarea')) {
       const type = (el.type || '').toLowerCase();
       if (['hidden', 'file', 'submit', 'button', 'reset', 'image'].includes(type)) continue;
-      const req = el.required || el.getAttribute('aria-required') === 'true';
+      const req = el.required || el.getAttribute('aria-required') === 'true' || sduiRequired(el);
       if (!req) continue;
       try { if (!C.isVisible(el)) continue; } catch (e) {}
       if (type === 'radio' || type === 'checkbox') {
@@ -992,13 +1170,53 @@
   // LinkedIn's inline error under a field names what it wants. A number
   // box given "60,000" says "Enter a whole number"; a date box given
   // "1 month" says mm/dd/yyyy. Returns true when something was changed.
+  // WHERE YOU LIVE, AS LINKEDIN NAMES IT (Max, 20 Dec 2026: "use location
+  // in where i live dublin ireland"). LazyApply's shared answers carry the
+  // postal town (Lucan), which LinkedIn's Location (city) box then offered
+  // as "Lucan" with nothing picked. On LinkedIn the city is the one on the
+  // Job Genie profile (Dublin), and the box picks Dublin, County Dublin,
+  // Ireland. Street addresses elsewhere keep the postal town.
+  async function linkedInProfile(C) {
+    const profile = await C.loadProfile();
+    try {
+      const own = await new Promise((res) => chrome.storage.local.get(['ats_profile'], (r) => res((r && r.ats_profile) || {})));
+      if (profile && own && own.city) profile.city = String(own.city).trim();
+      if (profile && own && own.country && !profile.country) profile.country = own.country;
+    } catch (e) {}
+    return profile;
+  }
+
+  // The question wrapper of LinkedIn's Dec 2026 form, and whether it
+  // marks its question required with a trailing "*" (its inputs carry no
+  // required attribute).
+  const SDUI_FIELD = '[componentkey*="easyApplyFieldFocus"]';
+  function sduiRequired(el) {
+    try {
+      const w = el.closest(SDUI_FIELD);
+      if (!w) return false;
+      const head = w.querySelector('p, label, legend');
+      return !!head && /\*\s*$/.test((head.textContent || '').trim());
+    } catch (e) { return false; }
+  }
+
   const _repaired = new Set();
   async function repairFromErrors(modal) {
     const C = core();
     if (!C || !modal) return false;
     let profile = {};
-    try { profile = await C.loadProfile(); } catch (x) {}
+    try { profile = await linkedInProfile(C); } catch (x) {}
     let changed = false;
+    // A typeahead refused as "This field is required" holds typed text
+    // with nothing picked (LinkedIn, live 20 Dec 2026). The text is
+    // cleared so the next pass opens the list and picks a suggestion.
+    for (const w of modal.querySelectorAll(SDUI_FIELD)) {
+      try {
+        const err = [...w.querySelectorAll('p, span, div')].find((n) => !n.children.length && /field is required|please (?:enter|select|make)|select an option from|valid answer/i.test(n.textContent || ''));
+        if (!err) continue;
+        const ta = w.querySelector('input[data-testid="typeahead-input"]');
+        if (ta && String(ta.value || '').trim() && C.setValue(ta, '')) changed = true;
+      } catch (x) {}
+    }
     for (const e of modal.querySelectorAll('.artdeco-inline-feedback--error, [role="alert"]')) {
       try {
         const msg = (e.textContent || '').toLowerCase();
