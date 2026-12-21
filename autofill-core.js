@@ -1433,7 +1433,12 @@
       return names.length ? names.join(', ') : (typeof P.languages === 'string' ? P.languages : '');
     }
     if (/skills/.test(l) && !/soft/.test(l)) return Array.isArray(P.skills) ? P.skills.slice(0, 12).join(', ') : (P.skills || '');
-    if (/cover.?letter|message to|additional info|anything else/.test(l)) return _letterBody(o.coverLetter || P._coverLetter || P.cover_letter);
+    // A box that asks for a letter gets the letter, greeting and all. A
+    // box that asks about you ("Additional information", "Anything else")
+    // gets its paragraphs only: "Dear Hiring Manager" and "Warm regards,
+    // Maxmilliam Okafor" read as a pasted letter there (21 Dec 2026).
+    if (/additional info|anything else/.test(l) && !/cover.?letter/.test(l)) return _letterProse(o.coverLetter || P._coverLetter || P.cover_letter);
+    if (/cover.?letter|message to/.test(l)) return _letterBody(o.coverLetter || P._coverLetter || P.cover_letter);
     // "about your interest working there" is a message to the employer,
     // not "about you" (SmartRecruiters, 4 Dec 2026): it got the profile's
     // old letter, contact header and all.
@@ -1445,7 +1450,7 @@
       if (m && m[1].trim().length > 40) return m[1].replace(/\s+/g, ' ').trim();
       if (P.summary || P.professional_summary) return P.summary || P.professional_summary;
     }
-    if (/summary|about (?:yourself|you)\b|\bbio\b/.test(l)) return P.summary || _letterBody(o.coverLetter || P._coverLetter || P.cover_letter);
+    if (/summary|about (?:yourself|you)\b|\bbio\b/.test(l)) return P.summary || _letterProse(o.coverLetter || P._coverLetter || P.cover_letter);
     // Date range fields: require a date-shaped label. Bare \bto\b/\bfrom\b
     // matched any sentence containing those words ("authorized TO work").
     if (/^from$|from (date|month|year)|start (date|month)/.test(l) && !/salary|pay/.test(l)) {
@@ -4062,6 +4067,14 @@
     const s = String(t || '');
     const at = s.search(/^\s*(?:dear|hello|hi)\b/im);
     return (at > 0 ? s.slice(at) : s).trim();
+  }
+  /** The letter's paragraphs alone: no greeting, no sign-off, no name under it. */
+  function _letterProse(t) {
+    const lines = _letterBody(t).split('\n');
+    while (lines.length && (!lines[0].trim() || /^\s*(?:dear|hello|hi|to whom)\b[^\n]{0,80}[,:!]?\s*$/i.test(lines[0]))) lines.shift();
+    const end = lines.findIndex((x) => /^\s*(?:(?:kind|best|warm|warmest|with)?\s*regards|sincerely|yours (?:sincerely|faithfully|truly)|best wishes|best|cheers|many thanks|thanks|thank you)\s*[,.!]?\s*$/i.test(x));
+    const body = end >= 0 ? lines.slice(0, end) : lines;
+    return body.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   }
   function loadProfile() {
     return new Promise((resolve) => {
