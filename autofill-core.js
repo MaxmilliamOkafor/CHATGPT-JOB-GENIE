@@ -1759,7 +1759,7 @@
       return String(c.value || '');
     } catch (e) { return ''; }
   }
-  function _followUpAnswer(el, label, controls) {
+  function _followUpAnswer(el, label, controls, out) {
     const cond = _followUpCondition(label);
     if (!cond) return '';
     const list = Array.prototype.slice.call(controls || []);
@@ -1779,9 +1779,155 @@
       const isYes = /^(?:yes\b|i do\b|i have\b|i am\b|i will\b)/i.test(a);
       if (cond === 'yes' && isNo) return 'N/A';
       if (cond === 'no' && isYes) return 'N/A';
-      return '';                              // the condition is met: details only you can give
+      // The condition is met. "If yes" after a skill or role question is
+      // answered from your own CV bullets (_detailsFromCv); anything else
+      // is left for you.
+      if (out && cond === 'yes' && isYes) out.above = String((t === 'radio' ? questionFor(c) : labelFor(c)) || '');
+      return '';
     }
     return '';
+  }
+
+  // ===================================================================
+  // DETAILS FROM YOUR OWN CV (3.13.72)
+  // -------------------------------------------------------------------
+  // LinkedIn Easy Apply left these boxes blank (21 Dec 2026):
+  //   "Describe your experience with AWS"
+  //   "Briefly describe your relevant experience"
+  //   "If you answered yes to the above question, please provide details"
+  //     (after "Do you have experience with Kubernetes?" -> Yes)
+  // JobAlchemy fills them with an AI call. Here every sentence is one of
+  // your own CV bullets, word for word (keyword tags in brackets at the
+  // end dropped): a skill question gets only bullets that NAME that
+  // skill, a role question only bullets from a job with that title, and
+  // nothing found means the box stays empty. Nothing is invented.
+  // ===================================================================
+  const _CV_GENERIC = new Set('experience experiences work working worked using use used tools tool technologies technology systems system platforms platform environment environments skills skill knowledge strong hands on with in of the and or a an any some solid proven relevant professional commercial practical'.split(' '));
+  function _cleanBullet(b) {
+    let s = String(b || '').replace(/\s+/g, ' ').trim();
+    let prev;
+    do { prev = s; const t = s.replace(/\s*\([^()]*\)\s*\.?\s*$/, ''); if (t.length >= 40) s = t; } while (s !== prev);
+    s = s.replace(/[\s.;,]+$/, '');
+    return s ? s + '.' : '';
+  }
+  function _cvEntries(P) {
+    const out = [];
+    const exp = P.professional_experience || P.professionalExperience || [];
+    (Array.isArray(exp) ? exp : []).forEach((e, ei) => {
+      if (!e) return;
+      const bullets = Array.isArray(e.bullets) ? e.bullets : String(e.description || '').split(/\n+/);
+      bullets.forEach((b, bi) => {
+        const text = _cleanBullet(String(b || '').replace(/^[-•*▪◦]\s*/, ''));
+        if (text) out.push({ company: String(e.company || '').trim(), title: String(e.title || '').trim(), dates: String(e.dateRange || '').trim(), text, order: ei * 100 + bi });
+      });
+    });
+    return out;
+  }
+  function _mentions(text, term) {
+    const t = String(term || '').trim();
+    if (t.length < 2) return false;
+    const esc = t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+    return new RegExp('(?:^|[^a-z0-9+#])' + esc + '(?:[^a-z0-9+#]|$)', 'i').test(String(text || ''));
+  }
+  const _lowerFirst = (s) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+  function _bulletsProse(list, withRole) {
+    let prev = null;
+    return list.map((b) => {
+      const t = b.text.replace(/\.+$/, '');
+      const same = prev === b.company + '|' + b.title;
+      prev = b.company + '|' + b.title;
+      if (same) return 'I also ' + _lowerFirst(t) + '.';
+      if (withRole && b.title) return 'As ' + b.title + (b.company ? ' at ' + b.company : '') + (b.dates ? ' (' + b.dates + ')' : '') + ', I ' + _lowerFirst(t) + '.';
+      return (b.company ? 'At ' + b.company + ', I ' : 'I ') + _lowerFirst(t) + '.';
+    }).join(' ');
+  }
+  function _fitText(text, max) {
+    const t = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!max || t.length <= max) return t;
+    let out = '';
+    for (const x of t.split(/(?<=[.!?])\s+(?=[A-Z])/)) {
+      if ((out ? out.length + 1 : 0) + x.length > max) break;
+      out = out ? out + ' ' + x : x;
+    }
+    return out;                               // never half a bullet
+  }
+  function _boxMax(el) {
+    const m = Number(el && el.maxLength);
+    if (isFinite(m) && m > 0) return m;
+    return el && el.tagName === 'TEXTAREA' ? 1000 : 300;
+  }
+  /** Bullets that name the skill, best first; [] when none does. */
+  function _skillBullets(P, subject, n) {
+    const entries = _cvEntries(P);
+    const phrase = String(subject || '').trim();
+    if (!phrase) return [];
+    const tokens = phrase.split(/\s+/).filter((w) => w.length >= 2 && !_CV_GENERIC.has(w));
+    const scored = entries.map((b) => {
+      let s = _mentions(b.text, phrase) ? 10 : 0;
+      if (!s && tokens.length > 1) for (const w of tokens) if (_mentions(b.text, w)) s += 1;
+      return { b, s };
+    }).filter((x) => x.s > 0).sort((a, b) => b.s - a.s || a.b.order - b.b.order);
+    return scored.slice(0, n || 2).map((x) => x.b);
+  }
+  /** First bullet of each job whose title is the role asked about. */
+  function _roleBullets(P, role, n) {
+    const words = _norm(role).split(' ').filter((w) => w.length > 1 && !/^(a|an|the|role|roles|position|senior|junior|lead)$/.test(w));
+    if (!words.length) return [];
+    const seen = new Set();
+    const out = [];
+    for (const b of _cvEntries(P)) {
+      const key = b.company + '|' + b.title;
+      if (seen.has(key)) continue;
+      const tt = ' ' + _norm(b.title) + ' ';
+      if (words.every((w) => tt.indexOf(' ' + w.replace(/s$/, '')) !== -1)) { seen.add(key); out.push(b); }
+      if (out.length >= (n || 2)) break;
+    }
+    return out;
+  }
+  function _skillOrRoleAnswer(question, P, max) {
+    const l = String(question || '').toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ').trim();
+    const skill = _skillSubject(l);
+    if (skill) {
+      const bs = _skillBullets(P, skill, 2);
+      return bs.length ? _fitText(_bulletsProse(bs, false), max) : '';
+    }
+    const role = _roleSubject(l);
+    if (role) {
+      const bs = _roleBullets(P, role, 2);
+      return bs.length ? _fitText(_bulletsProse(bs, true), max) : '';
+    }
+    return null;                              // neither: not this kind of question
+  }
+  /** "If yes, please provide details" after a skill/role question answered Yes. */
+  function _detailsFromCv(aboveQuestion, el, P) {
+    const got = _skillOrRoleAnswer(aboveQuestion, P, _boxMax(el));
+    return got || '';
+  }
+  /**
+   * A written experience question on LinkedIn (no tailored CV exists
+   * there): a skill/role question from bullets that name it; a general
+   * one ("Describe a time you led a team") through WrittenAnswers, as
+   * the other job sites already do with the tailored CV.
+   */
+  function _experienceFromCv(label, el, P) {
+    const W = global.WrittenAnswers;
+    if (!W || !W.kindOf || W.kindOf(label) !== 'experience') return '';
+    const max = _boxMax(el);
+    const direct = _skillOrRoleAnswer(label, P, max);
+    if (direct !== null) return direct;
+    const entries = _cvEntries(P);
+    if (!entries.length) return '';
+    let cv = 'EXPERIENCE\n';
+    let last = null;
+    for (const b of entries) {
+      const k = b.company + '|' + b.title;
+      if (k !== last) { cv += [b.company, b.title, b.dates].join(' | ') + '\n'; last = k; }
+      cv += '- ' + b.text + '\n';
+    }
+    try {
+      const got = W.compose(label, { cv, cover: '', company: '' }, { max, required: false });
+      return got && !/^\s*(?:dear|hello|hi)\b/i.test(got) ? got : '';
+    } catch (e) { return ''; }
   }
 
   function _roleSubject(l) {
@@ -3601,7 +3747,15 @@
           // flag), whatever the picker's label says: "Country" on 5 Nov.
           const code = (type === 'tel' || /phone|mobile|cell|telephone/i.test(String(label || ''))) ? _dialCodeBeside(el) : '';
           value = answerFor(label, profile, code ? Object.assign({}, o, { dialCodeBeside: code }) : o);
-          if (!value && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !_numericBox(el)))) value = _followUpAnswer(el, label, controls);
+          if (!value && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !_numericBox(el)))) {
+            const fu = {};
+            value = _followUpAnswer(el, label, controls, fu);
+            if (!value && fu.above) value = _detailsFromCv(fu.above, el, profile);
+            // LinkedIn has no tailored CV: written experience questions are
+            // answered from the profile's own CV bullets (other sites keep
+            // composing from the tailored CV in apply-engine / Workday).
+            if (!value && !_followUpCondition(label) && _onLinkedIn()) value = _experienceFromCv(label, el, profile);
+          }
         }
         // A choice control is answered from its own options even when no
         // plain answer exists: "Where did you hear about us?" offering

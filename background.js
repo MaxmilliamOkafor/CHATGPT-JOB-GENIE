@@ -1547,7 +1547,7 @@ async function _injectIntoOpenTabs(files, urlPatterns, allFrames) {
 
 const INDEED_FILES = ['lazyapply-sync.js', 'autofill-core.js', 'indeed-autofill.js'];
 const INDEED_MATCHES = ['https://*.indeed.com/*', 'https://smartapply.indeed.com/*'];
-const LINKEDIN_FILES = ['lazyapply-sync.js', 'autofill-core.js', 'linkedin-autofill.js'];
+const LINKEDIN_FILES = ['lazyapply-sync.js', 'autofill-core.js', 'written-answers.js', 'linkedin-autofill.js'];
 const LINKEDIN_MATCHES = ['https://*.linkedin.com/*'];
 
 // Indeed rides the MASTER autofill toggle.
@@ -1568,7 +1568,7 @@ const unregisterIndeedAutofill = () => _unregisterSiteFiller(INDEED_SCRIPT_ID);
 // enough. Each frame self-gates on actually finding the modal.
 const registerLinkedInAutofill = async () => {
   await _registerSiteFiller(
-    LINKEDIN_SCRIPT_ID, ['linkedin-autofill.js'], LINKEDIN_MATCHES,
+    LINKEDIN_SCRIPT_ID, ['written-answers.js', 'linkedin-autofill.js'], LINKEDIN_MATCHES,
     true
   );
   await _injectIntoOpenTabs(LINKEDIN_FILES, LINKEDIN_MATCHES, true);
