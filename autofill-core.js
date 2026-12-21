@@ -1340,7 +1340,7 @@
       const c = P.current_company || P.company || '';
       return P.headline || (t && c ? t + ' at ' + c : t);
     }
-    if (/authoriz|authoris|legally .*(work|entitled)|eligible to work|right to work|work .*(right|permit).*(yes|no)?/.test(l)) {
+    if (/authoriz|authoris|legally .*(work|entitled)|eligible to work|rights? to work|\bwork(?:ing)? rights?\b|work .*(right|permit).*(yes|no)?/.test(l)) {
       const byCountry = authorisedForQuestion(label, P);
       return byCountry || P.work_authorized || DEFAULTS.authorized;
     }
@@ -1731,6 +1731,34 @@
     return hay.indexOf(t) !== -1;
   }
 
+  // The roles of "experience as X/Y" or "do you have X experience".
+  function _roleSubject(l) {
+    let m = l.match(/\bexperience (?:working )?as (?:an? |the )?(.+)$/);
+    if (!m) m = l.match(/^(?:do|have) you (?:have |had |got )?(?:any |some )?((?:[a-z0-9/]+ ){1,5}?)experience$/);
+    if (!m) return '';
+    const raw = m[1].replace(/\b(?:direct|hands on|prior|previous|professional|proven|relevant|practical|commercial|demonstrable|significant|strong|solid|real|any|some)\b/g, ' ');
+    return raw.replace(/\s+/g, ' ').trim();
+  }
+  /** Does the work history show one of the roles named ("a/b or c")? */
+  function _historyShows(P, roles) {
+    const exp = P.professional_experience || P.professionalExperience || [];
+    const hay = ' ' + _norm(JSON.stringify([exp, P.skills || '', P.summary || '', P.headline || '', P.current_title || P.title || '',
+      P.achievements || '', P._docText || ''])) + ' ';
+    const has = (w) => {
+      const st = w.replace(/(?:ies|es|s)$/, '');
+      return st.length > 1 && new RegExp(' ' + st.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[a-z]{0,3} ').test(hay);
+    };
+    const alts = String(roles).split(/\s*(?:\/|,|\bor\b|&|\band\b)\s*/).map((x) => _norm(x)).filter(Boolean);
+    return alts.some((alt) => {
+      const words = alt.replace(/\b(?:a|an|the|role|roles|position|in|of|for|with)\b/g, ' ').split(/\s+/).filter((w) => w.length > 1);
+      if (!words.length) return false;
+      // "pre sales" also reads as one word, "presales".
+      const joined = alt.replace(/\bpre sales\b/g, 'presales');
+      if (joined !== alt && hay.indexOf(' presales') !== -1 && joined.split(/\s+/).filter((w) => w.length > 1).every((w) => w === 'presales' || has(w))) return true;
+      return words.every(has);
+    });
+  }
+
   // The subject of "do you have experience with X" / "are you proficient
   // in X" -- what has to be checked against the profile before claiming it.
   function _skillSubject(l) {
@@ -2008,7 +2036,10 @@
       }
       return needsSponsor;
     }
-    if (holdsPermit || /authoriz|authoris|legally (?:able|entitled|permitted|allowed)|right to work|eligible to work|permission to work|permitted to work|entitl\w* (?:you |me )?to work/.test(l)) {
+    // "Do you hold working rights within Ireland or the EU?" (LinkedIn,
+    // Spanish Point, 21 Dec 2026) named neither 'right to work' nor
+    // 'authorised', so it went unanswered.
+    if (holdsPermit || /authoriz|authoris|legally (?:able|entitled|permitted|allowed)|rights? to work|eligible to work|permission to work|permitted to work|entitl\w* (?:you |me )?to work|\bwork(?:ing)? rights?\b/.test(l)) {
       const byCountry = authorisedForQuestion(question, P);
       if (byCountry) return byCountry;
       // A COUNTRY-LESS FLAG CANNOT ANSWER A QUESTION ABOUT A COUNTRY.
@@ -2177,6 +2208,20 @@
     // (your roles, or 7 years by default, for "years of X" on the same form).
     const subject = _skillSubject(l);
     if (subject) return 'Yes';
+    // EXPERIENCE AS A ROLE (LinkedIn, PFH Technology, 21 Dec 2026): "Do
+    // you have direct experience as EUC Architect/Pre Sales Solution
+    // Design?", "...as a Solutions Architect?", "Do you have pre-sales
+    // experience?" matched nothing and stopped the flow. Yes when any one
+    // of the roles named is in your own history (titles, bullets, skills,
+    // summary); otherwise unanswered, so nothing is claimed that is not
+    // there.
+    {
+      const roles = _roleSubject(l);
+      if (roles) {
+        const yes = _historyShows(P, roles);
+        if (yes) return 'Yes';
+      }
+    }
     // A DEGREE OF A STATED LEVEL. "Do you have a PhD?" was not recognised
     // at all, and any degree answered Yes to "a Master's degree": the level
     // asked is compared with the highest one you hold.
