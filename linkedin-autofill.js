@@ -1181,19 +1181,35 @@
   }
 
   // LinkedIn's "Your application was sent" box stays over the job list
-  // until Done is pressed. Pressed only once LinkedIn says it was sent,
-  // and only its own Done.
+  // until Done is pressed, and LinkedIn may follow it with its own prompts
+  // ("Turn your resume into a profile", "Next, find more good jobs", 21 Dec
+  // 2026) that were left open. Only once LinkedIn says it was sent, and
+  // only the box's own Done / Not now / Dismiss: never "Update profile" or
+  // "Answer questions".
+  const AFTER_SENT_BOX = /application (?:was )?sent|sent to |turn your resume into a profile|find more (?:good )?jobs|update your profile|answer a few quick questions/i;
+  const AFTER_SENT_BTN = /^(?:done|not now|no thanks|dismiss|skip|close)$/;
+  function _closeAfterSentBoxes() {
+    let closed = 0;
+    for (const b of _qsa('button')) {
+      if (!_rendered(b)) continue;
+      const t = ((b.textContent || '').replace(/\s+/g, ' ').trim() || b.getAttribute('aria-label') || '').toLowerCase();
+      if (!AFTER_SENT_BTN.test(t)) continue;
+      const box = b.closest(DIALOG_SEL) || b.closest('[role=dialog], dialog, .artdeco-modal') || b.parentElement;
+      if (!box || findEasyApplyModal() === box) continue;
+      if (!AFTER_SENT_BOX.test(box.textContent || '')) continue;
+      b.click(); closed++;
+      trace('sent.closed', { button: t });
+    }
+    return closed;
+  }
   function _closeSentNotice() {
-    setTimeout(() => {
-      try {
-        if (!_submissionConfirmed()) return;
-        for (const b of _qsa('button')) {
-          if ((b.textContent || '').replace(/\s+/g, ' ').trim().toLowerCase() !== 'done' || !_rendered(b)) continue;
-          const box = b.closest(DIALOG_SEL) || b.parentElement;
-          if (box && /application (?:was )?sent|sent to /i.test(box.textContent || '')) { b.click(); trace('sent.closed', {}); return; }
-        }
-      } catch (e) {}
-    }, 700);
+    let tries = 0;
+    const tick = () => {
+      tries++;
+      try { if (_submissionConfirmed() || tries > 1) _closeAfterSentBoxes(); } catch (e) {}
+      if (tries < 10) setTimeout(tick, 900);
+    };
+    setTimeout(tick, 700);
   }
 
   async function runAutoFlow(reason) {
@@ -1317,6 +1333,7 @@
   }
 
   window.__JG_LINKEDIN_AUTO_FLOW__ = function () { return runAutoFlow('run-now'); };
+  window.__JG_LINKEDIN_CLOSE_AFTER_SENT__ = function () { return _closeAfterSentBoxes(); };
 
   // "Apply now" from the popup: press Easy Apply, then run the flow. Used
   // when auto-advance is on, so one click applies from a job listing.
@@ -1528,7 +1545,12 @@
       _attempted.clear();
       syncLifecycle('spa-nav');
     }, 1000);
-    log('LinkedIn Easy Apply autofill ready (fills only, never submits)');
+    try {
+      const C0 = core();
+      Promise.resolve(C0 && C0.isToggleOn(SUBMIT_TOGGLE)).then((on) => log(on
+        ? 'LinkedIn Easy Apply autofill ready (fills, advances and submits)'
+        : 'LinkedIn Easy Apply autofill ready (fills only, never submits)')).catch(() => {});
+    } catch (e) {}
   };
 
   if (location.hostname.endsWith('linkedin.com')) {

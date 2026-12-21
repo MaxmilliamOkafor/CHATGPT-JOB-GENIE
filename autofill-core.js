@@ -2284,6 +2284,12 @@
     // nothing on a required EEO block.
     if (/hispanic|latino|latinx/.test(l)) return DEFAULTS.ethnicity;
     if (/lgbt|sexual orientation|transgender/.test(l)) return P.lgbtq || DEFAULTS.gender;
+    // "Are you able to lead end-to-end solution architecture across the
+    // Microsoft Power Platform?" (LinkedIn, Auxilion, 21 Dec 2026) was left
+    // blank and stopped the flow. A question about doing the work itself
+    // gets Yes, the same way years of X keep their default (Max's choice,
+    // 21 Dec 2026).
+    if (/\b(?:are you able to|can you|are you capable of|could you)\s+(?:lead|design|architect|deliver|build|develop|implement|manage|own|drive|run|support|deploy|create|define|translate|work|collaborate|communicate|present|mentor|engage|advise)\b/.test(l)) return 'Yes';
     if (/willing to|are you able to|can you |comfortable (?:with|working)/.test(l)) return '';
 
     return '';
