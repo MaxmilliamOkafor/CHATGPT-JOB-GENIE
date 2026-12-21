@@ -11,7 +11,7 @@
   // extension attaches a panel: a shadow root hosted directly on <html>, or
   // a custom element directly on <body>. Kept the same in autofill-core.js
   // and document-attachments.js.
-  const FOREIGN_UI_NAME = /lazy-?apply|optimhire|optim-hire|jobright|simplify|jobcopilot|aiapply|careerflow|tealhq|\bteal-|huntr|jobscan|loopcv|sonara|jobassist|zippia|jobrefer|closely|grammarly|lastpass|1password|bitwarden|dashlane|honey-?extension/i;
+  const FOREIGN_UI_NAME = /lazy-?apply|optimhire|optim-hire|jobright|job-?alchemy|simplify|jobcopilot|aiapply|careerflow|tealhq|\bteal-|huntr|jobscan|loopcv|sonara|jobassist|zippia|jobrefer|closely|grammarly|lastpass|1password|bitwarden|dashlane|honey-?extension/i;
   const _foreignTop = new WeakMap();
   function isForeignUi(el) {
     try {

@@ -60,6 +60,34 @@
 
   if (window.__JG_LINKEDIN_AUTOFILL__) return;
   window.__JG_LINKEDIN_AUTOFILL__ = true;
+  // SIDE-BY-SIDE WITH THE OTHER EXTENSIONS (21 Dec 2026). The page is marked
+  // while Job Genie's Easy Apply driver is on, so Jobright's own LinkedIn
+  // driver stays out of the same dialog (two drivers pressing Next/Submit in
+  // one dialog skip steps or submit half-filled). Cleared when you switch the
+  // LinkedIn autofill off.
+  const OWNER_MARK = 'data-jg-linkedin';
+  function _markOwner(on) {
+    try { const de = document.documentElement; if (on) de.setAttribute(OWNER_MARK, 'on'); else de.removeAttribute(OWNER_MARK); } catch (e) {}
+  }
+  if (window.top === window) {
+    _markOwner(true);
+    try {
+      chrome.storage.onChanged.addListener((ch, area) => {
+        if (area === 'local' && ch.linkedin_autofill_enabled) _markOwner(ch.linkedin_autofill_enabled.newValue === true);
+      });
+    } catch (e) {}
+  }
+  // A LazyApply run applying in THIS tab (its "Automation In Progress" panel)
+  // owns the dialog: Job Genie neither fills nor presses anything there.
+  function _lazyApplyRunHere() {
+    try { if (window.JGLazy && window.JGLazy.running()) return true; } catch (e) {}
+    try {
+      const host = document.getElementById('autoFillTemplate');
+      if (host && host.getClientRects().length) return true;
+    } catch (e) {}
+    return false;
+  }
+  window.__JG_LINKEDIN_LAZY_HERE__ = _lazyApplyRunHere;
 
   const TAG = '[JG-LinkedIn]';
   const TOGGLE = 'linkedin_autofill_enabled';
@@ -536,6 +564,7 @@
     if (_busy) return none('busy');
 
     if (!(await C.isToggleOn(TOGGLE))) return none('toggle-off');
+    if (_lazyApplyRunHere()) return none('lazyapply-run');
     const modal = findEasyApplyModal();
     if (!modal) return none('no-modal');
 
@@ -1194,6 +1223,9 @@
       if (!_rendered(b)) continue;
       const t = ((b.textContent || '').replace(/\s+/g, ' ').trim() || b.getAttribute('aria-label') || '').toLowerCase();
       if (!AFTER_SENT_BTN.test(t)) continue;
+      // Never another extension's box (JobAlchemy's CV preview, LazyApply's
+      // or Jobright's panels): only LinkedIn's own follow-on prompts.
+      if (b.closest('[id^="jobalchemy"],[id*="lazyapply" i],[class*="lazyapply"],[id^="ua-"],plasmo-csui,#autoFillTemplate')) continue;
       const box = b.closest(DIALOG_SEL) || b.closest('[role=dialog], dialog, .artdeco-modal') || b.parentElement;
       if (!box || findEasyApplyModal() === box) continue;
       if (!AFTER_SENT_BOX.test(box.textContent || '')) continue;
@@ -1223,6 +1255,7 @@
     if (_running) return done('busy', 'a run is already in progress');
     if (!(await C.isToggleOn(TOGGLE))) return done('off', 'LinkedIn autofill toggle is off');
     if (!(await C.isToggleOn(AUTO_TOGGLE))) return done('off', 'auto-advance toggle is off');
+    if (_lazyApplyRunHere()) return done('lazyapply', 'LazyApply is applying in this tab, so Job Genie stands aside.');
 
     // Open the dialog ourselves if it is not up yet. This is the step that
     // was missing: on a job listing the flow reported "no dialog" and

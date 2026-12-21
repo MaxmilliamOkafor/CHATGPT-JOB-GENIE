@@ -67,7 +67,7 @@
   // extension attaches a panel: a shadow root hosted directly on <html>, or
   // a custom element directly on <body>. Kept the same in autofill-core.js
   // and document-attachments.js.
-  const FOREIGN_UI_NAME = /lazy-?apply|optimhire|optim-hire|jobright|simplify|jobcopilot|aiapply|careerflow|tealhq|\bteal-|huntr|jobscan|loopcv|sonara|jobassist|zippia|jobrefer|closely|grammarly|lastpass|1password|bitwarden|dashlane|honey-?extension/i;
+  const FOREIGN_UI_NAME = /lazy-?apply|optimhire|optim-hire|jobright|job-?alchemy|simplify|jobcopilot|aiapply|careerflow|tealhq|\bteal-|huntr|jobscan|loopcv|sonara|jobassist|zippia|jobrefer|closely|grammarly|lastpass|1password|bitwarden|dashlane|honey-?extension/i;
   const _foreignTop = new WeakMap();
   function isForeignUi(el) {
     try {
@@ -1732,6 +1732,58 @@
   }
 
   // The roles of "experience as X/Y" or "do you have X experience".
+  // A FOLLOW-UP THAT DEPENDS ON THE QUESTION ABOVE ("If you answered yes to
+  // the above question, please provide details.", "If yes, please explain",
+  // "If so, please specify"). Asked on its own it has no answer, so a
+  // required one stalled the step even when the answer above was No and
+  // there was nothing to explain. The answer given just above decides:
+  // the condition not met -> "N/A"; met -> left for you (no details are
+  // ever invented). Returns '' when it is not such a follow-up.
+  function _followUpCondition(label) {
+    const l = String(label || '').replace(/[‘’“”"']/g, '').trim();
+    const m = l.match(/^\s*if\s+(?:you\s+(?:have\s+)?(?:answered|selected|chose|chosen|ticked|checked|said|replied|responded)\s+)?(yes|no|so|applicable)\b/i)
+      || l.match(/\bif\s+(?:you\s+)?(?:answered|selected|chose|ticked|checked|said)\s+(yes|no)\b.{0,40}\b(?:above|previous|prior|preceding|last)\b/i);
+    if (!m) return '';
+    const w = m[1].toLowerCase();
+    return w === 'no' ? 'no' : 'yes';
+  }
+  function _currentAnswerOf(c) {
+    try {
+      const type = (c.type || '').toLowerCase();
+      if (type === 'radio' && c.name) {
+        const on = Array.prototype.find.call(_rootOf(c).querySelectorAll('input[type="radio"][name="' + escapeSelector(c.name) + '"]'), (r) => r.checked);
+        return on ? String(optionTextFor(on) || on.value || '') : '';
+      }
+      if (type === 'checkbox') return '';
+      if (c.tagName === 'SELECT') { const op = c.options[c.selectedIndex]; return op && op.value ? String(op.textContent || op.value) : ''; }
+      return String(c.value || '');
+    } catch (e) { return ''; }
+  }
+  function _followUpAnswer(el, label, controls) {
+    const cond = _followUpCondition(label);
+    if (!cond) return '';
+    const list = Array.prototype.slice.call(controls || []);
+    const at = list.indexOf(el);
+    if (at <= 0) return '';
+    const mine = String(label || '').trim().toLowerCase();
+    for (let i = at - 1; i >= 0; i--) {
+      const c = list[i];
+      if (!c || !isVisible(c)) continue;
+      const t = (c.type || '').toLowerCase();
+      if (['hidden', 'file', 'submit', 'reset', 'image', 'password', 'button', 'checkbox'].includes(t)) continue;
+      const q = String((t === 'radio' ? questionFor(c) : labelFor(c)) || '').trim().toLowerCase();
+      if (!q || q === mine) continue;
+      const a = _currentAnswerOf(c).trim();
+      if (!a) return '';                      // the question above is still open: leave this one too
+      const isNo = /^(?:no\b|none\b|n\/?a\b|not applicable|i do not|i don.?t|i have not|i haven.?t|never\b|decline|prefer not)/i.test(a);
+      const isYes = /^(?:yes\b|i do\b|i have\b|i am\b|i will\b)/i.test(a);
+      if (cond === 'yes' && isNo) return 'N/A';
+      if (cond === 'no' && isYes) return 'N/A';
+      return '';                              // the condition is met: details only you can give
+    }
+    return '';
+  }
+
   function _roleSubject(l) {
     let m = l.match(/\bexperience (?:working )?as (?:an? |the )?(.+)$/);
     if (!m) m = l.match(/^(?:do|have) you (?:have |had |got )?(?:any |some )?((?:[a-z0-9/]+ ){1,5}?)experience$/);
@@ -3549,6 +3601,7 @@
           // flag), whatever the picker's label says: "Country" on 5 Nov.
           const code = (type === 'tel' || /phone|mobile|cell|telephone/i.test(String(label || ''))) ? _dialCodeBeside(el) : '';
           value = answerFor(label, profile, code ? Object.assign({}, o, { dialCodeBeside: code }) : o);
+          if (!value && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !_numericBox(el)))) value = _followUpAnswer(el, label, controls);
         }
         // A choice control is answered from its own options even when no
         // plain answer exists: "Where did you hear about us?" offering
