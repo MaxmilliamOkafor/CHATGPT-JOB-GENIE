@@ -933,7 +933,7 @@
       label: 'Apollo',
       keyKind: 'browser',
       keyUrl: 'https://app.apollo.io/',
-      hint: 'Uses the Apollo account signed in on this browser to find up to two work emails per job. Each email found uses Apollo credits.',
+      hint: 'Used only when LeadOcean and Flow AI find nobody. Uses the Apollo account signed in on this browser to find up to two work emails per job. Each email found uses Apollo credits.',
     },
     apollo: {
       label: 'Apollo API key',

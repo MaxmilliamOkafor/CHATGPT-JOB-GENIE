@@ -1018,7 +1018,10 @@ class ATSTailor {
       chrome.storage.local.get(['ua_profile', 'ats_profile'], (r) => {
         const mine = (r && r.ua_profile) || {}, site = (r && r.ats_profile) || {};
         boxes.forEach((b) => {
+          // The website keeps the licence as driving_license; this list says drivers_license.
+          const alias = { drivers_license: ['driving_license', 'drivers_licence', 'driving_licence'] }[b.dataset.key] || [];
           let v = mine[b.dataset.key] ?? site[b.dataset.key];
+          for (const k of alias) if (v == null || v === '') v = mine[k] ?? site[k];
           if (v == null || v === '') return;
           // The website keeps some answers as true / false; the list says Yes / No.
           if (b.tagName === 'SELECT') {
@@ -7900,11 +7903,29 @@ class ATSTailor {
   async addToHistory(job) {
     if (!job?.title) return;
     const history = await this.getJobHistory();
-    const entry = { title: job.title, company: job.company, url: job.url, matchScore: this.generatedDocuments?.matchScore || 0, timestamp: Date.now() };
+    const entry = { title: ATSTailor.cleanJobTitle(job.title, job.company), company: job.company, url: job.url, matchScore: this.generatedDocuments?.matchScore || 0, timestamp: Date.now() };
     const existing = history.findIndex(h => h.url === job.url);
     if (existing >= 0) history[existing] = entry;
     else history.unshift(entry);
     await chrome.storage.local.set({ ats_job_history: history.slice(0, 20) });
+  }
+
+  /**
+   * A job title as the ad states it: the careers site's own name that some
+   * page titles carry ("… | Datadog Careers", "Job Application for … at X")
+   * is not part of it.
+   */
+  static cleanJobTitle(title, company) {
+    let t = String(title || '').replace(/\s+/g, ' ').trim();
+    const co = String(company || '').trim().toLowerCase();
+    t = t.replace(/^job application for\s+/i, '');
+    if (co) {
+      const at = t.toLowerCase().lastIndexOf(' at ' + co);
+      if (at > 0 && at + 4 + co.length === t.length) t = t.slice(0, at).trim();
+    }
+    const m = t.match(/^(.+?)\s+[|\u00b7\u2022]\s+([^|\u00b7\u2022]+)$/);
+    if (m && (/\b(careers?|jobs?|job board|greenhouse|lever|workday|ashby|linkedin|smartrecruiters|workable)\b/i.test(m[2]) || (co && m[2].toLowerCase().includes(co)))) t = m[1].trim();
+    return t || String(title || '');
   }
 
   async getJobHistory() {
@@ -7924,8 +7945,8 @@ class ATSTailor {
     // URLs) is listed once, newest first. The right column says when, the
     // thing that tells the rows apart; a coverage under 100% is added.
     const seen = new Set();
-    const rows = history.slice().sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).filter((h) => {
-      const k = String(h.title || '').toLowerCase().replace(/\s+/g, ' ').trim() + '|' + String(h.company || '').toLowerCase().trim();
+    const rows = history.slice().sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0)).map((h) => Object.assign({}, h, { title: ATSTailor.cleanJobTitle(h.title, h.company) })).filter((h) => {
+      const k = String(h.title || '').toLowerCase().replace(/[\u2013\u2014]/g, '-').replace(/\s+/g, ' ').trim() + '|' + String(h.company || '').toLowerCase().trim();
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
