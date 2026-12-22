@@ -209,7 +209,8 @@ serve(async (req) => {
         await supabase
           .from("applications")
           .update({ email_sent: true, email_sent_at: new Date().toISOString() })
-          .eq("id", applicationId);
+          .eq("id", applicationId)
+          .eq("user_id", userId);
       }
     }
 

@@ -232,6 +232,17 @@
     try { chain.checked = (await chrome.storage.local.get(['jg_apply_after_tailor'])).jg_apply_after_tailor !== false; } catch (e) { chain.checked = true; }
     chain.addEventListener('change', () => chrome.storage.local.set({ jg_apply_after_tailor: chain.checked }));
 
+    // Submitting, or stopping at the filled form. The driver has always read
+    // this setting; nothing in the popup could change it (22 Dec 2026).
+    const subRow = el('label', 'setting-help');
+    const sub = el('input');
+    sub.type = 'checkbox'; sub.id = 'jgAutoSubmit';
+    const subText = el('span', 'jg-sw-text'); subText.append(el('span', 'jg-sw-name', 'Submit for me'), el('span', 'jg-sw-help', 'When off, Job Genie fills in the application and stops before Submit, so you can check it and send it yourself. LinkedIn Easy Apply has its own switch.'));
+    subRow.append(sub, subText);
+    applying.append(subRow);
+    try { sub.checked = (await chrome.storage.local.get(['jg_auto_submit'])).jg_auto_submit !== false; } catch (e) { sub.checked = true; }
+    sub.addEventListener('change', () => chrome.storage.local.set({ jg_auto_submit: sub.checked }));
+
     // The "I'm not a robot" box, ticked once just before Submit. Chrome
     // shows its "started debugging this browser" bar for the moment of the
     // click. Off until you turn it on.

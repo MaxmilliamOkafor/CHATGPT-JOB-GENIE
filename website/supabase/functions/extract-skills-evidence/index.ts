@@ -16,6 +16,7 @@
  * No score, match percentage or ATS verdict is added to the output.
  */
 import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.89.0";
 import { EXTRACTION_SPEC } from "./prompt.ts";
 
 const json = (body: unknown, status: number) =>
@@ -27,6 +28,15 @@ const json = (body: unknown, status: number) =>
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Use POST" }, 405);
+
+  // A signed-in person only. The project's public key passes the gateway's own
+  // check, so without this anyone could spend the model credit.
+  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  const client = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, {
+    auth: { persistSession: false },
+  });
+  const { data: auth } = await client.auth.getUser(token);
+  if (!auth?.user) return json({ error: "unauthorized", message: "Sign in to run skill extraction." }, 401);
 
   const apiKey = Deno.env.get("OPENAI_API_KEY");
   if (!apiKey) {

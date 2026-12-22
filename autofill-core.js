@@ -688,7 +688,10 @@
   function authorisedForQuestion(question, p) {
     // A question that names no country ("Do you require sponsorship?",
     // "...to work in this country?") is about the country the job is in.
-    const iso = countryInQuestion(question) || (p && p._jobLocation ? jobCountry(p._jobLocation) : '');
+    // "...in the country you're currently based?" is about where you live,
+    // not where the job is (Recruitee, 22 Dec 2026).
+    const atHome = /\bcountry (?:where |in which |that )?you(?:\s*['\u2019]?\s*re| are)? (?:currently |presently )?(?:based|located|living|live|reside|residing)\b/i.test(String(question || ''));
+    const iso = countryInQuestion(question) || (atHome && p && p.country ? _toIso(p.country) : '') || (p && p._jobLocation ? jobCountry(p._jobLocation) : '');
     if (!iso) return '';
     const allowed = authorisedCountries(p);
     if (!allowed.length) return '';          // nothing known: do not guess
@@ -1137,6 +1140,10 @@
     // --- identity ----------------------------------------------------
     if (/first.?name|given.?name|forename/.test(l)) return P.first_name || P.firstName || '';
     if (/last.?name|family.?name|surname/.test(l)) return P.last_name || P.lastName || '';
+    // Two boxes under one "Name" heading, labelled just First and Last
+    // (Personio, 22 Dec 2026).
+    if (/^first$/.test(l)) return P.first_name || P.firstName || '';
+    if (/^last$/.test(l)) return P.last_name || P.lastName || '';
     if (/middle.?name/.test(l)) return P.middle_name || '';
     if (/preferred.?name|nick.?name/.test(l)) return P.preferred_name || P.first_name || P.firstName || '';
     if (/full.?name|your name|legal.?name|^name$/.test(l) && !/company|user|referr|employee/.test(l)) {
@@ -1239,6 +1246,8 @@
     if (/address|street/.test(l) && !/e ?mail/.test(l)) return P.address || '';
     // Location FIELDS only -- not eligibility questions mentioning "location".
     if (/location|where .*(you|do you) (live|based|located|reside)|where are you|based in|current.?residence/.test(l) && !/authoriz|authoris|sponsor|relocat|eligib|stated|willing/.test(l)) {
+      // "(City, country)" asks for exactly those two (Recruitee, 22 Dec 2026).
+      if (/\bcity\W{1,4}(?:and )?country\b/i.test(String(label || '')) && P.city && P.country) return P.city + ', ' + P.country;
       return P.city ? (P.city + (P.state ? ', ' + P.state : '')) : '';
     }
 
@@ -1967,6 +1976,8 @@
   function _skillSubject(l) {
     const m = l.match(/(?:experience (?:(?:do|have) you (?:have|had|got) )?(?:with|in|using|of)|proficien(?:t|cy) (?:with|in)|familiar with|worked with|knowledge of|skilled in|expertise (?:with|in))\s+(.+)$/);
     if (!m) return '';
+    // "Have you worked with us before?" names the employer, not a skill.
+    if (/worked with (?:us|(?:this|our) (?:company|organi[sz]ation|firm|business|employer|team))\b/.test(l)) return '';
     return m[1].replace(/\b(and|or|the|a|an|any|for|to|this|role|position|please|select|years?)\b/g, ' ')
       .replace(/\s+/g, ' ').trim();
   }
@@ -2335,6 +2346,8 @@
     // wrong Yes here is a claim about a relationship that can be checked.
     if (/(?:current(?:ly)?|previous(?:ly)?|former(?:ly)?|ever) .{0,24}(?:employee|employed|worked|intern)\b.{0,4}(?:at|for|with|by|of)\b/.test(l)
         || /(?:employee|worked|intern) (?:at|for|with|of) (?:this|our) (?:company|organi)/.test(l)
+        // "Have you worked with us before?" (Paylocity, 22 Dec 2026).
+        || /\bhave you (?:ever |previously |already )?worked (?:for|with|at) us\b/.test(l)
         // "Have you worked for Carta at any other time previously?" (Carta,
         // 19 Dec 2026): the word "previously" comes after the employer, and
         // the question was left blank. The employer is named (capitalised),
@@ -2366,7 +2379,7 @@
     // it submitted to this employer (a second application is a Yes).
     const appliedHere = P._appliedHere ? 'Yes' : 'No';
     if (/first ?time (?:application|applying|applicant)|first application/.test(l)) return _pref(P.applied_before, appliedHere) === 'Yes' ? 'No' : 'Yes';
-    if (/(?:applied|apply) (?:\w+ ){0,4}before|previously applied|applied (?:to|with) us|(?:applied|apply)(?:ed)? (?:to|with|for) (?:this|our|us|\w+ ?\w*) .{0,40}(?:last|past|previous|within) .{0,12}(?:\d+|six|twelve) (?:months?|years?)/.test(l)) return _pref(P.applied_before, appliedHere);
+    if (/(?:applied|apply) (?:\w+ ){0,6}before|previously applied|applied (?:to|with) us|(?:applied|apply)(?:ed)? (?:to|with|for) (?:this|our|us|\w+ ?\w*) .{0,40}(?:last|past|previous|within) .{0,12}(?:\d+|six|twelve) (?:months?|years?)/.test(l)) return _pref(P.applied_before, appliedHere);
     // "Is Workday your most recent employer?": compared with your latest role.
     if (/\b(?:most recent|current|latest|last) employer\b/.test(l) && /^(?:is|are|was|were)\b|\byour (?:most recent|current|latest|last) employer\?*$/.test(l)) {
       const exp = P.professional_experience || P.professionalExperience || [];
@@ -2468,7 +2481,7 @@
     // messages (ClearCompany's optional "sms-opt-in", 2026-11-09): "I
     // consent to receive text messages" is not consent to the application.
     if (/marketing|newsletter|subscribe|promotional|job alerts?|special offers|text messag|\bsms\b|updates about|new (?:job )?opportunities|keep (?:me|you) (?:informed|updated)/.test(l)) return '';
-    if (/agree|acknowledge|consent|certif|attest|confirm|understand and accept|terms|privacy|store my data|retain my data/.test(l)) return 'Yes';
+    if (/agree|acknowledge|consent|certif|attest|confirm|allow us to (?:process|store)|understand and accept|terms|privacy|store my data|retain my data/.test(l)) return 'Yes';
     if (/available to start|able to start|can you start|start (?:on|by|immediately|within)/.test(l)) {
       const want = P.notice_period ? _days(P.notice_period) : null;
       const asked = _days(l);
@@ -3317,7 +3330,11 @@
       for (const type of ['mousedown', 'mouseup']) {
         try { el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })); } catch (e) {}
       }
-      try { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true })); } catch (e) {}
+      // Not on react-widgets (Paylocity, 22 Dec 2026): there ArrowDown picks
+      // the next answer, so a question left for you turned to "Yes".
+      if (!/\brw-dropdown-?list\b/.test(String(el.className || ''))) {
+        try { el.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true })); } catch (e) {}
+      }
       // THE SUGGESTIONS DO NOT ARRIVE IN 350 MILLISECONDS.
       //
       // Greenhouse's Location field, and every other typeahead backed
@@ -3613,6 +3630,42 @@
     return '';
   }
 
+  // PAYLOCITY'S COUNTRY STARTS ON "United States" (22 Dec 2026), whoever
+  // applies, so an Irish address went in as a US one and a US state was then
+  // required. The country is set to yours, then the state when it is a US one.
+  // The list opens on the box inside, and its rows are role=listitem.
+  async function _paylocityAddress(scope, profile) {
+    if (!/(^|\.)paylocity\.com$/i.test(location.hostname)) return 0;
+    const P = normaliseProfile(profile || {});
+    const doc = (scope && scope.ownerDocument) || document;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const pick = async (part, want) => {
+      const wrap = doc.getElementById('public-site-address-' + part + '-select-wrapper');
+      const input = doc.getElementById('public-site-address-' + part);
+      const shownNow = () => { const w = doc.getElementById('public-site-address-' + part + '-select-wrapper'); const v = w && w.querySelector('.input-select-input-single-value'); return v ? _clean(v.textContent) : ''; };
+      if (!wrap || !input || !want || _lower(shownNow()) === _lower(want)) return 0;
+      // Only the site's own starting value is replaced, never your choice.
+      if (!/^(?:united states|select\b.*)?$/i.test(shownNow())) return 0;
+      const box = wrap.querySelector('.pcty-input-select-input-container') || wrap;
+      for (const type of ['mousedown', 'mouseup', 'click']) box.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+      input.focus();
+      setValue(input, want);
+      let row = null;
+      for (let i = 0; i < 15 && !row; i++) {
+        await wait(120);
+        const list = doc.getElementById('public-site-address-' + part + '-dropdown-list-container');
+        row = list && Array.prototype.find.call(list.querySelectorAll('[role="listitem"], [role="option"]'), (r) => _lower(_clean(r.textContent)) === _lower(want));
+      }
+      if (!row) { setValue(input, ''); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); input.blur(); return 0; }
+      for (const type of ['mousedown', 'mouseup', 'click']) row.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+      await wait(300);
+      return _lower(shownNow()) === _lower(want) ? 1 : 0;
+    };
+    let n = await pick('country', String(_country(P) || P.country || '').trim());
+    if (/^united states/i.test(String(_country(P) || P.country || ''))) n += await pick('us-state', String(P.state || '').trim());
+    return n;
+  }
+
   async function fillContainer(root, profile, opts) {
     // LazyApply is filling this page (lazyapply-sync.js): never two at once.
     if (global.JGLazy && global.JGLazy.running()) return { filled: 0, alreadySet: 0, answerable: 0, lazyapply: true };
@@ -3696,6 +3749,8 @@
     }
     if (hasCountryCodeField) o.hasCountryCodeField = true;
     try { if (/(^|\.)paylocity\.com$/i.test(location.hostname)) o.compactPhone = true; } catch (e) {}
+
+    try { filled += await _paylocityAddress(scope, profile); } catch (e) {}
 
     for (const el of controls) {
       if (o.shouldContinue && !o.shouldContinue()) break;
@@ -3801,7 +3856,7 @@
         } else if (type === 'checkbox') {
           if (!value) continue;
           // Only affirmative consent boxes -- never opt-ins to marketing.
-          if (o.allowConsent === true && !el.checked && /^(yes|true)$/i.test(String(value)) && /agree|acknowledge|consent|certif|attest|confirm|terms|privacy|\baccept\b/i.test(label) && !/marketing|subscribe|newsletter/i.test(label)) {
+          if (o.allowConsent === true && !el.checked && /^(yes|true)$/i.test(String(value)) && /agree|acknowledge|consent|certif|attest|confirm|terms|privacy|\baccept\b|allow us to (?:process|store)/i.test(label) && !/marketing|subscribe|newsletter/i.test(label)) {
             // A drawn box (Workable's Privacy Notice, 4 Dec 2026) holds the
             // real input hidden inside it: the box is what takes the click.
             // Ticked on the drawn box already (the hidden input may still read
@@ -3830,6 +3885,14 @@
           // the code twice. That value is put right; anything else typed
           // there is still left alone.
           const had = String(el.value || '').trim();
+          // THE BOX HOLDS ONLY THE JOB COUNTRY'S CODE (Recruitee, 22 Dec 2026:
+          // "+63" on a job in Manila): the site's own start, not a number.
+          if (/^\+\s?\d{1,4}$/.test(had) && (type === 'tel' || isPhoneBox(el))) {
+            // Whole, with its own code: the site's country follows the number.
+            const whole = answerFor(label, profile, Object.assign({}, o, { hasCountryCodeField: false, dialCodeBeside: '' })) || value;
+            if (setValue(el, whole)) filled++;
+            continue;
+          }
           const dial = had && (type === 'tel' || /phone|mobile|cell|telephone/i.test(String(label || ''))) ? _dialCodeBeside(el) : '';
           if (dial && had.replace(/[^\d+]/g, '').indexOf(dial) === 0 && had.replace(/\D/g, '') !== String(value).replace(/\D/g, '')) {
             if (setValue(el, value)) filled++;
