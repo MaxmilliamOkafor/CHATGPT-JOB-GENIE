@@ -1347,9 +1347,25 @@ html body #jgAtsAccount :is(.btn-primary, .btn-secondary).btn-small:not(#jgNone)
 /* Tailoring sits under form filling (6 Dec 2026): the whole row indented on a
    guide line, and while form filling is off it reads as unavailable (grey
    track, knob at rest), never as a half-on third state. */
-html body .jg-block .setting-row#autoTailorRow { margin: 10px 0 0 18px !important; padding: 2px 0 0 12px !important; border-top: 0 !important; border-left: 2px solid var(--d-line, rgba(255,255,255,.12)) !important; }
-html body .jg-block .setting-help#autoTailorHelp { margin: 0 0 0 18px !important; padding: 4px 0 2px 12px !important; border-left: 2px solid var(--d-line, rgba(255,255,255,.12)) !important; }
+/* 3.13.74: tailoring has its own switch, so it is a row like the others, not indented under form filling. */
+html body .jg-block .setting-row#autoTailorRow { margin-left: 0 !important; padding-left: 0 !important; border-left: 0 !important; }
+html body .jg-block .setting-help#autoTailorHelp { margin-left: 0 !important; padding-left: 0 !important; border-left: 0 !important; }
 html body .jg-block #autoTailorRow.is-inactive .toggle-label, html body .jg-block #autoTailorHelp.is-inactive { opacity: .5 !important; }
 html body .jg-block .toggle-switch input:disabled + .toggle-slider:not(#jgNone), html body .jg-block .toggle-switch input:disabled:checked + .toggle-slider:not(#jgNone) { background-image: none !important; background: var(--d-off, #3a3f55) !important; border-color: transparent !important; opacity: .7 !important; cursor: not-allowed !important; }
 html body .jg-block .toggle-switch input:disabled + .toggle-slider:not(#jgNone)::before, html body .jg-block .toggle-switch input:disabled:checked + .toggle-slider:not(#jgNone)::before { transform: none !important; background: #9aa0b4 !important; }
 html body .toggle-switch input:disabled:not(#jgNone) { opacity: 0 !important; background: transparent !important; }
+
+/* 3.13.74: the chosen follow-up template reads as chosen: accent ring and tint. */
+html body .jg-seg-wrap:not(#jgNone) button[aria-pressed="true"]:not(#jgNone) { background: #5b5bf0 !important; color: #fff !important; box-shadow: inset 0 0 0 1.5px #5b5bf0 !important; border-color: #5b5bf0 !important; }
+html body .jg-saved-answers { list-style: none; margin: 0 0 10px; padding: 0; border: 1px solid var(--d-line, rgba(255,255,255,.1)); border-radius: 10px; overflow: hidden; }
+html body .jg-saved-answers li { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; font-size: 12.5px; }
+html body .jg-saved-answers li + li { border-top: 1px solid var(--d-line, rgba(255,255,255,.1)); }
+html body .jg-saved-answers .jg-sa-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+html body .jg-saved-answers .jg-sa-q { color: var(--d-t1, #ececf1); }
+html body .jg-saved-answers .jg-sa-a { color: var(--d-t2, #a1a1aa); margin-top: 2px; }
+html body .jg-more-note { margin: 8px 2px 0 !important; }
+html body .bulk-panel input[type="file"]:not(#jgNone) { border: 0 !important; background: transparent !important; color: var(--d-t2, #a1a1aa) !important; font-size: 12.5px !important; padding: 0 !important; }
+html body .bulk-panel input[type="file"]::file-selector-button { background: transparent; color: var(--d-t1, #ececf1); border: 1px solid var(--d-line-2, rgba(255,255,255,.18)); border-radius: 8px; padding: 7px 12px; margin-right: 10px; font: 600 12.5px Inter, system-ui, sans-serif; cursor: pointer; }
+html body .bulk-panel input[type="file"]::file-selector-button:hover { background: var(--d-s2, #22232b); }
+html body #jgSec-more .bulk-panel:not(#jgNone) { border: 1px solid var(--d-line, rgba(255,255,255,.1)) !important; border-radius: 14px !important; overflow: hidden !important; margin-top: 12px !important; background: var(--d-s1, #16171d) !important; }
+html body #jgSec-more .bulk-panel .bulk-content:not(#jgNone), html body #jgSec-more .bulk-panel .bulk-upload:not(#jgNone) { background: transparent !important; border: 0 !important; box-shadow: none !important; }

@@ -200,8 +200,8 @@
             </label>
           </div>
         </div>
-        <p class="setting-help">Fills application forms on Workday, Oracle, Greenhouse, Lever and other job sites from your profile. When it is off, nothing happens until you press a button.</p>
-        <div class="setting-row autofill-setting autofill-sub-setting" id="autoTailorRow">
+        <p class="setting-help">Fills application forms on Workday, Oracle, Greenhouse, Lever and other job sites as soon as you open them. When it is off, a form is filled only when you ask, for example with Tailor or Apply for me. Tailoring and LinkedIn have their own switches.</p>
+        <div class="setting-row autofill-setting" id="autoTailorRow">
           <div class="toggle-row">
             <span class="toggle-label">
               Tailor my CV and cover letter automatically
@@ -260,7 +260,7 @@
         <p class="setting-help" id="linkedinAutoSubmitHelp" hidden>Also presses Submit. Sending cannot be undone. Needs auto-advance on.</p>
 
         <div style="display:flex;gap:6px;margin:0 0 8px;">
-          <button id="linkedinRunNowBtn" class="btn-secondary" style="flex:1;">💼 Fill Easy Apply now</button>
+          <button id="linkedinRunNowBtn" class="btn-secondary" style="flex:1;">Fill Easy Apply now</button>
           <button id="indeedRunNowBtn" class="btn-secondary" style="flex:1;">Fill Indeed now</button>
         </div>
         <div id="autofillRunResult" style="font-size:11px;margin:0 0 8px;"></div>
@@ -379,8 +379,9 @@
             <div class="fu-card">
               <div class="fu-card-title">Contact lookup</div>
               <p class="fu-note" style="margin-top:0;">
-                When a job ad gives no contact email, Job Genie finds the recruiter.
-                You see who it found before anything is sent.
+                When a job ad gives no contact email, Job Genie asks LeadOcean, then
+                Flow AI, when their keys are saved, and the provider below only if
+                both find nobody. You see who it found before anything is sent.
                 <!-- The GDPR point is a real obligation on the sender, so it stays
                      reachable, but it does not need to be the first thing read. -->
                 <a href="#" class="fu-more" id="enrichMoreLink">How it works</a>
@@ -410,7 +411,7 @@
               </div>
 
               <div class="fu-field" style="margin-top:9px;">
-                <label class="fu-label" for="enrichProvider">Provider</label>
+                <label class="fu-label" for="enrichProvider">Backup provider</label>
                 <select id="enrichProvider" class="fu-select"></select>
               </div>
               <p id="enrichHint" class="fu-note"></p>

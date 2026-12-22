@@ -197,7 +197,7 @@
         if (row && !row.previousElementSibling?.classList.contains('jg-run-help')) {
           const help = document.createElement('p');
           help.className = 'setting-help jg-run-help';
-          help.textContent = 'Fills the form open in this tab once.';
+          help.textContent = 'Fills the LinkedIn Easy Apply form open in this tab once.';
           const head = document.createElement('span');
           head.className = 'toggle-label jg-run-title';
           head.textContent = 'Fill a form now';
@@ -217,6 +217,11 @@
       const none = lb.hidden && ib.hidden;
       // Neither switch on: the whole group rests out of sight.
       [row, document.querySelector('.jg-run-help'), document.querySelector('.jg-run-title')].forEach((n) => { if (n && n.hidden !== none) n.hidden = none; });
+      // The line under the title names the forms the buttons shown can fill.
+      const rh = document.querySelector('.jg-run-help');
+      const what = !lb.hidden && !ib.hidden ? 'Fills the LinkedIn Easy Apply or Indeed form open in this tab once.'
+        : !ib.hidden ? 'Fills the Indeed form open in this tab once.' : 'Fills the LinkedIn Easy Apply form open in this tab once.';
+      if (rh && rh.textContent !== what) rh.textContent = what;
     }
     [['downloadCv', 'Download the CV as PDF'], ['downloadCover', 'Download the cover letter as PDF']].forEach(([id, name]) => {
       const b = document.getElementById(id);

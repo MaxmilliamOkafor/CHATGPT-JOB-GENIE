@@ -426,7 +426,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (loCard) loCard.id = 'jgCard-leadocean';
   if (flowCard) flowCard.id = 'jgCard-flow';
 
-  const email = section('Email', settings);
+  const email = section('Recruiter email', settings);
   email.id = 'jgSec-email';
   const gmailCard = move(card('gmail connection'), email);
   if (gmailCard) gmailCard.id = 'jgCard-gmail';
@@ -619,16 +619,39 @@ document.addEventListener('DOMContentLoaded', () => {
   const aLab = el('label', 'jg-field-label', 'Your answer'); aLab.htmlFor = 'jgAnswerValue';
   const tally = el('p', 'jg-count');
   tally.id = 'jgAnswerCount';
+  const savedList = el('ul', 'jg-saved-answers');
+  savedList.id = 'jgSavedAnswers';
+  savedList.hidden = true;
   const paintTally = async () => {
     try {
       const r = await chrome.storage.local.get(['ua_profile']);
-      const n = Object.keys(((r.ua_profile || {}).application_answers) || {}).length;
+      const saved = ((r.ua_profile || {}).application_answers) || {};
+      const n = Object.keys(saved).length;
       tally.textContent = n ? n + (n === 1 ? ' answer saved' : ' answers saved') : 'No answers saved yet';
+      // Each saved answer is listed, so you can see and remove what forms get.
+      savedList.innerHTML = '';
+      for (const [q, a] of Object.entries(saved)) {
+        const li = el('li', '');
+        const text = el('div', 'jg-sa-text');
+        text.append(el('div', 'jg-sa-q', q), el('div', 'jg-sa-a', String(a)));
+        const rm = el('button', 'btn btn-secondary btn-small', 'Remove');
+        rm.type = 'button';
+        rm.setAttribute('aria-label', 'Remove the saved answer to: ' + q);
+        rm.addEventListener('click', async () => {
+          const cur = (await chrome.storage.local.get(['ua_profile'])).ua_profile || {};
+          const ans = Object.assign({}, cur.application_answers || {});
+          delete ans[q];
+          await chrome.storage.local.set({ ua_profile: Object.assign({}, cur, { application_answers: ans }) });
+        });
+        li.append(text, rm);
+        savedList.appendChild(li);
+      }
+      savedList.hidden = !n;
     } catch (e) { tally.textContent = ''; }
   };
   paintTally();
   try { chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.ua_profile) paintTally(); }); } catch (e) { /* no storage events */ }
-  answers.append(aHead, aHelp, tally, qLab, question, aLab, answer, saveBtn, status);
+  answers.append(aHead, aHelp, tally, savedList, qLab, question, aLab, answer, saveBtn, status);
   const canSave = () => { saveBtn.disabled = !(question.value.trim() && answer.value.trim()); };
   question.addEventListener('input', canSave); answer.addEventListener('input', canSave); canSave();
   profile.appendChild(answers);
@@ -702,6 +725,31 @@ document.addEventListener('DOMContentLoaded', () => {
     if (d) d.classList.add('jg-tool');
   }
   move($('#debugReportPanel'), more);
+  {
+    const bulk = more.querySelector('.bulk-panel');
+    if (bulk && footer && !document.getElementById('jgCsvRow')) {
+      const row = el('button', 'btn btn-link', 'Apply from a CSV file');
+      row.type = 'button';
+      row.id = 'jgCsvRow';
+      row.setAttribute('aria-expanded', 'false');
+      const dbg = footer.querySelector('#openDebugSettings');
+      footer.insertBefore(row, dbg || null);
+      bulk.hidden = true;
+      const sum = bulk.querySelector('summary');
+      // The row above is its title: the panel's own header is not shown again.
+      if (sum) { sum.hidden = true; sum.style.setProperty('display', 'none', 'important'); }
+      row.addEventListener('click', () => {
+        const open = bulk.hidden;
+        bulk.hidden = !open;
+        if (bulk.tagName === 'DETAILS') bulk.open = open;
+        row.setAttribute('aria-expanded', String(open));
+      });
+    }
+    if (footer && !document.querySelector('.jg-more-note')) {
+      const note = el('p', 'setting-help jg-more-note', 'Your dashboard is private, so it opens in Lovable, where you are signed in.');
+      footer.after(note);
+    }
+  }
 
   // Emptied containers and the static advice paragraphs go.
   if (fuPanel && !fuPanel.querySelector('.fu-card')) fuPanel.remove();

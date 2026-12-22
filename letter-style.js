@@ -132,6 +132,7 @@
 
     let st = Object.assign({}, DEFAULTS);
     let profileName = '';
+    let profileClose = '';
     let profileContact = '';
     const status = el('p', { class: 'setting-help ls-small' });
 
@@ -270,7 +271,7 @@
       rule.style.background = st.accent || '#1F4E79';
       page.append(nm, profileContact ? el('div', { class: 'ls-page-contact', text: profileContact }) : el('div', { class: 'ls-bar sub' }), rule);
       [100, 94, 97, 62].forEach((w) => { const b = el('div', { class: 'ls-bar' }); b.style.width = w + '%'; page.appendChild(b); });
-      if (st.mode !== 'none') page.appendChild(el('div', { class: 'ls-page-close', text: 'Kind regards,' }));
+      if (st.mode !== 'none') page.appendChild(el('div', { class: 'ls-page-close', text: profileClose || 'Kind regards,' }));
       const sigBox = el('div', { class: 'ls-page-sig' });
       sigBox.style.justifyContent = ({ left: 'flex-start', center: 'center', right: 'flex-end' })[st.align] || 'flex-start';
       const sig = st.signature;
@@ -302,6 +303,10 @@
       chrome.storage.local.get(['jg_letter_style', 'ats_profile'], (r) => {
         const p = (r && r.ats_profile) || {};
         profileContact = String(p.email || '').trim();
+        // The preview closes the way your own letters do ("Warm regards,").
+        const lines = String(p.cover_letter || p.coverLetter || p.cover_letter_template || '').split(/\r?\n/).map((l) => l.trim());
+        const close = lines.reverse().find((l) => /^(?:kind regards|warm regards|best regards|regards|best wishes|sincerely|yours (?:sincerely|faithfully|truly)|many thanks|thank you)[,.]?$/i.test(l));
+        if (close) profileClose = close.replace(/[.]$/, '').replace(/,?$/, ',');
         profileName = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ').trim();
         const saved = r && r.jg_letter_style;
         if (saved) {
