@@ -51,7 +51,7 @@ TECHNICAL SKILLS
 Tools & technologies: Python, SQL, Java, TypeScript, C++, Node.js, React, AWS, Microsoft Azure, Google Cloud Platform
 Tools & technologies continued: Kubernetes, Docker, Terraform, GitHub Actions, CI/CD, Jenkins, Tableau, AI & Machine Learning, Deep Learning
 Tools & technologies continued: NLP, Apache Spark, Airflow, PyTorch, Power BI
-Methods & professional skills: Version control (Git), Data quality, Experiments, Statistics, Dashboards, Written and verbal communication skills, Analytical, Leadership, Mentoring, Coaching, Prioritize, Physics, Customer-facing, Data science, Trustworthy, Collaborative, Creative, Build relationships, Consistent, LLM Evaluation, Integration patterns, AI systems, AI research, Technical discovery, Customer requirements, Big science, Large-scale research
+Methods & professional skills: Version control (Git), Data quality, Experiments, Statistics, Dashboards, Written and verbal communication skills, Analytical, Leadership, Mentoring, Coaching, Prioritize, Physics, Customer-facing, Data science, Trustworthy, Collaborative, Creative, Build relationships, LLM Evaluation, Integration patterns, AI systems, AI research, Technical discovery, Customer requirements, Big science, Large-scale research
 
 CERTIFICATIONS
 AWS Certified Machine Learning - Specialty

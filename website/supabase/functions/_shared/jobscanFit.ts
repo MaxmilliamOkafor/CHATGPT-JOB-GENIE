@@ -193,7 +193,14 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
       if (about) return;
       // Jobscan still reads these lines ("Building teams" in Asana's, 18 Dec
       // 2026): only "committed", a pledge and no skill, goes.
-      out.push(l.split(/(?<=[.!?])\s+/).map((q) => (JF_EEO.test(q) ? q.replace(/\bcommitted\b/gi, ' ') : q)).join(' ')
+      // Nor a trait the employer claims for itself (45 Datadog ads, 22 Dec 2026):
+      // "consistent with legal requirements" and "the creativity [our office
+      // culture] brings to the table" put Consistent and Creativity on the CV.
+      // "Resolve issues" in the same pitch stays: a real scan lists it.
+      out.push(l.split(/(?<=[.!?])\s+/).map((q) => (JF_EEO.test(q) ? q.replace(/\bcommitted\b/gi, ' ') : q))
+        .map((q) => (/\b(?:office|company|our) culture\b/i.test(q) ? q.replace(/\bcreativity\b/gi, ' ') : q))
+        .join(' ')
+        .replace(/\b(?:(?:stays?|remains?|kept|keeps?)\s+consistent\b|consistent(?=\s+(?:with|across)\b))/gi, ' ')
         .replace(/\b(?:without|no longer|instead of|rather than|removing|remove|eliminat\w*)\s+(?:\w+\s+){0,3}(?:a\s+|the\s+)?humans?[- ]in[- ]the[- ]loop\b/gi, ' '));
     });
     return out.join('\n');
@@ -449,12 +456,16 @@ const JF_THEMES = [
       const want = [];
       // Named business tools too (Salesforce, Looker, NetSuite): Jobscan lists them as hard skills.
       const TECH = /^(?:Data Engineering|Machine Learning|Cloud & DevOps|Programming|Databases|Tools & Platforms|Analytics & Reporting)$/;
+      // "our largest GTM segments" is not the product Segment: the ad must write
+      // the name itself, capital and all (Datadog, 22 Dec 2026).
+      const wordNotTool = (name) => /^(?:Segment|Heap)$/.test(name) && !new RegExp('[a-z,(/&]\\s*' + name + '\\b(?!\\s+[A-Z])').test(ad);
       try {
         if (T && typeof T.sweep === 'function') T.sweep(ad, 80).forEach((h) => {
           const cat = typeof T.categoryOf === 'function' ? T.categoryOf(h.label) : null;
           if (!cat || !TECH.test(cat) || h.label.length < 3 || /^(?:Make|R|C|Go|Rust)$/.test(h.label)) return;
           if (h.label.toLowerCase() === firm || parent.includes(h.label.toLowerCase()) || new RegExp('\\b' + jfEsc(h.label) + '\\b', 'i').test(firm)) return;
           if (/\bagents?\b/i.test(h.label)) return;
+          if (wordNotTool(h.label)) return;
           const lab = jfAdSpelling(h.label, ad);
           if (!has(h.label) && !has(lab)) want.push({ t: lab, tool: /^[A-Z][A-Za-z0-9.+#]*$/.test(lab) && !/\s/.test(lab) });
         });
@@ -536,6 +547,7 @@ const JF_THEMES = [
         const cutAd = ad.split(/\n\s*(?:benefits|what we offer|perks|equal (?:employment )?opportunity|our benefits|compensation)\b/i)[0];
         JOBSCAN_VOCAB.forEach((name) => {
           if (firm && name.toLowerCase() === firm) return;
+          if (wordNotTool(name)) return;
           const re = new RegExp('(?:^|[^A-Za-z0-9])(' + jfEsc(name).replace(/(?:\\s|[ -])+/g, '[\\s-]+') + ')(?![A-Za-z0-9])', 'i');
           const m = re.exec(cutAd);
           if (!m) return;
@@ -600,7 +612,7 @@ const JF_THEMES = [
       // The ad's own skill phrases (the most repeated first), never the employer's name.
       jfMine(ad).forEach((x) => {
         if (has(x.t) || (firm && x.t.toLowerCase().includes(firm))) return;
-        const low = x.t.toLowerCase().replace(/(^|[\s/])(ai|ml|sql|etl|elt|gtm|saas|llm|nlp|ci|cd|a|b|it|api)(?=$|[\s/])/g, (w0, p1, w) => p1 + (w === 'saas' ? 'SaaS' : w.toUpperCase()));
+        const low = x.t.toLowerCase().replace(/(^|[\s/])(ai|ml|sql|etl|elt|gtm|saas|llm|nlp|ci|cd|a|b|it|api)(?=$|[\s/])/g, (w0, p1, w) => p1 + (w === 'saas' ? 'SaaS' : w.toUpperCase())).replace(/\bdevops\b/g, 'DevOps');
         const t = low.charAt(0).toUpperCase() + low.slice(1);
         // One form: "Technical evaluation" or "Technical evaluations", not both.
         const stem = t.toLowerCase().replace(/s$/, '');

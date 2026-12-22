@@ -870,7 +870,9 @@ const __host: any = {};
     const n = norm(form);
     const parts = n.split(/[ ./-]+/).filter(Boolean)
       .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-    const body = parts.join('[\\s./-]{0,2}');
+    // A name that starts with its dot is only that name with the dot (or as
+    // "NET Core"): "net-new customers" in 22 Dec's Datadog sales ads is not .NET.
+    const body = (/^\.net$/i.test(form) ? '\\.' : '') + parts.join('[\\s./-]{0,2}');
     // + and # are part of the token in C++ and C#, so they must not be
     // treated as a boundary either side.
     const re = new RegExp('(?<![\\p{L}\\p{N}_+#])' + body + '(?![\\p{L}\\p{N}_+#])', 'iu');
