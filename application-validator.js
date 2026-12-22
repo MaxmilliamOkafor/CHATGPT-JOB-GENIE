@@ -68,6 +68,12 @@
     return false;
   }
 
+  // An upload widget's icon fallback ("SVGs not supported by this browser.")
+  // is not a question (Workable, 22 Dec 2026: listed as one to answer).
+  function _noSvgText(t) {
+    return String(t || '').replace(/SVGs? (?:are )?not supported by this browser\.?/gi, ' ').replace(/\s+/g, ' ').trim();
+  }
+
   // ---- resolve a human-readable label for a field ----
   function _findLabel(el) {
     // 1. <label for="id">
@@ -80,15 +86,21 @@
     if (wrap && wrap.textContent.trim()) return wrap.textContent.trim();
     // 3. aria-label / aria-labelledby
     if (el.getAttribute('aria-label')) return el.getAttribute('aria-label').trim();
+    // aria-labelledby can list several ids (Workable: "<label id> <description id>").
     const labelledBy = el.getAttribute('aria-labelledby');
     if (labelledBy) {
-      const ref = (_rootOf(el).getElementById && _rootOf(el).getElementById(labelledBy)) || el.ownerDocument.getElementById(labelledBy);
-      if (ref && ref.textContent.trim()) return ref.textContent.trim();
+      const txt = labelledBy.split(/\s+/).filter(Boolean)
+        .map((id) => (_rootOf(el).getElementById && _rootOf(el).getElementById(id)) || el.ownerDocument.getElementById(id))
+        .filter(Boolean).map((n) => _noSvgText(n.textContent)).filter(Boolean).join(' ');
+      if (txt) return txt;
     }
+    // Workable's upload box carries its field name as data-ui="resume".
+    const ui = el.getAttribute('data-ui');
+    if (el.type === 'file' && ui && /^(resume|cv|cover[_ -]?letter)$/i.test(ui)) return ui.replace(/[_-]/g, ' ').replace(/^./, (c) => c.toUpperCase());
     // 4. preceding label-ish element
     const prev = el.previousElementSibling;
-    if (prev && /label|span|div|p/i.test(prev.tagName) && prev.textContent.trim()) {
-      return prev.textContent.trim().replace(/\s+/g, ' ').slice(0, 300);
+    if (prev && /label|span|div|p/i.test(prev.tagName) && _noSvgText(prev.textContent)) {
+      return _noSvgText(prev.textContent).slice(0, 300);
     }
     // 5. placeholder / name as last resort
     return (el.getAttribute('placeholder') || el.name || el.id || 'Unnamed field').trim();

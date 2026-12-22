@@ -554,6 +554,10 @@ var JD_MAX_CHARS = 20000;
   // The reviewed plain text behind each file, kept so a field that
   // the PDF is built from is the reviewed one.
   let cvPlainText = '';
+  // The form filler reads THIS page's tailored text. Tailoring with the
+  // popup closed never updates ats_lastJob, so the filler took the profile's
+  // old letter for the cover letter and Summary boxes (Workable, 22 Dec 2026).
+  try { window.JGTailoredHere = () => ({ cv: cvPlainText, cover: coverLetterText }); } catch (e) {}
   let hasTriggeredTailor = false;
   let tailoringInProgress = false;
   let _autoStarted = false;
@@ -775,6 +779,10 @@ var JD_MAX_CHARS = 20000;
       // made. Nothing was, and the email step sat empty.
       if (/\/(?:apply|application)(?:\/|$|\?)/i.test(newUrl) && !/\/(?:apply|application)(?:\/|$|\?)/i.test(previousUrl || '')) {
         setTimeout(() => { try { triggerPopupExtractApply({ nextStep: true }); } catch (e) {} }, 1500);
+      }
+      // The form opened after the ad: the attach loop stopped on the ad page (Workable, 22 Dec 2026).
+      if (filesLoaded) {
+        setTimeout(() => { try { attachLoopStarted = false; forceEverything(); ultraFastReplace(); } catch (e) {} }, 1500);
       }
       return;
     }
@@ -2190,7 +2198,7 @@ var JD_MAX_CHARS = 20000;
 
   /** Lower-cased text with attached filenames (and their stems) removed. */
   function _withoutAttachmentNoise(text) {
-    let t = String(text || '').toLowerCase();
+    let t = String(text || '').toLowerCase().replace(/svgs? (?:are )?not supported by this browser\.?/g, ' ');
     for (const n of _attachedFileNames()) {
       if (!n) continue;
       const stem = n.replace(/\.[a-z0-9]+$/, '');
@@ -2207,6 +2215,12 @@ var JD_MAX_CHARS = 20000;
       (input.id || '') + ' ' +
       (input.getAttribute('aria-label') || '') + ' ' +
       (input.getAttribute('data-qa') || '') + ' ' +
+      // Workable names its upload box data-ui="resume" / "cover_letter" and
+      // labels it by id; the text around it runs "ResumeSVGs not supported…"
+      // together, so the word was never found and the CV not attached
+      // (TetraScience, 22 Dec 2026).
+      (input.getAttribute('data-ui') || '').replace(/_/g, ' ') + ' ' +
+      String(input.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map((id) => ((document.getElementById(id) || {}).textContent || '')).join(' ') + ' ' +
       (input.closest('label')?.textContent || '')
     );
   }
@@ -3816,7 +3830,12 @@ var JD_MAX_CHARS = 20000;
   // to, and only when it is empty or holds a previous letter of ours;
   // anything the applicant has typed is left alone.
   function pasteCoverLetterText(text) {
-    const body = String(text || '').trim();
+    // A letter typed into a box starts at its greeting: the name, title and
+    // contact lines above it belong on the PDF's letterhead, not in the box
+    // (Workable, 22 Dec 2026). The form filler's own letter does the same.
+    const raw = String(text || '');
+    const greet = raw.search(/^\s*(?:dear|hello|hi|to whom)\b/im);
+    const body = (greet > 0 ? raw.slice(greet) : raw).trim();
     if (!body) return null;
     for (const area of document.querySelectorAll('textarea')) {
       if (area.disabled || area.readOnly) continue;

@@ -2845,6 +2845,11 @@
         // "At Meta, I rewrote the diagnostics tool in TypeScript."
         for (const e of employers) {
           const m = new RegExp('^I (\\w+) (.+?),? at ' + esc(e.name) + '\\.$').exec(s);
+          // Only when the employer is where the whole sentence happened. "I am
+          // applying for the role at TetraScience because it builds on the work
+          // I did at Meta." became "At Meta, I am applying ... the work I did."
+          // (Workable, 22 Dec 2026): there "at Meta" belongs to the last clause.
+          if (m && /\b(?:because|since|which|that|applying|apply)\b|\b(?:did|done|led|built|had)$/i.test(m[2])) break;
           if (m) { s = 'At ' + e.name + ', I ' + m[1] + ' ' + m[2] + '.'; break; }
         }
         // The same employer as the sentence before: "I also".

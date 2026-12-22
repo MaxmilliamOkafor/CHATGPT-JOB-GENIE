@@ -91,8 +91,19 @@
         const onPage = title.length > 3 && (String(document.title || '') + ' ' + String((document.body && document.body.innerText) || '').slice(0, 4000)).toLowerCase().includes(title);
         if (onPage && s.coverLetterText) profile._coverLetter = s.coverLetterText;
       } catch (e) {}
+      // This page's own tailoring wins: it is this job's, whatever the popup last saw.
+      try {
+        const here = window.JGTailoredHere && window.JGTailoredHere();
+        if (here && here.cover) profile._coverLetter = here.cover;
+        if (here && here.cv && !profile._docText) profile._docText = here.cv;
+      } catch (e) {}
       if (!enabled) return { success: false, reason: 'autofill-disabled', filledCount: 0 };
-      const result = await core.fillContainer(document, profile, {shouldContinue: () => enabled && !(window.JGLazy && window.JGLazy.running())});
+      // "Submit for me" on: the required privacy/consent box is ticked too, or
+      // the submit is refused (Workable, TetraScience, 22 Dec 2026). Never a
+      // marketing opt-in: fillContainer ticks only affirmative consent boxes.
+      let submitForMe = false;
+      try { const a = await chrome.storage.local.get(['jg_auto_submit']); submitForMe = !!(a && a.jg_auto_submit !== false); } catch (e) {}
+      const result = await core.fillContainer(document, profile, {allowConsent: submitForMe, shouldContinue: () => enabled && !(window.JGLazy && window.JGLazy.running())});
       const validation = window.ApplicationValidator?.checkRequiredFields();
       // What your profile could not answer is outlined and listed.
       if (enabled && validation && validation.missing && validation.missing.length) { try { window.JGFieldGuide?.show(); } catch (e) {} }
