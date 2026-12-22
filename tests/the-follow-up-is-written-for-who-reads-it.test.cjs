@@ -31,6 +31,7 @@ t('nothing relevant and no figure: no proof line', F.bestProof('PROFESSIONAL EXP
 
 const base = { contactName: 'Jane Doe', contactEmail: 'jane@acme.com', email: 'jane@acme.com', title: 'Cloud Engineer', company: 'Acme', jobId: '4012',
   referenceBlock: 'Job title: Cloud Engineer\nJob ID: 4012', attachmentNames: ['cv.pdf', 'cl.pdf'], myName: 'Maxmilliam Okafor', myEmail: 'maxokafordev@gmail.com',
+  myPhone: '+353 87 426 1508', myLinkedin: 'https://www.linkedin.com/in/maxokafor/',
   proofLine: p1.line, proofKeywords: p1.keywords };
 const rec = F.renderBlock(smart.body, F.buildTokens({ ...base, contactRole: 'recruiter' }));
 const hm = F.renderBlock(smart.body, F.buildTokens({ ...base, contactRole: 'hiring-manager' }));

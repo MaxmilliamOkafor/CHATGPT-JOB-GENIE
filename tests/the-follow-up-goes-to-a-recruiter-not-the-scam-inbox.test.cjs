@@ -67,7 +67,8 @@ for (const id of ['standard', 'smart']) {
 (async () => {
   store = { followup_templates: [{ id: 'standard', builtIn: true, name: 'Standard follow-up (recommended)', subject: 's', body: 'Kind regards,\n\nMaxmilliam\n+353 87 426 1508' }], followup_active_template: 'standard', followup_default_standard_v3: true, followup_default_smart_v1: true };
   const r = await F.listTemplates();
-  t('a saved, unedited Standard takes the full name too', /\nMaxmilliam Okafor\n/.test(r.templates.find((x) => x.id === 'standard').body), r.templates.find((x) => x.id === 'standard').body.slice(-120));
+  // The name now comes from the profile ({{my_name}}), which renders to the full name above.
+t('a saved, unedited Standard takes the full name too', r.templates.find((x) => x.id === 'standard').body === F.BUILT_IN_TEMPLATES.find((x) => x.id === 'standard').body && /\{\{my_name\}\}/.test(r.templates.find((x) => x.id === 'standard').body), r.templates.find((x) => x.id === 'standard').body.slice(-120));
   console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
   process.exit(FAIL ? 1 : 0);
 })();

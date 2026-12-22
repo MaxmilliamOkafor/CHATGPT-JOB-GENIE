@@ -26,7 +26,7 @@ const WANT = [
   'Details to locate my application:',
   'Job title: Engineering Manager',
   '',
-  'I submitted my application through the careers page using the email ID: (maxokafordev@gmail.com).',
+  'I submitted my application through the careers page with the email address maxokafordev@gmail.com.',
   '',
   'I have attached my CV and cover letter for convenience.',
   '',
@@ -40,6 +40,13 @@ const WANT = [
   'https://www.linkedin.com/in/maxokafor/',
 ].join('\n');
 t('  renders to the owner\'s text exactly', out === WANT, '\n' + out);
+// No one's address is written into the template: it comes from the profile.
+t('  the template holds no email address of its own', !/@/.test(std.body.replace(/\{\{[a-z_]+\}\}/g, '')), std.body);
+const smartT = F.BUILT_IN_TEMPLATES.find((x) => x.id === 'smart');
+t('  ...nor does Smart', !/@|maxokafor|426 1508/i.test(smartT.body), smartT.body);
+const other = F.renderBlock(std.body, Object.assign({}, F.buildTokens({ contactName: '', email: 'c@x.com', title: 'EM', company: 'G', referenceBlock: 'Job title: EM', attachmentNames: [],
+  myName: 'Alex Example', myEmail: 'alex@example.com', myPhone: '+44 7700 900123', myLinkedin: 'https://www.linkedin.com/in/alex-example', headline: 'an engineer' })));
+t('  another profile gets its own address and sign-off', /email address alex@example\.com\./.test(other) && /Alex Example\n\+44 7700 900123\nalex@example\.com/.test(other) && !/maxokafor/i.test(other), other);
 t('  and never claims an attachment that is not there',
   !/attached my CV/.test(F.renderBlock(std.body, Object.assign({}, tokens, { attachment_note: '' }))), '');
 (async () => {

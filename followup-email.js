@@ -56,7 +56,7 @@
       name: 'Standard follow-up (recommended)',
       builtIn: true,
       subject: 'Application submitted - {{job_title}}{{job_id_suffix}}',
-      // The owner's template, word for word.
+      // The owner's template; their details come from the profile.
       body: [
         'Dear {{greeting_name}},',
         '',
@@ -65,7 +65,7 @@
         'Details to locate my application:',
         '{{reference_block}}',
         '',
-        'I submitted my application through the careers page using the email ID: (maxokafordev@gmail.com).',
+        'I submitted my application through the careers page with the email address {{my_email}}.',
         '',
         // Prints "I have attached my CV and cover letter for convenience."
         // when both are attached, and nothing when they are not, so the
@@ -74,12 +74,14 @@
         '',
         'I am {{headline}}, and I would be glad to walk through how that maps to what the team needs. Happy to send anything further that would be useful.',
         '',
+        // The sign-off comes from the profile, so the note is right for
+        // whoever's details are saved and no address is written into code.
         'Kind regards,',
         '',
-        'Maxmilliam Okafor',
-        '+353 87 426 1508',
-        'maxokafordev@gmail.com',
-        'https://www.linkedin.com/in/maxokafor/',
+        '{{my_name}}',
+        '{{my_phone}}',
+        '{{my_email}}',
+        '{{my_linkedin}}',
       ].join('\n'),
     },
     {
@@ -149,10 +151,10 @@
       '',
       'Kind regards,',
       '',
-      'Maxmilliam Okafor',
-      '+353 87 426 1508',
-      'maxokafordev@gmail.com',
-      'https://www.linkedin.com/in/maxokafor/',
+      '{{my_name}}',
+      '{{my_phone}}',
+      '{{my_email}}',
+      '{{my_linkedin}}',
     ].join('\n'),
   });
 
