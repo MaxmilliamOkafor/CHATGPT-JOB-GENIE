@@ -223,6 +223,7 @@ function Upload({ aid, label, files, set }) {
 
 /* ---------------- pages ---------------- */
 
+const SF = location.search.includes("sf=1");
 const PLAIN_DIALOG = location.hostname.startsWith("initech.");
 function JobPage({ onApply }) {
   const [modal, setModal] = useState(false);
@@ -425,8 +426,9 @@ function Wizard({ data, setData, step, setStep, files, setFiles, onSubmit }) {
     () => [
       h(
         "section",
-        { key: "work", "data-automation-id": "workExperienceSection" },
-        h("h3", null, "Work Experience"),
+        // ?sf=1: Salesforce's My Experience (24 Dec 2026): "Work History", degree codes, ten skills
+        SF ? { key: "work", role: "group" } : { key: "work", "data-automation-id": "workExperienceSection" },
+        h("h3", null, SF ? "Work History (Optional)" : "Work Experience"),
         work.map((w, i) =>
           h(
             "div",
@@ -453,7 +455,7 @@ function Wizard({ data, setData, step, setStep, files, setFiles, onSubmit }) {
             "div",
             { key: e.k, "data-automation-id": `education-${i + 1}`, role: "group" },
             h(Text, { aid: "schoolName", inputAid: "school", label: t("School or University"), required: true, value: e.school, set: setEdu(i, "school") }),
-            h(Dropdown, { aid: "degree", label: t("Degree"), options: ["Bachelor's Degree", "Master's Degree", "Doctorate"].map(t), value: e.degree, set: setEdu(i, "degree") }),
+            h(Dropdown, { aid: "degree", label: t("Degree"), options: SF ? ["GED", "HS", "AA", "BA", "BS", "MA", "MS", "MAS", "MBA", "JD", "MD", "PhD"] : ["Bachelor's Degree", "Master's Degree", "Doctorate"].map(t), value: e.degree, set: setEdu(i, "degree") }),
             h(Multi, { aid: "fieldOfStudy", label: t("Field of Study"), options: ["Computer Science", "Mathematics", "Physics"].map(t), value: e.field, set: setEdu(i, "field"), single: true }),
             h(DateF, { aid: "firstYearAttended", label: t("From"), value: e.start, set: setEdu(i, "start"), parts: ["y"] }),
             h(DateF, { aid: "lastYearAttended", label: t("To (Actual or Expected)"), value: e.end, set: setEdu(i, "end"), parts: ["y"] })
@@ -461,7 +463,7 @@ function Wizard({ data, setData, step, setStep, files, setFiles, onSubmit }) {
         ),
         h("button", { type: "button", "data-automation-id": "add-button", onClick: () => setData((p) => ({ ...p, edu: [...p.edu, { k: nextId() }] })) }, t(edu.length ? "Add Another" : "Add"))
       ),
-      h(Multi, { key: "skills", aid: "skills", label: t("Type to Add Skills"), options: ["Python (Programming Language)", "Python IDLE", "TypeScript", "Amazon Web Services (AWS)", "PostgreSQL", "REST APIs", "Kubernetes", "Java"].map(t), value: d.skills, set: set("skills") }),
+      h("div", { key: "skillsBox", role: "group" }, SF && h("p", null, "Add up to 3 hard and/or soft skills that highlight your professional abilities."), h(Multi, { key: "skills", aid: "skills", label: t("Type to Add Skills"), options: ["Python (Programming Language)", "Python IDLE", "TypeScript", "Amazon Web Services (AWS)", "PostgreSQL", "REST APIs", "Kubernetes", "Java"].map(t), value: d.skills, set: set("skills") })),
       // ?plainup=1: a plain "Attachments" drop zone with no resume label (NTT, 15 Dec 2026)
       location.search.includes("plainup=1")
         ? h(Upload, { key: "res", aid: "attachments", label: "Attachments", files, set: setFiles })
