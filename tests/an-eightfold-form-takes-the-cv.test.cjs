@@ -97,6 +97,11 @@ console.log('THE SAME ACHIEVEMENT ONCE (third Vodafone run)');
   t('  one employer at a time: Accenture, then Solim Health', /Accenture[^]*I also transitioned[^]*At Solim Health[^]*I also defined/.test(para) && (para.match(/At Accenture|at Accenture/g) || []).length === 1, para);
   const L = fs.readFileSync(path.join(L24, 'wr-letter.txt'), 'utf8');
   const r2 = P.lastChecks(fs.readFileSync(path.join(L24, 'wr-cv.txt'), 'utf8'), L, { posting: fs.readFileSync(path.join(L24, 'wr-jd.txt'), 'utf8'), company: 'WRITER', profileText: prof, showCertifications: false, signOff: 'Warm regards,' });
+  // Fourth run: two retellings of the backend bullet. The echo goes before
+  // any bullet is restored, so the restore cannot make a second one.
+  const r4 = P.lastChecks(fs.readFileSync(path.join(FX, 'vf4-cv.txt'), 'utf8'), fs.readFileSync(path.join(FX, 'vf4-letter.txt'), 'utf8'),
+    { posting: fs.readFileSync(path.join(FX, 'vf-jd.txt'), 'utf8'), company: 'Vodafone', profileText: prof, showCertifications: false, signOff: 'Warm regards,' });
+  t('  Meta: one backend-services bullet, not two', (r4.cv.match(/backend services/g) || []).length === 1, r4.cv.split('\n').filter((x) => /backend services/.test(x)).join(' | '));
   t('  WRITER: no bullet dropped as an echo', !r2.changes.some((c) => /achievement once|vaguer copy/.test(c)), r2.changes.join('; '));
 }
 console.log('A RESTORED BULLET CARRIES NO TAGS AND KEEPS THE LENGTH RULE');

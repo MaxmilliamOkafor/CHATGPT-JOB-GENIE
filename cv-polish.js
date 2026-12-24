@@ -6065,6 +6065,50 @@ const JF_THEMES = [
       });
       return final2.length ? m[1] + final2.join(', ') : '';
     }).filter((x, n, a) => !(x === '' && n > 0 && /SKILL/.test(sectionAt[n] || '') && a[n - 1] === ''));
+    const echoes = [];
+    // 2b. THE SAME ACHIEVEMENT TOLD TWICE IN ONE ROLE (Vodafone, 24 Dec
+    // 2026): "Designed AI systems for early dementia detection, improving
+    // clinical intervention..." beside "Designed and delivered artificial
+    // intelligence and natural language processing systems for a dementia
+    // detection product..."; "Led incident response efforts, creating
+    // documentation..." beside "Held primary on-call responsibility...,
+    // wrote the incident response documentation...". Words compared by
+    // their stem, AI and NLP spelled out; the vaguer one goes -- the one
+    // without figures, else the shorter.
+    {
+      const BUL = /^\s*[-•●▪◦*]\s+/;
+      const STOP2 = /^(?:the|and|for|with|that|this|from|into|their|them|they|our|your|was|were|are|has|had|have|been|its|which|who|each|over|across|than|then|also|more|most|such|only|every|all|so|but|through|using|while|within)$/;
+      const SPELL = { ai: 'artificial intelligence', nlp: 'natural language processing', ml: 'machine learning', ci: 'continuous integration', cd: 'continuous delivery' };
+      const stems = (b) => new Set(b.replace(BUL, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/)
+        .map((w) => SPELL[w] || w).join(' ').split(/\s+/)
+        .filter((w) => w.length >= 3 && !STOP2.test(w)).map((w) => w.slice(0, 6)));
+      const roles = [];
+      let cur = null;
+      lines.forEach((x, n) => {
+        if (BUL.test(x)) { if (!cur) { cur = []; roles.push(cur); } cur.push(n); }
+        else if (x.trim()) cur = null;
+      });
+      const drop2 = new Set();
+      roles.forEach((idx) => {
+        for (let i = 0; i < idx.length; i++) for (let j = i + 1; j < idx.length; j++) {
+          const a = idx[i], b = idx[j];
+          if (drop2.has(a) || drop2.has(b)) continue;
+          const A = stems(lines[a]), B = stems(lines[b]);
+          let k = 0; A.forEach((w) => { if (B.has(w)) k++; });
+          const small = Math.min(A.size, B.size);
+          if (small < 6 || k < 4 || k / small < 0.4) continue;
+          const figs = (x) => (x.match(/\d/g) || []).length;
+          const fa = figs(lines[a]), fb = figs(lines[b]);
+          // Only an echo: two bullets that both carry figures are two results.
+          if (fa && fb) continue;
+          const loser = fa !== fb ? (fa > fb ? b : a) : (lines[a].length >= lines[b].length ? b : a);
+          drop2.add(loser);
+          echoes.push(lines[loser].replace(BUL, '').trim());
+          changes.push('one achievement once: ' + lines[loser].replace(BUL, '').slice(0, 50));
+        }
+      });
+      if (drop2.size) lines = lines.filter((x, n) => !drop2.has(n));
+    }
     // 1b. A LOOSER RETELLING OF ONE OF YOUR BULLETS GOES BACK TO YOURS
     // (Vodafone, 24 Dec 2026). The writer turned "Led the security
     // architecture for a regulated financial services client, covering
@@ -6161,50 +6205,6 @@ const JF_THEMES = [
         }
       }
       if (drop.size) lines = lines.filter((x, n) => !drop.has(n));
-    }
-    const echoes = [];
-    // 2b. THE SAME ACHIEVEMENT TOLD TWICE IN ONE ROLE (Vodafone, 24 Dec
-    // 2026): "Designed AI systems for early dementia detection, improving
-    // clinical intervention..." beside "Designed and delivered artificial
-    // intelligence and natural language processing systems for a dementia
-    // detection product..."; "Led incident response efforts, creating
-    // documentation..." beside "Held primary on-call responsibility...,
-    // wrote the incident response documentation...". Words compared by
-    // their stem, AI and NLP spelled out; the vaguer one goes -- the one
-    // without figures, else the shorter.
-    {
-      const BUL = /^\s*[-•●▪◦*]\s+/;
-      const STOP2 = /^(?:the|and|for|with|that|this|from|into|their|them|they|our|your|was|were|are|has|had|have|been|its|which|who|each|over|across|than|then|also|more|most|such|only|every|all|so|but|through|using|while|within)$/;
-      const SPELL = { ai: 'artificial intelligence', nlp: 'natural language processing', ml: 'machine learning', ci: 'continuous integration', cd: 'continuous delivery' };
-      const stems = (b) => new Set(b.replace(BUL, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/)
-        .map((w) => SPELL[w] || w).join(' ').split(/\s+/)
-        .filter((w) => w.length >= 3 && !STOP2.test(w)).map((w) => w.slice(0, 6)));
-      const roles = [];
-      let cur = null;
-      lines.forEach((x, n) => {
-        if (BUL.test(x)) { if (!cur) { cur = []; roles.push(cur); } cur.push(n); }
-        else if (x.trim()) cur = null;
-      });
-      const drop2 = new Set();
-      roles.forEach((idx) => {
-        for (let i = 0; i < idx.length; i++) for (let j = i + 1; j < idx.length; j++) {
-          const a = idx[i], b = idx[j];
-          if (drop2.has(a) || drop2.has(b)) continue;
-          const A = stems(lines[a]), B = stems(lines[b]);
-          let k = 0; A.forEach((w) => { if (B.has(w)) k++; });
-          const small = Math.min(A.size, B.size);
-          if (small < 6 || k < 4 || k / small < 0.4) continue;
-          const figs = (x) => (x.match(/\d/g) || []).length;
-          const fa = figs(lines[a]), fb = figs(lines[b]);
-          // Only an echo: two bullets that both carry figures are two results.
-          if (fa && fb) continue;
-          const loser = fa !== fb ? (fa > fb ? b : a) : (lines[a].length >= lines[b].length ? b : a);
-          drop2.add(loser);
-          echoes.push(lines[loser].replace(BUL, '').trim());
-          changes.push('one achievement once: ' + lines[loser].replace(BUL, '').slice(0, 50));
-        }
-      });
-      if (drop2.size) lines = lines.filter((x, n) => !drop2.has(n));
     }
     // 3. Certifications only when your profile keeps them.
     if (o.showCertifications === false) {
