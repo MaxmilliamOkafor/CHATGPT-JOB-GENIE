@@ -1,0 +1,19 @@
+Maxmilliam Okafor
+Data Engineer
+Dublin, Ireland | maxokafordev@gmail.com | +353 87 426 1508
+https://www.linkedin.com/in/maxokafor/ | https://maxmilliamlabs-ai.web.app/
+
+Dear ElevenLabs team,
+
+I am applying for the Data Engineer role at ElevenLabs because it centres on data pipelines, infrastructure as code and airflow, the work I have been doing in my recent roles.
+
+In my current role at Meta, I rebuilt the PySpark and Presto pipeline behind impression reporting, cutting the overnight run from 6 hours to under one so the data is ready before the reporting team's deadline rather than after it. I also raised automated test coverage with pytest and added build pipeline checks that block unsafe database queries before release, ending routine production rollbacks.
+
+Previously, at Citi, I automated the daily regulatory data feed using Airflow and SQL Server after 3 late submissions in a single year, and it met every deadline thereafter. At Accenture, I authored the Terraform modules and Helm charts the client continues to operate, reducing environment provisioning from a multi-week request to a single automated pipeline run.
+
+The role is built around AI: at Solim Health, I built the AI speech analysis pipeline with AWS Transcribe and NLTK, converting recorded patient conversations into the language measures clinicians assess, with better accuracy than the manual scoring it replaced. It also calls for Python: at Citi, I rebuilt the credit risk reporting suite in SQL and Python for a consumer lending portfolio, replacing 4 conflicting sources with a single agreed set of exposure figures used daily by risk and finance.
+
+As an EU citizen, I have the right to work in Ireland without visa sponsorship. I would welcome the opportunity to discuss how I can contribute.
+
+Sincerely,
+Maxmilliam Okafor

@@ -1887,6 +1887,21 @@ class ATSTailor {
             if (lw.notes.length) console.log('[ATS Tailor] last word on facts:', lw.notes.join('; '));
           } catch (e) { console.warn('[ATS Tailor] last word on facts skipped:', e && e.message); }
         }
+        // The same last checks the page runs when it tailors on its own
+        // (24 Dec 2026): employer and owner out of Skills, no tool the ad
+        // never asks for, one bullet and one skill once, Certifications as
+        // your profile says, your own sign-off.
+        if (CvPolish.lastChecks && (g.cv || g.coverLetter)) {
+          try {
+            const lc = CvPolish.lastChecks(g.cv || '', g.coverLetter || '', {
+              posting: jdText, company: this._employerName(), profileText: profileText.length > 200 ? profileText : '',
+              showCertifications: CvPolish.certificationsShown ? CvPolish.certificationsShown(p) : undefined,
+              signOff: CvPolish.ownSignOff ? CvPolish.ownSignOff(p.cover_letter || '') : '' });
+            if (g.cv) g.cv = lc.cv;
+            if (g.coverLetter) g.coverLetter = lc.letter;
+            if (lc.changes.length) console.log('[ATS Tailor] last checks:', lc.changes.join('; '));
+          } catch (e) { console.warn('[ATS Tailor] last checks skipped:', e && e.message); }
+        }
       } catch (e) { console.warn('[ATS Tailor] polish failed (documents unchanged):', e && e.message); }
     }
     // NOTHING THE AD WHISPERED REACHES THE EMPLOYER (14 Dec 2026). The ad
@@ -10585,6 +10600,8 @@ class ATSTailor {
       } catch (e) { this._openingStory = null; }
       const keywordEvidencePlan = this.buildKeywordEvidencePlan(keywords, p);
       let reqLimit = 200;
+      let compactAd = false;
+      const adFull = this.safeJobDescription();
       const sendTailor = () => {
       const tailorController = new AbortController();
       // FOUR MINUTES. The tailoring runs several AI passes (the CV, the
@@ -10608,8 +10625,11 @@ class ATSTailor {
           jobTitle: this.currentJob.title || '',
           company: this.currentJob.company || '',
           location: this.currentJob.location || '',
-          // Instruction-shaped lines stripped: the posting is data.
-          description: this.safeJobDescription(),
+          // Instruction-shaped lines stripped: the posting is data. A long
+          // ad the hosted step could not finish goes again as its
+          // requirements (Vanta, 24 Dec 2026).
+          description: compactAd && window.JDRequirements && window.JDRequirements.compactPosting
+            ? window.JDRequirements.compactPosting(adFull, 6000) : adFull,
           // Job-derived city sent explicitly so the server's smartLocation
           // uses it as Priority 1 (deterministic) instead of re-extracting
           // from raw text. NEVER the profile fallback - that would pin every
@@ -10693,6 +10713,16 @@ class ATSTailor {
       }, 1000);
       try {
         response = await sendTailor();
+        // THE SERVICE RAN OUT OF ROOM ON A LONG AD (Vanta, 24 Dec 2026): 546,
+        // or with keep-alive a body of spaces only. Sending the same ad again
+        // fails the same way; its requirements alone go through.
+        const longAd = String(adFull || '').length > 6000;
+        if (longAd && (response.status === 546 || (response.ok && !String(await response.clone().text().catch(() => 'x')).trim()))) {
+          console.warn('[ATS Tailor] The tailoring service stopped on this long ad; sending its requirements only.');
+          updateProgress(37, 'This ad is long: tailoring from its requirements...');
+          compactAd = true;
+          response = await sendTailor();
+        }
         // A timeout or a gateway that dropped the request: tried once more.
         if ([0, 502, 503, 504, 546].includes(response.status) && Date.now() - tailorStarted < 90000) {
           console.warn('[ATS Tailor] tailoring service answered ' + response.status + '; trying once more');
@@ -15082,6 +15112,19 @@ function extractJobInfoFromPageInjected() {
     result.location = result.location.replace(/\s+/g, ' ').trim().substring(0, 100);
     result.description = result.description.replace(/\s+/g, ' ').trim().substring(0, 15000);
 
+    // A remote role is not a move (JumpCloud, Lever, 24 Dec 2026): the
+    // place is kept for the forms, and the remote reading travels beside
+    // it for the CV header, so it never says "Relocating to Manchester".
+    {
+      let remoteHere = /\b(?:remote|work\s*from\s*home|wfh|fully\s*remote)\b/i.test(result.location);
+      if (!remoteHere) {
+        try {
+          remoteHere = Array.from(document.querySelectorAll('.workplaceTypes, [class*="workplaceType"], [class*="workplace-type"], [data-qa*="workplace"]'))
+            .some((e) => /^\s*(?:fully\s+)?remote\b/i.test(e.textContent || ''));
+        } catch (e) {}
+      }
+      result.rawLocation = remoteHere && !/\bremote\b/i.test(result.location) ? (result.location ? result.location + ' - Remote' : 'Remote') : result.location;
+    }
     // Strip "Remote" from location
     result.location = result.location
       .replace(/\b(remote|work\s*from\s*home|wfh|virtual|fully\s*remote)\b/gi, '')

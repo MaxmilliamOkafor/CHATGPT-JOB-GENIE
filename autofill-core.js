@@ -651,8 +651,13 @@
     // and a country that is not detected falls through to the local
     // default -- which is the exact wrong answer this function exists
     // to prevent.
+    // "Northern Ireland" is the United Kingdom, not Ireland: "Do you
+    // currently live in the United Kingdom (England, Wales, Northern
+    // Ireland, and/or Scotland)?" was answered Yes for a Dublin address
+    // (JumpCloud on Lever, 24 Dec 2026).
     const l = ' ' + String(question || '').toLowerCase()
-      .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+      .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim()
+      .replace(/\bnorth(?:ern)? ireland\b/g, 'united kingdom') + ' ';
     for (const iso of Object.keys(ISO2_NAMES)) {
       const name = ISO2_NAMES[iso].toLowerCase();
       if (l.indexOf(' ' + name + ' ') !== -1) return iso;
@@ -2176,6 +2181,14 @@
     // Your own saved answer always wins.
     const saved = _pref(_savedAnswer(P, question), '');
     if (saved) return saved;
+    // A remote job's basics: "Do you have consistent internet access?",
+    // "…access to power/electricity?", "…phone/mobile/cellular access"
+    // (JumpCloud on Lever, 24 Dec 2026, all left blank). Yes, unless your
+    // profile says otherwise.
+    if (/^(?:do|will) you (?:have|currently have)\b/.test(l) && /\b(?:internet|broadband|wi ?fi|power|electricity|phone|mobile|cellular|computer|laptop)\b/.test(l)
+        && /\b(?:access|connection|connectivity|reliable|consistent|stable)\b/.test(l) && !/\b(?:own|provide your own|company)\b.{0,20}\b(?:equipment|vehicle|car)\b|\bvehicle|\bcar\b/.test(l)) {
+      return _pref(P.remote_setup, 'Yes');
+    }
     // "Will you require a reasonable accommodation to complete the hiring
     // process, which may include in-person interviews?" was read as working
     // in person and answered Yes (Match Group, 24 Dec 2026).
@@ -3579,6 +3592,15 @@
           const same = list.filter((o) => optText(o).toLowerCase().startsWith(head));
           const home = ctry ? same.filter((o) => optText(o).toLowerCase().includes(ctry)) : [];
           if (home.length) return home[0];
+          // A place that is not yours is never picked to fill the box:
+          // Ashby's suggestions put "Lucan Heights" in Cohere's Location and
+          // "Lucan, Dublin" in ElevenLabs' (24 Dec 2026). With no option
+          // for your city in your country, the box waits for more letters
+          // or for you.
+          if (!/^(?:yes|no)$/i.test(String(value).trim())) {
+            if (same.length && !ctry) return same[0];
+            return null;
+          }
         }
         if (!question) return null;
         const texts = list.map(optText);
@@ -3604,7 +3626,7 @@
         // needs a few letters. The answer's first word is enough to bring
         // up its options without filtering out a longer wording of it.
         if (!typed && isInput && value && Date.now() > deadline - 1900) {
-          const probe = /^(yes|no)$/i.test(value) ? value : String(value).split(/\s+/)[0];
+          const probe = /^(yes|no)$/i.test(value) ? value : (String(value).split(/\s+/)[0].replace(/[,;:.]+$/, '') || String(value).split(/\s+/)[0]);
           setValue(el, probe);
           el.dispatchEvent(new KeyboardEvent('keydown', { key: probe.slice(-1), bubbles: true }));
           el.dispatchEvent(new KeyboardEvent('keyup', { key: probe.slice(-1), bubbles: true }));
@@ -4395,7 +4417,7 @@
   global.AutofillCore = {
     __jg: true,
     labelFor, optionTextFor, questionFor, answerFor, yesNoFor, isYesNoOptions, fillContainer, loadProfile, isToggleOn, DEFAULT_ON,
-    authorisedCountries, countryInQuestion, authorisedForQuestion, _citizenshipCodes, deepQueryAll, isForeignUi, isTrapField,
+    authorisedCountries, countryInQuestion, jobCountry, authorisedForQuestion, _citizenshipCodes, deepQueryAll, isForeignUi, isTrapField,
     normaliseProfile, _fieldOfStudy, _degreeLevel,
     setValue, valueFitsField, fillSelect, fillRadioGroup, fillCustomDropdown, chooseOption, HOW_HEARD, _fieldFallbacks, _FIELD_Q,
     payAnswer: (question, p) => payAnswer(question, p), pay: (question, p) => _PAY.forQuestion(question, normaliseProfile(p || {})), payRangeOk: (question, p) => _PAY.rangeOk(question, normaliseProfile(p || {})), localCurrency: (place) => _PAY.localCurrency(place),

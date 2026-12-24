@@ -1,0 +1,18 @@
+Maxmilliam Okafor
+Senior Solutions Architect
+Dublin, Ireland  |  maxokafordev@gmail.com  |  +353 87 426 1508
+https://www.linkedin.com/in/maxokafor/
+
+Dear Fin team,
+
+I am applying for the Senior Solutions Architect role at Fin because it builds on the work I did at Meta.
+
+At Meta, I rebuilt the PySpark and Presto pipeline behind impression reporting, cutting the overnight run from 6 hours to under one so the data is ready before the reporting team's deadline rather than after it. I also rewrote the internal campaign diagnostics tool in React, TypeScript and GraphQL. It had been slow enough that sales engineers raised tickets rather than use it, and the rewrite cleared most of that queue.
+
+Previously, at Accenture, I replaced Jenkins with GitHub Actions and ArgoCD in collaboration with 4 delivery teams and introduced Go based deployment tooling, taking the client from a release every 2 weeks to daily deployment. I also authored Terraform modules and streamlined environment provisioning processes, enhancing deployment speed.
+
+With hands-on experience in Go, I can take on this work at Fin from the start. As an EU citizen, I have the right to work in Ireland without visa sponsorship. I am available for a call whenever suits you.
+
+Kind regards,
+
+Maxmilliam Okafor

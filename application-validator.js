@@ -102,8 +102,26 @@
     if (prev && /label|span|div|p/i.test(prev.tagName) && _noSvgText(prev.textContent)) {
       return _noSvgText(prev.textContent).slice(0, 300);
     }
-    // 5. placeholder / name as last resort
-    return (el.getAttribute('placeholder') || el.name || el.id || 'Unnamed field').trim();
+    // 5. The question of the field's group, as the filler reads it: Lever
+    // puts it in .application-label beside the field, and the list of
+    // questions showed "cards[7a3724c7…][field1]" (JumpCloud, 24 Dec 2026).
+    try {
+      const lq = el.closest && el.closest('.application-question, [class*="application-question"]');
+      const lt = lq && lq.querySelector('.application-label, [class*="application-label"]');
+      const t0 = lt && _noSvgText(lt.textContent).replace(/\s*[✱*]\s*$/, '').trim();
+      if (t0) return t0.slice(0, 300);
+      const core = (typeof AutofillCore !== 'undefined' && AutofillCore) || (typeof window !== 'undefined' && window.AutofillCore);
+      if (core) {
+        const t = /^(?:radio|checkbox)$/i.test(el.type || '') ? core.questionFor(el) : core.labelFor(el);
+        if (t && t !== el.name && t !== el.id && !/^[\w-]+\[[^\]]*\](?:\[[^\]]*\])*$/.test(t)) return _noSvgText(t).slice(0, 300);
+      }
+    } catch (e) {}
+    // 6. placeholder / name as last resort; never a raw field code.
+    const ph = (el.getAttribute('placeholder') || '').trim();
+    if (ph) return ph;
+    const nm = String(el.name || el.id || '').trim();
+    if (!nm || /^[\w-]+\[[^\]]*\](?:\[[^\]]*\])*$/.test(nm) || /^[0-9a-f-]{16,}$/i.test(nm)) return 'Unnamed question';
+    return nm;
   }
 
   // ---- React/custom-widget awareness -------------------------------
@@ -225,7 +243,7 @@
     return `${report.missing.length === 1 ? '1 required field is' : report.missing.length + ' required fields are'} still empty: ${names}${more}.`;
   }
 
-  global.ApplicationValidator = { checkRequiredFields, missingElements, summarise };
+  global.ApplicationValidator = { checkRequiredFields, missingElements, summarise, labelOf: _findLabel };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = global.ApplicationValidator;
   }

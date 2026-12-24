@@ -1,0 +1,421 @@
+{
+ "first_name": "Maxmilliam",
+ "last_name": "Okafor",
+ "city": "Dublin",
+ "country": "Ireland",
+ "address": "21 Mount Andrew Crescent, Lucan",
+ "citizenship": "EU Citizen",
+ "work_authorized_countries": [
+  "IE",
+  "AT",
+  "BE",
+  "BG",
+  "HR",
+  "CY",
+  "CZ",
+  "DK",
+  "EE",
+  "FI",
+  "FR",
+  "DE",
+  "GR",
+  "HU",
+  "IS",
+  "IT",
+  "LV",
+  "LI",
+  "LT",
+  "LU",
+  "MT",
+  "NL",
+  "NO",
+  "PL",
+  "PT",
+  "RO",
+  "SK",
+  "SI",
+  "ES",
+  "SE",
+  "GB",
+  "US",
+  "CA",
+  "CH"
+ ],
+ "authorized_countries": [
+  "United Kingdom",
+  "United States",
+  "United Arab Emirates",
+  "Turkey",
+  "Thailand",
+  "Tanzania",
+  "Switzerland",
+  "Sweden",
+  "Spain",
+  "South Africa",
+  "Singapore",
+  "Saudi Arabia",
+  "Serbia",
+  "Saint Lucia",
+  "Qatar",
+  "Portugal",
+  "Norway",
+  "New Zealand",
+  "Netherlands",
+  "Morocco",
+  "Mexico",
+  "Moldova",
+  "Monaco",
+  "Malta",
+  "Maldives",
+  "Luxembourg",
+  "Ireland",
+  "Japan",
+  "Italy",
+  "Iceland",
+  "Hong Kong",
+  "Hungary",
+  "Grenada",
+  "Greece",
+  "Germany",
+  "Georgia",
+  "France",
+  "Denmark",
+  "Croatia",
+  "Canada",
+  "Cape Verde",
+  "Belgium",
+  "Austria",
+  "Australia",
+  "Czech Republic",
+  "Cyprus"
+ ],
+ "notice_period": "1 month",
+ "certifications_hidden": true,
+ "skills": [
+  {
+   "category": "technical",
+   "name": "Python",
+   "years": 8
+  },
+  {
+   "category": "technical",
+   "name": "Java",
+   "years": 8
+  },
+  {
+   "category": "technical",
+   "name": "TypeScript",
+   "years": 8
+  },
+  {
+   "category": "technical",
+   "name": "C++",
+   "years": 7
+  },
+  {
+   "category": "technical",
+   "name": "SQL",
+   "years": 8
+  },
+  {
+   "category": "technical",
+   "name": "Node.js",
+   "years": 8
+  },
+  {
+   "category": "technical",
+   "name": "React",
+   "years": 7
+  },
+  {
+   "category": "tools",
+   "name": "AWS",
+   "years": 8
+  },
+  {
+   "category": "tools",
+   "name": "Azure",
+   "years": 7
+  },
+  {
+   "category": "tools",
+   "name": "Google Cloud Platform",
+   "years": 8
+  },
+  {
+   "category": "tools",
+   "name": "Kubernetes",
+   "years": 8
+  },
+  {
+   "category": "tools",
+   "name": "Docker",
+   "years": 8
+  },
+  {
+   "category": "tools",
+   "name": "Terraform",
+   "years": 7
+  },
+  {
+   "category": "technical",
+   "name": "Machine Learning",
+   "years": 8
+  },
+  {
+   "category": "technical",
+   "name": "Deep Learning",
+   "years": 7
+  },
+  {
+   "category": "technical",
+   "name": "PyTorch",
+   "years": 6
+  },
+  {
+   "category": "technical",
+   "name": "TensorFlow",
+   "years": 6
+  },
+  {
+   "category": "technical",
+   "name": "NLP",
+   "years": 7
+  },
+  {
+   "category": "tools",
+   "name": "Apache Spark",
+   "years": 8
+  },
+  {
+   "category": "tools",
+   "name": "Airflow",
+   "years": 6
+  },
+  {
+   "category": "tools",
+   "name": "Kafka",
+   "years": 6
+  },
+  {
+   "category": "tools",
+   "name": "Snowflake",
+   "years": 5
+  },
+  {
+   "category": "technical",
+   "name": "ETL",
+   "years": 8
+  },
+  {
+   "category": "tools",
+   "name": "CI/CD",
+   "years": 8
+  },
+  {
+   "category": "tools",
+   "name": "Jenkins",
+   "years": 8
+  },
+  {
+   "category": "tools",
+   "name": "GitHub Actions",
+   "years": 5
+  },
+  {
+   "category": "soft",
+   "name": "Technical Leadership",
+   "years": 8
+  },
+  {
+   "category": "soft",
+   "name": "Team Building",
+   "years": 8
+  },
+  {
+   "category": "soft",
+   "name": "Strategic Planning",
+   "years": 7
+  },
+  {
+   "category": "soft",
+   "name": "Mentoring",
+   "years": 8
+  },
+  {
+   "category": "soft",
+   "name": "Agile/Scrum",
+   "years": 8
+  },
+  "SaaS",
+  "Frontend"
+ ],
+ "professional_experience": [
+  {
+   "bullets": [
+    "Build and own Python and C++ backend services for Meta's ads delivery platform, serving billions of requests daily, and cut response times by running downstream calls in parallel (MLOps) (distributed systems at scale, model serving, latency p99, throughput).",
+    "Rewrote the internal campaign diagnostics tool in React, TypeScript and GraphQL. It had been slow enough that sales engineers raised tickets rather than use it, and the rewrite cleared most of that queue.",
+    "Deliver ranking model improvements in Python and PyTorch, including new inputs derived from advertiser bid history, which produced a revenue increase that held across a four week live test (feature engineering, A/B testing, experimentation).",
+    "Rebuilt the PySpark and Presto pipeline behind impression reporting, cutting the overnight run from six hours to under one so the data is ready before the reporting team's deadline rather than after it.",
+    "Hold primary on-call responsibility for two critical services, wrote the incident response documentation the team uses, and led the review that resolved a failure recurring monthly for over a year.",
+    "Raised automated test coverage with pytest and added build pipeline checks that block unsafe database queries before release, ending routine production rollbacks.",
+    "Mentor two junior engineers and an intern who converted to a permanent role, and author the design documents for cross team changes, including consolidating three duplicated services behind one interface (cross-functional collaboration, written and verbal communication)."
+   ],
+   "company": "Meta",
+   "dateRange": "January 2023 - Present",
+   "description": "",
+   "employment_type": "Full-time",
+   "endDate": "Present",
+   "id": "76f1f9db-0566-4034-9d3e-5c0fae5fb20f",
+   "location": "Dublin, Ireland",
+   "skills": [],
+   "startDate": "2023-01",
+   "title": "Software Engineer"
+  },
+  {
+   "bullets": [
+    "Designed and delivered artificial intelligence and natural language processing systems for a dementia detection product that identified cognitive decline early enough for clinicians to intervene (Retrieval-Augmented Generation/RAG, prompt engineering).",
+    "Built the speech analysis pipeline with AWS Transcribe and NLTK, converting recorded patient conversations into the language measures clinicians assess, with better accuracy than the manual scoring it replaced (SageMaker, model deployment, clinical validation, MLOps lifecycle).",
+    "Developed a clinician dashboard in React and TypeScript with a TensorFlow.js avatar that ran cognitive screenings in the browser and kept patients engaged through an uncomfortable assessment.",
+    "Integrated FLUX Kontext with MongoDB for memory reconstruction, so each screening session drew on the patient's own history instead of generic test material (vector databases, Pinecone/pgvector).",
+    "Owned the product roadmap and wrote requirements and acceptance criteria for every release across a five month contract, all shipped on the dates committed to the clinical team (cross-functional collaboration, Agile/Scrum).",
+    "Defined patient data and HIPAA requirements, including audit logging, role based access control, and de-identification of data used for model training (FDA/regulatory pathway)."
+   ],
+   "company": "Solim Health",
+   "dateRange": "August 2022 - December 2022",
+   "description": "",
+   "employment_type": "Full-time",
+   "endDate": "2022-12",
+   "id": "9649afb6-7166-44fa-80a5-253193086ad3",
+   "location": "Dallas, Texas, United States",
+   "skills": [],
+   "startDate": "2022-08",
+   "title": "AI Product Manager"
+  },
+  {
+   "bullets": [
+    "Built a UK retail client's move from a legacy application to AWS microservices on EKS, delivering 47 services in 11 months and cutting annual infrastructure cost through right sizing and reserved instances (cost optimisation, FinOps, AWS Well-Architected Framework, serverless Lambda).",
+    "Authored the Terraform modules and Helm charts the client continues to operate, reducing environment provisioning from a multi week request to a single automated pipeline run (multi-account/landing zones).",
+    "Replaced Jenkins with GitHub Actions and ArgoCD across four delivery teams and introduced Go based deployment tooling, taking the client from a release every two weeks to daily deployment (Agile/Scrum).",
+    "Set up monitoring and alerting in Prometheus, Grafana and Datadog with formal reliability targets, so the platform detected production issues before customers reported them (service-level objectives, disaster recovery, high availability).",
+    "Led the security architecture for a regulated financial services client, covering access control, credential rotation, network segmentation and encryption, and closed all but three gaps found in their ISO 27001 pre-audit.",
+    "Acted as technical lead on five pre-sales bids, authoring the architecture sections and presenting proposed solutions to client CTOs (presentation skills, TOGAF).",
+    "Chaired the architecture review board across three client accounts and mentored four consultants through AWS certification."
+   ],
+   "company": "Accenture",
+   "dateRange": "April 2021 - July 2022",
+   "description": "",
+   "employment_type": "Full-time",
+   "endDate": "2022-07",
+   "id": "775daf18-c5ab-41ee-80e4-5cbd377b5a69",
+   "location": "London, United Kingdom",
+   "skills": [],
+   "startDate": "2021-04",
+   "title": "Solutions Architect"
+  },
+  {
+   "bullets": [
+    "Rebuilt the credit risk reporting suite in SQL and Python for a consumer lending portfolio, replacing four conflicting sources with a single agreed set of exposure figures used daily by risk and finance.",
+    "Redesigned the grouping and scoring of anti money laundering alerts in Python, cutting the volume of false alerts without missing genuine cases, which enabled the investigations team to clear a two year backlog (model monitoring).",
+    "Automated the daily regulatory data feed using Airflow and SQL Server after three late submissions in a single year, and it met every deadline thereafter.",
+    "Led the analysis behind the IFRS 9 staging criteria review, testing it across four years of loan performance data, and presented the recommendation the risk committee adopted into policy."
+   ],
+   "company": "Citi",
+   "dateRange": "May 2019 - March 2021",
+   "description": "",
+   "employment_type": "Full-time",
+   "endDate": "2021-03",
+   "id": "513ef75a-6c18-4c10-8027-204093a431d5",
+   "location": "London, United Kingdom",
+   "skills": [],
+   "startDate": "2019-05",
+   "title": "Data Analyst"
+  },
+  {
+   "bullets": [
+    "Replaced a 40 tab Excel reporting pack with a Power BI and Tableau suite, cutting the month end reporting cycle from nine working days to three and removing the manual rebuild entirely.",
+    "Collected requirements from nine stakeholder groups for a data warehouse migration, authored the specification and test scripts, and led acceptance testing across three releases that went live without a defect.",
+    "Trained 24 analysts across the London and Belfast offices in SQL and Power BI, reducing turnaround on routine data requests to same day."
+   ],
+   "company": "Citi",
+   "dateRange": "August 2017 - April 2019",
+   "description": "",
+   "employment_type": "",
+   "endDate": "2019-04",
+   "id": "18329ccc-8c71-421e-896c-dc0e569f0dfe",
+   "location": "London, United Kingdom",
+   "skills": [],
+   "startDate": "2017-08",
+   "title": "Junior Analyst"
+  }
+ ],
+ "relevant_projects": [
+  {
+   "bullets": [
+    "Streams live financial news and filings through an LLM that extracts ticker level sentiment, citing the source line behind every signal and testing itself for hallucination."
+   ],
+   "codeUrl": "https://github.com/MaxmilliamOkafor/signaldesk",
+   "description": "",
+   "id": "90963c80-415d-4fc4-8e22-20b0371cb939",
+   "liveUrl": "https://maxmilliamokafor.github.io/signaldesk/",
+   "name": "SignalDesk",
+   "role": "",
+   "skills": [],
+   "techStack": "Python, LLMs (RAG), Kafka, FastAPI, React, AWS"
+  },
+  {
+   "bullets": [
+    "Open source framework that detects data and concept drift in a deployed model, then retrains, validates and canary deploys the replacement without human intervention."
+   ],
+   "codeUrl": "https://github.com/MaxmilliamOkafor/driftguard",
+   "description": "",
+   "id": "378bfe20-8c53-4233-984b-d614e09bdae7",
+   "liveUrl": "https://maxmilliamokafor.github.io/driftguard/",
+   "name": "DriftGuard",
+   "role": "",
+   "skills": [],
+   "techStack": "Python, MLflow, Evidently, Docker, Kubernetes, GitHub Action"
+  },
+  {
+   "bullets": [
+    "Credit risk API that returns the reasons behind every score alongside a fairness audit and a published model card, with a live demo that updates both as inputs change."
+   ],
+   "codeUrl": "https://github.com/MaxmilliamOkafor/ledgerlens",
+   "description": "",
+   "id": "88835bd4-20bb-4f69-b1a3-15f2aa5d6429",
+   "liveUrl": "https://maxmilliamokafor.github.io/ledgerlens/",
+   "name": "LedgerLens",
+   "role": "",
+   "skills": [],
+   "techStack": "Python, Docker, REST API documentation (OpenAPI/Swagger)"
+  }
+ ],
+ "certifications": [
+  "AWS Certified Machine Learning - Specialty",
+  "AWS Certified Solutions Architect - Professional",
+  "Google Cloud Professional Machine Learning Engineer",
+  "Microsoft Certified: Azure AI Engineer Associate",
+  "Microsoft Certified: Azure Solutions Architect Expert",
+  "TensorFlow Developer Certificate",
+  "Certified Kubernetes Administrator (CKA)"
+ ],
+ "languages": [
+  {
+   "name": "English",
+   "proficiency": "Native"
+  },
+  {
+   "name": "French",
+   "proficiency": "Native"
+  },
+  {
+   "name": "Spanish",
+   "proficiency": "Advanced"
+  },
+  {
+   "name": "German",
+   "proficiency": "Advanced"
+  }
+ ],
+ "cover_letter": "Dear Hiring Manager,\n\nThank you for reading my application.\n\nWarm regards,\nMaxmilliam Okafor"
+}

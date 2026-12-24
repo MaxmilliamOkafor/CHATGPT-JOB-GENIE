@@ -2759,8 +2759,13 @@ var JD_MAX_CHARS = 20000;
   // write that you love pineapple on pizza") and reject every letter that
   // obeys. Hidden text is skipped where the ad is read, and every command
   // is cut before the text goes anywhere (job-ad-guard.js).
+  // _compactAd: a long ad the tailoring service could not finish, sent
+  // again as its requirements (Vanta, 24 Dec 2026). Set only around that
+  // one request.
+  let _compactAd = false;
   function guardJd(t) {
-    return typeof JobAdGuard !== 'undefined' ? JobAdGuard.cleanText(t || '').text : (t || '');
+    const clean = typeof JobAdGuard !== 'undefined' ? JobAdGuard.cleanText(t || '').text : (t || '');
+    return _compactAd && typeof JDRequirements !== 'undefined' && JDRequirements.compactPosting ? JDRequirements.compactPosting(clean, 6000) : clean;
   }
 
   function extractJobInfo() {
@@ -2982,6 +2987,18 @@ var JD_MAX_CHARS = 20000;
 
     const rawLocation = ld.location || (selectors ? getLocText(selectors.location) : '');
     const location = stripRemoteFromLocation(rawLocation) || rawLocation;
+    // A REMOTE ROLE IS NOT A MOVE (JumpCloud, Lever, 24 Dec 2026). The page
+    // said "Manchester, England - Remote" and "Remote" as the workplace
+    // type; the place was read without it and the CV said "Relocating to
+    // Manchester". The workplace type the board shows travels with the job.
+    let remoteHere = /\bremote\b/i.test(rawLocation || '');
+    if (!remoteHere) {
+      try {
+        remoteHere = Array.from(document.querySelectorAll('.workplaceTypes, [class*="workplaceType"], [class*="workplace-type"], [data-qa*="workplace"]'))
+          .some((e) => /^\s*(?:fully\s+)?remote\b/i.test(e.textContent || ''));
+      } catch (e) {}
+    }
+    const rawLocationOut = remoteHere && !/\bremote\b/i.test(rawLocation || '') ? ((rawLocation || location || '').trim() + ' - Remote').replace(/^ - /, '') : rawLocation;
 
     // Whichever source gives the FULLER description wins. JSON-LD is
     // complete by construction, but a few sites emit a one-line summary
@@ -3031,7 +3048,7 @@ var JD_MAX_CHARS = 20000;
     const guardRemoved = guardDropped.concat(guarded.removed);
     if (guardRemoved.length) console.warn('[ATS Tailor] Job ad guard: left out', guardRemoved.length, 'hidden or AI-directed line(s):', guardRemoved);
 
-    return { title, company, location, description, url: window.location.href, platform: platformKey || hostname, guardRemoved };
+    return { title, company, location, rawLocation: rawLocationOut || location, description, url: window.location.href, platform: platformKey || hostname, guardRemoved };
   }
 
   // ============ BASIC KEYWORD EXTRACTION (Fallback if TurboPipeline unavailable) ============
@@ -3330,6 +3347,14 @@ var JD_MAX_CHARS = 20000;
         return;
       }
 
+      // The title as the popup reads it: no ", UK" or "(SA)" in the CV
+      // headline, the letter or the file name (Cohere, 24 Dec 2026).
+      try {
+        if (typeof CvPolish !== 'undefined' && CvPolish.cleanJobTitle) {
+          const t0 = CvPolish.cleanJobTitle(jobInfo.title, jobInfo.location || '');
+          if (t0 && t0 !== jobInfo.title) jobInfo = Object.assign({}, jobInfo, { title: t0, rawTitle: jobInfo.title });
+        }
+      } catch (e) {}
       console.log('[ATS Tailor] Job detected:', jobInfo.title, 'at', jobInfo.company);
       updateBanner(`Tailoring for ${jobInfo.title}…`, 'working');
 
@@ -3346,8 +3371,11 @@ var JD_MAX_CHARS = 20000;
       let careerFocus = '';
       try { careerFocus = String(((await new Promise((res) => chrome.storage.local.get(['jg_career_focus'], res))) || {}).jg_career_focus || '').trim(); } catch (e) {}
 
-      // Call tailor API
-      const response = await fetch(`${SUPABASE_URL}/functions/v1/tailor-application?keepalive=1`, {
+      // Call tailor API. A long ad the hosted step cannot finish (it stops
+      // with nothing but the keep-alive spaces, or 546) is sent once more
+      // as its requirements (Vanta, 24 Dec 2026).
+      let compactAd = false;
+      const sendTailor = () => fetch(`${SUPABASE_URL}/functions/v1/tailor-application?keepalive=1`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -3403,13 +3431,23 @@ var JD_MAX_CHARS = 20000;
           },
         }),
       });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        throw new Error(errorText || 'Tailoring failed');
+      let response = await sendTailor();
+      let bodyText = response.status === 546 ? '' : await response.text().catch(() => '');
+      if ((response.status === 546 || (response.ok && !bodyText.trim())) && String(jobInfo.description || '').length > 6000) {
+        console.warn('[ATS Tailor] The tailoring service stopped on this long ad; sending its requirements only.');
+        updateBanner('This ad is long: tailoring from its requirements…', 'working');
+        compactAd = true;
+        _compactAd = true;
+        try { response = await sendTailor(); } finally { _compactAd = false; }
+        bodyText = await response.text().catch(() => '');
       }
 
-      const result = await response.json();
+      if (!response.ok) {
+        throw new Error(bodyText || 'Tailoring failed');
+      }
+      if (!bodyText.trim()) throw new Error('The tailoring took too long and the website stopped it.');
+
+      const result = JSON.parse(bodyText);
       if (result.error) throw new Error(result.error);
       if (stale()) { dropStale('after the CV came back'); return; }
 
@@ -3473,7 +3511,7 @@ var JD_MAX_CHARS = 20000;
             const np = AutofillCore.normaliseProfile ? AutofillCore.normaliseProfile(p) : p;
             authorisedFor = (sentence) => AutofillCore.authorisedForQuestion(sentence, np);
           }
-          const where = String((jobInfo && jobInfo.location) || '');
+          const where = String((jobInfo && (jobInfo.rawLocation || jobInfo.location)) || '');
           const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
           // The header says where you live, and offers to relocate only for
           // an office job abroad, read from what the posting said ("Remote
@@ -3525,6 +3563,40 @@ var JD_MAX_CHARS = 20000;
           }
         }
       } catch (e) {}
+      // THE SAME LAST CHECKS AS THE PANEL (24 Dec 2026). Fin tailored here
+      // on its own and kept Certifications, "Salesforce" (its owner) in
+      // Skills, a bullet twice and "experience in Go" from "go above and
+      // beyond"; the panel's route had passes this one did not.
+      try {
+        if (typeof CvPolish !== 'undefined' && CvPolish.lastChecks && (cvTextOut || coverTextOut)) {
+          const posting = (jobInfo && jobInfo.description) || '';
+          const exp = [].concat(p.professional_experience || p.work_experience || p.experience || []);
+          const profileText = [p.skills, p.technical_skills, p.summary, p.base_cv, JSON.stringify(exp), JSON.stringify(p.relevant_projects || p.projects || []),
+            JSON.stringify(p.certifications || []), JSON.stringify(p.achievements || [])]
+            .map((x) => (typeof x === 'string' ? x : x ? JSON.stringify(x) : '')).join(' ');
+          if (coverTextOut && CvPolish.availabilityLine) {
+            let authorisedFor;
+            if (typeof AutofillCore !== 'undefined' && AutofillCore.authorisedForQuestion) {
+              const np = AutofillCore.normaliseProfile ? AutofillCore.normaliseProfile(p) : p;
+              authorisedFor = (sentence) => AutofillCore.authorisedForQuestion(sentence, np);
+            }
+            const whereNow = String((jobInfo && (jobInfo.rawLocation || jobInfo.location)) || '');
+            let place = (typeof FlowLinkedIn !== 'undefined' && FlowLinkedIn.placeOf) ? FlowLinkedIn.placeOf(whereNow) : { country: '' };
+            if ((!place || !place.country) && typeof AutofillCore !== 'undefined' && AutofillCore.jobCountry) {
+              const NAMES = { GB: 'United Kingdom', US: 'United States', IE: 'Ireland', DE: 'Germany', FR: 'France', NL: 'Netherlands', ES: 'Spain', PT: 'Portugal', IT: 'Italy', CH: 'Switzerland', BE: 'Belgium', SE: 'Sweden', DK: 'Denmark', NO: 'Norway', FI: 'Finland', PL: 'Poland', AT: 'Austria', CA: 'Canada', LU: 'Luxembourg', MA: 'Morocco' };
+              try { place = { country: NAMES[AutofillCore.jobCountry(whereNow)] || '' }; } catch (e) {}
+            }
+            coverTextOut = CvPolish.availabilityLine(coverTextOut, { city: p.city || '', jobCountry: (place && place.country) || '', notice: p.notice_period || p.noticePeriod || '', authorisedFor });
+          }
+          const lc = CvPolish.lastChecks(cvTextOut || '', coverTextOut || '', {
+            posting, company: (jobInfo && jobInfo.company) || '', profileText: profileText.length > 200 ? profileText : '',
+            showCertifications: CvPolish.certificationsShown ? CvPolish.certificationsShown(p) : undefined,
+            signOff: CvPolish.ownSignOff ? CvPolish.ownSignOff(p.cover_letter || '') : '' });
+          if (cvTextOut) cvTextOut = lc.cv;
+          if (coverTextOut) coverTextOut = lc.letter;
+          if (lc.changes.length) console.log('[ATS Tailor] last checks:', lc.changes.join('; '));
+        }
+      } catch (e) { console.warn('[ATS Tailor] last checks skipped:', e && e.message); }
       // PDF only (Max, 14 Dec 2026), built from the final text.
       const cvPdfName = `${fallbackName}_CV.pdf`, coverPdfName = `${fallbackName}_Cover_Letter.pdf`;
       let cvPdfB64 = null, coverPdfB64 = null;

@@ -1,0 +1,18 @@
+Maxmilliam Okafor
+Manager, Sales Engineering - United Kingdom
+Manager, Sales Engineering - United Kingdom
+Dublin, Ireland | maxokafordev@gmail.com | +353 87 426 1508
+https://www.linkedin.com/in/maxokafor/ | https://maxmilliamlabs-ai.web.app/
+
+Dear JumpCloud team,
+
+I am applying for the Manager, Sales Engineering role at JumpCloud because it centres on Kubernetes and AWS, the work I have been doing in my recent roles.
+
+In my current role at Meta, I mentored 2 junior engineers and an intern who converted to a permanent role, and authored the design documents for cross-team changes, including consolidating 3 duplicated services behind one interface. I also rewrote the internal campaign diagnostics tool in React, TypeScript and GraphQL. It had been slow enough that sales engineers raised tickets rather than use it, and the rewrite cleared most of that queue.
+
+Previously, at Accenture, I built a UK retail client's move from a legacy application to AWS microservices on EKS, delivering 47 services in 11 months and cutting annual infrastructure cost through right-sizing and reserved instances. At Solim Health, I built the speech analysis pipeline with AWS Transcribe and NLTK, converting recorded patient conversations into the language measures clinicians assess, with better accuracy than the manual scoring it replaced.
+
+I would welcome the opportunity to discuss how I can contribute.
+
+Sincerely,
+Maxmilliam Okafor

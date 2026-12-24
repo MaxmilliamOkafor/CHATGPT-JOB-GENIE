@@ -1,0 +1,78 @@
+Maxmilliam Okafor
+Solutions Architect (SA), UK
+Lucan, Co. Dublin, Ireland | +353 87 426 1508 | maxokafordev@gmail.com | linkedin.com/in/maxokafor | github.com/MaxmilliamOkafor | maxmilliamlabs-ai.web.app
+
+PROFESSIONAL SUMMARY
+Solutions Architect with 9+ years of experience at Meta, Solim Health, Accenture and Citi. At Accenture, acted as technical lead on five pre-sales bids, authoring the architecture sections and presenting proposed solutions to client CTOs.
+
+PROFESSIONAL EXPERIENCE
+Meta	Dublin, Ireland
+Software Engineer
+January 2023 - Present
+- Delivered AI ranking model improvements in Python and PyTorch, including new inputs derived from advertiser bid history, which produced a revenue increase that held across a 4-week live test.
+- Mentored 2 junior engineers and an intern who converted to a permanent role, and authored the design documents for cross-team changes, including consolidating 3 duplicated services behind one interface.
+- Build and own Python and C++ backend services for Meta's ads delivery platform, serving billions of requests daily, and cut response times by running downstream calls in parallel.
+- Rewrote the internal campaign diagnostics tool in React, TypeScript and GraphQL. It had been slow enough that sales engineers raised tickets rather than use it, and the rewrite cleared most of that queue.
+- Rebuilt the PySpark and Presto pipeline behind impression reporting, cutting the overnight run from 6 hours to under one so the data is ready before the reporting team's deadline rather than after it.
+- Held primary on-call responsibility for 2 critical services, wrote the incident response documentation the team uses, and led the review that resolved a failure recurring monthly for over a year.
+- Raised automated test coverage with pytest and added build pipeline checks that block unsafe database queries before release, ending routine production rollbacks.
+
+Solim Health	Dallas, Texas, United States
+AI Product Manager (Contract)
+August 2022 - December 2022
+- Developed a clinician dashboard in React and TypeScript with a TensorFlow.js AI avatar that ran cognitive screenings in the browser and kept patients engaged through an uncomfortable assessment.
+- Defined patient data and HIPAA requirements, including audit logging, role-based access control, and de-identification of data used for AI model training.
+- Designed and delivered AI and natural language processing (NLP) systems for a dementia detection product that identified cognitive decline early enough for clinicians to intervene.
+- Built the AI speech analysis pipeline with AWS Transcribe and NLTK, converting recorded patient conversations into the language measures clinicians assess, with better accuracy than the manual scoring it replaced.
+- Integrated FLUX Kontext with MongoDB for memory reconstruction, so each screening session drew on the patient's own history instead of generic test material.
+- Owned the product roadmap and wrote requirements and acceptance criteria for every release across a 5-month contract, all shipped on the dates committed to the clinical team.
+
+Accenture	London, United Kingdom
+Solutions Architect
+April 2021 - July 2022
+- Chaired the architecture review board across 3 client accounts and mentored 4 consultants through AWS certification, including machine learning and AI.
+- Acted as technical lead on 5 pre-sales bids, authoring the architecture sections and presenting proposed solutions to client CTOs.
+- Built a UK retail client's move from a legacy application to AWS microservices on EKS, delivering 47 services in 11 months and cutting annual infrastructure cost through right-sizing and reserved instances.
+- Authored the Terraform modules and Helm charts the client continues to operate, reducing environment provisioning from a multi-week request to a single automated pipeline run.
+- Replaced Jenkins with GitHub Actions and ArgoCD across 4 delivery teams and introduced Go-based deployment tooling, taking the client from a release every 2 weeks to daily deployment.
+- Led the security architecture for a regulated financial services client, covering access control, credential rotation, network segmentation and encryption, and closed all but 3 gaps found in their ISO 27001 pre-audit.
+
+Citi	London, United Kingdom
+Data Analyst
+May 2019 - March 2021
+- Led the analysis behind the IFRS 9 staging criteria review, testing it across 4 years of loan performance data, and presented the recommendation the risk committee adopted into policy.
+- Rebuilt the credit risk reporting suite in SQL and Python for a consumer lending portfolio, replacing 4 conflicting sources with a single agreed set of exposure figures used daily by risk and finance.
+- Redesigned the grouping and scoring of anti-money-laundering alerts in Python, cutting the volume of false alerts without missing genuine cases, which enabled the investigations team to clear a 2-year backlog.
+
+Citi	London, United Kingdom
+Junior Analyst
+August 2017 - April 2019
+- Trained 24 analysts across the London and Belfast offices in SQL and Power BI, reducing turnaround on routine data requests to the same day.
+- Replaced a 40-tab Excel reporting pack with a Power BI and Tableau suite, cutting the month-end reporting cycle from 9 working days to 3 and removing the manual rebuild entirely.
+
+PROJECTS
+
+SignalDesk
+Python, large language models (RAG), Kafka, FastAPI, React, AWS
+- Streams live financial news and filings through a large AI language model that extracts ticker-level sentiment.
+Live demo: https://maxmilliamokafor.github.io/signaldesk/ | Code: https://github.com/MaxmilliamOkafor/signaldesk
+
+DriftGuard
+Python, MLflow, Evidently, Docker, Kubernetes, GitHub Actions
+- Framework that detects data and concept drift in a deployed AI model, then retrains.
+Live demo: https://maxmilliamokafor.github.io/driftguard/ | Code: https://github.com/MaxmilliamOkafor/driftguard
+
+EDUCATION
+MSc Artificial Intelligence and ML
+Imperial College London
+2021
+
+BSc Computer Science
+University of Derby
+2020
+
+SKILLS
+Machine Learning, LLM, large language models, AI systems, AI-enabled, Metrics, Communication skills, Python, Java, TypeScript, C++, SQL, Node.js, React, GraphQL, FastAPI, AWS, Microsoft Azure, Google Cloud Platform, Prometheus, Grafana, Datadog, Kubernetes, Docker, Terraform, CI/CD, Jenkins, GitHub Actions, Tableau, Presto, Deep Learning, PyTorch, TensorFlow, NLP, Apache Spark, Airflow, Kafka, Snowflake, ETL, MLflow, Evidently, Agile/Scrum, SaaS, LLMs, Excellent communication, KPI, Coding, Customer-facing, Strategic thinker, AI models, Executive leadership, Go-to-market strategy, Design evaluation
+
+LANGUAGES
+English (Native), French (Native), Spanish (Advanced), German (Advanced)

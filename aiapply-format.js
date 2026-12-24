@@ -1438,7 +1438,19 @@
     // to a treasury job because the posting said "control" (ABBYY, 6 Dec).
     let jdLow = String(x.jobDescription || '').toLowerCase();
     try { const E = global.AiApplyEngine; const rt = E && typeof E.roleText === 'function' ? E.roleText(x.jobDescription || '') : ''; if (rt && rt.length > 200) jdLow = rt.toLowerCase(); } catch (e) {}
-    const inJd = (t) => new RegExp('(^|[^a-z0-9])' + String(t).toLowerCase().replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '([^a-z0-9]|$)').test(jdLow);
+    // "Go" is a language only where the ad writes it as one: "go above and
+    // beyond" made the letter claim "hands-on experience in Go" (Fin, 24 Dec 2026).
+    const inJd = (t) => {
+      const w = String(t);
+      if (w.length <= 3 && /^[A-Z]/.test(w)) {
+        const raw = String(x.jobDescription || '');
+        const re = new RegExp('(^|[^A-Za-z0-9])' + w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '(?![A-Za-z0-9+#])', 'g');
+        let m; let ok = false;
+        while ((m = re.exec(raw))) { const after = raw.slice(m.index + m[0].length, m.index + m[0].length + 12); if (!(w === 'Go' && /^[\s-]+(?:to|above|beyond|through|live|the extra|out)\b/i.test(after))) { ok = true; break; } }
+        if (!ok) return false;
+      }
+      return new RegExp('(^|[^a-z0-9])' + w.toLowerCase().replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '([^a-z0-9]|$)').test(jdLow);
+    };
     const topSkills = skillList.filter(hardSkill).filter((t) => !PRACTICE.test(t)).filter((s) => inJd(s)).slice(0, 3);
     // "Vulnerability Management" mid-sentence is a practice, not a name.
     // "Microservices" mid-sentence is a word, not a name; Java, Kubernetes stay.

@@ -2192,7 +2192,15 @@
     const last = clean(lastName);
     const nameBase = last ? first + '_' + last : first;
 
-    const words = String(jobTitle == null ? '' : jobTitle)
+    // The job's own title, without the country the board appends: the
+    // file was "…_Manager_Sales_Engineering_United_CV.pdf" (JumpCloud,
+    // 24 Dec 2026), the fourth word of "- United Kingdom".
+    let title0 = String(jobTitle == null ? '' : jobTitle);
+    try {
+      const CP = global.CvPolish || (typeof CvPolish !== 'undefined' ? CvPolish : null);
+      if (CP && CP.cleanJobTitle) title0 = CP.cleanJobTitle(title0, '') || title0;
+    } catch (e) {}
+    const words = title0
       .replace(/\([^)]*\)/g, ' ')                       // "(Remote)", "(m/f/d)"
       .replace(/\s*[-–—|]\s*(remote|hybrid|onsite|contract|permanent|full[- ]time|part[- ]time)\b.*$/i, '')
       .replace(/[^A-Za-z0-9 ]/g, ' ')

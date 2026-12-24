@@ -1202,14 +1202,79 @@
     return null;
   }
 
+  // THE EMPLOYER'S PARENT IS THE EMPLOYER TOO (Fin, 24 Dec 2026). "Fin,
+  // now part of Salesforce … Together with Salesforce, the #1 AI CRM":
+  // Salesforce and CRM reached the CV's skills from the company's own
+  // pitch. The owner named that way counts as the employer, and a
+  // sentence about the employer or its owner states no requirement.
+  function employerFamily(jdText) {
+    const text = String(jdText || '');
+    const names = new Set();
+    if (_employer) names.add(_employer);
+    const NAME = "([A-Z][\\w&.'-]+(?:\\s+[A-Z][\\w&.'-]+){0,2})";
+    const pats = [
+      new RegExp('\\b(?:now\\s+)?(?:a\\s+)?part of\\s+(?:the\\s+)?' + NAME, 'g'),
+      new RegExp('\\bacquired by\\s+' + NAME, 'g'),
+      new RegExp('\\b(?:a\\s+)?(?:subsidiary|division|unit) of\\s+' + NAME, 'g'),
+      new RegExp('\\bowned by\\s+' + NAME, 'g'),
+    ];
+    const head = text.slice(0, 1500);
+    for (const re of pats) {
+      let m;
+      while ((m = re.exec(head))) {
+        const n = m[1].replace(/\s+(?:Group|Inc|Ltd|LLC|Company|Corp(?:oration)?)\.?$/, '').trim();
+        if (n.length >= 3 && !/^(?:The|Our|This|A|An|We)$/.test(n)) names.add(n);
+      }
+    }
+    return Array.from(names).filter(Boolean);
+  }
+  function _namesEmployer(sentence, family) {
+    const t = String(sentence || '');
+    if (/\b(?:you|your|you'll|you’ll|candidates?|applicants?)\b/i.test(t)) return false;
+    return family.some((n) => new RegExp('(?:^|[^\\w])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w])').test(t));
+  }
+
+  // A LONG AD, TOLD BY ITS REQUIREMENTS (Vanta, 24 Dec 2026). The hosted
+  // tailoring stops with WORKER_RESOURCE_LIMIT on postings past about
+  // 7,000 characters of pitch, benefits and requirements together: Vanta's
+  // 11,870 failed three times, its first 6,000 tailored in 15 seconds. The
+  // second try sends what the job asks, in the ad's order, within `max`:
+  // requirements and duties first, the pitch, perks and legal text last.
+  function compactPosting(jdText, max) {
+    const text = String(jdText || '');
+    const cap = Math.max(1500, Number(max) || 6000);
+    if (text.length <= cap) return text;
+    let st = [];
+    try { st = segment(text); } catch (e) { st = []; }
+    const rank = { [SECTION.REQUIRED]: 0, [SECTION.RESPONSIBILITY]: 1, [SECTION.PREFERRED]: 2, [SECTION.SOFT]: 3, [SECTION.UNKNOWN]: 4 };
+    const pick = st.map((s, i) => ({ s, i })).filter((x) => x.s && Object.prototype.hasOwnProperty.call(rank, x.s.section))
+      .sort((a, b) => rank[a.s.section] - rank[b.s.section] || a.i - b.i);
+    let total = 0;
+    const keep = new Set();
+    for (const x of pick) {
+      const n = String(x.s.text || '').length + 1;
+      if (total + n > cap) continue;
+      keep.add(x.i); total += n;
+    }
+    const out = st.filter((s, i) => keep.has(i)).map((s) => s.text).join('\n').trim();
+    return out.length >= 800 ? out : text.slice(0, cap);
+  }
+
   function filterAgainstPosting(labels, jdText) {
     const tx = TX();
     const list = Array.isArray(labels) ? labels : [];
     if (!tx || !String(jdText || '').trim()) return { kept: list.slice(), dropped: [] };
     const { statements, scanned } = _scan(jdText);
+    const family = employerFamily(jdText);
+    const familyLow = family.map((n) => n.toLowerCase());
+    // Only the owner's sentences are skipped: "At Stripe we build in Go"
+    // still states the stack, while "Together with Salesforce, the #1 AI
+    // CRM" is the parent's pitch.
+    const owners = family.filter((n) => n.toLowerCase() !== String(_employer || '').toLowerCase());
     const supported = new Map();
     for (const { st, named, preamble } of scanned) {
       if (!COVERED.has(st.section)) continue;
+      if (owners.length && _namesEmployer(st.text, owners)) continue;
       // The company's pitch before the first section ("take ownership of
       // your work", "our joint venture with T-Mobile") states no
       // requirement; unknown terms were already held to this.
@@ -1236,6 +1301,10 @@
       }
       if (_isGluedWords(term)) {
         dropped.push({ term, reason: 'two words the page ran together' });
+        continue;
+      }
+      if (familyLow.includes(term.toLowerCase())) {
+        dropped.push({ term, reason: "the employer or the company that owns it" });
         continue;
       }
       if (_isEmployerWord(term, jdText)) {
@@ -1293,6 +1362,7 @@
         const SCHOLASTIC = /\b(?:degree|graduate|bachelor|master'?s|bsc|msc|phd|diploma|discipline|university|college)\b/i;
         const literal = statements.some((st, idx) => COVERED.has(st.section)
           && !(firstSection > 0 && idx < firstSection && st.section === SECTION.UNKNOWN)
+          && !(owners.length && _namesEmployer(st.text, owners))
           && !SCHOLASTIC.test(st.text)
           && tx.appearsIn(st.text, term));
         if (literal) { kept.push(term); continue; }
@@ -1319,7 +1389,7 @@
   global.JDRequirements = {
     unglue, setEmployer,
     extract, toKeywords, segment, resolve, classifyHeading, classifyProse,
-    filterAgainstPosting, dutyConcepts,
+    filterAgainstPosting, dutyConcepts, employerFamily, compactPosting,
     SECTION, COVERED, AMBIGUOUS, VAGUE, CONDITION, VERSION, namedTools, isPlace,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.JDRequirements;

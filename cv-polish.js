@@ -325,6 +325,9 @@
       .replace(/,?\s+(?:Inc\.?|Incorporated|LLC|L\.L\.C\.|Ltd\.?|Limited|plc|PLC|GmbH|S\.A\.?|B\.V\.?|Corp\.?|Corporation|Pty\.? Ltd\.?)\s*$/i, '').trim();
   }
   const PLACE_END = /(?:\s*[,|–-]\s*(?:[Rr]emote|[Hh]ybrid|[Oo]n[- ]?[Ss]ite|[Ii]n[- ][Oo]ffice))+\s*$|\s*,\s*[A-Z][\w .'-]{1,40}(?:,\s*(?:UK|U\.K\.|US|USA|[A-Z]{2}|United Kingdom|United States|Ireland|England|Scotland|Wales|Germany|France|Netherlands|Spain|Italy|Portugal|Belgium|Switzerland|Sweden|Denmark|Norway|Finland|Poland|Austria|Canada|Australia|India|Singapore))\s*$/;
+  const REGION_WORDS = "UK|U\\.K\\.|GB|United Kingdom|Great Britain|England|Scotland|Wales|Ireland|Northern Ireland|US|USA|U\\.S\\.|United States|EU|EMEA|Europe|EEA|DACH|Nordics|Benelux|UKI|UK&I|UK & Ireland|UK and Ireland|APAC|LATAM|AMER|North America|Germany|France|Netherlands|Spain|Italy|Portugal|Belgium|Switzerland|Sweden|Denmark|Norway|Finland|Poland|Austria|Canada|Australia|India|Singapore";
+  const COUNTRY_END = new RegExp('(?:\\s*,\\s*|\\s+[-\u2013\u2014|]\\s+)(?:(?:Remote|Hybrid)\\s*[-\u2013(,]?\\s*)?(?:' + REGION_WORDS + ')(?:\\s*[/&,]\\s*(?:' + REGION_WORDS + '))*\\)?(?:\\s*\\(?(?:Remote|Hybrid)\\)?)?\\s*$', 'i');
+  const COUNTRY_PAREN = new RegExp('\\s*\\((?:(?:Remote|Hybrid)\\s*[-,]?\\s*)?(?:' + REGION_WORDS + ')(?:\\s*[/&,-]\\s*(?:' + REGION_WORDS + '|Remote|Hybrid))*\\)\\s*$', 'i');
   function cleanJobTitle(v, location) {
     let t = String(v || '').trim();
     const loc = String(location || '').toLowerCase();
@@ -335,6 +338,32 @@
     const glued = /([a-z)])((?:Dublin|London|Berlin|Paris|Amsterdam|Madrid|Barcelona|Lisbon|Warsaw|Krakow|Prague|Munich|Zurich|Stockholm|Copenhagen|Oslo|Helsinki|Toronto|Vancouver|Montreal|Sydney|Melbourne|Singapore|Bangalore|Bengaluru|Hyderabad|Mumbai|Tokyo|Remote|Hybrid|Cork|Galway|Belfast|Edinburgh|Manchester|Glasgow|New York|San Francisco|Seattle|Austin|Boston|Chicago|Denver|Atlanta|Los Angeles|Tel Aviv|Dubai))(?:,\s*[A-Z][\w .]+)?$/;
     if (glued.test(t)) t = t.replace(glued, '$1').trim();
     else if (city.length > 2 && new RegExp('[a-z)]' + esc(city) + '$').test(t)) t = t.slice(0, t.length - city.length).trim();
+    // A country or region at the end names where the job is, not the job
+    // (Cohere "Solutions Architect (SA), UK", JumpCloud "Manager, Sales
+    // Engineering - United Kingdom" on a remote role, 24 Dec 2026): it
+    // went into the CV headline, the letter and the file name.
+    for (let i = 0; i < 2; i++) {
+      const before = t;
+      t = t.replace(COUNTRY_END, '').trim();
+      t = t.replace(COUNTRY_PAREN, '').trim();
+      if (t === before) break;
+    }
+    // "Senior solutions architect" (WRITER on Ashby, 24 Dec 2026): a title
+    // written in sentence case reads as a title in the CV and the letter.
+    {
+      const w = t.split(/\s+/);
+      if (w.length >= 2 && w.length <= 7 && /^[A-Z]/.test(w[0]) && w.slice(1).every((x) => /^[a-z][a-z-]*$/.test(x)) && w.slice(1).some((x) => x.length > 3)) {
+        t = w.map((x, k) => (k > 0 && /^(?:of|and|for|in|the|to|a|an|on|at|with|or)$/.test(x) ? x : x.charAt(0).toUpperCase() + x.slice(1))).join(' ');
+      }
+    }
+    // "(SA)" after "Solutions Architect": the title's own initials.
+    t = t.replace(/\s*\(([A-Z]{2,4})\)/g, (m0, ab) => {
+      const words = t.replace(/\(.*?\)/g, '').split(/[\s,/-]+/).filter((w) => /^[A-Z]/.test(w));
+      for (let k = 0; k + ab.length <= words.length; k++) {
+        if (words.slice(k, k + ab.length).map((w) => w[0]).join('') === ab) return '';
+      }
+      return m0;
+    }).trim();
     const m = /^(.*\S)(?:\s*[,|]\s*|\s+[-–]\s+)([A-Z][\w .'-]{1,40})$/.exec(t);
     // Only a real part of the location: "Data Analyst - London" in London.
     // Never "Global Solutions Architect - Cloud" because a misread location
@@ -4043,7 +4072,10 @@
     const close = () => {
       const terms2 = [...new Set(run.map((h) => h.term))];
       const said = joins.map((j) => j.replace(/and\/or/gi, 'or'));
-      const orSaid = said.some((j) => /\bor\b/i.test(j));
+      // "Airflow, Dagster, or similar" (ElevenLabs, 24 Dec 2026): the "or"
+      // comes after the last tool, so any one of them is asked.
+      const tail = run.length ? text.slice(run[run.length - 1].end, run[run.length - 1].end + 24) : '';
+      const orSaid = said.some((j) => /\bor\b/i.test(j)) || /^,?\s*(?:or|and\/or)\s+(?:similar|equivalent|comparable|other|another|alike)\b/i.test(tail);
       const slashOnly = said.every((j) => /^\s*\/\s*$/.test(j));
       // "Kubernetes/Docker" usually means both: slashes alone count only
       // for three or more ("AWS/Azure/GCP").
@@ -4237,20 +4269,40 @@
 
   function availabilityLine(letter, opts) {
     const o = opts || {};
-    const text = String(letter || '');
+    let text = String(letter || '');
     if (!text.trim()) return text;
+    const country = String(o.jobCountry || '').trim();
+    const countryName = country === 'United States' ? 'the US' : country === 'United Kingdom' ? 'the UK' : country === 'Netherlands' ? 'the Netherlands' : country;
+    // authorisedFor answers "are you authorised to work there?". It said
+    // Yes to the sponsorship question too (it reads only the country), so
+    // the old check "sponsor !== 'Yes'" never let the line in: JumpCloud's
+    // UK letter had no right-to-work line at all (24 Dec 2026).
+    let authorised = '';
+    if (country && typeof o.authorisedFor === 'function') {
+      try { authorised = o.authorisedFor('Are you legally authorised to work in ' + country + '?'); } catch (e) {}
+    }
+    // The right to work in the job's country, not another one: Cohere's UK
+    // letter said only "the right to work in Ireland" (24 Dec 2026).
+    if (authorised === 'Yes') {
+      const re = /([^.!?\n]*\b(?:right to work|authori[sz]ed to work|eligible to work)\s+in\s+)((?:the\s+)?[A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)*(?:\s*(?:,|and|&)\s*(?:the\s+)?[A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)*)*)/;
+      const m = re.exec(text);
+      if (m) {
+        const named = m[2].toLowerCase();
+        const want = [country.toLowerCase(), countryName.toLowerCase(), country === 'United Kingdom' ? 'uk' : '', country === 'United States' ? 'us' : ''].filter(Boolean);
+        if (!want.some((w) => new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(named))) {
+          let lead = m[1];
+          // EU citizenship is not why he can work in the UK or the US.
+          const EU = /^(?:Austria|Belgium|Bulgaria|Croatia|Cyprus|Czech Republic|Czechia|Denmark|Estonia|Finland|France|Germany|Greece|Hungary|Ireland|Italy|Latvia|Lithuania|Luxembourg|Malta|Netherlands|Poland|Portugal|Romania|Slovakia|Slovenia|Spain|Sweden|Iceland|Norway|Liechtenstein)$/i;
+          if (!EU.test(country)) lead = lead.replace(/\bAs an? (?:EU|European Union|EEA|Irish|French) citizen,\s*/i, '');
+          text = text.replace(m[0], lead + countryName);
+        }
+      }
+    }
     if (LETTER_RTW.test(text) || /\bnotice\b|\bstart (?:immediately|date)\b|\bbased in\b|\brelocat/i.test(text)) return text;
     const parts = [];
     const city = String(o.city || '').trim();
     if (city) parts.push('am based in ' + city);
-    const country = String(o.jobCountry || '').trim();
-    if (country && typeof o.authorisedFor === 'function') {
-      let yes = '';
-      try { yes = o.authorisedFor('Are you legally authorised to work in ' + country + '?'); } catch (e) {}
-      let sponsor = '';
-      try { sponsor = o.authorisedFor('Will you now or in the future require sponsorship for employment visa status in ' + country + '?'); } catch (e) {}
-      if (yes === 'Yes' && sponsor !== 'Yes') parts.push('need no sponsorship to work in ' + (country === 'United States' ? 'the US' : country === 'United Kingdom' ? 'the UK' : country));
-    }
+    if (authorised === 'Yes') parts.push('need no sponsorship to work in ' + countryName);
     const notice = noticePhrase(o.notice);
     if (notice) parts.push(notice);
     if (!parts.length || (parts.length === 1 && city)) return text;
@@ -5807,8 +5859,293 @@ const JF_THEMES = [
     return { text: out, changes, words: jfWords(out) };
   }
 
+  // ── THE LAST CHECKS, ON EVERY ROUTE (24 Dec 2026) ─────────────────────
+  // Five live ads on 3.13.80 came out with faults the panel's passes had
+  // fixed on one route and not the other (the page tailors on its own on
+  // Greenhouse, the panel on Ashby and Lever). Both routes now end here:
+  //   - the employer and the company that owns it are not skills
+  //     ("Salesforce" for Fin, "now part of Salesforce");
+  //   - a tool the posting never asks for is not claimed in the summary
+  //     or the letter ("working with Go" from "go above and beyond");
+  //   - one bullet once ("Deliver AI ranking…" and "Delivered AI ranking…");
+  //   - one skill once ("Problem-solving skills", "Strong problem-solving
+  //     skills"): the ad's own wording stays;
+  //   - Certifications only when the profile's switch keeps them;
+  //   - the letter's header names the job once, its tools keep their
+  //     names' capitals ("airflow" is Airflow) and it closes the way your
+  //     own letters close ("Warm regards,").
+  function lastChecks(cv, letter, opts) {
+    const o = opts || {};
+    const posting = String(o.posting || '');
+    let c = String(cv || '');
+    let l = String(letter || '');
+    const changes = [];
+    const esc = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const JDR = root.JDRequirements;
+    // Who the employer is, with its owner.
+    let family = [String(o.company || '').trim()].filter(Boolean);
+    try {
+      if (JDR && JDR.employerFamily && posting) {
+        if (JDR.setEmployer) JDR.setEmployer(o.company || '');
+        family = Array.from(new Set(family.concat(JDR.employerFamily(posting))));
+      }
+    } catch (e) {}
+    const isFamily = (t) => family.some((n) => n && String(t).trim().toLowerCase() === n.toLowerCase());
+    // Is a short tool name asked for by this posting at all?
+    const asked = (t, strict) => {
+      if (!posting) return true;
+      try {
+        if (JDR && JDR.filterAgainstPosting) {
+          const r = JDR.filterAgainstPosting([t], posting);
+          if (r.kept.length) return true;
+          if (strict) return false;
+        }
+      } catch (e) {}
+      // Literal, written as a name (case kept for short names), not a verb.
+      const w = String(t);
+      const re = new RegExp('(^|[^A-Za-z0-9])' + esc(w) + '(?![A-Za-z0-9+#])', w.length <= 3 ? 'g' : 'gi');
+      let m;
+      while ((m = re.exec(posting))) {
+        const after = posting.slice(m.index + m[0].length, m.index + m[0].length + 14);
+        if (/^go$/i.test(w) && /^[\s-]+(?:to|above|beyond|through|live|the extra|out|further|far)\b/i.test(after)) continue;
+        return true;
+      }
+      return false;
+    };
+
+    // A skill neither this posting asks for nor your profile names was
+    // invented: "CRM" from "Salesforce, the #1 AI CRM" (Fin), "Salesforce"
+    // from WRITER's investor list ("Salesforce Ventures").
+    const prof = String(o.profileText || '');
+    const T0 = root.KeywordTaxonomy;
+    const invented = (it) => {
+      if (prof.length < 200 || !posting) return false;
+      const t = String(it).trim();
+      if (new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '(?![A-Za-z0-9])', t.length <= 3 ? '' : 'i').test(prof)) return false;
+      try { if (T0 && T0.appearsIn && T0.appearsIn(prof, t)) return false; } catch (e) {}
+      try { if (backedByProfile(t, prof, o.company || '')) return false; } catch (e) {}
+      // "Git" in "GitHub Actions": a tool your work names inside another.
+      if (t.length >= 3 && new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '[A-Z]').test(prof)) return false;
+      // Only what the ad does not say at all as a skill: written nowhere,
+      // or only in its owner's sentences, or only inside another name
+      // ("Salesforce Ventures"). The ad's own words ("natural curiosity",
+      // "ambitious") stay, as the Jobscan rule keeps them.
+      const owners = family.filter((n) => n.toLowerCase() !== String(o.company || '').trim().toLowerCase());
+      const sentences = posting.split(/(?<=[.!?])\s+|\n+/);
+      const re = new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '(?![A-Za-z0-9])', t.length <= 3 ? '' : 'i');
+      const said = sentences.filter((x) => re.test(x));
+      const real = said.filter((x) => !owners.some((n) => new RegExp('(^|[^A-Za-z0-9])' + esc(n) + '(?![A-Za-z0-9])').test(x)))
+        .filter((x) => { const m = new RegExp(esc(t) + '\\s+([A-Z][a-z]+)').exec(x); return !(m && /^(?:Ventures|Capital|Partners|Foundation|Inc|Group|Fund|Labs)$/.test(m[1])); });
+      if (real.length) return false;
+      if (said.length) return true;
+      return !asked(t, true);
+    };
+    // "Airflow, Dagster, or similar" asks for one of them: with Airflow
+    // yours, Dagster is not added (ElevenLabs, 24 Dec 2026).
+    let metByOther = new Set();
+    try {
+      if (prof.length >= 200 && posting) {
+        const items = [];
+        c.split('\n').forEach((x) => { const m = /^\s*[^:\n]{2,60}:\s*(.+)$/.exec(x); (m ? m[1] : (/,/.test(x) ? x : '')).split(/\s*,\s*/).forEach((t) => { if (t.trim()) items.push(t.trim()); }); });
+        const has = (t) => new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '(?![A-Za-z0-9])', String(t).length <= 3 ? '' : 'i').test(prof);
+        metByOther = metByAlternative(anyOneOf(posting, items), has);
+        metByOther = new Set(Array.from(metByOther).filter((t) => !has(t)));
+      }
+    } catch (e) { metByOther = new Set(); }
+    // Sections of the CV.
+    let lines = c.split('\n');
+    const HEAD = /^[A-Z][A-Z &/]{3,}$/;
+    const sectionAt = [];
+    { let cur = ''; lines.forEach((x, n) => { if (HEAD.test(x.trim())) cur = x.trim(); sectionAt[n] = cur; }); }
+    const SKILLROW = /^(\s*[^:\n]{2,60}:\s*)(.+)$/;
+    // 1. Skills rows: no employer, one skill once.
+    const normSkill = (t) => String(t).toLowerCase().replace(/\b(?:strong|excellent|good|great|solid|proven|effective|outstanding|exceptional)\b/g, '')
+      .replace(/\bskills?\b/g, '').replace(/[-\s]+/g, ' ').trim();
+    const postingLow = posting.toLowerCase();
+    lines = lines.map((x, n) => {
+      if (!/SKILL/.test(sectionAt[n] || '')) return x;
+      const m = SKILLROW.exec(x);
+      if (!m) return x;
+      const items = m[2].split(/\s*,\s*/).map((s) => s.trim()).filter(Boolean);
+      const out = [];
+      for (let it of items) {
+        if (isFamily(it)) { changes.push('dropped the employer from Skills: ' + it); continue; }
+        // A tool as the ad writes it: "Dbt" is dbt (ElevenLabs, 24 Dec 2026).
+        if (it.length <= 14 && /^[A-Za-z][\w.+#-]*$/.test(it)) {
+          const forms = (posting.match(new RegExp('(?:^|[^A-Za-z0-9])(' + esc(it) + ')(?![A-Za-z0-9])', 'gi')) || [])
+            .map((x) => x.replace(/^[^A-Za-z0-9]/, '')).filter((x, k, a) => a.indexOf(x) === k);
+          if (forms.length === 1 && forms[0] !== it && /^[a-z]/.test(forms[0]) && /^[A-Z][a-z]/.test(it)) { changes.push('written as the ad writes it: ' + forms[0]); it = forms[0]; }
+        }
+        if (invented(it)) { changes.push('dropped a skill neither the ad nor your profile names: ' + it); continue; }
+        if (metByOther.has(it.toLowerCase())) { changes.push('the ad asks for one of these, and you have another: ' + it); continue; }
+        const k = normSkill(it);
+        const j = out.findIndex((u) => normSkill(u) === k);
+        if (j === -1) { out.push(it); continue; }
+        // The ad's own words win; else the plainer one.
+        const inAd = (s) => postingLow.indexOf(s.toLowerCase()) !== -1;
+        // Both in the ad: the fuller one carries more of its words.
+        if ((inAd(it) && !inAd(out[j])) || (inAd(it) && inAd(out[j]) && it.length > out[j].length)
+          || (!inAd(it) && !inAd(out[j]) && it.length < out[j].length)) out[j] = it;
+        changes.push('one skill once: ' + it);
+      }
+      // "Communication and interpersonal skills" beside both halves.
+      const final = out.filter((it) => {
+        const mm = /^(.+?)\s+and\s+(.+?)(?:\s+skills)?$/i.exec(it);
+        if (!mm) return true;
+        const a = normSkill(mm[1]); const b = normSkill(mm[2]);
+        const has = (z) => out.some((u) => u !== it && normSkill(u).split(' ').pop() === z.split(' ').pop() && normSkill(u).indexOf(z) !== -1);
+        return !(has(a) && has(b));
+      });
+      return final.length ? m[1] + final.join(', ') : '';
+    }).filter((x, n, a) => !(x === '' && n > 0 && /SKILL/.test(sectionAt[n] || '') && a[n - 1] === ''));
+    // 2. One bullet once in a role: the same first words, whatever the tense.
+    {
+      const BUL = /^\s*[-•●▪◦*]\s+/;
+      const stem = (b) => b.replace(BUL, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean)
+        .map((w) => w.replace(/(?:ed|d|s)$/, '')).slice(0, 6).join(' ');
+      let roleStart = 0;
+      const drop = new Set();
+      for (let n = 0; n < lines.length; n++) {
+        if (!BUL.test(lines[n])) { if (lines[n].trim() && !BUL.test(lines[n])) roleStart = n; continue; }
+        for (let k = roleStart; k < n; k++) {
+          if (drop.has(k) || !BUL.test(lines[k])) continue;
+          if (stem(lines[k]).length > 12 && stem(lines[k]) === stem(lines[n])) {
+            // Keep the one with figures and detail.
+            const score = (b) => (/\d/.test(b) ? 100 : 0) + b.length;
+            drop.add(score(lines[k]) >= score(lines[n]) ? n : k);
+            changes.push('one bullet once');
+          }
+        }
+      }
+      if (drop.size) lines = lines.filter((x, n) => !drop.has(n));
+    }
+    // 3. Certifications only when your profile keeps them.
+    if (o.showCertifications === false) {
+      const st = lines.findIndex((x) => /^(?:CERTIFICATIONS?|CERTIFICATES|LICENSES?\s*(?:&|AND)\s*CERTIFICATIONS?)$/i.test(x.trim()));
+      if (st !== -1) {
+        let en = lines.length;
+        for (let n = st + 1; n < lines.length; n++) if (HEAD.test(lines[n].trim())) { en = n; break; }
+        let s0 = st; while (s0 > 0 && !lines[s0 - 1].trim()) s0--;
+        lines = lines.slice(0, s0).concat([''], lines.slice(en));
+        changes.push('Certifications left out, as your profile asks');
+      }
+    }
+    // 4. The summary claims no tool the posting does not ask for.
+    {
+      const si = lines.findIndex((x) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)$/.test(x.trim()));
+      if (si !== -1 && lines[si + 1]) {
+        lines[si + 1] = lines[si + 1].replace(/,\s*working with ([^.]+)\./, (m0, list) => {
+          const parts = list.split(/\s*,\s*|\s+and\s+/).map((p) => p.trim()).filter(Boolean);
+          const keep = parts.filter((p) => !isFamily(p) && asked(p));
+          if (keep.length === parts.length) return m0;
+          changes.push('summary names only tools the posting asks for');
+          if (!keep.length) return '.';
+          return ', working with ' + (keep.length > 1 ? keep.slice(0, -1).join(', ') + ' and ' + keep[keep.length - 1] : keep[0]) + '.';
+        });
+      }
+    }
+    c = lines.join('\n').replace(/\n{3,}/g, '\n\n');
+
+    // The headline is the job's title, without the board's country.
+    {
+      const C = c.split('\n');
+      if (C[1] && !/[@|]/.test(C[1]) && C[1].trim().length < 90) {
+        const t1 = cleanJobTitle(C[1].trim(), '');
+        if (t1 && t1 !== C[1].trim()) { C[1] = t1; c = C.join('\n'); changes.push('headline without the country'); }
+      }
+    }
+    // THE LETTER.
+    if (l.trim()) {
+      let L = l.split('\n');
+      for (let n = 1; n < Math.min(L.length, 4); n++) {
+        const x = L[n].trim();
+        if (!x || /[@|]|^https?:/.test(x) || /^Dear\b/.test(x) || x.length > 90) continue;
+        const t1 = cleanJobTitle(x, '');
+        if (t1 && t1 !== x) { L[n] = t1; changes.push('letter header without the country'); }
+      }
+      // The job title once in the header.
+      for (let n = 1; n < Math.min(L.length, 6); n++) {
+        if (L[n].trim() && L[n].trim() === L[n - 1].trim()) { L.splice(n, 1); n--; changes.push('letter header names the job once'); }
+      }
+      l = L.join('\n');
+      // A tool the posting never asks for is not claimed.
+      l = l.replace(/With hands-on experience in ([^,]+(?:,\s*[^,]+)*?), I can take on/g, (m0, list) => {
+        const parts = list.split(/\s*,\s*|\s+and\s+/).map((p) => p.trim()).filter(Boolean);
+        const keep = parts.filter((p) => !isFamily(p) && asked(p));
+        if (keep.length === parts.length) return m0;
+        changes.push('letter claims only what the posting asks for');
+        if (!keep.length) return 'I can take on';
+        return 'With hands-on experience in ' + (keep.length > 1 ? keep.slice(0, -1).join(', ') + ' and ' + keep[keep.length - 1] : keep[0]) + ', I can take on';
+      });
+      // The opener names what this job centres on, from the posting: "it
+      // centres on Kubernetes and AWS" for a JumpCloud ad that names
+      // neither (24 Dec 2026).
+      l = l.replace(/because it centres on ([^.]+?), the work I have been doing in my recent roles\./, (m0, list) => {
+        const parts = list.split(/\s*,\s*|\s+and\s+/).map((p) => p.trim()).filter(Boolean);
+        const keep = parts.filter((p) => asked(p) || new RegExp('(^|[^a-z0-9])' + esc(p.toLowerCase()) + '([^a-z0-9]|$)').test(postingLow));
+        if (keep.length === parts.length) return m0;
+        changes.push('opener names only what the posting asks for');
+        if (!keep.length) return 'because it matches the work I do best.';
+        return 'because it centres on ' + (keep.length > 1 ? keep.slice(0, -1).join(', ') + ' and ' + keep[keep.length - 1] : keep[0]) + ', the work I have been doing in my recent roles.';
+      });
+      // Tool names keep their capitals: the CV's Skills say how.
+      {
+        const COMMON = /^(?:go|make|excel|swift|rust|express|spark|flask|ruby|pandas|chef|puppet|salt|jest|ansible|helm|keras|dash|bash|shell|git|r|c|access|word|teams|slack|notion|zoom|figma|jira|confluence|looker|mode|segment|heap|amplitude)$/i;
+        const names = new Set();
+        const cl = c.split('\n'); let sec = '';
+        cl.forEach((x) => {
+          if (HEAD.test(x.trim())) { sec = x.trim(); return; }
+          if (!/SKILL/.test(sec)) return;
+          const m = SKILLROW.exec(x) || (/,/.test(x) ? [x, '', x] : null);
+          if (!m) return;
+          m[2].split(/\s*,\s*/).forEach((it) => { const t = it.trim(); if (/^[A-Z][A-Za-z0-9.+#-]{2,}$/.test(t) && /[A-Z]/.test(t) && !COMMON.test(t)) names.add(t); });
+        });
+        // Only tools: a taxonomy tool or a name with an inner capital.
+        const T = root.KeywordTaxonomy;
+        names.forEach((t) => {
+          let tool = /[a-z][A-Z]|[A-Z]{2}|[.+#]/.test(t);
+          try { if (!tool && T && T.categoryOf) tool = !!T.categoryOf(t) && !/soft|method|domain|business/i.test(String(T.categoryOf(t))); } catch (e) {}
+          if (!tool) return;
+          const re = new RegExp('(^|[^A-Za-z0-9/.@-])' + esc(t.toLowerCase()) + '(?![A-Za-z0-9])', 'g');
+          if (re.test(l)) { l = l.replace(re, (m0, a) => a + t); changes.push('tool named as it is written: ' + t); }
+        });
+      }
+      // Your own sign-off.
+      const own = String(o.signOff || '').trim().replace(/,?$/, ',');
+      if (own.length > 2) {
+        L = l.split('\n');
+        for (let n = L.length - 1; n >= Math.max(0, L.length - 6); n--) {
+          if (/^(?:sincerely|kind regards|best regards|warm regards|regards|yours (?:sincerely|faithfully|truly)|best wishes|best|many thanks|thank you)[,.]?$/i.test(L[n].trim())) {
+            if (L[n].trim() !== own) { L[n] = own; changes.push('closes with your own sign-off'); }
+            break;
+          }
+        }
+        l = L.join('\n');
+      }
+    }
+    return { cv: c, letter: l, changes };
+  }
+  // The profile's certifications switch, read as recruiter-audit reads it:
+  // hidden unless the profile explicitly keeps them.
+  function certificationsShown(profile) {
+    const p = profile || {};
+    if (!Object.keys(p).length) return undefined;
+    return p.show_certifications === true || p.showCertifications === true || p.certifications_visible === true
+      || p.certificationsVisible === true || p.certifications_hidden === false || p.certificationsHidden === false
+      || p.hide_certifications === false || p.hideCertifications === false;
+  }
+  // The closing your own letters use ("Warm regards,"), read from the
+  // letter saved on your profile.
+  function ownSignOff(profileLetter) {
+    const L = String(profileLetter || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    for (let n = L.length - 1; n >= Math.max(0, L.length - 4); n--) {
+      if (/^(?:sincerely|kind regards|best regards|warm regards|regards|yours (?:sincerely|faithfully|truly)|best wishes|best|many thanks|thank you|cheers|all the best)[,.]?$/i.test(L[n])) return L[n].replace(/[.]$/, '').replace(/,?$/, ',');
+    }
+    return '';
+  }
+
   const api = { jobscanFit, jobscanFitOnce, jfOpener, adPhrases, AD_PHRASES, adTools, headlineTools, lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
-    cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding };
+    cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding, lastChecks, ownSignOff, certificationsShown };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

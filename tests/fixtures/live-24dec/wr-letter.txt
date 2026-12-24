@@ -1,0 +1,19 @@
+Maxmilliam Okafor
+Senior solutions architect
+Dublin, Ireland | maxokafordev@gmail.com | +353 87 426 1508
+https://www.linkedin.com/in/maxokafor/ | https://maxmilliamlabs-ai.web.app/
+
+Dear WRITER team,
+
+I am applying for the Senior solutions architect role at WRITER because it centres on Python and machine learning, the work I have been doing in my recent roles.
+
+As a Solutions Architect at Accenture, I chaired the architecture review board across 3 client accounts and mentored 4 consultants through AWS certification, including machine learning and AI. I also replaced Jenkins with GitHub Actions and ArgoCD across 4 delivery teams and introduced Go-based deployment tooling, taking the client from a release every 2 weeks to daily deployment.
+
+In my current role at Meta, I build and own Python and C++ backend services for Meta's ads delivery platform, serving billions of requests daily, and cut response times by running downstream calls in parallel. At Solim Health, I built the AI speech analysis pipeline with AWS Transcribe and NLTK, converting recorded patient conversations into the language measures clinicians assess, with better accuracy than the manual scoring it replaced.
+
+At Accenture, I built a UK retail client's move from a legacy application to AWS microservices on EKS, delivering 47 services in 11 months and cutting annual infrastructure cost through right-sizing and reserved instances.
+
+I would welcome the opportunity to discuss how I can contribute.
+
+Sincerely,
+Maxmilliam Okafor
