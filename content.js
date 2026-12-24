@@ -3286,7 +3286,9 @@ var JD_MAX_CHARS = 20000;
     const hit = cached[currentJobUrl];
     // The stored files are shared by every tab, so a hit for this address
     // only counts when the files in storage were made for this same job.
-    const storedFor = await new Promise((res) => chrome.storage.local.get(['jg_files_job_key'], (r) => res((r && r.jg_files_job_key) || '')));
+    // ...and only when those files are still there (a cleared store kept
+    // the banner on "Tailoring..." for ever, 24 Dec 2026).
+    const storedFor = await new Promise((res) => chrome.storage.local.get(['jg_files_job_key', 'cvText', 'cvPDF'], (r) => res((r && (r.cvText || r.cvPDF) && r.jg_files_job_key) || '')));
     if (stale()) { dropStale('cache check'); return; }
     const fresh = hit && typeof hit === 'object' && hit.v === stamp
       && (Date.now() - (hit.at || 0)) < TAILOR_CACHE_TTL_MS && storedFor === runKey;

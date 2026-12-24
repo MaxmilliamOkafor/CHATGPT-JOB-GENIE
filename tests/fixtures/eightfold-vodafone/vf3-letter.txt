@@ -1,0 +1,18 @@
+Maxmilliam Okafor
+Security Defence and Prevent Lead
+Dublin, Ireland  |  maxokafordev@gmail.com  |  +353 87 426 1508
+https://www.linkedin.com/in/maxokafor/
+
+Dear Vodafone team,
+
+I am applying for the Security Defence and Prevent Lead role at Vodafone because it builds on the work I did at Meta.
+
+At Meta, I led incident response efforts, creating documentation and processes to improve operational resilience. I also held primary on-call responsibility for 2 critical services, wrote the incident response documentation the team uses, and led the review that resolved a failure recurring monthly for over a year.
+
+Previously, at Accenture, I led the security architecture for a regulated financial services client, covering access control, credential rotation, network segmentation and encryption, and closed all but 3 gaps found in their ISO 27001 pre-audit. At Solim Health, I established security protocols for patient data handling, ensuring compliance with HIPAA and regulatory standards. At Accenture, I transitioned a UK retail client to AWS microservices. At Solim Health, I defined patient data and HIPAA requirements, including audit logging, role based access control, and de-identification of data used for model training.
+
+As an EU citizen, I have the right to work in Ireland without visa sponsorship. I am available for a call whenever suits you.
+
+Warm regards,
+
+Maxmilliam Okafor

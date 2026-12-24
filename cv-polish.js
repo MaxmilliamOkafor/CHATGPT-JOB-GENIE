@@ -6162,6 +6162,50 @@ const JF_THEMES = [
       }
       if (drop.size) lines = lines.filter((x, n) => !drop.has(n));
     }
+    const echoes = [];
+    // 2b. THE SAME ACHIEVEMENT TOLD TWICE IN ONE ROLE (Vodafone, 24 Dec
+    // 2026): "Designed AI systems for early dementia detection, improving
+    // clinical intervention..." beside "Designed and delivered artificial
+    // intelligence and natural language processing systems for a dementia
+    // detection product..."; "Led incident response efforts, creating
+    // documentation..." beside "Held primary on-call responsibility...,
+    // wrote the incident response documentation...". Words compared by
+    // their stem, AI and NLP spelled out; the vaguer one goes -- the one
+    // without figures, else the shorter.
+    {
+      const BUL = /^\s*[-•●▪◦*]\s+/;
+      const STOP2 = /^(?:the|and|for|with|that|this|from|into|their|them|they|our|your|was|were|are|has|had|have|been|its|which|who|each|over|across|than|then|also|more|most|such|only|every|all|so|but|through|using|while|within)$/;
+      const SPELL = { ai: 'artificial intelligence', nlp: 'natural language processing', ml: 'machine learning', ci: 'continuous integration', cd: 'continuous delivery' };
+      const stems = (b) => new Set(b.replace(BUL, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/)
+        .map((w) => SPELL[w] || w).join(' ').split(/\s+/)
+        .filter((w) => w.length >= 3 && !STOP2.test(w)).map((w) => w.slice(0, 6)));
+      const roles = [];
+      let cur = null;
+      lines.forEach((x, n) => {
+        if (BUL.test(x)) { if (!cur) { cur = []; roles.push(cur); } cur.push(n); }
+        else if (x.trim()) cur = null;
+      });
+      const drop2 = new Set();
+      roles.forEach((idx) => {
+        for (let i = 0; i < idx.length; i++) for (let j = i + 1; j < idx.length; j++) {
+          const a = idx[i], b = idx[j];
+          if (drop2.has(a) || drop2.has(b)) continue;
+          const A = stems(lines[a]), B = stems(lines[b]);
+          let k = 0; A.forEach((w) => { if (B.has(w)) k++; });
+          const small = Math.min(A.size, B.size);
+          if (small < 6 || k < 4 || k / small < 0.4) continue;
+          const figs = (x) => (x.match(/\d/g) || []).length;
+          const fa = figs(lines[a]), fb = figs(lines[b]);
+          // Only an echo: two bullets that both carry figures are two results.
+          if (fa && fb) continue;
+          const loser = fa !== fb ? (fa > fb ? b : a) : (lines[a].length >= lines[b].length ? b : a);
+          drop2.add(loser);
+          echoes.push(lines[loser].replace(BUL, '').trim());
+          changes.push('one achievement once: ' + lines[loser].replace(BUL, '').slice(0, 50));
+        }
+      });
+      if (drop2.size) lines = lines.filter((x, n) => !drop2.has(n));
+    }
     // 3. Certifications only when your profile keeps them.
     if (o.showCertifications === false) {
       const st = lines.findIndex((x) => /^(?:CERTIFICATIONS?|CERTIFICATES|LICENSES?\s*(?:&|AND)\s*CERTIFICATIONS?)$/i.test(x.trim()));
@@ -6200,6 +6244,42 @@ const JF_THEMES = [
     // THE LETTER.
     if (l.trim()) {
       if (swaps.length) l = swapAll(l, swaps);
+      // The echo the CV dropped is not told in the letter either: "At Meta,
+      // I led incident response efforts, creating documentation... I also
+      // held primary on-call responsibility..." keeps the second, as "At
+      // Meta, I held...".
+      echoes.forEach((e) => {
+        const head = e.replace(/[.;\s]+$/, '').slice(0, 40).toLowerCase();
+        if (head.length < 25) return;
+        l = l.replace(/(^|\n|(?<=[.!?]) )((?:(?:Previously, )?(?:At|In my current role at) [^,.\n]{2,40}, )?I )([^.\n]+\.)( ?)(I also )?/g, (m0, pre, lead, rest, sp, also) => {
+          if (rest.toLowerCase().indexOf(head) !== 0) return m0;
+          changes.push('the letter tells it once');
+          if (also) return pre + lead;
+          return pre;
+        });
+      });
+      // ONE EMPLOYER AT A TIME IN A PARAGRAPH (Vodafone, 24 Dec 2026): "At
+      // Accenture, ... At Solim Health, ... At Accenture, ... At Solim
+      // Health, ..." becomes each employer's sentences together, the second
+      // as "I also ...".
+      l = l.split(/\n\n/).map((para) => {
+        const sents = para.split(/(?<=[.!?])\s+(?=[A-Z])/);
+        const LEAD = /^(Previously, at|At|In my current role at) ([^,]{2,40}), I (.+)$/;
+        const tagged = sents.map((x) => { const m = LEAD.exec(x); return { x, who: m ? m[2] : '', m }; });
+        const whos = tagged.filter((t) => t.who).map((t) => t.who);
+        if (whos.length < 3 || new Set(whos).size === whos.length) return para;
+        const order = [];
+        tagged.forEach((t) => { const k = t.who || ('\u0000' + order.length); if (order.indexOf(k) === -1) order.push(k); });
+        const out = [];
+        order.forEach((k) => {
+          const mine = k.charAt(0) === '\u0000' ? [] : tagged.filter((t) => t.who === k);
+          mine.forEach((t, n) => out.push(n === 0 ? t.x : 'I also ' + t.m[3]));
+        });
+        // Sentences without an employer lead stay where they were, after.
+        tagged.filter((t) => !t.who).forEach((t) => out.push(t.x));
+        changes.push('letter takes one employer at a time');
+        return out.join(' ');
+      }).join('\n\n');
       // "Previously, at Accenture, ... Previously, at Solim Health, ..."
       // (Vodafone, 24 Dec 2026): the word once.
       {
