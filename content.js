@@ -4287,6 +4287,7 @@ var JD_MAX_CHARS = 20000;
       if (st === 'already-applied') updateBanner('You have already applied to this job.', 'success');
       else if (st === 'already-tailored') updateBanner(nextStep ? 'Filling the application form with your tailored CV and cover letter…' : 'Your tailored CV and cover letter for this job are ready.', nextStep ? 'working' : 'success');
       else if (st === 'switched-off' || st === 'not-the-active-tab') hideBanner();
+      else if (st === 'needs-popup') updateBanner('Not tailored yet. Click the Job Genie icon to tailor your CV and cover letter for this job.', 'info');
       else if (st === 'busy') updateBanner('Another job is being tailored. This one starts when you press Tailor.', 'info');
     }).catch(err => {
       console.log('[ATS Tailor] Could not send to background:', err);

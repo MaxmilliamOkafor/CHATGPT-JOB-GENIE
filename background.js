@@ -946,11 +946,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ status: (r && r.status) || 'queued' });
     }).catch(() => {
       console.log('[ATS Tailor Background] Popup not open, stored pending trigger');
-      sendResponse({ status: 'queued' });
       // Nobody opens the popup while LazyApply or Jobright fills a job, so
       // the note expired and the base CV went in (Genesys, 15 Dec 2026).
       // A copy of the popup tailors for that tab out of sight instead.
-      if (sender && sender.tab && sender.tab.id) openTailorRunner(sender.tab.id).catch(() => {});
+      const ran = sender && sender.tab && sender.tab.id ? openTailorRunner(sender.tab.id).catch(() => false) : Promise.resolve(false);
+      // With no popup and no runner nothing is tailoring: the page is told
+      // so, not "Tailoring…" for ever (Salesforce, 24 Dec 2026).
+      ran.then((ok) => sendResponse({ status: ok || (sender && sender.tab && tailorRunners.has(sender.tab.id)) ? 'queued' : 'needs-popup' }));
     });
     return true;
   }
