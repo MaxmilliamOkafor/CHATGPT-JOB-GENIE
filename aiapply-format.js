@@ -885,7 +885,11 @@
     });
     let first = true;
     const heading = (title) => {
-      c.need(F.head + LEAD * 3);
+      // The heading and its first entry stay together: what the heading itself
+      // takes (rule, title, rule) plus the room that entry asks for. Counted
+      // short, 28 of 128 CVs left EDUCATION alone at the foot of page 1
+      // (24 Dec 2026).
+      c.need(2 + F.head * 1.42 + 9.7 + LEAD * (/EXPERIENCE/.test(title) ? 3.8 : 3));
       const lineY = first ? Math.max(nameY + 36, c.y + 4) : c.y + 2;
       c.rect(L, lineY, TW, 0.75, LIGHT);
       c.y = lineY + F.head * 0.42 + 9.7;
@@ -911,8 +915,8 @@
       c.y += F.gap;
     };
     // Bold left part, optional regular tail after " | ", bold right part.
-    const twoSided = (bold, tail, right) => {
-      c.need(LEAD * 3);
+    const twoSided = (bold, tail, right, room4) => {
+      c.need(LEAD * (room4 || 3));
       const rw = right ? width(right, BODY, true) : 0;
       const room = TW - rw - 14;
       const bw = width(ansi(bold), BODY, true), tw = tail ? width(' | ' + ansi(tail), BODY, false) : 0;
@@ -926,6 +930,8 @@
       wrapWords(bold + (tail ? ' | ' + tail : ''), room, BODY, true).forEach((ln, n) => { c.text(L, ln, BODY, 2, INK); if (!n && right) c.text(R - rw, right, BODY, 2, INK); c.y += LEAD; });
     };
     const grid = (list, pitch) => {
+      // Clear of the heading, so no parser reads "SKILLS SQL Java" as one line.
+      c.y += LEAD * 0.35;
       // A long Skills list (the ad's own skills added, 17 Dec 2026) flows as
       // comma-separated lines rather than a third page, every item whole.
       // A skill too long for its column is never cut short either.
@@ -981,11 +987,16 @@
         blocks(body).forEach((b, n) => {
           const r = roleOf(b);
           if (n) c.y += F.role;
+          // A title belongs to the bullets under it, not the job above it: half
+          // of the space that sat below it goes above. The page is no longer
+          // (24 Dec 2026; tight under the heading, a parser that keeps the
+          // layout put the first dates on the "PROFESSIONAL EXPERIENCE" line).
+          c.y += LEAD * 0.35;
           // The months LinkedIn shows (Max, 8 Dec 2026), written "01/2023 –
           // Present": with "May 2019" beside "Jan 2023" ATS checkers read two
           // date formats ("May" is a full month name), Atom's check, 17 Dec 2026.
-          twoSided([r.role, fullCo(r.company)].filter(Boolean).join(' | '), '', r.when ? numDates(r.when) : '');
-          c.y += LEAD * 0.7;
+          twoSided([r.role, fullCo(r.company)].filter(Boolean).join(' | '), '', r.when ? numDates(r.when) : '', 3.8);
+          c.y += LEAD * 0.35;
           curRole = [r.role, r.company].filter(Boolean).join(' | ');
           r.bullets.forEach((x) => bullet(x));
           curRole = '';
