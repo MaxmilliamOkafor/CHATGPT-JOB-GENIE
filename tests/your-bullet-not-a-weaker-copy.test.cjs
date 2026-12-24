@@ -55,6 +55,16 @@ console.log('RUN 6 ON 3.13.83 (the writer found new ways)');
   t('  the letter tells the Accenture story with your 3 gaps', /closed all but 3 (?:of their|gaps found in their) ISO 27001/.test(r6.letter), r6.letter);
   t('  the letter keeps its sign-off', /Warm regards,\n\nMaxmilliam Okafor/.test(r6.letter), r6.letter.slice(-60));
 }
+console.log('RUN 7 ON 3.13.84');
+{
+  const r7 = P.lastChecks(fs.readFileSync(path.join(FX, 'vf7-cv.txt'), 'utf8'), fs.readFileSync(path.join(FX, 'vf7-letter.txt'), 'utf8'),
+    { posting: jd, company: 'Vodafone', profileText: prof, showCertifications: false, signOff: 'Warm regards,' });
+  t('  "Directed ... ensuring compliance with ISO 27001 standards" goes (your bullet is already there; 27001 is a name, not a result)', !/Directed security architecture|critical vulnerabilities/.test(r7.cv), r7.cv.match(/.*security architecture.*/g));
+  t('  your security bullet stays, once', (r7.cv.match(/Led the security architecture for a regulated financial services client/g) || []).length === 1, '');
+  t('  the summary quotes your bullet, not the copy', /At Accenture, led the security architecture for a regulated financial services client/.test(r7.cv.split('PROFESSIONAL EXPERIENCE')[0]), r7.cv.split('\n')[5]);
+  t('  the letter too', /Previously, at Accenture, I led the security architecture for a regulated financial services client/.test(r7.letter) && !/critical vulnerabilities/.test(r7.letter), r7.letter.match(/.*Accenture.*/));
+  t('  no amount anywhere', !/£/.test(r7.cv + r7.letter), '');
+}
 console.log('A FAIR TRIM IS LEFT ALONE');
 {
   const base = fs.readFileSync(path.join(FX, 'vf5-cv.txt'), 'utf8');

@@ -6066,6 +6066,7 @@ const JF_THEMES = [
       return final2.length ? m[1] + final2.join(', ') : '';
     }).filter((x, n, a) => !(x === '' && n > 0 && /SKILL/.test(sectionAt[n] || '') && a[n - 1] === ''));
     const echoes = [];
+    const swaps = [];
     // 2b. THE SAME ACHIEVEMENT TOLD TWICE IN ONE ROLE (Vodafone, 24 Dec
     // 2026): "Designed AI systems for early dementia detection, improving
     // clinical intervention..." beside "Designed and delivered artificial
@@ -6097,17 +6098,24 @@ const JF_THEMES = [
           let k = 0; A.forEach((w) => { if (B.has(w)) k++; });
           const small = Math.min(A.size, B.size);
           if (small < 6 || k < 4 || k / small < 0.4) continue;
-          const figs = (x) => (x.match(/\d/g) || []).length;
-          const fa = figs(lines[a]), fb = figs(lines[b]);
+          // A number both tell ("ISO 27001") is a name, not a result
+          // (Vodafone run 7: "Directed security architecture..., ensuring
+          // compliance with ISO 27001 standards" beside your bullet).
+          const numsOf = (x) => x.match(/\d[\d,.]*/g) || [];
+          const na = numsOf(lines[a]), nb = numsOf(lines[b]);
+          const fa = na.filter((v) => nb.indexOf(v) === -1).length, fb = nb.filter((v) => na.indexOf(v) === -1).length;
           // Only an echo: two bullets that both carry figures are two results.
           if (fa && fb) continue;
           const loser = fa !== fb ? (fa > fb ? b : a) : (lines[a].length >= lines[b].length ? b : a);
           drop2.add(loser);
           echoes.push(lines[loser].replace(BUL, '').trim());
+          // The summary or letter that quotes the dropped one now quotes the kept one.
+          swaps.push([lines[loser].replace(BUL, '').trim().replace(/[.;\s]+$/, ''), lines[loser === a ? b : a].replace(BUL, '').trim().replace(/[.;\s]+$/, '')]);
           changes.push('one achievement once: ' + lines[loser].replace(BUL, '').slice(0, 50));
         }
       });
       if (drop2.size) lines = lines.filter((x, n) => !drop2.has(n));
+      if (swaps.length) lines = lines.map((x) => swapAll(x, swaps));
     }
     // 1b. A LOOSER RETELLING OF ONE OF YOUR BULLETS GOES BACK TO YOURS
     // (Vodafone, 24 Dec 2026). The writer turned "Led the security
@@ -6122,7 +6130,6 @@ const JF_THEMES = [
     // less than one of yours, in mostly your words, is replaced by yours,
     // or dropped when yours is already on the CV. The same wording in the
     // summary and the letter follows.
-    const swaps = [];
     if (prof.length >= 200) {
       const BUL = /^(\s*[-•●▪◦*]\s+)(.+)$/;
       const STOP = /^(?:the|and|for|with|that|this|from|into|their|them|they|our|your|was|were|are|has|had|have|been|its|which|who|each|over|across|than|then|also|more|most|such|only|every|all|so|but)$/;
