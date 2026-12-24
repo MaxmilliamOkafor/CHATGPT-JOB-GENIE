@@ -248,6 +248,10 @@
     try { canReset = !!(global.MailboxCodes && await global.MailboxCodes.isOn()); } catch (e) {}
     let attachedSig = '';
     let attached = null;
+    // What went in anywhere in the run, for whoever started it: a later
+    // Workday page answers only for itself.
+    const filesIn = { cv: false, cover: false };
+    const noteFiles = (cv, cover) => { if (cv) filesIn.cv = true; if (cover) filesIn.cover = true; if (typeof o.onFiles === 'function') o.onFiles(filesIn); };
     let code = '';
     let lastSig = '', sameCount = 0;
     let accountWaits = 0;
@@ -271,6 +275,7 @@
         say('Attaching your CV and cover letter...');
         attached = await o.attach().catch(() => null);
         attachedSig = p.signature;
+        noteFiles(attached && attached.cv && attached.cv.success, attached && attached.cover && attached.cover.success);
         steps.push({ did: 'attach', ok: !!(attached && attached.success) });
         await sleep(800);
         continue;
@@ -318,6 +323,7 @@
       });
       steps.push({ kind: p.kind, state: r.state, did: r.did || r.label || '' });
       // The Workday engine uploads the documents itself.
+      if (r.attached) noteFiles(r.attached.cv, r.attached.cover);
       if (r.attached && (r.attached.cv || r.attached.cover)) attached = { success: !!r.attached.cv, cv: { success: !!r.attached.cv }, cover: { success: !!r.attached.cover } };
       if (r.check && r.check.composed) wrote += r.check.composed.length;
 

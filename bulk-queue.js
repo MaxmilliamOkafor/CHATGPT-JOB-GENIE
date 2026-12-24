@@ -179,7 +179,7 @@
   function appliedIndex(history, jobs) {
     const idx = {};
     for (const h of Array.isArray(history) ? history : []) {
-      const k = h && canonical(h.url);
+      const k = h && h.tailored !== false && canonical(h.url);   // only opened: not applied to
       if (k) idx[k] = Math.max(idx[k] || 0, Number(h.timestamp) || 1);
     }
     for (const j of Array.isArray(jobs) ? jobs : []) {
