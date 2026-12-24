@@ -6139,6 +6139,14 @@ const JF_THEMES = [
         .map((x) => x.replace(/\s*\n\s*/g, ' ').replace(/\s+/g, ' ').trim().replace(/^["\s]+|["\s]+$/g, ''))
         .map((x) => x.replace(/(?:\s*\([^()]*\))+\s*\.?\s*$/, '.'))
         .filter((x) => x.length >= 60 && x.length <= 420);
+      // NO MONEY FIGURE COMES BACK (rule of 18 Dec: you took "£2.6bn" and
+      // "£3.2m" out of your bullets). Your profile text holds both your
+      // bullets and the CV you once uploaded; the old copy with the amount
+      // loses to your bullet without it, and no restore brings one back.
+      const MONEY = /[£$€]\s?\d[\d,.]*\s?(?:bn|m|k|million|billion)?/i;
+      for (let q = pool.length - 1; q >= 0; q--) {
+        if (MONEY.test(pool[q]) && pool.some((r, k) => k !== q && !MONEY.test(r) && ovl(pool[q], r) >= 0.75)) pool.splice(q, 1);
+      }
       const WORDNUM = { two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' };
       const secNow = [];
       { let cur = ''; lines.forEach((x, n) => { if (HEAD.test(x.trim())) cur = x.trim(); secNow[n] = cur; }); }
@@ -6149,7 +6157,23 @@ const JF_THEMES = [
         if (!m || !expAt(n)) return;
         const body = m[2].trim();
         if (toks(body).size < 6) return;
-        if (flat.indexOf(body.slice(0, 50)) !== -1) return;          // already your words
+        if (flat.indexOf(body.slice(0, 50)) !== -1) {                // already your words
+          // ...unless a figure of yours fell out further on (Vodafone run
+          // 6: "Rebuilt the credit risk reporting suite in SQL and Python
+          // for a consumer lending portfolio" -- no "£2.6bn").
+          const dg = (x) => (String(x).replace(/[£$€]\s?\d[\d,.]*\s?(?:bn|m|k|million|billion)?/gi, ' ').replace(/\b(two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => WORDNUM[w.toLowerCase()] || w).match(/\d[\d,.]*/g) || []).map((v) => v.replace(/[,.]$/, ''));
+          const mine = pool.find((q) => q.indexOf(body.slice(0, 50)) !== -1);
+          if (!mine || mine.length < body.length || (MONEY.test(mine) && !MONEY.test(body))) return;
+          const bn0 = dg(body);
+          if (!dg(mine).some((v) => bn0.indexOf(v) === -1) || dg(body).some((v) => dg(mine).indexOf(v) === -1)) return;
+          const own0 = mine.replace(/(?:\s*\([^()]*\))+\s*\.?\s*$/, '').replace(/\b(two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => WORDNUM[w.toLowerCase()] || w).replace(/[.;\s]+$/, '') + '.';
+          const wc = (t) => String(t).split(/\s+/).filter(Boolean).length;
+          if (wc(lines.join('\n')) - wc(body) + wc(own0) > (o.maxWords || 990)) return;
+          lines[n] = m[1] + own0;
+          swaps.push([body.replace(/[.;\s]+$/, ''), own0.replace(/[.;\s]+$/, '')]);
+          changes.push('your own bullet back, with the figure it lost');
+          return;
+        }
         let best = null, bestO = 0;
         for (const cand of pool) {
           if (cand.length < body.length * 1.2) continue;
@@ -6186,10 +6210,22 @@ const JF_THEMES = [
         // yours on purpose is the writer's choice.)
         const noFigures = !/\d/.test(body) && /\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million|billion)s?\b/i.test(best)
           && (ovl(best, body) >= 0.6 || sameLead);
+        // A figure of yours gone while another stayed (Vodafone run 6, 24
+        // Dec 2026): "...for a consumer lending portfolio, replacing 4
+        // conflicting sources" lost "£2.6bn"; "addressing access control and
+        // encryption gaps before ISO 27001 audit" lost "closed all but three
+        // ... gaps". Mostly your words, one of your figures missing.
+        const digits = (x) => nums(String(x).replace(/[£$€]\s?\d[\d,.]*\s?(?:bn|m|k|million|billion)?/gi, ' ').replace(/\b(two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => WORDNUM[w.toLowerCase()] || w));
+        const bodyN = digits(body);
+        // (Only when it kept one of your figures and dropped another: a bullet
+        // trimmed to no figures at all is the writer's choice.)
+        const bestN = digits(best);
+        const lostFigure = bestO >= 0.7 && bodyN.some((v) => bestN.indexOf(v) !== -1) && bestN.some((v) => bodyN.indexOf(v) === -1);
         const B = String(best).toLowerCase();
         const grown = (String(body).toLowerCase().match(/\b[a-z]{4,}s\b/g) || [])
           .some((w) => new RegExp('\\b' + w.slice(0, -1) + '\\b').test(B) && !new RegExp('\\b' + w + '\\b').test(B));
-        if (!noFigures && !grown && !(sameLead && bestO < 0.6)) return;
+        if (!noFigures && !lostFigure && !grown && !(sameLead && bestO < 0.6)) return;
+        if (MONEY.test(best) && !MONEY.test(body)) return;   // never an amount you took out
         let own = best.replace(/(?:\s*\([^()]*\))+\s*\.?\s*$/, '')
           .replace(/\b(two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => WORDNUM[w.toLowerCase()] || w).replace(/[.;\s]+$/, '') + '.';
         // Never past the length rule (990 words).
@@ -6276,8 +6312,7 @@ const JF_THEMES = [
       }
     }
     // 6. Skills rows read as the PDF draws them: a "continued" row joins its
-    // list, each skill starts with a capital, no blank line inside the
-    // section.
+    // list, no blank line inside the section.
     {
       const st = lines.findIndex((x) => /^(?:TECHNICAL\s+)?SKILLS(?:\s+&\s+\w+)?$/.test(x.trim()));
       if (st !== -1) {
@@ -6286,7 +6321,8 @@ const JF_THEMES = [
         lines.slice(st + 1, en).forEach((x) => {
           const m = /^\s*([A-Z][\w &/+().-]{1,40}?)(\s+continued)?:\s*(.+)$/.exec(x);
           if (!m) { if (x.trim()) rows.push(x); return; }
-          const items = m[3].split(/\s*,\s*/).filter(Boolean).map((v) => (/^[a-z]/.test(v) && !/^(?:iOS|pytest|dbt|npm|pandas|scikit-learn|macOS|kubectl)\b/.test(v) ? v.charAt(0).toUpperCase() + v.slice(1) : v));
+          // (Case stays as the ad writes it: an earlier check sets it.)
+          const items = m[3].split(/\s*,\s*/).filter(Boolean);
           const prev = m[2] ? rows.find((r) => typeof r === 'object' && r[0] === m[1].trim()) : null;
           if (prev) prev[1].push(...items); else rows.push([m[1].trim(), items]);
         });
@@ -6344,6 +6380,24 @@ const JF_THEMES = [
         changes.push('letter takes one employer at a time');
         return out.join(' ');
       }).join('\n\n');
+      // THE SAME STORY TWICE, WORD FOR WORD (Vodafone run 6, 24 Dec 2026):
+      // "At Meta, I held primary on-call... I also held primary on-call..."
+      // -- once a looser retelling went back to your words, both sentences
+      // read the same. The second goes.
+      {
+        const seenS = new Set();
+        const core = (x) => x.replace(/^(?:(?:Previously, )?(?:at|At|In my current role at) [^,]{2,40},\s+)?I (?:also )?/, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        l = l.split(/\n\n/).map((para) => {
+          const sents = para.split(/(?<=[.!?])\s+(?=[A-Z])/);
+          const keep = sents.filter((x) => {
+            const k = core(x);
+            if (k.split(' ').length < 8) return true;
+            if (seenS.has(k)) { changes.push('the letter tells it once'); return false; }
+            seenS.add(k); return true;
+          });
+          return keep.join(' ');
+        }).filter((para, n, a) => para.trim() || n === a.length - 1).join('\n\n');
+      }
       // TWO PARAGRAPHS IN A ROW FOR ONE EMPLOYER (Vodafone, 24 Dec 2026):
       // "Previously, at Accenture, I led..." then "At Accenture, I chaired
       // ..." -- the second joins the first as "I also ...".
