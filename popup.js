@@ -1618,6 +1618,19 @@ class ATSTailor {
           }
         }
         if (brand && words.length > brand.split(' ').length) this.currentJob.company = brand;
+        // "441 SFDC Ireland Limited" on salesforce.wd12 (24 Dec 2026): the
+        // entity never says the brand, the ad does. The account's name as
+        // the ad writes it, when it is there three times or more.
+        else if (!brand && tenant.length >= 4) {
+          const said = {};
+          const ad = String(this.currentJob.description || '').replace(/<[^>]+>/g, ' ').split(/[^\p{L}\p{N}&.'’-]+/u).map((w) => w.replace(/^[.'’-]+|(?:['’]s)?[.'’-]*$/g, '')).filter(Boolean);
+          for (let i = 0; i < ad.length; i++) for (let n = 1; n <= 3 && i + n <= ad.length; n++) {
+            const bit = ad.slice(i, i + n).join(' ');
+            if (/^\p{Lu}/u.test(bit) && fold(bit) === tenant) said[bit] = (said[bit] || 0) + 1;
+          }
+          const top = Object.keys(said).sort((a, b) => said[b] - said[a])[0];
+          if (top && said[top] >= 3) this.currentJob.company = top;
+        }
       }
     } catch (e) {}
     if (typeof CvPolish === 'undefined') return;

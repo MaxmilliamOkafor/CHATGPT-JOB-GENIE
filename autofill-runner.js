@@ -43,6 +43,11 @@
     } catch (e) {}
     return out;
   }
+  let workdayNoProfile = false;
+  function workdayFieldsDrawn() {
+    return [...document.querySelectorAll('[data-automation-id^="formField"], [data-automation-id^="applyFlow"] :is(input:not([type="hidden"]), textarea, button[aria-haspopup="listbox"], [data-automation-id="add-button"]), [data-automation-id="file-upload-drop-zone"], [data-automation-id^="applyFlowReview"]')]
+      .some((el) => el.getClientRects().length > 0);
+  }
   function run() {
     if (active) return active;
     active = (async () => {
@@ -67,9 +72,18 @@
       // for you to check and press Save and Continue.
       const W = window.JGWorkday;
       if (W && W.isWorkday() && W.isWizard()) {
-        const stepName = (W.activeStepName && W.activeStepName()) || location.pathname;
-        if (window.__JG_WD_FILLED === stepName) return { success: true, filledCount: 0, reason: 'workday-page-done' };
-        window.__JG_WD_FILLED = stepName;
+        const nameNow = () => (W.activeStepName && W.activeStepName()) || location.pathname;
+        if (window.__JG_WD_FILLED === nameNow()) return { success: true, filledCount: 0, reason: 'workday-page-done' };
+        // THE STEP BAR IS DRAWN BEFORE THE FIELDS (Salesforce, 24 Dec 2026):
+        // the page was looked at once, had no fields yet, was marked done and
+        // stayed blank. The fields are waited for before it is marked.
+        for (let i = 0; i < 120 && enabled && !workdayFieldsDrawn(); i++) await new Promise((r) => setTimeout(r, 250));
+        if (!enabled) return { success: false, reason: 'autofill-disabled', filledCount: 0 };
+        window.__JG_WD_FILLED = nameNow();
+        // Signed out, or just installed: there is no profile yet. The page is
+        // filled again when it arrives (the storage listener below).
+        const p = await core.loadProfile();
+        workdayNoProfile = !(p && (p.first_name || p.firstName || p.email));
         const r = await W.step({ fillOnly: true, submit: false, docs: null });
         const report = { success: enabled, filledCount: (r && r.filled) || 0, workday: true, state: r && r.state };
         if (r && r.state === 'needs-you') { try { window.JGFieldGuide?.show(); } catch (e) {} }
@@ -137,6 +151,11 @@
   }
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && changes.autofill_enabled) setEnabled(changes.autofill_enabled.newValue);
+    if (area === 'local' && workdayNoProfile && ((changes.ats_profile && changes.ats_profile.newValue) || (changes.ats_session && changes.ats_session.newValue))) {
+      workdayNoProfile = false;
+      window.__JG_WD_FILLED = null;
+      schedule();
+    }
   });
   const ready = new Promise(resolve => chrome.storage.local.get(['autofill_enabled'], values => { setEnabled(values?.autofill_enabled); resolve(); }));
   window.JobGenieAutofill = {run, lastResult:null};

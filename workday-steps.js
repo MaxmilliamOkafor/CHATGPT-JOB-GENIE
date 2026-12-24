@@ -153,6 +153,21 @@
       : k === 'arts' ? (master ? ['Master of Arts (M.A.)', 'Master of Arts', 'MA'] : bachelor ? ['Bachelor of Arts (B.A.)', 'Bachelor of Arts', 'BA'] : []) : [];
     return named.concat([x, level, String(level || '').replace(/'s degree$/i, '')]).filter((v, i, a) => v && a.indexOf(v) === i);
   }
+  /** Your degree in a list of short codes (Salesforce: BA, BS, MA, MS, MBA,
+   *  PhD). '' when no code says it: an MEng is not an MS. */
+  function degreeCode(degree) {
+    const x = String(degree || ''), k = degreeKind(x);
+    if (/\bph\.?\s?d\b|doctor of philosophy/i.test(x)) return 'PhD';
+    if (/\bm\.?b\.?a\b|business administration/i.test(x) && !/bachelor|\bb\.?/i.test(x)) return 'MBA';
+    const master = /\bm\.?sc\b|\bm\.?[as]\b|master/i.test(x), bachelor = /\bb\.?sc\b|\bb\.?[as]\b|bachelor/i.test(x);
+    if (!k || master === bachelor) return '';
+    return (master ? 'M' : 'B') + (k === 'science' ? 'S' : 'A');
+  }
+  /** "Add up to 10 hard and/or soft skills": 10. 0 when no limit is stated. */
+  function skillLimit(t) {
+    const m = /\b(?:up to|maximum(?: of)?|max\.?|no more than|at most)\s+(\d{1,2})\b[^.]{0,40}\bskills?\b/i.exec(String(t || ''));
+    return m ? Number(m[1]) : 0;
+  }
   /** Each role's bullets as written in the CV tailored for this job. */
   function tailoredBullets(cvText, company, title) {
     const lines = String(cvText || '').split('\n');
@@ -465,7 +480,8 @@
 
   async function myExperience(ctx) {
     const d = D(), me = ctx.me;
-    const work = section('workSection', /work experience|employment history|berufserfahrung|expérience professionnelle|experiencia (laboral|profesional)|experiência profissional|esperienza (lavorativa|professionale)|werkervaring|doświadczenie zawodowe/iu);
+    // Salesforce heads it "Work History (Optional)" (24 Dec 2026): not found, no job was added.
+    const work = section('workSection', /work experience|(?:work|job|career|employment) history|professional experience|berufserfahrung|expérience professionnelle|experiencia (laboral|profesional)|experiência profissional|esperienza (lavorativa|professionale)|werkervaring|doświadczenie zawodowe/iu);
     if (work && me.work.length) {
       const same = (b, w) => d.similarity(valueIn('companyF', b), w.company) >= 0.6 || d.similarity(valueIn('jobTitleF', b), w.title) >= 0.8;
       const bs = await ensureBlocks(ctx, work, 'jobTitleF', me.work, same);
@@ -535,7 +551,16 @@
           // (PTC, 6 Dec 2026): the named form first, and a pick of the other
           // kind is not taken.
           const kind = degreeKind(e.degree);
-          for (const v of degreeForms(e.degree, level)) {
+          // A list of codes: "Master's Degree" was read as "MA", which it
+          // starts with (Salesforce, 24 Dec 2026). The exact code or none.
+          const listed = d.kindOf(c) === 'dropdown' ? await d.dropdownOptions(c) : [];
+          const coded = ['BA', 'BS', 'MA', 'MS'].filter((x) => listed.includes(x)).length >= 2;
+          if (coded) {
+            const code = degreeCode(e.degree);
+            await pace();
+            ok = !!code && listed.includes(code) && await d.selectDropdown(c, code, 1).catch(() => false);
+          }
+          for (const v of coded ? [] : degreeForms(e.degree, level)) {
             await pace();
             if (!(ok = await d.writeValue(c, v).catch(() => false))) continue;
             const picked = String(d.readValue(c) || '');
@@ -596,6 +621,18 @@
       const c = d.containerOf(sk);
       ctx.handled.add(c);
       let added = 0;
+      // The page may cap them ("Add up to 10", Salesforce, 24 Dec 2026; 24
+      // went in): your first ones, the tailored CV's order, are kept.
+      const group = c.closest('[role="group"], section, fieldset');
+      const cap = skillLimit(d.text(group || c));
+      if (cap && d.selectedItems(c).length > cap) {
+        const keep = me.skills.slice(0, cap);
+        for (const x of d.selectedItems(c)) {
+          if (keep.some((s) => skillFits(s, x)) || !me.skills.some((s) => skillFits(s, x))) continue;
+          const pill = d.qa('[data-automation-id="selectedItem"]', c).find((p) => d.text(p) === x);
+          if (pill && d.removePill) { await pace(); await d.removePill(pill); }
+        }
+      }
       // Pills an earlier, looser match put in (FASTA for FastAPI) come out:
       // only one that looks like one of your skills and is none of them.
       for (const x of d.selectedItems(c)) {
@@ -605,6 +642,7 @@
         if (pill && d.removePill) { await pace(); await d.removePill(pill); }
       }
       for (const s of me.skills) {
+        if (cap && d.selectedItems(c).length >= cap) break;
         if (d.selectedItems(c).some((x) => skillFits(s, x))) continue;
         // Nothing for "Amazon Web Services (AWS)": "AWS", then "Amazon Web
         // Services" (the guide: a shorter word finds it).
@@ -1246,5 +1284,5 @@
     return null;
   }
 
-  global.JGWorkday = { __v: 1, uploadOnly, filesInPlace, clickNext, skillFits, onAccountStep, plainBullet, degreeKind, degreeForms, withJobDocs, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, closestEeoOption, citizenshipStatusOption, citizenshipCountry, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
+  global.JGWorkday = { __v: 1, uploadOnly, filesInPlace, clickNext, skillFits, onAccountStep, plainBullet, degreeKind, degreeForms, degreeCode, skillLimit, withJobDocs, isWorkday, isWizard, ownsUploads, onResumePage, pageKind, activeStepName, preStep, step, recover, profileFor, closestEeoOption, citizenshipStatusOption, citizenshipCountry, tailoredBullets, tailoredSkills, skillVariants, ym, rangeOf, workdayPhone };
 })(typeof window !== 'undefined' ? window : globalThis);
