@@ -6133,6 +6133,9 @@ const JF_THEMES = [
       const ovl = (a, b) => { const A = toks(a), B = toks(b); if (!A.size) return 0; let k = 0; A.forEach((w) => { if (B.has(w)) k++; }); return k / A.size; };
       const flat = prof.replace(/\\n/g, '\n');
       const pool = flat.split(/[•●▪]|\n\s*[-*]\s+|"\s*,\s*"|\[\s*"|"\s*\]|\n{2,}/)
+        // A bullet ends where the next role or section starts ("Data
+        // Analyst · Citi", "05/2019 – 03/2021", "EDUCATION").
+        .map((x) => x.split(/\n(?=[^\n]{0,80} [·|] [^\n]{2,60}\n|\s*(?:\d{2}\/)?(?:19|20)\d{2}\s*[–—-]|[A-Z][A-Z &/]{3,}\s*(?:\n|$))/)[0])
         .map((x) => x.replace(/\s*\n\s*/g, ' ').replace(/\s+/g, ' ').trim().replace(/^["\s]+|["\s]+$/g, ''))
         .map((x) => x.replace(/(?:\s*\([^()]*\))+\s*\.?\s*$/, '.'))
         .filter((x) => x.length >= 60 && x.length <= 420);
@@ -6155,7 +6158,22 @@ const JF_THEMES = [
           const o1 = ovl(body, cand) - (/\([^()]*,[^()]*\)\s*\.?$/.test(cand) ? 0.01 : 0);
           if (o1 > bestO) { bestO = o1; best = cand; }
         }
-        if (!best || bestO < 0.6) return;
+        // THE SAME OPENING, A WEAKER CLAIM (Vodafone, 24 Dec 2026): "Chaired
+        // architecture review boards, ensuring compliance with security
+        // standards and best practices" opens like yours ("Chaired the
+        // architecture review board across three client accounts and
+        // mentored four consultants") and then says what you never wrote;
+        // "Rebuilt credit risk reporting systems..." dropped "£2.6bn" and
+        // "four conflicting sources". Too few shared words for the test
+        // above, the same first four words as yours: yours goes back.
+        const lead4 = (x) => Array.from(toks(x)).slice(0, 4).join(' ');
+        const bodyLead = lead4(body);
+        let sameLead = false;
+        if (!best || bestO < 0.6) {
+          const cand = toks(body).size >= 6 && pool.find((q) => q.length >= body.length && lead4(q) === bodyLead && toks(q).size >= 6);
+          if (!cand) return;
+          best = cand; sameLead = true;
+        } else sameLead = lead4(best) === bodyLead;
         const bn = nums(best);
         if (nums(body).some((v) => bn.indexOf(v) === -1)) return;   // it carries a figure yours lacks
         // Yours is already on the CV: this one is only an echo.
@@ -6167,11 +6185,11 @@ const JF_THEMES = [
         // (Only a retelling of the whole bullet: one that kept a part of
         // yours on purpose is the writer's choice.)
         const noFigures = !/\d/.test(body) && /\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million|billion)s?\b/i.test(best)
-          && ovl(best, body) >= 0.6;
+          && (ovl(best, body) >= 0.6 || sameLead);
         const B = String(best).toLowerCase();
         const grown = (String(body).toLowerCase().match(/\b[a-z]{4,}s\b/g) || [])
           .some((w) => new RegExp('\\b' + w.slice(0, -1) + '\\b').test(B) && !new RegExp('\\b' + w + '\\b').test(B));
-        if (!noFigures && !grown) return;
+        if (!noFigures && !grown && !(sameLead && bestO < 0.6)) return;
         let own = best.replace(/(?:\s*\([^()]*\))+\s*\.?\s*$/, '')
           .replace(/\b(two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => WORDNUM[w.toLowerCase()] || w).replace(/[.;\s]+$/, '') + '.';
         // Never past the length rule (990 words).
@@ -6231,6 +6249,52 @@ const JF_THEMES = [
         });
       }
     }
+    // 5. A SUMMARY SENTENCE CUT MID-LIST (Vodafone, 24 Dec 2026): "At
+    // Accenture, led the security architecture for a regulated financial
+    // services client, covering access control." stops where your bullet
+    // goes on ("..., credential rotation, network segmentation and
+    // encryption, and closed all but 3 gaps..."). The sentence takes the
+    // whole bullet.
+    {
+      const si = lines.findIndex((x) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)$/.test(x.trim()));
+      if (si !== -1 && lines[si + 1] && lines[si + 1].trim()) {
+        const buls = lines.filter((x) => /^\s*[-•●▪◦*]\s+/.test(x)).map((x) => x.replace(/^\s*[-•●▪◦*]\s+/, '').trim());
+        const sents = lines[si + 1].split(/(?<=\.)\s+(?=[A-Z])/);
+        let hit = false;
+        const out = sents.map((x) => {
+          const m = /^((?:Previously, )?(?:At|In my current role at) [^,]{2,40},\s+)?(.+?)\.?$/.exec(x.trim());
+          if (!m) return x;
+          const tail = m[2].toLowerCase();
+          if (tail.length < 40) return x;
+          const b = buls.find((y) => y.toLowerCase().indexOf(tail) === 0 && /^,/.test(y.slice(tail.length)));
+          if (!b) return x;
+          hit = true;
+          const full = b.replace(/[.;\s]+$/, '') + '.';
+          return m[1] ? m[1] + full.charAt(0).toLowerCase() + full.slice(1) : full;
+        });
+        if (hit) { lines[si + 1] = out.join(' '); changes.push('summary sentence finished as your bullet says it'); }
+      }
+    }
+    // 6. Skills rows read as the PDF draws them: a "continued" row joins its
+    // list, each skill starts with a capital, no blank line inside the
+    // section.
+    {
+      const st = lines.findIndex((x) => /^(?:TECHNICAL\s+)?SKILLS(?:\s+&\s+\w+)?$/.test(x.trim()));
+      if (st !== -1) {
+        let en = st + 1; while (en < lines.length && !HEAD.test(lines[en].trim())) en++;
+        const rows = [];
+        lines.slice(st + 1, en).forEach((x) => {
+          const m = /^\s*([A-Z][\w &/+().-]{1,40}?)(\s+continued)?:\s*(.+)$/.exec(x);
+          if (!m) { if (x.trim()) rows.push(x); return; }
+          const items = m[3].split(/\s*,\s*/).filter(Boolean).map((v) => (/^[a-z]/.test(v) && !/^(?:iOS|pytest|dbt|npm|pandas|scikit-learn|macOS|kubectl)\b/.test(v) ? v.charAt(0).toUpperCase() + v.slice(1) : v));
+          const prev = m[2] ? rows.find((r) => typeof r === 'object' && r[0] === m[1].trim()) : null;
+          if (prev) prev[1].push(...items); else rows.push([m[1].trim(), items]);
+        });
+        const out = rows.map((r) => (typeof r === 'object' ? r[0] + ': ' + r[1].join(', ') : r));
+        const before = lines.slice(st + 1, en).filter((x) => x.trim()).join('\n');
+        if (out.join('\n') !== before) { lines.splice(st + 1, en - st - 1, ...out, ''); changes.push('skills rows as the PDF shows them'); }
+      }
+    }
     c = lines.join('\n').replace(/\n{3,}/g, '\n\n');
 
     // The headline is the job's title, without the board's country.
@@ -6280,6 +6344,22 @@ const JF_THEMES = [
         changes.push('letter takes one employer at a time');
         return out.join(' ');
       }).join('\n\n');
+      // TWO PARAGRAPHS IN A ROW FOR ONE EMPLOYER (Vodafone, 24 Dec 2026):
+      // "Previously, at Accenture, I led..." then "At Accenture, I chaired
+      // ..." -- the second joins the first as "I also ...".
+      {
+        const P = l.split(/\n\n/);
+        const who = (x) => { const m = /^(?:Previously, at|At|In my current role at) ([^,]{2,40}), I /.exec(x.trim()); return m ? m[1] : ''; };
+        for (let n = P.length - 1; n > 0; n--) {
+          const w = who(P[n]);
+          if (w && who(P[n - 1]) === w) {
+            P[n - 1] = P[n - 1].replace(/\s+$/, '') + ' ' + P[n].trim().replace(/^(?:Previously, at|At|In my current role at) [^,]{2,40}, I /, 'I also ');
+            P.splice(n, 1);
+            changes.push('one paragraph per employer in the letter');
+          }
+        }
+        l = P.join('\n\n');
+      }
       // "Previously, at Accenture, ... Previously, at Solim Health, ..."
       // (Vodafone, 24 Dec 2026): the word once.
       {
