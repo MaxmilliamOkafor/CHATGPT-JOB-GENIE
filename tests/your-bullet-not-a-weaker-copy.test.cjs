@@ -77,6 +77,15 @@ console.log('RUN 8 ON 3.13.85: FIGURES OUT, PADDING IN');
   const w8 = r8.cv.split(/\s+/).filter(Boolean).length;
   t('  still within 990 words', w8 <= 990, w8);
 }
+console.log('RUN 9 ON 3.13.86: ONE PLACE PER EMPLOYER IN THE LETTER');
+{
+  const r9 = P.lastChecks(fs.readFileSync(path.join(FX, 'vf9-cv.txt'), 'utf8'), fs.readFileSync(path.join(FX, 'vf9-letter.txt'), 'utf8'),
+    { posting: jd, company: 'Vodafone', profileText: prof, showCertifications: false, signOff: 'Warm regards,' });
+  t('  no second "At Accenture" paragraph after Citi', !/\n\nAt Accenture, I built/.test(r9.letter), r9.letter);
+  t('  the retail move follows the Accenture security story as "I also"', /pre-audit\. I also built a UK retail client's move/.test(r9.letter), r9.letter);
+  t('  ...before the Solim Health sentence, not after it', /I also built a UK retail[^\n]*At Solim Health, I defined/.test(r9.letter), '');
+  t('  the Citi paragraph is last before the close', /used daily by risk and finance\.\n\nAs an EU citizen/.test(r9.letter), r9.letter.slice(-400));
+}
 console.log('A FAIR TRIM IS LEFT ALONE');
 {
   const base = fs.readFileSync(path.join(FX, 'vf5-cv.txt'), 'utf8');

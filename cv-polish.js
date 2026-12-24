@@ -6425,18 +6425,35 @@ const JF_THEMES = [
           return keep.join(' ');
         }).filter((para, n, a) => para.trim() || n === a.length - 1).join('\n\n');
       }
-      // TWO PARAGRAPHS IN A ROW FOR ONE EMPLOYER (Vodafone, 24 Dec 2026):
+      // ONE EMPLOYER, ONE PLACE IN THE LETTER (Vodafone, 24 Dec 2026):
       // "Previously, at Accenture, I led..." then "At Accenture, I chaired
-      // ..." -- the second joins the first as "I also ...".
+      // ..." as the next paragraph (run 5), or after the Citi paragraph (run
+      // 9) -- the later story joins the first, right after its last sentence
+      // about that employer, as "I also ...".
       {
         const P = l.split(/\n\n/);
-        const who = (x) => { const m = /^(?:Previously, at|At|In my current role at) ([^,]{2,40}), I /.exec(x.trim()); return m ? m[1] : ''; };
-        for (let n = P.length - 1; n > 0; n--) {
-          const w = who(P[n]);
-          if (w && who(P[n - 1]) === w) {
-            P[n - 1] = P[n - 1].replace(/\s+$/, '') + ' ' + P[n].trim().replace(/^(?:Previously, at|At|In my current role at) [^,]{2,40}, I /, 'I also ');
-            P.splice(n, 1);
-            changes.push('one paragraph per employer in the letter');
+        const LEADW = /^(?:Previously, at|At|In my current role at) ([^,]{2,40}), I /;
+        const sentsOf = (x) => x.split(/(?<=[.!?])\s+(?=[A-Z])/);
+        for (let n = 1; n < P.length; n++) {
+          const m = LEADW.exec(P[n].trim());
+          if (!m) continue;
+          const w = m[1];
+          for (let k = 0; k < n; k++) {
+            const S = sentsOf(P[k]);
+            let last = -1;
+            for (let q = 0; q < S.length; q++) {
+              const mq = LEADW.exec(S[q].trim());
+              if (mq) { if (mq[1] === w) last = q; else if (last !== -1) break; }
+              else if (last !== -1 && !/^I also\b/.test(S[q].trim())) break;
+              else if (last !== -1) last = q;
+            }
+            if (last === -1) continue;
+            const moved = sentsOf(P[n].trim()).map((x, i) => (i === 0 ? x.replace(LEADW, 'I also ') : x));
+            S.splice(last + 1, 0, ...moved);
+            P[k] = S.join(' ');
+            P.splice(n, 1); n--;
+            changes.push('one place per employer in the letter');
+            break;
           }
         }
         l = P.join('\n\n');
