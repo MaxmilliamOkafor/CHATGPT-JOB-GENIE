@@ -6155,6 +6155,15 @@ const JF_THEMES = [
         if (MONEY.test(pool[q]) && pool.some((r, k) => k !== q && !MONEY.test(r) && ovl(pool[q], r) >= 0.75)) pool.splice(q, 1);
       }
       const WORDNUM = { two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' };
+      // "Hold primary on-call..., wrote the... and led the review" (one
+      // copy of your source mixes tenses): the first verb follows the rest.
+      const PAST1 = { hold: 'Held', build: 'Built', own: 'Owned', deliver: 'Delivered', mentor: 'Mentored', lead: 'Led', run: 'Ran', write: 'Wrote', author: 'Authored', manage: 'Managed', design: 'Designed', drive: 'Drove' };
+      const oneTense = (t) => {
+        const m0 = /^([A-Z][a-z]+)\b/.exec(t);
+        if (!m0 || !PAST1[m0[1].toLowerCase()]) return t;
+        if (!/,\s+(?:and\s+)?(?:wrote|led|built|ran|drove|[a-z]{3,}ed)\b/.test(t)) return t;
+        return PAST1[m0[1].toLowerCase()] + t.slice(m0[1].length);
+      };
       const secNow = [];
       { let cur = ''; lines.forEach((x, n) => { if (HEAD.test(x.trim())) cur = x.trim(); secNow[n] = cur; }); }
       const expAt = (n) => /EXPERIENCE|EMPLOYMENT|WORK HISTORY/.test(secNow[n] || '');
@@ -6173,7 +6182,7 @@ const JF_THEMES = [
           if (!mine || mine.length < body.length || (MONEY.test(mine) && !MONEY.test(body))) return;
           const bn0 = dg(body);
           if (!dg(mine).some((v) => bn0.indexOf(v) === -1) || dg(body).some((v) => dg(mine).indexOf(v) === -1)) return;
-          const own0 = mine.replace(/(?:\s*\([^()]*\))+\s*\.?\s*$/, '').replace(/\b(two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => WORDNUM[w.toLowerCase()] || w).replace(/[.;\s]+$/, '') + '.';
+          const own0 = oneTense(mine.replace(/(?:\s*\([^()]*\))+\s*\.?\s*$/, '').replace(/\b(two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => WORDNUM[w.toLowerCase()] || w).replace(/[.;\s]+$/, '') + '.').replace(/[\u2018\u2019]/g, "'");
           const wc = (t) => String(t).split(/\s+/).filter(Boolean).length;
           if (wc(lines.join('\n')) - wc(body) + wc(own0) > (o.maxWords || 990)) return;
           lines[n] = m[1] + own0;
@@ -6200,7 +6209,7 @@ const JF_THEMES = [
         const lead4 = (x) => Array.from(toks(x)).slice(0, 4).join(' ');
         const bodyLead = lead4(body);
         let sameLead = false;
-        if (!best || bestO < 0.6) {
+        if (!best || bestO < 0.55) {
           const cand = toks(body).size >= 6 && pool.find((q) => q.length >= body.length && lead4(q) === bodyLead && toks(q).size >= 6);
           if (!cand) return;
           best = cand; sameLead = true;
@@ -6222,7 +6231,8 @@ const JF_THEMES = [
         // conflicting sources" lost "£2.6bn"; "addressing access control and
         // encryption gaps before ISO 27001 audit" lost "closed all but three
         // ... gaps". Mostly your words, one of your figures missing.
-        const digits = (x) => nums(String(x).replace(/[£$€]\s?\d[\d,.]*\s?(?:bn|m|k|million|billion)?/gi, ' ').replace(/\b(two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => WORDNUM[w.toLowerCase()] || w));
+        const digits = (x) => nums(String(x).replace(/[£$€]\s?\d[\d,.]*\s?(?:bn|m|k|million|billion)?/gi, ' ').replace(/\b(two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => WORDNUM[w.toLowerCase()] || w))
+          .concat((String(x).match(/\b(?:hundreds|thousands|millions|billions)\b/gi) || []).map((w) => w.toLowerCase()));
         const bodyN = digits(body);
         // (Only when it kept one of your figures and dropped another: a bullet
         // trimmed to no figures at all is the writer's choice.)
@@ -6231,10 +6241,20 @@ const JF_THEMES = [
         const B = String(best).toLowerCase();
         const grown = (String(body).toLowerCase().match(/\b[a-z]{4,}s\b/g) || [])
           .some((w) => new RegExp('\\b' + w.slice(0, -1) + '\\b').test(B) && !new RegExp('\\b' + w + '\\b').test(B));
-        if (!noFigures && !lostFigure && !grown && !(sameLead && bestO < 0.6)) return;
+        // FIGURES OUT, PADDING IN (Vodafone run 8, 24 Dec 2026): "Led
+        // incident response documentation and on-call responsibilities for
+        // critical services, improving operational resilience" -- your "two
+        // critical services" and "monthly for over a year" gone, "improving
+        // operational resilience" added. A trim that adds nothing stays.
+        const bestT = toks(best);
+        const added = Array.from(toks(body)).filter((w) => !bestT.has(w)).length;
+        const padded = bestO >= 0.55 && added >= 2 && bestN.length > 0 && bestN.some((v) => bodyN.indexOf(v) === -1);
+        // (Below 0.6 shared words only padding or the same opening counts.)
+        if (!noFigures && !lostFigure && !padded && !(grown && bestO >= 0.6) && !(sameLead && bestO < 0.6)) return;
         if (MONEY.test(best) && !MONEY.test(body)) return;   // never an amount you took out
         let own = best.replace(/(?:\s*\([^()]*\))+\s*\.?\s*$/, '')
           .replace(/\b(two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => WORDNUM[w.toLowerCase()] || w).replace(/[.;\s]+$/, '') + '.';
+        own = oneTense(own).replace(/[\u2018\u2019]/g, "'");
         // Never past the length rule (990 words).
         const words = (t) => String(t).split(/\s+/).filter(Boolean).length;
         const cap = o.maxWords || 990;

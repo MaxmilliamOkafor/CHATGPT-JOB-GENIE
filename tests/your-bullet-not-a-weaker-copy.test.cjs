@@ -65,6 +65,18 @@ console.log('RUN 7 ON 3.13.84');
   t('  the letter too', /Previously, at Accenture, I led the security architecture for a regulated financial services client/.test(r7.letter) && !/critical vulnerabilities/.test(r7.letter), r7.letter.match(/.*Accenture.*/));
   t('  no amount anywhere', !/£/.test(r7.cv + r7.letter), '');
 }
+console.log('RUN 8 ON 3.13.85: FIGURES OUT, PADDING IN');
+{
+  const r8 = P.lastChecks(fs.readFileSync(path.join(FX, 'vf8-cv.txt'), 'utf8'), fs.readFileSync(path.join(FX, 'vf8-letter.txt'), 'utf8'),
+    { posting: jd, company: 'Vodafone', profileText: prof, showCertifications: false, signOff: 'Warm regards,' });
+  t('  "...improving operational resilience" goes back to your on-call bullet', /- Held primary on-call responsibility for 2 critical services, wrote the incident response documentation the team uses, and led the review that resolved a failure recurring monthly for over a year\./.test(r8.cv) && !/operational resilience/.test(r8.cv), r8.cv.match(/.*on-call.*/));
+  t('  ...in one tense ("Held", not "Hold ... wrote")', !/Hold primary/.test(r8.cv + r8.letter), '');
+  t('  "...optimising performance and reducing latency" gets "billions of requests daily" back', /serving billions of requests daily/.test(r8.cv) && !/optimising performance and reducing latency/.test(r8.cv), r8.cv.match(/.*backend services.*/));
+  t('  straight apostrophes', !/[\u2018\u2019]/.test(r8.cv), '');
+  t('  the letter tells both as you wrote them', /I held primary on-call responsibility for 2 critical services/.test(r8.letter) && /billions of requests daily/.test(r8.letter), r8.letter.match(/.*At Meta.*/));
+  const w8 = r8.cv.split(/\s+/).filter(Boolean).length;
+  t('  still within 990 words', w8 <= 990, w8);
+}
 console.log('A FAIR TRIM IS LEFT ALONE');
 {
   const base = fs.readFileSync(path.join(FX, 'vf5-cv.txt'), 'utf8');
