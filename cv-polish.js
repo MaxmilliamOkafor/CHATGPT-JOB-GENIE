@@ -5874,6 +5874,24 @@ const JF_THEMES = [
   //   - the letter's header names the job once, its tools keep their
   //     names' capitals ("airflow" is Airflow) and it closes the way your
   //     own letters close ("Warm regards,").
+  // Each retelling replaced once, in both cases, wherever it stands --
+  // never again inside the sentence that replaced it.
+  function swapAll(text, swaps) {
+    let y = String(text);
+    const lc1 = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+    const keep = [];
+    swaps.forEach(([a, b]) => {
+      if (y.toLowerCase().indexOf(String(b).toLowerCase()) !== -1) return;
+      [[a, b], [lc1(a), lc1(b)]].forEach(([from, to]) => {
+        if (!from) return;
+        if (y.indexOf(from) === -1) return;
+        keep.push(to);
+        y = y.split(from).join('\u0000' + (keep.length - 1) + '\u0000');
+      });
+    });
+    return y.replace(/\u0000(\d+)\u0000/g, (m0, k) => keep[+k]);
+  }
+
   function lastChecks(cv, letter, opts) {
     const o = opts || {};
     const posting = String(o.posting || '');
@@ -5983,8 +6001,9 @@ const JF_THEMES = [
         if (!said.length) return false;
         // The company's own: its benefits, a sentence naming it, or "our
         // cyber resilience" -- the word said of the company, not of you.
-        const ours = new RegExp('\\b(?:our|we(?:\'|’)?re|we are|we)\\s+(?:[a-z-]+\\s+){0,2}' + esc(t.toLowerCase()), 'i');
-        return said.every((s) => s.offer || (coRe && coRe.test(s.x)) || ours.test(s.x));
+        const ours = new RegExp('\\bour\\s+(?:[a-z-]+\\s+){0,2}' + esc(t.toLowerCase()) + '\\b', 'i');
+        const self = new RegExp('(^|[^A-Za-z0-9])' + (co ? esc(co) : '\\u0000') + '\\s+(?:is|are)\\s+(?:[a-z-]+\\s+){0,2}' + esc(t.toLowerCase()) + '\\b', 'i');
+        return said.every((s) => s.offer || ours.test(s.x) || self.test(s.x));
       };
     })();
     // Sections of the CV.
@@ -6071,6 +6090,7 @@ const JF_THEMES = [
       const flat = prof.replace(/\\n/g, '\n');
       const pool = flat.split(/[•●▪]|\n\s*[-*]\s+|"\s*,\s*"|\[\s*"|"\s*\]|\n{2,}/)
         .map((x) => x.replace(/\s*\n\s*/g, ' ').replace(/\s+/g, ' ').trim().replace(/^["\s]+|["\s]+$/g, ''))
+        .map((x) => x.replace(/(?:\s*\([^()]*\))+\s*\.?\s*$/, '.'))
         .filter((x) => x.length >= 60 && x.length <= 420);
       const WORDNUM = { two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' };
       const secNow = [];
@@ -6085,26 +6105,41 @@ const JF_THEMES = [
         if (flat.indexOf(body.slice(0, 50)) !== -1) return;          // already your words
         let best = null, bestO = 0;
         for (const cand of pool) {
-          if (cand.length < body.length * 1.4) continue;
-          const o1 = ovl(body, cand);
+          if (cand.length < body.length * 1.2) continue;
+          // Your profile's keyword tags, "(MLOps) (model serving, ...)", are
+          // not part of what you did; the plain bullet wins a tie.
+          const o1 = ovl(body, cand) - (/\([^()]*,[^()]*\)\s*\.?$/.test(cand) ? 0.01 : 0);
           if (o1 > bestO) { bestO = o1; best = cand; }
         }
         if (!best || bestO < 0.6) return;
         const bn = nums(best);
         if (nums(body).some((v) => bn.indexOf(v) === -1)) return;   // it carries a figure yours lacks
         // Yours is already on the CV: this one is only an echo.
-        const twin = lines.findIndex((y, q) => q !== n && BUL.test(y) && ovl(best, BUL.exec(y)[2]) >= 0.6);
+        const twin = lines.findIndex((y, q) => q !== n && !drop.has(q) && BUL.test(y) && ovl(best, BUL.exec(y)[2]) >= 0.6);
         if (twin !== -1) { drop.add(n); changes.push('dropped a vaguer copy of a bullet already on the CV'); return; }
-        const own = best.replace(/\b(two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => WORDNUM[w.toLowerCase()] || w).replace(/[.;\s]+$/, '') + '.';
+        // Otherwise a retelling stays, unless it lost what made yours
+        // count: your figures gone, or one of something made several
+        // ("a regulated financial services client" -> "regulated clients").
+        // (Only a retelling of the whole bullet: one that kept a part of
+        // yours on purpose is the writer's choice.)
+        const noFigures = !/\d/.test(body) && /\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|hundred|thousand|million|billion)s?\b/i.test(best)
+          && ovl(best, body) >= 0.6;
+        const B = String(best).toLowerCase();
+        const grown = (String(body).toLowerCase().match(/\b[a-z]{4,}s\b/g) || [])
+          .some((w) => new RegExp('\\b' + w.slice(0, -1) + '\\b').test(B) && !new RegExp('\\b' + w + '\\b').test(B));
+        if (!noFigures && !grown) return;
+        let own = best.replace(/(?:\s*\([^()]*\))+\s*\.?\s*$/, '')
+          .replace(/\b(two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => WORDNUM[w.toLowerCase()] || w).replace(/[.;\s]+$/, '') + '.';
+        // Never past the length rule (990 words).
+        const words = (t) => String(t).split(/\s+/).filter(Boolean).length;
+        const cap = o.maxWords || 990;
+        if (words(lines.join('\n')) - words(body) + words(own) > cap) return;
         lines[n] = m[1] + own;
         swaps.push([body.replace(/[.;\s]+$/, ''), own.replace(/[.;\s]+$/, '')]);
         changes.push('your own bullet back in place of a looser retelling');
       });
       if (drop.size) lines = lines.filter((x, n) => !drop.has(n));
-      if (swaps.length) {
-        const lc1 = (t) => t.charAt(0).toLowerCase() + t.slice(1);
-        lines = lines.map((x) => { let y = x; swaps.forEach(([a, b]) => { y = y.split(a).join(b).split(lc1(a)).join(lc1(b)); }); return y; });
-      }
+      if (swaps.length) lines = lines.map((x) => swapAll(x, swaps));
     }
     // 2. One bullet once in a role: the same first words, whatever the tense.
     {
@@ -6164,10 +6199,7 @@ const JF_THEMES = [
     }
     // THE LETTER.
     if (l.trim()) {
-      if (swaps.length) {
-        const lc1 = (t) => t.charAt(0).toLowerCase() + t.slice(1);
-        swaps.forEach(([a1, b1]) => { l = l.split(a1).join(b1).split(lc1(a1)).join(lc1(b1)); });
-      }
+      if (swaps.length) l = swapAll(l, swaps);
       // "Previously, at Accenture, ... Previously, at Solim Health, ..."
       // (Vodafone, 24 Dec 2026): the word once.
       {

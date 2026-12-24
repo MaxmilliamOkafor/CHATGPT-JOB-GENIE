@@ -30,6 +30,14 @@ if (JSDOM) {
   t('  four upload boxes on the form', f.length === 4, f.length);
   t('  "Upload your resume" reads as the CV', ctx.kind(f[0]) === 'cv', JSON.stringify(ctx.kind(f[0])));
   t('  "Additional Documents" 1-3 are not the CV', f.slice(1).every((i) => ctx.kind(i) !== 'cv' && ctx.extra(i)), f.slice(1).map((i) => ctx.kind(i)).join(','));
+  // The job page's "Use AI to find out how well you match with this job".
+  const ad = new JSDOM('<!doctype html><html><body>' + fs.readFileSync(path.join(FX, 'job-page.html'), 'utf8') + '</body></html>', { url: 'https://vodafone.eightfold.ai/careers/job/563018698684697' });
+  const m0 = C.indexOf('  const MATCH_BOX = '), m1 = C.indexOf('  function isCVField(input)');
+  const ctx2 = { document: ad.window.document, _attachedFileNames: () => [] };
+  vm.runInNewContext(C.slice(a, b) + '\n' + C.slice(m0, m1) + '\nthis.match = isMatchBox; this.sole = soleCandidate;', ctx2);
+  const box = ad.window.document.querySelector('input[type=file]');
+  t('  the job page\'s "how well you match" box is a match box', !!box && ctx2.match(box), !!box);
+  t('  and never the sole CV candidate', ctx2.sole('cv') !== box, 'taken as the CV');
 } else console.log('  skip: jsdom missing');
 
 console.log('AN AD WITH NO FORM IS NOT FLAGGED');
@@ -74,6 +82,21 @@ console.log('THE LAST CHECKS ON THE VODAFONE FILES');
   t('  the on-call bullet itself stays', /Hold primary on-call responsibility for 2 critical services/.test(r.cv), '');
   t('  "Previously, at" once in the letter', (r.letter.match(/Previously, at/g) || []).length === 1, (r.letter.match(/Previously, at/g) || []).length);
   t('  the figures stay figures ("all but 3")', /all but 3 of their ISO 27001/.test(r.cv), '');
+}
+console.log('A RESTORED BULLET CARRIES NO TAGS AND KEEPS THE LENGTH RULE');
+{
+  const P = require(path.join(DIR, 'cv-polish.js'));
+  const yours = 'Build and own Python and C++ backend services for the ads delivery platform, serving billions of requests daily, and cut response times by running downstream calls in parallel (MLOps) (distributed systems at scale, model serving, latency p99, throughput).';
+  const prof = 'EXPERIENCE\n• ' + yours + '\n• Mentored two junior engineers and wrote the design documents for cross team changes across three services.\n\nNOTES\n' + 'x '.repeat(150);
+  const cv = (pad) => 'Max Okafor\nEngineer\n\nPROFESSIONAL EXPERIENCE\nMeta\tDublin\nSoftware Engineer\n- Built and owned Python and C++ backend services for the ads delivery platform, and cut response times by running downstream calls in parallel.\n- Wrote the design documents for cross team changes.\n' + (pad ? 'filler '.repeat(pad) + '\n' : '') + '\nTECHNICAL SKILLS\nTools: Python\n';
+  const r1 = P.lastChecks(cv(0), '', { posting: 'We need Python and C++ backend engineers.', company: 'Acme', profileText: prof });
+  t('  the figures come back ("billions of requests daily")', /billions of requests daily/.test(r1.cv), r1.cv);
+  t('  without the profile\'s keyword tags', !/\(MLOps\)|model serving/.test(r1.cv), r1.cv.split('\n').find((x) => /backend/.test(x)));
+  const wc = (x) => x.split(/\s+/).filter(Boolean).length;
+  const pad = 988 - wc(cv(0));
+  const r2 = P.lastChecks(cv(pad), '', { posting: 'We need Python and C++ backend engineers.', company: 'Acme', profileText: prof });
+  t('  never past 990 words', !/billions of requests daily/.test(r2.cv) && wc(r2.cv) <= 990, wc(cv(pad)) + ' -> ' + wc(r2.cv));
+  t('  a shorter retelling with nothing lost stays as written', /Wrote the design documents for cross team changes\./.test(r1.cv), r1.cv);
 }
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
 process.exit(FAIL ? 1 : 0);

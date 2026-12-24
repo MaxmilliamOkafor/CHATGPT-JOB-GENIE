@@ -2333,7 +2333,7 @@ var JD_MAX_CHARS = 20000;
   }
   function soleCandidate(kind) {
     const inputs = Array.from(document.querySelectorAll('input[type="file"]'))
-      .filter((i) => !i.disabled && i.getAttribute('data-ats-tailor-disabled') !== '1' && !isPictureBox(i));
+      .filter((i) => !isMatchBox(i) && !i.disabled && i.getAttribute('data-ats-tailor-disabled') !== '1' && !isPictureBox(i));
     if (!inputs.length) return null;
     const kinds = inputs.map(fileFieldKind);
     if (kinds.indexOf(kind) !== -1) return null;        // a real match exists; use it
@@ -2372,7 +2372,25 @@ var JD_MAX_CHARS = 20000;
     return false;
   }
 
+  // A "HOW WELL DO YOU MATCH" BOX IS NOT AN APPLICATION (Eightfold,
+  // Vodafone, 24 Dec 2026). The job page carries "Use AI to find out how
+  // well you match with this job [Upload resume]"; the CV went into it, the
+  // site asked for a data-privacy agreement, and the banner said the CV was
+  // not attached -- before Apply was pressed. Such a box never takes the CV.
+  const MATCH_BOX = /how well you match|match with this job|match(?:es)? (?:to )?your (?:resume|cv|profile)|(?:see|find|discover) (?:how|which|jobs|roles)[^.]{0,30}match|upload (?:your )?(?:resume|cv) to (?:see|find|get|discover) (?:matching|recommended|personali[sz]ed|relevant)|recommended jobs for you|job match(?:ing)? score/i;
+  function isMatchBox(input) {
+    try {
+      let node = input && input.parentElement;
+      for (let i = 0; i < 4 && node; i++, node = node.parentElement) {
+        if (typeof node.querySelectorAll === 'function' && node.querySelectorAll('input[type="file"]').length > 1) break;
+        if (MATCH_BOX.test(_spacedText(node).slice(0, 400))) return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
   function isCVField(input) {
+    if (isMatchBox(input)) return false;
     if (isParserBox(input) && Array.from(document.querySelectorAll('input[type="file"]'))
       .some((other) => other !== input && !isParserBox(other) && fileFieldKind(other) === 'cv')) return false;
     if (fileFieldKind(input) === 'cv') return true;
@@ -2418,6 +2436,7 @@ var JD_MAX_CHARS = 20000;
   }
 
   function isCoverField(input) {
+    if (isMatchBox(input)) return false;
     if (fileFieldKind(input) === 'cover') return true;
     return soleCandidate('cover') === input;
   }
@@ -3995,7 +4014,7 @@ var JD_MAX_CHARS = 20000;
     // nothing is flagged; the files go in on the form.
     try {
       const own = (window.JobGenieAttachments.deepFileInputs ? window.JobGenieAttachments.deepFileInputs(document) : Array.from(document.querySelectorAll('input[type="file"]')))
-        .filter(notForeignUi);
+        .filter(notForeignUi).filter((i) => !(typeof isMatchBox === 'function' && isMatchBox(i)));
       // Greenhouse can take its input away while an attachment is shown;
       // its labelled Resume / Cover letter group is still a form.
       const docGroup = Array.from(document.querySelectorAll('[role="group"], fieldset, [data-qa-upload], [data-qa="upload"], [data-qa="attach"]'))
