@@ -32,13 +32,17 @@
     // Facts the profile owns: never a paragraph from the CV (Fenergo,
     // 13 Dec 2026: "What is your eligibility to work in Ireland/England?"
     // got two CV bullets about ranking models).
-    ['never', /sponsor|\bvisa\b|authori[sz]|eligib|right to work|entitle\w* to work|work permit|citizenship|nationality|salary|compensation|pay expectation|notice period|start date|headline|address|phone|e-?mail/i],
+    ['never', /sponsor|\bvisa\b|authori[sz]|eligib|right to work|entitle\w* to work|work permit|citizenship|nationality|salary|compensation|pay expectation|notice period|start date|headline|\baddress\b|phone|e-?mail/i],
     ['cover', /^\s*cover letter\b|\bcover letter\b.*\b(paste|here|text)\b|^\s*(motivation|covering) letter/i],
     ['skip', /anything else|additional (information|comments?)|other information|is there anything|comments?\s*$/i],
     ['motivation', /\bwhy\b.*\b(company|role|position|job|team|us|join|work|apply|applying|interested|here)\b|what (interests|excites|attracts|motivates|draws) you|interest(ed)? in (this|the|our|joining|working)|motivat/i],
     ['about', /about yourself|introduce yourself|describe yourself|summary of (your|you)|professional summary|personal statement|who are you|your background|elevator pitch/i],
     ['experience', /describe (a|an|your)|tell us about (a|an|your|the)|give (us )?an example|example of|a time (when|you)|walk us through|experience (with|in|of)|how (have|did|do|would) you|what (is|was) (your|the) (biggest|greatest|most)|achievement|accomplishment|challenge|project/i],
   ];
+  // A FACT OR A FOLLOW-UP, NOT A STORY (2,180 questions from 125 live forms,
+  // 23 Dec 2026): a required box for a graduation date, a zip code, a start
+  // date or "If yes, please elaborate" got two CV bullets. Left for you.
+  const FACT = /\b(?:zip|postal|post) ?code\b|\bgraduat(?:ion|e) (?:date|year)\b|\bexpected graduation\b|\bresearch focus\b|^when (?:are|can|could|will|would|do|did) you\b|^(?:from )?where (?:are|do|would|will) you\b|^do you (?:currently )?(?:reside|live)\b|\blinks? (?:to|of)\b|\b(?:primary|main|most proficient|strongest) programming language\b|\bwhat stood out to you\b|^if (?:you (?:have )?(?:answered|selected) )?['"\u2018\u201c]?(?:yes|no)\b/i;
   function kindOf(question) {
     const q = String(question || '');
     for (const [k, re] of KIND) if (re.test(q)) return k;
@@ -172,7 +176,7 @@
     const kind = kindOf(question);
     const body = letterBody(c.cover);
     const summary = cvSummary(c.cv);
-    if (kind === 'never') return '';
+    if (kind === 'never' || FACT.test(String(question || '').trim())) return '';
     if (kind === 'skip') return o.required ? fit('Thank you for considering my application. My CV and cover letter are attached.', max) : '';
     if (kind === 'cover') {
       if (!c.cover) return '';

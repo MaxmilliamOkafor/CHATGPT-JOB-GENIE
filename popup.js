@@ -3542,7 +3542,7 @@ class ATSTailor {
         await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: cfg.files });
       } catch (e) { /* already present is fine */ }
 
-      // "Fill Easy Apply now" FILLS. Nothing else.
+      // "Fill LinkedIn now" FILLS. Nothing else.
       //
       // It used to swap itself for the full apply flow whenever
       // auto-advance was on -- pressing Easy Apply, advancing every step

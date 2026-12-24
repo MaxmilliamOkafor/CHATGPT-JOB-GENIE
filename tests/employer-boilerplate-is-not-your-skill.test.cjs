@@ -43,3 +43,10 @@ test('"GTM segments" is not the product Segment; Segment is', () => {
   assert.ok(!skills([...ROLE, "- Run assessments across some of our largest GTM segments and every segment of the market", ...FOOT], 'Business Value Manager').includes('Segment'));
   assert.ok(skills([...ROLE, '- Experience with analytics tools such as Amplitude, Segment and Mixpanel', ...FOOT], 'Data Analyst').includes('Segment'));
 });
+test('fraud, export-control and screen-reader notices name no skill', () => {
+  const NOTE = ['Stay alert to recruitment fraud.', "Applicants are subject to U.S. export controls and licensing requirements.", 'We ensure all written communication be compatible with screen readers.'];
+  const s = skills([...ROLE, ...NOTE], 'Enterprise Sales Engineer');
+  for (const w of ['Recruitment', 'Licensing', 'Written communication']) assert.ok(!s.includes(w), w + ' in: ' + s.join(', '));
+  const real = skills([...ROLE, '- Own licensing and quoting', '- Written communication', ...NOTE], 'Enterprise Sales Engineer');
+  for (const w of ['Licensing', 'Written communication']) assert.ok(real.includes(w), 'lost ' + w + ': ' + real.join(', '));
+});

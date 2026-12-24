@@ -40,6 +40,14 @@ t('compose path logs a draft, not a sent note', /via: 'compose', pending: true, 
   document.querySelector('#send span').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
   await new Promise((r) => setTimeout(r, 20));
   t('other drafts stay drafts', store.followup_sent_log['k2|bob@acme.com'].pending === true);
+  // The subject was edited before Send: the address decides (23 Dec 2026).
+  await F.markSent("k4|ann@acme.com", { company: "Acme", to: "ann@acme.com", pending: true, subject: "Data role" });
+  document.querySelector("input[name=subjectbox]").value = "My own subject";
+  const chip = document.createElement("span"); chip.setAttribute("email", "Ann@acme.com"); document.querySelector("[role=dialog]").appendChild(chip);
+  document.querySelector("#send span").dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 20));
+  t("an edited subject still counts as sent, by address", store.followup_sent_log["k4|ann@acme.com"].pending === undefined);
+  t("and only for that address", store.followup_sent_log["k2|bob@acme.com"].pending === true);
   // A send through the Gmail API is sent at once.
   await F.markSent('k3|x@y.com', { to: 'x@y.com' });
   t('API send has no pending flag', store.followup_sent_log['k3|x@y.com'].pending === undefined);

@@ -1066,6 +1066,24 @@
     // answer to it, and nothing is written when the citizenship is unknown.
     if (_WHICH_COUNTRIES.test(l) && (saved === undefined || saved === null || /^(?:yes|no)$/i.test(String(saved).trim()))) return whichCountriesAnswer(P);
     if (saved !== undefined && saved !== null) return String(saved);
+    // 2,180 QUESTIONS FROM 125 LIVE GREENHOUSE FORMS (23 Dec 2026).
+    // "If you answered 'Yes - Consultant', please provide the name of the
+    // employer": hangs on the answer above, so the follow-up step decides
+    // ("N/A" or yours to write). It got the current employer's name.
+    if (/^\s*if\s+(?:you\s+(?:have\s+)?(?:answered|selected)\s+)?['"\u2018\u201c]?(?:yes|no)\b/i.test(raw) && /\b(?:elaborate|explain|specify|details?|provide|list|n\/a)\b/i.test(raw)) return '';
+    // "If located in the US, in what city and state do you reside?"
+    if (/^if (?:you are |youre )?(?:located|based|living|residing) in (?:the )?(?:us|usa|u s|united states)\b/.test(l) && P.country && _toIso(P.country) && _toIso(P.country) !== 'US') return 'N/A';
+    if (/\b(?:where|from where|which (?:city|location)) (?:do|would|will) you (?:intend|plan|expect|want|like)(?: to)? (?:be )?work(?:ing)?\b/.test(l) && !/relocat|office/.test(l)) return P.city ? P.city + (_country(P) ? ', ' + _country(P) : '') : '';
+    if (/\b(?:links?|urls?)\b.{0,40}\bopen source\b|\bopen source\b.{0,40}\b(?:links?|urls?)\b/.test(l)) return P.github || P.github_url || '';
+    // Your skills in your own order: the first language listed.
+    if (/^(?:what|which) (?:is|s)\b.{0,30}\b(?:most proficient|primary|main|strongest|preferred)\b.{0,20}\bprogramming language\b/.test(l)) {
+      const list = (Array.isArray(P.skills) ? P.skills.map((s) => (s && typeof s === 'object') ? s.name || s.label || '' : s) : String(P.skills || '').split(/[,;\n|]/)).map((s) => String(s).trim());
+      return list.find((s) => /^(?:python|java|javascript|typescript|c\+\+|c#|c|go|golang|rust|ruby|scala|kotlin|swift|php|r|sql|perl|matlab)$/i.test(s)) || '';
+    }
+    if (/^if you (?:do )?(?:require|need)\b.{0,60}\b(?:sponsorship|assistance|support)\b.{0,60}\b(?:list|state|describe|specify|type)\b/.test(l)) {
+      const ok = authorisedForQuestion(raw, P);
+      return ok === 'Yes' ? 'N/A' : (P.sponsorship_details || (ok === 'No' ? 'Visa sponsorship' : ''));
+    }
     // "Were you referred by an employee?" is a Yes/No question too (5 Nov),
     // and so is one after a lead-in sentence ("We work under a hybrid
     // model. Are you willing to work from our office 3 days per week?").
@@ -1243,9 +1261,11 @@
     // empty: the catch-all put the street in all of them (Oracle, Dell,
     // 6 Dec 2026).
     if (/address\s*(?:line)?\s*[3-9]\b|\bline [3-9]\b/.test(l)) return '';
-    if (/address|street/.test(l) && !/e ?mail/.test(l)) return P.address || '';
+    // "Describe a project you led, including the problem addressed" got the
+    // street typed in (Databricks, 23 Dec 2026).
+    if (/\baddress\b|\bstreet\b/.test(l) && !/e ?mail/.test(l) && !/^(?:please )?(?:describe|explain|tell us|give|share)\b|\bhow (?:would|do|did|have) you\b/.test(l)) return P.address || '';
     // Location FIELDS only -- not eligibility questions mentioning "location".
-    if (/location|where .*(you|do you) (live|based|located|reside)|where are you|based in|current.?residence/.test(l) && !/authoriz|authoris|sponsor|relocat|eligib|stated|willing/.test(l)) {
+    if (/location|where .*(you|do you) (?:currently |presently )?(live|based|located|reside)|where are you|based in|current.?residence/.test(l) && !/authoriz|authoris|sponsor|relocat|eligib|stated|willing/.test(l)) {
       // "(City, country)" asks for exactly those two (Recruitee, 22 Dec 2026).
       if (/\bcity\W{1,4}(?:and )?country\b/i.test(String(label || '')) && P.city && P.country) return P.city + ', ' + P.country;
       return P.city ? (P.city + (P.state ? ', ' + P.state : '')) : '';
@@ -2115,6 +2135,40 @@
     // Your own saved answer always wins.
     const saved = _pref(_savedAnswer(P, question), '');
     if (saved) return saved;
+    // "Do you have a Juris Doctor (JD) degree?" was Yes for any degree
+    // (Coinbase, 23 Dec 2026): Yes only when your education names a law one.
+    if (/\bjuris doctor\b|\bj ?d degree\b|\blaw degree\b/.test(l)) {
+      const ed = _norm(JSON.stringify([P.education || '', P.degree || '', P.field_of_study || '']));
+      return /\bjuris\b|\bllb\b|\bllm\b|\blaws?\b/.test(ed) ? 'Yes' : (P.degree || (Array.isArray(P.education) && P.education.length) ? 'No' : '');
+    }
+    // "Are you currently still employed with this company?" (Squarespace).
+    if (/\b(?:still|currently) (?:still )?(?:employed|working) (?:with|by|at|for) (?:this|that) (?:company|employer|organi[sz]ation)\b/.test(l)) {
+      const st = _pref(P.currently_employed, '');
+      if (st) return st;
+      const exp = P.professional_experience || P.professionalExperience || [];
+      const j = Array.isArray(exp) ? exp[0] : null;
+      if (!j) return '';
+      const when = [j.dates, j.end_date, j.endDate, j.end, j.duration, j.period].filter(Boolean).join(' ');
+      if (j.current === true || j.is_current === true || /\b(?:present|current|now|ongoing|to date)\b/i.test(when)) return 'Yes';
+      return /\d{4}/.test(String(j.end_date || j.endDate || j.end || '')) ? 'No' : '';
+    }
+    // "Will you require the support of HubSpot to maintain that
+    // authorization?", "...our assistance with work authorization?": the
+    // sponsorship question without the word (US jobs got No).
+    if (/\b(?:require|need)\b.{0,60}\b(?:support|assistance|help)\b.{0,60}\bauthori[sz]ation\b/.test(l) && !/sponsor|visa/.test(l)) {
+      const ok = authorisedForQuestion(question, P);
+      return ok ? (ok === 'Yes' ? 'No' : 'Yes') : (countryInQuestion(question) ? '' : _pref(P.sponsorship_required, ''));
+    }
+    // "Are you willing to relocate to Dublin?" when Dublin is home.
+    if (/\brelocat\w*\b/.test(l) && P.city && _lower(P.city).length > 2 && l.indexOf('to ' + _lower(P.city)) !== -1 && !/\b(?:from|outside)\b/.test(l)) return 'Yes';
+    // "Have you been employed, or otherwise engaged, by an Asana entity in the past?"
+    if (/^have you (?:ever |previously )?been employed\b.{0,40}\bby an? [a-z0-9 ]{2,30}(?:entity|affiliate|subsidiary)\b/.test(l)) {
+      const st = _pref(P.worked_here_before, '');
+      if (st) return st;
+      const co = _norm(P._company || '');
+      const exp = P.professional_experience || P.professionalExperience || [];
+      return co && Array.isArray(exp) && exp.some((j) => _norm((j && (j.company || j.employer)) || '').indexOf(co) !== -1) ? 'Yes' : 'No';
+    }
     // "Are you also a citizen of another country?", "...of more than one
     // country?", "Do you hold dual citizenship?" (NGC on Workday, 9 Dec
     // 2026: left empty). No, unless the profile names a second one.
@@ -2759,6 +2813,13 @@
   /** The one option that matches, exactly if possible, by leading segment if not. */
   function soleMatch(options, value, textOf) {
     const text = textOf || ((o) => o.textContent);
+    // "Are you authorized to work...?" offering "No, I can work for any
+    // employer without sponsorship" / "Yes, I require sponsorship" (Dropbox,
+    // 23 Dec 2026): a bare Yes or No picks the opposite of the truth, so
+    // chooseOption decides from the whole sentences.
+    if (/^\s*(?:yes|no)\s*$/i.test(String(value == null ? '' : value))
+      && options.some((o) => /^\s*no\b.*\bcan work\b.*\bwithout\b.*\bsponsor/i.test(String(text(o) || '')))
+      && options.some((o) => /^\s*yes\b.*\brequire\b.*\bsponsor/i.test(String(text(o) || '')))) return null;
     for (const o of options) {
       if (optionMatches(text(o), value)) return o;
     }
@@ -3011,6 +3072,9 @@
     // Work authorisation, however the options put it.
     if (/authori[sz]|right to work|eligib|legally|entitled to work|work permit|work status|immigration status|permission to work/.test(q)) {
       if (authorised === null) return '';
+      if (opts.some((x) => /\bcan work\b.*\bwithout\b.*\bsponsor/i.test(x)) && opts.some((x) => /\brequire\b.*\bsponsor/i.test(x))) {
+        return authorised ? _pick(opts, [(t) => /\bcan work\b.*\bwithout\b.*\bsponsor/.test(t)]) : _pick(opts, [(t) => /\brequire\b.*\bsponsor/.test(t) && !/\bwithout\b/.test(t)]);
+      }
       if (!authorised) return _pick(opts, [(t) => NEGATIVE.test(t) && /authori[sz]|eligib|right|permit|sponsor|visa/.test(t), (t) => /^no\b/.test(t)]);
       const positive = (t) => !NEGATIVE.test(t.replace(/\bno (sponsorship|visa)\b/g, '')) || /^yes\b/.test(t);
       return _pick(opts, [

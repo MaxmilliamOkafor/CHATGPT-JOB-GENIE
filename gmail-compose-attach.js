@@ -267,16 +267,36 @@
   // draft's, it becomes a sent note; a draft left alone stops counting
   // after two days, so it never blocks that recruiter for good.
   const SENT_LOG = 'followup_sent_log';
-  function confirmSent(subject) {
-    if (!subject) return;
+  // THE SUBJECT CAN BE EDITED BEFORE SENDING (23 Dec 2026): that note was
+  // never marked sent, and two days later the recruiter could be written to
+  // again. When no draft has this subject, the address it goes to decides.
+  function recipientsOf(box) {
+    const out = new Set();
+    try {
+      (box ? box.querySelectorAll('[email], [data-hovercard-id], input[name="to"], textarea[name="to"]') : []).forEach((n) => {
+        const v = [n.getAttribute('email'), n.getAttribute('data-hovercard-id'), n.value].filter(Boolean).join(' ');
+        (v.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) || []).forEach((x) => out.add(x.toLowerCase()));
+      });
+    } catch (e) {}
+    return out;
+  }
+  function confirmSent(subject, to) {
+    if (!subject && !(to && to.size)) return;
     try {
       chrome.storage.local.get([SENT_LOG], (r) => {
         const all = (r && r[SENT_LOG]) || {};
         let hit = false;
         for (const k of Object.keys(all)) {
           const e = all[k];
-          if (e && e.pending === true && e.subject && norm(e.subject) === norm(subject)) {
+          if (subject && e && e.pending === true && e.subject && norm(e.subject) === norm(subject)) {
             delete e.pending; e.sentAt = new Date().toISOString(); hit = true;
+          }
+        }
+        if (!hit && to && to.size) {
+          for (const k of Object.keys(all)) {
+            const e = all[k];
+            if (e && e.pending === true && to.has(String(e.to || e.email || '').toLowerCase())
+              && Date.now() - new Date(e.at).getTime() < 48 * 3600 * 1000) { delete e.pending; e.sentAt = new Date().toISOString(); hit = true; }
           }
         }
         if (hit) chrome.storage.local.set({ [SENT_LOG]: all }, () => log('follow-up confirmed sent'));
@@ -294,10 +314,10 @@
   }
   try {
     document.addEventListener('click', (ev) => {
-      if (isSendButton(ev.target)) confirmSent(subjectOf(composeOf(ev.target)));
+      if (isSendButton(ev.target)) confirmSent(subjectOf(composeOf(ev.target)), recipientsOf(composeOf(ev.target)));
     }, true);
     document.addEventListener('keydown', (ev) => {
-      if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') confirmSent(subjectOf(composeOf(ev.target)));
+      if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') confirmSent(subjectOf(composeOf(ev.target)), recipientsOf(composeOf(ev.target)));
     }, true);
   } catch (e) {}
   try { if (typeof module !== 'undefined' && module.exports) module.exports = { confirmSent, isSendButton }; } catch (e) {}
