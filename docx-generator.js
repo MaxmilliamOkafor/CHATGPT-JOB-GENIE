@@ -2204,13 +2204,20 @@
       .replace(/\([^)]*\)/g, ' ')                       // "(Remote)", "(m/f/d)"
       .replace(/\s*[-–—|]\s*(remote|hybrid|onsite|contract|permanent|full[- ]time|part[- ]time)\b.*$/i, '')
       .replace(/[^A-Za-z0-9 ]/g, ' ')
-      .trim().split(/\s+/).filter(Boolean).slice(0, 4);
-    let slug = '';
+      .trim().split(/\s+/).filter(Boolean);
+    // Four words, counting only words that carry meaning: "Security
+    // Defence and Prevent Lead" (Vodafone, 24 Dec 2026) lost its "Lead"
+    // to the "and". The name never ends on a joining word.
+    const FILLER = /^(?:and|of|the|for|to|in|on|at|with|a|an)$/i;
+    let slug = '', real = 0;
     for (const w of words) {
+      if (real >= 4) break;
       const next = slug ? slug + '_' + w : w;
-      if (next.length > 34) break;
+      if (next.length > 40) break;
       slug = next;
+      if (!FILLER.test(w)) real++;
     }
+    slug = slug.replace(/(?:_(?:and|of|the|for|to|in|on|at|with|a|an))+$/i, '');
     return slug ? nameBase + '_' + slug : nameBase;
   }
 

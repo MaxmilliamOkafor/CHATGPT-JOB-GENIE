@@ -39,7 +39,7 @@ const PARSER_BOX_SRC = /const PARSER_BOX = .*;/.exec(src)[0];
 const EXTRA_DOCS_SRC = /const EXTRA_DOCS = .*;/.exec(src)[0];
 const PICTURE_WORDS_SRC = /const PICTURE_WORDS = .*;/.exec(src)[0];
 const body = [
-  extract('_attachedFileNames'), extract('_withoutAttachmentNoise'),
+  extract('_attachedFileNames'), extract('_withoutAttachmentNoise'), extract('_spacedText'),
   extract('_fieldOwnText'), CV_WORDS_SRC, PARSER_BOX_SRC, extract('isParserBox'),
   PICTURE_WORDS_SRC, extract('isPictureBox'),
   extract('fileFieldKind'), EXTRA_DOCS_SRC, extract('isExtraDocumentsBox'), extract('soleCandidate'),

@@ -5952,6 +5952,41 @@ const JF_THEMES = [
         metByOther = new Set(Array.from(metByOther).filter((t) => !has(t)));
       }
     } catch (e) { metByOther = new Set(); }
+    // A WORD THE AD SAYS ABOUT ITSELF IS NOT A SKILL (Vodafone, 24 Dec
+    // 2026): "Committed" from "Vodafone is committed to ensuring...",
+    // "Resilience" from "our cyber resilience", "Flexibility" from the
+    // benefits ("The flexibility to work how you perform best"). A plain
+    // word your profile does not name, which the ad uses only in its
+    // benefits or in sentences about the company, is left out. Anything
+    // the ad also asks of you stays.
+    const employerVoiceOnly = (() => {
+      if (!posting) return () => false;
+      const OFFER = /what'?s in it for you|what we offer|benefits|perks|why (?:join|work)|our commitment|equal opportunit|not a perfect fit|diversity|inclusion|about (?:us|the company)|life at /i;
+      const ASK = /who we'?re looking for|who you are|what you'?ll (?:do|bring|need)|you'?ll bring|requirements|qualifications|responsibilit|great if you|nice to have|about the role|the role|skills|experience/i;
+      const tagged = [];
+      let inOffer = false;
+      posting.split(/\n+/).forEach((ln) => {
+        const t = ln.trim();
+        if (!t) return;
+        if (t.length < 70 && ASK.test(t)) inOffer = false;
+        else if (t.length < 70 && OFFER.test(t)) inOffer = true;
+        t.split(/(?<=[.!?])\s+/).forEach((x) => tagged.push({ x, offer: inOffer }));
+      });
+      const co = String(o.company || '').trim();
+      const coRe = co ? new RegExp('(^|[^A-Za-z0-9])' + esc(co) + '(?![A-Za-z0-9])', 'i') : null;
+      return (it) => {
+        const t = String(it).trim();
+        if (!/^[A-Za-z][a-z]+(?: [a-z]+){0,3}$/.test(t)) return false;
+        if (prof.length >= 200 && new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '(?![A-Za-z0-9])', 'i').test(prof)) return false;
+        const re = new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '(?![A-Za-z0-9])', 'i');
+        const said = tagged.filter((s) => re.test(s.x));
+        if (!said.length) return false;
+        // The company's own: its benefits, a sentence naming it, or "our
+        // cyber resilience" -- the word said of the company, not of you.
+        const ours = new RegExp('\\b(?:our|we(?:\'|’)?re|we are|we)\\s+(?:[a-z-]+\\s+){0,2}' + esc(t.toLowerCase()), 'i');
+        return said.every((s) => s.offer || (coRe && coRe.test(s.x)) || ours.test(s.x));
+      };
+    })();
     // Sections of the CV.
     let lines = c.split('\n');
     const HEAD = /^[A-Z][A-Z &/]{3,}$/;
@@ -5977,6 +6012,7 @@ const JF_THEMES = [
           if (forms.length === 1 && forms[0] !== it && /^[a-z]/.test(forms[0]) && /^[A-Z][a-z]/.test(it)) { changes.push('written as the ad writes it: ' + forms[0]); it = forms[0]; }
         }
         if (invented(it)) { changes.push('dropped a skill neither the ad nor your profile names: ' + it); continue; }
+        if (employerVoiceOnly(it)) { changes.push('dropped a word the ad says about itself, not about you: ' + it); continue; }
         if (metByOther.has(it.toLowerCase())) { changes.push('the ad asks for one of these, and you have another: ' + it); continue; }
         const k = normSkill(it);
         const j = out.findIndex((u) => normSkill(u) === k);
@@ -5996,8 +6032,80 @@ const JF_THEMES = [
         const has = (z) => out.some((u) => u !== it && normSkill(u).split(' ').pop() === z.split(' ').pop() && normSkill(u).indexOf(z) !== -1);
         return !(has(a) && has(b));
       });
-      return final.length ? m[1] + final.join(', ') : '';
+      // "Management skills" beside "Stakeholder management", "Leadership
+      // skills" beside "Technical leadership skills" (Vodafone, 24 Dec
+      // 2026): the bare word says less than the skill already listed.
+      const allRows = lines.filter((y, q) => /SKILL/.test(sectionAt[q] || '') && SKILLROW.test(y))
+        .map((y) => SKILLROW.exec(y)[2]).join(', ').split(/\s*,\s*/).map((z) => z.trim()).filter(Boolean);
+      const final2 = final.filter((it) => {
+        const k = normSkill(it);
+        if (!k || /\s/.test(k)) return true;
+        const wider = allRows.find((u) => u !== it && normSkill(u).split(' ').length > 1 && normSkill(u).split(' ').pop() === k);
+        if (wider) { changes.push('the wider skill only: ' + wider + ', not ' + it); return false; }
+        return true;
+      });
+      return final2.length ? m[1] + final2.join(', ') : '';
     }).filter((x, n, a) => !(x === '' && n > 0 && /SKILL/.test(sectionAt[n] || '') && a[n - 1] === ''));
+    // 1b. A LOOSER RETELLING OF ONE OF YOUR BULLETS GOES BACK TO YOURS
+    // (Vodafone, 24 Dec 2026). The writer turned "Led the security
+    // architecture for a regulated financial services client, covering
+    // access control, credential rotation, network segmentation and
+    // encryption, and closed all but three of their ISO 27001 pre-audit
+    // gaps" into "Led security architecture initiatives for regulated
+    // clients, addressing gaps identified in ISO 27001 audits" -- one client
+    // became several and the detail went. It also added "Led incident
+    // response efforts and author critical documentation..." at Meta, a
+    // vaguer copy of the on-call bullet already there. A bullet that says
+    // less than one of yours, in mostly your words, is replaced by yours,
+    // or dropped when yours is already on the CV. The same wording in the
+    // summary and the letter follows.
+    const swaps = [];
+    if (prof.length >= 200) {
+      const BUL = /^(\s*[-•●▪◦*]\s+)(.+)$/;
+      const STOP = /^(?:the|and|for|with|that|this|from|into|their|them|they|our|your|was|were|are|has|had|have|been|its|which|who|each|over|across|than|then|also|more|most|such|only|every|all|so|but)$/;
+      const toks = (x) => new Set(String(x).toLowerCase().replace(/[^a-z0-9 ]/g, ' ').split(/\s+/)
+        .filter((w) => w.length >= 3 && !STOP.test(w))
+        .map((w) => { const v = w.replace(/ies$/, 'y').replace(/(?:ing|ed|s)$/, ''); return v.length >= 3 ? v : w; }));
+      const nums = (x) => (String(x).match(/\d[\d,.]*/g) || []).map((n) => n.replace(/[,.]$/, ''));
+      const ovl = (a, b) => { const A = toks(a), B = toks(b); if (!A.size) return 0; let k = 0; A.forEach((w) => { if (B.has(w)) k++; }); return k / A.size; };
+      const flat = prof.replace(/\\n/g, '\n');
+      const pool = flat.split(/[•●▪]|\n\s*[-*]\s+|"\s*,\s*"|\[\s*"|"\s*\]|\n{2,}/)
+        .map((x) => x.replace(/\s*\n\s*/g, ' ').replace(/\s+/g, ' ').trim().replace(/^["\s]+|["\s]+$/g, ''))
+        .filter((x) => x.length >= 60 && x.length <= 420);
+      const WORDNUM = { two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10' };
+      const secNow = [];
+      { let cur = ''; lines.forEach((x, n) => { if (HEAD.test(x.trim())) cur = x.trim(); secNow[n] = cur; }); }
+      const expAt = (n) => /EXPERIENCE|EMPLOYMENT|WORK HISTORY/.test(secNow[n] || '');
+      const drop = new Set();
+      lines.forEach((x, n) => {
+        const m = BUL.exec(x);
+        if (!m || !expAt(n)) return;
+        const body = m[2].trim();
+        if (toks(body).size < 6) return;
+        if (flat.indexOf(body.slice(0, 50)) !== -1) return;          // already your words
+        let best = null, bestO = 0;
+        for (const cand of pool) {
+          if (cand.length < body.length * 1.4) continue;
+          const o1 = ovl(body, cand);
+          if (o1 > bestO) { bestO = o1; best = cand; }
+        }
+        if (!best || bestO < 0.6) return;
+        const bn = nums(best);
+        if (nums(body).some((v) => bn.indexOf(v) === -1)) return;   // it carries a figure yours lacks
+        // Yours is already on the CV: this one is only an echo.
+        const twin = lines.findIndex((y, q) => q !== n && BUL.test(y) && ovl(best, BUL.exec(y)[2]) >= 0.6);
+        if (twin !== -1) { drop.add(n); changes.push('dropped a vaguer copy of a bullet already on the CV'); return; }
+        const own = best.replace(/\b(two|three|four|five|six|seven|eight|nine|ten)\b/gi, (w) => WORDNUM[w.toLowerCase()] || w).replace(/[.;\s]+$/, '') + '.';
+        lines[n] = m[1] + own;
+        swaps.push([body.replace(/[.;\s]+$/, ''), own.replace(/[.;\s]+$/, '')]);
+        changes.push('your own bullet back in place of a looser retelling');
+      });
+      if (drop.size) lines = lines.filter((x, n) => !drop.has(n));
+      if (swaps.length) {
+        const lc1 = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+        lines = lines.map((x) => { let y = x; swaps.forEach(([a, b]) => { y = y.split(a).join(b).split(lc1(a)).join(lc1(b)); }); return y; });
+      }
+    }
     // 2. One bullet once in a role: the same first words, whatever the tense.
     {
       const BUL = /^\s*[-•●▪◦*]\s+/;
@@ -6056,6 +6164,17 @@ const JF_THEMES = [
     }
     // THE LETTER.
     if (l.trim()) {
+      if (swaps.length) {
+        const lc1 = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+        swaps.forEach(([a1, b1]) => { l = l.split(a1).join(b1).split(lc1(a1)).join(lc1(b1)); });
+      }
+      // "Previously, at Accenture, ... Previously, at Solim Health, ..."
+      // (Vodafone, 24 Dec 2026): the word once.
+      {
+        let seen = 0;
+        l = l.replace(/\bPreviously, at /g, (m0) => (seen++ ? 'At ' : m0));
+        if (seen > 1) changes.push('letter says "Previously" once');
+      }
       let L = l.split('\n');
       for (let n = 1; n < Math.min(L.length, 4); n++) {
         const x = L[n].trim();

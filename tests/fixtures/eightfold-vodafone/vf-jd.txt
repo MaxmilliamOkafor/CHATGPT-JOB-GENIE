@@ -1,0 +1,53 @@
+
+Join Us
+At Vodafone, we’re not just shaping the future of connectivity for our customers — we’re shaping the future for everyone who joins our team. When you work with us, you’re part of a global mission to connect people, solve complex challenges, and create a sustainable and more inclusive world.
+If you want to grow your career whilst finding the right balance between work and life, Vodafone offers the opportunity to help you belong and make a real impact.
+What you’ll do
+With us, you can strengthen cyber defences and help protect the people, technology and services that keep Ireland connected.
+At Vodafone, cyber security plays a vital role in protecting our customers, technology and business services. As our 
+Cyber Defence & Prevention Lead
+, you'll take a hands-on technical leadership role in identifying and reducing cyber risks, strengthening preventative security measures and supporting our response to emerging threats.
+You'll lead vulnerability management across our infrastructure, cloud, applications and end-user environments. Using a risk-based approach, you'll assess and prioritise vulnerabilities, work closely with technology teams to drive remediation and track progress to ensure meaningful risk reduction.
+You'll coordinate penetration testing and security assessments, working with internal stakeholders and external security partners to validate findings, agree remediation plans and ensure identified risks are addressed effectively.
+When security incidents arise, you'll support technical investigations and incident response, bringing together the right teams and partners to coordinate containment, recovery and improvements. You'll also contribute to response playbooks, exercises and lessons learned, helping us continually strengthen our cyber resilience.
+A key part of your role will be identifying opportunities to improve preventative and detective security controls. You'll provide practical security guidance to technology and operational teams, assess the effectiveness of existing controls and recommend improvements that reduce exposure to cyber threats.
+You'll also maintain clear cyber defence reporting, risk tracking and documentation, ensuring stakeholders understand security risks, remediation priorities and progress. Working across interconnected technologies, you'll balance competing priorities, communicate technical risks to different audiences and escalate significant issues through established processes.
+As a technical subject matter expert, you'll share your knowledge, mentor colleagues and build strong relationships across infrastructure, cloud, applications, security operations and business teams, as well as with external vendors and security partners.
+This is a hands-on technical leadership role where you'll have the opportunity to influence how we protect our technology and customers, collaborate with teams across Vodafone Ireland and help shape continuous improvements in our cyber defence capabilities.
+Who we are looking for
+We're looking for someone who combines practical cyber security expertise with strong analytical thinking, sound judgement and a collaborative approach. You'll be comfortable navigating complex security challenges, communicating risks clearly and working with others to deliver effective solutions.
+To be successful in this role, you'll bring:
+Demonstrable experience in cyber security, cyber defence, security operations or incident response.
+Strong practical knowledge of vulnerability assessment, risk-based prioritisation and remediation management across different technology environments.
+Experience coordinating or conducting penetration testing, validating security findings and tracking remediation through to completion.
+Experience supporting cyber security investigations, incident response, containment and recovery activities.
+A solid understanding of modern cyber threats, attack techniques and preventative and detective security controls.
+Strong analytical and investigative skills, with the ability to assess complex technical information, prioritise competing risks and recommend practical solutions.
+Effective communication and stakeholder management skills, including the ability to explain technical risks and remediation options to both technical and non-technical audiences.
+Technical leadership skills, with the ability to influence decisions, share knowledge and collaborate across teams and external partners.
+The ability to manage multiple security priorities, maintain clear documentation and respond effectively to evolving security challenges.
+It would also be great if you have:
+Experience working in a large enterprise or regulated environment.
+Knowledge of cloud security and modern infrastructure technologies.
+Familiarity with security technologies and tools such as SIEM, EDR/XDR, threat intelligence platforms and vulnerability management solutions.
+Knowledge of recognised cyber security frameworks, standards and industry practices.
+Relevant cyber security certifications such as CISSP, GCIH, GCIA, GSEC, Security+, OSCP or equivalent qualifications.
+Not a perfect fit?
+Worried that you don’t meet all the desired criteria exactly? At Vodafone we are passionate about empowering people and creating a workplace where everyone can thrive, whatever their personal or professional background.
+If you’re excited about this role but your experience doesn’t align exactly with every part of the job description, we encourage you to still apply — you may be the right candidate for this role or another opportunity.
+What's in it for you?
+The flexibility to work how you perform best, with hybrid ways of working and real focus on work-life balance
+A competitive package including salary, bonus and a strong pension to support you now and long-term
+Generous flexible benefits allowance, plus access to comprehensive health and wellbeing support
+Access to our on-site wellness centre and gym, alongside a wider wellbeing programme
+Free mobile plan, device offers and exclusive discounts for you, your family and friends
+Market-leading family policies and flexibility to support you at every stage of life
+Real opportunities for career growth through learning, development and internal progression
+Who we are
+We are a leading international Telco, serving millions of customers. At Vodafone, we believe that connectivity is a force for good. If we use it for the things that really matter, it can improve people’s lives and the world around us.
+Through our technology, we empower people — connecting everyone regardless of who they are or where they live — and we protect the planet, whilst helping our customers do the same.
+Belonging at Vodafone isn’t a concept; it’s lived, breathed, and cultivated through everything we do. You’ll be part of a global and diverse community with many different minds, abilities, backgrounds and cultures.
+We’re committed to increasing diversity, ensuring equal representation, and making Vodafone a place where everyone feels safe, valued and included.
+Vodafone is committed to supporting candidates with disabilities during the recruitment process. If you require any adjustments, please let us know.
+Together we can.
+#LI-JB1

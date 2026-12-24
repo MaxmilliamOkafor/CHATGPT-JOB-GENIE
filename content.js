@@ -2225,6 +2225,26 @@ var JD_MAX_CHARS = 20000;
     );
   }
 
+  // THE TEXT AROUND A FIELD, WITH SPACES BETWEEN ITS PIECES (Eightfold,
+  // Vodafone, 24 Dec 2026). textContent glues neighbouring elements
+  // together: "Upload your resumeAccepted file format...", "...supported
+  // for resumeSelect File". The whole-word test for "resume" never matched,
+  // the box read as nothing, and the CV was not attached ("No matching
+  // upload field found") although the form asked for exactly that.
+  function _spacedText(node) {
+    try {
+      const doc = node.ownerDocument || document;
+      const walker = doc.createTreeWalker(node, 4 /* NodeFilter.SHOW_TEXT */);
+      const parts = [];
+      let len = 0;
+      for (let n = walker.nextNode(); n && len < 2000; n = walker.nextNode()) {
+        const v = n.nodeValue;
+        if (v && v.trim()) { parts.push(v.trim()); len += v.length; }
+      }
+      return parts.join(' ');
+    } catch (e) { return String((node && node.textContent) || ''); }
+  }
+
   // Word-boundary, so "cv" no longer matches inside unrelated words.
   const CV_WORDS = /(^|[^a-z])(resume|cv|curriculum\s*vitae)([^a-z]|$)/;
 
@@ -2274,7 +2294,7 @@ var JD_MAX_CHARS = 20000;
         if (parent.querySelectorAll('input[type="file"]').length > 1) return '';
       } catch (e) { /* fall through and read the text */ }
 
-      const t = _withoutAttachmentNoise(parent.textContent).slice(0, 600);
+      const t = _withoutAttachmentNoise(_spacedText(parent)).slice(0, 600);
       const c = t.indexOf('cover') !== -1;
       const v = CV_WORDS.test(t);
       if (c && v) return '';
@@ -3968,6 +3988,25 @@ var JD_MAX_CHARS = 20000;
       }
     }
     if (!window.JobGenieAttachments) return { success: false, message: 'Reload this application page to load the attachment engine.' };
+    // AN AD WITH NO FORM ON IT HAS NOTHING TO ATTACH TO (Vodafone on
+    // Eightfold, 24 Dec 2026): the job page showed "Needs your attention:
+    // Your CV is not attached" before Apply was even pressed. With no
+    // upload field of the employer's on the page, nothing is tried and
+    // nothing is flagged; the files go in on the form.
+    try {
+      const own = (window.JobGenieAttachments.deepFileInputs ? window.JobGenieAttachments.deepFileInputs(document) : Array.from(document.querySelectorAll('input[type="file"]')))
+        .filter(notForeignUi);
+      // Greenhouse can take its input away while an attachment is shown;
+      // its labelled Resume / Cover letter group is still a form.
+      const docGroup = Array.from(document.querySelectorAll('[role="group"], fieldset, [data-qa-upload], [data-qa="upload"], [data-qa="attach"]'))
+        .some((g) => g.matches('[data-qa-upload], [data-qa="upload"], [data-qa="attach"]')
+          || /(^|[^a-z])(resume|cv|cover\s*letter)([^a-z]|$)/i.test((g.getAttribute('aria-label') || '') + ' ' + ((g.querySelector('legend') || {}).textContent || '')
+            + ' ' + String(g.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map((id) => ((document.getElementById(id) || {}).textContent || '')).join(' ')));
+      if (!own.length && !docGroup) {
+        return { success: false, noForm: true, cv: { success: false, skipped: true }, cover: { success: false, skipped: true },
+          message: cvFile ? 'Your tailored CV and cover letter are ready. Press Apply: they go in on the application form.' : '' };
+      }
+    } catch (e) {}
     const outcomes = {};
     window.__JG_FILE_ATTACH_AUTHORISED__ = true;
     try {
@@ -4059,6 +4098,7 @@ var JD_MAX_CHARS = 20000;
       // start" window closes now (live run, AG1 12 Dec 2026: it held the
       // mark 27 s after both PDFs were attached, until its 45 s ran out).
       if (result && (result.success || result.filed)) tailorStartingAt = 0;
+      if (result && result.noForm) { if (result.message) updateBanner(result.message, 'success'); return; }
       updateBanner(result.message, result.success || result.filed ? 'success' : 'error');
     } finally { release(); } });
   }
