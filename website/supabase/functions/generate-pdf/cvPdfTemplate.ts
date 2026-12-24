@@ -148,7 +148,9 @@ function layoutCv(pdfDoc: PDFDocument, fonts: { regular: PDFFont; bold: PDFFont;
   };
   let firstSection = true;
   const section = (label: string) => {
-    ensureSpace(F.head + lineHeight * 3);
+    // Heading and first entry together (24 Dec 2026: counted short, one CV in
+    // five left EDUCATION alone at the foot of page 1). Same as the extension.
+    ensureSpace(4 + F.head * 1.42 + 9.7 + lineHeight * (label === "EXPERIENCE" ? 3.4 : 3));
     y -= firstSection ? 4 : 2;
     line(y, lightRule);
     y -= F.head * 0.42 + 9.7;
@@ -158,8 +160,8 @@ function layoutCv(pdfDoc: PDFDocument, fonts: { regular: PDFFont; bold: PDFFont;
     firstSection = false;
   };
   /** Bold left part, optional regular tail after " | ", bold right part. */
-  const twoSided = (bold: string, tail: string, right: string) => {
-    ensureSpace(lineHeight * 3);
+  const twoSided = (bold: string, tail: string, right: string, lines = 3) => {
+    ensureSpace(lineHeight * lines);
     const left = sanitizeText(bold), rest = tail ? ` | ${sanitizeText(tail)}` : "";
     const rightWidth = right ? measure(right, fonts.bold, bodySize) : 0;
     const room = contentWidth - rightWidth - (right ? 14 : 0);
@@ -268,7 +270,7 @@ function layoutCv(pdfDoc: PDFDocument, fonts: { regular: PDFFont; bold: PDFFont;
     section("EXPERIENCE");
     experience.forEach((entry, index) => {
       if (index) y -= F.role;
-      twoSided([entry.title, entry.company].map((part) => String(part || "").trim()).filter(Boolean).join(" | "), "", formatExperienceDates(entry.dates || ""));
+      twoSided([entry.title, entry.company].map((part) => String(part || "").trim()).filter(Boolean).join(" | "), "", formatExperienceDates(entry.dates || ""), 3.4);
       y -= lineHeight * 0.3;
       for (const item of entry.bullets || []) if (!isMetadata(item)) bullet(item);
     });

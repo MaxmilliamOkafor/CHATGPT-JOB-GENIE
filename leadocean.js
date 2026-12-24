@@ -250,8 +250,10 @@
    * background ("for tech start-ups"). { areas, strong }.
    */
   function recruitsFor(row) {
-    const title = clean(row && row.title);
-    const head = clean(row && row.headline);
+    // Hashtags are topics, not desks: "#devops" made GitLab's EMEA sales
+    // recruiter an engineering one (24 Dec).
+    const title = clean(String((row && row.title) || '').replace(/#[\w-]+/g, ' '));
+    const head = clean(String((row && row.headline) || '').replace(/#[\w-]+/g, ' '));
     const clauses = (title + ' | ' + head).split(/\s*(?:[|•·;]|\s-\s|\s–\s|\(|\))\s*/).filter(Boolean);
     const strong = new Set(), weak = new Set();
     for (const c of clauses) {
@@ -287,6 +289,10 @@
 
   const AWAY = /\b(?:maternity|paternity|parental|adoption)\s+leave\b|\bon\s+(?:leave|sabbatical)\b|\bcareer break\b|\bout of office\b/i;
   const LEFT_JOB = /\b(?:former(?:ly)?|ex-|previously|until \d{4}|open to work|seeking new|looking for (?:new|my next))\b/i;
+
+  const RUNS_TOOLS = /\b(?:recruit(?:ing|ment|er)|talent(?: acquisition)?|sourcing|ta)\s+(?:product (?:owner|manager)|operations|ops|systems?|technology|analytics|analyst|enablement|programs?|programmes?|marketing)\b|\bprogram(?:me)? manager\b[^|]*\b(?:recruit\w*|talent)\b/i;
+  // "Recruitment Lead, Leadership" fills leadership jobs only.
+  const LEADERS_ONLY = /[,|(–-]\s*leadership\)?\s*$|\bleadership\s+(?:hiring|recruit\w*|talent acquisition)\b/i;
 
   /**
    * How well one recruiter fits the brief, with the reasons in words.
@@ -328,7 +334,7 @@
     if (teamHit && s > -5) { s += 5; why.push('hires for the ' + teamHit + ' team'); }
     // Campus and executive search only for the jobs they fill.
     if (r0.areas.includes('campus')) { if (brief.level === 'entry') { s += 14; why.push('hires interns and graduates'); } else s -= 8; }
-    if (r0.areas.includes('exec') || /\bexecutive search\b/i.test(head)) { if (brief.level === 'leader') s += 4; else s -= 8; }
+    if (r0.areas.includes('exec') || /\bexecutive search\b/i.test(head) || LEADERS_ONLY.test(clean(row.title))) { if (brief.level === 'leader') s += 4; else if (!r.areas.includes(job)) s -= 8; }
     // Where they are.
     const F = Flow();
     const there = F && F.placeOf ? F.placeOf(row.location) : { country: '' };
@@ -345,8 +351,11 @@
     else if (theirCont) s -= 4;
     // Seniority and what they do.
     if (/\bcoordinator|scheduler|scheduling|operations specialist\b/i.test(head)) { s -= 6; why.push('coordinates interviews'); }
+    // THE RECRUITING TOOLS, NOT THE HIRING. A "Recruitment Product Owner" was
+    // read as the recruiter for product jobs (bunq, 24 Dec).
+    else if (RUNS_TOOLS.test(clean(row.title))) { s -= 8; why.push('runs the recruiting tools, not the hiring'); }
     // A People Partner is HR, not the person who owns the opening.
-    if (/\bpeople partner|hr business partner|hrbp\b/i.test(clean(row.title)) && !/\b(?:recruit\w*|talent acquisition|hiring)\b/i.test(head)) s -= 4;
+    if (/\bpeople partner|hr business partner|hrbp\b/i.test(clean(row.title)) && !/\b(?:recruit\w*|talent acquisition|hiring)\b/i.test(head)) { s -= 8; why.push('HR, not hiring'); }
     if (/\b(?:head of|director|vp|vice president|chief)\b/i.test(clean(row.title)) && brief.level !== 'leader') s -= 2;
     if (brief.level === 'senior' || brief.level === 'leader') { if (/\b(?:senior|sr|lead|principal|staff|manager)\b/i.test(clean(row.title))) s += 1; }
     if (/\(via [^)]+\)|\bvia\s+\w+/i.test(head)) s -= 1;

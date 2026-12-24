@@ -223,6 +223,57 @@
     return labelFor(r);
   }
 
+  /** The label with no "for" in the smallest wrapper that holds only this field. */
+  function _ownLabel(el) {
+    let node = el.parentElement;
+    for (let i = 0; node && i < 8; i++, node = node.parentElement) {
+      if (/^(?:FORM|BODY|FIELDSET)$/.test(node.tagName)) break;
+      const others = Array.prototype.filter.call(node.querySelectorAll('input:not([type="hidden"]), select, textarea'), (x) => x !== el && !(el.id && x.id === el.id));
+      if (others.length) break;
+      for (const lab of node.querySelectorAll('label')) {
+        if (lab.htmlFor || lab.contains(el) || lab.querySelector('input, select, textarea')) continue;
+        const t = _clean(_textOf(lab));
+        if (t && !/^\(?(?:optional|required|\*)\)?$/i.test(t)) return t;
+      }
+    }
+    return '';
+  }
+  /** The nearest heading written above this element, up to three wrappers out. */
+  function _headingBefore(el) {
+    let node = el;
+    for (let i = 0; node && i < 4; i++, node = node.parentElement) {
+      for (let s = node.previousElementSibling, k = 0; s && k < 6; s = s.previousElementSibling, k++) {
+        if (/^(?:H[1-6]|LABEL|LEGEND)$/.test(s.tagName)) { const t = _clean(_textOf(s)); if (t) return t; }
+        if (s.querySelector('input:not([type="hidden"]), select, textarea')) return '';
+      }
+    }
+    return '';
+  }
+  /**
+   * The question of one radio group inside a section holding several (Pinpoint,
+   * live 24 Dec 2026: every Yes/No in "Questions" was read as the first one,
+   * so "Do you need sponsorship?" got the answer to "Are you authorised?").
+   */
+  function _ownRadioQuestion(el) {
+    const mine = Array.prototype.slice.call(_rootOf(el).querySelectorAll('input[type="radio"][name="' + escapeSelector(el.name) + '"]'));
+    if (mine.length < 2) return '';
+    let node = el.parentElement;
+    for (let i = 0; node && i < 10; i++, node = node.parentElement) {
+      if (!mine.every((r) => node.contains(r))) continue;
+      if (Array.prototype.some.call(node.querySelectorAll('input:not([type="hidden"]), select, textarea'), (x) => mine.indexOf(x) === -1)) break;
+      for (const c of node.querySelectorAll('label, legend, h1, h2, h3, h4, h5, h6, p')) {
+        if (c.querySelector('input, select, textarea')) continue;
+        if (c.tagName === 'LABEL' && c.htmlFor) {
+          const t = el.ownerDocument.getElementById(c.htmlFor);
+          if (t && /^(?:radio|checkbox)$/i.test(t.type || '')) continue;
+        }
+        const t = _clean(_textOf(c));
+        if (t.length > 3 && !mine.some((r) => optionTextFor(r) === t)) return t;
+      }
+    }
+    return '';
+  }
+
   function labelFor(el) {
     try {
       if (!el) return '';
@@ -236,7 +287,15 @@
       if (wrap && _clean(_textOf(wrap))) return _clean(_textOf(wrap)).slice(0, 160);
       // 3. ARIA
       const aria = el.getAttribute('aria-label');
-      if (_clean(aria)) return _clean(aria).slice(0, 160);
+      if (_clean(aria)) {
+        // BambooHR writes the choice into the name: "Country United States"
+        // (live 24 Dec 2026). Read whole, no country was ever picked and a
+        // Dublin address was left under United States.
+        const now = el.tagName === 'BUTTON' && el.getAttribute('aria-haspopup') === 'listbox' ? _clean(el.textContent) : '';
+        const a = _clean(aria);
+        if (now && a.length > now.length && a.slice(-now.length) === now) return _clean(a.slice(0, -now.length)).slice(0, 160);
+        return a.slice(0, 160);
+      }
       const lb = el.getAttribute('aria-labelledby');
       if (lb) {
         const parts = lb.split(/\s+/)
@@ -245,6 +304,14 @@
           .map((n) => _clean(n.textContent))
           .filter(Boolean);
         if (parts.length) return parts.join(' ').slice(0, 160);
+      }
+      // 3b. A <label> with no "for" beside the box, in a wrapper holding this
+      // one field (Pinpoint, live 24 Dec 2026: "Town", "Postcode"). The next
+      // group out was the whole "Personal Details" section, whose words
+      // mention LinkedIn: the address lines got the LinkedIn link.
+      if (!/^(?:radio|checkbox)$/i.test(el.type || '')) {
+        const own = _ownLabel(el);
+        if (own) return own.slice(0, 160);
       }
       // 4. Question group heading (fieldset legend / form-element label).
       // The nearest group can be the input's own wrapper with nothing but
@@ -260,12 +327,24 @@
           const t = _clean(n.textContent);
           return t && !/^\(?(?:optional|required|\*)\)?$/i.test(t);
         });
+        // The group's label belongs to another box in it (JazzHR, live 24 Dec
+        // 2026: "Address" points at the street, and City, State and Postal
+        // each got the whole address). This box says what it is itself.
+        if (q && q.tagName === 'LABEL' && q.htmlFor && q.htmlFor !== el.id && _clean(el.getAttribute('placeholder') || '')) {
+          const other = el.ownerDocument.getElementById(q.htmlFor);
+          if (other && other !== el && grp.contains(other)) return _clean(el.getAttribute('placeholder')).slice(0, 160);
+        }
         if (q) return _clean(q.textContent).slice(0, 160);
         grp = grp.parentElement && grp.parentElement.closest(GROUP_SELECTOR);
       }
       // 5. Weak fallbacks
       const prev = el.previousElementSibling;
-      if (prev && _clean(prev.textContent)) return _clean(prev.textContent).slice(0, 160);
+      // The box after a currency list reads that list's own heading, not
+      // its hundred currencies (Breezy "Desired Salary", 24 Dec 2026).
+      if (prev && (prev.tagName === 'SELECT' || prev.querySelector('select') || /^[A-Za-z. ]{3,30}\((?:[^\w\s]|[A-Z]{1,3}\W?)\)$/.test(_clean(prev.textContent)))) {
+        const h = _headingBefore(prev);
+        if (h) return h.slice(0, 160);
+      } else if (prev && _clean(prev.textContent)) return _clean(prev.textContent).slice(0, 160);
       // 6. A question written in a <p> above the field's own wrapper
       // (LinkedIn, live 20 Dec 2026: "Location (city)*" sat in a <p>, the
       // input two divs down, and the placeholder "Enter city or location"
@@ -310,6 +389,11 @@
       // fb-form-element__checkbox, so closest() from the radio returned the
       // radio itself and every Yes/No was read as the question "Yes".
       const grp = (el.parentElement || el).closest('fieldset, [role="radiogroup"], [role="group"], [class*="form-element" i], [class*="question" i], [class*="form-group" i]');
+      if (grp && el.type === 'radio' && el.name
+          && Array.prototype.some.call(grp.querySelectorAll('input:not([type="hidden"]), select, textarea'), (x) => x.type !== 'radio' || x.name !== el.name)) {
+        const own = _ownRadioQuestion(el);
+        if (own) return own.slice(0, 160);
+      }
       if (grp) {
         const aria = grp.getAttribute('aria-label');
         if (_clean(aria)) return _clean(aria).slice(0, 160);
@@ -657,7 +741,9 @@
     // (JumpCloud on Lever, 24 Dec 2026).
     const l = ' ' + String(question || '').toLowerCase()
       .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim()
-      .replace(/\bnorth(?:ern)? ireland\b/g, 'united kingdom') + ' ';
+      .replace(/\bnorth(?:ern)? ireland\b/g, 'united kingdom')
+      // "U.S. Citizen" had become "u s citizen", which named no country.
+      .replace(/\bu s(?: a)?\b/g, 'united states').replace(/\bu k\b/g, 'united kingdom') + ' ';
     for (const iso of Object.keys(ISO2_NAMES)) {
       const name = ISO2_NAMES[iso].toLowerCase();
       if (l.indexOf(' ' + name + ' ') !== -1) return iso;
@@ -711,8 +797,12 @@
     // "...to work in this country?") is about the country the job is in.
     // "...in the country you're currently based?" is about where you live,
     // not where the job is (Recruitee, 22 Dec 2026).
-    const atHome = /\bcountry (?:where |in which |that )?you(?:\s*['\u2019]?\s*re| are)? (?:currently |presently )?(?:based|located|living|live|reside|residing)\b/i.test(String(question || ''));
-    const iso = countryInQuestion(question) || (atHome && p && p.country ? _toIso(p.country) : '') || (p && p._jobLocation ? jobCountry(p._jobLocation) : '');
+    const atHome = /\bcountry (?:where |in which |that )?you(?:\s*['\u2019]?\s*re| are)? (?:currently |presently )?(?:based|located|living|live|reside|residing)\b|\b(?:in|from) your current (?:location|country)\b/i.test(String(question || ''));
+    const iso = countryInQuestion(question) || (atHome && p && p.country ? _toIso(p.country) : '') || (p && p._jobLocation ? jobCountry(p._jobLocation) : '')
+      // "Will you require an H-1B visa?" is about the United States. The
+      // job's own country comes first, and "(e.g. H-1B)" is only an example:
+      // Palantir's London form says it too (24 Dec 2026).
+      || (/\bh-?1b\b/i.test(String(question || '')) && !/(?:e\.?g\.?|for example|such as|like|including)[^)]{0,25}\bh-?1b\b/i.test(String(question || '')) ? 'US' : '');
     if (!iso) return '';
     const allowed = authorisedCountries(p);
     if (!allowed.length) return '';          // nothing known: do not guess
@@ -1203,6 +1293,8 @@
     if (/^last$/.test(l)) return P.last_name || P.lastName || '';
     if (/middle.?name/.test(l)) return P.middle_name || '';
     if (/preferred.?name|nick.?name/.test(l)) return P.preferred_name || P.first_name || P.firstName || '';
+    // "Name" beside a "Lastname" box is the first name (TRAFFIT, live 24 Dec 2026).
+    if (/^name$/.test(l) && o.surnameAskedApart) return P.first_name || P.firstName || '';
     if (/full.?name|your name|legal.?name|^name$/.test(l) && !/company|user|referr|employee/.test(l)) {
       return ((P.first_name || P.firstName || '') + ' ' + (P.last_name || P.lastName || '')).trim();
     }
@@ -1249,7 +1341,7 @@
     }
 
     // --- location ----------------------------------------------------
-    if (/^city$|\bcity\b|current.?city/.test(l)) return P.city || '';
+    if (/^(?:town|town ?\/ ?city|suburb \/ town|post town|locality)$|^city$|\bcity\b|current.?city/.test(l)) return P.city || '';
     // "state" as a NOUN only -- never "please state the...", "stated location".
     // "Country/Region" is a country field, not a region field, and it is
     // one of the commonest labels on LinkedIn Easy Apply. Matching
@@ -1261,6 +1353,10 @@
     // ONE ADDRESS BOX, THE WHOLE ADDRESS (Workable, 4 Dec 2026: "Include
     // your city, region, and country"): the street alone left it unusable.
     if (/^(?:your |home |current |postal |mailing )?address\b/.test(l) && !/line|street|e ?mail|2\b|1\b/.test(l)) {
+      // The form asks the city and postcode in boxes of their own (JazzHR,
+      // live 24 Dec 2026): the street alone goes here.
+      const street = String(P.address_line1 || P.address1 || P.address || '').trim();
+      if (o.cityAskedApart && street) return street;
       const parts = [P.address_line1 || P.address1 || P.address, P.city, P.postal_code || P.zip_code || P.zip, _country(P)]
         .map((x) => String(x || '').trim()).filter(Boolean);
       // A street saved with its city and country already in it is not
@@ -1274,7 +1370,7 @@
       const a = String(P.address_line1 || P.address1 || P.address || '').trim();
       return a && a.toLowerCase() !== String(_country(P)).toLowerCase() && !ISO2_NAMES[a.toUpperCase()] ? a : '';
     }
-    if (/\b(state|province|region|county)\b/.test(l)
+    if (/\b(state|province|region|county)\b|^administrative area$/.test(l)
         && !/country|nationality|citizenship/.test(l)
         && !/please state|stated\b|state[sd] (the|your|why|how|what|any)/.test(l)) {
       // "Dublin, IE" is a place, not a county: the county alone. An Irish
@@ -1335,14 +1431,16 @@
       return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
     }
     if (/graduation|grad.?year|grad.?date/.test(l)) return P.graduation_year || P.grad_year || '';
-    if (/company|employer|organisation|organization/.test(l) && !/why|about|salary|compensation|remunerat/.test(l)) return P.current_company || P.company || '';
+    // "How can our company benefit from hiring you?" got the last employer's
+    // name (TRAFFIT, 24 Dec 2026): that is a written question.
+    if (/company|employer|organisation|organization/.test(l) && !/why|about|salary|compensation|remunerat|^how\b|\bour (?:company|organi[sz]ation)\b|benefit|hiring you/.test(l)) return P.current_company || P.company || '';
     // "role" appears inside eligibility questions ("...of this role?").
     // A question put to you ("This role is hybrid. Are you able to work
     // from our office?") is not a title field (25 Nov: it got the title).
     // "Earliest start date if you were offered the position" and "Role
     // Description" name the position but ask for a date or duties: they
     // got the job title (Workday, 9 Dec 2026).
-    if (/job.?title|current.?title|\btitle\b|\bposition\b|\brole\b/.test(l) && !/company|authoriz|authoris|eligib|sponsor|apply|hear|why/.test(l)
+    if (/job.?title|current.?title|\btitle\b|\bposition\b|\brole\b/.test(l) && !/company|authoriz|authoris|eligib|sponsor|apply|hear|why|availab/.test(l)
         && !/\b(?:are|can|could|will|would|do|did|have|is) you\b/.test(l)
         // "What is your expected yearly salary for the role?" got the title
         // typed into the salary box (n8n, Nium, Blueground, 24 Dec 2026).
@@ -2192,12 +2290,39 @@
     // "Will you require a reasonable accommodation to complete the hiring
     // process, which may include in-person interviews?" was read as working
     // in person and answered Yes (Match Group, 24 Dec 2026).
-    if (/\b(?:require|need|request)\w*\b.{0,30}\b(?:accommodations?|adjustments?)\b/.test(l) && !/essential|with or without/.test(l)) return _pref(P.needs_accommodation, /^yes/i.test(String(P.disability || '')) ? '' : 'No');
+    if (/\b(?:require|need|request)\w*\b.{0,30}\b(?:accommodations?|adjustments?)\b|\bare there any (?:reasonable )?(?:accommodations?|adjustments?)\b.{0,40}\b(?:provide|make|need)\b/.test(l) && !/essential|with or without/.test(l)) return _pref(P.needs_accommodation, /^yes/i.test(String(P.disability || '')) ? '' : 'No');
     // "Are you an EU citizen?"
     if (/^are you an? (?:eu|eea|european)(?: ?\/ ?eea)?(?: union)? (?:citizen|national)\b/.test(l)) {
       const codes = _citizenshipCodes(P);
       if (codes.some((c) => _EEA.indexOf(c) !== -1)) return 'Yes';
       return codes.length && !/\bor\b/.test(l) ? 'No' : '';
+    }
+    // "Are you a U.S. Citizen?" (LufCo on Breezy, 24 Dec 2026, left blank):
+    // from the citizenship on your profile, and never guessed without one.
+    {
+      const m = l.match(/\bare you (?:currently )?an? ((?:[a-z]+ ){1,3})citizen\b(.*)$/);
+      const c = m && !/\b(?:dual|senior|eu|eea|european)\b/.test(m[1]) ? countryInQuestion(m[1]) : '';
+      const codes = c ? _citizenshipCodes(P) : [];
+      if (codes.length) {
+        if (codes.indexOf(c) !== -1) return 'Yes';
+        return !/\bor\b/.test(m[2]) || authorisedForQuestion(m[1], P) === 'No' ? 'No' : '';
+      }
+    }
+    // "Would you like to be considered for other positions?" (ClearCompany).
+    if (/^would you like to be considered for (?:any )?(?:other|future|additional|similar) (?:positions?|roles?|jobs?|openings?|opportunities)\b/.test(l)) return 'Yes';
+    // "Do you have a notice period at your current job?"
+    if (/^do you (?:currently )?have (?:a|any) notice period\b/.test(l) && P.notice_period) {
+      const d = _days(P.notice_period);
+      return d == null ? '' : (d > 0 ? 'Yes' : 'No');
+    }
+    // "Are you based / do you live in Latin America?" (ioet on Teamtailor).
+    {
+      const m = l.match(/\b(?:based|located|living|live|reside|residing)\b.{0,4}\bin (?:the )?(latin america|latam|south america|central america|north america|asia|apac|africa|middle east|mena)\b/);
+      const at = _toIso(P.country || '');
+      if (m && at && !/relocat|willing|\bmove\b/.test(l)) {
+        if (_EEA.indexOf(at) !== -1 || at === 'GB' || at === 'CH') return 'No';
+        if (at === 'US' || at === 'CA') return m[1] === 'north america' ? 'Yes' : 'No';
+      }
     }
     // "Do you currently work for Gopuff?", "Are you an employee of Lyra?"
     {
@@ -2358,7 +2483,7 @@
     const holdsPermit = /\b(?:have|hold|possess|in possession of)\b.{0,40}\b(?:documents?|papers|work permits?|permission)\b/.test(l)
       && !/sponsor|require|need|apply for/.test(l);
     // --- polarity pair, sponsorship first ----------------------------
-    if (!holdsPermit && /sponsor|visa|work permit|employment pass|immigration status/.test(l)) {
+    if (!holdsPermit && /sponsor|visa|work permit|employment pass|immigration (?:status|case|process|petition)/.test(l)) {
       // "...work WITHOUT sponsorship", "...do NOT require sponsorship"
       // are the same question asked the other way round.
       // "without sponsorship", "without requiring visa sponsorship",
@@ -2656,9 +2781,12 @@
    * anything with a third real answer ("Prefer not to say") is not, and
    * must keep going through the general mapping.
    */
+  // "No answer" / "-- No answer --" as a list's first line is its empty state
+  // (JazzHR, live 24 Dec 2026: every list there was taken as answered).
+  const _NOT_ANSWERED = /^\W*(?:no (?:answer|selection|response)|not answered)\W*$/i;
   function isYesNoOptions(texts) {
     const vals = (texts || []).map(_norm)
-      .filter((t) => t && !/^(select|choose|please|pick|--)/.test(t));
+      .filter((t) => t && !/^(select|choose|please|pick|--)/.test(t) && !_NOT_ANSWERED.test(t));
     if (!vals.length || vals.length > 2) return false;
     return vals.every((t) => t === 'yes' || t === 'no');
   }
@@ -3051,7 +3179,7 @@
    * texts: the option labels. wanted: the plain answer, if one exists.
    */
   function chooseOption(question, texts, profile, wanted) {
-    const opts = (texts || []).map(String).filter((t) => t.trim() && !/^(select|choose|please select|--|none selected)/i.test(t.trim()));
+    const opts = (texts || []).map(String).filter((t) => t.trim() && !/^(select|choose|please select|--|none selected)/i.test(t.trim()) && !_NOT_ANSWERED.test(t));
     if (!opts.length) return '';
     const P = normaliseProfile(profile || {});
     const q = _lower(_coreQuestion(question));
@@ -3201,10 +3329,22 @@
     // Work authorisation, however the options put it.
     if (/authori[sz]|right to work|eligib|legally|entitled to work|work permit|work status|immigration status|visa (?:situation|status)|permission to work/.test(q) && !/\bexperience\b/.test(q)) {
       if (authorised === null) return '';
+      // ANOTHER COUNTRY'S CITIZENSHIP IS NEVER YOURS. "U.S. Citizen/Permanent
+      // Resident" was picked for an Irish citizen on a Dublin job (JazzHR's
+      // standard list, 24 Dec 2026). Nor is "I have an ongoing application".
+      for (let i = opts.length - 1; i >= 0; i--) {
+        const t = _lower(opts[i]);
+        const c = !/citizen|permanent resident|national of/.test(t) ? '' : countryInQuestion(opts[i])
+          || (_citizenshipCodes({ citizenship: (t.match(/([a-z]+) (?:citizen|national)\b/) || [])[1] || '' }).find((x) => ISO2_NAMES[x]) || '');
+        if ((c && c !== 'EU' && citizen.indexOf(c) === -1 && allowed.indexOf(c) === -1)
+          || (byNationality && /\bnon[- ]?citizen\b/.test(t))
+          || /\b(?:ongoing|pending|in progress)\b.*\b(?:application|permit|visa)|\b(?:application|permit|visa)\b.*\b(?:ongoing|pending|in progress)\b/.test(t)) opts.splice(i, 1);
+      }
+      if (!opts.length) return '';
       if (opts.some((x) => /\bcan work\b.*\bwithout\b.*\bsponsor/i.test(x)) && opts.some((x) => /\brequire\b.*\bsponsor/i.test(x))) {
         return authorised ? _pick(opts, [(t) => /\bcan work\b.*\bwithout\b.*\bsponsor/.test(t)]) : _pick(opts, [(t) => /\brequire\b.*\bsponsor/.test(t) && !/\bwithout\b/.test(t)]);
       }
-      if (!authorised) return _pick(opts, [(t) => NEGATIVE.test(t) && /authori[sz]|eligib|right|permit|sponsor|visa/.test(t), (t) => /^no\b/.test(t)]);
+      if (!authorised) return _pick(opts, [(t) => NEGATIVE.test(t) && /authori[sz]|eligib|right|permit|sponsor|visa/.test(t), (t) => /^no\b/.test(t), (t) => /\b(?:seeking|require|need)\b.*\b(?:authori[sz]ation|sponsorship|visa|permit)\b/.test(t)]);
       const positive = (t) => !NEGATIVE.test(t.replace(/\bno (sponsorship|visa)\b/g, '')) || /^yes\b/.test(t);
       return _pick(opts, [
         (t) => byNationality && positive(t) && /nationality|citizen|national of|passport|by birth|eu\/eea|eea|european union/.test(t),
@@ -3376,9 +3516,10 @@
     if (!el.options || !el.options.length) return false;
     // Skip if a real (non-placeholder) option is already chosen.
     const cur = el.options[el.selectedIndex];
-    if (cur && cur.value && !/select|choose|^--|please/i.test(cur.textContent || '')) return false;
+    if (cur && cur.value && _clean(cur.textContent) && !/select|choose|^--|please/i.test(cur.textContent || '') && !_NOT_ANSWERED.test(cur.textContent || '')) return false;
     const choosable = Array.prototype.slice.call(el.options)
-      .filter((opt) => !opt.disabled && !(opt.parentElement && opt.parentElement.disabled) && opt.value);
+      .filter((opt) => !opt.disabled && !(opt.parentElement && opt.parentElement.disabled) && opt.value
+        && _clean(opt.textContent) && !_NOT_ANSWERED.test(opt.textContent));
     // Exact on the label, then exact on the value, then -- only when
     // one option qualifies -- the leading-segment rule that lets
     // "Ireland" select "Ireland (IE)".
@@ -3487,13 +3628,84 @@
     const usable = Array.prototype.filter.call(group, (r) => !r.disabled && isVisible(r));
     for (const r of usable) {
       const t = optionTextFor(r) || r.value;
-      if (value && optionMatches(t, value)) { r.click(); return r.checked; }
+      if (value && optionMatches(t, value)) return _choose(r);
     }
     if (question) {
       const texts = usable.map((r) => optionTextFor(r) || r.value);
       const text = chooseOption(question, texts, profile, value);
       const r = text ? usable[texts.indexOf(text)] : null;
-      if (r) { r.click(); return r.checked; }
+      if (r) return _choose(r);
+    }
+    return false;
+  }
+
+  // A site's own button row can swallow a click on the hidden radio and leave
+  // it unticked (ClearCompany, live 24 Dec 2026): then its label is pressed,
+  // as a person would.
+  function _choose(r) {
+    r.click();
+    const lab = !r.checked && r.closest && r.closest('label');
+    if (lab) lab.click();
+    return r.checked;
+  }
+
+  function _pastEmployerDetail(el, label) {
+    if (!/phone|address|street|\bcity\b|\btown\b|\bcounty\b|\bstate\b|province|locality|administrative area|zip|post(?:al)? ?code|^country|start date|end date/i.test(label)) return false;
+    let node = el;
+    for (let i = 0; node && i < 14; i++, node = node.parentElement) {
+      const t = (node.id || '') + ' ' + (typeof node.className === 'string' ? node.className : '') + ' ' + (node.getAttribute && node.getAttribute('name') || '');
+      if (/work-?_?history/i.test(t)) return true;
+      if (/^(?:FORM|BODY)$/.test(node.tagName)) break;
+    }
+    return false;
+  }
+
+  /** One whole mouse press, as a person's click arrives. */
+  function _press(el) {
+    const w = el.ownerDocument.defaultView || window;
+    const o = { bubbles: true, cancelable: true, button: 0, detail: 1, view: w };
+    const P = w.PointerEvent || w.MouseEvent;
+    el.dispatchEvent(new P('pointerdown', o)); el.dispatchEvent(new w.MouseEvent('mousedown', o));
+    try { el.focus(); } catch (e) {}
+    el.dispatchEvent(new P('pointerup', o)); el.dispatchEvent(new w.MouseEvent('mouseup', o));
+    el.dispatchEvent(new w.MouseEvent('click', o));
+  }
+
+  // THE CURRENCY AND PERIOD BESIDE A PAY BOX (Manatal, live 24 Dec 2026):
+  // both lists start on their first line, so 100000 went in as Barbados
+  // dollars an hour. They are set to what the figure was worked out in.
+  // Only while the list still stands where the site put it.
+  function _payList(el, label, profile) {
+    if (!/salary|compensation|\bpay\b|\brate\b|remuneration|currency/i.test(label + ' ' + el.id + ' ' + el.name)) return false;
+    const opts = Array.prototype.filter.call(el.options, (o) => _clean(o.text));
+    const stock = Math.max(0, Array.prototype.findIndex.call(el.options, (o) => o.defaultSelected));
+    if (opts.length < 2 || el.selectedIndex !== stock || /^\W*(?:select|choose|please)/i.test(opts[0].text)) return false;
+    const isUnit = opts.every((o) => /^(?:an? |per )?(?:hour|hourly|day|daily|week|weekly|bi-?weekly|month|monthly|year|yearly|annual|annually|annum)$/i.test(_clean(o.text)));
+    const isCur = !isUnit && opts.length > 5 && opts.filter((o) => _PAY.currencyIn(o.text) || /\b(?:dollar|euro|pound|franc|kron[ae]|peso|rupee|dinar|real|yen)\b/i.test(o.text)).length > opts.length / 3;
+    if (!isUnit && !isCur) return false;
+    const a = _PAY.forQuestion(label, normaliseProfile(profile || {}));
+    if (!a) return false;
+    const hit = isUnit
+      ? opts.find((o) => ({ hour: /hour/i, day: /^(?:an? |per )?(?:day|daily)/i, week: /^(?:per )?week/i, month: /month/i, year: /year|annual|annum/i }[a.unit] || /$^/).test(o.text))
+      : opts.find((o) => _PAY.currencyIn(o.text) === a.code);
+    if (!hit || hit.selected) return false;
+    el.value = hit.value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  }
+
+  // The site's own starting country, not an answer: Pinpoint opens every form
+  // on "United Kingdom" (live, 24 Dec 2026), and a Dublin address went in
+  // under it. Only a plain Country list whose address lines are still empty.
+  function _defaultCountry(el, has, value, question) {
+    if (!/^country(?: of residence)?$/i.test(_clean(question)) || !value) return false;
+    const mine = _toIso(value), now = _toIso(has);
+    if (!mine || !now || mine === now) return false;
+    let node = el.parentElement;
+    for (let i = 0; node && i < 8; i++, node = node.parentElement) {
+      const lines = Array.prototype.filter.call(node.querySelectorAll('input'), (x) => x !== el && /address|town|city|post.?code|zip/i.test(x.id + ' ' + x.name) && !/country/i.test(x.name + x.id));
+      if (lines.length) return lines.every((x) => !String(x.value || '').trim());
     }
     return false;
   }
@@ -3513,10 +3725,12 @@
       try {
         const cont = isInput && typeof el.closest === 'function' ? el.closest('[class*="value-container" i], [class*="control" i]') : null;
         const chip = cont && cont.querySelector('[class*="multi-value__label" i], [class*="single-value" i]');
-        if (chip && String(chip.textContent || '').trim()) return true;
+        const has = chip ? String(chip.textContent || '').trim() : '';
+        if (has && !_defaultCountry(el, has, value, options.question)) return true;
       } catch (e) {}
       const question = options.question || '';
       const profile = options.profile || null;
+      if (!isInput && value && _clean(el.textContent) === _clean(value)) return true;   // already shows your answer
       el.click();
       try { el.focus(); } catch (e) {}
       // Many widgets open on the mouse sequence or ArrowDown, not click().
@@ -3554,9 +3768,14 @@
             if (box) found.push(...box.querySelectorAll('[role="option"], li, [class*="option" i]'));
           }
         }
+        // The widget's own open list, before any list left open elsewhere.
+        if (!found.length && isInput && typeof el.closest === 'function') {
+          const ctl = el.closest('[class*="select__control" i]');
+          if (ctl && ctl.parentElement) found = Array.prototype.slice.call(ctl.parentElement.querySelectorAll('[id^="react-select-"][id*="-option-"], [class*="select__option" i]'));
+        }
         if (!found.length) {
           found = Array.prototype.slice.call(
-            doc.querySelectorAll('[role="option"], li[role="option"], [class*="option" i][role]'));
+            doc.querySelectorAll('[role="option"], li[role="option"], [class*="option" i][role], [id^="react-select-"][id*="-option-"]'));
         }
         // A list drawn inside components (SmartRecruiters' City, 4 Dec 2026):
         // its options are in shadow roots the page-level search cannot see.
@@ -3611,6 +3830,7 @@
       let opts = [];
       let chosen = null;
       let typed = false;
+      let pressed = false;
       const deadline = Date.now() + 2500;
       do {
         await new Promise((r) => setTimeout(r, 120));
@@ -3622,6 +3842,12 @@
         opts = listOptions();
         chosen = pickFrom(opts);
         if (chosen) break;
+        // A button list that answers only a whole mouse press (BambooHR's
+        // Country and State, live 24 Dec 2026): click() alone never opened it.
+        if (!isInput && !pressed && !opts.length && el.getAttribute('aria-expanded') === 'false' && Date.now() > deadline - 2100) {
+          pressed = true;
+          _press(el);
+        }
         // Nothing listed yet (or nothing that answers it): a typeahead
         // needs a few letters. The answer's first word is enough to bring
         // up its options without filtering out a longer wording of it.
@@ -3675,7 +3901,7 @@
         for (const type of ['mousedown', 'mouseup']) {
           try { hit.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true })); } catch (e) {}
         }
-        hit.click();
+        if (pressed) _press(hit); else hit.click();
         await new Promise((r) => setTimeout(r, 120));
         // A widget that reports its own state is believed. One that
         // reports nothing is judged on what the control now shows: a
@@ -3950,6 +4176,11 @@
       } catch (e) {}
     }
     if (hasCountryCodeField) o.hasCountryCodeField = true;
+    {
+      const named = (re) => controls.some((el) => { try { return re.test(_clean(labelFor(el))) && isVisible(el); } catch (e) { return false; } });
+      if (named(/^(?:city|town|town ?\/ ?city)$/i) && named(/^(?:post(?:al)?(?: ?code)?|zip(?: ?code)?|eircode)\b/i)) o.cityAskedApart = true;
+      if (named(/^\W*(?:last ?name|surname|family ?name)\W*$/i) && !named(/^\W*(?:first|given) ?name\W*$|^\W*forename/i)) o.surnameAskedApart = true;
+    }
     try { if (/(^|\.)paylocity\.com$/i.test(location.hostname)) o.compactPhone = true; } catch (e) {}
 
     try { filled += await _paylocityAddress(scope, profile); } catch (e) {}
@@ -3965,7 +4196,11 @@
           || (el.tagName === 'INPUT' && el.getAttribute('data-testid') === 'typeahead-input')
           || (el.tagName === 'INPUT' && /^(?:list|both)$/i.test(el.getAttribute('aria-autocomplete') || '') && _onLinkedIn());
         if (['hidden', 'file', 'submit', 'reset', 'image', 'password'].includes(type) || (type === 'button' && !customDropdown)) continue;
-        if (!isVisible(el) && !(el.tagName === 'SELECT' && !el.disabled && _enhancedUi(el))) continue;
+        // A list that is not searchable keeps its input at 1px, unseen
+        // (react-select; Pinpoint's Gender, live 24 Dec 2026): the drawn
+        // control is what has to be on the page.
+        const drawnList = el.getAttribute('role') === 'combobox' && el.closest('[class*="select__control" i]');
+        if (!isVisible(el) && !(drawnList && isVisible(drawnList)) && !(el.tagName === 'SELECT' && !el.disabled && _enhancedUi(el))) continue;
         if (datePart.has(el)) continue;           // filled as one date below
 
         // Radios must resolve the GROUP question; their own label is just
@@ -3973,6 +4208,10 @@
         const label = _withListedPlaces(el, (type === 'radio') ? questionFor(el) : labelFor(el));
         if (!label) continue;
         if (isTrapField(el, label)) continue;     // a bot trap: never filled
+        // A PAST EMPLOYER'S OWN DETAILS (Paylocity, live 24 Dec 2026): your
+        // phone went in as Meta's, your home as Meta's address, and your
+        // notice period as the day you started there.
+        if (_pastEmployerDetail(el, label)) continue;
 
         // A control that only offers Yes and No has to be answered as a
         // QUESTION, not as a field. Asked as a field, "are you able to
@@ -4038,6 +4277,15 @@
         if (value) answerable++;
 
         if (el.tagName === 'SELECT') {
+          if (_payList(el, label, profile)) { filled++; continue; }
+          // NO U.S. STATE FOR AN ADDRESS OUTSIDE THE U.S. (Jobvite, live 24
+          // Dec 2026): the list's own way of saying so, when it has one.
+          if (!el.value && /^(?:state|state ?\/ ?province|province)$/i.test(_clean(label))) {
+            const at = _toIso((profile && profile.country) || '');
+            const na = at && at !== 'US' && Array.prototype.find.call(el.options, (x) => x.value && /^(?:not applicable|n\/a|outside (?:the )?(?:us|u\.s\.|usa|united states).*|non[- ]us.*|international|not in (?:the )?us.*)$/i.test(_clean(x.text)));
+            const own = _lower((profile && profile.state) || '');
+            if (na && !(own && Array.prototype.some.call(el.options, (x) => _lower(_clean(x.text)) === own))) value = _clean(na.text);
+          }
           // A LIST THAT FILLS AFTER ANOTHER CHOICE (the city once the
           // country is set, as on TRAFFIT; a state after a country). Asked
           // straight after, it is still empty: wait for its options.
@@ -4137,6 +4385,31 @@
         if (g.d && !String(g.d.value || '').trim()) did = setValue(g.d, d) || did;
         if (g.y && !String(g.y.value || '').trim()) did = setValue(g.y, y) || did;
         if (did) filled++;
+      } catch (e) {}
+    }
+
+    // THE SAME DATE AS THREE LISTS: Day, Month, Year (Pinpoint, live 24 Dec
+    // 2026: "What is the earliest date you are able to start?", required
+    // and left blank).
+    for (const d of controls) {
+      try {
+        if (d.tagName !== 'SELECT' || !/^\W*day\W*$/i.test((d.options[0] || {}).text || '') || d.value) continue;
+        let box = d.parentElement, trio = [];
+        for (let i = 0; box && i < 5 && trio.length < 3; i++, box = trio.length < 3 ? box.parentElement : box) trio = Array.prototype.slice.call(box.querySelectorAll('select'));
+        const by = (re) => trio.find((s) => re.test((s.options[0] || {}).text || ''));
+        const m = by(/^\W*month\W*$/i), y = by(/^\W*year\W*$/i);
+        if (trio.length !== 3 || !m || !y || m.value || y.value) continue;
+        const iso = _startDate(labelFor(d), '', profile);
+        if (!iso) continue;
+        answerable++;
+        const [yy, mm, dd] = iso.split('-').map(Number);
+        const month = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][mm - 1];
+        const set = (s, want) => {
+          const op = Array.prototype.find.call(s.options, (x) => x.value && want.some((v) => _clean(x.text).toLowerCase() === String(v).toLowerCase()));
+          return !!op && fillSelect(s, _clean(op.text), '', profile);
+        };
+        const did = [set(y, [yy]), set(m, [month, month.slice(0, 3), mm, String(mm).padStart(2, '0')]), set(d, [dd, String(dd).padStart(2, '0')])];
+        if (did.some(Boolean)) filled++;
       } catch (e) {}
     }
 

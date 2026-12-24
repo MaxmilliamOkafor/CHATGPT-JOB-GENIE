@@ -90,6 +90,10 @@
         const title = String((s.ats_lastJob && s.ats_lastJob.title) || '').trim().toLowerCase();
         const onPage = title.length > 3 && (String(document.title || '') + ' ' + String((document.body && document.body.innerText) || '').slice(0, 4000)).toLowerCase().includes(title);
         if (onPage && s.coverLetterText) profile._coverLetter = s.coverLetterText;
+        // An apply page on its own address often drops the job's place
+        // (Breezy, Pinpoint, 24 Dec 2026), and "are you authorised to work
+        // here?" went unanswered: the place read on the ad, same job only.
+        if (onPage && !profile._jobLocation && s.ats_lastJob.location) profile._jobLocation = String(s.ats_lastJob.location);
       } catch (e) {}
       // This page's own tailoring wins: it is this job's, whatever the popup last saw.
       try {
