@@ -1696,7 +1696,20 @@
   }
   function isSent(e) { return !!(e && e.pending !== true && !e.bounced); }
 
-  function markSent(jobKey, meta) {
+  // Two follow-ups logged at the same moment kept only one: looked at again,
+  // and written again when it is not there (24 Dec 2026).
+  async function markSent(jobKey, meta) {
+    let ok = false;
+    for (let i = 0; i < 4; i++) {
+      ok = await markSentOnce(jobKey, meta);
+      if (!ok) return false;
+      await new Promise((r) => setTimeout(r, 40 + Math.random() * 80));
+      const log = await new Promise((r) => { try { chrome.storage.local.get([KEY_SENT_LOG], (x) => r((x && x[KEY_SENT_LOG]) || {})); } catch (e) { r(null); } });
+      if (!log || log[jobKey]) return true;
+    }
+    return ok;
+  }
+  function markSentOnce(jobKey, meta) {
     return new Promise((resolve) => {
       try {
         chrome.storage.local.get([KEY_SENT_LOG], (r) => {

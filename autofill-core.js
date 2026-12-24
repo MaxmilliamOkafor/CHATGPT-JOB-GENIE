@@ -616,11 +616,27 @@
     dublin: 'IE', cork: 'IE', galway: 'IE', limerick: 'IE', waterford: 'IE', athlone: 'IE', sligo: 'IE', kilkenny: 'IE', shannon: 'IE', letterkenny: 'IE', dundalk: 'IE', drogheda: 'IE', swords: 'IE', blanchardstown: 'IE', sandyford: 'IE', leopardstown: 'IE',
     london: 'GB', manchester: 'GB', edinburgh: 'GB', glasgow: 'GB', belfast: 'GB', birmingham: 'GB', leeds: 'GB', bristol: 'GB', cambridge: 'GB', oxford: 'GB', reading: 'GB',
     amsterdam: 'NL', rotterdam: 'NL', eindhoven: 'NL', berlin: 'DE', munich: 'DE', hamburg: 'DE', frankfurt: 'DE', paris: 'FR', lyon: 'FR', madrid: 'ES', barcelona: 'ES', lisbon: 'PT', porto: 'PT', milan: 'IT', rome: 'IT', warsaw: 'PL', krakow: 'PL', prague: 'CZ', vienna: 'AT', zurich: 'CH', geneva: 'CH', stockholm: 'SE', copenhagen: 'DK', oslo: 'NO', helsinki: 'FI', brussels: 'BE', luxembourg: 'LU',
+    // Cities job pages name with no country (24 Dec 2026).
+    nyc: 'US', brooklyn: 'US', manhattan: 'US', seattle: 'US', boston: 'US', chicago: 'US', austin: 'US', denver: 'US', atlanta: 'US', miami: 'US', philadelphia: 'US', houston: 'US', dallas: 'US', phoenix: 'US', portland: 'US',
+    toronto: 'CA', vancouver: 'CA', montreal: 'CA', ottawa: 'CA', calgary: 'CA', mumbai: 'IN', bengaluru: 'IN', bangalore: 'IN', hyderabad: 'IN', pune: 'IN', chennai: 'IN', gurgaon: 'IN', gurugram: 'IN', noida: 'IN',
+    tokyo: 'JP', osaka: 'JP', sydney: 'AU', melbourne: 'AU', brisbane: 'AU', singapore: 'SG', cologne: 'DE', stuttgart: 'DE', bochum: 'DE', utrecht: 'NL', nijmegen: 'NL', athens: 'GR', bucharest: 'RO', budapest: 'HU', sofia: 'BG',
   };
+  const _US_CODES = /,\s*(?:A[LKZR]|C[AOT]|D[CE]|FL|GA|HI|I[DLNA]|K[SY]|LA|M[EDAINSOT]|N[EVHJMYCD]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[TA]|W[AVIY])\b(?!\s*,\s*[A-Z]{2}\b(?!A))/;
   function jobCountry(loc) {
     const byName = countryInQuestion(loc);
     if (byName) return byName;
     const raw = String(loc || '');
+    if (/\b(?:san (?:francisco|jose|diego|mateo)|los angeles|menlo park|mountain view|palo alto|foster city|sunnyvale|bay area|las vegas|salt lake city)\b/i.test(raw)) return 'US';
+    // "Cambridge, MA", "Dublin, OH": the two letters are a US state, unless
+    // the city is known to be in the country those letters stand for
+    // ("Berlin, DE", "Toronto, CA").
+    const st = _US_CODES.exec(raw);
+    if (st) {
+      const two = st[0].replace(/[^A-Z]/g, '');
+      const cityIso = raw.slice(0, st.index).toLowerCase().split(/[^a-z]+/).map((w) => _CITY_COUNTRY[w]).find(Boolean);
+      if (cityIso === two) return two;
+      if (cityIso || !ISO2_NAMES[two]) return 'US';
+    }
     const code = (/(?:^|[,\s-])([A-Z]{2})\s*$/.exec(raw.trim()) || [])[1];
     if (code && ISO2_NAMES[code] && code !== 'US' && !/,\s*[A-Z]{2}\s*$/.test(raw.replace(/,\s*(IE|GB|UK|NL|DE|FR|ES|PT|IT|PL|CZ|AT|CH|SE|DK|NO|FI|BE|LU)\s*$/, ''))) return code;
     if (code === 'UK') return 'GB';
@@ -659,7 +675,7 @@
     for (const [re, iso] of [[/\b(the )?u\.?s\.?a?\b/, 'US'], [/\bunited states\b/, 'US'],
       [/\bu\.?k\.?\b/, 'GB'], [/\bbrazil|brasil\b/, 'BR'], [/\bcanada\b/, 'CA'],
       [/\bmexico\b/, 'MX'], [/\bjapan\b/, 'JP'], [/\bchina\b/, 'CN'],
-      [/\buae|emirates\b/, 'AE'], [/\bsouth africa\b/, 'ZA'],
+      [/\buae|emirates\b/, 'AE'], [/\bsouth africa\b/, 'ZA'], [/\bphilippines\b/, 'PH'],
       [/\beuropean union|\bthe eu\b|\beea\b/, 'EU']]) {
       if (re.test(l)) return iso;
     }
@@ -1071,12 +1087,27 @@
     // employer": hangs on the answer above, so the follow-up step decides
     // ("N/A" or yours to write). It got the current employer's name.
     if (/^\s*if\s+(?:you\s+(?:have\s+)?(?:answered|selected)\s+)?['"\u2018\u201c]?(?:yes|no)\b/i.test(raw) && /\b(?:elaborate|explain|specify|details?|provide|list|n\/a)\b/i.test(raw)) return '';
+    // 1,690 MORE QUESTIONS (Recruitee, Workable, Lever, Ashby; 24 Dec 2026).
+    if (/^\s*if yes\b.{0,40}\bvisa\b/i.test(raw)) return '';
+    // "Current Address (State)": the part in the brackets is what is asked.
+    {
+      const part = (/\baddress\b[^()]*\((city|town|state|province|county|postal code|post ?code|zip(?: code)?|country)\)/i.exec(raw) || [])[1];
+      if (part) return /city|town/i.test(part) ? P.city || '' : /zip|post/i.test(part) ? P.postal_code || P.zip || '' : /country/i.test(part) ? _country(P) : P.state || '';
+    }
+    if (/\bfirst (?:and |or )?last name\b/.test(l)) return ((P.first_name || P.firstName || '') + ' ' + (P.last_name || P.lastName || '')).trim();
+    if (/\bhours\b.{0,20}\b(?:a|per|each) week\b/.test(l)) return '';
+    if (/\bearliest (?:date|day)\b.{0,30}\b(?:join|start|begin)\b|^when (?:are|can|could|will|would) you\b.{0,30}\b(?:available|start|begin|join)\b/.test(l)) return P.notice_period || DEFAULTS.availability;
+    if (/\b(?:need|require|like|want)\b.{0,30}\b(?:adjustments?|accommodations?)\b/.test(l) && !/essential|with or without|what|describe|which/.test(l)) {
+      const st = _pref(P.needs_accommodation, '');
+      return st === 'Yes' || /^yes/i.test(String(P.disability || '')) ? '' : 'No adjustments needed, thank you.';
+    }
+    if (/\benglish\b/.test(l) && /\b(?:level|proficiency|fluency|skills)\b/.test(l)) return _languageLevel(P, 'english') || 'Fluent';
     // "If located in the US, in what city and state do you reside?"
     if (/^if (?:you are |youre )?(?:located|based|living|residing) in (?:the )?(?:us|usa|u s|united states)\b/.test(l) && P.country && _toIso(P.country) && _toIso(P.country) !== 'US') return 'N/A';
-    if (/\b(?:where|from where|which (?:city|location)) (?:do|would|will) you (?:intend|plan|expect|want|like)(?: to)? (?:be )?work(?:ing)?\b/.test(l) && !/relocat|office/.test(l)) return P.city ? P.city + (_country(P) ? ', ' + _country(P) : '') : '';
+    if (/\b(?:where|from where|which (?:city|location)) (?:do|would|will) you (?:intend|plan|expect|want|like)(?: to| on)? (?:be )?work(?:ing)?\b/.test(l) && !/relocat|office/.test(l)) return P.city ? P.city + (_country(P) ? ', ' + _country(P) : '') : '';
     if (/\b(?:links?|urls?)\b.{0,40}\bopen source\b|\bopen source\b.{0,40}\b(?:links?|urls?)\b/.test(l)) return P.github || P.github_url || '';
     // Your skills in your own order: the first language listed.
-    if (/^(?:what|which) (?:is|s)\b.{0,30}\b(?:most proficient|primary|main|strongest|preferred)\b.{0,20}\bprogramming language\b/.test(l)) {
+    if (/^(?:what|which) (?:is|s)\b.{0,30}\b(?:most proficient|primary|main|strongest|preferred)\b.{0,20}\b(?:programming|development|coding) language\b/.test(l)) {
       const list = (Array.isArray(P.skills) ? P.skills.map((s) => (s && typeof s === 'object') ? s.name || s.label || '' : s) : String(P.skills || '').split(/[,;\n|]/)).map((s) => String(s).trim());
       return list.find((s) => /^(?:python|java|javascript|typescript|c\+\+|c#|c|go|golang|rust|ruby|scala|kotlin|swift|php|r|sql|perl|matlab)$/i.test(s)) || '';
     }
@@ -1088,7 +1119,10 @@
     // and so is one after a lead-in sentence ("We work under a hybrid
     // model. Are you willing to work from our office 3 days per week?").
     const asked = (core.split(/(?<=[.!])\s+/).pop() || '').toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').trim();
-    if (/^(are|do|did|have|has|will|would|can|could|is|were|was)\b/.test(asked) && !/years/.test(asked)) return yesNoFor(core, P);
+    if (/^(are|do|did|have|has|will|would|can|could|is|were|was)\b/.test(asked) && !/years/.test(asked)
+      // "at least 1 year of experience" (singular) bounced between this and
+      // yesNoFor until the page's fill died (Hostaway, 24 Dec 2026).
+      && !(/\byear\b/.test(asked) && /experience/.test(asked))) return yesNoFor(core, P);
     // "Please email me about future job openings" (Yes / No) asks for
     // consent, not your address: it got maxokafordev@gmail.com typed into
     // its dropdown (Fin, 13 Dec). The talent-pool rule: No.
@@ -1193,7 +1227,7 @@
     // "Phonetic Pronunciation" is how to say your name, not a number
     // (Ashby, Paddle, 4 Dec 2026): it got the phone number.
     if (/phonetic|pronunciation|pronounce/.test(l)) return '';
-    if (/phone|mobile|cell|telephone/.test(l)) {
+    if (/phone|mobile|cell|telephone|^(?:your |best )?contact (?:number|no)\b/.test(l)) {
       // National when the form carries the country code separately, or
       // it arrives twice and the field is rejected. See fillContainer.
       if (o.dialCodeBeside) return _nationalPhone(P.phone, o.dialCodeBeside, { afterCode: true });
@@ -1277,7 +1311,7 @@
     if (/website|portfolio|personal.?url|personal.?site/.test(l)) return P.website || P.portfolio || P.website_url || P.github || P.github_url || P.linkedin || P.linkedin_profile_url || '';
     if (/time ?zone/.test(l)) return P.timezone || P.time_zone || _tzLabel(P);
     if (/employment type|job type|type of (?:employment|role|position|contract|work)|contract type|work type/.test(l)) return P.employment_type || P.job_type || 'Full-time';
-    if (/university|school|college|institution|alma.?mater/.test(l)) return P.school || P.university || '';
+    if (/university|school|college|institution|alma.?mater/.test(l) && !/how many|years of|secondary school|high school/.test(l)) return P.school || P.university || '';
     // "Highest level of education completed" is the same question as
     // "Degree" and was matching neither.
     // Both of these are dropdowns on nearly every form, so both get the
@@ -1296,7 +1330,7 @@
       return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
     }
     if (/graduation|grad.?year|grad.?date/.test(l)) return P.graduation_year || P.grad_year || '';
-    if (/company|employer|organisation|organization/.test(l) && !/why|about/.test(l)) return P.current_company || P.company || '';
+    if (/company|employer|organisation|organization/.test(l) && !/why|about|salary|compensation|remunerat/.test(l)) return P.current_company || P.company || '';
     // "role" appears inside eligibility questions ("...of this role?").
     // A question put to you ("This role is hybrid. Are you able to work
     // from our office?") is not a title field (25 Nov: it got the title).
@@ -1305,12 +1339,15 @@
     // got the job title (Workday, 9 Dec 2026).
     if (/job.?title|current.?title|\btitle\b|\bposition\b|\brole\b/.test(l) && !/company|authoriz|authoris|eligib|sponsor|apply|hear|why/.test(l)
         && !/\b(?:are|can|could|will|would|do|did|have|is) you\b/.test(l)
+        // "What is your expected yearly salary for the role?" got the title
+        // typed into the salary box (n8n, Nium, Blueground, 24 Dec 2026).
+        && !/salary|salaries|compensation|remunerat|\b(?:pay|wage|earn)\b/.test(l)
         && !/\b(?:start|starting|earliest|availab|offered|notice|date|description|describe|duties|responsibilit|summary|incorporat)\b/.test(l)) {
       return P.current_title || P.title || '';
     }
 
     // --- standard screening answers ----------------------------------
-    if (/years .*(experience|exp)|experience .*years|how many years/.test(l)) {
+    if (/years .*(experience|exp)|experience .*years|how many years|\byear\b.*\bexperience\b|\bexperience\b.*\byear\b/.test(l)) {
       const subjectOf = _skillSubject(l);
       // Years WITH A SKILL are the years of the roles that used it, where
       // the profile says which roles did; the whole career otherwise.
@@ -2015,6 +2052,10 @@
   const _langKey = (n) => (n === 'mandarin' ? 'chinese' : n === 'filipino' ? 'tagalog' : n === 'farsi' ? 'persian' : n);
 
   /** The languages the profile lists, each with its level if one is given. */
+  function _languageLevel(P, name) {
+    const x = _languages(P).find((y) => String(y.name).toLowerCase() === name);
+    return x ? String(x.level || '').trim() : '';
+  }
   function _languages(P) {
     const raw = P.languages != null && P.languages !== '' ? P.languages : (P.spoken_languages || '');
     const items = Array.isArray(raw) ? raw : String(raw || '').split(/[,;\n]+/);
@@ -2135,6 +2176,38 @@
     // Your own saved answer always wins.
     const saved = _pref(_savedAnswer(P, question), '');
     if (saved) return saved;
+    // "Will you require a reasonable accommodation to complete the hiring
+    // process, which may include in-person interviews?" was read as working
+    // in person and answered Yes (Match Group, 24 Dec 2026).
+    if (/\b(?:require|need|request)\w*\b.{0,30}\b(?:accommodations?|adjustments?)\b/.test(l) && !/essential|with or without/.test(l)) return _pref(P.needs_accommodation, /^yes/i.test(String(P.disability || '')) ? '' : 'No');
+    // "Are you an EU citizen?"
+    if (/^are you an? (?:eu|eea|european)(?: ?\/ ?eea)?(?: union)? (?:citizen|national)\b/.test(l)) {
+      const codes = _citizenshipCodes(P);
+      if (codes.some((c) => _EEA.indexOf(c) !== -1)) return 'Yes';
+      return codes.length && !/\bor\b/.test(l) ? 'No' : '';
+    }
+    // "Do you currently work for Gopuff?", "Are you an employee of Lyra?"
+    {
+      const m = String(question).match(/^\s*(?:do you (?:currently |presently )?work (?:for|at)|are you (?:currently |presently )?an? (?:current )?employee of)\s+([A-Z][\w&.-]*)/);
+      const co = m ? _norm(m[1]) : '';
+      const exp = P.professional_experience || P.professionalExperience || [];
+      if (co && _norm(P._company || '').indexOf(co) === 0 && Array.isArray(exp) && exp.length) return exp.some((j) => _norm((j && (j.company || j.employer)) || '').indexOf(co) === 0) ? 'Yes' : 'No';
+    }
+    // Where you LIVE, asked together with the commute: "Are you located in
+    // the tri-state area and able to commute into the NYC office?" was Yes
+    // for someone in Dublin (Ro, 24 Dec 2026).
+    {
+      const home = _toIso(P.country || '');
+      const where = countryInQuestion(question) || jobCountry(P._jobLocation || '');
+      if (home && /\bare you (?:currently |presently )?(?:located|based|living) (?:in|within|near)\b/.test(l) && /\b(?:and|to) (?:able|can|commut|work)/.test(l) && !/\bor\b.{0,40}\b(?:relocat|move|willing|able|commut)/.test(l) && where && where !== home && where !== 'EU') return 'No';
+      if (/\blive in the (?:city|town) where (?:this|the) (?:role|job|position)\b/.test(l) && P.city && P._jobLocation) return _lower(P._jobLocation).indexOf(_lower(P.city)) !== -1 ? 'Yes' : 'No';
+      if (home && /^are you (?:currently )?(?:based|located|living) in an? eu\b.{0,20}\btime ?zone\b/.test(l)) return _EEA.indexOf(home) !== -1 || home === 'GB' || home === 'CH' ? 'Yes' : '';
+      if (home && /^are you (?:currently )?(?:a resident of|based in|located in|living in) (?:the )?(?:nyc|new york|bay area|san francisco|california|greater toronto|asia|apac)\b/.test(l) && !/\bor\b|relocat/i.test(String(question))) {
+        const at = /asia|apac/.test(l) ? null : (/toronto/.test(l) ? 'CA' : 'US');
+        if (at) return home === at ? '' : 'No';
+        return _EEA.indexOf(home) !== -1 || ['GB', 'CH', 'US', 'CA'].indexOf(home) !== -1 ? 'No' : '';
+      }
+    }
     // "Do you have a Juris Doctor (JD) degree?" was Yes for any degree
     // (Coinbase, 23 Dec 2026): Yes only when your education names a law one.
     if (/\bjuris doctor\b|\bj ?d degree\b|\blaw degree\b/.test(l)) {
@@ -2378,7 +2451,7 @@
     const goes = _namesOtherPlace(question, P) || jobElsewhere ? _pref(P.willing_to_relocate, '') : (located ? 'Yes' : '');
     if (/commut|travel to (?:the )?(?:office|site)|report to (?:the )?office/.test(l)) return _pref(P.willing_to_commute, goes);
     if (/relocat|willing to move/.test(l)) return _pref(P.willing_to_relocate, '');
-    if (/remote|work from home|hybrid|on ?site|in ?office|in person|(?:in|from|at) (?:the|our) office/.test(l)) {
+    if (/remote|work from home|hybrid|on ?site|in ?office|in person|(?:in|from|at) (?:the|our) office|\bwork from (?:our|out|the|your) (?:\w+ ){1,3}offices?\b/.test(l)) {
       if (/remote|work from home/.test(l) && !/hybrid|on ?site|in ?office|in person/.test(l)) return _pref(P.open_to_remote, 'Yes');
       return _pref(P.open_to_onsite, goes);
     }
@@ -2817,6 +2890,15 @@
     // employer without sponsorship" / "Yes, I require sponsorship" (Dropbox,
     // 23 Dec 2026): a bare Yes or No picks the opposite of the truth, so
     // chooseOption decides from the whole sentences.
+    // "Yes, I am based in this location" beside "open to relocation": a bare
+    // Yes would claim you live there (Sierra, Harvey, 24 Dec 2026).
+    // "No, but I am within commutable distance / considering relocation /
+    // would prefer not to relocate": a bare No names none of them.
+    if (/^\s*no\s*$/i.test(String(value == null ? '' : value)) && options.filter((o) => /^\s*no\b/i.test(String(text(o) || ''))).length > 1
+      && options.some((o) => /relocat/i.test(String(text(o) || ''))) && !options.some((o) => /^\s*no\s*$/i.test(String(text(o) || '')))) return null;
+    if (/^\s*yes\s*$/i.test(String(value == null ? '' : value))
+      && options.some((o) => /^\s*yes\b.{0,12}\bi\W?a?m (?:currently )?(?:based|located|living)\b/i.test(String(text(o) || '')))
+      && options.some((o) => /relocat/i.test(String(text(o) || '')))) return null;
     if (/^\s*(?:yes|no)\s*$/i.test(String(value == null ? '' : value))
       && options.some((o) => /^\s*no\b.*\bcan work\b.*\bwithout\b.*\bsponsor/i.test(String(text(o) || '')))
       && options.some((o) => /^\s*yes\b.*\brequire\b.*\bsponsor/i.test(String(text(o) || '')))) return null;
@@ -2911,7 +2993,7 @@
   }
   function _days(t) {
     const s = _lower(t);
-    if (/immediate|right away|asap|now\b|no notice|0 days|none/.test(s)) return 0;
+    if (/immediate|right away|asap|now\b|no notice|\b0 days|none/.test(s)) return 0;
     const m = s.match(/(\d+(?:\.\d+)?)\s*(day|week|wk|month|mo)/);
     if (!m) return null;
     const n = parseFloat(m[1]);
@@ -2972,9 +3054,43 @@
       const na = opts.find((t) => /^\s*(?:n\/?a|not applicable)\b/i.test(t));
       if (na && !/\b(?:iran|cuba|north korea|syria)/.test(mine) && (!extra || /^(?:no|none|n\/?a|false)$/i.test(String(extra)))) return na;
     }
+    // Do you live there, or would you move? Both are on offer: your home and
+    // your relocation answer decide, never a bare Yes.
+    if (opts.some((t) => /relocat/i.test(t)) && opts.some((t) => /\b(?:based|located|living|live)\b/i.test(t) || /^\s*yes\s*$/i.test(t)) && /\b(?:office|location|based|located|live|city|hub)\b/.test(q) && !/relocat/.test(q)) {
+      const city = _lower(P.city);
+      if (city && city.length > 2 && P._jobLocation) {
+        if ((_lower(P._jobLocation) + ' ' + q).indexOf(city) !== -1) {
+          const here = _pick(opts, [(t) => /^yes\b/.test(t) && !/relocat/.test(t), (t) => /\b(?:based|live|located)\b/.test(t) && !/\bnot\b|relocat/.test(t)]);
+          if (here) return here;
+        } else {
+          const move = _pref(P.willing_to_relocate, '');
+          const go = move === 'Yes' ? opts.find((t) => /relocat/i.test(t) && !/(?:prefer|rather|not|n't|unable)\b[^,.]{0,20}\brelocat/i.test(t.replace(/not (?:currently )?(?:based|located|in)\b[^,.]*/i, ''))) : '';
+          return go || '';
+        }
+      }
+    }
+    // "What is your level of English?": your saved level, else fluent (the
+    // whole application is in English). Another language: only what you list.
+    if (/\b(?:level|proficien\w*|fluen\w*|skills?|speak\w*)\b/.test(q) && !/programming/.test(q)) {
+      const lang = _languageIn(q.replace(/[^a-z ]/g, ' '));
+      if (lang) {
+        const list = _languages(P);
+        const lvl = _lower(_languageLevel(P, String(lang).toLowerCase()));
+        if (lang === 'english' || lvl) {
+          const r = /native|bilingual|mother/.test(lvl) ? [(t) => /native|bilingual/.test(t)] : [];
+          const top = !lvl || /native|fluent|full|c2|bilingual/.test(lvl);
+          const hit = _pick(opts, top ? r.concat([(t) => /fluent|full professional|\bc2\b/.test(t) && !/\bnot\b/.test(t), (t) => /\bc1\b|advanced|professional/.test(t), (t) => /native/.test(t)])
+            : [(t) => t.indexOf(lvl) !== -1]);
+          if (hit) return hit;
+        } else if (list.length) {
+          const none = _pick(opts, [(t) => /^(?:no proficiency|none|not at all|no knowledge)\b/.test(t)]);
+          if (none) return none;
+        }
+      }
+    }
     // "Current Location" offering countries (Australia ... Ireland ...):
     // your country. A city answer ("Dublin") matched none of them.
-    if (/^(?:current |your |present )?(?:location|country|country of residence|where are you (?:currently )?(?:based|located|living))\b/.test(q)) {
+    if (/^(?:current |your |present )?(?:location|country|country of residence|where (?:are you (?:currently )?(?:based|located|living)|do you (?:currently )?live))\b/.test(q)) {
       const home = _toIso(P.country || '');
       const bareC = (t) => _lower(t).replace(/\s*\(.*\)$/, '').trim();
       const own = home && opts.find((t) => _toIso(bareC(t)) === home);
@@ -3054,7 +3170,7 @@
     const iso = countryInQuestion(question) || (/(country|where) (where |in which )?you (live|reside|are based)|your country|country of residence|this country|current country|(visa|immigration|residency|residence|citizenship|work) status|(?:work )?authori[sz]ation status|right to work status|work permit status/.test(q) ? home : '')
       // "...in the country in which this role is located?": the job's own
       // country, as authorisedForQuestion reads it (Fin, 13 Dec).
-      || (/authori[sz]|right to work|eligib|entitled to work|work permit|permission to work|sponsor/.test(q) && P._jobLocation ? jobCountry(P._jobLocation) : '');
+      || (/authori[sz]|right to work|eligib|entitled to work|work permit|permission to work|sponsor|\bvisa\b/.test(q) && P._jobLocation ? jobCountry(P._jobLocation) : '');
     const citizen = _citizenshipCodes(P);
     const byNationality = !!iso && (citizen.indexOf(iso) !== -1 || (_EEA.indexOf(iso) !== -1 && citizen.some((c) => _EEA.indexOf(c) !== -1))
       || ((iso === 'IE' || iso === 'GB') && citizen.some((c) => c === 'IE' || c === 'GB' || c === 'UK')));
@@ -3065,12 +3181,12 @@
     if (/sponsor/.test(q)) {
       if (authorised === null) return '';
       return authorised
-        ? _pick(opts, [(t) => /\b(no|not|don't|do not|won't|will not)\b.*\b(require|need|sponsor)/.test(t) || /no sponsorship|not required/.test(t), (t) => /^no\b/.test(t)])
+        ? _pick(opts, [(t) => /\b(no|not|don't|do not|won't|will not)\b.*\b(require|need|sponsor)/.test(t) || /no sponsorship|not required/.test(t), (t) => /\b(?:i am|i'm|already) (?:eligible|authori[sz]ed|entitled)\b/.test(t) && !/\bnot\b/.test(t), (t) => /^no\b/.test(t)])
         : _pick(opts, [(t) => /\b(require|need)\b/.test(t) && !/\b(not|don't|do not|won't|will not)\b/.test(t), (t) => /^yes\b/.test(t)]);
     }
 
     // Work authorisation, however the options put it.
-    if (/authori[sz]|right to work|eligib|legally|entitled to work|work permit|work status|immigration status|permission to work/.test(q)) {
+    if (/authori[sz]|right to work|eligib|legally|entitled to work|work permit|work status|immigration status|visa (?:situation|status)|permission to work/.test(q) && !/\bexperience\b/.test(q)) {
       if (authorised === null) return '';
       if (opts.some((x) => /\bcan work\b.*\bwithout\b.*\bsponsor/i.test(x)) && opts.some((x) => /\brequire\b.*\bsponsor/i.test(x))) {
         return authorised ? _pick(opts, [(t) => /\bcan work\b.*\bwithout\b.*\bsponsor/.test(t)]) : _pick(opts, [(t) => /\brequire\b.*\bsponsor/.test(t) && !/\bwithout\b/.test(t)]);

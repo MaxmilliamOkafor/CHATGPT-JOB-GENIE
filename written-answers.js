@@ -42,7 +42,13 @@
   // A FACT OR A FOLLOW-UP, NOT A STORY (2,180 questions from 125 live forms,
   // 23 Dec 2026): a required box for a graduation date, a zip code, a start
   // date or "If yes, please elaborate" got two CV bullets. Left for you.
-  const FACT = /\b(?:zip|postal|post) ?code\b|\bgraduat(?:ion|e) (?:date|year)\b|\bexpected graduation\b|\bresearch focus\b|^when (?:are|can|could|will|would|do|did) you\b|^(?:from )?where (?:are|do|would|will) you\b|^do you (?:currently )?(?:reside|live)\b|\blinks? (?:to|of)\b|\b(?:primary|main|most proficient|strongest) programming language\b|\bwhat stood out to you\b|^if (?:you (?:have )?(?:answered|selected) )?['"\u2018\u201c]?(?:yes|no)\b/i;
+  const FACT = /\b(?:zip|postal|post) ?code\b|\bgraduat(?:ion|e) (?:date|year)\b|\bexpected graduation\b|\bresearch focus\b|^when (?:are|can|could|will|would|do|did) you\b|^(?:from )?where (?:are|do|would|will) you\b|^do you (?:currently )?(?:reside|live)\b|\blinks? (?:to|of)\b|\b(?:primary|main|most proficient|strongest) programming language\b|\bwhat stood out to you\b|\bsubmission\b|\b(?:shared )?url\b|\bcontact number\b|\b(?:adjustments?|accommodations?)\b|\bhours (?:a|per) week\b|^(?:what|which) position would you\b|^did you start\b|^if (?:you (?:have )?(?:answered|selected) )?['"\u2018\u201c]?(?:yes|no)\b/i;
+  // A Yes/No question typed into a box ("Do you have a driver's license?",
+  // "Do you speak Dutch?") wants yes or no, unless it asks about work done.
+  const YESNO = /^\s*(?:do|are|have|has|will|can|could|would|did|is|were|was) (?:you|your|this|it|there)\b/i;
+  const WORK = /experience|worked|integrat|implement|shipped|deployed|built|build|used|using|led|managed|familiar|delivered|describe|explain|example|tell us|project|how\b|comfortable/i;
+  // The CV is in English: a question asked in another language is yours.
+  const FOREIGN = /^\s*(?:[\u00bf]|(?:waarom|wat|welke?|hoe|wanneer|heb|ben|kun|je|warum|wie|welche|haben|sind|pourquoi|quelle?s?|comment|avez|\u00eates|por qu\u00e9|qu\u00e9|cu\u00e1l|perch\u00e9|quale)\s)/i;
   function kindOf(question) {
     const q = String(question || '');
     for (const [k, re] of KIND) if (re.test(q)) return k;
@@ -176,7 +182,8 @@
     const kind = kindOf(question);
     const body = letterBody(c.cover);
     const summary = cvSummary(c.cv);
-    if (kind === 'never' || FACT.test(String(question || '').trim())) return '';
+    if (kind === 'never' || FACT.test(String(question || '').trim()) || FOREIGN.test(String(question || ''))) return '';
+    if (kind !== 'skip' && YESNO.test(String(question || '')) && !WORK.test(String(question || ''))) return '';
     if (kind === 'skip') return o.required ? fit('Thank you for considering my application. My CV and cover letter are attached.', max) : '';
     if (kind === 'cover') {
       if (!c.cover) return '';

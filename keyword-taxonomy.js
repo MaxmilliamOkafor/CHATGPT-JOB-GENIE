@@ -97,7 +97,19 @@
    * plain one. Nothing else is touched, so the text a caller matches
    * against is still the text it was given.
    */
+  // The same document is searched for hundreds of terms in a row: its folded
+  // form is kept for the last few texts (90% of the CV fit was spent here).
+  const _folded = new Map();
   function fold(s) {
+    const k = String(s == null ? '' : s);
+    const had = _folded.get(k);
+    if (had !== undefined) return had;
+    const v = foldOnce(k);
+    if (_folded.size >= 24) _folded.delete(_folded.keys().next().value);
+    _folded.set(k, v);
+    return v;
+  }
+  function foldOnce(s) {
     return String(s == null ? '' : s)
       .normalize('NFKC')
       .replace(_APOSTROPHE, '')
@@ -886,6 +898,13 @@
   // pattern. Boundaries still reject a hit inside a longer word, which
   // is what keeps Java out of JavaScript.
   const _cache = new Map();
+  // matchAll works on its own copy, so one global pattern per form is safe.
+  const _all = new Map();
+  function allPattern(form) {
+    let re = _all.get(form);
+    if (!re) { re = new RegExp(formPattern(form).source, 'giu'); _all.set(form, re); }
+    return re;
+  }
   function formPattern(form) {
     if (_cache.has(form)) return _cache.get(form);
     const n = norm(form);
@@ -919,7 +938,18 @@
   }
 
   /** Every surface form worth testing for this term. */
+  const _variants = new Map();
   function variantsOf(term) {
+    const k = String(term == null ? '' : term);
+    let v = _variants.get(k);
+    if (!v) {
+      v = variantsOnce(term);
+      if (_variants.size > 6000) _variants.clear();
+      _variants.set(k, v);
+    }
+    return v.slice();
+  }
+  function variantsOnce(term) {
     const group = groupOf(term);
     const base = group ? group.slice() : (() => {
       const out = [String(term == null ? '' : term).trim()];
@@ -945,8 +975,7 @@
     const haystack = fold(text);
     if (!haystack) return false;
     for (const form of variantsOf(term)) {
-      const pattern = formPattern(form);
-      const occurrences = new RegExp(pattern.source, 'giu');
+      const occurrences = allPattern(form);
       for (const match of haystack.matchAll(occurrences)) {
         const before = haystack.slice(0, match.index);
         const clause = before.slice(Math.max(before.lastIndexOf('\n'), before.lastIndexOf('.'), before.lastIndexOf(';'), before.lastIndexOf('!'), before.lastIndexOf('?')) + 1);
@@ -1737,7 +1766,20 @@
    * names one. This sweep is deterministic, has no threshold to tune,
    * and cannot miss a requirement the table knows.
    */
+  // One tailoring sweeps the same ad and the same bullets many times over.
+  const _swept = new Map();
   function sweep(text, limit) {
+    const cap = Math.max(1, Number(limit) || 40);
+    const k = String(text == null ? '' : text);
+    let v = _swept.get(k);
+    if (!v) {
+      v = sweepOnce(k);
+      if (_swept.size >= 400) _swept.delete(_swept.keys().next().value);
+      _swept.set(k, v);
+    }
+    return v.slice(0, cap).map((x) => ({ label: x.label, hits: x.hits }));
+  }
+  function sweepOnce(text) {
     // Scoped, because this pass adds requirements on its own authority
     // and a company pitch is not a requirement.
     const body = fold(requirementText(String(text == null ? '' : text)));
@@ -1777,7 +1819,7 @@
       // mention look like emphasis.
       const spans = [];
       for (const form of variantsOf(group[0])) {
-        for (const m of body.matchAll(new RegExp(formPattern(form).source, 'giu'))) {
+        for (const m of body.matchAll(allPattern(form))) {
           spans.push([m.index, m.index + m[0].length]);
         }
       }
@@ -1790,8 +1832,7 @@
       found.push({ label: group[0], hits: hits || 1 });
     }
     found.sort((a, b) => b.hits - a.hits || a.label.localeCompare(b.label));
-    const cap = Math.max(1, Number(limit) || 40);
-    return found.slice(0, cap);
+    return found;
   }
 
   // Populated once, after variantsOf exists, so plurals are indexed too.

@@ -67,19 +67,51 @@
     timer = null;
     const batch = queue; queue = [];
     if (!batch.length) return;
-    try {
-      chrome.storage.local.get([KEY], (r) => {
-        const list = ((r && r[KEY]) || []).concat(batch);
-        chrome.storage.local.set({ [KEY]: list.length > MAX ? list.slice(list.length - MAX) : list });
-      });
-    } catch (e) {}
+    write(batch, 0);
+  }
+  // TWO PARTS WRITING AT ONCE LOST EACH OTHER'S LINES (24 Dec 2026): the
+  // popup and the background both read the list, both added to it, and the
+  // second save dropped the first one's entry. The extension's own pages take
+  // turns; a job page cannot share that turn, so every writer also looks
+  // again and puts back what is missing.
+  const locks = (() => { try { return where !== 'page' && typeof navigator !== 'undefined' && navigator.locks && navigator.locks.request ? navigator.locks : null; } catch (e) { return null; } })();
+  function append(batch) {
+    return new Promise((resolve) => {
+      try {
+        chrome.storage.local.get([KEY], (r) => {
+          const had = (r && r[KEY]) || [];
+          const ids = new Set(had.map((x) => x && x.id));
+          const list = had.concat(batch.filter((x) => !ids.has(x.id)));
+          list.sort((a, b) => a.at - b.at);
+          chrome.storage.local.set({ [KEY]: list.length > MAX ? list.slice(list.length - MAX) : list }, () => resolve());
+        });
+      } catch (e) { resolve(); }
+    });
+  }
+  function write(batch, tries) {
+    const done = locks ? locks.request('jg_audit', () => append(batch)).catch(() => append(batch)) : append(batch);
+    done.then(() => {
+      if (tries >= 4) return;
+      setTimeout(() => {
+        try {
+          chrome.storage.local.get([KEY], (r) => {
+            const list = (r && r[KEY]) || [];
+            if (!list.length) return;                       // cleared by the owner since
+            const ids = new Set(list.map((x) => x && x.id));
+            const oldest = list.length >= MAX ? list[0].at : 0;
+            const lost = batch.filter((x) => !ids.has(x.id) && x.at >= oldest);
+            if (lost.length) write(lost, tries + 1);
+          });
+        } catch (e) {}
+      }, 150 + Math.random() * 350);
+    });
   }
   function push(level, area, what, details) {
     try {
       const msg = String(what == null ? '' : what);
       // Never record a write about this log itself.
       if (/\bjg_audit\b/.test(msg)) return;
-      queue.push({ at: Date.now(), level, where, area: String(area || ''), what: msg.slice(0, MAX_STR), details: details === undefined ? undefined : redact(details), site: site(), v: version });
+      queue.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 8), at: Date.now(), level, where, area: String(area || ''), what: msg.slice(0, MAX_STR), details: details === undefined ? undefined : redact(details), site: site(), v: version });
       if (!timer) timer = setTimeout(flush, 700);
       if (queue.length > 200) { clearTimeout(timer); flush(); }
     } catch (e) {}
