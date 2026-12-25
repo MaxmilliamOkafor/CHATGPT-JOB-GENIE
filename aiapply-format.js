@@ -1421,6 +1421,10 @@
     const givenNeeds = String(need || '').split(/\s*,\s*|\s+and\s+/);
     const needTerms = givenNeeds.slice(0, 4).map((k) => String(k || '').trim().toLowerCase()).filter((k) => k.length > 1)
       .map((k) => { try { return new RegExp('\\b(?:' + (NEED_ALIAS[k] || k.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')) + ')', 'i'); } catch (e) { return null; } }).filter(Boolean);
+    let roleAd = String(x.jobDescription || '');
+    try { const E = global.AiApplyEngine; const rt = E && typeof E.roleText === 'function' ? E.roleText(roleAd) : ''; if (rt && rt.length > 400) roleAd = rt; } catch (e) {}
+    const testAd = (roleAd.match(/\bTDD\b|test[- ]driven|test automation|automated test\w*|unit test\w*|integration test\w*|testing/gi) || []).length >= 2 || /\bTDD\b|test[- ]driven/i.test(roleAd);
+    const modelAd = /\b(?:AI|ML|LLMs?|NLP)\b|machine learning|deep learning|pytorch|tensorflow|ranking|recommend/i.test(title + ' ' + roleAd);
     const score = (b) => {
       let s = 0; const seen = new Set();
       const bw = words(b);
@@ -1439,6 +1443,11 @@
       // 2026) goes behind, unless it also proves this one.
       if (mine.length && !mine.some((d) => d.proof.test(b)) && DOMAIN.some((d) => !mine.includes(d) && d.proof.test(b))) s -= 8;
       if (/\d/.test(b)) s += 2;
+      // A hiring manager who asks for tests reads for tests; one who never
+      // mentions models skips a ranking-model story (Experian and Octopus,
+      // 25 Dec 2026).
+      if (testAd && /test coverage|pytest|automated tests?|unit tests?|integration tests?/i.test(b)) s += 12;
+      if (!modelAd && /ranking model|PyTorch|TensorFlow|\bAI model/i.test(b)) s -= 14;
       // THE PROOF OF WHAT THE LETTER SAYS THE JOB CENTRES ON (McKesson,
       // 6 Dec 2026): "Java, API and CI/CD" was followed by on-call and an
       // ISO audit. A bullet that shows one of the named needs comes first.

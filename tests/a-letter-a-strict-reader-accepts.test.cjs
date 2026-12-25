@@ -34,3 +34,35 @@ test('a page read again while tailoring runs keeps the clean names', () => {
   const at = P.indexOf('this.currentJob = reconciled;'); assert.ok(at > 0);
   assert.match(P.slice(at, at + 420), /this\.cleanJobNames\(\);/);
 });
+
+// "Improve to maximise the 50-reviewer count" (Max, 25 Dec 2026).
+const LS = require(path.join(R, 'letter-story.js')) && (global.LetterStory || window.LetterStory);
+test('the opener names the languages and tools the ad asks for most, when a bullet shows them', () => {
+  const ad = 'Build monitoring with Airflow. Python and Python and SQL. Rust, Rust, Rust.';
+  assert.match(C.letterRead(letter('Airflow'), cv, ad).letter, /It centres on Airflow and Python, /);
+  assert.doesNotMatch(C.letterRead(letter('Airflow'), cv, ad).letter, /Rust|SQL/);
+});
+test('your own reason goes in, only for that employer or topic, and only once', () => {
+  const raw = 'Octopus Energy: I use your chargers every week\nhealth, patients: I want my work to help patients.';
+  assert.equal(LS.whyFor(raw, { company: 'Octopus Energy Group', description: '' }), 'I use your chargers every week.');
+  assert.equal(LS.whyFor(raw, { company: 'Acme', description: 'patients patients health' }), 'I want my work to help patients.');
+  assert.equal(LS.whyFor(raw, { company: 'Acme', description: 'patients once' }), '');
+  assert.equal(LS.whyFor('', { company: 'Acme' }), '');
+  const l = LS.addWhy('Dear X team,\n\nI am applying for the Y role at X. It fits.\n\nMore.', 'I like it.');
+  assert.match(l, /It fits\. I like it\.\n\nMore\./); assert.equal(LS.addWhy(l, 'I like it.'), l);
+  const r = C.lastChecks(cv, letter('Python'), { posting: 'Python', company: 'Fin', why: 'Fin: I read your engineering blog.' });
+  assert.match(r.letter, /I read your engineering blog\./);
+});
+test('a paragraph that opens "I also" names its employer', () => {
+  assert.match(read('Python', 'Previously, at Accenture, I led bids. At Citi, I built the feed.\n\nI also redesigned the alerts.'), /\n\nAt Citi, I also redesigned/);
+});
+test('a failing keyword service is waited for once per retry', () => {
+  const P = fs.readFileSync(path.join(R, 'popup.js'), 'utf8');
+  assert.doesNotMatch(P, /backoffDelay/); assert.match(P, /Retrying AI extraction in/);
+});
+test('the Skills keep skills: no subject word nothing shows, no bare adjective', () => {
+  const c = cv.replace('SKILLS\nPython', 'SKILLS\nTools: Python, Git\nMethods & professional skills: Ownership, Pricing, Creative, Billing\n\nLANGUAGES\nEnglish');
+  const go = (profileText) => C.lastChecks(c, '', { posting: 'Python pricing billing creative ownership', company: 'X', profileText }).cv;
+  assert.match(go(''), /Tools: Python, Git/); assert.match(go(''), /Creativity/); assert.doesNotMatch(go(''), /Pricing|Billing|Creative\b/);
+  assert.match(go('I ran billing for two years'), /Billing/);
+});

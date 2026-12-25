@@ -1036,6 +1036,17 @@ class ATSTailor {
         t = setTimeout(() => { chrome.storage.local.set({ jg_my_stories: storiesBox.value }); count(); }, 400);
       });
     }
+    // Why this employer: your own words, for the letter's opening.
+    const whyBox = document.getElementById('whyCompany');
+    if (whyBox) {
+      chrome.storage.local.get(['jg_why_company'], (r) => { whyBox.value = (r && r.jg_why_company) || ''; this._whyCompany = whyBox.value; });
+      let wt = null;
+      whyBox.addEventListener('input', () => {
+        this._whyCompany = whyBox.value;
+        clearTimeout(wt);
+        wt = setTimeout(() => chrome.storage.local.set({ jg_why_company: whyBox.value }), 400);
+      });
+    }
     // Screening answers (25 Nov): the questions only you can answer, set
     // once, kept in ua_profile, which sits on top of the website profile.
     const screening = document.getElementById('screeningAnswers');
@@ -1936,7 +1947,7 @@ class ATSTailor {
           try {
             // Every bullet stays, so the summary's result and degree have room too.
             const lc = CvPolish.lastChecks(g.cv || '', g.coverLetter || '', { maxWords: 1080,
-              posting: jdText, company: this._employerName(), profileText: profileText.length > 200 ? profileText : '',
+              posting: jdText, company: this._employerName(), why: this._whyCompany || '', profileText: profileText.length > 200 ? profileText : '',
               showCertifications: CvPolish.certificationsShown ? CvPolish.certificationsShown(p) : undefined,
               signOff: CvPolish.ownSignOff ? CvPolish.ownSignOff(p.cover_letter || '') : '' });
             if (g.cv) g.cv = lc.cv;
@@ -8765,14 +8776,8 @@ class ATSTailor {
       }
       notify(attempt + 1, MAX_RETRIES + 1);
       try {
-        // OPENAI THROTTLE: Pre-call delay to reduce API usage (only on first attempt)
-        if (attempt > 0) {
-          // Exponential backoff for retries
-          const backoffDelay = Math.min(BASE_DELAY_MS * Math.pow(2, attempt), MAX_DELAY_MS);
-          console.log(`[ATS Tailor] ⏱️ Retry ${attempt}: ${backoffDelay}ms backoff delay...`);
-          await new Promise(resolve => setTimeout(resolve, backoffDelay));
-        }
-        
+        // One wait per retry, at the end of the loop. A second one here made
+        // a failing service cost 19 seconds instead of 7 (25 Dec 2026).
         // Create abort controller for timeout
         const controller = new AbortController();
         // 15s, not 25s. A request still running after fifteen seconds is
@@ -10695,6 +10700,7 @@ class ATSTailor {
       // The story the cover letter opens with: yours, the one that fits
       // this job, or none.
       this._openingStory = null;
+      try { this._whyCompany = String(((await new Promise((res) => chrome.storage.local.get(['jg_why_company'], res))) || {}).jg_why_company || ''); } catch (e) {}
       try {
         if (typeof LetterStory !== 'undefined') {
           const raw = [await this.myStories(), typeof p.career_stories === 'string' ? p.career_stories : ''].filter(Boolean).join('\n\n');

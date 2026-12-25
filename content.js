@@ -3450,6 +3450,8 @@ var JD_MAX_CHARS = 20000;
           openingStory = LetterStory.pickStory(LetterStory.parseStories(raw), { title: jobInfo.title || '', description: jobInfo.description || '', keywords: [] });
         }
       } catch (e) { openingStory = null; }
+      let whyCompany = '';
+      try { whyCompany = String(((await new Promise((res) => chrome.storage.local.get(['jg_why_company'], res))) || {}).jg_why_company || ''); } catch (e) {}
       // The one track the candidate wants next (Settings > Career focus).
       let careerFocus = '';
       try { careerFocus = String(((await new Promise((res) => chrome.storage.local.get(['jg_career_focus'], res))) || {}).jg_career_focus || '').trim(); } catch (e) {}
@@ -3672,7 +3674,7 @@ var JD_MAX_CHARS = 20000;
             coverTextOut = CvPolish.availabilityLine(coverTextOut, { city: p.city || '', jobCountry: (place && place.country) || '', notice: p.notice_period || p.noticePeriod || '', authorisedFor });
           }
           const lc = CvPolish.lastChecks(cvTextOut || '', coverTextOut || '', { maxWords: 1080,
-            posting, company: (jobInfo && jobInfo.company) || '', profileText: profileText.length > 200 ? profileText : '',
+            posting, company: (jobInfo && jobInfo.company) || '', why: whyCompany, profileText: profileText.length > 200 ? profileText : '',
             showCertifications: CvPolish.certificationsShown ? CvPolish.certificationsShown(p) : undefined,
             signOff: CvPolish.ownSignOff ? CvPolish.ownSignOff(p.cover_letter || '') : '' });
           if (cvTextOut) cvTextOut = lc.cv;

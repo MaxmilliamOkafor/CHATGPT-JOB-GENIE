@@ -5973,8 +5973,9 @@ const JF_THEMES = [
     [/infrastructure as code/i, /Terraform|infrastructure as code|Helm/i], [/^monitoring|observability/i, /monitoring|alerting|Prometheus|Datadog/i], [/^(?:AI|ML|LLMs?|machine learning|artificial intelligence)$/i, /\bAI\b|\bML\b|PyTorch|TensorFlow|machine learning|language model/i],
     [/^ci\/cd/i, /CI\/CD|GitHub Actions|ArgoCD|Jenkins|build pipeline/i], [/kubernetes/i, /Kubernetes|\bEKS\b/i], [/^security/i, /security|access control|ISO 27001/i], [/microservices/i, /micro-?services/i], [/cloud/i, /\bAWS\b|\bAzure\b|cloud/i],
     [/^data analysis|analytics/i, /\banalys[ie]s\b|reporting suite|dashboard/i], [/requirements/i, /requirements/i], [/presentation/i, /\bpresent(?:ed|ing)\b/i]];
-  function letterRead(letter, cv) {
+  function letterRead(letter, cv, posting) {
     let l = String(letter || '');
+    const ad = String(posting || '');
     const changes = [];
     if (!/^\s*dear\b/im.test(l)) return { letter: l, changes };
     const lines = String(cv || '').split('\n');
@@ -6002,6 +6003,24 @@ const JF_THEMES = [
         at.push(best.c); left = left.filter((z) => !z[best.c]);
       }
       if (!keep.length) return m0;
+      // "monitoring and Airflow" for a job that asks for Python, SQL and
+      // Airflow (Salesforce, 25 Dec 2026): the languages and tools the ad
+      // names most, that a bullet shows, come before a general practice.
+      if (ad && keep.length < 3 && !/pre-?sales|customer|product|sales|account|manager/i.test(keep.join(' ') + ' ' + ((/applying for the ([^\n]*?) role\b/.exec(l) || [])[1] || ''))) {
+        const count = (t) => (ad.match(new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '(?![A-Za-z0-9+#])', 'g')) || []).length;
+        const more = ['Python', 'SQL', 'Java', 'TypeScript', 'React', 'GraphQL', 'Airflow', 'Spark', 'PySpark', 'Kubernetes', 'Terraform', 'AWS', 'PyTorch', 'FastAPI', 'Docker', 'C++']
+          .filter((t) => !keep.some((k) => k.toLowerCase() === t.toLowerCase())).map((t, n) => ({ t, n, c: count(t) })).filter((z) => z.c > 0).sort((a, b) => b.c - a.c || a.n - b.n);
+        const add = [];
+        more.forEach((z) => {
+          if (keep.length + add.length >= 3 + (keep.some((k) => /^monitoring$/i.test(k)) ? 1 : 0)) return;
+          const re = new RegExp('(^|[^A-Za-z0-9])' + esc(z.t) + '(?![A-Za-z0-9+#])'), cos = {};
+          roles.forEach((r) => { const n = r.bullets.filter((b) => re.test(b)).length; if (n) cos[r.co] = (cos[r.co] || 0) + n; });
+          if (Object.keys(cos).length) { add.push(z.t); shown.push(cos); }
+        });
+        keep.push(...add);
+        const mon = keep.findIndex((k) => /^monitoring$/i.test(k));
+        if (mon !== -1 && keep.length > 2) { keep.splice(mon, 1); shown.splice(mon, 1); }
+      }
       const where = roles.map((r) => r.co).filter((c, n, a) => at.indexOf(c) !== -1 && a.indexOf(c) === n).slice(0, 3);
       const work = where.length === 1 ? (where[0] === current ? 'the work I do at ' : 'the work I did at ') + where[0] : 'work I have done at ' + say(where);
       return '. It centres on ' + say(keep) + ', ' + work + '.';
@@ -6020,6 +6039,8 @@ const JF_THEMES = [
     set(l.replace(/(the work I did at ([^.\n]+)\.\n\nAs an? [^,.\n]{3,60}?) at ([^,\n]+), I /, (m0, a, x, y) => (x === y ? a + ' there, I ' : m0)), 'letter names the employer once');
     set(l.replace(/,?\s+rather than after it(?=\.)/g, ''), 'letter says it once');
     set(l.replace(/I would welcome the opportunity to discuss how I can contribute\b/, 'I would welcome a conversation about how I can help'), 'letter closes plainly');
+    // A paragraph that opens "I also redesigned ..." says where.
+    set(l.replace(/((?:^|\n)[^\n]*\b[Aa]t ([A-Z][^,\n]{1,40}), I (?:(?!\b[Aa]t [A-Z][^,\n]{1,40}, I )[^\n])*\n\n)I also (?!bring\b)/, (m0, a, co) => a + 'At ' + co + ', I also '), 'letter paragraph names its employer');
     if (!/I would welcome a conversation/.test(l)) set(l.replace(/I am available for a call whenever suits you\b/, 'I would welcome a conversation about how I can help'), 'letter closes plainly');
     return { letter: l, changes };
   }
@@ -6202,7 +6223,15 @@ const JF_THEMES = [
     const isTool = (t) => !SUM_LANG.test(t) && !/^(?:infrastructure as code|design patterns|data structures|runbooks?|dashboards?|(?!Spring$)[A-Za-z-]+(?:tion|ing|ment|ity|ship|ence|ical|ive|ness))$/i.test(t) && !SUM_AREAS.some((x) => x[0] === t.toLowerCase()) && /^[A-Za-z]/.test(t) && /[A-Z]/.test(t) && t.split(' ').length <= 3 && !SUM_NOT_TOOL.test(t);
     const codeAd = mine.some((t) => SUM_LANG.test(t) && at(ad, t) !== -1) || /\b(?:software|developer|programming|coding|back-?end|front-?end)\b/i.test(ad);
     const langs = pick(mine.filter((t) => SUM_LANG.test(t)), !codeAd ? 0 : /\b(?:data|analyst|analytics|BI|reporting)\b/i.test(head) ? 2 : 3, 5);
-    const tools = pick(mine.filter(isTool), 3, 6);
+    // What fills the row when the ad names fewer than three: tools of this
+    // kind of job first, web tools last ("React, GraphQL and FastAPI" for a
+    // pre-sales architect and a data engineer, 25 Dec 2026).
+    const near = /\b(?:data|analyst|analytics|BI|reporting)\b/i.test(head) ? /^(?:Apache )?(?:Airflow|Spark|PySpark|Presto|Snowflake|Power BI|Tableau|SQL Server|dbt|BigQuery|Redshift)$/i
+      : /\b(?:AI|machine learning|ML|NLP|LLM)\b/i.test(head) ? /^(?:PyTorch|TensorFlow|NLTK|MLflow|LangChain|AWS|Kubernetes|Docker)$/i : /^(?:AWS|Microsoft Azure|Azure|GCP|Kubernetes|Docker|Terraform|Helm)$/i;
+    const web = /front-?end|full[- ]?stack|\bUI\b|\bweb\b/i.test(head) ? 0 : 2;
+    const rank = (t) => (near.test(t) ? 0 : /^(?:React|GraphQL|Next\.js|Node\.js|Angular|Vue(?:\.js)?|FastAPI|Express)$/i.test(t) ? web : 1);
+    const toolList = mine.filter(isTool).map((t, n) => ({ t, n })).sort((a, b) => rank(a.t) - rank(b.t) || a.n - b.n).map((z) => z.t);
+    const tools = pick(toolList, 3, 6);
     if (langs.length + tools.length < 3) return '';
     const own = [bul, items.join('\n'), roles.map((r) => r.title).join('\n')].join('\n');
     // The job title decides first (Figma "AI Engineer", Ramp "Software
@@ -6413,13 +6442,41 @@ const JF_THEMES = [
     const r = lastChecksOnRows(lines.join('\n'), letter, opts);
     return Object.assign({}, r, { cv: r.cv.split('\n').map((x) => (x.indexOf(PLAIN_SKILLS) === 0 ? x.slice(PLAIN_SKILLS.length) : x)).join('\n') });
   }
+  // A Skills row a strict recruiter laughs at (Octopus Energy, 25 Dec 2026):
+  // "Pricing" and "Billing" are what the employer's product does, and no
+  // bullet or profile shows them; "Creative" alone is no skill's name.
+  const SUBJECT_WORD = /^(?:pricing|billing|discounting|payments|charging|checkout|logistics|bookings?|subscriptions?|marketplace|insurance|retail|energy|healthcare|travel|gaming|media)$/i;
+  const SKILL_NAME = { creative: 'Creativity', collaborative: 'Collaboration', analytical: 'Analytical skills', curious: 'Curiosity', proactive: 'Initiative' };
+  function plainSkillRows(cv, profileText) {
+    const lines = String(cv || '').split('\n');
+    const st = lines.findIndex((x) => /^(?:[A-Z& ]*)SKILLS$/.test(x.trim()));
+    if (st === -1) return cv;
+    let end = lines.findIndex((x, n) => n > st && isHeading(x.trim())); if (end === -1) end = lines.length;
+    const rest = lines.slice(0, st).concat(lines.slice(end)).join('\n') + ' ' + String(profileText || '');
+    const seen = new Set(lines.slice(st + 1, end).join(',').split(/[,:]/).map((t) => t.trim().toLowerCase()));
+    const out = [];
+    for (let n = st + 1; n < end; n++) {
+      const m = /^([^:]{3,60}:\s*)?(.+)$/.exec(lines[n]);
+      if (!m || !/\S/.test(lines[n])) { out.push(lines[n]); continue; }
+      const items = m[2].split(/\s*,\s*/).map((t) => t.trim()).filter(Boolean).filter((t) => !SUBJECT_WORD.test(t) || new RegExp('\\b' + esc(t) + '\\b', 'i').test(rest))
+        .map((t) => { const y = SKILL_NAME[t.toLowerCase()]; return !y ? t : seen.has(y.toLowerCase()) ? '' : y; }).filter(Boolean);
+      if (items.length) out.push((m[1] || '') + items.join(', '));
+    }
+    return lines.slice(0, st + 1).concat(out, lines.slice(end)).join('\n');
+  }
   function lastChecksOnRows(cv, letter, opts) {
     // The summary is written last, in the room your bullets leave.
     const finish = (r) => {
       const o = opts || {};
       const rr = recruiterRead(r.cv, r.letter, String(o.posting || ''), String(o.profileText || ''), o.company, o.maxWords || 990);
-      const lr = letterRead(rr.letter, rr.cv);
-      return { cv: rr.cv, letter: lr.letter, changes: r.changes.concat(rr.changes, lr.changes) };
+      const lr = letterRead(rr.letter, rr.cv, o.posting);
+      const LS = root.LetterStory;
+      const why = o.why && LS && LS.whyFor ? LS.whyFor(o.why, { company: o.company, description: o.posting }) : '';
+      const said = why ? LS.addWhy(lr.letter, why) : lr.letter;
+      if (said !== lr.letter) lr.changes.push('letter gives your own reason for this employer');
+      const cleaned = plainSkillRows(rr.cv, o.profileText);
+      if (cleaned !== rr.cv) lr.changes.push('skills row keeps real skills');
+      return { cv: cleaned, letter: said, changes: r.changes.concat(rr.changes, lr.changes) };
     };
     const first = lastChecksOnce(cv, letter, opts);
     if (!first.changes.length || (opts && opts._again)) return finish(first);

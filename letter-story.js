@@ -221,7 +221,33 @@
     return s ? dropRetelling(placed, s) : placed;
   }
 
-  const api = { parseStories, pickStory, applyOpening, tidy, SENSITIVE, _alreadyIn: alreadyIn };
+  // YOUR REASON FOR THE EMPLOYER (25 Dec 2026). One line each, in your own
+  // words: "Octopus Energy: ..." for one employer, or "energy, climate: ..."
+  // for every ad about that. The employer's own line wins. Nothing is ever
+  // written for you: no matching line, no reason in the letter.
+  function whyFor(raw, job) {
+    const j = job || {};
+    const fold = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, ' ').trim();
+    const co = fold(j.company), ad = ' ' + fold(j.description) + ' ';
+    let topic = '', most = 0;
+    for (const line of String(raw || '').split(/\r?\n/)) {
+      const m = /^\s*([^:]{2,80}):\s*(\S.{9,400})$/.exec(line);
+      if (!m) continue;
+      const keys = m[1].split(',').map(fold).filter((k) => k.length > 1);
+      const text = m[2].trim().replace(/([^.!?])$/, '$1.');
+      if (co && keys.some((k) => k === co || (k.length > 2 && (co + ' ').indexOf(k + ' ') === 0))) return text;
+      const n = keys.reduce((a, k) => a + ad.split(new RegExp('(?<= )' + k + '(?= )')).length - 1, 0);
+      if (n >= 3 && n > most) { most = n; topic = text; }
+    }
+    return topic;
+  }
+  /** Puts it at the end of the opening paragraph, once. */
+  function addWhy(letter, why) {
+    const l = String(letter || '');
+    if (!why || l.indexOf(why) !== -1) return l;
+    return l.replace(/(^|\n)(I am applying for [^\n]+)/, (m0, a, p) => a + p.trim() + ' ' + why);
+  }
+  const api = { whyFor, addWhy, parseStories, pickStory, applyOpening, tidy, SENSITIVE, _alreadyIn: alreadyIn };
   root.LetterStory = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
