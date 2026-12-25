@@ -86,3 +86,18 @@ test('every bullet stays word for word', () => { const b = (t) => t.split('\n').
 test('the letter gives the first result, not the whole bullet', () => assert.match(r.letter, /delivering 47 services in 11 months\.$/));
 test('ad wording nobody would call a skill is left out', () => { assert.ok(!/Business orchestration|Public cloud/.test(w())); assert.match(w(), /Data structures/); });
 test('a second pass changes nothing', () => { const q = P.recruiterRead(r.cv, r.letter, AD, 'Jane Doe. Python, Go, AWS, SQL, data structures.'); assert.equal(q.cv, r.cv); assert.equal(q.letter, r.letter); });
+
+// Four live ads, 25 Dec 2026 (GitLab, Figma, Palantir, Ramp).
+const forJob = (head, ad, extra) => sum({ cv: w(ad, full.replace(/Growth Ninja/g, head).replace('- Mentored', extra + '\n- Mentored')) });
+test('an AI job is shown by AI work, not by a dashboard', () => {
+  const t = forJob('AI Engineer', AD + ' Reporting, dashboards, reporting and forecasting.', '- Built the reporting dashboards in Power BI and Python, cutting month-end reporting from 9 days to 3.\n- Delivered AI model improvements in Python and PyTorch, which held across a 4-week live test.');
+  assert.match(t, /Skilled in machine learning/); assert.match(t, /PyTorch, which held/);
+});
+test('a security job is shown by security work', () => {
+  const t = forJob('Software Engineer, Security', AD + ' You care about security.', '- Led the security architecture for a regulated client, covering access control and encryption, and closed all but 3 audit gaps.');
+  assert.match(t, /Skilled in security architecture/); assert.match(t, /led the security architecture/);
+});
+test('working with product managers is not product management', () => {
+  const ad = AD + ' Work with product managers on the product roadmap and product strategy.', x = '- Product manager for a clinical tool built in Python.';
+  assert.ok(!/product management/.test(forJob('Software Engineer', ad, x))); 
+});

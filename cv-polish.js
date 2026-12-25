@@ -5965,7 +5965,9 @@ const JF_THEMES = [
     return t.split(/\s+/).length >= 12 ? t : s;
   }
   // Your bullet that fits this ad best, its first result only.
-  function bestProof(roles, ad, said, longest, about) {
+  function bestProof(roles, ad, said, longest, about, head) {
+    // A software job is shown by building work, not by an analyst's report.
+    const builds = /\b(?:engineer|developer|programmer|architect|SMTS|MTS)\b/i.test(head || '') && !/\b(?:data|analytics|BI|sales|customer|client|reporting)\b/i.test(head || '');
     // What the ad says more than once is what it is about.
     const adw = new Map();
     const one = (w) => (w.length > 4 ? w.replace(/(?<!s)s$/, '') : w);      // services, service
@@ -5983,7 +5985,10 @@ const JF_THEMES = [
         // A number that measures something: "47 services in 11 months", "to 3".
         + (about && /\b(?:from|to|in|by|every|under)\s+(?:a release every\s+)?\d|\d+\s*%|\d[\d,.]*[kmb]?\s+(?:services|users|requests|hours|days|weeks|months)/i.test(short) ? 3 : 0)
         // It shows one of the skill areas the summary has just named.
-        + (about || []).reduce((n, re, k) => n + (re.test(short) ? ([8, 4, 2, 1, 1][k] || 0) : 0), 0);
+        + (about || []).reduce((n, re, k) => n + (re.test(short) ? ([8, 4, 2, 1, 1][k] || 0) : 0), 0)
+        // An AI job wants AI work, a security job security work.
+        + ((/\b(?:AI|artificial intelligence|machine learning|ML)\b/i.test(head || '') && /\bAI\b|PyTorch|TensorFlow|machine learning/.test(short.split(',')[0])) || (/\bsecurity\b/i.test(head || '') && /security|access control/i.test(short)) ? (/\bmodels?\b|PyTorch/.test(short.split(',')[0]) ? 18 : 12) : 0)
+        - (builds && /\banalyst\b/i.test(r.title) ? 10 : 0);
       if (hit > 0 && (!best || score > best.score)) best = { score, text: 'At ' + r.co + ', ' + (/^[A-Z][a-z]/.test(short) ? short.charAt(0).toLowerCase() : short.charAt(0)) + short.slice(1) };
     }));
     return best;
@@ -6077,7 +6082,14 @@ const JF_THEMES = [
     const tools = pick(mine.filter(isTool), 3, 6);
     if (langs.length + tools.length < 3) return '';
     const own = [bul, items.join('\n'), roles.map((r) => r.title).join('\n')].join('\n');
-    const top = SUM_AREAS.map((x, n) => ({ t: x[0], n, hit: x[2].test(own) ? (ad.match(x[1]) || []).length + 4 * (head.match(x[1]) || []).length
+    // The job title decides first (Figma "AI Engineer", Ramp "Software
+    // Engineer, Security, Cloud", 25 Dec 2026): an AI job is about machine
+    // learning whatever else its ad mentions, and "work with product
+    // managers" does not make an engineer one.
+    const titleArea = (t) => (/\b(?:AI|artificial intelligence|machine learning|ML)\b/i.test(head) && t === 'machine learning')
+      || (/\bsecurity\b/i.test(head) && t === 'security architecture') ? 12 : 0;
+    const offTitle = (t) => t === 'product management' && !/\bproduct\b/i.test(head);
+    const top = SUM_AREAS.map((x, n) => ({ t: x[0], n, hit: x[2].test(own) && !offTitle(x[0]) ? titleArea(x[0]) + (ad.match(x[1]) || []).length + 4 * (head.match(x[1]) || []).length
         + (x[0] === 'technical pre-sales' && /\b(?:sales|account|pre-?sales)\b/i.test(head) ? 8 : 0) : 0 }))
       .filter((x) => x.hit).sort((p, q) => q.hit - p.hit || p.n - q.n).slice(0, 5);
     const about = top.map((x) => SUM_AREAS[x.n][2]);
@@ -6112,7 +6124,7 @@ const JF_THEMES = [
     const two = top.map((x) => x.t).filter((t) => !(t === 'cloud infrastructure' && fields.indexOf('cloud') !== -1)).slice(0, 2);
     const kit = listAnd(langs.slice(0, 3).concat(tools).slice(0, 6));
     out.push(two.length ? 'Skilled in ' + listAnd(two) + ', with ' + kit + '.' : 'Works with ' + kit + '.');
-    const p = bestProof(roles, ad, out, o.proof || 36, about);
+    const p = bestProof(roles, ad, out, o.proof || 36, about, head);
     if (p) out.push(p.text);
     // The credential, and a spoken language when the ad asks for one you have.
     // Written short: "MSc in AI and Machine Learning, Imperial College London".
