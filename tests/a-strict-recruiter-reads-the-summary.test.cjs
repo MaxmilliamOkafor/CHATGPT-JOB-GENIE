@@ -7,7 +7,7 @@ for (const f of ['keyword-taxonomy.js', 'aiapply-engine.js', 'jd-requirements.js
 const test = require('node:test'), assert = require('node:assert');
 const P = globalThis.CvPolish;
 const AD = 'You run critical services on Kubernetes and AWS. 5+ years of software experience. Python, Go and SQL. Microservices, deployment.';
-const cv = (opener) => `JANE DOE
+const cv0 = (opener) => `JANE DOE
 Growth Ninja
 
 PROFESSIONAL SUMMARY
@@ -23,6 +23,8 @@ Solutions Architect | Globex plc  04/2021 – 07/2022
 SKILLS
 Tools & technologies: Python, Go, AWS, SQL, Kubernetes
 Methods & professional skills: Business orchestration, Public cloud, Data structures`;
+// Without a Skills section there is nothing to list: the opener is repaired.
+const cv = (opener) => cv0(opener).split('\n\nSKILLS')[0];
 const letter = 'Dear Acme team,\n\nI bring 9+ years of experience.\n\nPreviously, at Globex, I moved a retail client to AWS microservices on Kubernetes, delivering 47 services in 11 months and cutting annual infrastructure cost through right-sizing and reserved instances.';
 const go = (o, ad = AD) => P.recruiterRead(cv(o), letter, ad, 'Jane Doe. Python, Go, AWS, SQL, data structures.');
 const sum = (r) => r.cv.split('\n')[4];
@@ -38,8 +40,33 @@ test('...but never below what the ad asks for, and never raised', () => {
   assert.equal(P.yearsAsked('Founded 14 years ago. 401k vests over 4 years.'), 0);
 });
 test('the proof is not the first bullet again', () => { assert.ok(!/ads delivery/.test(sum(r)), sum(r)); assert.match(sum(r), /At Globex, moved a retail client .* 47 services in 11 months\.$/); });
-test('up to four of the ad\'s tools that the bullets show', () => { const m = /working with ([^.]+)\./.exec(sum(r))[1]; assert.match(m, /^SQL, Python, AWS and Kubernetes$/); });
+// The summary as a whole (25 Dec 2026): "Developer might be better ... you
+// can end with the job title".
+const full = cv0('Growth Ninja with 9+ years of experience at Acme and Globex, working with SQL.').replace('Tools & technologies: Python', 'Tools & technologies: Java, Terraform, Python')
+  + '\n\nEDUCATION\nMaster of Science (MSc) in Artificial Intelligence | Trinity College Dublin\t2021\nBachelor of Science (BSc) in Computing | University of Cork 2020';
+const PROF = 'Jane Doe. Python, Go, AWS, SQL, Java, data structures.';
+const w = (ad = AD + ' Java. Terraform.', c = full) => P.recruiterRead(c, letter, ad, PROF, 'Hooli').cv;
+const W = sum({ cv: w() });
+test('it opens on Developer, the years, the kinds of work and the employers', () => assert.match(W, /^Developer with 7\+ years across software and cloud at Acme and Globex\. Skilled in /));
+test('the degree is the credential, near the end', () => assert.match(W, /\. Master's in Artificial Intelligence from Trinity College Dublin\. Aiming/));
+test('three skill areas at most, in 85 words or so', () => { assert.ok(/Skilled in (.*?), with/.exec(W)[1].split(/, (?:and )?| and (?!incident)/).length <= 3, W); assert.ok(W.split(' ').length <= 95, W); });
+test('a spoken language only when the ad asks for it', () => {
+  const c = full + '\n\nLANGUAGES\nEnglish (Native), German (Advanced), French (Native)';
+  assert.match(sum({ cv: w(AD + ' Fluent German required.', c) }), /Speaks German \(advanced\)\./); assert.ok(!/Speaks/.test(sum({ cv: w(AD, c) })));
+});
+test('the longest jobs are named, not a short contract', () => {
+  const c = full.replace('Solutions Architect |', 'Data Analyst | Tiny Ltd  08/2022 – 12/2022\n- Built reports in SQL.\nEngineer | Umbrella  01/2015 – 12/2019\n- Built tools in Python.\nSolutions Architect |');
+  assert.match(sum({ cv: w(AD, c) }), /at Acme, Umbrella and Globex\./);
+});
+test('it ends on the job, as the headline prints it', () => assert.match(W, /Aiming to apply this expertise to the Growth Ninja role at Hooli\.$/));
+test('it names only tools the work shows', () => {
+  assert.match(W, /Skilled in [^.]*Python[^.]*AWS/); assert.ok(!/Java|Terraform/.test(W), W);
+});
+test('one result with its figure', () => assert.match(W, /At Globex, moved a retail client .* 47 services in 11 months\./));
+test('"Salesforce" is not a sales job', () => assert.ok(!/pre-sales/.test(sum({ cv: w(AD + ' Salesforce.', full.replace('- Mentored', '- Led technical pre-sales bids.\n- Mentored')) }))));
+test('made twice, it is the same', () => assert.equal(w(undefined, w()), w()));
+test('someone who never wrote code is not a Developer', () => assert.match(sum({ cv: w(AD, full.replace('Software Engineer |', 'Data Analyst |').replace('Solutions Architect |', 'Accountant |')) }), /^Data Analyst with/));
 test('every bullet stays word for word', () => { const b = (t) => t.split('\n').filter((x) => /^- /.test(x)).join('\n'); assert.equal(b(r.cv), b(cv('x'))); });
 test('the letter gives the first result, not the whole bullet', () => assert.match(r.letter, /delivering 47 services in 11 months\.$/));
-test('ad wording nobody would call a skill is left out', () => { assert.ok(!/Business orchestration|Public cloud/.test(r.cv)); assert.match(r.cv, /Data structures/); });
-test('a second pass changes nothing', () => { const q = P.recruiterRead(r.cv, r.letter, AD, 'Jane Doe. Python.'); assert.equal(q.cv, r.cv); assert.equal(q.letter, r.letter); });
+test('ad wording nobody would call a skill is left out', () => { assert.ok(!/Business orchestration|Public cloud/.test(w())); assert.match(w(), /Data structures/); });
+test('a second pass changes nothing', () => { const q = P.recruiterRead(r.cv, r.letter, AD, 'Jane Doe. Python, Go, AWS, SQL, data structures.'); assert.equal(q.cv, r.cv); assert.equal(q.letter, r.letter); });
