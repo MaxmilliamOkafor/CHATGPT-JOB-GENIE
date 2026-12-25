@@ -2155,7 +2155,14 @@ class ATSTailor {
       // It rethrows now, so a failure reaches the catch below instead of
       // falling through to "Complete! Tailored CV and Cover Letter
       // ready." on a run that produced nothing.
+      // ALREADY RUNNING (Workday, 25 Dec 2026): the popup had begun this
+      // job itself when the page asked for it too. The second request was
+      // ignored, taken for "produced no CV", and the button and the page
+      // said "Tailoring did not finish" while the CV was being made. It
+      // waits for that run instead. (The page asks twice, 28 ms apart, so
+      // this is looked at after the call, not before it.)
       await this.tailorDocuments({ force: true });
+      while (this._tailoringInProgress && Date.now() - (this._tailoringStartedAt || 0) < 5 * 60000) await new Promise((r) => setTimeout(r, 300));
 
       // AND SUCCESS IS CHECKED, NOT ASSUMED. A resolved promise means
       // the pipeline finished; it does not by itself mean a document
@@ -2217,7 +2224,7 @@ class ATSTailor {
         let tab = null;
         if (this._jobTabId) { try { tab = await chrome.tabs.get(this._jobTabId); } catch (e) { tab = null; } }
         if (!tab) [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        if (tab?.id) {
+        if (tab?.id && !((this._fillToldAt || 0) > (this._tailoringStartedAt || 0))) {
           chrome.tabs.sendMessage(tab.id, { 
             action: 'UPDATE_BANNER',
             text: this._autoRunStopped ? 'Stopped. Nothing was attached.' : 'Your tailored CV and cover letter are ready.',
@@ -13606,6 +13613,18 @@ class ATSTailor {
       say(this._filesLine(tab.id) + ' Filling the form after tailoring is switched off.', true);
       return { state: 'off' };
     }
+    // A WORKDAY AD WITH "Apply straight after tailoring" OFF (25 Dec 2026):
+    // there is no form on the ad, so filling meant pressing Apply and
+    // signing in, which that switch says no to. The files are kept for the
+    // My Experience step; you press Apply.
+    if (opts.afterTailor && window.JobKey && window.JobKey.isWorkday(tab.url) && !/\/apply(?:\/|$|\?)/i.test(tab.url)
+      && (await chrome.storage.local.get(['jg_apply_after_tailor'])).jg_apply_after_tailor === false) {
+      const ready = 'Your tailored CV and cover letter are ready. Press Apply: they go in at the My Experience step.';
+      say(ready, false);
+      this._fillToldAt = Date.now();
+      chrome.tabs.sendMessage(tab.id, { action: 'UPDATE_BANNER', text: ready, status: 'success' }).catch(() => {});
+      return { state: 'workday-ad' };
+    }
     if (typeof ApplyDriver === 'undefined' || !ApplyDriver.run) {
       say(this._filesLine(tab.id) + ' The form filler did not load: reload Job Genie.', true);
       return { state: 'no-driver' };
@@ -13643,10 +13662,19 @@ class ATSTailor {
     } catch (e) {}
     const left = r && r.state === 'needs-you' && r.reason ? ' ' + r.reason : '';
     // The page's banner ends on what happened, never "Filling…" for ever.
+    // What the form still needs is the last word: "ready" never covers it.
+    this._fillToldAt = Date.now();
     const toPage = (text, status) => { try { chrome.tabs.sendMessage(tab.id, { action: 'UPDATE_BANNER', text, status }).catch(() => {}); } catch (e) {} };
     if (r && (r.state === 'submitted' || r.state === 'confirmed' || r.state === 'already')) toPage(r.state === 'already' ? 'This application was already sent.' : 'Application submitted.', 'success');
+    else if (r && r.state === 'ready') toPage('Form filled. Review it, then press Submit.', 'success');
     else if (n > 0) toPage(left ? 'Form filled. One step needs you:' + left : 'Form filled. Check it, then press Submit.', left ? 'error' : 'success');
     else toPage('The form could not be filled here' + (r && r.reason ? ': ' + String(r.reason).replace(/[.\s]+$/, '') : '') + '.', 'error');
+    // The Review page has no boxes: that is the end, not a failure.
+    if (r && r.state === 'ready' && !n) {
+      say('Form filled. Review it, then press Submit.', false);
+      this.audit('autofill', 'Form filled after tailoring', { state: r.state, reason: r.reason, url: tab.url }, 'success');
+      return { state: 'filled', filled: 0, driver: r };
+    }
     if (n > 0) {
       say('Form filled: ' + n + ' field(s) from your profile. Check it, then press Submit.' + left, false);
       this.audit('autofill', 'Form filled after tailoring', { filled: n, state: r && r.state, reason: r && r.reason, url: tab.url }, 'success');

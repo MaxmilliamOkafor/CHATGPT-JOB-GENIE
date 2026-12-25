@@ -57,6 +57,17 @@ const CL = 'Max Okafor\n\nDear Hiring Team,\n\nI am applying for the Data Analys
     const g = app.generatedDocuments || {};
     return { cvPdf: !!g.cvPdf, coverPdf: !!g.coverPdf, word: !!(g.cvDocx || g.coverDocx), cv: g.cv || '' };
   });
+  // The page asks for the same job while it is being tailored (Workday,
+  // 25 Dec 2026): it waits for that run, and never says it failed.
+  await pop.waitForTimeout(700);
+  const second = await pop.evaluate(async () => {
+    const app = window.atsTailor, said = [];
+    let done = false;
+    app.triggerExtractApplyWithUI(app.currentJob, true).then(() => { done = true; });
+    for (let i = 0; i < 8 && !done; i++) { await new Promise((r) => setTimeout(r, 250)); said.push(document.querySelector('#tailorBtn .btn-text').textContent + ' | ' + document.getElementById('progressText').textContent); }
+    return { early: done, said, running: app._tailoringInProgress };
+  });
+  check('a second request for the same job waits for the first', !second.early && second.running && second.said.every((t) => /^Tailoring…/.test(t) && !/Error/.test(t)), JSON.stringify(second));
   let finished = false;
   run.then(() => { finished = true; }, () => { finished = true; });
   for (let i = 0; i < 400 && !finished; i++) { await pop.waitForTimeout(500); progress.push(await pop.evaluate(() => (document.querySelector('#progressText, .progress-text, [id*="progress"][id*="ext"]') || {}).textContent || '').catch(() => '')); }

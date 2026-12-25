@@ -99,7 +99,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? 'PASS 
     const said = [];
     const r = await window.ApplyDriver.run(tab.id, {
       submit: a.submit !== false, checkPosting: false, jobUrl: a.url, company: 'Acme', onStatus: (m) => said.push(m),
-      docs: { cv: a.CV, company: 'Acme', location: 'London', description: 'Senior Software Engineer', files: [{ kind: 'cv', name: 'Jane-Doe-CV.pdf', base64: a.PDF, mime: 'application/pdf' }] },
+      docs: { cv: a.CV, company: 'Acme', location: 'London', description: 'Senior Software Engineer', files: [{ kind: 'cv', name: 'Jane-Doe-CV.pdf', base64: a.PDF, mime: 'application/pdf' }, { kind: 'cover', name: 'Jane-Doe-Cover-Letter.pdf', base64: a.PDF, mime: 'application/pdf' }] },
     });
     return { state: r.state, reason: r.reason, steps: r.steps, flags: (r.check && r.check.missing) || [], said };
   }, Object.assign({ host, url, CV, PDF }, extra || {}));
@@ -122,6 +122,7 @@ const check = (name, ok, detail) => { results.push(ok); console.log((ok ? 'PASS 
   const accounts = await job.evaluate(() => localStorage.getItem('accounts') || '');
   check('an account was created on the tenant', /jane\.doe@example\.com/.test(accounts), accounts);
   check('the CV was uploaded once, on the resume page', m.files.filter((f) => f === 'Jane-Doe-CV.pdf').length === 1, m.files.join(', '));
+  check('the cover letter once too', m.files.filter((f) => f === 'Jane-Doe-Cover-Letter.pdf').length === 1, m.files.join(', '));
   // The 27 Oct Workday guide: no trunk 0 with the country code, Mobile first.
   check('My Information', d.first === 'Jane' && d.last === 'Doe' && d.country === 'United Kingdom' && d.city === 'London' && d.phoneType === 'Mobile' && d.phone === '7700900123' && !d.phoneExt && d.region === 'England',
     JSON.stringify({ first: d.first, country: d.country, city: d.city, phone: d.phone, phoneType: d.phoneType, region: d.region, postal: d.postal }));
