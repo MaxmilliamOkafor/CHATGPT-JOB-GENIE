@@ -45,7 +45,7 @@ test('Agile and communication are listed once each way the ad says it', () => {
 test('the company\'s slogan is not a skill', () => { const s = skills(r); assert.ok(!s.includes('CRM')); assert.ok(!s.includes('Customer success')); });
 test('Go and SQL, asked for and shown at work, are on Skills', () => { const s = skills(r); assert.ok(s.includes('Go')); assert.ok(s.includes('SQL')); });
 test('nothing without a bullet is added', () => { const s = skills(run(cv.replace('Go-based', 'new').replace(', working with SQL and Go', ''))); assert.ok(!s.includes('Go')); });
-test('the summary says the job; the headline keeps the ad\'s title', () => { assert.match(r.cv, /\nSoftware Engineer with 9\+ years/); assert.match(r.cv, /^Software Engineering SMTS$/m); });
+test('the summary says the job; the headline keeps the ad\'s title', () => { assert.match(r.cv, /\nSoftware Engineer with 7\+ years/); assert.match(r.cv, /^Software Engineering SMTS$/m); });
 test('the letter reads as a sentence', () => { assert.match(r.letter, /centres on backend engineering, the work/); assert.match(r.letter, /AWS microservices/); });
 test('no bullet is lost, and a second run changes nothing', () => {
   assert.equal((r.cv.match(/^- /gm) || []).length, 2);
