@@ -6963,7 +6963,8 @@
    * is what fits: one line, cut at a clause boundary so it still reads
    * as a sentence, and never left ending on a conjunction.
    */
-  const _PROJECT_LINE_CHARS = 96;
+  // (The PDF's line holds about 115: a whole sentence of 111 fits it.)
+  const _PROJECT_LINE_CHARS = 114;
   // What a truncated clause must not end on. The function words are the
   // obvious half; the adverb is the one that bit -- cutting at a word
   // boundary produced "...watches a deployed model for data and concept
@@ -6990,6 +6991,8 @@
     let out = s.slice(0, cut).replace(/[\s,;:]+$/, '');
     // Cutting mid-clause can strand the word that was leading into the
     // next one, which reads as a typo rather than a decision.
+    // "...(LLM) that extracts." lost what it extracts (25 Dec 2026).
+    out = out.replace(/\s+(?:that|which|who)\s+[a-z]+$/i, '');
     for (let i = 0; i < 3 && _DANGLING.test(out); i++) out = out.replace(_DANGLING, '');
     out = out.replace(/[\s,;:]+$/, '');
     return out ? out + '.' : s.slice(0, limit).trim();

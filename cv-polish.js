@@ -5786,7 +5786,32 @@ const JF_THEMES = [
       }
       void sec;
     }
-    if (words() > maxWords) {
+    // "I NEVER ASKED TO REMOVE BULLETS" (Max; again on five live ads, 25 Dec
+    // 2026: 2 to 6 of 25 were gone while Skills held a hundred ad phrases).
+    // With keepBullets the room comes from Skills: first what neither the ad
+    // nor your work names, then the ad's phrases nothing of yours backs. What
+    // is still over the rule stays over it.
+    if (o.keepBullets && words() > maxWords) {
+      const sec = secOf();
+      const inSkills = (n) => /SKILL|COMPETENC/.test(sec[n] || '') && !isHead(lines[n]) && lines[n].indexOf(',') !== -1;
+      const work = lines.filter((l, n) => /EXPERIENCE|EMPLOYMENT|PROJECTS?/.test(sec[n] || '')).join('\n') + '\n' + String(o.ownSkills || '');
+      const has = (s, v) => jfRe(v, '').test(s);
+      const rank = (v) => (!has(ad, v) && !has(work, v) ? 0 : has(ad, v) && !has(work, v) ? 1 : 2);
+      for (const want of [0, 1]) {
+        for (let n = lines.length - 1; n >= 0 && words() > maxWords; n--) {
+          if (!inSkills(n)) continue;
+          const c = lines[n].indexOf(':'); const pre = c >= 0 && c < 45 ? lines[n].slice(0, c + 1) + ' ' : '';
+          const its = (pre ? lines[n].slice(c + 1) : lines[n]).split(/\s*,\s*/).map((v) => v.trim()).filter(Boolean);
+          for (let k = its.length - 1; k >= 0 && its.length > 4 && words() > maxWords; k--) {
+            if (rank(its[k]) !== want) continue;
+            changes.push('Skills made room for a bullet: ' + its[k]);
+            its.splice(k, 1);
+            lines[n] = pre + its.join(', ');
+          }
+        }
+      }
+    }
+    if (!o.keepBullets && words() > maxWords) {
       // Roles in order; each keeps at least 3 bullets (2 for a role of 3 or fewer).
       const sec = secOf();
       const roles = []; let role = null;
@@ -6016,6 +6041,8 @@ const JF_THEMES = [
         + (about || []).reduce((n, re, k) => n + (re.test(short) ? ([8, 4, 2, 1, 1][k] || 0) : 0), 0)
         // An AI job wants AI work, a security job security work.
         + ((/\b(?:AI|artificial intelligence|machine learning|ML)\b/i.test(head || '') && /\bAI\b|PyTorch|TensorFlow|machine learning/.test(short.split(',')[0])) || (/\bsecurity\b/i.test(head || '') && /security|access control/i.test(short)) ? (/\bmodels?\b|PyTorch/.test(short.split(',')[0]) ? 18 : 12) : 0)
+        // A data engineering job wants a pipeline, not an app migration (ElevenLabs).
+        + (/\bdata engineer/i.test(head || '') && /pipeline|data feed|PySpark|Airflow/i.test(short) ? 8 : 0)
         - (builds && /\banalyst\b/i.test(r.title) ? 10 : 0);
       if (hit > 0 && (!best || score > best.score)) best = { score, text: 'At ' + r.co + ', ' + (/^[A-Z][a-z]/.test(short) ? short.charAt(0).toLowerCase() : short.charAt(0)) + short.slice(1) };
     }));
@@ -6104,7 +6131,7 @@ const JF_THEMES = [
     const work = lines.filter((x) => { if (isHeading(x.trim())) { part = x.trim(); return false; } return /EXPERIENCE|EMPLOYMENT|PROJECTS?/i.test(part); }).join('\n');
     const shown = (t) => at(work, t) !== -1 || (/^Kubernetes$/i.test(t) && /\b(?:EKS|AKS|GKE)\b/.test(work));
     const pick = (x, min, max) => { const y = order(x.filter(shown)).slice(0, max); for (const t of x) if (y.length < min && y.indexOf(t) === -1 && shown(t)) y.push(t); return y; };
-    const isTool = (t) => !SUM_LANG.test(t) && /^[A-Za-z]/.test(t) && /[A-Z]/.test(t) && t.split(' ').length <= 3 && !SUM_NOT_TOOL.test(t);
+    const isTool = (t) => !SUM_LANG.test(t) && !/^(?:infrastructure as code|design patterns|data structures|runbooks?|dashboards?|(?!Spring$)[A-Za-z-]+(?:tion|ing|ment|ity|ship|ence|ical|ive|ness))$/i.test(t) && !SUM_AREAS.some((x) => x[0] === t.toLowerCase()) && /^[A-Za-z]/.test(t) && /[A-Z]/.test(t) && t.split(' ').length <= 3 && !SUM_NOT_TOOL.test(t);
     const codeAd = mine.some((t) => SUM_LANG.test(t) && at(ad, t) !== -1) || /\b(?:software|developer|programming|coding|back-?end|front-?end)\b/i.test(ad);
     const langs = pick(mine.filter((t) => SUM_LANG.test(t)), !codeAd ? 0 : /\b(?:data|analyst|analytics|BI|reporting)\b/i.test(head) ? 2 : 3, 5);
     const tools = pick(mine.filter(isTool), 3, 6);
@@ -6115,6 +6142,7 @@ const JF_THEMES = [
     // learning whatever else its ad mentions, and "work with product
     // managers" does not make an engineer one.
     const titleArea = (t) => (/\b(?:AI|artificial intelligence|machine learning|ML)\b/i.test(head) && t === 'machine learning')
+      || (/\bdata engineer/i.test(head) && t === 'data pipelines')
       || (/\bsecurity\b/i.test(head) && t === 'security architecture') ? 12
       // Beside it, the AI work the ad names comes before its reporting
       // ("machine learning and reporting dashboards", 25 Dec 2026).
@@ -6299,7 +6327,25 @@ const JF_THEMES = [
   // requests daily" and the "4 week live test" stayed out with room to
   // spare. The checks run once more on their own result when the first
   // pass changed something; a third pass never adds anything.
+  // SKILLS AS ONE PLAIN LIST (Experian, ElevenLabs, Salesforce, 25 Dec 2026):
+  // tailored from the popup they carry no "Tools: ..." label, every check
+  // below reads labelled rows only, and so the new summary was never written
+  // and no Skills check ran. The list gets a label for the checks and loses
+  // it again after: the page looks as it did.
+  const PLAIN_SKILLS = 'Skills list: ';
   function lastChecks(cv, letter, opts) {
+    let sec = '', plain = false;
+    const lines = String(cv || '').split('\n').map((x) => {
+      if (isHeading(x.trim())) { sec = x.trim(); return x; }
+      if (!SKILLS_HEAD.test(sec) || x.indexOf(':') !== -1 || x.split(',').length < 4) return x;
+      plain = true;
+      return PLAIN_SKILLS + x.trim();
+    });
+    if (!plain) return lastChecksOnRows(cv, letter, opts);
+    const r = lastChecksOnRows(lines.join('\n'), letter, opts);
+    return Object.assign({}, r, { cv: r.cv.split('\n').map((x) => (x.indexOf(PLAIN_SKILLS) === 0 ? x.slice(PLAIN_SKILLS.length) : x)).join('\n') });
+  }
+  function lastChecksOnRows(cv, letter, opts) {
     // The summary is written last, in the room your bullets leave.
     const finish = (r) => {
       const o = opts || {};
@@ -6448,7 +6494,8 @@ const JF_THEMES = [
         if (it.length <= 14 && /^[A-Za-z][\w.+#-]*$/.test(it)) {
           const forms = (posting.match(new RegExp('(?:^|[^A-Za-z0-9])(' + esc(it) + ')(?![A-Za-z0-9])', 'gi')) || [])
             .map((x) => x.replace(/^[^A-Za-z0-9]/, '')).filter((x, k, a) => a.indexOf(x) === k);
-          if (forms.length === 1 && forms[0] !== it && /^[a-z]/.test(forms[0]) && /^[A-Z][a-z]/.test(it)) { changes.push('written as the ad writes it: ' + forms[0]); it = forms[0]; }
+          // (Names like dbt only: "monitoring" in a sentence is no spelling.)
+          if (it !== 'Go' && !/[aeiou]/i.test(it) && forms.length === 1 && forms[0] !== it && /^[a-z]/.test(forms[0]) && /^[A-Z][a-z]/.test(it)) { changes.push('written as the ad writes it: ' + forms[0]); it = forms[0]; }
         }
         if (invented(it)) { changes.push('dropped a skill neither the ad nor your profile names: ' + it); continue; }
         if (employerVoiceOnly(it)) { changes.push('dropped a word the ad says about itself, not about you: ' + it); continue; }

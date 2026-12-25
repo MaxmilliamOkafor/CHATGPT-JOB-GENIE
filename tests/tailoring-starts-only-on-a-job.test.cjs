@@ -58,6 +58,10 @@ const jobs = [
 ];
 for (const u of jobs) t('a job: ' + u, check(u) === true);
 t('any page that says it is a JobPosting', check('https://jobs.smartrecruiters.com/Acme/743999912345678-risk-analyst', LD) === true);
+// SmartRecruiters' real ads carry microdata, not JSON-LD (Experian, 25 Dec 2026).
+const MD = '<div itemscope itemtype="http://schema.org/JobPosting"><h1>Risk Analyst</h1></div>';
+t('a SmartRecruiters ad marked up in the page', check('https://jobs.smartrecruiters.com/Experian/744000161113082', MD) === true);
+t('a results list with every job marked up is not one job', check('https://careers.smartrecruiters.com/Experian', MD + MD) === false);
 t('any page with the application form and a CV upload', check('https://www.oracle.com/some/form', FORM) === true);
 t('Workday\'s own job page markers', check('https://acme.myworkdayjobs.com/External', '<div data-automation-id="jobPostingHeader">Risk Analyst</div>') === true);
 t('a file upload with nothing about a CV is not one', check('https://my.adp.com/documents', '<h1>Documents</h1><input type="file">') === false);

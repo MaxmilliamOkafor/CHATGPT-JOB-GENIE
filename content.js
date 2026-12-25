@@ -3628,7 +3628,7 @@ var JD_MAX_CHARS = 20000;
               await KeywordExclusions.load({ force: true });
             } catch (e) {}
           }
-          if (cvTextOut && CvPolish.jobscanFit) { try { cvTextOut = CvPolish.jobscanFit(cvTextOut, { posting: (jobInfo && jobInfo.description) || '', jobTitle: (jobInfo && jobInfo.title) || '', company: (jobInfo && jobInfo.company) || '', address: p.address || '', excluded: Array.isArray(p.excluded_keywords) ? p.excluded_keywords : undefined }).text; } catch (e) {} }
+          if (cvTextOut && CvPolish.jobscanFit) { try { cvTextOut = CvPolish.jobscanFit(cvTextOut, { posting: (jobInfo && jobInfo.description) || '', jobTitle: (jobInfo && jobInfo.title) || '', company: (jobInfo && jobInfo.company) || '', address: p.address || '', excluded: Array.isArray(p.excluded_keywords) ? p.excluded_keywords : undefined, keepBullets: true, ownSkills: [].concat(p.skills || []).map((s) => (s && s.name) || s).join(', ') }).text; } catch (e) {} }
           if (coverTextOut) {
             const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
             coverTextOut = CvPolish.polishLetter(coverTextOut, { usStyle, name, location: [p.city, p.country].filter(Boolean).join(', '),
@@ -3670,7 +3670,7 @@ var JD_MAX_CHARS = 20000;
             }
             coverTextOut = CvPolish.availabilityLine(coverTextOut, { city: p.city || '', jobCountry: (place && place.country) || '', notice: p.notice_period || p.noticePeriod || '', authorisedFor });
           }
-          const lc = CvPolish.lastChecks(cvTextOut || '', coverTextOut || '', {
+          const lc = CvPolish.lastChecks(cvTextOut || '', coverTextOut || '', { maxWords: 1080,
             posting, company: (jobInfo && jobInfo.company) || '', profileText: profileText.length > 200 ? profileText : '',
             showCertifications: CvPolish.certificationsShown ? CvPolish.certificationsShown(p) : undefined,
             signOff: CvPolish.ownSignOff ? CvPolish.ownSignOff(p.cover_letter || '') : '' });
@@ -4448,6 +4448,11 @@ var JD_MAX_CHARS = 20000;
       for (const el of document.querySelectorAll('script[type="application/ld+json"]')) {
         if (/"@type"\s*:\s*\[?\s*"JobPosting"/i.test(el.textContent || '')) return true;
       }
+      // SmartRecruiters marks its ad up in the page itself, not in JSON-LD, and
+      // its address says nothing ("/Experian/744000161113082"): no ad there was
+      // ever tailored on opening (Experian, 25 Dec 2026). One posting only: a
+      // results list marks up every job on it.
+      if (document.querySelectorAll('[itemtype*="schema.org/JobPosting" i]').length === 1) return true;
       if (isWorkdayHost() && (isWorkdayJobPage() || isWorkdayMyExperiencePage() || isWorkdayCreateAccountPage())) return true;
       if (hasUploadFields() && /\b(?:resume|résumé|cv|curriculum vitae|cover letter)\b/i.test((document.body && (document.body.innerText || document.body.textContent) || '').slice(0, 60000))) return true;
       if (JOB_ADDRESS.test(location.pathname + location.search) && document.querySelector('h1, h2, [role="heading"]')) return true;

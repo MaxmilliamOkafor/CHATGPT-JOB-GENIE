@@ -220,7 +220,7 @@
     const p = profile || {};
     const parts = [];
     (p.professional_experience || []).forEach((e) => { parts.push(e.title || '', e.company || ''); (e.bullets || []).forEach((b) => parts.push(cleanBullet(b))); });
-    (p.relevant_projects || []).forEach((x) => parts.push(typeof x === 'string' ? x : [x.name, x.description, (x.technologies || []).join(', '), (x.bullets || []).join(' ')].join(' ')));
+    [].concat(p.relevant_projects || []).filter(Boolean).forEach((x) => parts.push(typeof x === 'string' ? x : [x.name, x.description, [].concat(x.technologies || []).join(', '), [].concat(x.bullets || []).join(' ')].join(' ')));
     parts.push(skillNames(p).join(', '));
     (p.certifications || []).forEach((c) => parts.push(typeof c === 'string' ? c : c.name || ''));
     if (!parts.join('').trim()) parts.push(String(cvText || ''));

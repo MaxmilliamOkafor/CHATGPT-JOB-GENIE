@@ -1844,7 +1844,7 @@ class ATSTailor {
         // The headline is the ad's title alone, as the hosted step writes it (18 Dec 2026):
         // no tools appended ("Senior Data Scientist – SQL & Python").
         // 95-100% on Jobscan (Max, 17 Dec 2026): the ad's title opens the summary, the ad's words as often as it uses them, under 1,000 words.
-        if (g.cv && CvPolish.jobscanFit) { try { const pf = this._cachedProfile || this.profileInfo || {}; g.cv = CvPolish.jobscanFit(g.cv, { posting: jdText || '', jobTitle: (this.currentJob && this.currentJob.title) || '', company: this._employerName(), address: pf.address || '', excluded: Array.isArray(pf.excluded_keywords) ? pf.excluded_keywords : undefined }).text; } catch (e) {} }
+        if (g.cv && CvPolish.jobscanFit) { try { const pf = this._cachedProfile || this.profileInfo || {}; g.cv = CvPolish.jobscanFit(g.cv, { posting: jdText || '', jobTitle: (this.currentJob && this.currentJob.title) || '', company: this._employerName(), address: pf.address || '', excluded: Array.isArray(pf.excluded_keywords) ? pf.excluded_keywords : undefined, keepBullets: true, ownSkills: [].concat(pf.skills || []).map((s) => (s && s.name) || s).join(', ') }).text; } catch (e) {} }
         if (g.coverLetter) {
           const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
           const loc = [p.city, p.country].filter(Boolean).join(', ') || p.location || '';
@@ -1897,7 +1897,7 @@ class ATSTailor {
             const jdT = job.description || job.jdText || '';
             try { if (CvPolish.adPhrases) g.cv = CvPolish.adPhrases(g.cv, { posting: jdT, company: this._employerName() }).text; } catch (e) {}
             try { if (AiApplyFormat.keepSections) g.cv = AiApplyFormat.keepSections(g.cv, typeof p.base_cv === 'string' ? p.base_cv : ''); } catch (e) {}
-            try { if (CvPolish.jobscanFit) g.cv = CvPolish.jobscanFit(g.cv, { posting: jdT, jobTitle: job.title || '', company: this._employerName(), address: p.address || '', excluded: Array.isArray(p.excluded_keywords) ? p.excluded_keywords : undefined }).text; } catch (e) { console.warn('[ATS Tailor] jobscanFit skipped:', e && e.message); }
+            try { if (CvPolish.jobscanFit) g.cv = CvPolish.jobscanFit(g.cv, { posting: jdT, jobTitle: job.title || '', company: this._employerName(), address: p.address || '', excluded: Array.isArray(p.excluded_keywords) ? p.excluded_keywords : undefined, keepBullets: true, ownSkills: [].concat(p.skills || []).map((s) => (s && s.name) || s).join(', ') }).text; } catch (e) { console.warn('[ATS Tailor] jobscanFit skipped:', e && e.message); }
             g.engineCv = g.cv;
           }
           try {
@@ -1933,7 +1933,8 @@ class ATSTailor {
         // your profile says, your own sign-off.
         if (CvPolish.lastChecks && (g.cv || g.coverLetter)) {
           try {
-            const lc = CvPolish.lastChecks(g.cv || '', g.coverLetter || '', {
+            // Every bullet stays, so the summary's result and degree have room too.
+            const lc = CvPolish.lastChecks(g.cv || '', g.coverLetter || '', { maxWords: 1080,
               posting: jdText, company: this._employerName(), profileText: profileText.length > 200 ? profileText : '',
               showCertifications: CvPolish.certificationsShown ? CvPolish.certificationsShown(p) : undefined,
               signOff: CvPolish.ownSignOff ? CvPolish.ownSignOff(p.cover_letter || '') : '' });
@@ -7529,7 +7530,9 @@ class ATSTailor {
     // "Application submitted" emails says "apply" and "skills" too.
     const CUES = [/responsibilit/i, /requirement|qualification/i, /what you(?:'ll| will)? (?:do|bring|need)/i, /about the (?:role|job|position)/i,
       /you (?:have|bring|will)\b/i, /experience (?:with|in|of)/i, /\bskills\b/i, /\bapply\b/i, /salary|compensation|benefits/i, /full[- ]time|part[- ]time|contract|remote|hybrid|on-?site/i];
-    return CUES.filter((re) => re.test(d)).length >= 3;
+    // The page's own JobPosting data is the proof; one sign beside it is
+    // enough (Zopa on Lever, 25 Dec 2026, read "No job detected").
+    return CUES.filter((re) => re.test(d)).length >= (job.hasJobPostingData ? 1 : 3);
   }
 
   /** A heading a job could have: short, words not run together. */
@@ -14869,7 +14872,16 @@ function extractJobInfoFromPageInjected() {
     else if (!result.title && /(?:^|\.)lever\.co$/i.test(host)) {
       result.title = getText('.posting-headline h2', '.posting-header h2', '[data-qa="posting-name"]', 'h2');
       result.location = result.location || locText('.posting-categories .location', '.posting-category.location', '.sort-by-location');
-      result.description = result.description || getText('[data-qa="job-description"]', '.posting-page .content .section-wrapper', '.posting-page .content');
+      // Only the introduction is [data-qa="job-description"]; "What you'll do"
+      // and "What you'll have" are sections of their own after it (Octopus
+      // Energy, 25 Dec 2026: 2,482 of 6,700 characters read, no requirement
+      // among them, so the ad was "No job detected" or tailored to its intro).
+      if (!result.description) {
+        result.description = Array.from(document.querySelectorAll('[data-qa="job-description"], [data-qa="closing-description"], .section'))
+          .filter((e) => (e.matches('[data-qa="job-description"], [data-qa="closing-description"]') || e.querySelector('[data-qa="posting-requirements"], .posting-requirements')) && !e.querySelector('[data-qa="job-description"]'))
+          .map((e) => (e.innerText || e.textContent || '').trim()).filter(Boolean).join('\n\n');
+      }
+      result.description = result.description || getText('.posting-page .content .section-wrapper', '.posting-page .content');
     }
     // --- Greenhouse ---
     else if (!result.title && host.includes('greenhouse')) {
