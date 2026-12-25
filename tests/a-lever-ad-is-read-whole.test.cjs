@@ -1,7 +1,7 @@
 // Octopus Energy on Lever, 25 Dec 2026: only the introduction was read, not
 // "What you'll have", so its requirements never reached the CV.
 const fs = require('fs'), path = require('path'), R = path.join(__dirname, '..');
-const { JSDOM } = require((process.env.D || path.join(R, 'node_modules')) + '/jsdom');
+const { JSDOM } = require('jsdom');
 const test = require('node:test'), assert = require('node:assert');
 const src = fs.readFileSync(path.join(R, 'popup.js'), 'utf8').replace(/\r/g, '');
 const grab = (a) => { const i = src.indexOf(a); return src.slice(i, src.indexOf('\n}\n', i) + 3); };

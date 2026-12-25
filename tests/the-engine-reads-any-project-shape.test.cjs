@@ -1,7 +1,7 @@
 // A project whose technologies were plain text stopped the tailoring engine
 // ("join is not a function"); the backup route then cut bullets (25 Dec 2026).
 const fs = require('fs'), path = require('path'), R = path.join(__dirname, '..');
-const { JSDOM } = require((process.env.D || path.join(R, 'node_modules')) + '/jsdom');
+const { JSDOM } = require('jsdom');
 const test = require('node:test'), assert = require('node:assert');
 const w = new JSDOM('', { runScripts: 'outside-only', url: 'https://x.test/' }).window;
 for (const f of ['jd-keywords.js', 'aiapply-keywords.js', 'job-match.js', 'aiapply-engine.js']) if (fs.existsSync(path.join(R, f))) w.eval(fs.readFileSync(path.join(R, f), 'utf8'));
