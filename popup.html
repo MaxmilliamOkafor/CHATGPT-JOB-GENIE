@@ -164,6 +164,15 @@
           placeholder="Company or topics: your reason, one per line. For example:&#10;Octopus Energy: I drive an electric car and use your chargers.&#10;health, patients: I want my work to help patients."></textarea>
         <p class="setting-help">Only true reasons, in your own words. A company’s own line goes in its letter. A topic line is used when the job ad is about that topic. No match, no reason added.</p>
 
+        <div class="setting-row real-work-setting">
+          <label class="toggle-label" for="realWork">
+            More of your real work
+          </label>
+        </div>
+        <textarea id="realWork" class="fu-textarea" rows="5" spellcheck="true"
+          placeholder="Company: what you did and what it improved, one per line. For example:&#10;Acme: Built billing reports in dbt and Snowflake, cutting month-end close by 2 days."></textarea>
+        <p class="setting-help" id="realWorkHelp">True work your CV does not mention. A line joins that job on your CV when the job ad asks for a skill in it.</p>
+
         <!-- Screening answers: the questions only you can answer, set once -->
         <div class="setting-row screening-answers-setting">
           <span class="toggle-label">
@@ -671,6 +680,20 @@
         <p id="jobCompany" class="job-company"></p>
         <p id="jobLocation" class="job-location"></p>
         <span id="noJobBadge" class="no-job-badge hidden">No job detected</span>
+        <div id="jobCheck" class="job-check hidden" aria-live="polite">
+          <p id="jobCheckHead" class="job-check-head"></p>
+          <p id="jobCheckStops" class="setting-help"></p>
+          <p id="jobCheckGaps" class="setting-help"></p>
+          <div id="jobCheckChips" class="job-check-chips"></div>
+          <div id="jobCheckForm" class="hidden">
+            <label class="toggle-label" for="jobCheckCompany">Where did you use it?</label>
+            <select id="jobCheckCompany" class="fu-select"></select>
+            <label class="toggle-label" for="jobCheckText">What you did and what it improved</label>
+            <textarea id="jobCheckText" class="fu-textarea" rows="3" spellcheck="true"></textarea>
+            <p id="jobCheckSaid" class="setting-help">Only write what is true. An interviewer will ask about it.</p>
+            <button id="jobCheckSave" class="btn btn-outline" type="button">Add to my work</button>
+          </div>
+        </div>
       </div>
 
       <aside class="ats-guidance"><strong>Application quality first</strong><p>Use relevant skills you can demonstrate. Keep a simple, text-based CV and follow the employer’s file requirements. Keyword coverage is a guide, not an ATS score or hiring prediction.</p></aside>
@@ -1337,6 +1360,7 @@
   <script src="application-confirmed.js"></script>
   <script src="followup-runner.js"></script>
   <script src="letter-story.js"></script>
+  <script src="real-work.js"></script>
   <script src="posting-check.js"></script>
   <script src="shared-inboxes.js"></script>
   <script src="warm-contacts.js"></script>

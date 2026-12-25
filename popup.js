@@ -1047,6 +1047,30 @@ class ATSTailor {
         wt = setTimeout(() => chrome.storage.local.set({ jg_why_company: whyBox.value }), 400);
       });
     }
+    // More of your real work: true lines that join the job they name.
+    const workBox = document.getElementById('realWork');
+    if (workBox) {
+      const showWork = (v) => { workBox.value = v; this._realWork = v; try { this.showJobCheck(); } catch (e) {} };
+      chrome.storage.local.get(['jg_real_work'], (r) => showWork((r && r.jg_real_work) || ''));
+      let rt = null;
+      workBox.addEventListener('input', () => {
+        this._realWork = workBox.value;
+        clearTimeout(rt);
+        rt = setTimeout(() => { chrome.storage.local.set({ jg_real_work: workBox.value }); try { this.showJobCheck(); } catch (e) {} }, 400);
+      });
+      document.getElementById('jobCheckSave')?.addEventListener('click', () => {
+        const co = document.getElementById('jobCheckCompany').value, tx = document.getElementById('jobCheckText');
+        const line = co + ': ' + tx.value.replace(/\s+/g, ' ').trim();
+        const said = document.getElementById('jobCheckSaid');
+        if (!RealWork.parse(line).length) { said.textContent = 'Write one full sentence, at least 20 letters.'; return; }
+        const next = (workBox.value.trim() ? workBox.value.trim() + '\n' : '') + line;
+        chrome.storage.local.set({ jg_real_work: next });
+        tx.value = '';
+        document.getElementById('jobCheckForm').classList.add('hidden');
+        showWork(next);
+        this.showToast('Added under ' + co + '. It goes in your CV for jobs that ask for it. Tailor again to use it here.', 'success');
+      });
+    }
     // Screening answers (25 Nov): the questions only you can answer, set
     // once, kept in ua_profile, which sits on top of the website profile.
     const screening = document.getElementById('screeningAnswers');
@@ -1945,6 +1969,7 @@ class ATSTailor {
         // your profile says, your own sign-off.
         if (CvPolish.lastChecks && (g.cv || g.coverLetter)) {
           try {
+            if (g.cv && typeof RealWork !== 'undefined' && this._realWork) g.cv = RealWork.ensure(g.cv, this._realWork, jdText);
             // Every bullet stays, so the summary's result and degree have room too.
             const lc = CvPolish.lastChecks(g.cv || '', g.coverLetter || '', { maxWords: 1080,
               posting: jdText, company: this._employerName(), why: this._whyCompany || '', profileText: profileText.length > 200 ? profileText : '',
@@ -6976,6 +7001,47 @@ class ATSTailor {
     return { pct, level, hit, total, missing: (r.missingKeywords || []).slice(0, 3) };
   }
 
+  // BEFORE YOU TAILOR: what this ad asks for, what your jobs already prove,
+  // and what no wording gets past (real-work.js). It never stops you.
+  async showJobCheck() {
+    const box = document.getElementById('jobCheck');
+    if (!box || typeof RealWork === 'undefined') return;
+    const job = this.currentJob || {};
+    const st = (await new Promise((r) => chrome.storage.local.get(['ats_profile', 'jg_real_work'], r))) || {};
+    const prof = st.ats_profile || this._cachedProfile || {};
+    let c = null;
+    try { c = job.title ? RealWork.read([job.description, job.jdText].filter(Boolean)[0] || '', prof, job, st.jg_real_work || '') : null; } catch (e) { c = null; }
+    if (job !== (this.currentJob || {}) && this.currentJob) return;
+    box.classList.toggle('hidden', !c);
+    if (!c) return;
+    const set = (id, t) => { const el = document.getElementById(id); el.textContent = t; el.classList.toggle('hidden', !t); };
+    const NAME = { strong: 'Strong match', fair: 'Fair match', weak: 'Weak match', 'long shot': 'Long shot', unclear: 'The ad names few skills' };
+    box.dataset.level = c.level;
+    set('jobCheckHead', c.level === 'weak' && c.missing.length ? NAME.weak + ': it relies on ' + c.missing.slice(0, 2).join(' and ')
+      : NAME[c.level] + (c.asked ? ': your jobs show ' + c.proved.length + ' of the ' + c.asked + ' skills it names' : ''));
+    set('jobCheckStops', c.stops.concat(c.notes).map((s) => 'This job ' + s + '.').join(' '));
+    set('jobCheckGaps', c.missing.length ? 'Not shown in any of your jobs. Used one? Tap it and add one true line.' : '');
+    const chips = document.getElementById('jobCheckChips');
+    chips.textContent = '';
+    const form = document.getElementById('jobCheckForm');
+    const jobs = [].concat(prof.professional_experience || []).map((e) => String((e && (e.company || e.companyName)) || '').trim()).filter((x, i, a) => x && a.indexOf(x) === i);
+    c.missing.slice(0, 8).forEach((name) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'job-check-chip'; b.textContent = '+ ' + name;
+      b.addEventListener('click', () => {
+        const sel = document.getElementById('jobCheckCompany');
+        sel.textContent = '';
+        jobs.forEach((x) => { const o = document.createElement('option'); o.value = x; o.textContent = x; sel.appendChild(o); });
+        const tx = document.getElementById('jobCheckText');
+        tx.placeholder = 'For example: Used ' + name + ' to ..., which ...';
+        form.classList.remove('hidden');
+        tx.focus();
+      });
+      chips.appendChild(b);
+    });
+    if (!c.missing.length) form.classList.add('hidden');
+  }
+
   showJobFit(canonical) {
     const el = document.getElementById('jobFitLine');
     if (!el) return;
@@ -7960,6 +8026,7 @@ class ATSTailor {
   updateJobDisplay() {
     // The follow-up line follows the job on screen.
     try { if (this._renderFollowupStatus) this._renderFollowupStatus().catch(() => {}); } catch (e) {}
+    try { if (this.showJobCheck) this.showJobCheck().catch(() => {}); } catch (e) {}
     const titleEl = document.getElementById('jobTitle');
     const companyEl = document.getElementById('jobCompany');
     const locationEl = document.getElementById('jobLocation');
@@ -10641,7 +10708,13 @@ class ATSTailor {
       }
 
       const profileRows = await profileRes.json();
-      const p = profileRows?.[0] || {};
+      let p = profileRows?.[0] || {};
+      const savedProfile = p;
+      // Your own extra lines, under the job each names (real-work.js).
+      try {
+        this._realWork = String(((await new Promise((res) => chrome.storage.local.get(['jg_real_work'], res))) || {}).jg_real_work || '');
+        if (typeof RealWork !== 'undefined' && this._realWork) p = RealWork.addTo(p, this._realWork, String(this.currentJob.description || ''));
+      } catch (e) { console.warn('[ATS Tailor] extra work lines skipped:', e && e.message); }
       // The profile as it is now, for every check on this job's documents.
       this._freshProfile = p;
       const exp0 = Array.isArray(p.professional_experience) ? p.professional_experience : [];
@@ -10671,7 +10744,7 @@ class ATSTailor {
       // storage, and it was only stored when a CV file had been uploaded:
       // without one the note was signed with the login email alone.
       if (p && (p.first_name || p.email)) {
-        try { await chrome.storage.local.set({ ats_profile: ATSTailor.withoutSecrets(p) }); } catch (e) {}
+        try { await chrome.storage.local.set({ ats_profile: ATSTailor.withoutSecrets(savedProfile) }); } catch (e) {}
       }
       const rawCity = String(p.city || '').split('|')[0].trim();
       const rawCountry = String(p.country || '').trim();

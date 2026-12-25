@@ -3408,6 +3408,11 @@ var JD_MAX_CHARS = 20000;
           CacheManager.setCachedProfile(session.user.id, p);
         }
       }
+      // Your own extra lines (real-work.js), used once the ad is read.
+      let realWork = '';
+      try {
+        realWork = String(((await new Promise((res) => chrome.storage.local.get(['jg_real_work'], res))) || {}).jg_real_work || '');
+      } catch (e) {}
 
       // CACHE INTEGRATION: Check for cached JD result
       let jobInfo = null;
@@ -3448,6 +3453,7 @@ var JD_MAX_CHARS = 20000;
       } catch (e) {}
       console.log('[ATS Tailor] Job detected:', jobInfo.title, 'at', jobInfo.company);
       updateBanner(`Tailoring for ${jobInfo.title}…`, 'working');
+      try { if (typeof RealWork !== 'undefined' && realWork) p = RealWork.addTo(p, realWork, String(jobInfo.description || '')); } catch (e) {}
 
       // The story the cover letter opens with (Settings > My stories).
       let openingStory = null;
@@ -3681,6 +3687,7 @@ var JD_MAX_CHARS = 20000;
             }
             coverTextOut = CvPolish.availabilityLine(coverTextOut, { city: p.city || '', jobCountry: (place && place.country) || '', notice: p.notice_period || p.noticePeriod || '', authorisedFor });
           }
+          if (cvTextOut && typeof RealWork !== 'undefined' && realWork) cvTextOut = RealWork.ensure(cvTextOut, realWork, posting);
           const lc = CvPolish.lastChecks(cvTextOut || '', coverTextOut || '', { maxWords: 1080,
             posting, company: (jobInfo && jobInfo.company) || '', why: whyCompany, profileText: profileText.length > 200 ? profileText : '',
             showCertifications: CvPolish.certificationsShown ? CvPolish.certificationsShown(p) : undefined,

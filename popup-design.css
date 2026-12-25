@@ -849,3 +849,14 @@ html body #jgAtsAccount > h3 ~ h3 { margin-top: 28px !important; }
 html body .history-item.jg-current .history-item-score::before { display: inline-block !important; margin: 0 6px 0 0 !important; padding: 1px 6px; border-radius: 5px; background: var(--d-acc-soft); vertical-align: 1px; }
 html body #documentsCard .btn, html body #copyPreview, html body #documentsCard .fu-btn { height: 34px !important; min-height: 34px !important; }
 html body .preview-content-wrapper + .jg-hint, html body .jg-hint { margin-top: 12px !important; }
+/* The job check, before tailoring */
+html body .job-check { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--d-line-2); }
+html body .job-check.hidden, html body .job-check .hidden { display: none !important; }
+html body .job-check-head { margin: 0 !important; font-weight: 600; font-size: 13px !important; color: var(--d-t1, #fff) !important; }
+html body .job-check-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+html body .job-check-chip { border: 1px solid var(--d-line-2); background: transparent; color: inherit; border-radius: 7px; padding: 5px 9px; font: inherit; font-size: 12px; cursor: pointer; }
+html body .job-check-chip:hover, html body .job-check-chip:focus-visible { background: var(--d-acc-soft); }
+html body #jobCheckForm { margin-top: 12px; }
+html body #jobCheckForm .toggle-label { display: block; margin: 10px 0 5px; }
+html body #jobCheckForm select, html body #jobCheckForm textarea { width: 100%; }
+html body #jobCheckSave { margin-top: 10px; }
