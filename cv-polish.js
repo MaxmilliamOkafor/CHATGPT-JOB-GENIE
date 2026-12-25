@@ -5920,7 +5920,10 @@ const JF_THEMES = [
       if (/^(?:PROFESSIONAL EXPERIENCE|WORK EXPERIENCE|EXPERIENCE|EMPLOYMENT(?: HISTORY)?)$/i.test(t)) { on = true; head = []; cur = null; continue; }
       if (!on || !t) continue;
       if (isHeading(t)) break;
-      if (!BULLET.test(x)) { if (cur) { head = []; cur = null; } head.push(x); continue; }
+      if (!BULLET.test(x)) {
+        // A sentence is never an employer or a title.
+        if (t.length > 90 && /[.a-z]$/.test(t) && !/\s\|\s|\t/.test(x) && !dated.test(t)) continue;
+        if (cur) { head = []; cur = null; } head.push(x); continue; }
       if (!cur) {
         const hs = head.map((h) => h.replace(dated, '')).filter((h) => h.trim());
         const bar = hs.find((h) => /\s\|\s/.test(h));
@@ -5951,6 +5954,16 @@ const JF_THEMES = [
     const m = /^(.*,\s+[a-z]+ing\b.*?)(?:,\s+and\s+(?:cut|reduced|improved|increased|saved|ended|raised)|,?\s+and\s+(?:cutting|reducing|saving|improving|increasing|removing|ending|raising))\b([^.]*)\.$/.exec(String(s).trim());
     return m && m[1].split(/\s+/).length >= 12 && !/\d|[A-Z]/.test(m[2]) ? m[1] + '.' : s;
   }
+  // One point, said once: the aside in the middle goes, the work and what
+  // came of it stay, in your words. The bullet itself keeps all of it.
+  const ASIDE = '(?:wrote|introduced|authored|added|built|created|documented|developed)';
+  function onePoint(s) {
+    const t = String(s)
+      .replace(/^([^,]{25,}), including [^,]+, (?=which |and )/, '$1, ')
+      .replace(new RegExp('^([^,]{25,}?) and ' + ASIDE + ' [^,]+, (?=(?:taking|cutting|reducing|moving|bringing|saving)\\b)'), '$1, ')
+      .replace(new RegExp('^([^,]{25,}), ' + ASIDE + ' [^,]+, and (?=(?:led|cut|closed|reduced)\\b)'), '$1 and ');
+    return t.split(/\s+/).length >= 12 ? t : s;
+  }
   // Your bullet that fits this ad best, its first result only.
   function bestProof(roles, ad, said, longest, about) {
     // What the ad says more than once is what it is about.
@@ -5962,12 +5975,15 @@ const JF_THEMES = [
     roles.forEach((r, ri) => r.bullets.forEach((b, bi) => {
       if (!r.co || (ri === 0 && bi === 0) || said.some((s) => copied(b, s) > 0.6) || /\.\s+[A-Z]/.test(b)) return;
       if (!/^(?:[A-Z][a-z]+ed|Built|Rebuilt|Led|Cut|Rewrote|Held|Set|Ran|Wrote|Won|Grew)\b/.test(b)) return;
-      const short = firstResult(b.replace(/[.;\s]+$/, '').replace(/\s*\([^)]*,[^)]*\)$/, '') + '.');
+      const first1 = firstResult(b.replace(/[.;\s]+$/, '').replace(/\s*\([^)]*,[^)]*\)$/, '') + '.');
+    const short = about ? onePoint(first1) : first1;
       if (short.split(/\s+/).length > longest) return;
       const hit = Array.from(new Set(_rrWords(short).filter((w) => !PLAIN.test(w)).map(one))).filter((w) => adw.has(w) && !PLAIN.test(w)).reduce((n, w) => n + Math.min(3, adw.get(w)), 0);
-      const score = hit + (/\d/.test(short) ? 3 : 0) - (/^(?:Mentored|Trained|Chaired|Presented|Attended)\b/.test(short) ? 4 : 0) - ri * 0.5 - (about && short.split(/\s+/).length > 30 ? 2 : 0)
+      const score = hit + (/\d/.test(short) ? 3 : 0) - (/^(?:Mentored|Trained|Chaired|Presented|Attended)\b/.test(short) ? 4 : 0) - ri * 0.5 - (about && short.split(/\s+/).length > 32 ? 6 : 0)
+        // A number that measures something: "47 services in 11 months", "to 3".
+        + (about && /\b(?:from|to|in|by|every|under)\s+(?:a release every\s+)?\d|\d+\s*%|\d[\d,.]*[kmb]?\s+(?:services|users|requests|hours|days|weeks|months)/i.test(short) ? 3 : 0)
         // It shows one of the skill areas the summary has just named.
-        + (about || []).reduce((n, re, k) => n + (re.test(short) ? (k === 0 ? 5 : 3) : 0), 0);
+        + (about || []).reduce((n, re, k) => n + (re.test(short) ? ([8, 4, 2, 1, 1][k] || 0) : 0), 0);
       if (hit > 0 && (!best || score > best.score)) best = { score, text: 'At ' + r.co + ', ' + (/^[A-Z][a-z]/.test(short) ? short.charAt(0).toLowerCase() : short.charAt(0)) + short.slice(1) };
     }));
     return best;
@@ -5986,20 +6002,20 @@ const JF_THEMES = [
     ['distributed systems', /distributed (?:systems?|computing)|large-scale|high-scale|at scale/gi, /distributed systems?|micro-?services|billions of requests/i],
     ['cloud infrastructure', /\bcloud\b|\bAWS\b|\bAzure\b|\bGCP\b|infrastructure/gi, /\bAWS\b|\bAzure\b|Terraform/],
     ['CI/CD', /CI\/CD|continuous (?:integration|delivery|deployment)|deployment pipelines?/gi, /CI\/CD|GitHub Actions|Jenkins/],
-    ['on-call and incident response', /on-?call|incident|production support|tier-?0/gi, /on-?call|incident response/i],
-    ['monitoring and reliability', /monitoring|observability|reliability|\bSLOs?\b/gi, /Prometheus|Grafana|Datadog|monitoring/i],
+    ['incident response', /on-?call|incident|production support|tier-?0/gi, /on-?call|incident response/i],
+    ['production monitoring', /monitoring|observability|reliability|\bSLOs?\b/gi, /Prometheus|Grafana|Datadog|monitoring/i],
     ['machine learning', /machine learning|\bML\b|\bAI models?\b|deep learning/gi, /PyTorch|TensorFlow|machine learning|AI model/i],
     ['large language models', /\bLLMs?\b|language models?|generative AI|\bRAG\b/gi, /\bLLMs?\b|language model/i],
     ['natural language processing', /\bNLP\b|natural language/gi, /\bNLP\b|natural language processing/i],
     ['data pipelines', /data pipelines?|\bETL\b|\bELT\b|data engineering|data warehous/gi, /PySpark|Airflow|\bETL\b|data pipelines?/i],
     ['data analysis', /data analy|analytics|analy[sz]e data|analytical/gi, /\banalys[ie]s\b|\banalyst\b/i],
-    ['dashboards and reporting', /dashboards?|reporting|business intelligence|data visuali[sz]ation/gi, /Power BI|Tableau|dashboard|reporting/i],
+    ['reporting dashboards', /dashboards?|reporting|business intelligence|data visuali[sz]ation/gi, /Power BI|Tableau|dashboard|reporting/i],
     ['credit risk analysis', /credit risk|\brisk (?:analysis|management|model)/gi, /credit risk/i],
     ['regulatory reporting', /regulat(?:ory|ion)/gi, /regulatory/i],
     ['security architecture', /security architect|information security|cyber ?security|access control|ISO 27001/gi, /security architecture|access control/i],
     ['solution architecture', /solutions? (?:architect|design)|architecture/gi, /solutions? architect|architecture/i],
     ['technical pre-sales', /\bpre-?sales\b|\bsales\b|\bproposals?\b|\bRFPs?\b|\bdemos?\b/gi, /pre-?sales/i],
-    ['client and stakeholder work', /\bclients?\b|customer-facing|stakeholders?/gi, /\bclients?\b|\bstakeholders?\b/i],
+    ['stakeholder management', /\bclients?\b|customer-facing|stakeholders?/gi, /\bclients?\b|\bstakeholders?\b/i],
     ['web front ends', /front-?end|user interfaces?|web applications?/gi, /\bReact\b|front-?end/i],
     ['product management', /product (?:management|roadmap|owner|strategy)|roadmaps?/gi, /product manager|product owner/i],
     ['automated testing', /test automation|automated test\w*|unit test\w*/gi, /pytest|automated test/i],
@@ -6008,7 +6024,7 @@ const JF_THEMES = [
   ];
   const SUM_LANG = /^(?:Python|Java|Go|Golang|SQL|C|C\+\+|C#|TypeScript|JavaScript|Scala|Kotlin|Ruby|Rust|PHP|Swift|R|Bash|Perl|MATLAB|Dart|Elixir)$/;
   const SUM_NOT_TOOL = /^(?:agile.*|scrum|saas|paas|iaas|rest(?:ful)?(?: apis?)?|apis?|etl|elt|nlp|ci\/cd|micro-?services|cloud.*|public cloud|ai\b.*|ml|machine learning|deep learning|llms?.*|crm|html|css|.*\b(?:skills?|systems?|infrastructure|structures|patterns|algorithms|management|communication|development|security|analysis|analytics|design|testing|automation|orchestration|success|services?|networking|engineering|monitoring|modell?ing|visuali[sz]ation|warehousing|delivery|reporting))$/i;
-  const listAnd = (x) => (x.length > 2 && x.some((t) => / and /.test(t)) ? x.slice(0, -1).join(', ') + ', and ' + x[x.length - 1] : x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0] || '');
+  const listAnd = (x) => (x.length > 1 && x.some((t) => / and /.test(t)) ? x.slice(0, -1).join(', ') + ', and ' + x[x.length - 1] : x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0] || '');
   function degreeWords(lines) {
     const st = lines.findIndex((x) => /^EDUCATION\b/i.test(x.trim()));
     if (st === -1) return '';
@@ -6035,6 +6051,8 @@ const JF_THEMES = [
     const yr = /\b(\d{1,2})\+ years/.exec(lines[si + 1] || '');
     if (!yr) return '';
     const bul = roles.reduce((x, r) => x.concat(r.bullets), []).join('\n');
+    // The job, as the headline prints it: what it names comes first.
+    const head = lines.slice(1, Math.max(1, si)).map((x) => x.trim()).find((x) => x && !/[@|]|\d{4}|https?:|\.com|\+\d/.test(x) && x.length <= 70) || '';
     // Your skills as the CV lists them (spoken languages are another section).
     const items = []; let sec = '';
     lines.forEach((x) => {
@@ -6055,38 +6073,52 @@ const JF_THEMES = [
     const pick = (x, min, max) => { const y = order(x.filter(shown)).slice(0, max); for (const t of x) if (y.length < min && y.indexOf(t) === -1 && shown(t)) y.push(t); return y; };
     const isTool = (t) => !SUM_LANG.test(t) && /^[A-Za-z]/.test(t) && /[A-Z]/.test(t) && t.split(' ').length <= 3 && !SUM_NOT_TOOL.test(t);
     const codeAd = mine.some((t) => SUM_LANG.test(t) && at(ad, t) !== -1) || /\b(?:software|developer|programming|coding|back-?end|front-?end)\b/i.test(ad);
-    const langs = pick(mine.filter((t) => SUM_LANG.test(t)), codeAd ? 3 : 0, 5);
+    const langs = pick(mine.filter((t) => SUM_LANG.test(t)), !codeAd ? 0 : /\b(?:data|analyst|analytics|BI|reporting)\b/i.test(head) ? 2 : 3, 5);
     const tools = pick(mine.filter(isTool), 3, 6);
     if (langs.length + tools.length < 3) return '';
     const own = [bul, items.join('\n'), roles.map((r) => r.title).join('\n')].join('\n');
-    // The job, as the headline prints it: what it names comes first.
-    const head = lines.slice(1, Math.max(1, si)).map((x) => x.trim()).find((x) => x && !/[@|]|\d{4}|https?:|\.com|\+\d/.test(x) && x.length <= 70) || '';
-    const top = SUM_AREAS.map((x, n) => ({ t: x[0], n, hit: x[2].test(own) ? (ad.match(x[1]) || []).length + 4 * (head.match(x[1]) || []).length : 0 }))
-      .filter((x) => x.hit).sort((p, q) => q.hit - p.hit || p.n - q.n).slice(0, 3);
+    const top = SUM_AREAS.map((x, n) => ({ t: x[0], n, hit: x[2].test(own) ? (ad.match(x[1]) || []).length + 4 * (head.match(x[1]) || []).length
+        + (x[0] === 'technical pre-sales' && /\b(?:sales|account|pre-?sales)\b/i.test(head) ? 8 : 0) : 0 }))
+      .filter((x) => x.hit).sort((p, q) => q.hit - p.hit || p.n - q.n).slice(0, 5);
     const about = top.map((x) => SUM_AREAS[x.n][2]);
-    const areas = top.map((x) => x.t);
     const code = roles.some((r) => /\b(?:engineer|developer|programmer|architect)\b/i.test(r.title));
     const known = roles.find((r) => knownTitle(r.title));
     const who = code ? 'Developer' : known ? known.title : '';
     if (!who) return '';
-    // Years across the kinds of work your job titles show, the ad's kind
-    // first: never "7+ years in backend" when some of them were in data.
-    const KINDS = [['software', /\b(?:engineer|developer|programmer)\b/i, /software|develop|back-?end|front-?end|\bAPIs?\b/gi], ['cloud', /\b(?:architect|cloud|devops|platform)\b/i, /cloud|\bAWS\b|Azure|infrastructure|devops/gi],
-      ['data', /\b(?:analyst|data|analytics)\b/i, /\bdata\b|analy|reporting|dashboard/gi], ['product', /\bproduct\b/i, /product manage|product owner|roadmap/gi]];
-    const kinds = KINDS.filter((k) => roles.some((r) => k[1].test(r.title)) && (k[0] !== 'product' || k[2].test(ad)))
-      .map((k, n) => [k[0], (ad.match(k[2]) || []).length, n]).sort((p, q) => q[1] - p[1] || p[2] - q[2]).map((k) => k[0]).slice(0, 3);
+    // "Best X: data, cloud and AI" (25 Dec 2026): what "Developer" alone
+    // leaves out. Each only when a job held, or the degree, shows it; the
+    // job's own field comes first.
+    const eduAt = lines.findIndex((x) => /^EDUCATION\b/i.test(x.trim()));
+    const edu = eduAt === -1 ? '' : lines.slice(eduAt, eduAt + 8).join('\n');
+    const titled = (re) => roles.some((r) => re.test(r.title));
+    const FIELD = {
+      data: titled(/\b(?:analyst|data|analytics)\b/i) || /PySpark|Airflow|data pipelines?|Power BI|Tableau/.test(bul),
+      cloud: /\b(?:AWS|Azure|GCP|Google Cloud|Terraform|EKS)\b/.test(bul),
+      AI: /\bAI\b|machine learning|PyTorch|TensorFlow|\bNLP\b/i.test(bul) || /artificial intelligence|machine learning/i.test(edu),
+      'client consulting': /\bclients?\b/i.test(bul) && (titled(/architect|consultant|pre-?sales/i) || /pre-?sales/i.test(bul)),
+    };
+    const first3 = /\b(?:sales|account|customer|client|consultant|consulting|solutions? engineer|pre-?sales|success)\b/i.test(head) ? ['cloud', 'data', 'client consulting', 'AI']
+      : /\b(?:AI|artificial intelligence|machine learning|ML|NLP|LLM|deep learning|data scientist)\b/i.test(head) ? ['AI', 'data', 'cloud']
+      : /\b(?:data|analyst|analytics|BI|business intelligence|reporting|database|SQL|ETL)\b/i.test(head) ? ['data', 'cloud', 'AI'] : ['cloud', 'data', 'AI'];
+    const fields = first3.filter((f) => FIELD[f]).slice(0, 3);
     // The employers you were at longest, in the CV's own order.
     const cos = [];
     roles.forEach((r) => { const c0 = cos.find((c) => c.co === r.co); if (c0) c0.n += r.months; else if (r.co) cos.push({ co: r.co, n: r.months, k: cos.length }); });
     const at3 = cos.slice().sort((p, q) => q.n - p.n || p.k - q.k).slice(0, 3).sort((p, q) => p.k - q.k).map((c) => c.co);
-    const out = [who + ' with ' + yr[1] + '+ years ' + (kinds.length > 1 ? 'across ' + listAnd(kinds) : 'of experience') + (at3.length ? ' at ' + listAnd(at3) : '') + '.'];
-    const kit = langs.slice(0, 3).concat(tools).slice(0, 6);
-    out.push('Skilled in ' + (areas.length ? listAnd(areas) + ', with ' : '') + listAnd(kit) + '.');
+    const span = yr[1] + '+ years ' + (at3.length ? 'at ' + listAnd(at3) : 'of experience');
+    const out = [who + ' with ' + (fields.length > 1 ? 'a strong background in ' + listAnd(fields) + ', and ' + span : span) + '.'];
+    // The ad's two main skills your work shows, in the words recruiters search
+    // for, and the tools. ("Cloud" is said already.)
+    const two = top.map((x) => x.t).filter((t) => !(t === 'cloud infrastructure' && fields.indexOf('cloud') !== -1)).slice(0, 2);
+    const kit = listAnd(langs.slice(0, 3).concat(tools).slice(0, 6));
+    out.push(two.length ? 'Skilled in ' + listAnd(two) + ', with ' + kit + '.' : 'Works with ' + kit + '.');
     const p = bestProof(roles, ad, out, 36, about);
     if (p) out.push(p.text);
     // The credential, and a spoken language when the ad asks for one you have.
-    const deg = degreeWords(lines);
-    if (deg) out.push(deg.replace(/^an? /, '') + '.');
+    // Written short: "MSc in AI and Machine Learning, Imperial College London".
+    const deg = degreeWords(lines).replace(/^an? /, '').replace(/^Master's(?= in )/, () => (/\bMSc\b/.test(edu) ? 'MSc' : 'Master\'s')).replace(/^Bachelor's(?= in )/, () => (/\bBSc\b/.test(edu) ? 'BSc' : 'Bachelor\'s'))
+      .replace(/\bArtificial Intelligence\b/, 'AI').replace(/ from (?=[A-Z])/, ', ');
+    if (deg) out.push(deg + '.');
     let ls = '';
     const spoken = [];
     lines.forEach((x) => {

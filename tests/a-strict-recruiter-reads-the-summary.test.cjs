@@ -47,9 +47,25 @@ const full = cv0('Growth Ninja with 9+ years of experience at Acme and Globex, w
 const PROF = 'Jane Doe. Python, Go, AWS, SQL, Java, data structures.';
 const w = (ad = AD + ' Java. Terraform.', c = full) => P.recruiterRead(c, letter, ad, PROF, 'Hooli').cv;
 const W = sum({ cv: w() });
-test('it opens on Developer, the years, the kinds of work and the employers', () => assert.match(W, /^Developer with 7\+ years across software and cloud at Acme and Globex\. Skilled in /));
-test('the degree is the credential, near the end', () => assert.match(W, /\. Master's in Artificial Intelligence from Trinity College Dublin\. Aiming/));
-test('three skill areas at most, in 85 words or so', () => { assert.ok(/Skilled in (.*?), with/.exec(W)[1].split(/, (?:and )?| and (?!incident)/).length <= 3, W); assert.ok(W.split(' ').length <= 95, W); });
+// "Best X: data, cloud and AI - do that". Each field only when shown.
+test('it opens on Developer and what that word leaves out, then years and employers', () => assert.match(W, /^Developer with a strong background in cloud and AI, and 7\+ years at Acme and Globex\. Skilled in /));
+test('the job\'s own field comes first', () => {
+  const c = (t) => sum({ cv: w(AD, full.replace('Growth Ninja\n', t + '\n').replace('- Mentored', '- Rebuilt client reports in Power BI for pre-sales.\n- Mentored')) });
+  assert.match(c('Data Analyst'), /in data, cloud and AI, and/); assert.match(c('Machine Learning Engineer'), /in AI, data and cloud, and/);
+  assert.match(c('Backend Engineer'), /in cloud, data and AI, and/); assert.match(c('Account Executive'), /in cloud, data and client consulting, and/);
+});
+test('the degree is the credential, short, near the end', () => assert.match(W, /\. MSc in AI, Trinity College Dublin\. Aiming/));
+test('the result is one point, and the bullet keeps all of it', () => {
+  const b = 'Replaced Jenkins with ArgoCD across 4 delivery teams and introduced Go-based deployment tooling, taking the client from a release every 2 weeks to daily deployment.';
+  const c = w('DevOps. CI/CD, deployment, Jenkins, ArgoCD, Go, AWS.', full.replace(/- Moved a retail[^\n]*/, '- ' + b).replace(/- Mentored[^\n]*/, '- Ran services on AWS and Kubernetes.'));
+  assert.match(sum({ cv: c }), /At Globex, replaced Jenkins with ArgoCD across 4 delivery teams, taking the client from a release every 2 weeks to daily deployment\./);
+  assert.ok(c.includes('- ' + b));
+});
+test('a stray sentence is never taken for an employer', () => {
+  const c = full.replace('- Mentored', 'Automated the daily regulatory data feed using Airflow and a database after 3 late submissions in one year, and it met every deadline.\n- Mentored');
+  assert.ok(!/At Automated|at Automated/.test(sum({ cv: w(AD, c) })), sum({ cv: w(AD, c) }));
+});
+test('it is short', () => assert.ok(W.split(' ').length <= 75, W));
 test('a spoken language only when the ad asks for it', () => {
   const c = full + '\n\nLANGUAGES\nEnglish (Native), German (Advanced), French (Native)';
   assert.match(sum({ cv: w(AD + ' Fluent German required.', c) }), /Speaks German \(advanced\)\./); assert.ok(!/Speaks/.test(sum({ cv: w(AD, c) })));
@@ -65,7 +81,7 @@ test('it names only tools the work shows', () => {
 test('one result with its figure', () => assert.match(W, /At Globex, moved a retail client .* 47 services in 11 months\./));
 test('"Salesforce" is not a sales job', () => assert.ok(!/pre-sales/.test(sum({ cv: w(AD + ' Salesforce.', full.replace('- Mentored', '- Led technical pre-sales bids.\n- Mentored')) }))));
 test('made twice, it is the same', () => assert.equal(w(undefined, w()), w()));
-test('someone who never wrote code is not a Developer', () => assert.match(sum({ cv: w(AD, full.replace('Software Engineer |', 'Data Analyst |').replace('Solutions Architect |', 'Accountant |')) }), /^Data Analyst with/));
+test('someone who never wrote code is not a Developer', () => assert.match(sum({ cv: w(AD, full.replace('Software Engineer |', 'Data Analyst |').replace('Solutions Architect |', 'Accountant |')) }), /^Data Analyst with a strong background in /));
 test('every bullet stays word for word', () => { const b = (t) => t.split('\n').filter((x) => /^- /.test(x)).join('\n'); assert.equal(b(r.cv), b(cv('x'))); });
 test('the letter gives the first result, not the whole bullet', () => assert.match(r.letter, /delivering 47 services in 11 months\.$/));
 test('ad wording nobody would call a skill is left out', () => { assert.ok(!/Business orchestration|Public cloud/.test(w())); assert.match(w(), /Data structures/); });
