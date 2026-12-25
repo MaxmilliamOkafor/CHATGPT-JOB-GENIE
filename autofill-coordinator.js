@@ -30,11 +30,12 @@
    4. Job Genie's tailored CV. Job Genie may attach its tailored resume at any
       time, also over a resume another tool attached, and nobody replaces it
       afterwards (TAILORED_RESUME_WINS). Tailoring itself is never blocked.
-   5. Consistent answers. Each short answer is shared on the page and saved by
-      every extension (chrome.storage.local "afc_bank"). When a tool is about
-      to type an answer to a question that a higher-ranked source has already
-      answered (you > Jobright > OptimHire > Job Genie), it types
-      that answer instead. Free-text / company-specific questions are excluded.
+   5. No shared answers (v17.93). This file used to keep a bank of every short
+      answer typed on ANY website (chrome.storage.local "afc_bank") and to type
+      those values into job forms. Card numbers ended up in it, any web page
+      could write to it, and a name typed in a shop replaced yours on an
+      application. It keeps no values now, and the old bank is deleted. Each
+      tool answers from its own profile; an answered field is left alone (3).
    6. Less jitter for everyone: scrollIntoView on an element that is already
       fully on screen is skipped.
 
@@ -49,13 +50,10 @@
 
   /* ---------------- settings ---------------- */
   const LEADER = 'lazyapply';
-  const RANK = { you: 5, lazyapply: 4, jobright: 3, optimhire: 2, jobgenie: 1, other: 0 };
   const TAILORED_RESUME_WINS = true;
   const LEASE_MS = 2500;
   const LEADER_IDLE_MS = 4000;      // LazyApply quiet this long → others may fill what it left empty
   const LEADER_RUN_IDLE_MS = 12000; // …but during a LazyApply run (it waits on AI answers / uploads)
-  const BANK_KEY = 'afc_bank';
-  const BANK_MAX = 3000;
 
   let mName = '';
   try { mName = chrome.runtime.getManifest().name || ''; } catch (_) {}
@@ -242,113 +240,17 @@
     } catch (_) {}
     return raw ? t : norm(t);
   }
-  // ONE ENTRY, ONE JOB (Fidelity Workday, 25 Dec 2026): a "Job Title" typed
-  // on some form weeks ago went into every Work Experience title, and a saved
-  // "Month" 04 / "Year" 2019 into every date, because a bare label meant one
-  // answer everywhere. Labels that repeat per entry, and answers inside a
-  // work/education entry, are never shared; answers that depend on the job
-  // (right to work there, years of X, salary, start) are shared on that page only.
-  const ENTRY_KEY = /^(job title|jobtitle|title|position|role|company|companyname|company name|employer|employer name|organi[sz]ation|school|school or university|school name|university|institution|degree|field of study|discipline|major|gpa|overall result gpa|grade|month|year|day|from|to|start|end|start date|end date|from date|to date|date|dates|mm|yyyy|mm yyyy|mm dd yyyy|dd mm yyyy|i currently work here|description|role description|skill|skills|type to add skills)( required)?$/;
-  const JOB_KEY = /\b(this (role|job|position|posting|office|country|city|location|team)|the role|authori[sz]ed|right to work|sponsor\w*|visa|relocat\w*|commut\w*|on ?site|office|hybrid|remote|years?|how many|experience (with|in|as)|salary|compensation|pay|rate|available|availability|notice|willing|located|based|travel|clearance|rate your|how would you|cities|countries)\b/;
-  const ID_KEY = /\b[0-9a-f]{6,}\b|\bfield ?\d+\b|^[a-z]{0,2} ?\d+$/;
-  const REPEAT_BOX = '[data-automation-id^="workExperience" i],[data-automation-id^="education" i],[id*="workexperience" i],[id*="work-experience" i],[id*="education" i],[aria-labelledby*="experience" i],[aria-labelledby*="education" i],[class*="work-experience" i],[class*="workexperience" i],[class*="employment" i],[class*="education" i],[data-testid*="experience" i],[data-testid*="education" i]';
-  const pageId = () => { try { return location.host + location.pathname; } catch (_) { return ''; } };
-  function scopeOf(el, key) {
-    if (!key || ENTRY_KEY.test(key)) return 'none';
-    try { if (el && oClosest.call(el, REPEAT_BOX)) return 'none'; } catch (_) {}
-    if (JOB_KEY.test(key) || ID_KEY.test(key)) return 'page';
-    return 'all';
-  }
-  const NO_SHARE = /\b(why|describe|tell us|cover letter|explain|additional|anything else|message|comment|summary|motivat|about yourself|interest|captcha|password|otp|verification|code|signature|today|date signed|sign)\b/;
-  function shareable(el, key, val) {
-    if (!key || key.length < 3 || NO_SHARE.test(key)) return false;
-    if (scopeOf(el, key) === 'none') return false;
-    const t = typeOf(el);
-    if (SKIP_TYPES.test(t) || t === 'file' || t === 'checkbox' || t === 'radio' || el instanceof HTMLTextAreaElement) return false;
-    const v = String(val || '').trim();
-    return v.length > 0 && v.length <= 120;
-  }
-  const bank = new Map();
-  let bankDirty = false, bankTimer = 0;
-  try {
-    chrome.storage.local.get(BANK_KEY, (d) => {
-      void chrome.runtime.lastError;
-      const o = d && d[BANK_KEY];
-      if (o && typeof o === 'object') for (const k in o) {
-        // answers saved before the entry/job rule: drop the ones it forbids
-        if (ENTRY_KEY.test(k) || ((JOB_KEY.test(k) || ID_KEY.test(k)) && !(o[k] && o[k].h))) { bankDirty = true; continue; }
-        if (!bank.has(k)) bank.set(k, o[k]);
-      }
-      if (bankDirty) { clearTimeout(bankTimer); bankTimer = setTimeout(saveBank, 1500); }
-    });
-  } catch (_) {}
-  function saveBank() {
-    if (!bankDirty) return;
-    bankDirty = false;
-    try {
-      const entries = Array.from(bank.entries()).sort((a, b) => (b[1].t || 0) - (a[1].t || 0)).slice(0, BANK_MAX);
-      chrome.storage.local.set({ [BANK_KEY]: Object.fromEntries(entries) }, () => void chrome.runtime.lastError);
-    } catch (_) {}
-  }
-  function remember(key, v, by, h) {
-    if (!key || !v || ENTRY_KEY.test(key)) return;
-    if ((JOB_KEY.test(key) || ID_KEY.test(key)) && !h) h = pageId();
-    const e = bank.get(key);
-    if (e && e.v === v && e.by === by && (e.h || '') === (h || '')) return;
-    if (e && (e.h || '') === (h || '') && (RANK[by] || 0) < (RANK[e.by] || 0)) return;
-    bank.set(key, h ? { v, by, t: now(), h } : { v, by, t: now() });
-    bankDirty = true;
-    clearTimeout(bankTimer); bankTimer = setTimeout(saveBank, 1500);
-  }
-  function answerText(el) {
-    if (el instanceof HTMLSelectElement) { const o = el.options[el.selectedIndex]; return o ? (o.text || '').trim() : ''; }
-    return String(getVal(el) || '').trim();
-  }
-  const pubTimers = new WeakMap();
-  function publishLater(el, by) {
-    clearTimeout(pubTimers.get(el));
-    pubTimers.set(el, setTimeout(() => {
-      const key = labelOf(el), v = answerText(el);
-      if (!shareable(el, key, v)) return;
-      const h = scopeOf(el, key) === 'page' ? pageId() : '';
-      remember(key, v, by, h);
-      // payload on the page element (readable from every extension's world), then a bare event
-      try { bypass++; sA(de(), 'data-afc-msg', JSON.stringify({ key, v, by, h })); oDispatch.call(window, new Event('afc:answer')); } catch (_) {} finally { bypass--; }
-    }, 700));
-  }
-  window.addEventListener('afc:answer', (e) => {
-    try { const d = JSON.parse(gA(de(), 'data-afc-msg')); if (d && d.by !== ME && !ENTRY_KEY.test(d.key || '')) remember(d.key, d.v, d.by, d.h || ''); } catch (_) {}
-  });
-  // Your own edits are the best answers of all.
+  // The bank older versions saved (it could hold card numbers) is removed.
+  try { chrome.storage.local.remove('afc_bank', () => void chrome.runtime.lastError); } catch (_) {}
+
+  // A field you answered is yours: it is marked, its value is not kept.
   document.addEventListener('change', (e) => {
     const el = e.target;
     if (!e.isTrusted || !el || el.nodeType !== 1 || exempt(el)) return;
     if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement)) return;
     if (SKIP_TYPES.test(typeOf(el))) return;
     if (!claimOf(el)) claim(el, 'you');
-    const key = labelOf(el), v = answerText(el);
-    if (shareable(el, key, v)) remember(key, v, 'you', scopeOf(el, key) === 'page' ? pageId() : '');
   }, true);
-
-  function consistent(el, v) {
-    if (IS_LEADER || v == null || v === '') return v;
-    const t = typeOf(el);
-    if (SKIP_TYPES.test(t) || t === 'file' || t === 'checkbox' || t === 'radio' || el instanceof HTMLTextAreaElement) return v;
-    const key = labelOf(el);
-    if (!key || NO_SHARE.test(key)) return v;
-    const scope = scopeOf(el, key);
-    if (scope === 'none') return v;
-    const e = bank.get(key);
-    if (!e || (RANK[e.by] || 0) <= (RANK[ME] || 0)) return v;
-    if (e.h ? e.h !== pageId() : scope === 'page') return v;
-    if (el instanceof HTMLSelectElement) {
-      const want = norm(e.v);
-      for (const o of el.options) if (norm(o.text) === want || norm(o.value) === want) { if (o.value !== v) log('consistent', key, '→', e.v, '(from', e.by + ')'); return o.value; }
-      return v;
-    }
-    if (/^(text|email|tel|number|url|search)$/.test(t) && String(v) !== e.v) { log('consistent', key, '→', e.v, '(from', e.by + ')'); return e.v; }
-    return v;
-  }
 
   /* ---------------- deferred writes ---------------- */
   const queue = new Map(); // field -> {apply}
@@ -371,7 +273,6 @@
       try { bypass++; apply(); } catch (_) {} finally { bypass--; }
       claim(field, ME);
       fire(field, ['input', 'change']);
-      publishLater(field, ME);
       if (++n >= 40) break;
     }
     if (n) log('filled', n, 'field(s) the others left empty');
@@ -409,9 +310,7 @@
       if (empty && prop !== 'files') return { ok: false, defer: true, field };
       return { ok: false };
     }
-    if (prop === 'value') v = consistent(field, v);
     if (!(prop === 'value' && (v === '' || v == null))) claim(field, ME);
-    publishLater(field, ME);
     return { ok: true, v };
   }
 
@@ -421,7 +320,7 @@
     const set = function (v) {
       const g = gate(this, prop, v);
       if (g.ok) return d.set.call(this, g.v);
-      if (g.defer) { const el = this; defer(g.field, () => d.set.call(el, prop === 'value' ? consistent(g.field, v) : v)); }
+      if (g.defer) { const el = this; defer(g.field, () => d.set.call(el, v)); }
     };
     set.__afc = true;
     Object.defineProperty(proto, prop, Object.assign({}, d, { set }));
@@ -484,7 +383,7 @@
           const c = claimOf(a);
           if (!IS_LEADER && c && c !== ME && !isEmpty(a)) return false;
           if (!mayAct('write')) return false;
-          if (/^insert/i.test(cmd)) { claim(a, ME); publishLater(a, ME); }
+          if (/^insert/i.test(cmd)) claim(a, ME);
         }
       }
     } catch (_) {}
@@ -525,6 +424,6 @@
     set(v) { if (scrollBlocked(this)) return; st.set.call(this, v); },
   }));
 
-  G.__afc = { me: ME, holder, leaderBusy, bank, queue };
+  G.__afc = { me: ME, holder, leaderBusy, queue };
   log('ready in', location.host || location.href);
 })();

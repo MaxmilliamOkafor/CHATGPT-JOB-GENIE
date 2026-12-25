@@ -2,8 +2,9 @@
 // read "Principal Product Manager" and Solim Health's dates read 04/2019,
 // because the shared answer bank (afc_bank) held "job title", "month" and
 // "year" typed on another form weeks earlier, and the coordinator swapped
-// Job Genie's own values for them. Entry fields and bare date/title labels
-// are never shared; answers that depend on the job are shared on that page only.
+// Job Genie's own values for them. Since Jobright v17.93 the shared file
+// keeps no answers at all (the bank could hold card numbers); Job Genie and
+// OptimHire now carry the same file, and the old bank is deleted on load.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -38,7 +39,7 @@ async function page(bank) {
   const w = dom.window;
   const store = { afc_bank: JSON.parse(JSON.stringify(bank)) };
   w.chrome = { runtime: { getManifest: () => ({ name: 'Job Genie - Smart CV' }), lastError: null },
-    storage: { local: { get: (k, cb) => cb({ [k]: store[k] }), set: (o, cb) => { Object.assign(store, JSON.parse(JSON.stringify(o))); cb && cb(); } }, onChanged: { addListener() {} } } };
+    storage: { local: { get: (k, cb) => cb({ [k]: store[k] }), set: (o, cb) => { Object.assign(store, JSON.parse(JSON.stringify(o))); cb && cb(); }, remove: (k, cb) => { delete store[k]; cb && cb(); } }, onChanged: { addListener() {} } } };
   if (!('innerText' in w.HTMLElement.prototype)) Object.defineProperty(w.HTMLElement.prototype, 'innerText', { get() { return this.textContent; } });
   w.eval(SRC);
   await new Promise((r) => setTimeout(r, 50));
@@ -60,44 +61,27 @@ test('the entry dates keep the real month and year', async () => {
   assert.strictEqual(put(w, 'm2', '12'), '12', 'a bare "Month" anywhere is never one answer');
   w.close();
 });
-test('a profile answer you gave is still used everywhere', async () => {
+test('an answer typed on another site is never typed here', async () => {
   const { w } = await page(OLD_BANK);
-  assert.strictEqual(put(w, 'pref', 'Maxmilliam'), 'Max');
-  w.close();
-});
-test('an answer about one job is not carried to another job', async () => {
-  const { w } = await page(OLD_BANK);
+  assert.strictEqual(put(w, 'pref', 'Maxmilliam'), 'Maxmilliam');
   assert.strictEqual(put(w, 'auth', 'Yes'), 'Yes');
   w.close();
 });
-test('an answer about this job from a higher-ranked tool on this page is shared', async () => {
-  const { w, d } = await page({});
-  const send = (o) => { d.documentElement.setAttribute('data-afc-msg', JSON.stringify(o)); w.dispatchEvent(new w.Event('afc:answer')); };
-  send({ key: 'what is your notice period', v: '1 month', by: 'jobright', h: 'fmr.wd1.myworkdayjobs.com' + new w.URL(PAGE).pathname });
-  assert.strictEqual(put(w, 'notice', '4 weeks'), '1 month');
-  w.close();
-  const p2 = await page({});
-  p2.d.documentElement.setAttribute('data-afc-msg', JSON.stringify({ key: 'what is your notice period', v: '1 month', by: 'jobright', h: 'other.example/job/1' }));
-  p2.w.dispatchEvent(new p2.w.Event('afc:answer'));
-  assert.strictEqual(put(p2.w, 'notice', '4 weeks'), '4 weeks');
-  p2.w.close();
-});
-test('old entry and job answers are cleared from the saved bank', async () => {
+test('the old saved bank is deleted', async () => {
   const { w, store } = await page(OLD_BANK);
-  await wait(1700);
-  const k = Object.keys(store.afc_bank);
-  for (const bad of ['job title', 'jobtitle', 'company', 'month', 'year', 'are you authorised to work in the country in which this role is located', 'cards 46bf994f a9a2 4257 field0']) assert.ok(!k.includes(bad), bad + ' still saved');
-  assert.ok(k.includes('preferred first name'));
+  await wait(50);
+  assert.strictEqual(store.afc_bank, undefined);
   w.close();
 });
-test('typing in an entry saves nothing to the bank', async () => {
+test('typing saves nothing', async () => {
   const { w, store } = await page({});
-  put(w, 'workExperience-19--jobTitle', 'Software Engineer');
-  put(w, 'm1', '01');
-  put(w, 'pref', 'Maxmilliam');
-  await wait(2400);
-  const k = Object.keys(store.afc_bank || {});
-  assert.ok(!k.includes('job title') && !k.includes('month'), k.join(','));
-  assert.ok(k.includes('preferred first name'), k.join(','));
+  put(w, 'notice', '1 month');
+  w.document.getElementById('notice').dispatchEvent(new w.Event('change', { bubbles: true }));
+  await wait(2000);
+  assert.strictEqual(store.afc_bank, undefined);
+  assert.ok(!String(w.document.documentElement.getAttribute('data-afc-msg') || '').includes('1 month'));
   w.close();
+});
+test('the three tools carry the same rules', () => {
+  assert.ok(!/afc_bank", ?\{|function remember\(|function consistent\(/.test(SRC));
 });
