@@ -14965,6 +14965,12 @@ function extractJobInfoFromPageInjected() {
     }
     // --- SmartRecruiters ---
     else if (!result.title && host.includes('smartrecruiters')) {
+      // Its place is in hidden markers, never in shown text: a London job was
+      // read as your own city (Wise and NBCUniversal, 25 Dec 2026).
+      if (!result.location) {
+        const mk = (p) => { const e = document.querySelector('[itemprop="jobLocation"] [itemprop="' + p + '"]'); return e ? String(e.getAttribute('content') || e.textContent || '').trim() : ''; };
+        result.location = [mk('addressLocality'), mk('addressCountry')].filter(Boolean).join(', ');
+      }
       result.title = getText('h1.job-title', 'h1[class*="title"]', 'h1');
       result.company = result.company || getText('.company-name', '[class*="company"]');
       result.location = result.location || locText('.job-location', '[class*="location"]');
@@ -15064,6 +15070,7 @@ function extractJobInfoFromPageInjected() {
     // on every page where the selectors missed, which is exactly the case
     // it exists to cover.
     const jsonLdScripts = document.querySelectorAll('script[type="application/ld+json"]');
+    let adLines = '';
     for (const script of jsonLdScripts) {
       try {
         let data = JSON.parse(script.textContent);
@@ -15077,19 +15084,32 @@ function extractJobInfoFromPageInjected() {
             result.companySource = 'jsonld';
           }
           if (!result.location) {
-            const loc = data.jobLocation;
+            const loc = Array.isArray(data.jobLocation) ? data.jobLocation[0] : data.jobLocation;
             if (loc?.address?.addressLocality) {
               result.location = loc.address.addressLocality;
               if (loc.address.addressRegion) result.location += ', ' + loc.address.addressRegion;
+              // The country as well: "Dublin, Leinster" was taken for Dublin
+              // in the US (OpenAI on Ashby, 25 Dec 2026).
+              const c = loc.address.addressCountry, cn = String((c && c.name) || c || '').trim();
+              if (cn && !result.location.toLowerCase().includes(cn.toLowerCase())) result.location += ', ' + cn;
             } else if (typeof loc === 'string') {
               result.location = loc;
             }
           }
           if ((!result.description || result.description.length < 200) && data.description) {
             const temp = document.createElement('div');
-            temp.innerHTML = data.description;
+            // Each paragraph and point keeps its own line. Without them the ad
+            // was one long line, no requirement was found in it, and nothing
+            // was tailored (Palantir on Lever, 25 Dec 2026).
+            temp.innerHTML = String(data.description).replace(/<\/(?:p|li|h\d|div|ul|ol|tr)>|<br[^>]*>/gi, '$&\n');
             const cleanDesc = temp.textContent || temp.innerText || '';
             if (cleanDesc.length > result.description.length) result.description = cleanDesc;
+          }
+          // The employer's own copy, line by line, when it is the whole ad.
+          if (data.description) {
+            const own = document.createElement('div');
+            own.innerHTML = String(data.description).replace(/<\/(?:p|li|h\d|div|ul|ol|tr)>|<br[^>]*>/gi, '$&\n');
+            adLines = (own.textContent || '').replace(/[^\S\n]+/g, ' ').replace(/ ?\n[ \n]*/g, '\n').trim();
           }
           break;
         }
@@ -15273,6 +15293,9 @@ function extractJobInfoFromPageInjected() {
     result.company = result.company.replace(/\s+/g, ' ').trim().replace(/^at\s+(?=\S)/, '').substring(0, 100);
     result.location = result.location.replace(/\s+/g, ' ').trim().substring(0, 100);
     result.description = result.description.replace(/\s+/g, ' ').trim().substring(0, 15000);
+    // Flat, an ad loses its headings and points: no requirement was found in
+    // Palantir's (Lever, 25 Dec 2026).
+    if (adLines.length >= 400 && adLines.length >= result.description.length * 0.85) result.description = adLines.substring(0, 15000);
 
     // A remote role is not a move (JumpCloud, Lever, 24 Dec 2026): the
     // place is kept for the forms, and the remote reading travels beside

@@ -3060,7 +3060,15 @@ var JD_MAX_CHARS = 20000;
       }
     }
 
-    const rawLocation = ld.location || (selectors ? getLocText(selectors.location) : '');
+    // SmartRecruiters writes the place as hidden markers (Wise, 25 Dec 2026).
+    const marked = (() => {
+      try {
+        if (document.querySelectorAll('[itemtype*="schema.org/JobPosting" i]').length !== 1) return '';
+        const mk = (p) => { const e = document.querySelector('[itemprop="jobLocation"] [itemprop="' + p + '"]'); return e ? String(e.getAttribute('content') || e.textContent || '').trim() : ''; };
+        return [mk('addressLocality'), mk('addressCountry')].filter(Boolean).join(', ');
+      } catch (e) { return ''; }
+    })();
+    const rawLocation = ld.location || marked || (selectors ? getLocText(selectors.location) : '');
     const location = stripRemoteFromLocation(rawLocation) || rawLocation;
     // A REMOTE ROLE IS NOT A MOVE (JumpCloud, Lever, 24 Dec 2026). The page
     // said "Manchester, England - Remote" and "Remote" as the workplace

@@ -1362,7 +1362,11 @@
     const jdWords = words(x.jobDescription);
     const freq = {}; jdWords.forEach((w) => { if (!STOP.has(w)) freq[w] = (freq[w] || 0) + 1; });
     const titleWords = new Set(words(title).filter((w) => !STOP.has(w)));
-    const salesRole = SALES.test(title) || PRESALES_ROLE.test(title);
+    // A solutions architect who sells beside a sales team is proved by bids
+    // and client work, not a ranking model (Stripe, 25 Dec 2026).
+    const preRole = PRESALES_ROLE.test(title) || (/solutions? architect/i.test(title) && (String(x.jobDescription || '').match(/pre-?sales|\bsales\b|customer-facing|\bpartners?\b|\bprospects?\b/gi) || []).length >= 4);
+    const domTitle = title + (preRole ? ' pre-sales' : '');
+    const salesRole = SALES.test(title) || preRole;
     // Two-word phrases of the posting ("incident response", "access control")
     // count most: one shared word ("detection") can be a different job.
     const bi = new Set();
@@ -1409,7 +1413,7 @@
     }
     // A pre-sales role centres on pre-sales work the CV shows, named as the
     // posting names it; never the product's own pitch ("AI").
-    if (PRESALES_ROLE.test(title)) {
+    if (preRole) {
       const jdL = String(x.jobDescription || '').toLowerCase();
       const ps = [['pre-sales', /pre-?sales/, /pre-?sales/], ['technical presentations', /presentation/, /present/], ['requirements analysis', /requirements/, /requirements/],
         ['customer workshops', /workshop/, /workshop/], ['prototypes', /prototyp|proof of concept|\bpocs?\b/, /prototyp|proof of concept/], ['software demos', /\bdemo/, /\bdemo/]]
@@ -1437,7 +1441,7 @@
       if (!LEAD_ROLE.test(title) && PEOPLE.test(b)) s -= 12;
       // The title says what the job is; the posting's company blurb ("AI",
       // "security") only decides when the title names no domain (Fin, 4 Dec).
-      const mine = DOMAIN.filter((d) => d.role.test(title)).concat(DOMAIN.some((d) => d.role.test(title)) ? [] : DOMAIN.filter((d) => d.role.test(String(x.jobDescription || '').slice(0, 3000))));
+      const mine = DOMAIN.filter((d) => d.role.test(domTitle)).concat(DOMAIN.some((d) => d.role.test(domTitle)) ? [] : DOMAIN.filter((d) => d.role.test(String(x.jobDescription || '').slice(0, 3000))));
       mine.forEach((d) => { if (d.proof.test(b)) s += 8; });
       // Proof of ANOTHER job (an ISO audit for a Java role, McKesson 6 Dec
       // 2026) goes behind, unless it also proves this one.
@@ -1454,7 +1458,7 @@
       needTerms.forEach((t) => { if (t.test(b)) s += 10; });
       return s;
     };
-    const mineAll = DOMAIN.filter((d) => d.role.test(title)).concat(DOMAIN.some((d) => d.role.test(title)) ? [] : DOMAIN.filter((d) => d.role.test(String(x.jobDescription || '').slice(0, 3000))));
+    const mineAll = DOMAIN.filter((d) => d.role.test(domTitle)).concat(DOMAIN.some((d) => d.role.test(domTitle)) ? [] : DOMAIN.filter((d) => d.role.test(String(x.jobDescription || '').slice(0, 3000))));
     // A second earlier proof must prove THIS job (its domain or a need the
     // opener names), never just share words with the posting: PTC's letter
     // added Citi's IFRS 9 review to a software engineering job (6 Dec 2026).

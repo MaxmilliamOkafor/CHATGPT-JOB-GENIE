@@ -5972,6 +5972,7 @@ const JF_THEMES = [
   const NEED_SHOWN = [[/pre-?sales/i, /pre-?sales/i], [/^back-?end/i, /back-?end|\bAPIs?\b|micro-?services/i], [/pipeline|^etl$|data engineering/i, /pipeline|\bETL\b|Airflow|Spark|data feed/i],
     [/infrastructure as code/i, /Terraform|infrastructure as code|Helm/i], [/^monitoring|observability/i, /monitoring|alerting|Prometheus|Datadog/i], [/^(?:AI|ML|LLMs?|machine learning|artificial intelligence)$/i, /\bAI\b|\bML\b|PyTorch|TensorFlow|machine learning|language model/i],
     [/^ci\/cd/i, /CI\/CD|GitHub Actions|ArgoCD|Jenkins|build pipeline/i], [/kubernetes/i, /Kubernetes|\bEKS\b/i], [/^security/i, /security|access control|ISO 27001/i], [/microservices/i, /micro-?services/i], [/cloud/i, /\bAWS\b|\bAzure\b|cloud/i],
+    [/^incident response/i, /on-call|incident response/i], [/^automated testing/i, /pytest|automated test/i], [/^solution architecture/i, /architecture|architect/i], [/^web front ends/i, /\bReact\b/],
     [/^data analysis|analytics/i, /\banalys[ie]s\b|reporting suite|dashboard/i], [/requirements/i, /requirements/i], [/presentation/i, /\bpresent(?:ed|ing)\b/i]];
   function letterRead(letter, cv, posting) {
     let l = String(letter || '');
@@ -5986,6 +5987,15 @@ const JF_THEMES = [
     const set = (y, why) => { if (y !== l) { l = y; changes.push(why); } };
     // "Data Engineering Senior Associate- Finance"
     set(l.replace(/(applying for the [^.\n]*?\w)\s*- (\w[^.\n]*? role\b)/, (m0, a, b) => (/\w - \w/.test(m0) && !/\w- \w/.test(m0) ? m0 : a + ', ' + b)), 'letter title reads as words');
+    // "because it matches the work I do best" says nothing (MongoDB, Stripe
+    // and GitLab, 25 Dec 2026): what the title is about, when bullets show it.
+    const jobTitle = (/applying for the ([^\n]*?) role\b/.exec(l) || [])[1] || '';
+    const kind = [[/full[- ]?stack/i, ['backend services']], [/pre-?sales|solutions? (?:architect|engineer|consultant)|sales engineer/i, ['solution architecture', 'technical pre-sales']], [/machine learning|\bML\b/i, ['machine learning']],
+      [/\bdata (?:engineer|platform|lake)|datalake/i, ['data pipelines']], [/devops|platform engineer|reliability|infrastructure|cloud/i, ['cloud infrastructure']], [/backend|back-end/i, ['backend services']],
+      [/support engineer|technical support/i, ['incident response']], [/data analyst|analytics/i, ['data analysis']], [/front-?end/i, ['web front ends']], [/software|full[- ]?stack|developer/i, ['backend services']]].find((z) => z[0].test(jobTitle));
+    const kindNeeds = (kind ? kind[1] : []).filter((k) => { const al = NEED_SHOWN.find((z) => z[0].test(k)); return al && roles.some((r) => r.bullets.some((b) => al[1].test(b))); });
+    if (ad && (ad.match(/\btest(?:s|ing|ability)?\b/gi) || []).length >= 6 && /engineer|developer/i.test(jobTitle)) kindNeeds.push('automated testing');
+    if (kindNeeds.length) set(l.replace(/ because it matches the work I do best\./, () => ' because it centres on ' + say(kindNeeds) + ', the work I have been doing in my recent roles.'), 'letter opener names the work');
     // WHERE THE WORK WAS DONE, not "in my recent roles".
     set(l.replace(/ because it centres on ([^.]+?), the work I have been doing in my recent roles\./, (m0, list) => {
       const at = [], keep = [], shown = [];
@@ -5994,20 +6004,21 @@ const JF_THEMES = [
         const re = al ? al[1] : new RegExp('(^|[^A-Za-z0-9])' + esc(need) + '(?![A-Za-z0-9])', 'i');
         const cos = {};
         roles.forEach((r) => { const n = r.bullets.filter((b) => re.test(b)).length; if (n) cos[r.co] = (cos[r.co] || 0) + n; });
+        if (/^(?:git|github|gitlab|jira)$/i.test(need) && /,| and /.test(list)) return;
         if (Object.keys(cos).length) { keep.push(need); shown.push(cos); }
       });
-      // The fewest employers that show every need, the strongest first.
-      let left = shown.slice();
-      while (left.length) {
-        const best = roles.map((r) => r.co).map((c) => ({ c, n: left.filter((z) => z[c]).length, b: left.reduce((a, z) => a + (z[c] || 0), 0) })).sort((a, b) => b.n - a.n || b.b - a.b)[0];
-        at.push(best.c); left = left.filter((z) => !z[best.c]);
-      }
       if (!keep.length) return m0;
       // "monitoring and Airflow" for a job that asks for Python, SQL and
       // Airflow (Salesforce, 25 Dec 2026): the languages and tools the ad
       // names most, that a bullet shows, come before a general practice.
       if (ad && keep.length < 3 && !/pre-?sales|customer|product|sales|account|manager/i.test(keep.join(' ') + ' ' + ((/applying for the ([^\n]*?) role\b/.exec(l) || [])[1] || ''))) {
         const count = (t) => (ad.match(new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '(?![A-Za-z0-9+#])', 'g')) || []).length;
+        // A single tool is not what a job centres on ("It centres on Airflow").
+        if (keep.length === 1 && kindNeeds.length && !/services|engineering|pipelines|architecture|infrastructure|analysis|systems/i.test(keep[0])) {
+          const k = kindNeeds[0], al = NEED_SHOWN.find((z) => z[0].test(k)), cos = {};
+          roles.forEach((r) => { const n = r.bullets.filter((b) => al[1].test(b)).length; if (n) cos[r.co] = (cos[r.co] || 0) + n; });
+          keep.unshift(k); shown.unshift(cos);
+        }
         const more = ['Python', 'SQL', 'Java', 'TypeScript', 'React', 'GraphQL', 'Airflow', 'Spark', 'PySpark', 'Kubernetes', 'Terraform', 'AWS', 'PyTorch', 'FastAPI', 'Docker', 'C++']
           .filter((t) => !keep.some((k) => k.toLowerCase() === t.toLowerCase())).map((t, n) => ({ t, n, c: count(t) })).filter((z) => z.c > 0).sort((a, b) => b.c - a.c || a.n - b.n);
         const add = [];
@@ -6021,6 +6032,14 @@ const JF_THEMES = [
         const mon = keep.findIndex((k) => /^monitoring$/i.test(k));
         if (mon !== -1 && keep.length > 2) { keep.splice(mon, 1); shown.splice(mon, 1); }
       }
+      // The fewest employers that show every need, the strongest first.
+      // Picked last, from everything the sentence names: "Python, the work I did
+      // at Accenture" when only Meta and Citi show it (ElevenLabs, 25 Dec 2026).
+      let left = shown.slice();
+      while (left.length) {
+        const best = roles.map((r) => r.co).map((c) => ({ c, n: left.filter((z) => z[c]).length, b: left.reduce((a, z) => a + (z[c] || 0), 0) })).sort((a, b) => b.n - a.n || b.b - a.b)[0];
+        at.push(best.c); left = left.filter((z) => !z[best.c]);
+      }
       const where = roles.map((r) => r.co).filter((c, n, a) => at.indexOf(c) !== -1 && a.indexOf(c) === n).slice(0, 3);
       const work = where.length === 1 ? (where[0] === current ? 'the work I do at ' : 'the work I did at ') + where[0] : 'work I have done at ' + say(where);
       return '. It centres on ' + say(keep) + ', ' + work + '.';
@@ -6033,7 +6052,7 @@ const JF_THEMES = [
     const ex = extra.exec(l);
     if (ex && body - ex[0].split(/\s+/).length >= 185) set(l.replace(extra, ''), 'letter keeps its strongest stories');
     // "The role is built around AI: at Solim Health, I built ..."
-    set(l.replace(/\b(?:The role is built around|The role also calls for|It also calls for) ([^:.\n]{2,60}): at ([^,\n]{2,40}), I /g, (m0, what, co) => 'I also bring experience in ' + what + ': at ' + co + ', I '), 'letter introduces its last story plainly');
+    set(l.replace(/\b(?:The role is built around|The role also calls for|It also calls for) ([^:.\n]{2,60}): at ([^,\n]{2,40}), I /g, (m0, what, co) => 'At ' + co + ', I also '), 'letter introduces its last story plainly');
     // The employer the opener has just named is not named again at once.
     set(l.replace(/(the work I do at ([^.\n]+)\.\n\n)In my current role at ([^,\n]+), I /, (m0, a, x, y) => (x === y ? a + 'In my current role, I ' : m0)), 'letter names the employer once');
     set(l.replace(/(the work I did at ([^.\n]+)\.\n\nAs an? [^,.\n]{3,60}?) at ([^,\n]+), I /, (m0, a, x, y) => (x === y ? a + ' there, I ' : m0)), 'letter names the employer once');
@@ -6172,7 +6191,7 @@ const JF_THEMES = [
     ['mentoring engineers', /mentor\w*|coaching/gi, /mentored \d* ?(?:junior )?engineers?/i],
   ];
   const SUM_LANG = /^(?:Python|Java|Go|Golang|SQL|C|C\+\+|C#|TypeScript|JavaScript|Scala|Kotlin|Ruby|Rust|PHP|Swift|R|Bash|Perl|MATLAB|Dart|Elixir)$/;
-  const SUM_NOT_TOOL = /^(?:agile.*|scrum|saas|paas|iaas|rest(?:ful)?(?: apis?)?|apis?|etl|elt|nlp|ci\/cd|micro-?services|cloud.*|public cloud|ai\b.*|ml|machine learning|deep learning|llms?.*|crm|html|css|.*\b(?:skills?|systems?|infrastructure|structures|patterns|algorithms|management|communication|development|security|analysis|analytics|design|testing|automation|orchestration|success|services?|networking|engineering|monitoring|modell?ing|visuali[sz]ation|warehousing|delivery|reporting))$/i;
+  const SUM_NOT_TOOL = /^(?:audits?|auditing|compliance|agile.*|scrum|saas|paas|iaas|rest(?:ful)?(?: apis?)?|apis?|etl|elt|nlp|ci\/cd|micro-?services|cloud.*|public cloud|ai\b.*|ml|machine learning|deep learning|llms?.*|crm|html|css|.*\b(?:skills?|systems?|infrastructure|structures|patterns|algorithms|management|communication|development|security|analysis|analytics|design|testing|automation|orchestration|success|services?|networking|engineering|monitoring|modell?ing|visuali[sz]ation|warehousing|delivery|reporting))$/i;
   const listAnd = (x) => (x.length > 1 && x.some((t) => / and /.test(t)) ? x.slice(0, -1).join(', ') + ', and ' + x[x.length - 1] : x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0] || '');
   function degreeWords(lines) {
     const st = lines.findIndex((x) => /^EDUCATION\b/i.test(x.trim()));
@@ -6245,7 +6264,9 @@ const JF_THEMES = [
       // ("machine learning and reporting dashboards", 25 Dec 2026).
       : /\b(?:AI|artificial intelligence|machine learning|ML)\b/i.test(head) && /^(?:large language models|natural language processing|data pipelines)$/.test(t)
         && ad.match(SUM_AREAS.find((x) => x[0] === t)[1]) ? 6 : 0;
-    const offTitle = (t) => t === 'product management' && !/\bproduct\b/i.test(head);
+    const offTitle = (t) => (t === 'product management' && !/\bproduct\b/i.test(head))
+      // "backend services and technical pre-sales" (Stripe, 25 Dec 2026).
+      || (t === 'technical pre-sales' && !/sales|solution|architect|consult|customer|client|partner|account|deployment|success/i.test(head));
     const top = SUM_AREAS.map((x, n) => ({ t: x[0], n, hit: x[2].test(own) && !offTitle(x[0]) ? titleArea(x[0]) + (ad.match(x[1]) || []).length + 4 * (head.match(x[1]) || []).length
         + (x[0] === 'technical pre-sales' && /\b(?:sales|account|pre-?sales)\b/i.test(head) ? 8 : 0) : 0 }))
       .filter((x) => x.hit).sort((p, q) => q.hit - p.hit || p.n - q.n).slice(0, 5);
