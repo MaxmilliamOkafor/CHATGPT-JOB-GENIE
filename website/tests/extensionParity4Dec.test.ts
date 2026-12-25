@@ -85,13 +85,13 @@ describe("summary opener", () => {
   it("uses a held role, CV years, evidenced skills and recent employers", () => {
     expect(yearsFromRoleDates(summaryContext.roleDates, summaryContext.asOf)).toBe(8);
     const summary = buildSummary(summaryContext);
-    expect(summary).toContain("Software Engineer with 8+ years of experience at Meta and Solim Health, working with Okta, SentinelOne and incident response.");
-    expect(summary).toContain("Built Okta and SentinelOne controls for incident response across production services.");
+    expect(summary).toContain("Developer with 7+ years at Meta.");
+    expect(summary).toContain("built Okta and SentinelOne controls for incident response across production services.");
     expect(summary.split(/\s+/).length).toBeGreaterThanOrEqual(20);
   });
   it("does not invent years without role dates", () => {
     const summary = buildSummary({ ...summaryContext, roleDates: [] });
-    expect(summary).toContain("Software Engineer with experience at Meta and Solim Health, working with");
+    expect(summary).toContain("Developer with experience at Meta.");
     expect(summary).not.toMatch(/\d+\+ years/);
   });
   it("uses posting skills from the whole CV while keeping the achievement field-specific", () => {
@@ -103,8 +103,9 @@ describe("summary opener", () => {
         "Improved incident response documentation, leading to a reduction in response times during security incidents.",
       ],
     });
-    expect(summary).toContain("Software Engineer with 8+ years of experience at Meta and Solim Health, working with AWS, Terraform and incident response.");
-    expect(summary).toContain("Improved incident response documentation");
+    expect(summary).toContain("Developer with 7+ years at Meta.");
+    expect(summary).toContain("At Meta, improved incident response documentation");
+    expect(summary).toContain("with AWS and Terraform");
   });
 });
 

@@ -2760,33 +2760,9 @@ RULE 6 - SEARCHABILITY FIXES (worth ~10 points)
 - Section headings use standard ATS-readable labels: "Work Experience", "Education", "Skills", "Certifications"
 - Do NOT use tables, columns, graphics, or text boxes
 
-RULE 7 - PROFESSIONAL SUMMARY (replaces any earlier summary guidance)
-The summary is read as a description of the PERSON, so it must be true and checkable. Write exactly this shape, two sentences, 150 to 220 characters in total, no more:
-
-<a job title the employment history actually contains> working across <two or three requirements from this posting that the EXPERIENCE section evidences>. <strongest outcome with its figure>; <second outcome with its figure>.
-
-Worked example: "Solutions Architect working across regulatory reporting, process improvement and stakeholder management. Rebuilt a credit risk reporting suite; cut month-end close from nine working days to three."
-${careerFocus ? `
-CAREER FOCUS (the candidate's one track): "${careerFocus.replace(/[`$\\]/g, "")}". The first sentence presents the candidate on that track, backed by the experience that supports it; every other role is described as support for that track, never as a second identity. ${focusOpener(careerFocus, (userProfile.professionalExperience || []).map((e: any) => String(e?.title || "")).filter(Boolean)).startsWith("Focused on ") ? `The work history does not contain that title, so never write it as a title held: open with "${focusOpener(careerFocus, (userProfile.professionalExperience || []).map((e: any) => String(e?.title || "")).filter(Boolean))}".` : `The work history contains that title, so the summary may open with it.`} Never open the summary with "Background in". Choose the outcomes from the roles that back that track first.
-` : ""}
-NEVER IN THE SUMMARY:
-- A job title the candidate has not held. The headline under the name carries the target role; the summary must lead with the HELD title closest to the posting, never the posting's title itself.
-- Employer names (they are already in the employment block below).
-- Total years of experience ("with nine years") - an age proxy, and the dates are on the page.
-- Place names (Dublin, London, Belfast).
-- Any adjective describing the candidate: accomplished, seasoned, passionate, dynamic, results-driven, highly motivated, proven track record, strong background, operational excellence.
-- Any self-rating: expert, world-class, exceptional, or a seniority above the actual title.
-- First person ("I", "my"), and "seeking", "looking for", "open to opportunities".
-- Tools, technologies, platforms, certifications or any comma-separated run of skills - those belong in TECHNICAL SKILLS and in the bullets.
-
-THE SCOPE CLAUSE: two or three requirements in the POSTING'S OWN WORDING, and only where a PROFESSIONAL EXPERIENCE bullet evidences them. A term appearing only in the skills list is a word on a page, not work done. If fewer than two qualify, write NO scope clause at all and let the outcomes carry the sentence. Never pad it - "working across audit" alone names a scope narrower than the job.
-
-THE OUTCOMES, ranked highest first: (1) a before and after ("from nine working days to three", "from six hours to under one"); (2) a magnitude ("billions of requests daily", "47 services", "24 analysts"); (3) a percentage; (4) a plain count. Use TWO outcomes joined with a SEMICOLON, never as two separate sentences. Use the profile's figures exactly as written: never round, never drop a figure to shorten a sentence, never invent one. A spelled-out number is fine and often better ("nine working days to three" beats "9 to 3").
-Use a figure only when it appears word for word in the candidate's profile. Never add a money amount, portfolio size or deal value the profile does not state.
-
-Every figure in the profile's bullets must survive verbatim into the bullets, because the summary is assembled from the strongest quantified bullet on the page.
-
-
+RULE 7 - PROFESSIONAL SUMMARY (25 December, replaces every earlier Summary rule)
+The Summary is composed deterministically from saved evidence after the CV is final. Output the heading PROFESSIONAL SUMMARY and the placeholder "Summary prepared from saved evidence."; do not spend tokens rewriting it. Never shorten or remove an experience bullet to make room for a Summary.
+The final Summary presents an own held coding identity (Developer only if coding roles were held), evidenced data/cloud/AI areas in job-family order, 7+ years at the longest-held employers (higher only when the ad asks and saved dates support it), two main evidenced skills with up to six tools, one own job-relevant result, the saved degree and institution, an explicitly requested held spoken language, and the target role and company last. No invented figure, employer, tool or degree.
 
 RULE 8 - SECTION ORDER, HEADINGS, ROLE BLOCKS, BULLETS, ACRONYMS, SKILLS, EDUCATION AND OUTPUT HYGIENE
 SECTION ORDER AND HEADINGS: Output sections in exactly this order with these exact uppercase headings, each on its own line: PROFESSIONAL SUMMARY, PROFESSIONAL EXPERIENCE, TECHNICAL SKILLS, PROJECTS, CERTIFICATIONS, EDUCATION. EDUCATION IS LAST, always: for an experienced hire the graduate convention of leading with a degree buries the evidence a reviewer is actually scanning for, so education closes the document. Never write a heading inline with content (no "TECHNICAL SKILLS: Python, SQL" on one line). Never emit the same section twice.
@@ -2803,7 +2779,7 @@ KEYWORD PRESERVATION IN REWRITES: When rewriting a bullet from the candidate's p
 KEYWORD EXTRACTION AND CATEGORISATION: Before writing anything, read the job description and sort its terms into four buckets: (A) role and seniority terms (exact titles, close variants, domain focus such as backend, platform, data engineering, security); (B) hard and technical terms (languages, frameworks, cloud platforms, data tooling, methods and compliance standards); (C) soft and behavioural terms (leadership, ownership, cross-functional collaboration, communication, mentoring, stakeholder management, problem-solving, plus phrases such as "work across teams", "drive technical direction", "mentor junior engineers", "communicate with non-technical stakeholders"); (D) responsibility and outcome terms (design scalable systems, improve reliability or latency, own end-to-end delivery, reduce cost, increase throughput, improve developer experience). Rank each term by frequency in the posting, placement (title, must-have requirements, core responsibilities carry most weight) and repetition across sections. Select the top 12 to 25 terms that are BOTH high importance in the posting AND truthfully evidenced by the candidate's profile. Terms the profile does not evidence are discarded, not softened.
 
 KEYWORD PLACEMENT STRATEGY (this decides whether the CV wins): distribute the selected terms as follows.
-- PROFESSIONAL SUMMARY: no keywords at all (see RULE 7).
+- PROFESSIONAL SUMMARY: written by the final evidence-backed recruiter composer (see RULE 7).
 - TECHNICAL SKILLS: 12 to 25 legitimate hard skills, grouped by label, using the posting's exact phrasing where the candidate genuinely has the skill ("Kubernetes" not "K8s" when the posting says Kubernetes). Include posting-requested soft skills supported by experience on a Professional line, as well as in the experience bullets that show them.
 - PROFESSIONAL EXPERIENCE: the bulk of the impact. For each of the top 10 to 15 selected terms, at least one bullet in the relevant role must show that term in action. Hard skills are named explicitly in context with what they achieved. Soft skills are listed on the Professional line and also demonstrated through the action and outcome of a bullet: leadership as "Led a team of four engineers to...", collaboration as "Partnered with product, design and data teams to...", communication as "Presented architecture proposals to senior leadership and non-technical stakeholders...", problem-solving as "Diagnosed and resolved a production incident affecting...".
 - PROJECTS and CERTIFICATIONS: use them to reinforce two to four high-value posting terms that do not fit naturally into the experience section. Never create a SOFT SKILLS section anywhere.
@@ -3453,9 +3429,7 @@ VIOLATION = INSTANT REJECTION. The summary describes qualifications ONLY.
 === END CRITICAL RULE ===
 
 ABSOLUTE RULES:
-1. PROFESSIONAL SUMMARY - REQUIRED SHAPE, two sentences, 150 to 220 characters total: "<a job title the employment history actually contains> working across <two or three requirements from this posting that the EXPERIENCE section evidences>. <strongest outcome with its figure>; <second outcome with its figure>." Example: "Solutions Architect working across regulatory reporting, process improvement and stakeholder management. Rebuilt a credit risk reporting suite; cut month-end close from nine working days to three."
-Use a figure only when it appears word for word in the candidate's profile. Never add a money amount, portfolio size or deal value the profile does not state.
-1a. NEVER IN THE SUMMARY: a title never held (lead with the HELD title closest to the posting, never the posting's own title - the headline under the name carries that), employer names, total years of experience, place names, any adjective describing the candidate (accomplished, seasoned, passionate, dynamic, results-driven, proven track record, strong background, operational excellence), any self-rating (expert, world-class, exceptional), first person, "seeking"/"looking for", or tools/technologies/skill runs. Scope terms must be in the posting's wording AND evidenced by an experience bullet, not the skills list; if fewer than two qualify, omit the scope clause entirely rather than pad it. Two outcomes joined by a SEMICOLON, never two sentences; figures exactly as the profile states them - never rounded, never dropped, never invented; prefer a before-and-after, then a magnitude, then a percentage, then a count.
+1. PROFESSIONAL SUMMARY: output the heading and "Summary prepared from saved evidence." only. The deterministic 25 December recruiter composer adds the final evidence-backed Summary after all CV checks. Never remove or shorten a bullet to make room for it.
 
 1b. KEYWORD PLACEMENT: posting keywords live in TECHNICAL SKILLS (hard skills plus evidenced posting-requested soft skills on Professional) and above all in PROFESSIONAL EXPERIENCE bullets, where each of the top 10-15 evidenced posting terms is shown in action. Soft skills (leadership, communication, collaboration, problem-solving, stakeholder management) supported by experience are listed on the Professional line and also demonstrated inside bullets through action and outcome. Weight keyword integration towards the most recent, most relevant role and its first one or two bullets. Loading the skills section while leaving bullets generic is a failure.
 2. SECTION ORDER AND HEADINGS: PROFESSIONAL SUMMARY, PROFESSIONAL EXPERIENCE, TECHNICAL SKILLS, PROJECTS, CERTIFICATIONS, EDUCATION. Each heading on its own line, never inline with content, never duplicated.
@@ -3557,7 +3531,7 @@ ${JSON.stringify(userProfile.relevantProjects || [], null, 2)}
    - Header: ${candidateName}
    - Contact Line: ${smartLocation} | ${userProfile.phone} | ${userProfile.email}
    - Links Line: ${userProfile.linkedin} | ${userProfile.github || ""} | ${userProfile.portfolio || ""}
-   - PROFESSIONAL SUMMARY: exactly this shape, two sentences, 150 to 220 characters total - "<a job title the employment history actually contains> working across <two or three requirements from this posting that the EXPERIENCE section evidences>. <strongest outcome with its figure>; <second outcome with its figure>." Write grammatical English: every outcome clause begins with a finite action verb; never write a modifier where a noun is required (such as "across compliance and end-to-end") or a noun phrase followed by a dangling participle (such as "Impression reporting, cutting..."). The summary is read as a description of the person, so it must be true and checkable. Lead with the HELD title closest to the posting based only on distinctive title words; manager, senior, lead, principal, director, officer, analyst, engineer and coordinator do not establish a match. If no distinctive word matches, use the current held role. Never include: employer names, total years of experience, place names, adjectives describing the candidate (accomplished, seasoned, passionate, dynamic, results-driven, highly motivated, proven track record, strong background, operational excellence), self-ratings (expert, world-class, exceptional), first person, "seeking"/"looking for"/"open to opportunities", contact details, or tools/technologies/certifications/comma-separated skill runs. Scope terms use the posting's wording and must be evidenced by an experience bullet, never by the skills list; if fewer than two qualify, write no scope clause at all. Two outcomes joined with a SEMICOLON, never two separate sentences, ranked before-and-after, then magnitude, then percentage, then plain count, with every figure exactly as the profile states it - never rounded, never dropped to shorten a sentence, never invented.
+   - PROFESSIONAL SUMMARY: heading and "Summary prepared from saved evidence." only; the final recruiter composer provides the complete Summary. Never remove or shorten a CV bullet for Summary space.
    - KEYWORD PLACEMENT: hard skills go in TECHNICAL SKILLS (12-25, labelled groups, posting's exact phrasing, never a soft skill) and each of the top 10-15 evidenced posting terms is demonstrated in action inside a PROFESSIONAL EXPERIENCE bullet. Soft skills are never listed and never get their own section - they are shown through the action and outcome of bullets ("Led a team of four engineers to...", "Partnered with product and data teams to..."). Weight the heaviest keyword integration into the most recent, most relevant role and its first one or two bullets; keep older roles lighter. Every bullet follows [strong action verb] + [skill in context] + [what changed] + [outcome], one to two lines. Figures come only from the profile, exactly as recorded; where none exists, state impact qualitatively and never invent a number.
    - TARGET ROLE LINE: The line immediately after the candidate's name is the TARGET ROLE being applied for - "${jobTitle}" - on its own line, exactly once, written exactly as supplied. It is the application's subject line, not a claim about a job held: the roles actually held are stated in PROFESSIONAL EXPERIENCE, each under its own employer, and are never merged with this line. No pipes, no company name, no location, no skills, no seniority word added or removed, no second title line, and never repeated in the contact line beneath it.
    - PROFESSIONAL EXPERIENCE: roles in this shape: company name alone on one line, job title alone on the next line, date range alone on the next line ("January 2023 - Present" format, plain hyphen, full month names), then the bullets. Never join company and city with a comma ("Meta, Dublin" is forbidden - the extension attaches locations from the profile itself). Never join company and title on one line. Keep every bullet from the source role, in source order, reworded in place. Every bullet starts with a strong past-tense verb for ended roles and present tense only for the current role. Forbidden anywhere in bullets: "I", "we", "our", "responsible for", "tasked with", "duties included", "helped", "assisted with", "involved in", and passive voice. Keep every number from the profile's bullets. Never append a tool or technology to a bullet unless that profile bullet already names it.
@@ -4603,6 +4577,11 @@ ${
     }) || profileRoles[0];
     const summaryContext: SummaryContext = {
       jobAppliedFor: true,
+      targetCompany: company,
+      excludedTerms: userProfile.excludedKeywords || [],
+      educationText: (userProfile.education || []).map((e: any) => `${e.degree || e.degreeName || ""} | ${e.institution || e.school || e.university || ""}`),
+      projectText: (userProfile.relevantProjects || []).map((p: any) => `${p.name || p.title || ""} ${p.description || ""} ${(p.bullets || []).join(" ")}`),
+      languageText: (userProfile.languages || []).map((l: any) => typeof l === "string" ? l : `${l.language || l.name || ""} (${l.proficiency || l.level || ""})`),
       heldTitles: profileRoles.map((r: any) => String(r?.title || "").trim()).filter(Boolean),
       currentTitle: String(currentRole?.title || "").trim(),
       field: String((userProfile as any).field || (userProfile as any).profession || (userProfile as any).discipline || "").trim(),
@@ -4638,37 +4617,6 @@ ${
       ]
         .map((p: any) => String(p || "").trim())
         .filter(Boolean),
-    };
-
-    const currentSummary = summarySectionOf(result.tailoredResume || "");
-    const summaryDecision = enforceSummaryShape(
-      currentSummary?.body || result.resumeStructured?.summary || "",
-      summaryContext,
-    );
-    if (summaryDecision.rebuilt) {
-      console.warn(
-        `[SUMMARY] Rebuilt to the required shape. Violations: ${summaryDecision.violations.join("; ")}`,
-      );
-    }
-    if (summaryDecision.summary) {
-      if (currentSummary) {
-        const lines = (result.tailoredResume || "").split("\n");
-        if (currentSummary.inline) {
-          // Heading and text shared one line; normalise to heading on its own line.
-          lines.splice(currentSummary.start, 1, "PROFESSIONAL SUMMARY", summaryDecision.summary, "");
-        } else {
-          lines.splice(currentSummary.start + 1, currentSummary.end - currentSummary.start - 1, summaryDecision.summary, "");
-        }
-        result.tailoredResume = lines.join("\n");
-      }
-      if (result.resumeStructured) result.resumeStructured.summary = summaryDecision.summary;
-    }
-    result.summaryShape = {
-      summary: summaryDecision.summary,
-      rebuilt: summaryDecision.rebuilt,
-      violations: summaryDecision.violations,
-      meaning:
-        "For an application, a weak opener is rebuilt from a held role, years calculated from saved role dates, evidenced areas and the candidate's employers, followed by two or three job-family-ranked achievements from the final CV. No unheld title, skills-only experience or invented figure is used.",
     };
 
     if (result.tailoredResume) {
@@ -4809,33 +4757,6 @@ ${
     const capped = limitCvBullets(toolsFirstSkills(educationWording(result.tailoredResume, description)), [...requiredTerms, ...jdKeywords.allKeywords], jobTitle, proofBullet ? [proofBullet] : []);
     result.layoutNotes = capped.notes;
     result.tailoredResume = removeMonetaryClaims(tidyHeader(capped.cv));
-    summaryContext.experienceBullets = experienceBulletsOf(result.tailoredResume);
-    const finalSummary = uniqueSummaryTools(buildSummary(summaryContext));
-    const finalSummarySection = summarySectionOf(result.tailoredResume);
-    const summaryNeedsRebuild = finalCv.summaryChanged && !!finalSummary && !hasSelfTalk(finalSummary);
-    if (finalSummary && finalSummarySection && (summaryContext.jobAppliedFor || summaryNeedsRebuild || /consult|client|pre-sales|customer success/i.test(jobTitle))) {
-      const lines = result.tailoredResume.split("\n");
-      lines.splice(finalSummarySection.start + 1, finalSummarySection.end - finalSummarySection.start - 1, removeMonetaryClaims(finalSummary), "");
-      result.tailoredResume = lines.join("\n");
-      if (result.resumeStructured) result.resumeStructured.summary = removeMonetaryClaims(finalSummary);
-    }
-    {
-      // The reported shape is the shape of the summary actually returned.
-      const shipped = summarySectionOf(result.tailoredResume || "")?.body?.trim() || "";
-      let violations = shipped ? findViolations(shipped, summaryContext) : ["empty"];
-      if (violations.length && finalSummarySection) {
-        const fallback = removeMonetaryClaims(buildJobSummary(summaryContext));
-        const lines = result.tailoredResume.split("\n");
-        const sec = summarySectionOf(result.tailoredResume)!;
-        lines.splice(sec.start + 1, sec.end - sec.start - 1, fallback, "");
-        result.tailoredResume = lines.join("\n");
-        if (result.resumeStructured) result.resumeStructured.summary = fallback;
-        violations = findViolations(fallback, summaryContext);
-      }
-      const final = summarySectionOf(result.tailoredResume || "")?.body?.trim() || "";
-      result.summaryShape = { ...(result.summaryShape || {}), summary: final, words: final.split(/\s+/).filter(Boolean).length, violations };
-      if (violations.length) console.error(`[SUMMARY] Still failing after fallback: ${violations.join("; ")}`);
-    }
     result.tailoredResume = normaliseCvHeader(result.tailoredResume, {
       candidateName,
       targetTitle: jobTitle,
@@ -5135,6 +5056,19 @@ ${
       `Successfully tailored application. Match score: ${result.matchScore}, Resume: ${result.resumeGenerationStatus}, Cover Letter: ${result.coverLetterGenerationStatus}`,
     );
 
+    // 25 December: the final Summary replaces every earlier opener. No bullet pays for its length.
+    {
+      const summary = removeMonetaryClaims(buildJobSummary(summaryContext));
+      const sec = summarySectionOf(result.tailoredResume || "");
+      if (summary && sec) {
+        const lines = result.tailoredResume.split("\n");
+        lines.splice(sec.start + 1, sec.end - sec.start - 1, summary, "");
+        result.tailoredResume = lines.join("\n");
+        if (result.resumeStructured) result.resumeStructured.summary = summary;
+        result.summaryShape = { summary, words: summary.split(/\s+/).length, violations: findViolations(summary, summaryContext) };
+      }
+    }
+
     const pdfStarted = Date.now();
     // --- Generate PDFs (server-side) so the extension only needs 1 backend call per job ---
     try {
@@ -5157,7 +5091,7 @@ ${
         // PRIORITY 1: Use structured summary from AI response if available (most reliable)
         if (structuredSummary && structuredSummary.trim().length > 30) {
           console.log(`[extractProfessionalSummary] Using structured summary (${structuredSummary.length} chars)`);
-          return structuredSummary.substring(0, 700).trim();
+          return structuredSummary.trim();
         }
         
         const text = String(raw || "");
@@ -5230,7 +5164,7 @@ ${
           .trim();
 
         // Hard cap for PDF wrapping
-        const finalSummary = summary.substring(0, 700).trim();
+        const finalSummary = summary.trim();
         console.log(`[extractProfessionalSummary] Final summary length: ${finalSummary.length}`);
         return finalSummary;
       };

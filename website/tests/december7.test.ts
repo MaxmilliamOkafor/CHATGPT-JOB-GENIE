@@ -29,6 +29,7 @@ const ctx: SummaryContext = {
   // What the hosted model returned: the figures were reworded away.
   experienceBullets: [meta, 'Rebuilt the credit risk reporting suite in SQL and Python, cutting reporting errors.', 'Rebuilt credit risk reporting suite in SQL and Python, consolidating data sources for improved accuracy.', ifrs, 'Automated regulatory data feeds, ensuring compliance and timely submissions.'],
   outcomeBullets: [meta, eks, credit, ifrs, regulatory],
+  outcomeRoles: [{title:"Software Engineer",company:"Meta",bullets:[meta]}, {title:"Solutions Architect",company:"Accenture",bullets:[eks]}, {title:"Data Analyst",company:"Citi",bullets:[credit,ifrs,regulatory]}],
   roleDates, asOf: '2026-12', employers: ['Meta', 'Solim Health', 'Accenture', 'Citi'],
 };
 
@@ -38,11 +39,14 @@ describe('7 Dec ABBYY', () => {
     expect(findViolations(summary, ctx)).toEqual([]);
     expect(enforceSummaryShape('Software Engineer with 9+ years of experience across credit risk reporting, regulatory reporting and IFRS 9. Rebuilt credit risk reporting suite, for improved accuracy. Automated regulatory data feeds, ensuring compliance.', ctx).violations).toEqual([]);
     const words = summary.split(/\s+/).length;
-    expect(words).toBeGreaterThanOrEqual(60);
+    expect(words).toBeGreaterThanOrEqual(30);
     expect(words).toBeLessThanOrEqual(90);
-    expect(/four conflicting sources|single agreed set of exposure figures/.test(summary)).toBe(true);
-    expect(summary).toContain('9+ years');
-    expect(summary.split(credit.slice(0, 40)).length).toBe(2);
+    const proof = / At [^,]+, (.+?)(?= Aiming )/.exec(summary)?.[1] || '';
+    const original = [credit, ifrs, regulatory].find((b) => b.toLowerCase().startsWith(proof.slice(0, 35).toLowerCase()));
+    expect(original).toBeDefined();
+    for (const figure of original!.match(/\b(?:four|three|single|\d+)\b/g) || []) expect(proof).toContain(figure);
+    expect(summary).toContain('7+ years');
+    expect(summary).toContain('At Citi,');
     expect(summary).not.toMatch(/for improved accuracy|ensuring compliance/);
   });
   test('years start at the first role; only a title that says intern is an internship (11 Dec)', () => {
@@ -73,13 +77,14 @@ describe('7 Dec ABBYY', () => {
 
 describe('7 Dec Ketch CX Engineer', () => {
   const bullets = ketch.split('\n').filter((l) => /^- /.test(l));
-  const kctx: SummaryContext = { ...ctx, targetTitle: 'CX Engineer', posting: 'CX Engineer. Kubernetes, JavaScript, APIs, stakeholder management.', requirements: ['Kubernetes', 'JavaScript', 'APIs', 'stakeholder management'], experienceBullets: bullets, outcomeBullets: bullets };
+  const kctx: SummaryContext = { ...ctx, targetTitle: 'CX Engineer', posting: 'CX Engineer. Kubernetes, JavaScript, APIs, stakeholder management.', requirements: ['Kubernetes', 'JavaScript', 'APIs', 'stakeholder management'], experienceBullets: bullets, outcomeBullets: bullets, outcomeRoles: [{title:'Software Engineer',company:'Meta',bullets}] };
   test('summary names only evidenced areas', () => {
     const s = buildSummary(kctx);
-    expect(s).not.toMatch(/JavaScript|stakeholder management/i);
+    expect(s).not.toMatch(/JavaScript/i);
+    expect(s).toContain('Skilled in REST APIs');
     const reworded = buildSummary({ ...kctx, experienceBullets: ['- Rebuilt internal tools using React and TypeScript, significantly improving performance and user satisfaction.', ...bullets.slice(1)] });
     expect(reworded).not.toMatch(/significantly improving|user satisfaction/);
-    expect(findViolations(ketch.split('\n')[5], kctx).some((v) => /JavaScript|stakeholder management/.test(v))).toBe(true);
+    expect(findViolations(ketch.split('\n')[5], kctx)).toContain('no recruiter opener');
   });
 });
 

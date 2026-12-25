@@ -56,13 +56,13 @@ describe('25 Nov requirement-only keywords', () => {
 });
 
 const bullets = ['Delivered a data warehouse migration for 40 teams.', 'Resolved a recurring security incident by leading the incident response review.', 'Authored ISO 27001 controls and PowerShell scripts for the security team.'];
-const ctx: SummaryContext = { jobAppliedFor: true, heldTitles: ['Software Engineer'], targetTitle: 'IT Security Analyst', requirements: ['PowerShell', 'incident response', 'ISO 27001'], experienceBullets: bullets, outcomeBullets: ['Reduced data processing from six hours to one.'] };
+const ctx: SummaryContext = { jobAppliedFor: true, heldTitles: ['Software Engineer'], targetTitle: 'IT Security Analyst', requirements: ['PowerShell', 'incident response', 'ISO 27001'], employers: ['Example Security Co'], experienceBullets: bullets, outcomeBullets: ['Reduced data processing from six hours to one.'] };
 describe('25 Nov target-field summary', () => {
   it('chooses security achievements ahead of an unrelated larger data achievement', () => {
     const summary = buildSummary(ctx);
-    expect(summary).toContain('Software Engineer with experience across PowerShell, incident response and ISO 27001');
-    expect(summary).toContain('Resolved a recurring security incident');
-    expect(summary).toContain(bullets[2]);
+    expect(summary).toContain('Developer with experience at Example Security Co.');
+    expect(summary).toContain('At Example Security Co, resolved a recurring security incident');
+    expect(summary).toContain('with PowerShell and ISO 27001');
     expect(summary).not.toContain('40 teams');
     expect(summary).not.toContain('six hours');
     expect(summary).not.toContain(';');
@@ -70,7 +70,7 @@ describe('25 Nov target-field summary', () => {
     expect(summary).toContain('ISO 27001');
   });
   it('uses a data achievement for a data role', () => {
-    expect(buildSummary({ ...ctx, targetTitle: 'Data Analyst', requirements: ['data warehouse'] })).toContain(bullets[0]);
+    expect(buildSummary({ ...ctx, targetTitle: 'Data Analyst', requirements: ['data warehouse'] })).toContain('delivered a data warehouse migration for 40 teams.');
   });
   it('cannot use a saved achievement omitted from the final CV', () => {
     expect(buildSummary({ ...ctx, experienceBullets: [bullets[2]] })).not.toContain(bullets[1]);

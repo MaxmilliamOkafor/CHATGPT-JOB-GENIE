@@ -1238,7 +1238,12 @@ const JF_THEMES = [
 
 export interface JobscanFitOptions { posting: string; jobTitle?: string; company?: string; address?: string; town?: string; maxWords?: number; excluded?: unknown[]; /** Website only: the summary came from the tailoring model, so its proof is scored bare on the first run. */ freshSummary?: boolean }
 export interface JobscanFitResult { text: string; changes: string[]; words?: number }
-export const fitToJobscan: (text: string, opts: JobscanFitOptions) => JobscanFitResult = jobscanFit as any;
+export const fitToJobscan = (text: string, opts: JobscanFitOptions): JobscanFitResult => {
+  const summary = /((?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)\n)([^\n]+Aiming to apply this expertise to the[^\n]+)(?=\n|$)/.exec(text);
+  const out = jobscanFit(text, opts) as JobscanFitResult;
+  if (summary) out.text = out.text.replace(/((?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)\n)[^\n]+/, (_, head) => head + summary[2]);
+  return out;
+};
 /** True when the owner's Excluded terms list (term or any cover) names this term. */
 export const isExcludedTerm: (term: string, excluded?: unknown[]) => boolean = ((term: string, excluded?: unknown[]) => jfExcluded(term, { excluded: Array.isArray(excluded) ? excluded : [] })) as any;
 export const adToolsOf: (ad: string, company?: string) => string[] = adTools as any;

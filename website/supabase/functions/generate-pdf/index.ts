@@ -1,3 +1,5 @@
+import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { requestUser } from "../_shared/requestAuth.ts";
 import { formatContactPhone, normaliseHeaderPhones } from "../_shared/contactPhone.ts";
 import { REGULAR_TTF, BOLD_TTF, ITALIC_TTF, decodeFont } from "./fonts/fontBytes.ts";
 import { nameOnly, cleanContactItem, fullCountryNames, educationWording } from "../_shared/decemberRules.ts";
@@ -28,10 +30,6 @@ import {
 import fontkit from "https://esm.sh/@pdf-lib/fontkit@1.1.1?target=denonext";
 
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
 
 // ============================================================
 // TYPES
@@ -999,6 +997,8 @@ async function setupPdf(
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: corsHeaders });
+
+  if (!(await requestUser(req))) return new Response(JSON.stringify({ error: "Sign in to export documents." }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
   try {
     const requestBody = removeMonetaryClaimsFromPayload(await req.json());
