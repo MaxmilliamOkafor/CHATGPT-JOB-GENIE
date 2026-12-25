@@ -6266,6 +6266,48 @@ const JF_THEMES = [
       if (drop.size) lines = lines.filter((x, n) => !drop.has(n));
       if (swaps.length) lines = lines.map((x) => swapAll(x, swaps));
     }
+    // 1b. SALESFORCE (25 Dec 2026): "Agile", "Agile/Scrum" and "Agile
+    // development" side by side; "CRM" and "Customer success" out of
+    // "Salesforce is the #1 AI CRM ..."; and Go and SQL, which the ad asks
+    // for and the bullets show, missing from Skills.
+    {
+      const rowsAt = [];
+      lines.forEach((x, n) => { if (/SKILL/.test(sectionAt[n] || '') && SKILLROW.test(x) && !/^\s*(?:spoken\s+)?languages?\s*:/i.test(x)) rowsAt.push(n); });
+      // (The section marks are from before any line was removed.)
+      const itemsOf = (n) => SKILLROW.exec(lines[n])[2].split(/\s*,\s*/).map((z) => z.trim()).filter(Boolean);
+      const aligned = rowsAt.length && rowsAt.every((n) => /SKILL/.test((() => { let k = n; while (k > 0 && !HEAD.test(lines[k].trim())) k--; return lines[k]; })()));
+      if (aligned) {
+        const all = [].concat(...rowsAt.map(itemsOf));
+        const longer = (it, re) => all.some((u) => u !== it && re.test(u));
+        const coName = String(o.company || '').trim();
+        const slogan = (it) => {
+          if (!coName || prof.length < 200 || !posting) return false;
+          const re = new RegExp('(^|[^A-Za-z0-9])' + esc(it) + '(?![A-Za-z0-9])', 'i');
+          if (re.test(prof)) return false;
+          const said = posting.split(/(?<=[.!?])\s+|\n+/).filter((x) => re.test(x));
+          return said.length > 0 && said.every((x) => new RegExp('^\\W*' + esc(coName) + ' (?:is|are) (?:the|a|an)\\b', 'i').test(x));
+        };
+        const drop = (it) => (/^agile$/i.test(it) && longer(it, /^agile\b.+/i))
+          || (/^(?:written|oral|verbal) communication(?: skills)?$/i.test(it) && longer(it, new RegExp('\\b' + it.split(' ')[0] + '\\b.*\\bcommunication\\b', 'i')))
+          || slogan(it);
+        rowsAt.forEach((n) => {
+          const was = itemsOf(n); const now = was.filter((it) => !drop(it));
+          if (now.length === was.length || !now.length) return;
+          lines[n] = SKILLROW.exec(lines[n])[1] + now.join(', ');
+          changes.push('Skills without: ' + was.filter(drop).join(', '));
+        });
+        // Languages the ad names and a job of yours shows.
+        const bul = lines.filter((x, n) => /^\s*[-•●▪◦*]\s+/.test(x)).join('\n');
+        const word = (t) => new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '(?![A-Za-z0-9+#])');
+        const listed = [].concat(...rowsAt.map(itemsOf));
+        const add = posting ? ['Go', 'Java', 'Python', 'SQL', 'C++', 'C#', 'TypeScript', 'JavaScript', 'Scala', 'Kotlin', 'Rust', 'Ruby']
+          .filter((t) => word(t).test(bul) && asked(t) && word(t).test(posting) && !listed.some((u) => new RegExp('^' + esc(t) + '(?:$|[ (/](?!Server))').test(u))) : [];
+        if (add.length) {
+          const at = rowsAt.find((n) => !/methods|professional skills|soft skills/i.test(lines[n]));
+          if (at !== undefined) { const m = SKILLROW.exec(lines[at]); lines[at] = m[1] + add.concat(itemsOf(at)).join(', '); changes.push('asked for and shown in your work: ' + add.join(', ')); }
+        }
+      }
+    }
     // 2. One bullet once in a role: the same first words, whatever the tense.
     {
       const BUL = /^\s*[-•●▪◦*]\s+/;
@@ -6296,6 +6338,16 @@ const JF_THEMES = [
         let s0 = st; while (s0 > 0 && !lines[s0 - 1].trim()) s0--;
         lines = lines.slice(0, s0).concat([''], lines.slice(en));
         changes.push('Certifications left out, as your profile asks');
+      }
+    }
+    // A GRADE IS NOT WHAT YOU ARE: "Software Engineering SMTS with 9+ years"
+    // (Salesforce's own grade). The headline keeps the ad's title; the
+    // sentence says the job.
+    {
+      const si = lines.findIndex((x) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)$/.test(x.trim()));
+      if (si !== -1 && lines[si + 1]) {
+        const y = lines[si + 1].replace(/^(?:(?:Senior|Lead|Principal|Associate) )?Software Engineer(?:ing)?,? (?:A|S|L|P)?MTS(?= with \d)/, 'Software Engineer');
+        if (y !== lines[si + 1]) { lines[si + 1] = y; changes.push('summary says the job, not the grade'); }
       }
     }
     // 4. The summary claims no tool the posting does not ask for.
@@ -6491,15 +6543,23 @@ const JF_THEMES = [
       // neither (24 Dec 2026).
       l = l.replace(/because it centres on ([^.]+?), the work I have been doing in my recent roles\./, (m0, list) => {
         const parts = list.split(/\s*,\s*|\s+and\s+/).map((p) => p.trim()).filter(Boolean);
-        const keep = parts.filter((p) => asked(p) || new RegExp('(^|[^a-z0-9])' + esc(p.toLowerCase()) + '([^a-z0-9]|$)').test(postingLow));
+        // ("backend engineering" is this check's own wording of "backend".)
+        const plain = (p) => p.toLowerCase().replace(/^(back-?end|front-?end|full-?stack) engineering$/, '$1');
+        const keep = parts.filter((p) => asked(p) || new RegExp('(^|[^a-z0-9])' + esc(plain(p)) + '([^a-z0-9]|$)').test(postingLow));
         if (keep.length === parts.length) return m0;
         changes.push('opener names only what the posting asks for');
         if (!keep.length) return 'because it matches the work I do best.';
         return 'because it centres on ' + (keep.length > 1 ? keep.slice(0, -1).join(', ') + ' and ' + keep[keep.length - 1] : keep[0]) + ', the work I have been doing in my recent roles.';
       });
+      // "it centres on backend," is no sentence.
+      l = l.replace(/(because it centres on )([^.]+?)(, the work I have been doing)/, (m0, a, list, z) => {
+        const y = list.replace(/\b(back-?end|front-?end|full-?stack)(?=,| and |$)/gi, '$1 engineering');
+        if (y !== list) changes.push('opener names the kind of work in full');
+        return a + y + z;
+      });
       // Tool names keep their capitals: the CV's Skills say how.
       {
-        const COMMON = /^(?:go|make|excel|swift|rust|express|spark|flask|ruby|pandas|chef|puppet|salt|jest|ansible|helm|keras|dash|bash|shell|git|r|c|access|word|teams|slack|notion|zoom|figma|jira|confluence|looker|mode|segment|heap|amplitude)$/i;
+        const COMMON = /^(?:microservices|containers|serverless|go|make|excel|swift|rust|express|spark|flask|ruby|pandas|chef|puppet|salt|jest|ansible|helm|keras|dash|bash|shell|git|r|c|access|word|teams|slack|notion|zoom|figma|jira|confluence|looker|mode|segment|heap|amplitude)$/i;
         const names = new Set();
         const cl = c.split('\n'); let sec = '';
         cl.forEach((x) => {
