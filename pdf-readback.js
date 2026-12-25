@@ -127,7 +127,9 @@
       const have = new Set(words(flat));
       // The sentences only (summary, bullets, letter paragraphs): headings,
       // role locations and month names are laid out differently on purpose.
-      const prose = String(o.source).split(/\r?\n/).filter((l) => l.trim().split(/\s+/).length >= 7).join(' ');
+      // A letter from its greeting on: its header is laid out on purpose.
+      const dear = isCv ? -1 : String(o.source).search(/^[ \t]*dear\b/im);
+      const prose = String(o.source).slice(Math.max(0, dear)).split(/\r?\n/).filter((l) => l.trim().split(/\s+/).length >= 7).join(' ');
       const src = words(prose).filter((w) => w.length > 3);
       const lost = Array.from(new Set(src.filter((w) => !have.has(w) && !have.has(w.replace(/[.]+$/, '')))));
       if (src.length && lost.length / new Set(src).size > 0.03) add('words', lost.length + ' words of the text do not come out of the PDF: ' + lost.slice(0, 8).join(', ') + '.');

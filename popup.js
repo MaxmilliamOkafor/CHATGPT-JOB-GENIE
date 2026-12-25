@@ -1632,7 +1632,7 @@ class ATSTailor {
     // account's own name (mckesson.wd3...), that name, as written, is the
     // employer. A dash in the account is a space or nothing in the name.
     try {
-      const u = new URL(this.currentJob.url || '');
+      const u = new URL(this.currentJob.url || this._jobTabUrl || '');
       if (/\.myworkday(?:jobs|site)\.com$/i.test(u.hostname)) {
         const fold = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
         const tenant = fold(u.hostname.split('.')[0].replace(/^vhr-/, ''));
@@ -1663,6 +1663,7 @@ class ATSTailor {
     if (typeof CvPolish === 'undefined') return;
     try {
       this.currentJob.company = CvPolish.cleanEmployerName(this.currentJob.company) || this.currentJob.company;
+      if (CvPolish.employerNotTitle) this.currentJob.company = CvPolish.employerNotTitle(this.currentJob.company, this.currentJob.title);
       this.currentJob.title = CvPolish.cleanJobTitle(this.currentJob.title, this.currentJob.location) || this.currentJob.title;
     } catch (e) {}
   }
@@ -7791,6 +7792,10 @@ class ATSTailor {
       if (reconciled && (reconciled.description || reconciled.title)) {
         this.currentJob = reconciled;
         this.guardJobText();
+        // A page read while tailoring runs is cleaned too: the raw names
+        // replaced the clean ones, and letters went to "Dear 441 SFDC
+        // Ireland team" (Salesforce, 25 Dec 2026).
+        this.cleanJobNames();
 
         if (priorManualTitle && priorManualTitle.url === (reconciled.url || tab.url)) {
           this.currentJob.title = priorManualTitle.title;

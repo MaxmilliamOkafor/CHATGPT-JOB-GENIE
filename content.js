@@ -3434,6 +3434,7 @@ var JD_MAX_CHARS = 20000;
       try {
         if (typeof CvPolish !== 'undefined' && CvPolish.cleanJobTitle) {
           const t0 = CvPolish.cleanJobTitle(jobInfo.title, jobInfo.location || '');
+          if (CvPolish.employerNotTitle) jobInfo = Object.assign({}, jobInfo, { company: CvPolish.employerNotTitle(jobInfo.company, jobInfo.title) });
           if (t0 && t0 !== jobInfo.title) jobInfo = Object.assign({}, jobInfo, { title: t0, rawTitle: jobInfo.title });
         }
       } catch (e) {}

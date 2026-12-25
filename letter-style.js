@@ -166,7 +166,7 @@
     });
     FONTS.forEach((f) => ui.fonts.appendChild(el('button', { type: 'button', class: 'ls-font', 'data-font': f.id, title: f.label, style: 'font-family:"' + f.id + '", cursive !important', text: 'Signature' })));
 
-    const typeRow = el('div', {}, [el('div', { class: 'ls-row ls-style-label' }, [el('span', { text: 'Name to sign' })]), el('div', { class: 'ls-row' }, [ui.typed]), el('div', { class: 'ls-row ls-style-label' }, [el('span', { text: 'Handwriting' })]), el('div', { class: 'ls-row' }, [ui.fonts])]);
+    const typeRow = el('div', {}, [el('div', { class: 'ls-row ls-style-label' }, [el('span', { text: 'Name to sign' })]), el('div', { class: 'ls-row' }, [ui.typed]), el('div', { class: 'ls-row' }, [el('span', { class: 'ls-small', text: 'PDF letters end with your typed name only. To sign them, draw or upload your own signature.' })]), el('div', { class: 'ls-row ls-style-label' }, [el('span', { text: 'Handwriting' })]), el('div', { class: 'ls-row' }, [ui.fonts])]);
     const drawRow = el('div', {}, [ui.pad, el('div', { class: 'ls-row' }, [ui.clear, el('span', { class: 'ls-small', text: 'Sign with your mouse, trackpad or finger.' })])]);
     const uploadRow = el('div', { class: 'ls-row' }, [ui.file, el('span', { class: 'ls-small', text: 'A photo or scan of your signature on white paper.' })]);
     const layoutRows = el('div', {}, [

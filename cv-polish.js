@@ -328,6 +328,16 @@
   const REGION_WORDS = "UK|U\\.K\\.|GB|United Kingdom|Great Britain|England|Scotland|Wales|Ireland|Northern Ireland|US|USA|U\\.S\\.|United States|EU|EMEA|Europe|EEA|DACH|Nordics|Benelux|UKI|UK&I|UK & Ireland|UK and Ireland|APAC|LATAM|AMER|North America|Germany|France|Netherlands|Spain|Italy|Portugal|Belgium|Switzerland|Sweden|Denmark|Norway|Finland|Poland|Austria|Canada|Australia|India|Singapore";
   const COUNTRY_END = new RegExp('(?:\\s*,\\s*|\\s+[-\u2013\u2014|]\\s+)(?:(?:Remote|Hybrid)\\s*[-\u2013(,]?\\s*)?(?:' + REGION_WORDS + ')(?:\\s*[/&,]\\s*(?:' + REGION_WORDS + '))*\\)?(?:\\s*\\(?(?:Remote|Hybrid)\\)?)?\\s*$', 'i');
   const COUNTRY_PAREN = new RegExp('\\s*\\((?:(?:Remote|Hybrid)\\s*[-,]?\\s*)?(?:' + REGION_WORDS + ')(?:\\s*[/&,-]\\s*(?:' + REGION_WORDS + '|Remote|Hybrid))*\\)\\s*$', 'i');
+  // "Experian Senior Software Engineer" for "Senior Software Engineer -
+  // Python" (the browser tab's name cut at the dash, 25 Dec 2026): the job
+  // title's own first words are not part of the employer.
+  function employerNotTitle(company, title) {
+    const c = String(company || '').trim().split(/\s+/), t = String(title || '').trim().toLowerCase().split(/\s+/);
+    for (let n = Math.min(c.length - 1, t.length); n >= 2; n--) {
+      if (c.slice(-n).join(' ').toLowerCase() === t.slice(0, n).join(' ')) return c.slice(0, -n).join(' ').replace(/[\s,|:\u2013\u2014-]+$/, '') || String(company || '');
+    }
+    return String(company || '');
+  }
   function cleanJobTitle(v, location) {
     let t = String(v || '').trim();
     const loc = String(location || '').toLowerCase();
@@ -5955,6 +5965,64 @@ const JF_THEMES = [
     }
     return '';
   }
+  // ── THE LETTER, READ BY A STRICT HIRING MANAGER (25 Dec 2026) ───────────
+  // "Be a professional cover letter writer ... make it perfect to all". The
+  // facts stay; the stock phrases a reader has seen a hundred times go. A
+  // need is tied to the employer whose bullets show it, or not named at all.
+  const NEED_SHOWN = [[/pre-?sales/i, /pre-?sales/i], [/^back-?end/i, /back-?end|\bAPIs?\b|micro-?services/i], [/pipeline|^etl$|data engineering/i, /pipeline|\bETL\b|Airflow|Spark|data feed/i],
+    [/infrastructure as code/i, /Terraform|infrastructure as code|Helm/i], [/^monitoring|observability/i, /monitoring|alerting|Prometheus|Datadog/i], [/^(?:AI|ML|LLMs?|machine learning|artificial intelligence)$/i, /\bAI\b|\bML\b|PyTorch|TensorFlow|machine learning|language model/i],
+    [/^ci\/cd/i, /CI\/CD|GitHub Actions|ArgoCD|Jenkins|build pipeline/i], [/kubernetes/i, /Kubernetes|\bEKS\b/i], [/^security/i, /security|access control|ISO 27001/i], [/microservices/i, /micro-?services/i], [/cloud/i, /\bAWS\b|\bAzure\b|cloud/i],
+    [/^data analysis|analytics/i, /\banalys[ie]s\b|reporting suite|dashboard/i], [/requirements/i, /requirements/i], [/presentation/i, /\bpresent(?:ed|ing)\b/i]];
+  function letterRead(letter, cv) {
+    let l = String(letter || '');
+    const changes = [];
+    if (!/^\s*dear\b/im.test(l)) return { letter: l, changes };
+    const lines = String(cv || '').split('\n');
+    const roles = cvRoles(lines).filter((r) => r.co && r.bullets.length);
+    const firstBullet = lines.findIndex((x, n) => BULLET.test(x) && lines.slice(0, n).some((y) => /^(?:PROFESSIONAL |WORK )?EXPERIENCE$/i.test(y.trim())));
+    const current = roles.length && firstBullet > 0 && /\b(?:present|current)\b/i.test(lines.slice(Math.max(0, firstBullet - 4), firstBullet).join(' ')) ? roles[0].co : '';
+    const say = (a) => (a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0]);
+    const set = (y, why) => { if (y !== l) { l = y; changes.push(why); } };
+    // "Data Engineering Senior Associate- Finance"
+    set(l.replace(/(applying for the [^.\n]*?\w)\s*- (\w[^.\n]*? role\b)/, (m0, a, b) => (/\w - \w/.test(m0) && !/\w- \w/.test(m0) ? m0 : a + ', ' + b)), 'letter title reads as words');
+    // WHERE THE WORK WAS DONE, not "in my recent roles".
+    set(l.replace(/ because it centres on ([^.]+?), the work I have been doing in my recent roles\./, (m0, list) => {
+      const at = [], keep = [], shown = [];
+      list.split(/\s*,\s*|\s+and\s+/).map((x) => x.trim()).filter(Boolean).forEach((need) => {
+        const al = NEED_SHOWN.find((z) => z[0].test(need));
+        const re = al ? al[1] : new RegExp('(^|[^A-Za-z0-9])' + esc(need) + '(?![A-Za-z0-9])', 'i');
+        const cos = {};
+        roles.forEach((r) => { const n = r.bullets.filter((b) => re.test(b)).length; if (n) cos[r.co] = (cos[r.co] || 0) + n; });
+        if (Object.keys(cos).length) { keep.push(need); shown.push(cos); }
+      });
+      // The fewest employers that show every need, the strongest first.
+      let left = shown.slice();
+      while (left.length) {
+        const best = roles.map((r) => r.co).map((c) => ({ c, n: left.filter((z) => z[c]).length, b: left.reduce((a, z) => a + (z[c] || 0), 0) })).sort((a, b) => b.n - a.n || b.b - a.b)[0];
+        at.push(best.c); left = left.filter((z) => !z[best.c]);
+      }
+      if (!keep.length) return m0;
+      const where = roles.map((r) => r.co).filter((c, n, a) => at.indexOf(c) !== -1 && a.indexOf(c) === n).slice(0, 3);
+      const work = where.length === 1 ? (where[0] === current ? 'the work I do at ' : 'the work I did at ') + where[0] : 'work I have done at ' + say(where);
+      return '. It centres on ' + say(keep) + ', ' + work + '.';
+    }), 'letter opener says where the work was done');
+    // The job held today is called that.
+    if (current && !/\bcurrent role\b/i.test(l)) set(l.replace(new RegExp('(^|\\n)At ' + esc(current) + ', I '), (m0, a) => a + 'In my current role at ' + current + ', I '), 'letter names the current job');
+    // A fourth story in a letter already long enough is one too many.
+    const body = l.slice(l.search(/^\s*dear\b/im)).split(/\s+/).length;
+    const extra = /\s+It also calls for [^:.\n]{2,60}: at [^,\n]{2,40}, I [^\n]*?\.(?=\s|$)/;
+    const ex = extra.exec(l);
+    if (ex && body - ex[0].split(/\s+/).length >= 185) set(l.replace(extra, ''), 'letter keeps its strongest stories');
+    // "The role is built around AI: at Solim Health, I built ..."
+    set(l.replace(/\b(?:The role is built around|The role also calls for|It also calls for) ([^:.\n]{2,60}): at ([^,\n]{2,40}), I /g, (m0, what, co) => 'I also bring experience in ' + what + ': at ' + co + ', I '), 'letter introduces its last story plainly');
+    // The employer the opener has just named is not named again at once.
+    set(l.replace(/(the work I do at ([^.\n]+)\.\n\n)In my current role at ([^,\n]+), I /, (m0, a, x, y) => (x === y ? a + 'In my current role, I ' : m0)), 'letter names the employer once');
+    set(l.replace(/(the work I did at ([^.\n]+)\.\n\nAs an? [^,.\n]{3,60}?) at ([^,\n]+), I /, (m0, a, x, y) => (x === y ? a + ' there, I ' : m0)), 'letter names the employer once');
+    set(l.replace(/,?\s+rather than after it(?=\.)/g, ''), 'letter says it once');
+    set(l.replace(/I would welcome the opportunity to discuss how I can contribute\b/, 'I would welcome a conversation about how I can help'), 'letter closes plainly');
+    if (!/I would welcome a conversation/.test(l)) set(l.replace(/I am available for a call whenever suits you\b/, 'I would welcome a conversation about how I can help'), 'letter closes plainly');
+    return { letter: l, changes };
+  }
   function yearsAsked(ad) {
     let top = 0;
     const re = /\b(\d{1,2})\s*(?:\+|plus|or more)?\s*(?:(?:-|–|to)\s*(\d{1,2})\s*\+?\s*)?years?\b([^.\n]{0,80})/gi;
@@ -6350,7 +6418,8 @@ const JF_THEMES = [
     const finish = (r) => {
       const o = opts || {};
       const rr = recruiterRead(r.cv, r.letter, String(o.posting || ''), String(o.profileText || ''), o.company, o.maxWords || 990);
-      return { cv: rr.cv, letter: rr.letter, changes: r.changes.concat(rr.changes) };
+      const lr = letterRead(rr.letter, rr.cv);
+      return { cv: rr.cv, letter: lr.letter, changes: r.changes.concat(rr.changes, lr.changes) };
     };
     const first = lastChecksOnce(cv, letter, opts);
     if (!first.changes.length || (opts && opts._again)) return finish(first);
@@ -6984,6 +7053,17 @@ const JF_THEMES = [
         l = l.replace(/\bPreviously, at /g, (m0) => (seen++ ? 'At ' : m0));
         if (seen > 1) changes.push('letter says "Previously" once');
       }
+      // "As a Solutions Architect at Accenture, I acted... At Accenture, I led
+      // ..." (Fin, 25 Dec 2026): the second sentence is "I also led".
+      l = l.split(/\n\n/).map((para) => {
+        let who = '';
+        return para.split(/(?<=[.!?])\s+(?=[A-Z])/).map((x) => {
+          const m = /^(?:(?:Previously, )?(?:[Aa]t|In my current role at|As an? [^,.]{3,50} at)) ([^,.]{2,40}), I (?!also\b)/.exec(x);
+          if (m && m[1] === who && /^At /.test(x)) { changes.push('one employer named once in a row'); return x.replace(m[0], 'I also '); }
+          if (m) who = m[1]; else if (!/^I also\b/.test(x)) who = '';
+          return x;
+        }).join(' ');
+      }).join('\n\n');
       let L = l.split('\n');
       for (let n = 1; n < Math.min(L.length, 4); n++) {
         const x = L[n].trim();
@@ -7091,7 +7171,7 @@ const JF_THEMES = [
   }
 
   const api = { jobscanFit, jobscanFitOnce, jfOpener, adPhrases, AD_PHRASES, adTools, headlineTools, lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
-    cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding, lastChecks, recruiterRead, knownTitle, yearsAsked, whatTheyDo, ownSignOff, certificationsShown };
+    cleanEmployerName, employerNotTitle, cleanJobTitle, oneHeadline, cutPadding, claimPadding, lastChecks, recruiterRead, letterRead, knownTitle, yearsAsked, whatTheyDo, ownSignOff, certificationsShown };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -92,7 +92,7 @@ console.log('THE SAME ACHIEVEMENT ONCE (third Vodafone run)');
     { posting: fs.readFileSync(path.join(FX, 'vf-jd.txt'), 'utf8'), company: 'Vodafone', profileText: prof, showCertifications: false, signOff: 'Warm regards,' });
   t('  Meta: the incident-response echo goes, the on-call bullet stays', !/Led incident response efforts, creating/.test(r.cv) && /Held primary on-call responsibility for 2 critical services/.test(r.cv), '');
   t('  Solim Health: dementia detection told once', (r.cv.match(/dementia detection/g) || []).length === 1, (r.cv.match(/dementia detection/g) || []).length);
-  t('  the letter does not tell the echo either', !/led incident response efforts, creating/.test(r.letter) && /At Meta, I held primary on-call/.test(r.letter), r.letter.split('\n').find((x) => /Meta/.test(x)));
+  t('  the letter does not tell the echo either', !/led incident response efforts, creating/.test(r.letter) && /(?:At|In my current role at) Meta, I held primary on-call/.test(r.letter), r.letter.split('\n').find((x) => /Meta/.test(x)));
   const para = r.letter.split('\n\n').find((x) => /Accenture/.test(x)) || '';
   t('  one employer at a time: Accenture, then Solim Health', /Accenture[^]*I also transitioned[^]*At Solim Health[^]*I also defined/.test(para) && (para.match(/At Accenture|at Accenture/g) || []).length === 1, para);
   const L = fs.readFileSync(path.join(L24, 'wr-letter.txt'), 'utf8');

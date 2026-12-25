@@ -1122,10 +1122,9 @@
     const body = dear >= 0 ? raw.slice(dear) : raw;
     const lines0 = head.map((l) => l.trim()).filter(Boolean);
     const name = ansi(o.name || lines0[0] || '');
-    // THE SAME HEADER AS THE CV (Max, 25 Dec 2026: "is the cover letter header
-    // perfect, does that even look professional?"). It carried the name, the
-    // phone and the email only, so the read-back found the LinkedIn, GitHub
-    // and website missing and sent the plain emergency page instead.
+    // A QUIET HEADER (Max, 25 Dec 2026: "at first glance this looks so messy,
+    // you don't have to copy the CV header"): the name, one grey contact line
+    // and a hairline. The CV beside it carries the title and the other links.
     const DATE = /^(?:\d{1,2}\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december)\b[\s\d,]*$/i;
     const items = [];
     const push = (v) => { v = ansi(String(v || '').trim()); if (v && !items.some((x) => x.toLowerCase() === v.toLowerCase())) items.push(v); };
@@ -1135,58 +1134,54 @@
       v = String(v || '').trim().replace(/^(?:p|e|e-?mail|phone|tel|mobile|linkedin|github|portfolio|website)\s*:\s*/i, '').replace(/^https?:\/\/(?:www\.)?/i, '').replace(/^www\./i, '').replace(/\/$/, '');
       return isTel(v) ? phone(v) : v;
     };
-    let headline = '';
     const found = [];
     lines0.slice(1).forEach((l) => {
       if (DATE.test(l)) return;
       const segs = l.split(/\s*[|\u00b7\u2022]\s*|\s{2,}/).map(clean).filter(Boolean);
-      // A line with no contact detail, before any, is the job title.
-      if (segs.length === 1 && !found.length && !headline && !/@|,/.test(segs[0]) && !isTel(segs[0]) && !isWeb(segs[0])) { headline = ansi(segs[0]); return; }
+      // A line with no contact detail is the job title: the letter names it.
+      if (segs.length === 1 && !/@|,/.test(segs[0]) && !isTel(segs[0]) && !isWeb(segs[0])) return;
       segs.forEach((v) => found.push(v));
     });
     if (!found.some((v) => /@/.test(v))) found.push(clean(o.email));
     if (!found.some(isTel)) found.push(clean(o.phone));
-    [o.linkedin, o.github, o.portfolio].forEach((v) => { v = clean(v); if (v && !found.some((x) => x.toLowerCase() === v.toLowerCase())) found.push(v); });
+    if (!found.some((v) => /linkedin/i.test(v))) found.push(clean(o.linkedin));
     const rank = (v) => (isTel(v) ? 1 : /@/.test(v) ? 2 : /linkedin/i.test(v) ? 3 : /github\.com/i.test(v) ? 4 : isWeb(v) ? 5 : 0);
-    found.filter(Boolean).map((v, n) => [v, n]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).forEach(([v]) => push(v));
+    found.filter((v) => v && rank(v) <= 3).map((v, n) => [v, n]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).forEach(([v]) => push(v));
     // Left-aligned, not justified: no wide gaps, and a little more air so
     // a short letter does not sit in the top half of the page (Appian
     // review, 8 Dec 2026).
-    const L = 56.7, R = W - 56.7, TW = R - L, SIZE = 12, LEAD = 18;
-    const c = canvas(48, 40);
-    const centre = (v, size, font) => c.text((W - width(v, size, font === 2)) / 2, v, size, font, NAVY);
-    c.y = 66;
-    centre(name, 22.5, 2);
-    c.y += 18;
-    if (headline && headline.toLowerCase() !== name.toLowerCase()) { centre(headline, 11.5, 2); c.y += 16; }
-    const CS = 10, GAP = 21;
-    const rowW = (r) => r.reduce((a, v) => a + width(v, CS, false), 0) + GAP * (r.length - 1);
-    let rows = items.length ? [items] : [];
-    for (let n = 2; n <= items.length && rows.some((r) => rowW(r) > TW); n++) {
-      const per = Math.ceil(items.length / n);
-      rows = [];
-      for (let k = 0; k < items.length; k += per) rows.push(items.slice(k, k + per));
-    }
+    const L = 68, R = W - 68, TW = R - L, SIZE = 11, LEAD = 16.5;
+    const c = canvas(56, 48);
+    c.y = 78;
+    c.text(L, name, 20, 2, DARK);
+    c.y += 19;
+    const GAP = 16;
+    const rowW = (r, z) => r.reduce((a, v) => a + width(v, z, false), 0) + GAP * (r.length - 1);
+    const CS = rowW(items, 9.5) <= TW ? 9.5 : 9;
+    // One line; a very long one goes on a second, never past the margin.
+    const rows = [[]];
+    items.forEach((v) => { const r = rows[rows.length - 1]; if (r.length && rowW(r.concat(v), CS) > TW) rows.push([v]); else r.push(v); });
     rows.forEach((r) => {
-      let x = (W - rowW(r)) / 2;
+      let x = L;
       r.forEach((v, n) => {
         const w = width(v, CS, false);
-        c.text(x, v, CS, 1, NAVY);
+        c.text(x, v, CS, 1, GREY);
         c.link(x, w, CS, urlOf(v));
         x += w;
-        if (n < r.length - 1) { c.dot(x + GAP / 2, c.y - 3, 1.1, NAVY); x += GAP; }
+        if (n < r.length - 1) { c.dot(x + GAP / 2, c.y - 2.8, 0.9, GREY); x += GAP; }
       });
-      c.y += 14;
+      c.y += 13;
     });
-    c.rect(L, c.y - 1, TW, 0.75, '0 0 0');
-    c.y += 28;
+    c.rect(L, c.y - 1, TW, 0.5, '0.800 0.800 0.800');
+    c.y += 32;
     c.text(L, longDate(o.date || new Date()), SIZE, 1, DARK);
-    c.y += 30;
-    // Your signature (Settings > Cover letter), above the typed name.
+    c.y += 28;
+    // Your own signature, drawn or uploaded (Settings > Cover letter). A name
+    // in a script font over the same name typed again only looked busy.
     let sig = o.signature;
     if (sig === undefined) { try { const st = global.DocxGenerator && global.DocxGenerator.getLetterStyle ? global.DocxGenerator.getLetterStyle() : null; sig = st && st.signature; } catch (e) {} }
     let image = null;
-    if (sig && sig.jpg) { try { image = { data: atob(String(sig.jpg).replace(/^data:[^,]+,/, '')), w: Math.round(Number(sig.w) || 600), h: Math.round(Number(sig.h) || 200) }; } catch (e) {} }
+    if (sig && sig.jpg && sig.source !== 'type') { try { image = { data: atob(String(sig.jpg).replace(/^data:[^,]+,/, '')), w: Math.round(Number(sig.w) || 600), h: Math.round(Number(sig.h) || 200) }; } catch (e) {} }
     // Paragraphs: runs of lines.
     const paras = []; let p = [];
     body.forEach((l) => { if (!l.trim()) { if (p.length) paras.push(p); p = []; } else p.push(l.trim()); });
@@ -1199,11 +1194,12 @@
         const rest = pp.slice(1).concat(...paras.slice(n + 1));
         line(pp[0]);
         if (image) {
-          let h = { S: 27, M: 37, L: 49 }[sig.size] || 37, w = h * image.w / image.h;
-          if (w > 200) { h = h * 200 / w; w = 200; }
+          let h = { S: 24, M: 32, L: 42 }[sig.size] || 32, w = h * image.w / image.h;
+          if (w > 150) { h = h * 150 / w; w = 150; }
           c.y -= LEAD * 0.55;
           if (c.y + h + LEAD * (rest.length + 1) <= H - 40) { c.image(sig.align === 'right' ? R - w : sig.align === 'center' ? (W - w) / 2 : L, w, h); c.y += h + LEAD * 0.9; } else { image = null; c.y += LEAD * 0.55; }
         }
+        if (!image) c.y += 6;
         rest.forEach(line);
         signed = true;
         return;
@@ -1211,7 +1207,7 @@
       if (signed) return;
       if (pp.length > 1 || /^dear\b/i.test(pp[0])) pp.forEach(line);
       else wrapWords(pp[0], TW, SIZE, false).forEach(line);
-      c.y += 11;
+      c.y += 10;
     });
     return pdfDoc(c.pages, ['Times-Roman', 'Times-Bold'], c.annots, '', signed ? image : null);
   }
