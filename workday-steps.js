@@ -772,7 +772,10 @@
         const del = d.q(d.sel('fileDelete'), it);
         if (del) { await d.humanClick(del); await d.sleep(400); await d.waitStable(300, 4000); }
       }
-      const have = (f) => items().some((it) => fileOf(it) === f.name.toLowerCase());
+      // Either design of the file list (25 Dec 2026): only the CV was looked
+      // for in the plain one, so the letter went in twice.
+      const have = (f) => items().some((it) => fileOf(it) === f.name.toLowerCase())
+        || d.uploadedNames(root).some((n) => n.toLowerCase().includes(stem(f) + '.pdf'));
       if (!have(cv) && !d.uploadedNames(root).some((n) => n.toLowerCase().includes(stem(cv) + '.pdf'))) {
         for (const del of d.qa(d.sel('fileDelete'), root).filter(d.isVisible)) { await d.humanClick(del); await d.sleep(300); }
         // A delete redraws the drop zone and its file box (Pfizer, 15 Dec

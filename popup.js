@@ -418,6 +418,32 @@ class ATSTailor {
       }
     }
     this.followTabsInSidePanel();
+    try { await this.resumeAfterSignIn(); } catch (e) { console.error('[ATS Tailor] resumeAfterSignIn error:', e); }
+  }
+
+  // YOU SIGNED IN, IT CARRIES ON (25 Dec 2026). An application that stopped
+  // on a sign-in only you could finish is picked up when Job Genie is opened
+  // again on that tab within the hour, once, and only when the sign-in is
+  // out of the way. Same files, same "Submit for me" setting.
+  async resumeAfterSignIn() {
+    const m = (await chrome.storage.local.get(['jg_resume_apply'])).jg_resume_apply;
+    if (!m || !this.session || this._tailoringInProgress) return false;
+    if (Date.now() - m.at > 60 * 60000) { await chrome.storage.local.remove(['jg_resume_apply']); return false; }
+    const tab = await chrome.tabs.get(m.tabId).catch(() => null);
+    if (!tab || !tab.active || !/^https:/i.test(tab.url || '')) return false;
+    const site = (u) => { try { return new URL(u).hostname; } catch (e) { return ''; } };
+    if (site(tab.url) !== site(m.url)) return false;
+    const [f] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => [...document.querySelectorAll('input[type=password]')].some((e) => e.getClientRects().length) }).catch(() => []);
+    if (!f || f.result !== false) return false;
+    await chrome.storage.local.remove(['jg_resume_apply']);
+    if (!/\/(?:job|apply)\//i.test(new URL(tab.url).pathname)) {
+      await chrome.tabs.update(tab.id, { url: m.url });
+      for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 500)); if ((await chrome.tabs.get(tab.id)).status === 'complete' && i > 1) break; }
+      await this.detectCurrentJob();
+    }
+    this._jobTabId = tab.id;
+    await this.fillFormAfterTailor();
+    return true;
   }
 
   // IN THE SIDE PANEL, THE JOB IS THE TAB IN FRONT. The panel stays open
@@ -2129,7 +2155,14 @@ class ATSTailor {
       // It rethrows now, so a failure reaches the catch below instead of
       // falling through to "Complete! Tailored CV and Cover Letter
       // ready." on a run that produced nothing.
+      // ALREADY RUNNING (Workday, 25 Dec 2026): the popup had begun this
+      // job itself when the page asked for it too. The second request was
+      // ignored, taken for "produced no CV", and the button and the page
+      // said "Tailoring did not finish" while the CV was being made. It
+      // waits for that run instead. (The page asks twice, 28 ms apart, so
+      // this is looked at after the call, not before it.)
       await this.tailorDocuments({ force: true });
+      while (this._tailoringInProgress && Date.now() - (this._tailoringStartedAt || 0) < 5 * 60000) await new Promise((r) => setTimeout(r, 300));
 
       // AND SUCCESS IS CHECKED, NOT ASSUMED. A resolved promise means
       // the pipeline finished; it does not by itself mean a document
@@ -2191,7 +2224,7 @@ class ATSTailor {
         let tab = null;
         if (this._jobTabId) { try { tab = await chrome.tabs.get(this._jobTabId); } catch (e) { tab = null; } }
         if (!tab) [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-        if (tab?.id) {
+        if (tab?.id && !((this._fillToldAt || 0) > (this._tailoringStartedAt || 0))) {
           chrome.tabs.sendMessage(tab.id, { 
             action: 'UPDATE_BANNER',
             text: this._autoRunStopped ? 'Stopped. Nothing was attached.' : 'Your tailored CV and cover letter are ready.',
@@ -7881,7 +7914,11 @@ class ATSTailor {
     
     if (this.currentJob) {
       if (titleEl) titleEl.textContent = this.currentJob.title || 'Job Position';
-      const company = this.currentJob.company || '';
+      // The employer as the documents will name it ("Salesforce", not
+      // "441 SFDC Ireland Limited"), on the card too.
+      const named = { currentJob: Object.assign({}, this.currentJob) };
+      try { ATSTailor.prototype.cleanJobNames.call(named); } catch (e) {}
+      const company = named.currentJob.company || '';
       const isValidCompany = company && company.toLowerCase() !== 'the company' && company.toLowerCase() !== 'company';
       if (companyEl) {
         companyEl.textContent = isValidCompany ? company : '';
@@ -7904,8 +7941,8 @@ class ATSTailor {
       const isATSPlatform = ['greenhouse', 'workday', 'myworkdayjobs', 'smartrecruiters', 'workable', 'icims', 'bullhorn', 'teamtailor'].some(p => (this.currentJob.url || '').toLowerCase().includes(p));
       if (editBtn) editBtn.classList.toggle('hidden', isATSPlatform);
       
-      // Add to history
-      this.addToHistory(this.currentJob);
+      // Seen, not tailored: kept out of "Recent jobs" and never "applied".
+      this.addToHistory(this.currentJob, false);
     } else {
       if (titleEl) titleEl.textContent = 'No job detected';
       if (companyEl) companyEl.textContent = 'Open a job posting to see it here.';
@@ -7927,15 +7964,26 @@ class ATSTailor {
     this.updateHistoryUI();
   }
 
-  // Add job to history
-  async addToHistory(job) {
+  // Add job to history. OPENED IS NOT TAILORED (24 Dec 2026): opening the
+  // popup on a job listed it under "Recent jobs", and Bulk Apply and
+  // Autopilot then skipped it as already applied to. An opened job is kept
+  // with tailored: false (the daily search learns employers from it).
+  addToHistory(job, tailored = true) {
+    this._historyWrites = (this._historyWrites || Promise.resolve()).then(() => this._writeHistory(job && Object.assign({}, job), tailored)).catch(() => {});
+    return this._historyWrites;
+  }
+  async _writeHistory(job, tailored) {
     if (!job?.title) return;
     const history = await this.getJobHistory();
     const entry = { title: ATSTailor.cleanJobTitle(job.title, job.company), company: job.company, url: job.url, matchScore: this.generatedDocuments?.matchScore || 0, timestamp: Date.now() };
     const existing = history.findIndex(h => h.url === job.url);
-    if (existing >= 0) history[existing] = entry;
-    else history.unshift(entry);
-    await chrome.storage.local.set({ ats_job_history: history.slice(0, 20) });
+    // Opening a job again never changes what was recorded when it was tailored.
+    if (!tailored && existing >= 0 && history[existing].tailored !== false) return;
+    entry.tailored = !!tailored;
+    if (existing >= 0) history.splice(existing, 1);
+    history.unshift(entry);
+    let done = 0, seen = 0;
+    await chrome.storage.local.set({ ats_job_history: history.filter((h) => (h.tailored === false ? ++seen <= 20 : ++done <= 20)) });
   }
 
   /**
@@ -7964,7 +8012,7 @@ class ATSTailor {
   async updateHistoryUI() {
     const list = document.getElementById('historyList');
     if (!list) return;
-    const history = await this.getJobHistory();
+    const history = (await this.getJobHistory()).filter((h) => h && h.tailored !== false);
     if (!history.length) {
       list.innerHTML = '<p class="history-empty">No recent jobs.</p>';
       return;
@@ -11614,6 +11662,7 @@ class ATSTailor {
       });
       // Word copies left by an older version are never read again.
       try { await chrome.storage.local.remove(['cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName']); } catch (e) {}
+      this.addToHistory(this.currentJob).then(() => this.updateHistoryUI()).catch(() => {});
       console.log('[ATS Tailor] Stored CV + cover letter in chrome.storage (attached as PDF)');
       
       // Auto-attach BOTH CV and Cover Letter to the page -- unless this
@@ -13514,6 +13563,17 @@ class ATSTailor {
   // The page-load switch still decides only what happens on its own when
   // a page opens. "Fill the form after tailoring" in storage
   // (jg_fill_after_tailor) turns this off; it is on unless you say so.
+  // Said only of files that were seen going in (Salesforce, 24 Dec 2026:
+  // "Your CV and cover letter are attached" on a page with no form).
+  _filesLine(tabId, ran) {
+    const a = this._lastAttach && this._lastAttach.tabId === tabId && this._lastAttach.job === (this.currentJob?.url || '') ? this._lastAttach : {};
+    const cv = !!(a.cv || (ran && ran.cv)), cover = !!(a.cover || (ran && ran.cover));
+    if (cv && cover) return 'Your CV and cover letter are attached.';
+    if (cv) return 'Your CV is attached. The cover letter is not.';
+    if (cover) return 'Your cover letter is attached. The CV is not.';
+    return 'Your CV and cover letter are ready under Documents, but not attached yet.';
+  }
+
   async fillFormAfterTailor() {
     const line = document.getElementById('formFillLine');
     const text = document.getElementById('formFillText');
@@ -13550,16 +13610,29 @@ class ATSTailor {
     }
     const st = await chrome.storage.local.get(['jg_fill_after_tailor']);
     if (st.jg_fill_after_tailor === false && !opts.force) {
-      say('Your CV and cover letter are attached. Filling the form after tailoring is switched off.', true);
+      say(this._filesLine(tab.id) + ' Filling the form after tailoring is switched off.', true);
       return { state: 'off' };
     }
+    // A WORKDAY AD WITH "Apply straight after tailoring" OFF (25 Dec 2026):
+    // there is no form on the ad, so filling meant pressing Apply and
+    // signing in, which that switch says no to. The files are kept for the
+    // My Experience step; you press Apply.
+    if (opts.afterTailor && window.JobKey && window.JobKey.isWorkday(tab.url) && !/\/apply(?:\/|$|\?)/i.test(tab.url)
+      && (await chrome.storage.local.get(['jg_apply_after_tailor'])).jg_apply_after_tailor === false) {
+      const ready = 'Your tailored CV and cover letter are ready. Press Apply: they go in at the My Experience step.';
+      say(ready, false);
+      this._fillToldAt = Date.now();
+      chrome.tabs.sendMessage(tab.id, { action: 'UPDATE_BANNER', text: ready, status: 'success' }).catch(() => {});
+      return { state: 'workday-ad' };
+    }
     if (typeof ApplyDriver === 'undefined' || !ApplyDriver.run) {
-      say('Your CV and cover letter are attached. The form filler did not load: reload Job Genie.', true);
+      say(this._filesLine(tab.id) + ' The form filler did not load: reload Job Genie.', true);
       return { state: 'no-driver' };
     }
     say('Filling the form and answering the questions from your profile...', false);
     const g = this.generatedDocuments || {};
     let r = null;
+    let filesIn = null;
     try {
       // SUBMIT IS ON (6 Dec 2026, Max: "I would want it submitted"): the
       // form is filled and sent, unless "Submit for me" is switched off
@@ -13569,6 +13642,8 @@ class ATSTailor {
         submit: autoSubmit, checkPosting: true, jobUrl: this.currentJob?.url || tab.url,
         company: this.currentJob?.company || '',
         onStatus: (m) => say(m, false),
+        onFiles: (f) => { filesIn = f; },
+        onWaiting: () => chrome.storage.local.set({ jg_resume_apply: { tabId: tab.id, url: this.currentJob?.url || tab.url, at: Date.now() } }),
         attach: () => this.attachBothDocuments(),
         docs: { cv: g.cv || '', coverLetter: g.coverLetter || '', company: this.currentJob?.company || '',
           location: this.currentJob?.location || '', description: this.currentJob?.description || '',
@@ -13577,6 +13652,7 @@ class ATSTailor {
           files: [['cv', this._pdfOf('cv')], ['cover', this._pdfOf('cover')]].filter((x) => x[1]).map(([kind, p]) => ({ kind, name: p.name, base64: p.b64, mime: 'application/pdf' })) },
       });
     } catch (e) { r = { state: 'blocked', reason: e && e.message }; }
+    if (!(r && r.state === 'needs-you')) { try { await chrome.storage.local.remove(['jg_resume_apply']); } catch (e) {} }
     // What the page now holds is the measure.
     let n = 0;
     try {
@@ -13586,16 +13662,25 @@ class ATSTailor {
     } catch (e) {}
     const left = r && r.state === 'needs-you' && r.reason ? ' ' + r.reason : '';
     // The page's banner ends on what happened, never "Filling…" for ever.
+    // What the form still needs is the last word: "ready" never covers it.
+    this._fillToldAt = Date.now();
     const toPage = (text, status) => { try { chrome.tabs.sendMessage(tab.id, { action: 'UPDATE_BANNER', text, status }).catch(() => {}); } catch (e) {} };
     if (r && (r.state === 'submitted' || r.state === 'confirmed' || r.state === 'already')) toPage(r.state === 'already' ? 'This application was already sent.' : 'Application submitted.', 'success');
+    else if (r && r.state === 'ready') toPage('Form filled. Review it, then press Submit.', 'success');
     else if (n > 0) toPage(left ? 'Form filled. One step needs you:' + left : 'Form filled. Check it, then press Submit.', left ? 'error' : 'success');
     else toPage('The form could not be filled here' + (r && r.reason ? ': ' + String(r.reason).replace(/[.\s]+$/, '') : '') + '.', 'error');
+    // The Review page has no boxes: that is the end, not a failure.
+    if (r && r.state === 'ready' && !n) {
+      say('Form filled. Review it, then press Submit.', false);
+      this.audit('autofill', 'Form filled after tailoring', { state: r.state, reason: r.reason, url: tab.url }, 'success');
+      return { state: 'filled', filled: 0, driver: r };
+    }
     if (n > 0) {
       say('Form filled: ' + n + ' field(s) from your profile. Check it, then press Submit.' + left, false);
       this.audit('autofill', 'Form filled after tailoring', { filled: n, state: r && r.state, reason: r && r.reason, url: tab.url }, 'success');
       return { state: 'filled', filled: n, driver: r };
     }
-    say('The form could not be filled here' + (r && r.reason ? ': ' + String(r.reason).replace(/[.\s]+$/, '') : '') + '. Your CV and cover letter are attached.', true);
+    say('The form could not be filled here' + (r && r.reason ? ': ' + String(r.reason).replace(/[.\s]+$/, '') : '') + '. ' + this._filesLine(tab.id, filesIn), true);
     this.audit('autofill', 'Form not filled after tailoring', { url: tab.url, result: r }, 'warning');
     return { state: 'not-filled', driver: r };
   }
@@ -13734,7 +13819,7 @@ class ATSTailor {
           { cv: cv && (cv.success ? cv.fileName || g.cvFileName || g.cvDocxFileName : cv.message), cover: cover && (cover.success ? cover.fileName || g.coverFileName || g.coverDocxFileName : cover.message), site: tab.url ? new URL(tab.url).hostname : '' },
           success ? 'success' : (armed ? 'warning' : 'error'));
         // For the follow-up: whether your CV reached the form in this tab.
-        this._lastAttach = { tabId: tab.id, cv: !!cv?.success, cover: !!cover?.success, waiting: armed ? Object.keys(waiting) : [], at: Date.now() };
+        this._lastAttach = { tabId: tab.id, cv: !!cv?.success, cover: !!cover?.success, waiting: armed ? Object.keys(waiting) : [], at: Date.now(), job: this.currentJob?.url || '' };
         const label = (name, result, key) => `${name}: ${result?.success ? 'attached' : (armed && waiting[key] ? 'attaches as soon as the upload field appears' : result?.message || 'not attached')}`;
         this.showToast(success ? 'Both current documents attached. Review the form.' : `${label('CV', cv, 'cv')}. ${label('Cover letter', cover, 'cover')}`, success || armed ? 'success' : 'error');
         return { success, cv, cover, waiting: armed ? Object.keys(waiting) : [] };

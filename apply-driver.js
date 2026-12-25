@@ -248,9 +248,52 @@
     try { canReset = !!(global.MailboxCodes && await global.MailboxCodes.isOn()); } catch (e) {}
     let attachedSig = '';
     let attached = null;
+    // What went in anywhere in the run, for whoever started it: a later
+    // Workday page answers only for itself.
+    const filesIn = { cv: false, cover: false };
+    const noteFiles = (cv, cover) => { if (cv) filesIn.cv = true; if (cover) filesIn.cover = true; if (typeof o.onFiles === 'function') o.onFiles(filesIn); };
     let code = '';
     let lastSig = '', sameCount = 0;
     let accountWaits = 0;
+    // The account step: what was pressed, what the site has said so far.
+    let authPresses = 0, triedCreate = false, existsSeen = false, wrongSeen = false;
+    let verified = false, accountReloaded = false, homeTrips = 0, youWaited = false;
+    // Stopped on a sign-in only you can finish: the tab is brought forward
+    // and the run goes on by itself once you are through (2 minutes).
+    const waitForYou = async (p, why) => {
+      if (youWaited || o.waitForYou === false) return false;
+      youWaited = true;
+      // The popup closes when you click the page and takes this run with it:
+      // it is told first, so opening Job Genie again carries on.
+      try { if (typeof o.onWaiting === 'function') await o.onWaiting(why); } catch (e) {}
+      say(why + ' Do it on the tab, then Job Genie carries on. If this window closes, open Job Genie again.');
+      try {
+        await chrome.tabs.update(tabId, { active: true });
+        const t = await chrome.tabs.get(tabId);
+        await chrome.windows.update(t.windowId, { drawAttention: true });
+      } catch (e) {}
+      const until = Date.now() + (Number(o.youWaitMs) || 120000);
+      let away = 0;
+      while (Date.now() < until) {
+        await sleep(2500);
+        await inject(tabId);
+        const b = await probe(tabId);
+        if (b && b.result && !/^(?:auth|verify|blocked)$/.test(b.result.kind)) { lastSig = ''; sameCount = 0; return true; }
+        // Signed in by you and left on Candidate Home: no form there, so
+        // seen twice running it counts, and the job is opened again.
+        away = b && b.result && b.result.kind === 'blocked' && /^(?:listing-page|no-form)$/.test(b.result.code || '') ? away + 1 : 0;
+        if (away >= 2 && wdApplyUrl()) { verified = true; blankRetries = 2; lastSig = ''; sameCount = 0; return true; }
+      }
+      return false;
+    };
+    // The application itself, from the job's address.
+    const wdApplyUrl = () => {
+      try {
+        const u = new URL(o.jobUrl || tab.url);
+        if (!/myworkday(?:jobs|site)\.com$/i.test(u.hostname) || !/\/job\//i.test(u.pathname)) return '';
+        return u.origin + u.pathname.replace(/\/apply(?:\/.*)?$/i, '').replace(/\/+$/, '') + '/apply/applyManually';
+      } catch (e) { return ''; }
+    };
     let reloadedBlank = false, blankRetries = 0;
     const tickOn = await canTickCaptcha();
     let captchaTicks = 0;
@@ -271,6 +314,7 @@
         say('Attaching your CV and cover letter...');
         attached = await o.attach().catch(() => null);
         attachedSig = p.signature;
+        noteFiles(attached && attached.cv && attached.cv.success, attached && attached.cover && attached.cover.success);
         steps.push({ did: 'attach', ok: !!(attached && attached.success) });
         await sleep(800);
         continue;
@@ -307,7 +351,7 @@
 
       const r = await stepIn(tabId, best.frameId, {
         submit: wantSubmit && !submitted && !before,
-        account, accountKnown: !!known[hostKey], authAttempts, code, afterSubmit: !!submitted,
+        account, accountKnown: !!known[hostKey], authAttempts, authPresses, triedCreate, existsSeen, wrongSeen, code, afterSubmit: !!submitted,
         canReset, resetStage, reloaded,
         attachedHere: attachedSig === p.signature,
         attached: attached ? { cv: !!(attached.cv && attached.cv.success), cover: !!(attached.cover && attached.cover.success) } : null,
@@ -318,6 +362,7 @@
       });
       steps.push({ kind: p.kind, state: r.state, did: r.did || r.label || '' });
       // The Workday engine uploads the documents itself.
+      if (r.attached) noteFiles(r.attached.cv, r.attached.cover);
       if (r.attached && (r.attached.cv || r.attached.cover)) attached = { success: !!r.attached.cv, cv: { success: !!r.attached.cv }, cover: { success: !!r.attached.cover } };
       if (r.check && r.check.composed) wrote += r.check.composed.length;
 
@@ -394,7 +439,7 @@
       // Workday's account step drawn before its boxes: waited for, at most
       // 18 seconds, without using up the run's steps.
       if (r.state === 'opening' && r.label === 'Workday account step') {
-        if (++accountWaits > 12) return { state: 'needs-you', reason: 'Workday\'s Create Account / Sign In page did not finish loading. Reload the tab and press Apply for me again.', steps };
+        if (++accountWaits > 12) { if (accountReloaded) return { state: 'needs-you', reason: 'Workday\'s Create Account / Sign In page did not finish loading. Reload the tab and press Apply for me again.', steps }; accountReloaded = true; accountWaits = 0; say('Workday\'s sign-in page did not finish loading. Reloading it...'); await chrome.tabs.reload(tabId); await settle(tabId); }
         steps.pop(); n--; lastSig = ''; sameCount = 0;
         await sleep(1500);
         continue;
@@ -428,6 +473,7 @@
           await sleep(5000);
         }
         if (!found || !found.ok || !found.link) {
+          if (await waitForYou(p, 'The password reset email did not arrive.')) continue;
           return { state: 'needs-you', reason: 'The password reset email did not arrive within 2 minutes. Open it from your inbox and set your saved job-site password, then press Apply for me again.', steps };
         }
         resetStage = 'link';
@@ -437,6 +483,10 @@
       }
       if (r.state === 'auth') {
         authAttempts++;
+        if (r.did === 'create-account' || r.did === 'sign-in') authPresses++;
+        if (r.did === 'create-account') triedCreate = true;
+        if (r.did === 'switch-to-sign-in') existsSeen = true;
+        if (r.wrongLogin) wrongSeen = true;
         say(r.did === 'create-account' ? 'Creating your account on this job site...' : 'Signing in to this job site...');
         if (['create-account', 'sign-in', 'switch-to-sign-in'].includes(r.did)) {
           await markKnown(r.accountHost || hostKey);
@@ -457,17 +507,18 @@
         const deadline = Date.now() + 90000;
         let found = null;
         while (Date.now() < deadline) {
-          found = await global.MailboxCodes.find({ hosts: [r.host || hostKey], company: o.company || '', since: started, length: r.length || 0 });
+          found = await global.MailboxCodes.find({ hosts: [r.host || hostKey], company: o.company || '', since: started, length: r.length || 0, preferLink: r.hasCodeBox === false });
           if (found && found.ok) break;
           if (found && found.reason === 'not-connected') break;
           await sleep(5000);
         }
         if (!found || !found.ok) {
+          if (await waitForYou(p, 'The site emailed you a link or code to confirm your account.')) continue;
           return { state: 'needs-you', reason: found && found.reason === 'not-connected'
             ? 'The site emailed you a verification code. Enter it on the tab, or connect Gmail codes under Settings, Job site accounts.'
             : 'The verification email did not arrive within 90 seconds. Check your inbox and finish on the tab.', steps };
         }
-        if (found.link) { await chrome.tabs.update(tabId, { url: found.link }); await settle(tabId); continue; }
+        if (found.link) { verified = true; await chrome.tabs.update(tabId, { url: found.link }); await settle(tabId); continue; }
         code = found.code;
         continue;
       }
@@ -477,6 +528,19 @@
       // Apply button. That is a page still drawing, not a dead end.
       // Workday after sign-in drew My Information about 8 s later (6 Dec
       // 2026): up to 16 s, not 6.
+      // Signed in, or the account confirmed, and left on Candidate Home or a
+      // "your account is active" page: back to this job's application.
+      if (r.state === 'blocked' && (r.code === 'listing-page' || r.code === 'no-form') && (authAttempts > 0 || verified)
+        && blankRetries >= 2 && homeTrips < 3 && !/\/apply(?:\/|$|\?)/i.test(here) && wdApplyUrl()) {
+        homeTrips++;
+        blankRetries = 0;
+        steps.pop();
+        say('Signed in. Going back to the application...');
+        await chrome.tabs.update(tabId, { url: wdApplyUrl() });
+        await settle(tabId);
+        lastSig = ''; sameCount = 0;
+        continue;
+      }
       if (r.state === 'blocked' && (r.code === 'listing-page' || r.code === 'no-form') && blankRetries < 8) {
         blankRetries++;
         steps.pop();
@@ -505,6 +569,8 @@
           await chrome.storage.local.set({ [K_WD_HOLD]: all });
         } catch (e) {}
       }
+      if (r.state === 'needs-you' && /^(?:login-failed|login-blocked|login-stuck|login-no-button|reset-no-button|reset-refused|reset-needed|password-rules)$/.test(r.code || '')
+        && await waitForYou(p, r.reason || 'This site needs you to sign in.')) continue;
       if (r.state === 'ready' || r.state === 'needs-you' || r.state === 'blocked') {
         let reason = r.reason || describe(r);
         if (submitted) {
