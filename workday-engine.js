@@ -154,7 +154,9 @@
     phoneExt: rx(['extension', '^ext\\.?$', 'durchwahl', 'poste', 'extensión', 'ramal', 'interno', 'toestel', 'numer wewnętrzny']),
     source: rx(['how did you hear', 'referral source', '^source$', 'wie haben sie .* erfahren', 'comment avez-vous (connu|entendu)', 'cómo (te enteraste|se enteró)', 'como (soube|ficou sabendo)', 'come (hai|ha) saputo', 'hoe (heb je|bent u) .* (gehoord|gevonden)', 'jak dowiedział']),
     previousWorker: rx(['previously (been )?(worked|employed)', 'former (employee|worker)', 'current or former', 'ever worked for', 'bereits (bei|für) .* gearbeitet', 'déjà travaillé', 'trabajado anteriormente', 'trabalhou anteriormente', 'lavorato in precedenza', 'eerder gewerkt', 'wcześniej pracował']),
-    email: rx(['e-?mail', 'correo', 'courriel']),
+    // Your own address only: "What was your work email?" (a past job at
+    // Citi, 25 Dec 2026) got your personal Gmail by this label.
+    email: /^(?!.*\b(?:was your|work|business|corporate|company|office|previous|former|past|referr\w*|manager|supervisor|reference|recruiter)\b).*(?:e-?mail|correo|courriel)/iu,
     linkedin: /linkedin/iu,
     jobTitleF: rx(['job title', 'position title', 'berufsbezeichnung', 'stellenbezeichnung', 'intitulé du poste', 'título del puesto', 'título do cargo', 'qualifica', 'functietitel', 'stanowisko']),
     companyF: rx(['company', 'employer', 'unternehmen', 'arbeitgeber', 'entreprise', 'employeur', 'empresa', 'azienda', 'bedrijf', 'werkgever', 'pracodawca']),
@@ -693,7 +695,7 @@
         match = wanted ? bestMatch(only(options), wanted, min) : null;
         if (!match) { for (const v of via) { if (opened.has(v)) continue; if ((match = bestMatch(options, v, 0.8))) { opened.add(v); usedVia = folder = true; break; } } }
       }
-      if (!match && o && o.fallbackFirst) match = options[0];
+      if (!match && o && o.fallbackFirst) match = options.find((x) => !(o.avoid && o.avoid(typeof x === 'string' ? x : text(x)))) || null;
       if (!match) break;
       chosenLabel = typeof match === 'string' ? match : text(match);
       // THE SEARCH, THEN ENTER (Skills, "How did you hear"): Workday adds
@@ -726,7 +728,21 @@
       // save). The option's own text takes a click the way a person's does.
       // A folder ("Social Media") is opened by its click; the next round reads
       // what it holds.
-      if (folder) { await choose(match); await sleep(200); if (added()) { await done(); return true; } continue; }
+      // A FOLDER THAT WAS AN ANSWER (Citi, 25 Dec 2026): "104 Job Board
+      // (Taiwan)" looked like the "Job Board" folder, its click ticked it,
+      // and it counted as done. A pill from a folder click counts only when
+      // it is what was wanted; anything else is taken off again.
+      if (folder) {
+        chosenLabel = '';
+        await choose(match); await sleep(200);
+        if (fresh().length) {
+          const want = (x) => !!wanted && (accept ? accept(wanted, x) : similarity(wanted, x) >= Math.min(min, 0.6));
+          if (fresh().some(want)) { await done(); return true; }
+          await dropWrong();
+          opened.add(text(match));
+        }
+        continue;
+      }
       // The list is redrawn by the arrow keys and Enter, and often twice over
       // (McKesson, 6 Dec 2026): the option is found again, on the page and
       // visible, right before the click.

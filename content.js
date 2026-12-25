@@ -511,6 +511,39 @@ var JD_MAX_CHARS = 20000;
         }
       } catch (e) {}
 
+      // THE POSTING BEHIND A FORM OF ITS OWN (Teamtailor, Holafly, 25 Dec
+      // 2026): /jobs/<id>/applications/new shows the questions only, and on
+      // the employer's own domain no earlier page was seen. The posting is
+      // read from its own address, same site, as the employer declared it.
+      try {
+        // Whatever this page says, since its text is the questions and a
+        // line under the title (over 400 characters on Holafly, read as
+        // the job): the employer's own declaration of the posting wins.
+        const pp = info._via !== 'platform-api' && window.JGCareersSiteForm && window.JGCareersSiteForm.postingPathOf
+          ? window.JGCareersSiteForm.postingPathOf(window.location.pathname) : '';
+        const APp = (typeof ATSPlatforms !== 'undefined') ? ATSPlatforms : window.ATSPlatforms;
+        if (pp && APp && typeof APp.fromJobPostingLd === 'function') {
+          const res = await fetch(window.location.origin + pp, { credentials: 'same-origin' });
+          if (res.ok) {
+            const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+            const ld = APp.fromJobPostingLd(doc);
+            // A remote job names one office in its address (zerohash: New
+            // York, for a role open in London and Amsterdam too): it stays
+            // remote, so no "Relocating to New York" is written.
+            const remote = Array.from(doc.querySelectorAll('script[type="application/ld+json"]')).some((el) => /"jobLocationType"\s*:\s*"TELECOMMUTE"/i.test(el.textContent || ''));
+            if (ld.found && remote && ld.location && !/remote/i.test(ld.location)) ld.location += ' - Remote';
+            if (ld.found && ld.description.length >= 400) {
+              info = Object.assign({}, info, {
+                title: ld.title || info.title, company: ld.company || info.company,
+                location: ld.location || info.location, description: guardJd(ld.description),
+                jobId: info.jobId || ld.jobId, _via: 'posting-page',
+              });
+              console.log('[ATS Tailor] posting read from its own page:', ld.description.length, 'chars');
+            }
+          }
+        }
+      } catch (e) {}
+
       if (typeof JDContext === 'undefined') return info;
       // Nothing to do when this page has the description itself.
       if ((info.description || '').trim().length > 400) return info;
@@ -685,10 +718,13 @@ var JD_MAX_CHARS = 20000;
       // The full list (application-confirmed.js), in a heading or near the top.
       const AC = globalThis.ApplicationConfirmed;
       if (AC) {
-        const heads = Array.from(document.querySelectorAll('h1, h2, h3, [role="heading"], [role="alert"], [role="status"]')).map(el => el.textContent || '').join(' | ');
+        // What is ON SCREEN: Breezy keeps its "Application Submitted"
+        // heading in every form page, hidden (zerohash, 25 Dec 2026).
+        const heads = Array.from(document.querySelectorAll('h1, h2, h3, [role="heading"], [role="alert"], [role="status"]')).filter(jgShown).map(el => el.textContent || '').join(' | ');
+        const seen = String((document.body && (document.body.innerText || document.body.textContent)) || '').toLowerCase();
         // Only wording that says an application went in: a careers page may
         // open with "Thank you for your interest in joining us".
-        if (AC.testStrong(heads) || AC.testStrong(bodyText.slice(0, 600))) return true;
+        if (AC.testStrong(heads) || AC.testStrong(seen.slice(0, 600))) return true;
       }
       for (const pattern of THANK_YOU_TEXT_PATTERNS) {
         if (bodyText.includes(pattern)) {
@@ -3942,6 +3978,17 @@ var JD_MAX_CHARS = 20000;
   // Only a box the form itself labels as the cover letter is written
   // to, and only when it is empty or holds a previous letter of ours;
   // anything the applicant has typed is left alone.
+  // YOUR SAVED LETTER IS A STAND-IN, NOT SOMETHING YOU TYPED (Breezy,
+  // zerohash, 25 Dec 2026): the form filler put the profile's general
+  // letter in the box before the tailored one was ready, and the tailored
+  // letter was then refused as "already has text in it".
+  let jgSavedLetter = '';
+  try { chrome.storage.local.get(['ats_profile'], (st) => { void chrome.runtime.lastError; jgSavedLetter = String((st && st.ats_profile && st.ats_profile.cover_letter) || ''); }); } catch (e) {}
+  function isSavedLetter(current) {
+    const norm = (t) => String(t || '').replace(/^[\s\S]*?(?=^\s*(?:dear|hello|hi|to whom)\b)/im, '').replace(/\s+/g, ' ').trim();
+    const a = norm(current), b = norm(jgSavedLetter);
+    return a.length > 80 && b.length > 80 && (a === b || a.slice(0, 200) === b.slice(0, 200));
+  }
   function pasteCoverLetterText(text) {
     // A letter typed into a box starts at its greeting: the name, title and
     // contact lines above it belong on the PDF's letterhead, not in the box
@@ -3959,7 +4006,16 @@ var JD_MAX_CHARS = 20000;
       ].join(' ').toLowerCase();
       if (!(lazyRun() ? /cover\s*letter/ : /cover\s*letter|why .{0,24}(?:this role|you|interested)|motivation/).test(label)) continue;
       const current = String(area.value || '').trim();
-      if (current && current !== body) {
+      // The same letter laid out differently (the form filler wrote it first,
+      // with its own line breaks; zerohash, 25 Dec 2026) is ours too.
+      const flat = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+      if (current && current !== body && flat(current) === flat(body)) return { success: true, filename: 'cover letter text', confirmation: 'textarea' };
+      // An earlier letter of ours for this job (Breezy keeps the form's draft,
+      // so the last run's letter was still there): same greeting, same
+      // opening sentence.
+      const opening = (t) => { const m = /^((?:dear|hello|hi|to whom)[^\n]*?[,:]?)\s+(.{40,}?[.!?])(?:\s|$)/i.exec(flat(t)); return m ? (m[1] + ' ' + m[2]).toLowerCase() : ''; };
+      const ours = current && flat(current).length > 80 && (flat(current).slice(0, 200) === flat(body).slice(0, 200) || (!!opening(body) && opening(current) === opening(body)));
+      if (current && current !== body && !ours && !isSavedLetter(current)) {
         return { success: false, message: 'A cover letter box already has text in it. Clear it and attach again.' };
       }
       if (current === body) return { success: true, filename: 'cover letter text', confirmation: 'textarea' };
@@ -4287,7 +4343,11 @@ var JD_MAX_CHARS = 20000;
       if (st === 'already-applied') updateBanner('You have already applied to this job.', 'success');
       else if (st === 'already-tailored') updateBanner(nextStep ? 'Filling the application form with your tailored CV and cover letter…' : 'Your tailored CV and cover letter for this job are ready.', nextStep ? 'working' : 'success');
       else if (st === 'switched-off' || st === 'not-the-active-tab') hideBanner();
-      else if (st === 'needs-popup') updateBanner('Not tailored yet. Click the Job Genie icon to tailor your CV and cover letter for this job.', 'info');
+      // Only when this page is not tailoring on its own either: on a form
+      // with an upload box it starts at the same moment (Holafly, 25 Dec
+      // 2026), and "Not tailored yet" replaced "Tailoring for Data
+      // Architect…" while the CV was being made.
+      else if (st === 'needs-popup') { if (!hasTriggeredTailor && !tailoringInProgress && !filesLoaded) updateBanner('Not tailored yet. Click the Job Genie icon to tailor your CV and cover letter for this job.', 'info'); }
       else if (st === 'busy') updateBanner('Another job is being tailored. This one starts when you press Tailor.', 'info');
     }).catch(err => {
       console.log('[ATS Tailor] Could not send to background:', err);
@@ -4342,6 +4402,17 @@ var JD_MAX_CHARS = 20000;
     '/j/[A-Za-z0-9]{6,}', '^/o/[a-z0-9-]{4,}',
     '[?&](?:gh_jid|jobid|job_id|jobreq|req_id|requisitionid|reqid|postingid|jid|jobpostingid|vacancyid|career_job_req_id)=',
   ].join('|'), 'i');
+  // On screen: drawn, and not hidden by style. jsdom draws nothing, so an
+  // element there counts unless its style hides it.
+  function jgShown(el) {
+    try {
+      const cs = getComputedStyle(el);
+      if (cs.visibility === 'hidden') return false;
+      for (let e = el; e && e.nodeType === 1; e = e.parentElement) if (getComputedStyle(e).display === 'none') return false;
+      if (el.closest('[hidden], [aria-hidden="true"]')) return false;
+      return el.getClientRects().length > 0 || !!(navigator.userAgent && /jsdom/i.test(navigator.userAgent));
+    } catch (e) { return true; }
+  }
   function looksLikeJobPage() {
     try {
       // The page after Submit ("Thank you for applying", /confirmation) is
@@ -4350,7 +4421,10 @@ var JD_MAX_CHARS = 20000;
       const AC = globalThis.ApplicationConfirmed;
       if (AC) {
         if (AC.testUrl(location.href)) return false;
-        const heads = Array.from(document.querySelectorAll('h1, h2, [role="heading"], [role="alert"], [role="status"]')).map((e) => e.textContent || '').join(' | ').slice(0, 4000);
+        // Shown headings only: Breezy's form page holds a hidden
+        // "Application Submitted" (zerohash, 25 Dec 2026), and nothing was
+        // tailored there ("Not a job page").
+        const heads = Array.from(document.querySelectorAll('h1, h2, [role="heading"], [role="alert"], [role="status"]')).filter(jgShown).map((e) => e.textContent || '').join(' | ').slice(0, 4000);
         if (AC.testStrong(heads)) return false;
       }
       for (const el of document.querySelectorAll('script[type="application/ld+json"]')) {

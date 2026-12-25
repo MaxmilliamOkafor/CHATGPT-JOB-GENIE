@@ -290,6 +290,22 @@
 
     /** Write one candidate and wait for the form to confirm or refuse it. */
     async function attempt(candidate) {
+      // THE FILE STORED, NOT SHOWN BESIDE THE BOX (Teamtailor, Holafly, 25
+      // Dec 2026, live): the widget sends the file to its storage, writes
+      // the link into a field of the form (candidate[resume_remote_url])
+      // and empties the file box, while the name it shows sits outside the
+      // box's own scope. "Your CV is not attached" was reported with the
+      // CV on the form. A field that comes to name this very file counts.
+      const formEl = input.form || (input.closest && input.closest('form'));
+      const before = new Map();
+      if (formEl) Array.from(formEl.querySelectorAll('input:not([type="file"])')).forEach((el) => before.set(el, String(el.value || '')));
+      const lname = String(candidate.name || '').toLowerCase();
+      const stored = () => !!formEl && lname.length > 4 && Array.from(formEl.querySelectorAll('input:not([type="file"])')).some((el) => {
+        const v = String(el.value || '');
+        if (!v || v === before.get(el)) return false;
+        let d = v; try { d = decodeURIComponent(v); } catch (e) {}
+        return d.toLowerCase().split(/[?#]/)[0].endsWith('/' + lname) || d.toLowerCase() === lname;
+      });
       writeFile(doc, input, candidate);
       // THE FILE IS UPLOADED BEFORE IT IS SHOWN (Fenergo on Workable, 13 Dec
       // 2026, live): Workable sends the file to its server and only then
@@ -340,6 +356,7 @@
         if (!busy && (shown || selected)) {
           return { success: true, filename: candidate.name, confirmation: shown ? 'filename' : 'file-input' };
         }
+        if (stored()) return { success: true, filename: candidate.name, confirmation: 'stored' };
       } while (Date.now() < deadline);
       return { success: false, retryable: true,
         message: 'Upload did not confirm the new file. Check the employer form.' };

@@ -6112,7 +6112,7 @@ const JF_THEMES = [
     const two = top.map((x) => x.t).filter((t) => !(t === 'cloud infrastructure' && fields.indexOf('cloud') !== -1)).slice(0, 2);
     const kit = listAnd(langs.slice(0, 3).concat(tools).slice(0, 6));
     out.push(two.length ? 'Skilled in ' + listAnd(two) + ', with ' + kit + '.' : 'Works with ' + kit + '.');
-    const p = bestProof(roles, ad, out, 36, about);
+    const p = bestProof(roles, ad, out, o.proof || 36, about);
     if (p) out.push(p.text);
     // The credential, and a spoken language when the ad asks for one you have.
     // Written short: "MSc in AI and Machine Learning, Imperial College London".
@@ -6131,7 +6131,7 @@ const JF_THEMES = [
     return out.join(' ');
   }
 
-  function recruiterRead(cv, letter, posting, profileText, company) {
+  function recruiterRead(cv, letter, posting, profileText, company, maxWords) {
     let c = String(cv || ''), l = String(letter || '');
     const ad = String(posting || ''), changes = [];
     const cap = Math.max(7, yearsAsked(ad));
@@ -6207,9 +6207,33 @@ const JF_THEMES = [
     }
     // After Skills is final, so the summary never names what Skills dropped.
     if (si !== -1 && lines[si + 1] && lines[si + 1].trim()) {
-      const whole = composeSummary(lines, roles, ad, { profileText, company });
+      let whole = composeSummary(lines, roles, ad, { profileText, company });
+      let en = si + 2; while (en < lines.length && lines[en].trim() && !isHeading(lines[en].trim())) en++;
+      // Over the length rule, the degree is left to Education: a bullet never pays.
+      const count = (t) => t.split(/\s+/).filter(Boolean).length;
+      let room = maxWords ? maxWords - count(lines.join('\n')) + count(lines.slice(si + 1, en).join('\n')) : 999;
+      const noDeg = (t) => t.replace(/ (?:MSc|BSc|Master's|Bachelor's|PhD|MBA)\b[^.]*\.(?= (?:Speaks|Aiming) )/, '');
+      if (whole && count(whole) > room) whole = noDeg(whole);
+      // Then up to 12 words of Skills this ad never names, last first.
+      if (whole && count(whole) > room && count(whole) - room <= 12) {
+        let sk = ''; const rows = [];
+        lines.forEach((x, n) => { if (isHeading(x.trim())) sk = x.trim(); else if (/SKILLS/i.test(sk) && /^[^:]{3,60}:\s*\S/.test(x)) rows.push(n); });
+        const low = ad.toLowerCase();
+        for (const n of rows.reverse()) {
+          const m = /^([^:]{3,60}:\s*)(.+)$/.exec(lines[n]), items = m[2].split(/\s*,\s*/);
+          for (let k = items.length - 1; k >= 0 && items.length > 4 && count(whole) > room; k--) {
+            if (low.indexOf(items[k].toLowerCase()) !== -1 || whole.indexOf(items[k]) !== -1) continue;
+            room += count(items[k]); items.splice(k, 1);
+          }
+          lines[n] = m[1] + items.join(', ');
+        }
+      }
+      for (const proof of [24, 20, 16, 12]) {
+        if (!whole || count(whole) <= room) break;
+        whole = composeSummary(lines, roles, ad, { profileText, company, proof: proof });
+        whole = noDeg(whole);
+      }
       if (whole && whole !== lines[si + 1]) {
-        let en = si + 2; while (en < lines.length && lines[en].trim() && !isHeading(lines[en].trim())) en++;
         lines.splice(si + 1, en - si - 1, whole);
         changes.push('summary: who you are, what you can do, your tools, one result, the job');
       }
@@ -6225,7 +6249,26 @@ const JF_THEMES = [
     return { cv: c, letter: l, changes };
   }
 
+  // ONE PASS CAN HOLD A BULLET BACK THAT THE NEXT ONE LETS IN (Holafly,
+  // 25 Dec 2026, live): a restore is refused while the CV is over 990
+  // words, and the steps after it shorten the CV. "Serving billions of
+  // requests daily" and the "4 week live test" stayed out with room to
+  // spare. The checks run once more on their own result when the first
+  // pass changed something; a third pass never adds anything.
   function lastChecks(cv, letter, opts) {
+    // The summary is written last, in the room your bullets leave.
+    const finish = (r) => {
+      const o = opts || {};
+      const rr = recruiterRead(r.cv, r.letter, String(o.posting || ''), String(o.profileText || ''), o.company, o.maxWords || 990);
+      return { cv: rr.cv, letter: rr.letter, changes: r.changes.concat(rr.changes) };
+    };
+    const first = lastChecksOnce(cv, letter, opts);
+    if (!first.changes.length || (opts && opts._again)) return finish(first);
+    const again = lastChecksOnce(first.cv, first.letter, opts);
+    if (again.cv === first.cv && again.letter === first.letter) return finish(first);
+    return finish({ cv: again.cv, letter: again.letter, changes: first.changes.concat(again.changes.filter((x) => first.changes.indexOf(x) === -1 || /your own bullet back/.test(x))) });
+  }
+  function lastChecksOnce(cv, letter, opts) {
     const o = opts || {};
     const posting = String(o.posting || '');
     let c = String(cv || '');
@@ -6925,8 +6968,7 @@ const JF_THEMES = [
         l = L.join('\n');
       }
     }
-    const rr = recruiterRead(c, l, posting, prof, o.company);
-    return { cv: rr.cv, letter: rr.letter, changes: changes.concat(rr.changes) };
+    return { cv: c, letter: l, changes };
   }
   // The profile's certifications switch, read as recruiter-audit reads it:
   // hidden unless the profile explicitly keeps them.

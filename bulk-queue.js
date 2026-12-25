@@ -450,10 +450,15 @@
   function samePosting(a, b) {
     a = throughSignIn(a); b = throughSignIn(b);
     if (a && b && greenhouseId(a) && greenhouseId(a) === greenhouseId(b)) return true;
-    const key = (u) => canonical(String(u || '').replace(/\/(?:apply|autofillWithResume|applyManually|useMyLastApplication)(?!\/job\/)(?:\/.*)?(?=$|[?#])/i, ''));
+    // WORKDAY'S LANGUAGE PREFIX (Analog Devices, 25 Dec 2026): the ad was
+    // opened as /External/job/... and Workday moved the form to
+    // /en-US/External/job/.../apply, so a half-filled application of this
+    // very posting was held as "the same role posted for another place".
+    const noLocale = (u) => String(u || '').replace(/^(https?:\/\/[^/]*\.myworkday(?:jobs|site)\.com)\/[a-z]{2}(?:-[A-Za-z]{2,4})?(?=\/[^/]+\/(?:job|details)\/)/i, '$1');
+    const key = (u) => canonical(noLocale(u).replace(/\/(?:apply|autofillWithResume|applyManually|useMyLastApplication)(?!\/job\/)(?:\/.*)?(?=$|[?#])/i, ''));
     if (!a || !b) return false;
     if (key(a) && key(a) === key(b)) return true;
-    const req = (u) => { const m = String(u || '').match(/_((?:J?R|REQ)[-_]?\d{3,})(?=$|[/?#])/i); return m ? m[1].toUpperCase() : ''; };
+    const req = (u) => { const m = String(u || '').match(/_((?:J?R|REQ)[-_]?\d{3,}(?:-\d{1,2})?)(?=$|[/?#])/i); return m ? m[1].toUpperCase() : ''; };
     const host = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
     return !!req(a) && req(a) === req(b) && host(a) === host(b);
   }
