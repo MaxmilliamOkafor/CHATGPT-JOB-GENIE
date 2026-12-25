@@ -1429,12 +1429,18 @@
     try { const E = global.AiApplyEngine; const rt = E && typeof E.roleText === 'function' ? E.roleText(roleAd) : ''; if (rt && rt.length > 400) roleAd = rt; } catch (e) {}
     const testAd = (roleAd.match(/\bTDD\b|test[- ]driven|test automation|automated test\w*|unit test\w*|integration test\w*|testing/gi) || []).length >= 2 || /\bTDD\b|test[- ]driven/i.test(roleAd);
     const modelAd = /\b(?:AI|ML|LLMs?|NLP)\b|machine learning|deep learning|pytorch|tensorflow|ranking|recommend/i.test(title + ' ' + roleAd);
+    // An ad for React work is answered with React work, and an ads company
+    // with ads work (MongoDB Atlas Growth and The Trade Desk, 25 Dec 2026).
+    const sparkAd = (String(x.jobDescription || '').match(/\b(?:Py)?Spark\b/g) || []).length >= 2;
+    const webAd = /\bReact\b|front-?end/i.test(roleAd);
+    const adsAd = (String(x.jobDescription || '').match(/\badvertis\w*|\bad[- ]?tech\b|\bbidding\b|\bprogrammatic\b|\bimpressions?\b/gi) || []).length >= 2;
     const score = (b) => {
       let s = 0; const seen = new Set();
       const bw = words(b);
       bw.forEach((w) => { if (seen.has(w) || STOP.has(w)) return; seen.add(w); s += Math.min(freq[w] || 0, 3) + (titleWords.has(w) ? 6 : 0); });
       for (let n = 0; n < bw.length - 1; n++) if (bi.has(bw[n] + ' ' + bw[n + 1])) s += 6;
-      if (!salesRole && SALES.test(b)) s -= 25;
+      // "sales engineers raised tickets" is who used the tool, not selling.
+      if (!salesRole && SALES.test(String(b).replace(/\bsales engineers?\b/gi, 'users'))) s -= 25;
       // PROOF OF THE JOB, NOT OF MANAGING PEOPLE (4 Dec 2026, Virtu): the
       // letter led with "I mentor two junior engineers" for a security role
       // while the on-call and incident-response bullet sat unused.
@@ -1451,7 +1457,10 @@
       // mentions models skips a ranking-model story (Experian and Octopus,
       // 25 Dec 2026).
       if (testAd && /test coverage|pytest|automated tests?|unit tests?|integration tests?/i.test(b)) s += 12;
-      if (!modelAd && /ranking model|PyTorch|TensorFlow|\bAI model/i.test(b)) s -= 14;
+      if (webAd && /\bReact\b/.test(b)) s += /\bReact\b/.test(roleAd) ? 24 : 14;
+      if (sparkAd && /Spark/.test(b)) s += 22;
+      if (adsAd && /\badvertiser|\bads (?:delivery|platform)|\bcampaign/i.test(b)) s += 14;
+      if (!modelAd && !adsAd && /ranking model|PyTorch|TensorFlow|\bAI model/i.test(b)) s -= 14;
       // THE PROOF OF WHAT THE LETTER SAYS THE JOB CENTRES ON (McKesson,
       // 6 Dec 2026): "Java, API and CI/CD" was followed by on-call and an
       // ISO audit. A bullet that shows one of the named needs comes first.

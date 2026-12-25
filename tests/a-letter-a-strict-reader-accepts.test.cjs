@@ -15,7 +15,7 @@ test('the opener names the employer whose bullets show the work', () => {
 });
 test('a need no bullet shows is not named; with none shown the opener is left alone', () => {
   const l = read('Rust and Python'); assert.match(l, /It centres on Python, /); assert.doesNotMatch(l, /Rust/);
-  assert.match(read('Rust'), /because it centres on Rust/);
+  assert.match(read('Rust'), /It centres on data pipelines, the work I do at Meta\./);
 });
 test('stock phrases go and the facts stay', () => {
   const l = read('Python', 'At Meta, I built Python backend services so data is ready before the deadline rather than after it.\n\nThe role also calls for AWS: at Accenture, I moved a client to AWS microservices.');
@@ -90,4 +90,31 @@ test('every skill the opener names is shown by an employer it names', () => {
       assert.ok(named.some((c) => new RegExp('\\b' + t + '\\b').test(roles[c])), t + ' is not shown at ' + m[2]);
     }
   }
+});
+
+// Three letters read before sending (25 Dec 2026).
+test('a two-sentence story leaves whole: no sentence is stuck onto another story', () => {
+  const long = 'I built things that worked for many people in many places over a long time. '.repeat(16);
+  const l = 'Jane\n\nDear X team,\n\nI am applying for the Engineer role at X.\n\n' + long + '\n\nThe role is built around AI: at Meta, I delivered ranking models. It also calls for React: at Meta, I rewrote the tool in React and GraphQL. It had been slow enough that people raised tickets.\n\nSincerely,\nJane';
+  const out = C.letterRead(l, cv, 'ad').letter;
+  assert.doesNotMatch(out, /ranking models\. It had been slow/);
+});
+test('both tailoring paths write the letter from the CV, and React or Spark ads hear about that work', () => {
+  assert.match(fs.readFileSync(path.join(R, 'content.js'), 'utf8'), /AiApplyFormat\.letter\(coverTextOut/);
+  const F = fs.readFileSync(path.join(R, 'aiapply-format.js'), 'utf8');
+  assert.match(F, /webAd && /); assert.match(F, /sparkAd && /); assert.match(F, /adsAd && /);
+});
+
+test('a deployment pipeline is not offered as data pipeline work', () => {
+  const out = C.letterRead('Jane\n\nDear X team,\n\nI am applying for the Data Engineer role at X because it centres on AWS and CI/CD, the work I have been doing in my recent roles.\n\nMore.\n\nSincerely,\nJane', cv, 'Airflow Airflow Python').letter;
+  const m = /It centres on (.+?), .*? at ([^.]+)\./.exec(out);
+  assert.ok(m && /data pipelines/.test(m[1]) && /Citi|Meta/.test(m[2]), out.slice(0, 260));
+});
+test('the CV leads each role with the work the letter tells, and keeps every bullet', () => {
+  const a = '- Ran the billing service for many teams across three regions.', b = '- Rewrote the internal campaign diagnostics tool in React and GraphQL.', c = '- Mentored two junior engineers through their first year at work.';
+  const doc = ['Jane Doe', '', 'PROFESSIONAL EXPERIENCE', 'Engineer | Meta 01/2023 – Present', a, c, b, '', 'EDUCATION', 'BSc | Uni 2020'].join('\n');
+  const out = C.storiesFirst(doc, 'At Meta, I rewrote the internal campaign diagnostics tool in React and GraphQL.');
+  assert.ok(out.indexOf(b) < out.indexOf(a) && out.indexOf(a) < out.indexOf(c), out);
+  assert.deepEqual(out.split('\n').sort(), doc.split('\n').sort());
+  assert.equal(C.storiesFirst(doc, ''), doc);
 });

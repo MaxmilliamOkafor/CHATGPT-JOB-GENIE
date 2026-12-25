@@ -3646,6 +3646,16 @@ var JD_MAX_CHARS = 20000;
             } catch (e) {}
           }
           if (cvTextOut && CvPolish.jobscanFit) { try { cvTextOut = CvPolish.jobscanFit(cvTextOut, { posting: (jobInfo && jobInfo.description) || '', jobTitle: (jobInfo && jobInfo.title) || '', company: (jobInfo && jobInfo.company) || '', address: p.address || '', excluded: Array.isArray(p.excluded_keywords) ? p.excluded_keywords : undefined, keepBullets: true, ownSkills: [].concat(p.skills || []).map((s) => (s && s.name) || s).join(', ') }).text; } catch (e) {} }
+          // The letter the panel's button writes: the stories that fit this ad,
+          // from this CV (MongoDB, 25 Dec 2026: a React job never heard of the
+          // React work when the page tailored on its own).
+          if (cvTextOut && typeof AiApplyFormat !== 'undefined' && AiApplyFormat.letter) {
+            try {
+              const r = AiApplyFormat.letter(coverTextOut || '', { cv: cvTextOut, jobTitle: (jobInfo && jobInfo.title) || '', company: (jobInfo && jobInfo.company) || '',
+                jobDescription: (jobInfo && jobInfo.description) || '', name: [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ') });
+              if (r.rebuilt) coverTextOut = r.text;
+            } catch (e) { console.warn('[ATS Tailor] letter stories skipped:', e && e.message); }
+          }
           if (coverTextOut) {
             const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
             coverTextOut = CvPolish.polishLetter(coverTextOut, { usStyle, name, location: [p.city, p.country].filter(Boolean).join(', '),

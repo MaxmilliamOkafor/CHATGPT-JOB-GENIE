@@ -5969,7 +5969,8 @@ const JF_THEMES = [
   // "Be a professional cover letter writer ... make it perfect to all". The
   // facts stay; the stock phrases a reader has seen a hundred times go. A
   // need is tied to the employer whose bullets show it, or not named at all.
-  const NEED_SHOWN = [[/pre-?sales/i, /pre-?sales/i], [/^back-?end/i, /back-?end|\bAPIs?\b|micro-?services/i], [/pipeline|^etl$|data engineering/i, /pipeline|\bETL\b|Airflow|Spark|data feed/i],
+  // A deployment pipeline is no data pipeline (The Trade Desk, 25 Dec 2026).
+  const NEED_SHOWN = [[/^data pipelines?$|^etl$|data engineering/i, /Spark|Airflow|\bETL\b|data feed|(?:data|Presto|analysis|reporting) pipeline/i], [/pre-?sales/i, /pre-?sales/i], [/^back-?end/i, /back-?end|\bAPIs?\b|micro-?services/i], [/pipeline|^etl$|data engineering/i, /pipeline|\bETL\b|Airflow|Spark|data feed/i],
     [/infrastructure as code/i, /Terraform|infrastructure as code|Helm/i], [/^monitoring|observability/i, /monitoring|alerting|Prometheus|Datadog/i], [/^(?:AI|ML|LLMs?|machine learning|artificial intelligence)$/i, /\bAI\b|\bML\b|PyTorch|TensorFlow|machine learning|language model/i],
     [/^ci\/cd/i, /CI\/CD|GitHub Actions|ArgoCD|Jenkins|build pipeline/i], [/kubernetes/i, /Kubernetes|\bEKS\b/i], [/^security/i, /security|access control|ISO 27001/i], [/microservices/i, /micro-?services/i], [/cloud/i, /\bAWS\b|\bAzure\b|cloud/i],
     [/^incident response/i, /on-call|incident response/i], [/^automated testing/i, /pytest|automated test/i], [/^solution architecture/i, /architecture|architect/i], [/^web front ends/i, /\bReact\b/],
@@ -5991,7 +5992,7 @@ const JF_THEMES = [
     // and GitLab, 25 Dec 2026): what the title is about, when bullets show it.
     const jobTitle = (/applying for the ([^\n]*?) role\b/.exec(l) || [])[1] || '';
     const kind = [[/full[- ]?stack/i, ['backend services']], [/pre-?sales|solutions? (?:architect|engineer|consultant)|sales engineer/i, ['solution architecture', 'technical pre-sales']], [/machine learning|\bML\b/i, ['machine learning']],
-      [/\bdata (?:engineer|platform|lake)|datalake/i, ['data pipelines']], [/devops|platform engineer|reliability|infrastructure|cloud/i, ['cloud infrastructure']], [/backend|back-end/i, ['backend services']],
+      [/\bdata (?:engineer|platform|lake|proc)|datalake|dataproc/i, ['data pipelines']], [/devops|platform engineer|reliability|infrastructure|cloud/i, ['cloud infrastructure']], [/backend|back-end/i, ['backend services']],
       [/support engineer|technical support/i, ['incident response']], [/data analyst|analytics/i, ['data analysis']], [/front-?end/i, ['web front ends']], [/software|full[- ]?stack|developer/i, ['backend services']]].find((z) => z[0].test(jobTitle));
     const kindNeeds = (kind ? kind[1] : []).filter((k) => { const al = NEED_SHOWN.find((z) => z[0].test(k)); return al && roles.some((r) => r.bullets.some((b) => al[1].test(b))); });
     if (ad && (ad.match(/\btest(?:s|ing|ability)?\b/gi) || []).length >= 6 && /engineer|developer/i.test(jobTitle)) kindNeeds.push('automated testing');
@@ -6005,7 +6006,16 @@ const JF_THEMES = [
         const cos = {};
         roles.forEach((r) => { const n = r.bullets.filter((b) => re.test(b)).length; if (n) cos[r.co] = (cos[r.co] || 0) + n; });
         if (/^(?:git|github|gitlab|jira)$/i.test(need) && /,| and /.test(list)) return;
+        // Only "a plus" in the ad: not what the job centres on.
+        const inAd = ad.split(/\n+|(?<=[.!?])\s+/).filter((s) => new RegExp('(^|[^A-Za-z0-9])' + esc(need) + '(?![A-Za-z0-9+#])', 'i').test(s));
+        if (/^(?:Go|C\+\+|Java|Rust|Scala|Python|SQL)$/i.test(need) && inAd.length && inAd.every((s) => /\b(?:a plus|bonus|nice to have|preferred|advantage)\b/i.test(s)) && list.split(/,| and /).length > 1) return;
         if (Object.keys(cos).length) { keep.push(need); shown.push(cos); }
+      });
+      // Every named tool was only "a plus": the work the title names stands in.
+      if (!keep.length) kindNeeds.slice(0, 1).forEach((k) => {
+        const al = NEED_SHOWN.find((z) => z[0].test(k)), cos = {};
+        roles.forEach((r) => { const n = r.bullets.filter((b) => al[1].test(b)).length; if (n) cos[r.co] = (cos[r.co] || 0) + n; });
+        if (Object.keys(cos).length) { keep.push(k); shown.push(cos); }
       });
       if (!keep.length) return m0;
       // "monitoring and Airflow" for a job that asks for Python, SQL and
@@ -6014,13 +6024,13 @@ const JF_THEMES = [
       if (ad && keep.length < 3 && !/pre-?sales|customer|product|sales|account|manager/i.test(keep.join(' ') + ' ' + ((/applying for the ([^\n]*?) role\b/.exec(l) || [])[1] || ''))) {
         const count = (t) => (ad.match(new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '(?![A-Za-z0-9+#])', 'g')) || []).length;
         // A single tool is not what a job centres on ("It centres on Airflow").
-        if (keep.length === 1 && kindNeeds.length && !/services|engineering|pipelines|architecture|infrastructure|analysis|systems/i.test(keep[0])) {
+        if (kindNeeds.length && !keep.some((q) => /services|engineering|pipelines|architecture|infrastructure|analysis|systems|learning|testing|response/i.test(q))) {
           const k = kindNeeds[0], al = NEED_SHOWN.find((z) => z[0].test(k)), cos = {};
           roles.forEach((r) => { const n = r.bullets.filter((b) => al[1].test(b)).length; if (n) cos[r.co] = (cos[r.co] || 0) + n; });
           keep.unshift(k); shown.unshift(cos);
         }
         const more = ['Python', 'SQL', 'Java', 'TypeScript', 'React', 'GraphQL', 'Airflow', 'Spark', 'PySpark', 'Kubernetes', 'Terraform', 'AWS', 'PyTorch', 'FastAPI', 'Docker', 'C++']
-          .filter((t) => !keep.some((k) => k.toLowerCase() === t.toLowerCase())).map((t, n) => ({ t, n, c: count(t) })).filter((z) => z.c > 0).sort((a, b) => b.c - a.c || a.n - b.n);
+          .filter((t) => !keep.some((k) => k.toLowerCase() === t.toLowerCase())).filter((t) => !(t === 'C++' || t === 'Java') || !new RegExp(esc(t) + '[^.\\n]{0,80}\\b(?:a plus|bonus)\\b').test(ad)).map((t, n) => ({ t, n, c: count(t) })).filter((z) => z.c > 0).sort((a, b) => b.c - a.c || a.n - b.n);
         const add = [];
         more.forEach((z) => {
           if (keep.length + add.length >= 3 + (keep.some((k) => /^monitoring$/i.test(k)) ? 1 : 0)) return;
@@ -6048,7 +6058,7 @@ const JF_THEMES = [
     if (current && !/\bcurrent role\b/i.test(l)) set(l.replace(new RegExp('(^|\\n)At ' + esc(current) + ', I '), (m0, a) => a + 'In my current role at ' + current + ', I '), 'letter names the current job');
     // A fourth story in a letter already long enough is one too many.
     const body = l.slice(l.search(/^\s*dear\b/im)).split(/\s+/).length;
-    const extra = /\s+It also calls for [^:.\n]{2,60}: at [^,\n]{2,40}, I [^\n]*?\.(?=\s|$)/;
+    const extra = /\s+It also calls for [^:.\n]{2,60}: at [^,\n]{2,40}, I [^\n]*?\.(?=\s|$)(?: (?:It|This|They) [^\n]*?\.(?=\s|$))?/;
     const ex = extra.exec(l);
     if (ex && body - ex[0].split(/\s+/).length >= 185) set(l.replace(extra, ''), 'letter keeps its strongest stories');
     // "The role is built around AI: at Solim Health, I built ..."
@@ -6485,6 +6495,23 @@ const JF_THEMES = [
     }
     return lines.slice(0, st + 1).concat(out, lines.slice(end)).join('\n');
   }
+  // The CV leads with what the letter tells (MongoDB, 25 Dec 2026: the React
+  // work stood last of seven under Meta). Bullets only change places.
+  function storiesFirst(cv, letter) {
+    const lines = String(cv || '').split('\n');
+    const norm = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const l = norm(letter);
+    if (!l) return cv;
+    // Without the first word: "Build" in one can be "built" in the other.
+    const told = (x) => { const w = norm(BULLET.exec(x)[2]).split(' ').slice(1, 7); return w.length === 6 && l.indexOf(' ' + w.join(' ') + ' ') !== -1; };
+    for (const r of experienceRoles(lines)) {
+      const idx = r.bullets;
+      if (idx.length < 2 || idx.some((i, k) => k && i !== idx[k - 1] + 1)) continue;
+      const rows = idx.map((i) => lines[i]);
+      rows.filter(told).concat(rows.filter((x) => !told(x))).forEach((x, k) => { lines[idx[k]] = x; });
+    }
+    return lines.join('\n');
+  }
   function lastChecksOnRows(cv, letter, opts) {
     // The summary is written last, in the room your bullets leave.
     const finish = (r) => {
@@ -6495,8 +6522,10 @@ const JF_THEMES = [
       const why = o.why && LS && LS.whyFor ? LS.whyFor(o.why, { company: o.company, description: o.posting }) : '';
       const said = why ? LS.addWhy(lr.letter, why) : lr.letter;
       if (said !== lr.letter) lr.changes.push('letter gives your own reason for this employer');
-      const cleaned = plainSkillRows(rr.cv, o.profileText);
-      if (cleaned !== rr.cv) lr.changes.push('skills row keeps real skills');
+      const led = storiesFirst(rr.cv, said);
+      if (led !== rr.cv) lr.changes.push('the work your letter tells leads each role');
+      const cleaned = plainSkillRows(led, o.profileText);
+      if (cleaned !== led) lr.changes.push('skills row keeps real skills');
       return { cv: cleaned, letter: said, changes: r.changes.concat(rr.changes, lr.changes) };
     };
     const first = lastChecksOnce(cv, letter, opts);
@@ -7249,7 +7278,7 @@ const JF_THEMES = [
   }
 
   const api = { jobscanFit, jobscanFitOnce, jfOpener, adPhrases, AD_PHRASES, adTools, headlineTools, lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
-    cleanEmployerName, employerNotTitle, cleanJobTitle, oneHeadline, cutPadding, claimPadding, lastChecks, recruiterRead, letterRead, knownTitle, yearsAsked, whatTheyDo, ownSignOff, certificationsShown };
+    cleanEmployerName, employerNotTitle, cleanJobTitle, oneHeadline, cutPadding, claimPadding, lastChecks, recruiterRead, letterRead, storiesFirst, knownTitle, yearsAsked, whatTheyDo, ownSignOff, certificationsShown };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
