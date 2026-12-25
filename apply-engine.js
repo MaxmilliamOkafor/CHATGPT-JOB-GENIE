@@ -615,6 +615,16 @@
     return out.join('\n');
   }
 
+  const CREATE_LINK = /^(create (an )?account|create my account|sign ?up|register|new user|don'?t have an account|konto erstellen|cr[ée]er un compte|crear (una )?cuenta|criar conta|crea (un )?account|account aanmaken)/i;
+  // What a refused sign-in or a taken address says in the languages Workday
+  // is shown in. Read only from the errors a page shows, never its text.
+  const WRONG_LOGIN_X = /(?:e-?mail|passwort|kennwort|mot de passe|contrase[ñn]a|senha|password|wachtwoord|has[łl]o)[^.\n]{0,60}(?:falsch|ungültig|incorrecte?s?\b|invalides?\b|incorrect[oa]s?|no (?:es |son )?v[aá]lid[oa]s?|inv[aá]lid[oa]s?|errat[aoi]|non valid[aoi]|onjuist|ongeldig|nieprawidłow)|(?:ungültige|falsche|onjuiste?|ongeldige?|nieprawidłow\w*)[^.\n]{0,40}(?:e-?mail|passwort|kennwort|wachtwoord|hasło)/i;
+  const EXISTS_X = /existiert bereits|bereits (?:registriert|vorhanden|verwendet)|existe d[ée]j[àa]|d[ée]j[àa] (?:utilis|enregistr|associ)|ya (?:existe|est[áa] registrad)|j[áa] existe|esiste gi[àa]|gi[àa] (?:registrat|in uso)|bestaat al\b|al in gebruik|już istnieje/i;
+  const FORGOT_X = /^(forgot (your )?password|forgotten (your )?password|reset (your )?password|trouble (signing|logging) in|can'?t (sign|log) in|passwort vergessen|mot de passe oublié|¿?has olvidado|¿?olvid|esqueceu|password dimenticata|wachtwoord vergeten)/i;
+  const RESET_ASKED = /password (?:has |is )?expired|(?:must|need to|required to|have to|please) (?:change|reset|update) your password|password (?:change|reset) (?:is )?required|passwort (?:ist )?abgelaufen|mot de passe a expiré|contraseña ha (?:caducado|expirado)/i;
+  const RESET_SENT = /(?:sent|emailed)[^.\n]{0,60}(?:reset|new password|change your password)|(?:reset|change)[^.\n]{0,40}(?:link|email)[^.\n]{0,20}(?:sent|on its way)/i;
+  const forgotLink = () => inFormLink(FORGOT_X) || deepAll('[data-automation-id="forgotPasswordLink"]', 2).find(enabled);
+
   async function authStep(o) {
     if (PERSONAL_HOSTS.test(location.hostname)) {
       return { state: 'needs-you', code: 'personal-login', reason: 'This page wants your personal ' + location.hostname.split('.').slice(-2, -1)[0] + ' login. Sign in on the tab yourself.' };
@@ -671,10 +681,37 @@
       return { state: 'auth', did: 'reset-password', accountHost: location.hostname };
     }
 
-    if (/wrong (email|password)|incorrect (email|password)|invalid (email|password|credentials)|might be locked|locked out|account (is |has been )?locked/i.test(text) && (o.authAttempts || 0) > 0) {
+    // THE SITE ASKS FOR A NEW PASSWORD ITSELF: "Your password has expired",
+    // "You must reset your password". The emailed link is followed as for a
+    // forgotten one; where nothing was sent yet, "Forgot your password?" asks.
+    if (!o.resetStage && passwordFields().length < 2 && RESET_ASKED.test(text)) {
+      if (o.canReset && RESET_SENT.test(text)) return { state: 'reset-requested', host: location.hostname };
+      const forgot = o.canReset && forgotLink();
+      if (forgot) { setTimeout(() => realClick(forgot), 30); return { state: 'auth', did: 'forgot-password' }; }
+      return { state: 'needs-you', code: 'reset-needed', reason: 'This site wants you to set a new password before you sign in. '
+        + (o.canReset ? 'Use "Forgot your password?" on the tab.' : 'Open the link it emails you, or connect Gmail under Settings, Job site accounts, so Job Genie can follow it.') };
+    }
+    // A reset link that has run out, or a password the site has had before.
+    if (o.resetStage && /link (?:is |has )?(?:no longer valid|expired|already been used)|(?:cannot|can't|must not) (?:be the same as|reuse|use)[^.\n]{0,60}password|previously used password/i.test(text)) {
+      return { state: 'needs-you', code: 'reset-refused', reason: 'The site did not take the password reset ("' + ((text.match(/[^.\n]*(?:expired|no longer valid|already been used|reuse|same as|previously used)[^.\n]*/i) || [''])[0].trim().slice(0, 120)) + '"). Use "Forgot your password?" on the tab once more.' };
+    }
+    const oneBox = passwordFields().length < 2;     // a sign-in form, not Create Account
+    let wrongLogin = false;
+    if (/wrong (email|password)|incorrect (email|password)|invalid (email|password|credentials)|might be locked|locked out|account (is |has been )?locked/i.test(text) || WRONG_LOGIN_X.test(shownErrorText())) wrongLogin = oneBox && (o.authAttempts || 0) > 0;
+    // NO ACCOUNT HERE AFTER ALL (25 Dec 2026): the site was noted as known
+    // when Create Account was pressed, not when it worked, so later runs
+    // signed in to nothing, asked for a reset of nothing and stopped. A
+    // refused sign-in tries Create Account once: it goes in, or the site
+    // says the address exists and the reset is right.
+    if (wrongLogin && !o.triedCreate && !o.existsSeen && !o.resetStage) {
+      const toCreate = inFormLink(CREATE_LINK) || deepAll('[data-automation-id="createAccountLink"]', 2).find(enabled);
+      if (toCreate) { setTimeout(() => realClick(toCreate), 30); return { state: 'auth', did: 'open-create-account', wrongLogin: true }; }
+    }
+    // (Known to exist and already refused once: no second try, which only
+    // brings the site's lock closer.)
+    if (wrongLogin || (oneBox && passwordFields().length && o.wrongSeen && o.existsSeen && !o.resetStage)) {
       if (o.canReset && (!o.resetStage || o.resetStage === 'forgot')) {
-        const forgot = inFormLink(/^(forgot (your )?password|forgotten (your )?password|reset (your )?password|trouble (signing|logging) in|can'?t (sign|log) in)/i)
-          || deepAll('[data-automation-id="forgotPasswordLink"]', 2).find(enabled);
+        const forgot = forgotLink();
         if (forgot) { setTimeout(() => realClick(forgot), 30); return { state: 'auth', did: 'forgot-password' }; }
       }
       return { state: 'needs-you', code: 'login-failed', reason: o.resetStage === 'done'
@@ -693,12 +730,14 @@
       const rule = (shownErrorText().match(/[^.\n]*(?:password (?:must|should|needs to)|must (?:contain|include|be at least)|at least \d+ characters|password (?:requirements|policy|is too (?:weak|short))|does not meet)[^.\n]*/i) || [])[0];
       if (rule) return { state: 'needs-you', code: 'password-rules', reason: 'This site does not accept your saved job-site password for a new account ("' + rule.trim().slice(0, 140) + '"). Change it under Settings, Job site accounts, to one with upper and lower case, a number and a symbol, 12 or more characters.' };
     }
-    if ((o.authAttempts || 0) >= 4) {
+    // (Presses of Create Account and Sign In; moving between the two forms
+    // is not a try.)
+    if ((o.authPresses === undefined ? (o.authAttempts || 0) : o.authPresses) >= 4 || (o.authAttempts || 0) >= 10) {
       return { state: 'needs-you', code: 'login-stuck', reason: 'The account step did not move on after 4 tries. It is filled in on the tab for you.' };
     }
     // A site that already rejected "create" because the address exists:
     // switch to its sign-in form, same credentials.
-    if (/already (exists|in use|registered)|account.*already exists|email.*(taken|in use)/i.test(text)) {
+    if (/already (exists|in use|registered)|account.*already exists|email.*(taken|in use)/i.test(text) || EXISTS_X.test(shownErrorText())) {
       const toSignIn = inFormLink(/^(sign ?in|log ?in|already have)/i) || deepAll('[data-automation-id="signInLink"]', 2).find(enabled);
       if (toSignIn) { setTimeout(() => realClick(toSignIn), 30); return { state: 'auth', did: 'switch-to-sign-in' }; }
     }
@@ -718,14 +757,27 @@
     // A first visit has no account: go to Create Account before trying
     // to sign in, rather than failing a sign-in first.
     if (!isCreate && pws0.length && !o.accountKnown) {
-      const toCreate = inFormLink(/^(create (an )?account|create my account|sign ?up|register|new user|don'?t have an account)/i)
+      const toCreate = inFormLink(CREATE_LINK)
         || deepAll('[data-automation-id="createAccountLink"]', 2).find(enabled);
       if (toCreate) { setTimeout(() => realClick(toCreate), 30); return { state: 'auth', did: 'open-create-account' }; }
     }
 
+    // A PASSWORD WORKDAY NEVER TAKES is said before it is refused.
+    if (isCreate && /myworkday(jobs|site)\.com$/i.test(location.hostname)) {
+      const pw = acct.password;
+      const lacks = [pw.length < 8 && '8 characters', !/[A-Z]/.test(pw) && 'a capital letter', !/[a-z]/.test(pw) && 'a small letter', !/\d/.test(pw) && 'a number', !/[^A-Za-z0-9]/.test(pw) && 'a symbol'].filter(Boolean);
+      if (lacks.length) return { state: 'needs-you', code: 'password-rules', reason: 'Workday will not accept your saved job-site password: it still needs ' + lacks.join(', ') + '. Change it under Settings, Job site accounts, then press Apply for me again.' };
+    }
+    // THE SAVED LOGIN, WHOLE (25 Dec 2026). Another tool or the browser had
+    // typed its own email or an old password, and only empty boxes were
+    // filled, so a mixed pair was sent. A new account always takes the saved
+    // pair. A sign-in keeps what is there only when both boxes were filled
+    // and it has not been refused yet (a login your browser saved).
     const ef = emailField();
-    if (ef && !norm(ef.value)) nativeSet(ef, acct.email);
-    for (const f of passwordFields()) if (!norm(f.value)) nativeSet(f, acct.password);
+    const pwf = passwordFields();
+    const theirs = !isCreate && !(o.authAttempts > 0) && ef && norm(ef.value) && pwf.length && pwf.every((f) => norm(f.value));
+    if (ef && !theirs && norm(ef.value).toLowerCase() !== acct.email.toLowerCase()) nativeSet(ef, acct.email);
+    if (!theirs) for (const f of pwf) if (f.value !== acct.password) nativeSet(f, acct.password);
     await sleep(250);
     tickConsents();
     await sleep(250);
@@ -741,6 +793,9 @@
 
   function verifyStep(o) {
     const box = codeField();
+    // "We have sent you a link to reset your password" is a reset to follow,
+    // not an account to confirm: the emails are not the same one.
+    if (!box && !o.resetStage && o.canReset && RESET_SENT.test(bodyText(4000) + '\n' + shownErrorText())) return { state: 'reset-requested', host: location.hostname };
     if (o.code && box) {
       const code = String(o.code).trim();
       const boxes = codeBoxes();

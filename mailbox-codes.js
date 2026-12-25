@@ -169,19 +169,32 @@
     return '';
   }
 
+  // EVERY WORKDAY EMPLOYER SHARES ONE ADDRESS ENDING (25 Dec 2026): a reset
+  // link from acme.wd3.myworkdayjobs.com passed while signing in to
+  // globex.wd5.myworkdayjobs.com. On Workday the employer must be the same.
+  const _tenant = (host) => { const m = /^([a-z0-9_-]+)(?:\.wd\d+)?\.myworkday(?:jobs|site)\.com$/i.exec(String(host || '')); return m && !/^(?:wd\d+|www)$/i.test(m[1]) ? m[1].toLowerCase() : ''; };
+  function _sameSite(host, hosts) {
+    const h = String(host || '').toLowerCase();
+    const roots = (hosts || []).map(_root).filter(Boolean);
+    if (!roots.some((r) => h === r || h.endsWith('.' + r))) return false;
+    const t = _tenant(h), want = (hosts || []).map(_tenant).filter(Boolean);
+    return !t || !want.length || want.indexOf(t) !== -1;
+  }
+  const RESET_PATH = /reset|password|passwd|recover|forgot/i;
+
   /** The code or link in one email, if it belongs to one of the hosts. */
-  function extract(text, hosts, length, purpose) {
+  function extract(text, hosts, length, purpose, preferLink) {
     const t = String(text || '');
-    // A password-reset email: its reset link first, on the same site.
+    const urls = (t.match(/https?:\/\/[^\s"'<>)\]]+/g) || []).map((l) => { try { return new URL(l.replace(/&amp;/g, '&').replace(/[.,;:!]+$/, '')); } catch (e) { return null; } })
+      .filter((u) => u && _sameSite(u.hostname, hosts));
+    const verifyLink = () => { const u = urls.find((x) => /verif|confirm|activat|token|validate/i.test(x.pathname + x.search) && !RESET_PATH.test(x.pathname + x.search)); return u ? { link: u.toString() } : null; };
     if (purpose === 'reset') {
-      const rootsR = (hosts || []).map(_root).filter(Boolean);
-      for (const l of t.match(/https?:\/\/[^\s"'<>)]+/g) || []) {
-        let u;
-        try { u = new URL(l.replace(/&amp;/g, '&')); } catch (e) { continue; }
-        const okR = rootsR.some((r) => u.hostname.toLowerCase() === r || u.hostname.toLowerCase().endsWith('.' + r));
-        if (okR && /reset|password|passwd|token|recover/i.test(u.pathname + u.search)) return { link: u.toString() };
-      }
+      const u = urls.find((x) => RESET_PATH.test(x.pathname + x.search))
+        || (/reset|password|passwor[dt]|mot de passe|contrase|senha/i.test(t) ? urls.find((x) => /token/i.test(x.pathname + x.search) && !/verif|confirm|activat/i.test(x.pathname + x.search)) : null);
+      return u ? { link: u.toString() } : null;         // never a code from some other email
     }
+    // The page has no code box: the link is what it is waiting for.
+    if (preferLink) { const v = verifyLink(); if (v) return v; }
     const plain = t.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ');
     const sized = codeOfLength(plain, Number(length) || 0);
     if (sized) return { code: sized };
@@ -191,19 +204,11 @@
       || plain.match(/(?:[Cc]ode|[Pp]asscode)[^0-9A-Za-z]{0,40}\b((?=[A-Z0-9]*[0-9])[A-Z0-9]{6,8})\b/)
       || plain.match(/\b([0-9]{6})\b(?=[^0-9]{0,60}(?:code|expire|verif))/i);
     if (m) return { code: m[1] };
-    const roots = (hosts || []).map(_root).filter(Boolean);
-    const links = t.match(/https?:\/\/[^\s"'<>)]+/g) || [];
-    for (const l of links) {
-      let u;
-      try { u = new URL(l.replace(/&amp;/g, '&')); } catch (e) { continue; }
-      const ok = roots.some((r) => u.hostname.toLowerCase() === r || u.hostname.toLowerCase().endsWith('.' + r));
-      if (ok && /verif|confirm|activat|token|validate/i.test(u.pathname + u.search)) return { link: u.toString() };
-    }
-    return null;
+    return verifyLink();
   }
 
   /** Look for the verification email that just arrived. */
-  async function find({ hosts, company, since, length, purpose }) {
+  async function find({ hosts, company, since, length, purpose, preferLink }) {
     if (!(await isOn())) return { ok: false, reason: 'not-connected' };
     const t = await token(false).catch(() => '');
     if (!t) return { ok: false, reason: 'not-connected' };
@@ -215,16 +220,16 @@
     const wd = (hosts || []).some((x) => /myworkday(?:jobs|site)\.com$|(^|\.)workday\.com$/i.test(String(x || ''))) ? ['workday.com', 'myworkday.com'] : [];
     const terms = [...new Set((hosts || []).map(_root).filter(Boolean).concat(names, wd, company ? ['"' + String(company).replace(/"/g, '') + '"'] : []))];
     if (!terms.length) return { ok: false, reason: 'nothing-to-search' };
-    const q = 'newer_than:1h -in:sent {' + terms.join(' ') + '} ' + (purpose === 'reset'
-      ? '{reset password forgot recover}'
-      : '{verify verification code confirm activate passcode security}');
+    const q = 'newer_than:1h -in:sent in:anywhere {' + terms.join(' ') + '} ' + (purpose === 'reset'
+      ? '{reset password forgot recover passwort kennwort zurücksetzen "mot de passe" contraseña senha wachtwoord hasło}'
+      : '{verify verification code confirm activate passcode security bestätigen aktivieren vérifier confirmer activer verificar confirmar activar verifica bevestigen}');
     const h = { Authorization: 'Bearer ' + t };
     const list = await fetch(API + '/messages?maxResults=8&q=' + encodeURIComponent(q), { headers: h }).then((r) => r.json()).catch(() => ({}));
     const cutoff = Math.max(Number(since) || 0, Date.now() - MAX_AGE_MIN * 60000) - 60000;
     for (const m of (list.messages || [])) {
       const msg = await fetch(API + '/messages/' + m.id + '?format=full', { headers: h }).then((r) => r.json()).catch(() => null);
       if (!msg || Number(msg.internalDate) < cutoff) continue;
-      const found = extract(_body(msg.payload) + '\n' + (msg.snippet || ''), hosts, length, purpose);
+      const found = extract(_body(msg.payload) + '\n' + (msg.snippet || ''), hosts, length, purpose, preferLink);
       if (found) return Object.assign({ ok: true }, found);
     }
     return { ok: false, reason: 'not-yet' };

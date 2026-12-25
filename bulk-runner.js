@@ -297,6 +297,7 @@
       };
       step('Opening the application...');
       const applied = window.ApplyDriver ? await withTimeout(window.ApplyDriver.run(tabId, {
+        waitForYou: false,
         attach: attachUploaded,
         company: app.currentJob.company || '',
         jobUrl: app.currentJob.url || '',
@@ -377,6 +378,7 @@
     step('Opening the application...');
     if (window.ApplyDriver) {
       apply = await withTimeout(window.ApplyDriver.run(tabId, {
+        waitForYou: false,                    // the queue moves on; the job is listed as needing you
         attach: () => app.attachBothDocuments(),
         company: app.currentJob.company || '',
         jobUrl: app.currentJob.url || '',

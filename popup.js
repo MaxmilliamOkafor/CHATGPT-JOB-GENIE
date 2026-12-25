@@ -418,6 +418,32 @@ class ATSTailor {
       }
     }
     this.followTabsInSidePanel();
+    try { await this.resumeAfterSignIn(); } catch (e) { console.error('[ATS Tailor] resumeAfterSignIn error:', e); }
+  }
+
+  // YOU SIGNED IN, IT CARRIES ON (25 Dec 2026). An application that stopped
+  // on a sign-in only you could finish is picked up when Job Genie is opened
+  // again on that tab within the hour, once, and only when the sign-in is
+  // out of the way. Same files, same "Submit for me" setting.
+  async resumeAfterSignIn() {
+    const m = (await chrome.storage.local.get(['jg_resume_apply'])).jg_resume_apply;
+    if (!m || !this.session || this._tailoringInProgress) return false;
+    if (Date.now() - m.at > 60 * 60000) { await chrome.storage.local.remove(['jg_resume_apply']); return false; }
+    const tab = await chrome.tabs.get(m.tabId).catch(() => null);
+    if (!tab || !tab.active || !/^https:/i.test(tab.url || '')) return false;
+    const site = (u) => { try { return new URL(u).hostname; } catch (e) { return ''; } };
+    if (site(tab.url) !== site(m.url)) return false;
+    const [f] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => [...document.querySelectorAll('input[type=password]')].some((e) => e.getClientRects().length) }).catch(() => []);
+    if (!f || f.result !== false) return false;
+    await chrome.storage.local.remove(['jg_resume_apply']);
+    if (!/\/(?:job|apply)\//i.test(new URL(tab.url).pathname)) {
+      await chrome.tabs.update(tab.id, { url: m.url });
+      for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 500)); if ((await chrome.tabs.get(tab.id)).status === 'complete' && i > 1) break; }
+      await this.detectCurrentJob();
+    }
+    this._jobTabId = tab.id;
+    await this.fillFormAfterTailor();
+    return true;
   }
 
   // IN THE SIDE PANEL, THE JOB IS THE TAB IN FRONT. The panel stays open
@@ -13598,6 +13624,7 @@ class ATSTailor {
         company: this.currentJob?.company || '',
         onStatus: (m) => say(m, false),
         onFiles: (f) => { filesIn = f; },
+        onWaiting: () => chrome.storage.local.set({ jg_resume_apply: { tabId: tab.id, url: this.currentJob?.url || tab.url, at: Date.now() } }),
         attach: () => this.attachBothDocuments(),
         docs: { cv: g.cv || '', coverLetter: g.coverLetter || '', company: this.currentJob?.company || '',
           location: this.currentJob?.location || '', description: this.currentJob?.description || '',
@@ -13606,6 +13633,7 @@ class ATSTailor {
           files: [['cv', this._pdfOf('cv')], ['cover', this._pdfOf('cover')]].filter((x) => x[1]).map(([kind, p]) => ({ kind, name: p.name, base64: p.b64, mime: 'application/pdf' })) },
       });
     } catch (e) { r = { state: 'blocked', reason: e && e.message }; }
+    if (!(r && r.state === 'needs-you')) { try { await chrome.storage.local.remove(['jg_resume_apply']); } catch (e) {} }
     // What the page now holds is the measure.
     let n = 0;
     try {

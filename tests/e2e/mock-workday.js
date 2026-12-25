@@ -267,16 +267,22 @@ function JobPage({ onApply }) {
   );
 }
 
+// Tenants that behave as real ones have (workday-account-walls.e2e.cjs).
+const SCEN = ({ ghost: "ghost", stale: "stale", mailer: "mailer", expired: "expired", self: "self" })[location.hostname.split(".")[0]] || "";
+const PAGE_LOADS = Number(sessionStorage.getItem("loads") || 0) + 1;
+if (SCEN && /\/apply/.test(location.pathname)) sessionStorage.setItem("loads", String(PAGE_LOADS));
+
 function AuthPage({ onDone }) {
   // A reset link from the email opens the new-password form.
   const resetToken = new URLSearchParams(location.search).get("resetToken");
   const [mode, setMode] = useState(resetToken && resetToken === localStorage.getItem("resetToken") ? "reset" : "signIn");
-  const [f, setF] = useState({});
+  const stale = SCEN === "stale" ? { email: "someone.else@example.com" } : {};
+  const [f, setF] = useState(stale);
   const [err, setErr] = useState("");
   // McKesson (13 Dec 2026): the step bar, "Create Account/Sign In" first,
   // is drawn before the boxes, which come 1.5 s later.
   const [drawn, setDrawn] = useState(false);
-  useEffect(() => { setDrawn(false); const id = setTimeout(() => setDrawn(true), 1500); return () => clearTimeout(id); }, [mode]);
+  useEffect(() => { setDrawn(false); const id = setTimeout(() => setDrawn(!(SCEN === "stale" && !sessionStorage.getItem("loads"))), 1500); return () => clearTimeout(id); }, [mode]);
   const stepBar = h("ol", { "data-automation-id": "progressBar" }, ["Create Account/Sign In", "My Information", "My Experience"].map((s, i) => h("li", { key: s, "data-automation-id": i === 0 ? "progressBarActiveStep" : "progressBarInactiveStep" }, h("label", { "aria-live": "polite" }, "current step " + (i + 1) + " of 3"), h("label", null, s))));
   const accounts = JSON.parse(localStorage.getItem("accounts") || "{}");
   const set = (k) => (v) => setF({ ...f, [k]: v });
@@ -284,6 +290,11 @@ function AuthPage({ onDone }) {
   // no page load (McKesson, 13 Dec 2026): the answer comes 1.5 s later.
   const answerLater = (fn) => () => setTimeout(fn, 1500);
   const submitSignIn = answerLater(() => {
+    if (SCEN === "expired" && !localStorage.getItem("resetDone")) {
+      localStorage.setItem("resetToken", "tok-x"); localStorage.setItem("resetEmail", f.email);
+      return setMode("sent");
+    }
+    if (SCEN === "mailer" && accounts[f.email] === f.password && !localStorage.getItem("verified")) return setErr("Your account is not active. Check your email to verify your account.");
     if (accounts[f.email] && accounts[f.email] === f.password) onDone();
     else setErr(t("Invalid email address or password."));
   });
@@ -298,7 +309,7 @@ function AuthPage({ onDone }) {
     if (!f.password || f.password !== f.verify) return setErr("Passwords do not match.");
     const email = localStorage.getItem("resetEmail");
     localStorage.setItem("accounts", JSON.stringify({ ...accounts, [email]: f.password }));
-    localStorage.removeItem("resetToken");
+    localStorage.removeItem("resetToken"); localStorage.setItem("resetDone", "1");
     setF({});
     setErr("");
     setMode("signIn");
@@ -310,6 +321,7 @@ function AuthPage({ onDone }) {
     if (!/[A-Z]/.test(f.password) || !/[a-z]/.test(f.password) || !/\d/.test(f.password) || !/[^\w]/.test(f.password) || f.password.length < 8)
       return setErr("Password does not meet requirements.");
     localStorage.setItem("accounts", JSON.stringify({ ...accounts, [f.email]: f.password }));
+    if (SCEN === "mailer") { localStorage.setItem("verifyToken", "v1"); setMode("signIn"); return setErr("Check your email to verify your account, then sign in."); }
     onDone();
   });
   // The submit "button" is a div covered by a click_filter overlay, as on real Workday.
@@ -320,7 +332,7 @@ function AuthPage({ onDone }) {
       h("div", { "data-automation-id": aid, role: "button", style: { padding: 6, border: "1px solid" } }, text),
       h("div", { "data-automation-id": "click_filter", onClick: fn, style: { position: "absolute", inset: 0 } })
     );
-  if (mode === "sent") return h("main", null, h("h2", null, "Check your email"), h("p", null, "We have sent you an email with a link to reset your password."));
+  if (mode === "sent") return h("main", null, h("h2", null, "Check your email"), SCEN === "expired" && h("p", null, "Your password has expired."), h("p", null, "We have sent you an email with a link to reset your password."));
   if (mode === "forgot")
     return h(
       "main",
@@ -533,7 +545,12 @@ function Wizard({ data, setData, step, setStep, files, setFiles, onSubmit }) {
 }
 
 function App() {
-  const [route, setRoute] = useState(new URLSearchParams(location.search).get("start") || "job");
+  const signedIn = SCEN && sessionStorage.getItem("signedIn");
+  const [route, setRoute] = useState(new URLSearchParams(location.search).get("start")
+    || (SCEN && /\/activate/.test(location.pathname) ? "active" : SCEN && /\/userHome/.test(location.pathname) ? "home"
+      : SCEN && /\/passwordreset/.test(location.pathname) ? "auth" : SCEN && /\/apply/.test(location.pathname) ? (signedIn ? "submitted" : "auth") : "job"));
+  if (route === "active") { localStorage.setItem("verified", "1"); return h("main", null, h("h2", null, "Your account is now active.")); }
+  if (route === "home") return h("main", null, h("h2", null, "Welcome, Jane"), h("p", null, "My Applications"));
   const [step, setStep] = useState(Number(new URLSearchParams(location.search).get("step")) || 0);
   const [files, setFiles] = useState([]);
   const [data, setData] = useState({ work: PARSED_WORK.map((w) => ({ ...w, k: nextId() })), edu: [] });
@@ -542,7 +559,12 @@ function App() {
     if (route !== "job") history.replaceState(null, "", `${JOB_PATH}/apply/autofillWithResume`);
   }, [route]);
   if (route === "job") return h(JobPage, { onApply: (how) => (localStorage.setItem("startChoice", how), setRoute("auth")) });
-  if (route === "auth") return h(AuthPage, { onDone: () => setRoute("resume") });
+  if (route === "auth") return h(AuthPage, { onDone: () => {
+    if (!SCEN) return setRoute("resume");
+    sessionStorage.setItem("signedIn", "1");
+    if (SCEN === "mailer" || SCEN === "self") return location.assign("/en-US/External/userHome");
+    setRoute("submitted");
+  } });
   if (route === "resume") return h(ResumePage, { files, setFiles, onContinue: () => setRoute("wizard") });
   if (route === "submitted") return h("main", null, h("h2", null, t("Application Submitted")), h("p", null, t("Thank you for applying.")));
   return h(Wizard, { data, setData, step, setStep, files, setFiles, onSubmit: () => setRoute("submitted") });
