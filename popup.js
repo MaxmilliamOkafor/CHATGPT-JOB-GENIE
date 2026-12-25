@@ -1972,7 +1972,7 @@ class ATSTailor {
             if (g.cv && typeof RealWork !== 'undefined' && this._realWork) g.cv = RealWork.ensure(g.cv, this._realWork, jdText);
             // Every bullet stays, so the summary's result and degree have room too.
             const lc = CvPolish.lastChecks(g.cv || '', g.coverLetter || '', { maxWords: 1080,
-              posting: jdText, company: this._employerName(), why: this._whyCompany || '', profileText: profileText.length > 200 ? profileText : '',
+              posting: jdText, company: this._employerName(), why: this._whyCompany || '', whyTitle: (this.currentJob && this.currentJob.title) || '', profileText: profileText.length > 200 ? profileText : '',
               showCertifications: CvPolish.certificationsShown ? CvPolish.certificationsShown(p) : undefined,
               signOff: CvPolish.ownSignOff ? CvPolish.ownSignOff(p.cover_letter || '') : '' });
             if (g.cv) g.cv = lc.cv;

@@ -1431,6 +1431,7 @@
     const modelAd = /\b(?:AI|ML|LLMs?|NLP)\b|machine learning|deep learning|pytorch|tensorflow|ranking|recommend/i.test(title + ' ' + roleAd);
     // An ad for React work is answered with React work, and an ads company
     // with ads work (MongoDB Atlas Growth and The Trade Desk, 25 Dec 2026).
+    const fraudAd = (String(x.jobDescription || '').match(/\bfraud|financial crime|fincrime|money.launder|\bAML\b/gi) || []).length >= 3;
     const sparkAd = (String(x.jobDescription || '').match(/\b(?:Py)?Spark\b/g) || []).length >= 2;
     const webAd = /\bReact\b|front-?end/i.test(roleAd);
     const adsAd = (String(x.jobDescription || '').match(/\badvertis\w*|\bad[- ]?tech\b|\bbidding\b|\bprogrammatic\b|\bimpressions?\b/gi) || []).length >= 2;
@@ -1458,6 +1459,7 @@
       // 25 Dec 2026).
       if (testAd && /test coverage|pytest|automated tests?|unit tests?|integration tests?/i.test(b)) s += 12;
       if (webAd && /\bReact\b/.test(b)) s += /\bReact\b/.test(roleAd) ? 24 : 14;
+      if (fraudAd && /money.launder|\bfraud/i.test(b)) s += 24;
       if (sparkAd && /Spark/.test(b)) s += 22;
       if (adsAd && /\badvertiser|\bads (?:delivery|platform)|\bcampaign/i.test(b)) s += 14;
       if (!modelAd && !adsAd && /ranking model|PyTorch|TensorFlow|\bAI model/i.test(b)) s -= 14;

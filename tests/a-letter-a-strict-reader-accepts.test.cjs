@@ -102,7 +102,7 @@ test('a two-sentence story leaves whole: no sentence is stuck onto another story
 test('both tailoring paths write the letter from the CV, and React or Spark ads hear about that work', () => {
   assert.match(fs.readFileSync(path.join(R, 'content.js'), 'utf8'), /AiApplyFormat\.letter\(coverTextOut/);
   const F = fs.readFileSync(path.join(R, 'aiapply-format.js'), 'utf8');
-  assert.match(F, /webAd && /); assert.match(F, /sparkAd && /); assert.match(F, /adsAd && /);
+  assert.match(F, /webAd && /); assert.match(F, /sparkAd && /); assert.match(F, /adsAd && /); assert.match(F, /fraudAd && /);
 });
 
 test('a deployment pipeline is not offered as data pipeline work', () => {
@@ -117,4 +117,22 @@ test('the CV leads each role with the work the letter tells, and keeps every bul
   assert.ok(out.indexOf(b) < out.indexOf(a) && out.indexOf(a) < out.indexOf(c), out);
   assert.deepEqual(out.split('\n').sort(), doc.split('\n').sort());
   assert.equal(C.storiesFirst(doc, ''), doc);
+});
+test('the job title decides the topic, and both tailoring paths pass it', () => {
+  const W = require(path.join(R, 'letter-story.js')).whyFor;
+  const raw = 'security engineer, threat: I like security work.\ndata engineer, analytics: I like figures people can trust.';
+  assert.match(W(raw, { company: 'B', title: 'Data Engineer', description: 'threat threat threat threat' }), /figures/);
+  for (const f of ['content.js', 'popup.js']) assert.match(fs.readFileSync(path.join(R, f), 'utf8'), /whyTitle: /);
+});
+test('an "Every job" reason is used only when no company or topic line fits', () => {
+  const W = require(path.join(R, 'letter-story.js')).whyFor;
+  const raw = 'Every job: I like owning work from design to live use.\nhealth, patients: I want my work to help patients.\nAcme: I use your product every day.';
+  assert.match(W(raw, { company: 'Beta', description: 'We sell shoes.' }), /owning work/);
+  assert.match(W(raw, { company: 'Beta', description: 'patients and patients and health' }), /help patients/);
+  assert.match(W(raw, { company: 'Acme', description: 'patients patients patients' }), /your product/);
+  assert.equal(W('health: I want my work to help patients.', { company: 'Beta', description: 'shoes' }), '');
+});
+test("an ad's capital does not stay in the middle of your sentence", () => {
+  const doc = 'Jane\n\nPROFESSIONAL EXPERIENCE\nEngineer | Meta 01/2023 – Present\n- Wrote the Terraform modules, reducing environment Provisioning from weeks to a single run.\n\nEDUCATION\nBSc | Uni 2020';
+  assert.match(C.lastChecks(doc, '', { posting: 'x' }).cv, /environment provisioning from/);
 });

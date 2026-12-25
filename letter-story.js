@@ -228,18 +228,22 @@
   function whyFor(raw, job) {
     const j = job || {};
     const fold = (v) => String(v || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, ' ').trim();
+    // The job's title says what it is about; the small print does not.
+    const ti = ' ' + fold(j.title) + ' ';
     const co = fold(j.company), ad = ' ' + fold(j.description) + ' ';
-    let topic = '', most = 0;
+    let topic = '', most = 0, every = '';
     for (const line of String(raw || '').split(/\r?\n/)) {
-      const m = /^\s*([^:]{2,80}):\s*(\S.{9,400})$/.exec(line);
+      const m = /^\s*([^:]{2,200}):\s*(\S.{9,400})$/.exec(line);
       if (!m) continue;
       const keys = m[1].split(',').map(fold).filter((k) => k.length > 1);
       const text = m[2].trim().replace(/([^.!?])$/, '$1.');
       if (co && keys.some((k) => k === co || (k.length > 2 && (co + ' ').indexOf(k + ' ') === 0))) return text;
-      const n = keys.reduce((a, k) => a + ad.split(new RegExp('(?<= )' + k + '(?= )')).length - 1, 0);
+      // "Every job: ..." is yours too, used when no company or topic line fits.
+      if (keys.some((k) => /^(?:every|any|all) (?:other )?(?:jobs?|roles?)$/.test(k))) { every = every || text; continue; }
+      const n = keys.reduce((a, k) => a + ad.split(new RegExp('(?<= )' + k + '(?= )')).length - 1 + (ti.indexOf(' ' + k + ' ') !== -1 ? 12 : 0), 0);
       if (n >= 3 && n > most) { most = n; topic = text; }
     }
-    return topic;
+    return topic || every;
   }
   /** Puts it at the end of the opening paragraph, once. */
   function addWhy(letter, why) {

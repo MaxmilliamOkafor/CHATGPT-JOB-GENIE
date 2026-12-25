@@ -6519,7 +6519,10 @@ const JF_THEMES = [
       const rr = recruiterRead(r.cv, r.letter, String(o.posting || ''), String(o.profileText || ''), o.company, o.maxWords || 990);
       const lr = letterRead(rr.letter, rr.cv, o.posting);
       const LS = root.LetterStory;
-      const why = o.why && LS && LS.whyFor ? LS.whyFor(o.why, { company: o.company, description: o.posting }) : '';
+      const why = o.why && LS && LS.whyFor ? LS.whyFor(o.why, { company: o.company, title: o.whyTitle, description: o.posting }) : '';
+      // "environment Provisioning": the ad's capital, in your sentence.
+      const low = (t) => String(t || '').replace(/([a-z] )(Provisioning|Monitoring|Automation|Reporting|Deployment|Troubleshooting)(?= [a-z])/g, (m, a, w) => a + w.toLowerCase());
+      lr.letter = low(lr.letter); rr.cv = rr.cv.split('\n').map((x) => (BULLET.test(x) ? low(x) : x)).join('\n');
       const said = why ? LS.addWhy(lr.letter, why) : lr.letter;
       if (said !== lr.letter) lr.changes.push('letter gives your own reason for this employer');
       const led = storiesFirst(rr.cv, said);

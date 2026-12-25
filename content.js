@@ -3699,7 +3699,7 @@ var JD_MAX_CHARS = 20000;
           }
           if (cvTextOut && typeof RealWork !== 'undefined' && realWork) cvTextOut = RealWork.ensure(cvTextOut, realWork, posting);
           const lc = CvPolish.lastChecks(cvTextOut || '', coverTextOut || '', { maxWords: 1080,
-            posting, company: (jobInfo && jobInfo.company) || '', why: whyCompany, profileText: profileText.length > 200 ? profileText : '',
+            posting, company: (jobInfo && jobInfo.company) || '', why: whyCompany, whyTitle: (jobInfo && jobInfo.title) || '', profileText: profileText.length > 200 ? profileText : '',
             showCertifications: CvPolish.certificationsShown ? CvPolish.certificationsShown(p) : undefined,
             signOff: CvPolish.ownSignOff ? CvPolish.ownSignOff(p.cover_letter || '') : '' });
           if (cvTextOut) cvTextOut = lc.cv;
