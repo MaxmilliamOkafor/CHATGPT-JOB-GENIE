@@ -5902,6 +5902,34 @@ const JF_THEMES = [
     return w.length > 0 && w.length <= 6 && new RegExp('^' + TITLE_NOUN + '$', 'i').test(w[w.length - 1]) && w.slice(0, -1).every((x) => TITLE_AREA.test(x));
   }
   // The years an ad asks for, highest first ("7+ years of software experience").
+  // "Ramp is building the smart infrastructure for finance teams, embedded
+  // in ..." → "as Ramp builds the smart infrastructure for finance teams".
+  // '' unless the ad says it plainly, in a few words, of the employer itself.
+  function whatTheyDo(posting, company) {
+    const co = String(company || '').trim().replace(/[.,]+$/, '');
+    if (co.length < 2) return '';
+    const text = String(posting || '').replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
+    const name = co.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const THIRD = { building: 'builds', build: 'builds', builds: 'builds', develops: 'develops', developing: 'develops', provides: 'provides', providing: 'provides', helps: 'helps', helping: 'helps', makes: 'makes', making: 'makes', enables: 'enables', enabling: 'enables', connects: 'connects', connecting: 'connects', powers: 'powers', powering: 'powers' };
+    const tidy = (s) => {
+      let t = s.split(/\s[-–—]\s|[,;:(.!?—]/)[0].replace(/\bthe (?:world|industry|market|nation|country)'s (?:(?:most|leading|best|largest|first|top|premier|only|fastest|#1|number one)\s+(?:[a-z]+ing\s+)?)+/gi, '').replace(/\s+(?:and|or|by|for|to|that|which|with|from|in|of|while|as|through)$/i, '').trim();
+      const n = t.split(/\s+/).length;
+      // "provide a highly available, secure and" stopped on an adjective.
+      if (/(?:able|ible|ive|ful|ous|ent|ant|ic|al|ed|er)$/i.test(t) && /^\s*,/.test(s.slice(s.indexOf(t) + t.length))) return '';
+      return n < 3 || n > 13 || /\b(?:we|our|us|you|your|you'll|i|this|these|here|join|role|team members|applicants?|candidates?|employees?|people|individuals|benefits|accommodations?|disabilit\w*|encryption|compl(?:y|ies|iance)|laws?|legal|diverse|diversity|inclusive|workplace|culture|equal|opportunit\w*|sponsorship|salary|pay|leading|best|largest|fastest|amazing|exciting|trusted|billions?|millions?|\$?\d\S*)\b/i.test(t) || /[<>{}|@#&/"]|https?/.test(t) ? '' : t;
+    };
+    const tries = [
+      [new RegExp("\\b(?:at " + name + ",? our|" + name + "'s|our)(?: company)? mission(?: at " + name + ")? is to ([a-z][^.!?]{8,160})", 'i'), (m) => ['works to', m[1]]],
+      [new RegExp('\\b' + name + "(?: is|'s)? (?:[^.!?]{0,70} )?on a mission to ([a-z][^.!?]{8,160})", 'i'), (m) => ['works to', m[1]]],
+      [new RegExp('(?:^|[.!?] |\\b(?:About|Company|Overview|Us|Role|' + name + '):? )(?:At )?' + name + ' (?:is )?(building|builds|develops|developing|provides|providing|helps|helping|makes|making|enables|enabling|connects|connecting|powers|powering) ([a-z][^.!?]{8,200})'), (m) => [THIRD[m[1].toLowerCase()], m[2]]],
+    ];
+    for (const [re, f] of tries) {
+      const m = re.exec(text); if (!m) continue;
+      const [v, rest] = f(m), t = tidy(rest);
+      if (t) return 'as ' + co + ' ' + v + ' ' + t;
+    }
+    return '';
+  }
   function yearsAsked(ad) {
     let top = 0;
     const re = /\b(\d{1,2})\s*(?:\+|plus|or more)?\s*(?:(?:-|–|to)\s*(\d{1,2})\s*\+?\s*)?years?\b([^.\n]{0,80})/gi;
@@ -6087,7 +6115,11 @@ const JF_THEMES = [
     // learning whatever else its ad mentions, and "work with product
     // managers" does not make an engineer one.
     const titleArea = (t) => (/\b(?:AI|artificial intelligence|machine learning|ML)\b/i.test(head) && t === 'machine learning')
-      || (/\bsecurity\b/i.test(head) && t === 'security architecture') ? 12 : 0;
+      || (/\bsecurity\b/i.test(head) && t === 'security architecture') ? 12
+      // Beside it, the AI work the ad names comes before its reporting
+      // ("machine learning and reporting dashboards", 25 Dec 2026).
+      : /\b(?:AI|artificial intelligence|machine learning|ML)\b/i.test(head) && /^(?:large language models|natural language processing|data pipelines)$/.test(t)
+        && ad.match(SUM_AREAS.find((x) => x[0] === t)[1]) ? 6 : 0;
     const offTitle = (t) => t === 'product management' && !/\bproduct\b/i.test(head);
     const top = SUM_AREAS.map((x, n) => ({ t: x[0], n, hit: x[2].test(own) && !offTitle(x[0]) ? titleArea(x[0]) + (ad.match(x[1]) || []).length + 4 * (head.match(x[1]) || []).length
         + (x[0] === 'technical pre-sales' && /\b(?:sales|account|pre-?sales)\b/i.test(head) ? 8 : 0) : 0 }))
@@ -6945,6 +6977,16 @@ const JF_THEMES = [
         if (y !== list) changes.push('opener names the kind of work in full');
         return a + y + z;
       });
+      // THE CLOSE SAYS WHAT THIS EMPLOYER DOES, in its own ad's words (25 Dec
+      // 2026: "no personal reason for choosing the company"). Only a fact
+      // the ad states; no liking for it is claimed on your behalf.
+      {
+        const does = whatTheyDo(posting, o.company);
+        if (does) {
+          const l2 = l.replace(/(discuss how I can contribute)\.(?=\s|$)/, (m0, a) => a + ' ' + does + '.');
+          if (l2 !== l) { l = l2; changes.push('letter close names what the employer does'); }
+        }
+      }
       // Tool names keep their capitals: the CV's Skills say how.
       {
         const COMMON = /^(?:microservices|containers|serverless|go|make|excel|swift|rust|express|spark|flask|ruby|pandas|chef|puppet|salt|jest|ansible|helm|keras|dash|bash|shell|git|r|c|access|word|teams|slack|notion|zoom|figma|jira|confluence|looker|mode|segment|heap|amplitude)$/i;
@@ -7002,7 +7044,7 @@ const JF_THEMES = [
   }
 
   const api = { jobscanFit, jobscanFitOnce, jfOpener, adPhrases, AD_PHRASES, adTools, headlineTools, lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
-    cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding, lastChecks, recruiterRead, knownTitle, yearsAsked, ownSignOff, certificationsShown };
+    cleanEmployerName, cleanJobTitle, oneHeadline, cutPadding, claimPadding, lastChecks, recruiterRead, knownTitle, yearsAsked, whatTheyDo, ownSignOff, certificationsShown };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

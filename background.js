@@ -388,17 +388,22 @@ const tailorRunners = new Map();
 // upload box, so the page itself never starts. Only the tab in front, only
 // signed in, and the runner is marked "ad": it makes the files and stops,
 // it never presses Apply or Submit.
-async function workdayAdInFront(tabId) {
+// The same for any other job site's ad, once its page has looked for an upload
+// box and found none (content.js, adPage): the page has no form to start from.
+async function workdayAdInFront(tabId, adPage) {
   try {
     const t = await chrome.tabs.get(tabId);
     const u = new URL(t.url || '');
-    if (!t.active || !/(?:^|\.)(?:myworkdayjobs|myworkdaysite)\.com$/i.test(u.hostname) || !/\/(?:job|details)\//i.test(u.pathname)) return false;
+    if (!t.active) return false;
+    const wd = /(?:^|\.)(?:myworkdayjobs|myworkdaysite)\.com$/i.test(u.hostname);
+    if (!wd && !(adPage && /^https:$/.test(u.protocol) && !isThankYouPageUrl(u.pathname))) return false;
+    if (wd && !/\/(?:job|details)\//i.test(u.pathname)) return false;
     if (/\/(?:apply|applyManually|autofillWithResume|useMyLastApplication|login|createAccount)(?!\/job\/)(?:\/|$)/i.test(u.pathname)) return false;
     const s = await chrome.storage.local.get(['ats_session']);
     return !!(s.ats_session && s.ats_session.access_token);
   } catch (e) { return false; }
 }
-async function openTailorRunner(tabId) {
+async function openTailorRunner(tabId, adPage) {
   const open = tailorRunners.get(tabId);
   if (open && Date.now() - open.at < 8 * 60000) {
     try { await chrome.tabs.get(open.runner); return false; } catch (e) { tailorRunners.delete(tabId); }
@@ -410,7 +415,7 @@ async function openTailorRunner(tabId) {
     const r = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: () => !!(window.JGLazy ? window.JGLazy.running() : Date.now() - Number(document.documentElement.getAttribute('data-lazyapply-run') || 0) < 70000) });
     tool = !!(r && r[0] && r[0].result);
   } catch (e) { tool = false; }
-  const ad = !tool && await workdayAdInFront(tabId);
+  const ad = !tool && await workdayAdInFront(tabId, adPage);
   if (ad) tool = true;
   if (!tool) return false;
   const url = chrome.runtime.getURL('popup.html') + '?tailorTab=' + tabId + (ad ? '&ad=1' : '');
@@ -966,7 +971,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       // Nobody opens the popup while LazyApply or Jobright fills a job, so
       // the note expired and the base CV went in (Genesys, 15 Dec 2026).
       // A copy of the popup tailors for that tab out of sight instead.
-      const ran = sender && sender.tab && sender.tab.id ? openTailorRunner(sender.tab.id).catch(() => false) : Promise.resolve(false);
+      const ran = sender && sender.tab && sender.tab.id ? openTailorRunner(sender.tab.id, !!message.adPage).catch(() => false) : Promise.resolve(false);
       // With no popup and no runner nothing is tailoring: the page is told
       // so, not "Tailoring…" for ever (Salesforce, 24 Dec 2026).
       ran.then((ok) => sendResponse({ status: ok || (sender && sender.tab && tailorRunners.has(sender.tab.id)) ? 'queued' : 'needs-popup' }));

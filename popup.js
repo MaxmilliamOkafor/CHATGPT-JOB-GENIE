@@ -11680,6 +11680,9 @@ class ATSTailor {
         coverFileName: this.generatedDocuments.coverFileName,
         coverLetterText: this.generatedDocuments.coverLetter || '',
         attach_format: 'pdf',
+        // The page's own name for that job, so its form takes these files
+        // instead of tailoring (and paying) again (25 Dec 2026).
+        jg_files_job_key: this.currentJob?.url && window.JobKey ? window.JobKey.of(this.currentJob.url) : '',
         // WHICH JOB THESE FILES ARE FOR, written with the files (live run,
         // ESW 12 Dec 2026): it used to be written only after the attach and
         // the form filling, so both checked the new files against the last
@@ -13648,7 +13651,7 @@ class ATSTailor {
     // at a job never applies to it.
     if (window.JG_TAILOR_RUNNER && window.JG_TAILOR_RUNNER.ad || opts.afterTailor && window.JobKey && window.JobKey.isWorkday(tab.url) && !/\/apply(?:\/|$|\?)/i.test(tab.url)
       && (await chrome.storage.local.get(['jg_apply_after_tailor'])).jg_apply_after_tailor === false) {
-      const ready = 'Your tailored CV and cover letter are ready. Press Apply: they go in at the My Experience step.';
+      const ready = 'Your tailored CV and cover letter are ready. Press Apply: they go in ' + (window.JobKey && window.JobKey.isWorkday(tab.url) ? 'at the My Experience step.' : 'on the application form.');
       say(ready, false);
       this._fillToldAt = Date.now();
       chrome.tabs.sendMessage(tab.id, { action: 'UPDATE_BANNER', text: ready, status: 'success' }).catch(() => {});

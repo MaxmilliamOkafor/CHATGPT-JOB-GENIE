@@ -42,12 +42,12 @@ function runner(search, opts = {}) {
     assert(a > 0 && b > a);
   });
   await check('a trigger with the popup closed opens the runner for that tab', () => {
-    assert(/Popup not open, stored pending trigger[\s\S]{0,400}openTailorRunner\(sender\.tab\.id\)/.test(bg));
+    assert(/Popup not open, stored pending trigger[\s\S]{0,400}openTailorRunner\(sender\.tab\.id, !!message\.adPage\)/.test(bg));
   });
   await check('the runner opens only while another tool fills the tab or for a Workday ad in front, once per tab, never on a Bulk Apply tab', () => {
     const fn = bg.slice(bg.indexOf('async function openTailorRunner'), bg.indexOf('// Main auto-trigger handler'));
     assert(/JGLazy\.running\(\)/.test(fn) && /if \(!tool\) return false/.test(fn));
-    assert(/const ad = !tool && await workdayAdInFront\(tabId\);/.test(fn) && /'&ad=1'/.test(fn));
+    assert(/const ad = !tool && await workdayAdInFront\(tabId, adPage\);/.test(fn) && /'&ad=1'/.test(fn));
     assert(/isBulkTab\(tabId\)/.test(fn) && /tailorRunners\.get\(tabId\)/.test(fn) && /isAutoTriggerEnabled\(\)/.test(fn));
     assert(/\?tailorTab=/.test(fn) && /QuietTab\.open/.test(fn));
   });

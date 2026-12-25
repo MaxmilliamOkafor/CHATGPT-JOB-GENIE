@@ -3328,7 +3328,12 @@ var JD_MAX_CHARS = 20000;
     if (stale()) { dropStale('cache check'); return; }
     const fresh = hit && typeof hit === 'object' && hit.v === stamp
       && (Date.now() - (hit.at || 0)) < TAILOR_CACHE_TTL_MS && storedFor === runKey;
-    if (fresh) {
+    // Made for this job by the popup, or on the ad with it closed, in the
+    // last half hour: the same files go on the form.
+    const lastRun = await new Promise((res) => chrome.storage.local.get(['jg_last_tailored_for'], (r) => res((r && r.jg_last_tailored_for) || {})));
+    if (stale()) { dropStale('cache check'); return; }
+    const madeAlready = !!lastRun.url && storedFor === runKey && jobKeyOf(lastRun.url) === runKey && Date.now() - (lastRun.at || 0) < 30 * 60000;
+    if (fresh || madeAlready) {
       console.log('[ATS Tailor] Already tailored for this URL on this build, loading cached files');
       // Cache hit -- release the in-progress flag so future explicit
       // re-tailors are still possible, but keep hasTriggeredTailor=true
@@ -4330,6 +4335,7 @@ var JD_MAX_CHARS = 20000;
     chrome.runtime.sendMessage({
       action: 'TRIGGER_EXTRACT_APPLY',
       jobInfo: jobInfo,
+      adPage: !!(how && how.adPage),
       showButtonAnimation: true
     }).then(response => {
       answered = true;
@@ -4348,7 +4354,17 @@ var JD_MAX_CHARS = 20000;
       // 2026), and "Not tailored yet" replaced "Tailoring for Data
       // Architect…" while the CV was being made.
       // Opened behind another tab: it starts when you come to it.
-      else if (st === 'needs-popup' && document.hidden && workdayAdPage()) document.addEventListener('visibilitychange', () => triggerPopupExtractApply(how), { once: true });
+      else if (st === 'needs-popup' && document.hidden && (workdayAdPage() || !hasUploadFields())) document.addEventListener('visibilitychange', () => triggerPopupExtractApply(how), { once: true });
+      // Another job site's ad with no form on it (25 Dec 2026): the page has
+      // had time to draw one, so the ad is tailored as a Workday ad is.
+      else if (st === 'needs-popup' && !(how && how.adPage) && !nextStep && !inWorkdayApplication() && !hasTriggeredTailor && !tailoringInProgress && !filesLoaded && !hasUploadFields()) {
+        const job = jobKeyNow;
+        setTimeout(() => {
+          if (job !== jobKeyNow || hasTriggeredTailor || tailoringInProgress || filesLoaded || filesPending) return;
+          if (hasUploadFields()) return;
+          triggerPopupExtractApply({ adPage: true });
+        }, 4000);
+      }
       else if (st === 'needs-popup') { if (!hasTriggeredTailor && !tailoringInProgress && !filesLoaded) updateBanner('Not tailored yet. Click the Job Genie icon to tailor your CV and cover letter for this job.', 'info'); }
       else if (st === 'busy') updateBanner('Another job is being tailored. This one starts when you press Tailor.', 'info');
     }).catch(err => {

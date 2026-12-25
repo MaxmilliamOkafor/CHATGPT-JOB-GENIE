@@ -101,3 +101,17 @@ test('working with product managers is not product management', () => {
   const ad = AD + ' Work with product managers on the product roadmap and product strategy.', x = '- Product manager for a clinical tool built in Python.';
   assert.ok(!/product management/.test(forJob('Software Engineer', ad, x))); 
 });
+
+// "machine learning and reporting dashboards" (25 Dec 2026).
+test('an AI job names a second AI skill before its reporting, when the ad asks for one', () => {
+  const x = '- Built the reporting dashboards in Power BI and Python.\n- Rebuilt the PySpark data pipeline in Airflow, cutting the run from 6 hours to 1.\n- Delivered AI model improvements in Python and PyTorch, which held across a 4-week live test.';
+  assert.match(forJob('AI Engineer', AD + ' Data engineering. Reporting, dashboards, reporting and forecasting.', x), /Skilled in machine learning and data pipelines/);
+  assert.ok(!/data pipelines/.test(forJob('AI Engineer', AD + ' Reporting, dashboards, reporting and forecasting.', x).split('. ')[1]));
+});
+test('the letter close names what the employer does, only as the ad says it', () => {
+  const w = P.whatTheyDo;
+  assert.equal(w('About Ramp Ramp is building the smart infrastructure for finance teams, embedded in the flow.', 'Ramp'), 'as Ramp builds the smart infrastructure for finance teams');
+  assert.equal(w('Figma is growing our team of creatives and builders on a mission to make design accessible to all.', 'Figma'), 'as Figma works to make design accessible to all');
+  assert.equal(w('Palantir builds the world’s leading software for data-driven decisions and operations.', 'Palantir'), 'as Palantir builds software for data-driven decisions and operations');
+  for (const t of ['Cloudflare provides reasonable accommodations to qualified individuals with disabilities.', 'Our mission is to provide a highly available, secure and fast network.', 'New Relic develops and distributes encryption software that complies with U.S. law.', 'We need a developer.', '']) assert.equal(w(t, t.split(' provides')[0].slice(0, 9) || 'Acme'), '');
+});
