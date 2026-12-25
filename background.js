@@ -381,8 +381,23 @@ async function isAutoTriggerEnabled() {
 }
 
 // THE TAILORING RUNNER (tailor-runner.js): one per job tab, only while
-// another tool fills that tab and the popup is closed.
+// another tool fills that tab, or you open a Workday ad, with the popup closed.
 const tailorRunners = new Map();
+// A WORKDAY AD YOU OPEN IS TAILORED WITH THE POPUP CLOSED TOO (MSIG USA,
+// 25 Dec 2026: "Not tailored yet. Click the Job Genie icon"). An ad has no
+// upload box, so the page itself never starts. Only the tab in front, only
+// signed in, and the runner is marked "ad": it makes the files and stops,
+// it never presses Apply or Submit.
+async function workdayAdInFront(tabId) {
+  try {
+    const t = await chrome.tabs.get(tabId);
+    const u = new URL(t.url || '');
+    if (!t.active || !/(?:^|\.)(?:myworkdayjobs|myworkdaysite)\.com$/i.test(u.hostname) || !/\/(?:job|details)\//i.test(u.pathname)) return false;
+    if (/\/(?:apply|applyManually|autofillWithResume|useMyLastApplication|login|createAccount)(?!\/job\/)(?:\/|$)/i.test(u.pathname)) return false;
+    const s = await chrome.storage.local.get(['ats_session']);
+    return !!(s.ats_session && s.ats_session.access_token);
+  } catch (e) { return false; }
+}
 async function openTailorRunner(tabId) {
   const open = tailorRunners.get(tabId);
   if (open && Date.now() - open.at < 8 * 60000) {
@@ -395,8 +410,10 @@ async function openTailorRunner(tabId) {
     const r = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: () => !!(window.JGLazy ? window.JGLazy.running() : Date.now() - Number(document.documentElement.getAttribute('data-lazyapply-run') || 0) < 70000) });
     tool = !!(r && r[0] && r[0].result);
   } catch (e) { tool = false; }
+  const ad = !tool && await workdayAdInFront(tabId);
+  if (ad) tool = true;
   if (!tool) return false;
-  const url = chrome.runtime.getURL('popup.html') + '?tailorTab=' + tabId;
+  const url = chrome.runtime.getURL('popup.html') + '?tailorTab=' + tabId + (ad ? '&ad=1' : '');
   tailorRunners.set(tabId, { runner: -1, at: Date.now() });
   try {
     const t = globalThis.QuietTab && QuietTab.open ? await QuietTab.open(url) : await chrome.tabs.create({ url, active: false });

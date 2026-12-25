@@ -20,7 +20,8 @@
   const tabId = Number(params.get('tailorTab'));
   if (!tabId || typeof chrome === 'undefined' || !chrome.tabs) return;
 
-  window.JG_TAILOR_RUNNER = { tabId };
+  // ad: you only opened the job. The files are made, nothing is applied to.
+  window.JG_TAILOR_RUNNER = { tabId, ad: params.get('ad') === '1' };
   try { document.title = 'Job Genie: tailoring your CV and cover letter'; } catch (e) {}
 
   const origQuery = chrome.tabs.query.bind(chrome.tabs);

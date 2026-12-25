@@ -4347,6 +4347,8 @@ var JD_MAX_CHARS = 20000;
       // with an upload box it starts at the same moment (Holafly, 25 Dec
       // 2026), and "Not tailored yet" replaced "Tailoring for Data
       // Architect…" while the CV was being made.
+      // Opened behind another tab: it starts when you come to it.
+      else if (st === 'needs-popup' && document.hidden && workdayAdPage()) document.addEventListener('visibilitychange', () => triggerPopupExtractApply(how), { once: true });
       else if (st === 'needs-popup') { if (!hasTriggeredTailor && !tailoringInProgress && !filesLoaded) updateBanner('Not tailored yet. Click the Job Genie icon to tailor your CV and cover letter for this job.', 'info'); }
       else if (st === 'busy') updateBanner('Another job is being tailored. This one starts when you press Tailor.', 'info');
     }).catch(err => {

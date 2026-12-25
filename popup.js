@@ -418,7 +418,8 @@ class ATSTailor {
       }
     }
     this.followTabsInSidePanel();
-    try { await this.resumeAfterSignIn(); } catch (e) { console.error('[ATS Tailor] resumeAfterSignIn error:', e); }
+    // Never from a job you only opened (tailor-runner.js, ad).
+    try { if (!(window.JG_TAILOR_RUNNER && window.JG_TAILOR_RUNNER.ad)) await this.resumeAfterSignIn(); } catch (e) { console.error('[ATS Tailor] resumeAfterSignIn error:', e); }
   }
 
   // YOU SIGNED IN, IT CARRIES ON (25 Dec 2026). An application that stopped
@@ -2053,8 +2054,34 @@ class ATSTailor {
    * Check for pending automation trigger when popup opens
    * If automation triggered while popup was closed, execute it now
    */
+  // OPENED WHILE THIS JOB IS BEING TAILORED OUT OF SIGHT: the button says
+  // "Tailoring…" as it does for a run of its own, and the files show when
+  // that run ends. A second run is not started over it.
+  async showRunnerAtWork() {
+    if (window.JG_TAILOR_RUNNER) return false;
+    const at = async () => {
+      try {
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!tab || !tab.id) return false;
+        const all = await chrome.tabs.query({ url: chrome.runtime.getURL('popup.html') + '*' });
+        return all.some((t) => new RegExp('[?&]tailorTab=' + tab.id + '(?:&|$)').test(t.url || t.pendingUrl || ''));
+      } catch (e) { return false; }
+    };
+    if (!(await at())) return false;
+    const btn = document.getElementById('tailorBtn');
+    const text = btn && btn.querySelector('.btn-text');
+    if (btn) btn.disabled = true;
+    if (text) text.textContent = 'Tailoring…';
+    document.getElementById('progressContainer')?.classList.remove('hidden');
+    const line = document.getElementById('progressText');
+    if (line) line.textContent = 'Making your CV and cover letter for this job…';
+    const wait = setInterval(async () => { if (!(await at())) { clearInterval(wait); location.reload(); } }, 1000);
+    return true;
+  }
+
   async checkPendingAutomationTrigger() {
     if (window.JG_BULK_RUNNER || window.JG_FOLLOWUP_RUNNER) return;
+    if (await this.showRunnerAtWork()) return;
     const result = await new Promise(resolve => {
       chrome.storage.local.get(['pending_extract_apply'], resolve);
     });
@@ -13617,7 +13644,9 @@ class ATSTailor {
     // there is no form on the ad, so filling meant pressing Apply and
     // signing in, which that switch says no to. The files are kept for the
     // My Experience step; you press Apply.
-    if (opts.afterTailor && window.JobKey && window.JobKey.isWorkday(tab.url) && !/\/apply(?:\/|$|\?)/i.test(tab.url)
+    // The same when you only opened the ad and the popup was closed: looking
+    // at a job never applies to it.
+    if (window.JG_TAILOR_RUNNER && window.JG_TAILOR_RUNNER.ad || opts.afterTailor && window.JobKey && window.JobKey.isWorkday(tab.url) && !/\/apply(?:\/|$|\?)/i.test(tab.url)
       && (await chrome.storage.local.get(['jg_apply_after_tailor'])).jg_apply_after_tailor === false) {
       const ready = 'Your tailored CV and cover letter are ready. Press Apply: they go in at the My Experience step.';
       say(ready, false);

@@ -42,7 +42,10 @@
       req.onerror = () => reject(req.error);
       req.onsuccess = () => {
         const tx = req.result.transaction(STORE, 'readwrite');
-        tx.objectStore(STORE).put(key, id);
+        // Never over a key another page has just stored: what it sealed with
+        // that key could not be read again (25 Dec 2026).
+        const st = tx.objectStore(STORE), had = st.get(id);
+        had.onsuccess = () => { if (!had.result) st.put(key, id); };
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       };
