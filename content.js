@@ -2103,8 +2103,8 @@ var JD_MAX_CHARS = 20000;
       let style = null;
       try { style = typeof DocxGenerator !== 'undefined' && DocxGenerator.getLetterStyle ? DocxGenerator.getLetterStyle() : null; } catch (e) {}
       const isLetter = /^\s*dear\b/im.test(text);
-      // A CV is laid out as its DOCX is (TextPdf.buildCv); a letter keeps
-      // its plain page and signature.
+      // A CV is laid out as its DOCX is (TextPdf.buildCv); the plain letter
+      // is only for when the CV-style page cannot be read back.
       // AI Apply's template first (Max, 3 Dec), the plain builder if it fails.
       const builders = [
         (t) => (typeof AiApplyFormat !== 'undefined' ? (isLetter ? AiApplyFormat.buildLetter(t, {}) : AiApplyFormat.buildCv(t)) : ''),
@@ -3250,7 +3250,7 @@ var JD_MAX_CHARS = 20000;
       const name = [prof.first_name || prof.firstName, prof.last_name || prof.lastName].filter(Boolean).join(' ');
       const pdf = (kind, text) => {
         const builders = [
-          (t) => (typeof AiApplyFormat !== 'undefined' ? (kind === 'cv' ? AiApplyFormat.buildCv(t) : AiApplyFormat.buildLetter(t, { name, email: prof.email || '', phone: prof.phone || '' })) : ''),
+          (t) => (typeof AiApplyFormat !== 'undefined' ? (kind === 'cv' ? AiApplyFormat.buildCv(t) : AiApplyFormat.buildLetter(t, { name, email: prof.email || '', phone: prof.phone || '', linkedin: prof.linkedin || '', github: prof.github || '', portfolio: prof.portfolio || '' })) : ''),
           (t) => (typeof TextPdf !== 'undefined' ? (kind === 'cv' ? TextPdf.buildCv(t) : TextPdf.build(t)) : ''),
         ];
         if (typeof PdfReadback !== 'undefined') return PdfReadback.best(text, kind, { name, email: prof.email || '', phone: prof.phone || '' }, builders).pdf;

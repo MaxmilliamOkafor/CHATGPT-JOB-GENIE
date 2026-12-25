@@ -1457,7 +1457,7 @@ class ATSTailor {
       if (kind === 'cv') return AiApplyFormat.buildCv(text, { posting: String((this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '') });
       const p = this._cachedProfile || this.profileInfo || {};
       const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
-      return AiApplyFormat.buildLetter(text, { name, email: p.email || '', phone: p.phone || '' });
+      return AiApplyFormat.buildLetter(text, { name, email: p.email || '', phone: p.phone || '', linkedin: p.linkedin || '', github: p.github || '', portfolio: p.portfolio || '' });
     } catch (e) { console.warn('[ATS Tailor] AI Apply PDF failed, plain PDF used:', e && e.message); return ''; }
   }
 

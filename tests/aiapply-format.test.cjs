@@ -70,7 +70,8 @@ t('no typed icon or separator glyph between contact items', !/\((?:\||\x95)\)/.t
 const classic = A.buildCv(S.text, { style: 'classic' });
 t('the older Times template is kept as "classic"', /\/BaseFont \/Times-Roman/.test(classic) && /0\.180 0\.239 0\.314 rg/.test(classic) && classic.includes('(Software Engineer | Meta Platforms, Inc.)'));
 const lPdf = A.buildLetter(L, {});
-t('the letter PDF: name in navy blue, P: and E: in grey', /0\.102 0\.239 0\.400 rg \/F2 24 Tf/.test(lPdf) && lPdf.includes('(P:)') && lPdf.includes('(E:)') && lPdf.includes('(+353 87 426 1508)'));
+// Max, 25 Dec 2026: the letter carries the CV's own header.
+t('the letter PDF: the name as on the CV, the contact items beside each other, no labels', /0\.180 0\.239 0\.314 rg \/F2 22\.5 Tf/.test(lPdf) && !lPdf.includes('(P:)') && !lPdf.includes('(E:)') && lPdf.includes('(+353 87 426 1508)'));
 t('every text object sets its own word spacing', (lPdf.match(/BT /g) || []).length === (lPdf.match(/ Tw /g) || []).length);
 
 // Wiring
