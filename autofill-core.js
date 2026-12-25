@@ -1213,7 +1213,14 @@
     // "Were you referred by an employee?" is a Yes/No question too (5 Nov),
     // and so is one after a lead-in sentence ("We work under a hybrid
     // model. Are you willing to work from our office 3 days per week?").
-    const asked = (core.split(/(?<=[.!])\s+/).pop() || '').toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').trim();
+    let asked = (core.split(/(?<=[.!])\s+/).pop() || '').toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').trim();
+    // A lead-in before a comma too ("This is a Hybrid position, are you
+    // comfortable with that?", Holafly on Teamtailor, 25 Dec 2026: left
+    // empty, a required box). Only a clause that asks "<verb> you".
+    if (!/^(are|do|did|have|has|will|would|can|could|is|were|was)\b/.test(asked)) {
+      const tail = /,\s+((?:are|do|did|have|will|would|can|could|were) you\b[^,]*)$/i.exec(String(core.split(/(?<=[.!])\s+/).pop() || ''));
+      if (tail) asked = tail[1].toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').trim();
+    }
     if (/^(are|do|did|have|has|will|would|can|could|is|were|was)\b/.test(asked) && !/years/.test(asked)
       // "at least 1 year of experience" (singular) bounced between this and
       // yesNoFor until the page's fill died (Hostaway, 24 Dec 2026).
@@ -3387,8 +3394,20 @@
     // Which office: the one in your city, or your country.
     if (/which office|office location|preferred (?:office|location)|work location|location preference|which location/.test(q)) {
       const city = _lower(P.city), home = _toIso(P.country || '');
-      const hit = _pick(opts, [(t) => !!city && t.indexOf(city) !== -1, (t) => !!home && _toIso(t.replace(/\s*\(.*\)$/, '')) === home]);
+      const isoOf = (t) => { const parts = t.replace(/\s*\(.*\)$/, '').split(/\s*,\s*/); return _toIso(parts[parts.length - 1]) || _toIso(t); };
+      const hit = _pick(opts, [(t) => !!city && t.indexOf(city) !== -1, (t) => !!home && (_toIso(t.replace(/\s*\(.*\)$/, '')) === home || isoOf(t) === home)]);
       if (hit) return hit;
+      // None in your city or country (zerohash on Breezy, 25 Dec 2026: New
+      // York, Chicago, London, Amsterdam for someone in Dublin; a required
+      // list left empty): the nearest office in a country you can work in.
+      const NEAR = ['IE', 'GB', 'NL', 'BE', 'LU', 'FR', 'DE', 'DK', 'CH', 'AT', 'ES', 'PT', 'IT', 'SE', 'NO', 'FI', 'PL', 'CZ'];
+      if (NEAR.indexOf(home) !== -1) {
+        const ok = authorisedCountries(P);
+        const can = (iso) => ok.has ? ok.has(iso) || (iso === 'GB' && ok.has('UK')) : [].concat(ok).indexOf(iso) !== -1;
+        const near = opts.map((t) => ({ t, iso: isoOf(t) })).filter((x) => NEAR.indexOf(x.iso) !== -1 && can(x.iso))
+          .sort((x, y) => NEAR.indexOf(x.iso) - NEAR.indexOf(y.iso))[0];
+        if (near) return near.t;
+      }
     }
     // Remote, hybrid or on-site: your saved preference, else hybrid, the
     // arrangement that fits either way.
@@ -3647,6 +3666,37 @@
     const lab = !r.checked && r.closest && r.closest('label');
     if (lab) lab.click();
     return r.checked;
+  }
+
+  // ONE ENTRY OF A WORK OR EDUCATION HISTORY (Breezy, zerohash, live 25 Dec
+  // 2026): its Company, Title, Summary and dates sit in one list item under
+  // a "Start date" label, and every box was read as that label: Meta became
+  // "1 month" and each degree started on the day you could. An entry has
+  // its own filler (the history engines); the general one leaves it alone.
+  // An entry: a company and a title, or a school and a field of study, with
+  // dates, and a Delete control or a twin beside it.
+  function _historyEntry(el) {
+    const name = (x) => [x.getAttribute('placeholder'), x.getAttribute('aria-label'), x.getAttribute('ng-model'), x.getAttribute('name'), x.id].filter(Boolean).join(' ');
+    let node = el.parentElement;
+    for (let i = 0; node && i < 4; i++, node = node.parentElement) {
+      if (/^(?:FORM|BODY)$/.test(node.tagName)) break;
+      const f = Array.prototype.slice.call(node.querySelectorAll('input:not([type="hidden"]), textarea, select'));
+      if (f.length < 3) continue;
+      if (f.length > 12) break;
+      const names = f.map(name).join(' | ');
+      const job = /\b(?:company|employer|organi[sz]ation)/i.test(names) && /\b(?:title|position|role)\b/i.test(names);
+      const school = /\b(?:school|university|college|institution)/i.test(names) && /field.?of.?study|\bdegree\b|\bmajor\b|discipline|qualification/i.test(names);
+      // One entry only: a wider box holding several (or the whole section,
+      // with the location list beside it) is not one.
+      const many = (re) => f.filter((x) => re.test(name(x)) && x.type !== 'date').length > 1;
+      if ((job && school) || many(/\b(?:company|employer)/i) || many(/\b(?:school|university|college|institution)/i)) break;
+      const dated = f.some((x) => x.type === 'date') || /\b(?:start|end|from|to)\b.{0,12}\b(?:date|month|year)\b/i.test(node.textContent || '');
+      if (!(job || school) || !dated) continue;
+      const del = Array.prototype.some.call(node.querySelectorAll('a, button, [role="button"]'), (b) => /^(?:delete|remove)(?: (?:position|job|entry|education|school))?$/i.test(_clean(b.textContent || b.getAttribute('aria-label') || '')));
+      const twin = node.parentElement && Array.prototype.filter.call(node.parentElement.children, (c) => c !== node && c.tagName === node.tagName && c.className === node.className).length > 0;
+      if (del || twin) return true;
+    }
+    return false;
   }
 
   function _pastEmployerDetail(el, label) {
@@ -4094,6 +4144,51 @@
     return n;
   }
 
+  // THE ROLES A CAREERS SITE READ OUT OF YOUR CV (Breezy, zerohash, live 25
+  // Dec 2026): it parses the uploaded PDF into Work History, and read
+  // "Meta Platforms, Inc." as no company at all, "Citigroup (Citi)" as
+  // "Citigroup Citi", and "Present" as this month. Each entry whose title
+  // and start month match one of your roles gets that role's company, and
+  // no end date when you are still there. Each box is set once: what you
+  // change after that is yours.
+  const _tidied = new WeakMap();
+  function tidyParsedHistory(scope, profile) {
+    const roles = ((profile && (profile.professional_experience || profile.work_experience || profile.experience)) || []).filter((r) => r && typeof r === 'object');
+    if (!roles.length || !scope || !scope.querySelectorAll) return 0;
+    const ym = (v) => { const m = /^(\d{4})-(\d{2})/.exec(String(v || '').trim()); return m ? m[1] + '-' + m[2] : ''; };
+    const low = (v) => _clean(String(v || '')).toLowerCase();
+    let changed = 0;
+    const put = (el, v) => {
+      if (!el || _tidied.has(el) || el.value === v) return;
+      const proto = el.tagName === 'TEXTAREA' ? el.ownerDocument.defaultView.HTMLTextAreaElement.prototype : el.ownerDocument.defaultView.HTMLInputElement.prototype;
+      const d = Object.getOwnPropertyDescriptor(proto, 'value');
+      if (d && d.set) d.set.call(el, v); else el.value = v;
+      el.dispatchEvent(new el.ownerDocument.defaultView.Event('input', { bubbles: true }));
+      el.dispatchEvent(new el.ownerDocument.defaultView.Event('change', { bubbles: true }));
+      _tidied.set(el, v); changed++;
+    };
+    for (const t of scope.querySelectorAll('input[ng-model="candidatePosition.title"]')) {
+      const li = t.closest('li') || t.parentElement;
+      if (!li || !t.value) continue;
+      const co = li.querySelector('[ng-model="candidatePosition.company_name"]');
+      const st = li.querySelector('[ng-model="candidatePosition.date_start"]');
+      const en = li.querySelector('[ng-model="candidatePosition.date_end"]');
+      const start = ym(st && st.value);
+      const mine = roles.filter((r) => low(r.title || r.job_title) === low(t.value));
+      const role = mine.length === 1 && !start ? mine[0] : mine.find((r) => start && ym(r.startDate || r.start_date) === start);
+      if (!role) continue;
+      const company = _clean(String(role.company || role.company_name || ''));
+      if (co && company && _tidied.get(co) === undefined) {
+        const c = low(co.value);
+        if (!c || (c !== low(company) && c.indexOf(low(company)) !== -1)) put(co, company);
+      }
+      const end = String(role.endDate || role.end_date || '');
+      const current = role.current === true || role.is_current === true || /present|current|now/i.test(end) || (!end && !!(role.startDate || role.start_date));
+      if (en && current && en.value) put(en, '');
+    }
+    return changed;
+  }
+
   async function fillContainer(root, profile, opts) {
     // LazyApply is filling this page (lazyapply-sync.js): never two at once.
     if (global.JGLazy && global.JGLazy.running()) return { filled: 0, alreadySet: 0, answerable: 0, lazyapply: true };
@@ -4212,6 +4307,7 @@
         // phone went in as Meta's, your home as Meta's address, and your
         // notice period as the day you started there.
         if (_pastEmployerDetail(el, label)) continue;
+        if (_historyEntry(el)) continue;
 
         // A control that only offers Yes and No has to be answered as a
         // QUESTION, not as a field. Asked as a field, "are you able to
@@ -4535,6 +4631,16 @@
     // answerable = fields we had an answer for; alreadySet = of those, the
     // ones the site had already populated. filled=0 with alreadySet>0 means
     // the step was complete, not that the fill failed.
+    // The site parses the CV after it is attached, seconds after this fill:
+    // its entries are put right as they arrive.
+    try {
+      if (scope.querySelector && scope.querySelector('input[ng-model="candidatePosition.title"], li[ng-repeat*="work_history"]') && !doc.__jgHistoryTidy) {
+        doc.__jgHistoryTidy = true;
+        let n = 0;
+        tidyParsedHistory(scope, profile);
+        const iv = setInterval(() => { try { tidyParsedHistory(doc, profile); } catch (e) {} if (++n >= 60) { clearInterval(iv); doc.__jgHistoryTidy = false; } }, 2000);
+      }
+    } catch (e) {}
     return { filled, alreadySet, answerable };
   }
 
@@ -4689,7 +4795,7 @@
 
   global.AutofillCore = {
     __jg: true,
-    labelFor, optionTextFor, questionFor, answerFor, yesNoFor, isYesNoOptions, fillContainer, loadProfile, isToggleOn, DEFAULT_ON,
+    labelFor, optionTextFor, questionFor, answerFor, yesNoFor, isYesNoOptions, fillContainer, tidyParsedHistory, loadProfile, isToggleOn, DEFAULT_ON,
     authorisedCountries, countryInQuestion, jobCountry, authorisedForQuestion, _citizenshipCodes, deepQueryAll, isForeignUi, isTrapField,
     normaliseProfile, _fieldOfStudy, _degreeLevel,
     setValue, valueFitsField, fillSelect, fillRadioGroup, fillCustomDropdown, chooseOption, HOW_HEARD, _fieldFallbacks, _FIELD_Q,

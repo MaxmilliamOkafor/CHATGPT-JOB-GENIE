@@ -5892,7 +5892,20 @@ const JF_THEMES = [
     return y.replace(/\u0000(\d+)\u0000/g, (m0, k) => keep[+k]);
   }
 
+  // ONE PASS CAN HOLD A BULLET BACK THAT THE NEXT ONE LETS IN (Holafly,
+  // 25 Dec 2026, live): a restore is refused while the CV is over 990
+  // words, and the steps after it shorten the CV. "Serving billions of
+  // requests daily" and the "4 week live test" stayed out with room to
+  // spare. The checks run once more on their own result when the first
+  // pass changed something; a third pass never adds anything.
   function lastChecks(cv, letter, opts) {
+    const first = lastChecksOnce(cv, letter, opts);
+    if (!first.changes.length || (opts && opts._again)) return first;
+    const again = lastChecksOnce(first.cv, first.letter, opts);
+    if (again.cv === first.cv && again.letter === first.letter) return first;
+    return { cv: again.cv, letter: again.letter, changes: first.changes.concat(again.changes.filter((x) => first.changes.indexOf(x) === -1 || /your own bullet back/.test(x))) };
+  }
+  function lastChecksOnce(cv, letter, opts) {
     const o = opts || {};
     const posting = String(o.posting || '');
     let c = String(cv || '');

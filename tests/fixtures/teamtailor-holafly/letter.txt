@@ -1,0 +1,18 @@
+Maxmilliam Okafor
+Data Architect
+Dublin, Ireland  |  maxokafordev@gmail.com  |  +353 87 426 1508
+https://www.linkedin.com/in/maxokafor/
+
+Dear Holafly team,
+
+I am applying for the Data Architect role at Holafly because it builds on the work I did at Meta.
+
+At Meta, I rebuilt the PySpark and Presto pipeline behind impression reporting, cutting the overnight run from 6 hours to under one so the data is ready before the reporting team's deadline rather than after it. I also develop and maintain Python and C++ backend services for Meta's ads delivery platform, optimising for response times and scalability.
+
+Previously, at Citi, I collected requirements from 9 stakeholder groups for a data warehouse migration, authored the specification and test scripts, and led acceptance testing across 3 releases that went live without a defect. At Solim Health, I built a speech analysis pipeline using AWS Transcribe and NLTK, improving accuracy in clinical assessments. At Accenture, I built a UK retail client's move from a legacy application to AWS microservices on EKS, delivering 47 services in 11 months and cutting annual infrastructure cost through right sizing and reserved instances.
+
+As an EU citizen, I have the right to work in Ireland without visa sponsorship. I am available for a call whenever suits you.
+
+Warm regards,
+
+Maxmilliam Okafor

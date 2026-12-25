@@ -158,7 +158,7 @@
   function degreeCode(degree) {
     const x = String(degree || ''), k = degreeKind(x);
     if (/\bph\.?\s?d\b|doctor of philosophy/i.test(x)) return 'PhD';
-    if (/\bm\.?b\.?a\b|business administration/i.test(x) && !/bachelor|\bb\.?/i.test(x)) return 'MBA';
+    if (/\bm\.?b\.?a\b|business administration/i.test(x) && !/bachelor|\bb\.?(?:sc|a|s|ba)\b/i.test(x)) return 'MBA';
     const master = /\bm\.?sc\b|\bm\.?[as]\b|master/i.test(x), bachelor = /\bb\.?sc\b|\bb\.?[as]\b|bachelor/i.test(x);
     if (!k || master === bachelor) return '';
     return (master ? 'M' : 'B') + (k === 'science' ? 'S' : 'A');

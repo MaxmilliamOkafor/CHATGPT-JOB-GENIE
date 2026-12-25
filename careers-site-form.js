@@ -11,13 +11,24 @@
 (function () {
   'use strict';
   try { if (window.top !== window) return; } catch (e) { return; }
-  if (window.__JG_CONTENT__ || window.__JG_CAREERS_FORM__) return;
-  window.__JG_CAREERS_FORM__ = true;
   const SIGN = [
     'form[action*="greenhouse" i]', 'form#job_application_form', 'form.job_application_form',
     '#grnhse_app form', 'input[name^="job_application["]',
     'form[action*="lever.co" i]',
+    // Teamtailor on the employer's own address (careers.holafly.com, 25 Dec
+    // 2026): its form is known by its field names on any domain.
+    'input[name^="candidate[job_applications_attributes]"]',
   ].join(', ');
+  // A Teamtailor form is its own page, /jobs/<id>-<slug>/applications/new,
+  // and so is Breezy's, /p/<id>-<slug>/apply (zerohash, 25 Dec 2026), with
+  // no description on it: the posting is the same path without the last
+  // part. '' for any other page.
+  function postingPathOf(pathname) {
+    const x = String(pathname || '');
+    const m = /^((?:\/[a-z]{2}(?:-[a-z]{2})?)?\/jobs\/\d{4,}[^/]*)\/applications?(?:\/new)?\/?$/i.exec(x)
+      || /^(\/p\/[0-9a-f]{8,}-[^/]+)\/apply\/?$/i.exec(x);
+    return m ? m[1] : '';
+  }
   // Pure so the test can run it on a page's markup.
   function formOf(doc) {
     let hit = null;
@@ -25,7 +36,12 @@
     const form = hit && (String(hit.tagName).toUpperCase() === 'FORM' ? hit : hit.closest && hit.closest('form'));
     return form && form.querySelector('input[type="file"]') ? form : null;
   }
-  window.JGCareersSiteForm = { formOf: formOf, SIGN: SIGN };
+  window.JGCareersSiteForm = { formOf: formOf, SIGN: SIGN, postingPathOf: postingPathOf };
+  // Defined above on every page, the job sites' too (Breezy, where the page
+  // script loads first and reads postingPathOf); only the looking below
+  // is for careers sites, and once.
+  if (window.__JG_CONTENT__ || window.__JG_CAREERS_FORM__) return;
+  window.__JG_CAREERS_FORM__ = true;
   let asked = false, tries = 0;
   function check() {
     if (asked || window.__JG_CONTENT__) return true;
