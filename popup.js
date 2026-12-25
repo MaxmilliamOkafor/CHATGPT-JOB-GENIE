@@ -2103,10 +2103,19 @@ class ATSTailor {
         if (done === 'tailored') await this._keepWorkdayDocsIfMissing(this._jobTabUrl || pendUrl);
         if (done) { this.showAlreadyDone(done); return; }
 
-        // Trigger immediately (visible button animation)
-        requestAnimationFrame(() => {
+        // Trigger immediately (visible button animation). A page out of
+        // sight draws no frames: the runner, in its minimised window or
+        // behind the popup you opened, read this note and never started
+        // (3.13.103 CI, 25 Dec 2026). The next frame or 100 ms, whichever
+        // comes first, and only once.
+        let started = false;
+        const start = () => {
+          if (started) return;
+          started = true;
           this.runAutomatic(() => this.triggerExtractApplyWithUI(pendingTrigger.jobInfo, true));
-        });
+        };
+        try { requestAnimationFrame(start); } catch (e) {}
+        setTimeout(start, 100);
       } else {
         // Clear stale trigger
         await chrome.storage.local.remove(['pending_extract_apply']);
