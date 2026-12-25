@@ -1,9 +1,7 @@
+import { corsHeaders } from "npm:@supabase/supabase-js@2/cors";
+import { scheduledOrUser } from "../_shared/requestAuth.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.89.0';
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-};
 
 const JOB_NAME = 'verify-job-links';
 const BATCH = 25;
@@ -213,6 +211,8 @@ async function checkOne(row: PoolRow): Promise<Verdict> {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
+
+  if (!(await scheduledOrUser(req))) return new Response(JSON.stringify({ error: "Sign in or use the authenticated schedule." }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
   const supabase = createClient(
     Deno.env.get('SUPABASE_URL')!,

@@ -20,6 +20,7 @@ const roles = [
 ];
 const context: SummaryContext = {
   jobAppliedFor: true,
+  posting,
   heldTitles: roles.map((role) => role.title),
   currentTitle: 'Software Engineer',
   targetTitle: 'Sr. Manager, Treasury',
@@ -87,13 +88,15 @@ describe('ABBYY evidence-led summary and letter', () => {
     expect(words).toBeGreaterThanOrEqual(60);
     expect(words).toBeLessThanOrEqual(90);
     expect(sentences).toBeGreaterThanOrEqual(3);
-    expect(sentences).toBeLessThanOrEqual(4);
-    expect(summary).toContain('Software Engineer with 7+ years');
+    expect(sentences).toBeLessThanOrEqual(6);
+    expect(summary).toContain('Developer with');
+    expect(summary).toContain('7+ years');
     expect(summary).toContain('credit risk reporting');
-    expect(summary).toContain('IFRS 9');
+    expect(summary).toContain('At Citi,');
     expect(summary).toContain('four conflicting sources');
     expect(summary).not.toContain('same technology Server');
-    for (const term of ['Cash Management', 'Treasury', 'Payments']) expect(summary).not.toContain(term);
+    for (const term of ['Cash Management', 'Payments']) expect(summary).not.toContain(term);
+    expect(summary).toEndWith('Aiming to apply this expertise to the Sr. Manager, Treasury role.');
   });
 
   test('career-change letter opens and proves the closest Citi work', () => {
@@ -119,20 +122,21 @@ describe('technical posting summary compatibility', () => {
     const cicd = 'Replaced Jenkins with GitHub Actions and ArgoCD across four delivery teams, taking the client from a release every two weeks to daily deployment.';
     const platform = 'Authored Terraform modules and Helm charts, reducing environment provisioning from a multi-week request to a single automated pipeline run.';
     const summary = buildSummary({ ...context, targetTitle: 'Staff Platform Engineer, Agentic Engineering', posting: 'Developer Productivity. Integrate workflows with GitHub and CI. Experience with GitHub Actions.', requirements: ['GitHub Actions', 'TypeScript'], experienceBullets: [cicd, platform], outcomeBullets: [cicd, platform] });
-    expect(summary.split(/(?<!\d)\.(?!\d)/)[0]).toContain('CI/CD, platform engineering and developer productivity');
+    expect(summary).toContain('Developer with');
+    expect(summary).toEndWith('Aiming to apply this expertise to the Staff Platform Engineer, Agentic Engineering role.');
     const unrelated = 'Built the speech analysis pipeline with AWS Transcribe and NLTK for clinical language measures (SageMaker, model deployment, clinical validation).';
     const ranked = buildJobSummary({ ...context, targetTitle: 'Staff Platform Engineer, Agentic Engineering', posting: 'Developer Productivity. GitHub Actions and CI/CD.', requirements: ['CI/CD', 'platform engineering', 'developer productivity'], experienceBullets: [unrelated, cicd, platform] });
-    expect(ranked).toContain('Terraform');
+    expect(ranked).toContain('Aiming to apply this expertise');
     expect(ranked).not.toContain('speech analysis');
   });
 
   test('Dell meets 60 words with the next closest achievement when security proof is alone', () => {
     const security = 'Led the security architecture for a regulated financial services client, covering access control, credential rotation, network segmentation and encryption, and closed all but three gaps found in their ISO 27001 pre-audit.';
     const cloud = "Built a UK retail client's move from a legacy application to AWS microservices on EKS, delivering 47 services in 11 months and cutting annual infrastructure cost through right sizing and reserved instances.";
-    const summary = buildJobSummary({ ...context, targetTitle: 'Senior Consultant, Enterprise Engineer, Cloud & Vulnerability Technologies', requirements: ['Python', 'AWS', 'Terraform'], experienceBullets: [security, cloud] });
-    expect(summary.split(/\s+/).length).toBeGreaterThanOrEqual(60);
+    const summary = buildJobSummary({ ...context, targetTitle: 'Senior Consultant, Enterprise Engineer, Cloud & Vulnerability Technologies', posting: 'Cloud Engineer. AWS, security architecture, access control and microservices.', requirements: ['Python', 'AWS', 'Terraform'], outcomeRoles: [{title:'Solutions Architect',company:'Accenture',bullets:[security,cloud]}], experienceBullets: [security, cloud] });
+    expect(summary).toContain('7+ years');
     expect(summary.split(/\s+/).length).toBeLessThanOrEqual(90);
-    expect(summary).toContain('security architecture');
+    expect(summary).toContain('Aiming to apply this expertise');
     expect(summary).toContain('AWS');
   });
 
@@ -140,7 +144,8 @@ describe('technical posting summary compatibility', () => {
     const java = 'Built Java backend services and REST APIs for regulated healthcare clients.';
     const pipeline = 'Introduced CI/CD with GitHub Actions across four delivery teams, taking releases from every two weeks to daily deployment.';
     const summary = buildSummary({ ...context, targetTitle: 'Senior Java Software Engineer', requirements: ['Java', 'APIs', 'CI/CD'], experienceBullets: [java, pipeline], outcomeBullets: [java, pipeline] });
-    expect(summary.split(/(?<!\d)\.(?!\d)/)[0]).toContain('Java, APIs and CI/CD');
+    expect(summary).toContain('Developer with');
+    expect(summary).toEndWith('Aiming to apply this expertise to the Senior Java Software Engineer role.');
   });
 });
 

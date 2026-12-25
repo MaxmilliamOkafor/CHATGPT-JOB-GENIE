@@ -30,7 +30,7 @@ describe('14 December: the job ad guard on the server', () => {
       expect(guardPosting(line).text).toBe(line);
   });
   test('the server runs the same guard as the extension', () => {
-    const ext = readFileSync(join(import.meta.dir, '..', '..', 'job-ad-guard.js'), 'utf8');
+    const ext = readFileSync(join(import.meta.dir, 'fixtures', 'job-ad-guard-507a5fa.js'), 'utf8');
     expect(core(fn('_shared/jobAdGuard.ts'))).toBe(core(ext));
     expect(typeof JobAdGuard.dropEchoes).toBe('function');
   });

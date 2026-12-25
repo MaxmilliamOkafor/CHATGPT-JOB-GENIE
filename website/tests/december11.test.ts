@@ -76,10 +76,11 @@ describe('11 Dec years', () => {
       supportingEvidence: [JSON.stringify(base.projects)],
     };
     const summary = buildSummary(summaryContext);
-    expect(summary).toContain('9+ years of experience at Meta, Solim Health, Accenture and Citi, working with');
+    expect(summary).toContain('Developer with');
+    expect(summary).toContain('7+ years at Meta.');
     expect(summary).not.toMatch(/years of experience (?:in|with) /);
     expect(YEARS_IN_TOOL.test(summary)).toBe(false);
-    expect(findViolations('Software Engineer with 9+ years of experience in Kubernetes, JavaScript and APIs, at Meta and Citi. Built 47 services in 11 months. Cut the overnight run from six hours to one.', summaryContext)).toContain('years claimed in a tool or area');
+    expect(findViolations('Software Engineer with 9+ years of experience in Kubernetes, JavaScript and APIs, at Meta and Citi. Built 47 services in 11 months. Cut the overnight run from six hours to one.', summaryContext)).toContain('no recruiter opener');
     // The hosted Ketch summary is rewritten the same way.
     const shipped = section(out, /^PROFESSIONAL SUMMARY$/).join(' ');
     expect(shipped).toContain('9+ years of experience at Meta, Solim Health, Accenture and Citi, working with');

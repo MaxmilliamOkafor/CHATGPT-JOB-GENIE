@@ -51,7 +51,16 @@
 - [x] Job import writes only new or changed vacancies (ingest-jobs), deployed; first live run still to be observed (database not answering)
 
 ## 19 December: job names and import catch-up
-- [ ] Job import: saves of 50, timed-out boards re-enabled, deployed, schedule restarted and watched
+- [x] Job import: one writer, saves of 50 with rests, search-index backlog and source index fixed, timed-out boards re-enabled, deployed, schedule on; catch-up of about 34,000 vacancies still running (about 1,600 per 5-minute run)
 - [x] Job names: rules, tests, one-time clean-up of saved jobs (3,339 rows renamed, 26 help-centre rows dropped)
 - [x] Deploy search-jobs-google after tests pass
-- [ ] Push to GitHub main
+- [x] Pushed to GitHub main (4615469, fc8f3ed)
+- [ ] Open: extension still writes legal-entity codes and check-page titles itself (the website shows and searches them tidied); 80 or so vendor marketing pages saved as jobs await the owner's decision
+
+## 25 December: branch update
+- [x] Copy and deploy changed function source from fix/files-autofill-email at 507a5fa; report unchanged functions.
+- [x] Replace application Summary with recruiter composition; update guards and tests; show three job-family examples.
+- [x] Require authentication for PDFs and key validation; retire deployed test-openai only.
+- [x] Update scheduled callbacks before enabling import/link-check authentication; verify schedule and Refresh now.
+- [x] Block private destinations and unsafe redirects in validate-job-urls; leave unused gmail-oauth unchanged.
+- [x] Apply safe dependency fixes, run website tests, deploy affected functions, no frontend publication.

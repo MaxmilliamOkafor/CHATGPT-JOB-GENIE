@@ -1,3 +1,5 @@
+import { isExcludedTerm } from "./jobscanFit.ts";
+import { composeRecruiterSummary, recruiterSummaryFaults } from "./recruiterSummary.ts";
 import { evidencePhraseAppears } from "./documentChecks.ts";
 import { canonicalToolNames } from "./cvFinalQuality.ts";
 import { handsOnTerm, jobProofFor } from './decemberRules.ts';
@@ -35,6 +37,11 @@ import { coreRequirements } from './postingText.ts';
 export interface SummaryContext {
   /** Website tailoring uses one target-field achievement from the finished CV. */
   jobAppliedFor?: boolean;
+  targetCompany?: string;
+  educationText?: string[];
+  projectText?: string[];
+  languageText?: string[];
+  excludedTerms?: unknown[];
   /** Titles the employment history actually contains, most relevant first is not required. */
   heldTitles: string[];
   /** Current role title, used when the posting shares no distinctive title words. */
@@ -676,6 +683,7 @@ export function findViolations(summary: string, ctx: SummaryContext): string[] {
   const text = (summary || "").trim();
   const problems: string[] = [];
   if (!text) return ["empty"];
+  if (ctx.jobAppliedFor) return recruiterSummaryFaults(text);
 
   if (!ctx.jobAppliedFor && text.length > MAX_LEN) problems.push(`over ${MAX_LEN} characters`);
   if (!ctx.jobAppliedFor && text.length < MIN_LEN) problems.push(`under ${MIN_LEN} characters`);
@@ -911,7 +919,7 @@ function applicationOpener(ctx: SummaryContext, strengths: string[], verb = "wor
 }
 
 /** Three to four evidence-led sentences, ranked by the job family rather than recency alone. */
-export function buildJobSummary(ctx: SummaryContext): string {
+function legacyJobSummary(ctx: SummaryContext): string {
   // Saved profile bullets are the source: a reworded CV bullet can lose its
   // figures ("four conflicting sources" became "for improved accuracy").
   const saved = (ctx.outcomeBullets || []).map(stripBullet).filter(Boolean);
@@ -1021,4 +1029,20 @@ export function enforceSummaryShape(
   if (!rebuilt) return { summary: (summary || "").trim(), rebuilt: false, violations: originalViolations, originalViolations };
   // The violations returned are those of the summary returned, never the draft's.
   return { summary: rebuilt, rebuilt: true, violations: findViolations(rebuilt, ctx), originalViolations };
+}
+
+/** 25 December: application summaries use own role evidence and never Skills-only claims. */
+export function buildJobSummary(ctx: SummaryContext): string {
+  const roles = ctx.outcomeRoles?.length ? ctx.outcomeRoles : [{ title: ctx.currentTitle || ctx.heldTitles[0] || "", company: ctx.employers?.[0] || "", bullets: ctx.experienceBullets.length ? ctx.experienceBullets : ctx.outcomeBullets || [] }];
+  const dates = (d: string) => d.replace(/^(\d{2})-(\d{4})$/, "$1/$2");
+  const evidence = [...roles.flatMap((r) => r.bullets), ...(ctx.projectText || [])].join("\n");
+  const tools = [...new Set(evidence.match(/\b(?:Python|JavaScript|TypeScript|Java|SQL|PyTorch|TensorFlow|FastAPI|GraphQL|AWS|Azure|Kubernetes|Terraform|Docker|PostgreSQL|MongoDB|React|Airflow|PySpark|Tableau|Power BI|PowerShell|Okta|SentinelOne|ISO 27001|GitHub Actions|Node\.js|LangChain|MLflow|Snowflake|Databricks|Go|Rust|C\+\+|C#)\b/g) || [])].filter((v) => !isExcludedTerm(v, ctx.excludedTerms));
+  const lines = ["Candidate", ctx.targetTitle, "PROFESSIONAL SUMMARY", "7+ years", "PROFESSIONAL EXPERIENCE"];
+  roles.forEach((r, n) => {
+    const d = ctx.roleDates?.[n];
+    lines.push(`${r.title} | ${r.company}`, `${dates(d?.startDate || d?.start_date || "2017")} - ${dates(d?.endDate || d?.end_date || "Present")}`, ...r.bullets.map((b) => `- ${stripBullet(b)}`), "");
+  });
+  lines.push("EDUCATION", ...(ctx.educationText || []), "SKILLS", `Tools: ${tools.join(", ")}`, "LANGUAGES", ...(ctx.languageText || []), "TECHNICAL PROJECTS", ...(ctx.projectText || []));
+  const supported = yearsFromRoleDates(ctx.roleDates, ctx.asOf, ctx.posting || "") ?? 0;
+  return composeRecruiterSummary(lines.join("\n"), ctx.posting || ctx.requirements.join("\n"), ctx.targetCompany || "", evidence, supported);
 }

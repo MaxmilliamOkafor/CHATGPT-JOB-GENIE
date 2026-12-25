@@ -1,3 +1,4 @@
+import { recruiterSummaryFaults } from "./recruiterSummary.ts";
 // 18 December 2026 rules (extension 3.13.44 parity). Pure and safe to run
 // twice. Runs last on the tailored CV and letter, before monetary exclusion.
 //
@@ -220,7 +221,7 @@ export function keywordCoverage(ad: string, cv: string, ctx: { company?: string;
   // The cleaned title: no place and no bracketed aside, the territory kept.
   const title = cleanJobTitle(String(ctx.jobTitle || ""));
   const body = adWithoutBenefits(ad);
-  const named = /working with ([^.]+)\./.exec(summaryLine(lines))?.[1] || "";
+  const named = /(?:Skilled in .*?, with |Works with |working with )(.+?)\.(?= (?:At |MSc |BSc |Speaks |Aiming |Brings )|$)/.exec(summaryLine(lines))?.[1] || "";
   return {
     total: names.length,
     on_cv: names.length - missing.length,
@@ -242,6 +243,7 @@ export function summaryToolsCheck(cv: string, ad: string, company = ""): { cv: s
   const lines = text.split("\n");
   const at = lines.findIndex((l) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE|PERSONAL STATEMENT)$/i.test(l.trim()));
   if (at < 0) return { cv: text, changed: false };
+  if (/\bAiming to apply this expertise to the\b/.test(summaryLine(lines))) return { cv: text, changed: false };
   const body = adWithoutBenefits(ad);
   const namesAdTool = (line: string) => (/working with ([^.]+)\./.exec(line)?.[1] || "").split(/,\s*|\s+and\s+/).some((v) => v.trim() && wordRe(v.trim()).test(body));
   if (namesAdTool(summaryLine(lines)) || !provenAdTools(ad, company, lines).length) return { cv: text, changed: false };
@@ -477,6 +479,7 @@ const TWO_TENSES = /^\s*[-•●▪◦*]\s+(?:[A-Z][a-z]+ed|Built|Led|Wrote|Ran)
 export function summaryFaults(cv: string): string[] {
   const s = summaryParagraph(cv);
   if (!s) return [];
+  if (/\bAiming to apply this expertise to the\b/.test(s)) return recruiterSummaryFaults(s);
   const faults: string[] = [];
   if (!SUMMARY_OPENER.test(s)) faults.push("no opener");
   const rest = s.split(/(?<=\.)\s+/).slice(1).filter((x) => !/^Brings /.test(x));
