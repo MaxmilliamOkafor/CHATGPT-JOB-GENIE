@@ -319,14 +319,19 @@
         // Social Media or Job Board, and searching for it finds nothing.
         const via = { LinkedIn: ['Socially', 'Social', 'Social Media', 'Social Network', 'Social Networking', 'Job Board', 'Online Job Board', 'Internet'],
           'Job Board': ['Online Job Board', 'Job Boards', 'Internet', 'Online'] };
-        for (const w of [said, 'LinkedIn', 'Job Board', 'Company Website', 'Website', 'Other'].filter(Boolean)) {
+        // A board for another country is not how you heard (Citi, 25 Dec
+        // 2026: "104 Job Board (Taiwan)" taken for "Job Board").
+        const home = String(me.P && me.P.country || '').toLowerCase();
+        const elsewhere = (s) => { const m = String(s || '').match(/\(([^)]+)\)\s*$/); if (!m) return false; const t = m[1].toLowerCase(); return !/global|international|worldwide|europe|emea|online|other/.test(t) && !(home && t.indexOf(home) !== -1); };
+        const accept = (w, s) => d.similarity(w, s) >= 0.7 && !elsewhere(s);
+        for (const w of [said, 'LinkedIn', 'Job Board', 'Company Website', 'Career Site', 'Careers Website', 'Website', 'Other'].filter(Boolean)) {
           await pace();
-          ok = d.kindOf(c) === 'dropdown' ? await d.selectDropdown(c, w, 0.7) : await d.multiselectPick(c, w, { min: 0.7, via: via[w] || (/linkedin/i.test(w) ? via.LinkedIn : []) });
+          ok = d.kindOf(c) === 'dropdown' ? await d.selectDropdown(c, w, 0.7) : await d.multiselectPick(c, w, { min: 0.7, accept, via: via[w] || (/linkedin/i.test(w) ? via.LinkedIn : []) });
           if (ok) break;
         }
         // Nothing close in this employer's list: its first choice, as a
         // person in a hurry would pick, rather than a page that cannot be saved.
-        if (!ok && d.kindOf(c) !== 'dropdown') ok = await d.multiselectPick(c, '', { min: 1.1, fallbackFirst: true });
+        if (!ok && d.kindOf(c) !== 'dropdown') ok = await d.multiselectPick(c, '', { min: 1.1, fallbackFirst: true, avoid: elsewhere });
         if (ok) ctx.filled++; else flag(ctx, d.labelOf(c) || 'How did you hear about us', 'no option that fits', d.isRequired(c));
       }
     }
@@ -657,10 +662,14 @@
     await uploadDocuments(ctx);
 
     const web = section('webSection', /^(websites?|webseiten?|sites? web|sitios web|siti web|strony)/iu);
-    if (web && me.sites.length) {
+    // NO LINKEDIN BOX (Analog Devices, 25 Dec 2026): the form has Websites
+    // but no LinkedIn field, so your LinkedIn went nowhere. It goes first in
+    // Websites then.
+    const sites = me.linkedin && !d.field('linkedin') && !me.sites.some((u) => /linkedin\./i.test(u)) ? [me.linkedin].concat(me.sites) : me.sites;
+    if (web && sites.length) {
       const putSites = async () => {
-        const bs = await ensureBlocks(ctx, web, 'urlF', me.sites, (b, u) => d.similarity(valueIn('urlF', b), u) >= 0.9);
-        for (let i = 0; i < Math.min(bs.length, me.sites.length); i++) await fill(ctx, 'urlF', me.sites[i], bs[i]);
+        const bs = await ensureBlocks(ctx, web, 'urlF', sites, (b, u) => d.similarity(valueIn('urlF', b), u) >= 0.9);
+        for (let i = 0; i < Math.min(bs.length, sites.length); i++) await fill(ctx, 'urlF', sites[i], bs[i]);
       };
       await putSites();
       // "You can't add duplicate website URLs." (AVEVA, 6 Dec 2026): a
@@ -822,7 +831,7 @@
   const CONSENT = /agree|accept|consent|acknowledge|privacy|terms|einverstanden|zustimm|akzeptier|bedingungen|j'accepte|acepto|aceito|accetto|ga akkoord|akceptuj/i;
   const MARKETING = /marketing|newsletter|subscribe|job alerts?|offers|promotions/i;
   // Sensitive in general, but answered in your own Knockout Questions document.
-  const DOCUMENTED = /non-?compete|non-?solicit|restrictive covenant|non-?disclosure agreement|relatives?|related to|family member|government (official|employee|contract)|employee of .{0,40}government|politically exposed|attest|certify|acknowledge|signature|true and (complete|correct|accurate)/i;
+  const DOCUMENTED = /non-?compete|non-?solicit|restrictive covenant|non-?disclosure agreement|\brelatives?\b|related to|family member|government (official|employee|contract)|employee of .{0,40}government|politically exposed|attest|certify|acknowledge|signature|true and (complete|correct|accurate)/i;
   const SIGNATURE = /signature|sign (your|with your) (full )?name|type your (full |legal )?name|electronic(ally)? sign|e-?signature/i;
 
   /** Any other question: your saved answers, then your profile, then the job's own documents. */
@@ -1172,7 +1181,12 @@
     const ctx = newCtx(o || {}, me);
     const kind = pageKind();
     if (kind === 'review') {
-      const gaps = reviewGaps(me);
+      // THE SUMMARY DRAWS IN PARTS (Fidelity, 25 Dec 2026): Review showed
+      // My Information first and the jobs a moment later, so a correct
+      // summary was flagged "not on the summary: Meta, Solim Health,
+      // Accenture". Up to 8 s for it to finish before anything is flagged.
+      let gaps = reviewGaps(me);
+      for (let i = 0; gaps.length && i < 16; i++) { await d.sleep(500); gaps = reviewGaps(me); }
       const btn = nextButton();
       if (gaps.length) return { state: 'needs-you', filled: 0, page: kind, check: Object.assign(check(ctx, true), { missing: gaps.map((g) => 'not on the summary: ' + g) }) };
       // Never while Job Genie is still tailoring this job (11 Dec 2026).

@@ -242,9 +242,27 @@
     } catch (_) {}
     return raw ? t : norm(t);
   }
+  // ONE ENTRY, ONE JOB (Fidelity Workday, 25 Dec 2026): a "Job Title" typed
+  // on some form weeks ago went into every Work Experience title, and a saved
+  // "Month" 04 / "Year" 2019 into every date, because a bare label meant one
+  // answer everywhere. Labels that repeat per entry, and answers inside a
+  // work/education entry, are never shared; answers that depend on the job
+  // (right to work there, years of X, salary, start) are shared on that page only.
+  const ENTRY_KEY = /^(job title|jobtitle|title|position|role|company|companyname|company name|employer|employer name|organi[sz]ation|school|school or university|school name|university|institution|degree|field of study|discipline|major|gpa|overall result gpa|grade|month|year|day|from|to|start|end|start date|end date|from date|to date|date|dates|mm|yyyy|mm yyyy|mm dd yyyy|dd mm yyyy|i currently work here|description|role description|skill|skills|type to add skills)( required)?$/;
+  const JOB_KEY = /\b(this (role|job|position|posting|office|country|city|location|team)|the role|authori[sz]ed|right to work|sponsor\w*|visa|relocat\w*|commut\w*|on ?site|office|hybrid|remote|years?|how many|experience (with|in|as)|salary|compensation|pay|rate|available|availability|notice|willing|located|based|travel|clearance|rate your|how would you|cities|countries)\b/;
+  const ID_KEY = /\b[0-9a-f]{6,}\b|\bfield ?\d+\b|^[a-z]{0,2} ?\d+$/;
+  const REPEAT_BOX = '[data-automation-id^="workExperience" i],[data-automation-id^="education" i],[id*="workexperience" i],[id*="work-experience" i],[id*="education" i],[aria-labelledby*="experience" i],[aria-labelledby*="education" i],[class*="work-experience" i],[class*="workexperience" i],[class*="employment" i],[class*="education" i],[data-testid*="experience" i],[data-testid*="education" i]';
+  const pageId = () => { try { return location.host + location.pathname; } catch (_) { return ''; } };
+  function scopeOf(el, key) {
+    if (!key || ENTRY_KEY.test(key)) return 'none';
+    try { if (el && oClosest.call(el, REPEAT_BOX)) return 'none'; } catch (_) {}
+    if (JOB_KEY.test(key) || ID_KEY.test(key)) return 'page';
+    return 'all';
+  }
   const NO_SHARE = /\b(why|describe|tell us|cover letter|explain|additional|anything else|message|comment|summary|motivat|about yourself|interest|captcha|password|otp|verification|code|signature|today|date signed|sign)\b/;
   function shareable(el, key, val) {
     if (!key || key.length < 3 || NO_SHARE.test(key)) return false;
+    if (scopeOf(el, key) === 'none') return false;
     const t = typeOf(el);
     if (SKIP_TYPES.test(t) || t === 'file' || t === 'checkbox' || t === 'radio' || el instanceof HTMLTextAreaElement) return false;
     const v = String(val || '').trim();
@@ -256,7 +274,12 @@
     chrome.storage.local.get(BANK_KEY, (d) => {
       void chrome.runtime.lastError;
       const o = d && d[BANK_KEY];
-      if (o && typeof o === 'object') for (const k in o) if (!bank.has(k)) bank.set(k, o[k]);
+      if (o && typeof o === 'object') for (const k in o) {
+        // answers saved before the entry/job rule: drop the ones it forbids
+        if (ENTRY_KEY.test(k) || ((JOB_KEY.test(k) || ID_KEY.test(k)) && !(o[k] && o[k].h))) { bankDirty = true; continue; }
+        if (!bank.has(k)) bank.set(k, o[k]);
+      }
+      if (bankDirty) { clearTimeout(bankTimer); bankTimer = setTimeout(saveBank, 1500); }
     });
   } catch (_) {}
   function saveBank() {
@@ -267,12 +290,13 @@
       chrome.storage.local.set({ [BANK_KEY]: Object.fromEntries(entries) }, () => void chrome.runtime.lastError);
     } catch (_) {}
   }
-  function remember(key, v, by) {
-    if (!key || !v) return;
+  function remember(key, v, by, h) {
+    if (!key || !v || ENTRY_KEY.test(key)) return;
+    if ((JOB_KEY.test(key) || ID_KEY.test(key)) && !h) h = pageId();
     const e = bank.get(key);
-    if (e && e.v === v && e.by === by) return;
-    if (e && (RANK[by] || 0) < (RANK[e.by] || 0)) return;
-    bank.set(key, { v, by, t: now() });
+    if (e && e.v === v && e.by === by && (e.h || '') === (h || '')) return;
+    if (e && (e.h || '') === (h || '') && (RANK[by] || 0) < (RANK[e.by] || 0)) return;
+    bank.set(key, h ? { v, by, t: now(), h } : { v, by, t: now() });
     bankDirty = true;
     clearTimeout(bankTimer); bankTimer = setTimeout(saveBank, 1500);
   }
@@ -286,13 +310,14 @@
     pubTimers.set(el, setTimeout(() => {
       const key = labelOf(el), v = answerText(el);
       if (!shareable(el, key, v)) return;
-      remember(key, v, by);
+      const h = scopeOf(el, key) === 'page' ? pageId() : '';
+      remember(key, v, by, h);
       // payload on the page element (readable from every extension's world), then a bare event
-      try { bypass++; sA(de(), 'data-afc-msg', JSON.stringify({ key, v, by })); oDispatch.call(window, new Event('afc:answer')); } catch (_) {} finally { bypass--; }
+      try { bypass++; sA(de(), 'data-afc-msg', JSON.stringify({ key, v, by, h })); oDispatch.call(window, new Event('afc:answer')); } catch (_) {} finally { bypass--; }
     }, 700));
   }
   window.addEventListener('afc:answer', (e) => {
-    try { const d = JSON.parse(gA(de(), 'data-afc-msg')); if (d && d.by !== ME) remember(d.key, d.v, d.by); } catch (_) {}
+    try { const d = JSON.parse(gA(de(), 'data-afc-msg')); if (d && d.by !== ME && !ENTRY_KEY.test(d.key || '')) remember(d.key, d.v, d.by, d.h || ''); } catch (_) {}
   });
   // Your own edits are the best answers of all.
   document.addEventListener('change', (e) => {
@@ -302,7 +327,7 @@
     if (SKIP_TYPES.test(typeOf(el))) return;
     if (!claimOf(el)) claim(el, 'you');
     const key = labelOf(el), v = answerText(el);
-    if (shareable(el, key, v)) remember(key, v, 'you');
+    if (shareable(el, key, v)) remember(key, v, 'you', scopeOf(el, key) === 'page' ? pageId() : '');
   }, true);
 
   function consistent(el, v) {
@@ -311,8 +336,11 @@
     if (SKIP_TYPES.test(t) || t === 'file' || t === 'checkbox' || t === 'radio' || el instanceof HTMLTextAreaElement) return v;
     const key = labelOf(el);
     if (!key || NO_SHARE.test(key)) return v;
+    const scope = scopeOf(el, key);
+    if (scope === 'none') return v;
     const e = bank.get(key);
     if (!e || (RANK[e.by] || 0) <= (RANK[ME] || 0)) return v;
+    if (e.h ? e.h !== pageId() : scope === 'page') return v;
     if (el instanceof HTMLSelectElement) {
       const want = norm(e.v);
       for (const o of el.options) if (norm(o.text) === want || norm(o.value) === want) { if (o.value !== v) log('consistent', key, '→', e.v, '(from', e.by + ')'); return o.value; }

@@ -1190,6 +1190,21 @@
       if (part) return /city|town/i.test(part) ? P.city || '' : /zip|post/i.test(part) ? P.postal_code || P.zip || '' : /country/i.test(part) ? _country(P) : P.state || '';
     }
     if (/\bfirst (?:and |or )?last name\b/.test(l)) return ((P.first_name || P.firstName || '') + ' ' + (P.last_name || P.lastName || '')).trim();
+    // YOUR PAST JOB THERE (Citi Workday, 25 Dec 2026): after "Have you ever
+    // been employed by Citi?" Yes, "What was your work location?" got your
+    // home (Lucan, Dublin) and "What was your work email?" your own Gmail.
+    // The location is where that job was in your work history; the work
+    // email and the staff number are not in your profile, so they stay empty.
+    if (/^what (?:was|were) your (?:work|office|employee|staff|corporate|company|business)\b/.test(l)) {
+      if (/\b(?:location|city|office|site|country|based)\b/.test(l)) {
+        const co = _norm(String(P._company || '').replace(/\b(?:inc|ltd|llc|plc|limited|corporation|corp|group|europe|bank|n a)\b\.?/gi, ' ')).replace(/^\d+\s+/, '');
+        const exp = Array.isArray(P.professional_experience) ? P.professional_experience : (Array.isArray(P.work_experience) ? P.work_experience : []);
+        const same = (c) => { c = _norm(c || ''); return !!co && !!c && (c.indexOf(co) === 0 || co.indexOf(c) === 0 || c.split(' ')[0] === co.split(' ')[0]); };
+        const job = exp.find((j) => j && same(j.company || j.employer || j.organisation || j.organization));
+        return job ? String(job.location || job.city || '') : '';
+      }
+      return '';
+    }
     if (/\bhours\b.{0,20}\b(?:a|per|each) week\b/.test(l)) return '';
     if (/\bearliest (?:date|day)\b.{0,30}\b(?:join|start|begin)\b|^when (?:are|can|could|will|would) you\b.{0,30}\b(?:available|start|begin|join)\b/.test(l)) return P.notice_period || DEFAULTS.availability;
     if (/\b(?:need|require|like|want)\b.{0,30}\b(?:adjustments?|accommodations?)\b/.test(l) && !/essential|with or without|what|describe|which/.test(l)) {
@@ -2286,6 +2301,33 @@
     // Your own saved answer always wins.
     const saved = _pref(_savedAnswer(P, question), '');
     if (saved) return saved;
+    // ANALOG DEVICES ON WORKDAY (25 Dec 2026), three required questions left
+    // blank:
+    // "Are you less than 65 years old?": Yes while your career is shorter
+    // than 40 years (or your date of birth says so).
+    if (/\b(?:less than|under|younger than|below) (?:the age of )?6[0-9]\b|\b6[0-9] (?:years )?(?:or (?:younger|under)|and under)\b/.test(l)) {
+      const lim = +((l.match(/\b(6[0-9])\b/) || [])[1] || 65);
+      const dob = String(P.date_of_birth || P.dob || '');
+      const y = +((dob.match(/\b(19|20)\d{2}\b/) || [])[0] || 0);
+      if (y) return new Date().getFullYear() - y < lim ? 'Yes' : 'No';
+      const years = _totalYears(P);
+      return years != null && years < 40 ? 'Yes' : '';
+    }
+    // "Are you any of the following: US Citizen, Permanent resident of the
+    // United States (Green Card), or, Protected person under 8 USC
+    // 1324b(a)(3)?": export control asks about US citizenship or a green
+    // card, not the right to work there. No unless your profile says you are
+    // a US citizen or hold a green card.
+    if (/\bus citizen|\bu s citizen|united states citizen|citizen of the united states|green card|1324b|protected (?:person|individual)/.test(l)
+        && /citizen|green card|permanent resident/.test(l) && !/\b(?:cuba|iran|north korea|syria)\b/.test(l)) {
+      const mine = _norm([P.citizenship, P.nationality, P.green_card, P.us_status].filter(Boolean).join(' '));
+      if (/\b(?:us|u s|usa|united states|american|green card|permanent resident)\b/.test(mine)) return 'Yes';
+      return P.citizenship || P.nationality ? 'No' : '';
+    }
+    // "Do you have any commitments to another organization that might affect
+    // your employment with Analog Devices?": No (your notice period is
+    // answered where it is asked).
+    if (/\b(?:commitments?|obligations?)\b.{0,30}\b(?:another|other|any other|a different) (?:organi[sz]ation|company|employer)\b.{0,60}\b(?:affect|impact|interfere|conflict|limit)/.test(l)) return _pref(P.other_commitments, 'No');
     // A remote job's basics: "Do you have consistent internet access?",
     // "…access to power/electricity?", "…phone/mobile/cellular access"
     // (JumpCloud on Lever, 24 Dec 2026, all left blank). Yes, unless your
@@ -2620,6 +2662,10 @@
         || /(?:employee|worked|intern) (?:at|for|with|of) (?:this|our) (?:company|organi)/.test(l)
         // "Have you worked with us before?" (Paylocity, 22 Dec 2026).
         || /\bhave you (?:ever |previously |already )?worked (?:for|with|at) us\b/.test(l)
+        // "Have you ever accepted an offer to work at Fidelity in any
+        // capacity?" (Fidelity Workday, 25 Dec 2026): the same question, left
+        // blank. Accepting an offer there means having worked there.
+        || /\b(?:have|had) you (?:ever |previously |already )?(?:accepted|signed|taken) an? (?:job |employment |work )?offer (?:of employment |to work |to join )?(?:at|for|with|from|by) /.test(l)
         // "Have you worked for Carta at any other time previously?" (Carta,
         // 19 Dec 2026): the word "previously" comes after the employer, and
         // the question was left blank. The employer is named (capitalised),
@@ -2640,7 +2686,16 @@
       const had = exp.some((j) => { const c = _norm(j && (j.company || j.employer || j.organisation || j.organization) || ''); return c && (c === employer || c.indexOf(employer) === 0 || employer.indexOf(c) === 0); });
       return had ? 'Yes' : 'No';
     }
-    if (/related to|family member|relatives? .{0,30}(?:work|employ)|blood relative|first degree|know anyone who works/.test(l)) return _pref(P.related_to_employee, 'No');
+    // "Do you have any relatives (1) or persons in any other Covered
+    // Relationships (2) currently working for Citi (3) ... or are part of
+    // Citi's Senior Management (4)?" (Citi Workday, 25 Dec 2026): the
+    // footnote marks pushed "working" past 30 characters, left blank.
+    if (/related to|family member|relatives? .{0,30}(?:work|employ)|blood relative|first degree|know anyone who works/.test(l)
+        || /\b(?:have|has) (?:any |a )?relatives?\b.{0,120}\b(?:working|work|employed|employee|part of)\b/.test(l)) return _pref(P.related_to_employee, 'No');
+    // "To the best of your knowledge, are you a referral of a current Senior
+    // Commercial Person (SCP)?" (Citi Workday, 25 Dec 2026): No, like the
+    // senior government official question beside it, unless you say so.
+    if (/\bare you an? (?:referral|relative)\b.{0,40}\b(?:of|to) an? (?:current |former )?senior (?:commercial|government|business)\b/.test(l)) return _pref(P.senior_person_referral, 'No');
     if (/(?:hold|have|received|pending) any (?:other )?(?:job )?offers|other (?:job )?offers|offers? (?:in hand|from other)|interviewing (?:elsewhere|with other)/.test(l)) return _pref(P.other_offers, 'No');
     // "An agreement with your current or a previous employer that might
     // restrict your ability to work for us" (McKesson, 6 Dec 2026) is the
@@ -3315,7 +3370,7 @@
     const allowed = authorisedCountries(P);
     const home = _toIso(P.country || '');
     // "What is your current visa or immigration status?" is about where you live now.
-    const iso = countryInQuestion(question) || (/(country|where) (where |in which )?you (live|reside|are based)|your country|country of residence|this country|current country|(visa|immigration|residency|residence|citizenship|work) status|(?:work )?authori[sz]ation status|right to work status|work permit status/.test(q) ? home : '')
+    const iso = countryInQuestion(question) || (/(country|where) (where |in which )?you (live|reside|are based)|your country|country of residence|this country|current country|(visa|immigration|residency|residence|citizenship|work) status|(?:work )?authori[sz]ation status|right to work status|work permit status|immigration (?:permission|stamp|category)|(?:existing|current) (?:permission|permit|visa)/.test(q) ? home : '')
       // "...in the country in which this role is located?": the job's own
       // country, as authorisedForQuestion reads it (Fin, 13 Dec).
       || (/authori[sz]|right to work|eligib|entitled to work|work permit|permission to work|sponsor|\bvisa\b/.test(q) && P._jobLocation ? jobCountry(P._jobLocation) : '');
@@ -3334,7 +3389,10 @@
     }
 
     // Work authorisation, however the options put it.
-    if (/authori[sz]|right to work|eligib|legally|entitled to work|work permit|work status|immigration status|visa (?:situation|status)|permission to work/.test(q) && !/\bexperience\b/.test(q)) {
+    // "Which of the following best describes your existing immigration
+    // permission?" (Fidelity Workday, 25 Dec 2026: Irish / EEA / EU / UK
+    // Passport Holder, Stamp 4, Critical Skills...): answered "No" and left blank.
+    if (/authori[sz]|right to work|eligib|legally|entitled to work|work permit|work status|immigration status|immigration (?:permission|stamp|category)|(?:existing|current) (?:permission|permit) to|visa (?:situation|status)|permission to work/.test(q) && !/\bexperience\b/.test(q)) {
       if (authorised === null) return '';
       // ANOTHER COUNTRY'S CITIZENSHIP IS NEVER YOURS. "U.S. Citizen/Permanent
       // Resident" was picked for an Irish citizen on a Dublin job (JazzHR's
@@ -3394,6 +3452,22 @@
     // Which office: the one in your city, or your country.
     if (/which office|office location|preferred (?:office|location)|work location|location preference|which location/.test(q)) {
       const city = _lower(P.city), home = _toIso(P.country || '');
+      // THE ROLE'S OWN OFFICE FIRST (Fidelity Workday, 25 Dec 2026): "your
+      // scheduled week is tied to the location listed for this role ...
+      // select which office location you are applying to" offered Galway and
+      // Dublin; you live in Lucan, so neither matched and Galway was taken
+      // for a Dublin job. A place an option names (its capitalised words)
+      // that the job's location names wins, then your city or county.
+      const placesOf = (raw) => (String(raw).match(/[A-Z][a-zA-Z\u00C0-\u017F'-]{2,}/g) || [])
+        .filter((w, i, a) => !(i === 0 && String(raw).trim().indexOf(w) === 0) && !/^(Yes|No|Not|The|This|Office|Location|Hybrid|Remote|Onsite|On-site|Requirement|Select|None|Other|Please|Prefer)$/.test(w));
+      const inText = (txt, w) => !!txt && new RegExp('\\b' + w.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(txt);
+      // A remote job's location (zerohash, "New York, NY, US - Remote") is
+      // where the team sits, not an office you would go to: not used here.
+      const jobLoc = /\bremote\b/i.test(String(P._jobLocation || '')) ? '' : _lower(P._jobLocation || '');
+      const county = _lower(P.county || P.state || '').replace(/^co\.?\s+|^county\s+/, '');
+      const byPlace = (txt) => { if (!txt) return ''; const hits = opts.filter((t) => placesOf(t).some((w) => inText(txt, w))); return hits.length === 1 ? hits[0] : ''; };
+      const placed = byPlace(jobLoc) || byPlace(city) || byPlace(county);
+      if (placed) return placed;
       const isoOf = (t) => { const parts = t.replace(/\s*\(.*\)$/, '').split(/\s*,\s*/); return _toIso(parts[parts.length - 1]) || _toIso(t); };
       const hit = _pick(opts, [(t) => !!city && t.indexOf(city) !== -1, (t) => !!home && (_toIso(t.replace(/\s*\(.*\)$/, '')) === home || isoOf(t) === home)]);
       if (hit) return hit;
