@@ -329,6 +329,50 @@ export interface EvidenceLetterInput {
   rightToWork?: string;
 }
 
+export const EVIDENCE_LETTER_CLOSING = "I would welcome a conversation about how I can help.";
+const LETTER_CLOSE_RE = /I (?:would welcome (?:the opportunity to discuss how I can contribute|a conversation about how I can help)|am available for a call[^.!?\n]*)[.!?]?/gi;
+
+/** Old saved letters and new drafts share one closing, without altering eligibility or notice. */
+export function stripLetterClosings(text: string): string {
+  return String(text || "").replace(LETTER_CLOSE_RE, "").replace(/[ \t]{2,}/g, " ").trim();
+}
+
+export function normaliseLetterClosing(letter: string): string {
+  const text = stripLetterClosings(letter);
+  const signOff = /^(?:Sincerely|Kind regards|Yours sincerely|Yours faithfully|Best regards|Regards)[^\n]*$/im;
+  const match = signOff.exec(text);
+  if (!match) return `${text}\n\n${EVIDENCE_LETTER_CLOSING}`.trim();
+  return `${text.slice(0, match.index).trim()} ${EVIDENCE_LETTER_CLOSING}\n\n${text.slice(match.index).trim()}`;
+}
+
+/** Letter-only names: no inferred brand, and no changes to CV or saved job names. */
+export function letterTargetNames(role: string, company: string, posting = ""): { role: string; company: string } {
+  const title = String(role || "").trim().replace(/([A-Za-z])\s*-\s*(Finance)\b/gi, "$1, $2");
+  let name = String(company || "").trim().replace(/^(?:\d+|[A-Z]{2,4}\d+)\s+/, "");
+  const words = String(role || "").trim().split(/\s+/);
+  for (let count = words.length; count >= 2; count--) {
+    const suffix = words.slice(0, count).join(" ");
+    if (name.toLowerCase().endsWith(` ${suffix.toLowerCase()}`)) {
+      name = name.slice(0, -suffix.length).trim();
+      break;
+    }
+  }
+  const plain = name.replace(/(?:,?\s+)(?:Limited|Ltd\.?|Inc\.?|LLC|PLC|GmbH|Corporation)(?:\s*)$/i, "").trim();
+  if (/\bSFDC\b/i.test(name) && termInText("Salesforce", posting)) name = "Salesforce";
+  else if (plain && termInText(plain, posting)) name = plain;
+  return { role: title, company: name };
+}
+
+export function normaliseLetterTargets(letter: string, role: string, company: string, posting = ""): string {
+  const names = letterTargetNames(role, company, posting);
+  let text = String(letter || "");
+  for (const [before, after] of [[company, names.company], [role, names.role]]) {
+    if (!before || before === after) continue;
+    text = text.replace(new RegExp(before.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"), after);
+  }
+  return text;
+}
+
 const SALES_EVIDENCE = /\b(pre[- ]sales|bids?|quota|account executive|business development|selling)\b/i;
 const cleanBullet = (value: unknown) => String(value || "").replace(/^\s*[-•*]\s*/, "").replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, " ").trim().replace(/[.;]+$/, "");
 const roleBullets = (role: EvidenceRole): string[] => {
@@ -373,8 +417,7 @@ function termInText(term: string, text: string): boolean {
  * attributed to its own employer; the model cannot introduce a new result.
  */
 export function buildEvidenceLetter(input: EvidenceLetterInput): string {
-  const role = String(input.role || "").trim();
-  const company = String(input.company || "").trim();
+  const { role, company } = letterTargetNames(input.role, input.company, input.posting);
   if (!role || !company || !input.roles.length) return "";
 
   const rolePosting = rolePostingText(input.posting);
@@ -417,33 +460,51 @@ export function buildEvidenceLetter(input: EvidenceLetterInput): string {
 
   const fallback = selected[0];
   const fallbackKind = kinds.find((kind) => kind.label && kind.proof.test(fallback.text));
-  const opening = duties.length >= 2
-    ? sentence(`I am applying for the ${role} role at ${company} because it centres on ${joinWords(duties)}`)
+  // Find the smallest employer set covering every duty, in saved history order.
+  const employers = [...new Set(input.roles.map((item) => String(item.company || '').trim()).filter(Boolean))];
+  const covers = (names: string[]) => duties.every((duty) => input.roles.some((item) => names.includes(String(item.company || '').trim()) && roleBullets(item).some((bullet) => termInText(duty, bullet))));
+  let dutyEmployers: string[] = [];
+  const choose = (size: number, from = 0, names: string[] = []): boolean => {
+    if (names.length === size) { if (covers(names)) { dutyEmployers = names; return true; } return false; }
+    for (let i = from; i < employers.length; i++) if (choose(size, i + 1, [...names, employers[i]])) return true;
+    return false;
+  };
+  if (duties.length) for (let size = 1; size <= Math.min(3, employers.length); size++) if (choose(size)) break;
+  const onlyCurrent = dutyEmployers.length === 1 && currentIndex >= 0 && dutyEmployers[0] === String(current.company || '').trim();
+  const opening = duties.length && dutyEmployers.length
+    ? `${sentence(`I am applying for the ${role} role at ${company}`)} ${sentence(`It centres on ${joinWords(duties)}, ${dutyEmployers.length === 1 ? `the work I ${onlyCurrent ? 'do' : 'did'} at ${dutyEmployers[0]}` : `work I have done at ${joinWords(dutyEmployers)}`}`)}`
     : fallbackKind && String(fallback.role.company || '').trim()
       ? sentence(`I am applying for the ${role} role at ${company} because it builds on the ${fallbackKind.label} work I did at ${String(fallback.role.company).trim()}`)
       : sentence(`I am applying for the ${role} role at ${company} because it builds on the work I did at ${String(fallback.role.company || '').trim()}`);
 
-  const proofSentence = (item: typeof selected[number], previously: boolean) => {
+  let lastEmployer = '';
+  let currentMentioned = false;
+  let previouslyUsed = false;
+  const proofSentence = (item: typeof selected[number]) => {
     const employer = String(item.role.company || '').trim();
-    return sentence(`${previously ? 'Previously, at' : 'At'} ${employer}, I ${lowerBullet(item.text)}`);
+    const isCurrent = currentIndex >= 0 && employer === String(current.company || '').trim();
+    let prefix = `At ${employer}, I`;
+    if (isCurrent && !currentMentioned) {
+      prefix = `In my current role${onlyCurrent ? '' : ` at ${employer}`}, I`;
+      currentMentioned = true;
+    } else if (lastEmployer === employer) prefix = 'I also';
+    else if (!isCurrent && !previouslyUsed) { prefix = `Previously, at ${employer}, I`; previouslyUsed = true; }
+    lastEmployer = employer;
+    return sentence(`${prefix} ${lowerBullet(item.text)}`);
   };
-  const firstProof = selected.slice(0, 2).map((item, index) => index ? sentence(`I also ${lowerBullet(item.text)}`) : proofSentence(item, false)).join(' ');
-  const secondProof = selected.slice(2, 4).map((item, index) => index && item.role === selected[2].role ? sentence(`I also ${lowerBullet(item.text)}`) : proofSentence(item, true)).join(' ');
+  const firstProof = selected.slice(0, 2).map(proofSentence).join(' ');
+  const secondProof = selected.slice(2, 4).map(proofSentence).join(' ');
 
   const paragraphs = [opening, firstProof];
   if (secondProof) paragraphs.push(secondProof);
   const closing: string[] = [];
-  if (duties.length) closing.push(sentence(`With hands-on experience in ${joinWords(duties)}, I can take on this work at ${company} from the start`));
   if (input.rightToWork) closing.push(sentence(input.rightToWork));
-  closing.push("I would welcome the opportunity to discuss how I can contribute.");
+  closing.push(EVIDENCE_LETTER_CLOSING);
 
   let text = proseCase([`Dear ${company} team,`, ...paragraphs, closing.join(' '), "Sincerely,", String(input.candidateName || "").trim()].filter(Boolean).join("\n\n"));
   const words = () => text.split(/\s+/).filter(Boolean).length;
   if (words() < 180) {
-    if (finance) {
-      const link = "This work combined reliable data, historical analysis and clear recommendations for risk and finance colleagues. It also required consistent regulatory submissions and careful review of the criteria behind reported figures.";
-      paragraphs.splice(paragraphs.length > 1 ? 2 : 1, 0, link);
-    } else {
+    {
       // 14 Dec: a short letter gains more saved work, never a line that could
       // sit in any letter ("These examples show how my saved work history...").
       const used = new Set(selected.map((item) => item.text));
@@ -453,7 +514,7 @@ export function buildEvidenceLetter(input: EvidenceLetterInput): string {
       for (const item of more) {
         if (extra.length >= 3 || words() + count(extra.join(' ')) >= 180) break;
         // 18 Dec: opened "At <employer>, I ..." with the bullet's own words, no "also".
-        extra.push(sentence(`At ${String(item.role.company).trim()}, I ${lowerBullet(item.text)}`));
+        extra.push(proofSentence(item));
       }
       if (extra.length) {
         if (paragraphs.length >= 3) paragraphs[paragraphs.length - 1] = `${paragraphs[paragraphs.length - 1]} ${extra.join(' ')}`;

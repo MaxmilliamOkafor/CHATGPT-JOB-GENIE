@@ -64,3 +64,8 @@
 - [x] Update scheduled callbacks before enabling import/link-check authentication; verify schedule and Refresh now.
 - [x] Block private destinations and unsafe redirects in validate-job-urls; leave unused gmail-oauth unchanged.
 - [x] Apply safe dependency fixes, run website tests, deploy affected functions, no frontend publication.
+
+## 25 December: cover letter 3.13.106
+- [x] Update only cover-letter evidence opening, employer transitions, closing and ad-stated target names.
+- [x] Apply the one-page selectable letter PDF layout to every letter export path.
+- [x] Run all tests and build, check one full saved-profile example and its PDF, deploy only generate-pdf and tailor-application, commit locally; GitHub push waits for approval of the changed-file list.

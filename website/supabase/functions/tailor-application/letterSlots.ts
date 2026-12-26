@@ -3,6 +3,7 @@
 // description, then assembles the letter. A failed slot gets one retry, then
 // it is dropped. Nothing is padded.
 
+import { EVIDENCE_LETTER_CLOSING, stripLetterClosings } from "../_shared/coverLetter.ts";
 import { evidencePhraseAppears } from "../_shared/documentChecks.ts";
 import { BANNED_PHRASES, LETTER_BANNED, containsTerm, isToolName, letterRightToWorkSentence, wordCount } from "./guards.ts";
 import { hasSelfTalk } from "../_shared/documentRules.ts";
@@ -740,7 +741,7 @@ export function letterBody(o: LetterParts): string[] {
   const lastOfP1 = splitSentences(pStory || p1).pop() || "";
   const p3 = "";
   const notice = o.notice ? `My notice period is ${o.notice.trim().replace(/[.]$/, "")}.` : "";
-  const p4 = [o.rightToWork, notice, "I am available for a call whenever suits you."].filter(Boolean).join(" ");
+  const p4 = [o.rightToWork, notice, EVIDENCE_LETTER_CLOSING].filter(Boolean).join(" ");
   const uk = /^kind regards/i.test(String(o.signOff || "Kind regards,"));
   return [p1, pStory, orderResults(o.results.slice(0, 2).filter((r, i, all) => !all.slice(0, i).some((p) => employerOf(p, employers) && employerOf(p, employers) === employerOf(r, employers))), lastOfP1, employers).join(" "), p3, p4].filter(Boolean).map((x) => sentenceSubjects(cleanNames(x, names))).map((x) => (uk ? ukSpelling(x) : x));
 }
@@ -965,10 +966,11 @@ export function finalLetterChecks(letter: string, role: string, profileLines: st
   const body = paragraphs.map((p, i) => {
     // Keep the saved opening intact. Other paragraphs cannot paste a CV sentence.
     let text = i === 0 ? p : splitSentences(p).filter((s) => !/^That is the work I want to be part of as your\b/i.test(s) && !copiesRun(s, source)).join(" ");
-    text = text.replace(/I am available for a call[^.!?]*[.!?]/gi, "I am available for a call whenever suits you.");
+    text = stripLetterClosings(text);
     if (roleRe) text = text.replace(roleRe, (match) => ++titles <= 2 ? match : "the role");
     return sentenceSubjects(text);
   }).filter(Boolean);
-  if (!body.some((p) => p.includes("I am available for a call whenever suits you."))) body.push("I am available for a call whenever suits you.");
+  if (body.length) body[body.length - 1] = `${body[body.length - 1]} ${EVIDENCE_LETTER_CLOSING}`;
+  else body.push(EVIDENCE_LETTER_CLOSING);
   return [...lines.slice(0, greet + 1), "", body.join("\n\n"), "", ...lines.slice(close)].join("\n");
 }

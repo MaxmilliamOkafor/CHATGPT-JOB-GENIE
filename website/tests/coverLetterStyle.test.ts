@@ -15,7 +15,7 @@ describe('saved cover letter style', () => {
     expect(parseCoverLetterStyle(null).signature).toBeNull();
   });
   it('preserves classic, accent and saved alignment', () => {
-    const style = parseCoverLetterStyle({ template: 'classic', accent: '#123ABC', signature: { png: 'iVBORw0KGgo=', w: 200, h: 100, size: 'S', align: 'right' } });
+    const style = parseCoverLetterStyle({ template: 'classic', accent: '#123ABC', signature: { png: 'iVBORw0KGgo=', w: 200, h: 100, size: 'S', align: 'right', source: 'draw' } });
     expect(style.template).toBe('classic');
     expect(style.accent).toBe('123ABC');
     expect(style.signature?.align).toBe('right');
@@ -32,5 +32,9 @@ describe('saved cover letter style', () => {
   });
   it('ignores invalid signature data and dimensions', () => {
     expect(parseCoverLetterStyle({ signature: { png: 'not PNG', w: 100, h: 0 } }).signature).toBeNull();
+  });
+  it('never exports a signature generated from the typed name or with unknown provenance', () => {
+    for (const source of ['type', 'typed', '']) expect(parseCoverLetterStyle({ signature: { png: 'iVBORw0KGgo=', w: 200, h: 100, source } }).signature).toBeNull();
+    expect(parseCoverLetterStyle({ signature: { png: 'iVBORw0KGgo=', w: 200, h: 100, source: 'upload' } }).signature).not.toBeNull();
   });
 });

@@ -847,19 +847,10 @@ async function renderCoverLetter(
     signOff?: string;
   },
 ): Promise<PDFPage[]> {
-  const r = makeRenderer(pdfDoc, fonts);
-  const style = data.style || parseCoverLetterStyle(null);
-  if (style.template === "block") r.drawBlockHeader(data.personalInfo.name, shortTitle(data.jobTitle), data.personalInfo.contact, style.accent);
-  else r.drawTopHeader(data.personalInfo.name, data.personalInfo.contact);
-  await r.drawCoverLetterBody({
-    jobTitle: data.jobTitle,
-    paragraphs: data.paragraphs,
-    signatureName: data.personalInfo.name,
-    style,
-    greeting: data.greeting,
-    signOff: data.signOff,
+  return renderAtsCoverLetter(pdfDoc, fonts, {
+    personalInfo: data.personalInfo, paragraphs: data.paragraphs,
+    greeting: data.greeting, signOff: data.signOff, style: data.style,
   });
-  return r.pages;
 }
 
 // ============================================================
@@ -1013,9 +1004,13 @@ serve(async (req) => {
       });
       const { data: auth, error: authError } = await client.auth.getUser(token);
       if (authError || !auth.user) return new Response(JSON.stringify({ error: "Sign in to export a cover letter." }), { status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" } });
-      const { data: profile, error } = await client.from("profiles").select("cover_letter_style").eq("user_id", auth.user.id).maybeSingle();
+      const { data: profile, error } = await client.from("profiles").select("cover_letter_style, first_name, last_name, city, country, phone, email, linkedin").eq("user_id", auth.user.id).maybeSingle();
       if (error) throw new Error("The saved cover letter style could not be loaded.");
       letterStyle = parseCoverLetterStyle(profile?.cover_letter_style);
+      requestBody.letterContact = {
+        name: [profile?.first_name, profile?.last_name].filter(Boolean).join(" "),
+        contact: { location: [profile?.city, profile?.country].filter(Boolean).join(", "), phone: profile?.phone, email: profile?.email, linkedin: profile?.linkedin },
+      };
     }
 
     if (requestBody.content && typeof requestBody.content === "string") {
@@ -1089,7 +1084,7 @@ serve(async (req) => {
         github: sanitizedData.personalInfo.github,
         portfolio: sanitizedData.personalInfo.portfolio,
       };
-      renderAtsCoverLetter(pdfDoc, fonts, { personalInfo: { name: sanitizedData.personalInfo.name, contact }, paragraphs: sanitizedData.coverLetter.paragraphs || [], company: sanitizedData.coverLetter.recipientCompany });
+      await renderAtsCoverLetter(pdfDoc, fonts, { personalInfo: { name: sanitizedData.personalInfo.name, contact }, paragraphs: sanitizedData.coverLetter.paragraphs || [], company: sanitizedData.coverLetter.recipientCompany, jobTitle: sanitizedData.coverLetter.jobTitle, posting: requestBody.posting || requestBody.jobDescription, style: letterStyle });
       letterPdf = await pdfDoc.save();
     }
 
@@ -1299,7 +1294,7 @@ async function handleStructuredCvRequest(body: StructuredCvRequest, letterStyle?
       };
       const paragraphs = plainText.split(/\n\s*\n/).filter((p) => p.trim());
       const { pdfDoc, fonts } = await setupPdf(`${candidateName} Cover Letter`, candidateName);
-      renderAtsCoverLetter(pdfDoc, fonts, { personalInfo: { name: candidateName, contact }, paragraphs, company: body.company });
+      await renderAtsCoverLetter(pdfDoc, fonts, { personalInfo: { name: candidateName, contact }, paragraphs, company: body.company, jobTitle: (body as any).jobTitle, posting: (body as any).posting || (body as any).jobDescription, style: letterStyle });
       letterPdf = await pdfDoc.save();
     }
 
@@ -1339,6 +1334,7 @@ async function handleRawContentRequest(body: {
   summary?: string;
   posting?: string;
   jobDescription?: string;
+  letterContact?: { name: string; contact: ContactInfo };
 }, letterStyle?: CoverLetterStyle): Promise<Response> {
   const {
     content,
@@ -1359,6 +1355,21 @@ async function handleRawContentRequest(body: {
   // flattened into paragraphs. Type names are normalised instead.
   const t = String(rawType).toLowerCase().replace(/[^a-z]/g, "");
   const type = t === "coverletter" || t === "letter" ? "coverletter" : "cv";
+
+  // Letters have no CV header: never interpret their first paragraphs as contacts.
+  if (type === "coverletter") {
+    const name = body.letterContact?.name || [firstName, lastName].filter(Boolean).join(" ");
+    const contact = body.letterContact?.contact || { phone: body.phone, email: body.email };
+    const { pdfDoc, fonts } = await setupPdf(`${name} Cover Letter`, name);
+    await renderAtsCoverLetter(pdfDoc, fonts, {
+      personalInfo: { name, contact }, paragraphs: content.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean),
+      company, jobTitle, posting: body.posting || body.jobDescription, greeting: content.match(/^Dear[^\n]*$/im)?.[0],
+      signOff: content.match(/^(?:sincerely|yours sincerely|yours faithfully|kind regards|best regards|regards)[^\n]*$/im)?.[0], style: letterStyle,
+    });
+    return new Response(JSON.stringify(documentEnvelope(bytesToBase64(await pdfDoc.save()), fileName || documentFileName(`${name}_${jobTitle || ""}_Cover_Letter`))), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
 
   console.log(
     "[generate-pdf] Raw content request, tailoredLocation:",
@@ -1946,7 +1957,7 @@ async function handleRawContentRequest(body: {
       void headerRole;
 
       const { pdfDoc, fonts } = await setupPdf(`${norm.personalInfo.name} Cover Letter`, norm.personalInfo.name);
-      renderAtsCoverLetter(pdfDoc, fonts, { personalInfo: norm.personalInfo, paragraphs, company, greeting });
+      await renderAtsCoverLetter(pdfDoc, fonts, { personalInfo: norm.personalInfo, paragraphs, company, greeting, signOff, style: letterStyle });
       letterPdf = await pdfDoc.save();
     }
 

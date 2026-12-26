@@ -1,3 +1,4 @@
+import { EVIDENCE_LETTER_CLOSING, stripLetterClosings } from "../_shared/coverLetter.ts";
 import { linkedInRange } from "../_shared/december11.ts";
 export const CV_TEMPLATE = {
   pageWidth: 595,
@@ -49,7 +50,8 @@ export const LETTER_TEMPLATE = {
   pageWidth: 595,
   pageHeight: 842,
   margin: 28.35,
-  nameSize: 24,
+  nameSize: 20,
+  contactSize: 9.5,
   bodySize: 11,
   lineHeight: 16,
   nameColour: [0.102, 0.239, 0.400] as const,
@@ -58,7 +60,7 @@ export const LETTER_TEMPLATE = {
   ruleColour: [0.867, 0.867, 0.867] as const,
 };
 
-export const LETTER_CLOSING = "I would welcome the opportunity to discuss how I can contribute.";
+export const LETTER_CLOSING = EVIDENCE_LETTER_CLOSING;
 
 /** Employment dates as LinkedIn writes them ("Jan 2023 \u2013 Present"); education keeps its graduation year rule. */
 export function formatExperienceDates(raw: string): string {
@@ -104,7 +106,7 @@ export function justifiedWordSpacing(line: string, lineWidth: number, availableW
 
 /** Removes repeated letter furniture before the PDF renderer adds it once. */
 export function coverLetterBodyParagraphs(paragraphs: string[], candidateName: string): string[] {
-  return paragraphs.map((paragraph) => paragraph.split(LETTER_CLOSING).join('').replace(/\s{2,}/g, ' ').trim()).filter((paragraph) => {
+  return paragraphs.map((paragraph) => stripLetterClosings(paragraph).replace(/\s{2,}/g, " ").trim()).filter((paragraph) => {
     if (!paragraph || paragraph === LETTER_CLOSING) return false;
     if (/^(?:dear\b|sincerely\s*,|kind regards\s*,|yours\s|re\s*:|date\s*:|subject\s*:)/i.test(paragraph)) return false;
     if (candidateName && paragraph === candidateName.trim()) return false;

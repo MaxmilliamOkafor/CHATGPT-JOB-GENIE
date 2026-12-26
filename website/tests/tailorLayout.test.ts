@@ -103,7 +103,7 @@ describe('cover letter shape', () => {
     expect(text.split('\n\n').some((p) => /^Also,/.test(p))).toBe(false);
   });
   it('five body paragraphs: extra middle paragraph joins paragraph 2; company and closing paragraphs stay on their own', () => {
-    const letter = 'Dear Hiring Team,\n\nAcme needs an engineer who can secure its platform.\n\nLed ISO 27001 certification at Accenture across 4 delivery centres, closing 120 audit findings in 6 months.\n\nDelivered a £3.2m cost reduction at Accenture by consolidating 14 legacy reporting tools into Power BI.\n\nAcme is opening a Dublin office this year, which matters to me as a Dublin resident.\n\nI am an Irish citizen with full right to work in the UK. My notice period is one month. I am available for a call whenever suits you.\n\nKind regards,\nJane Doe';
+    const letter = 'Dear Hiring Team,\n\nAcme needs an engineer who can secure its platform.\n\nLed ISO 27001 certification at Accenture across 4 delivery centres, closing 120 audit findings in 6 months.\n\nDelivered a £3.2m cost reduction at Accenture by consolidating 14 legacy reporting tools into Power BI.\n\nAcme is opening a Dublin office this year, which matters to me as a Dublin resident.\n\nI am an Irish citizen with full right to work in the UK. My notice period is one month. I would welcome a conversation about how I can help.\n\nKind regards,\nJane Doe';
     const { text, notes } = shapeCoverLetter(letter, [], { name: 'Jane Doe', contact: '' });
     const paras = text.split('\n\n');
     expect(paras.length).toBe(7);
@@ -119,7 +119,7 @@ describe('cover letter shape', () => {
 describe('cover letter rules', () => {
   it('1. opening story kept word for word, then the sentence naming role and company', () => {
     const story = 'At nineteen I rebuilt the payroll system for my family bakery over one summer.';
-    const letter = 'Dear Hiring Team,\n\nWhen I was nineteen I rebuilt a bakery payroll. I am applying for the Data Engineer role at Acme.\n\nResults.\n\nAcme fact.\n\nI am available for a call whenever suits you.\n\nKind regards,\nJane Doe';
+    const letter = 'Dear Hiring Team,\n\nWhen I was nineteen I rebuilt a bakery payroll. I am applying for the Data Engineer role at Acme.\n\nResults.\n\nAcme fact.\n\nI would welcome a conversation about how I can help.\n\nKind regards,\nJane Doe';
     const { text } = shapeCoverLetter(letter, [], { name: 'Jane Doe', contact: '' }, {}, { openingStory: story, company: 'Acme', role: 'Data Engineer' });
     expect(text.split('\n\n')[2]).toBe(story + ' I am applying for the Data Engineer role at Acme.');
     expect(coverLetterShapeBlock('', '', '', story, 'London')).toContain(`word for word, never reworded: "${story}"`);
@@ -129,7 +129,7 @@ describe('cover letter rules', () => {
     const b = coverLetterShapeBlock('', 'one month', 'Irish citizen, full right to work in the UK and Ireland', '', 'London');
     expect(b).toContain('200 to 280 words, 4 paragraphs');
     expect(b).toContain('Never invent a company fact.');
-    expect(b).toContain('"I am available for a call whenever suits you."');
+    expect(b).toContain('"I would welcome a conversation about how I can help."');
   });
   it('3. a run of 8 or more words matching the CV counts as copied', () => {
     const cv = 'Built a fraud scoring service in Go that handled two million card payments every day';
@@ -299,9 +299,9 @@ describe('cover letter slots', () => {
     const parts = { name: 'Candidate', contact: 'Dublin | phone | email', greeting: 'Dear Hiring Team,', story: '', role: 'Full-stack Engineer (Data)', company: 'Acme', results: [], rightToWork: '', notice: '', signOff: 'Kind regards,' };
     const short = { ...parts, role: shortTitle(parts.role) };
     expect(letterBody(short)[0]).toBe('I am applying for the Full-stack Engineer role at Acme.');
-    expect(letterBody(short).at(-1)).toBe('I am available for a call whenever suits you.');
+    expect(letterBody(short).at(-1)).toBe('I would welcome a conversation about how I can help.');
     expect(assembleLetter(parts).split('\n').slice(0, 3)).toEqual(['Candidate', 'Full-stack Engineer', 'Dublin | phone | email']);
-    expect(letterBody({ ...short, company: 'FinTech', companyFact: 'FinTech builds tools for retail customers.' })).toEqual(['I am applying for the Full-stack Engineer role.', 'I am available for a call whenever suits you.']);
+    expect(letterBody({ ...short, company: 'FinTech', companyFact: 'FinTech builds tools for retail customers.' })).toEqual(['I am applying for the Full-stack Engineer role.', 'I would welcome a conversation about how I can help.']);
   });
   it('does not request company facts for recruiter stand-ins', async () => {
     const prompts: string[] = [];

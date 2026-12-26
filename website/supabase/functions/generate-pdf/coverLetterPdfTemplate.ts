@@ -1,62 +1,44 @@
-import { PDFDocument, PDFFont, PDFPage, rgb, setWordSpacing } from "https://esm.sh/pdf-lib@1.17.1";
+import { PDFDocument, PDFFont, PDFPage, rgb } from "https://esm.sh/pdf-lib@1.17.1";
 import { formatContactPhone } from "../_shared/contactPhone.ts";
 import { sanitizeText } from "./documentIntegrity.ts";
-import { LETTER_CLOSING, LETTER_TEMPLATE, coverLetterBodyParagraphs, justifiedWordSpacing } from "./templateRules.ts";
+import { LETTER_CLOSING, LETTER_TEMPLATE, coverLetterBodyParagraphs } from "./templateRules.ts";
+import { signatureDimensions, type CoverLetterStyle } from "./coverLetterStyle.ts";
+import { letterTargetNames, normaliseLetterTargets } from "../_shared/coverLetter.ts";
 
 export interface LetterPdfData {
-  personalInfo: { name: string; contact: { phone?: string; email?: string } };
+  personalInfo: { name: string; contact: { location?: string; phone?: string; email?: string; linkedin?: string } };
   company?: string;
   paragraphs: string[];
   greeting?: string;
+  signOff?: string;
+  style?: CoverLetterStyle;
+  jobTitle?: string;
+  posting?: string;
 }
 
-export function renderAtsCoverLetter(
+export function letterContactLine(contact: LetterPdfData["personalInfo"]["contact"]): string {
+  return [contact.location, formatContactPhone(contact.phone || ""), contact.email, contact.linkedin]
+    .map((item) => sanitizeText(String(item || "")).trim()).filter(Boolean).join(" · ");
+}
+
+export async function renderAtsCoverLetter(
   pdfDoc: PDFDocument,
   fonts: { regular: PDFFont; bold: PDFFont; italic: PDFFont },
   data: LetterPdfData,
-): PDFPage[] {
+): Promise<PDFPage[]> {
   const C = LETTER_TEMPLATE;
-  const page = pdfDoc.addPage([C.pageWidth, C.pageHeight]);
   const width = C.pageWidth - C.margin * 2;
   const nameColour = rgb(...C.nameColour);
   const contactColour = rgb(...C.contactColour);
   const bodyColour = rgb(...C.bodyColour);
-  let y = C.pageHeight - C.margin - C.nameSize;
   const name = sanitizeText(data.personalInfo.name);
-
-  page.drawText(name, { x: C.margin, y, size: C.nameSize, font: fonts.bold, color: nameColour });
-  y -= 31;
-  page.drawText("P:", { x: C.margin, y, size: C.bodySize, font: fonts.bold, color: contactColour });
-  page.drawText(formatContactPhone(data.personalInfo.contact.phone || ""), {
-    x: C.margin + 18, y, size: C.bodySize, font: fonts.regular, color: contactColour,
-  });
-  y -= C.lineHeight;
-  page.drawText("E:", { x: C.margin, y, size: C.bodySize, font: fonts.bold, color: contactColour });
-  page.drawText(sanitizeText(data.personalInfo.contact.email || ""), {
-    x: C.margin + 18, y, size: C.bodySize, font: fonts.regular, color: contactColour,
-  });
-  y -= 20;
-  page.drawLine({
-    start: { x: C.margin, y },
-    end: { x: C.margin + width, y },
-    thickness: 0.6,
-    color: rgb(...C.ruleColour),
-  });
-  y -= 22;
-  const date = new Date().toLocaleDateString("en-GB", { year: "numeric", month: "long", day: "numeric" });
-  page.drawText(date, { x: C.margin, y, size: C.bodySize, font: fonts.regular, color: contactColour });
-  y -= 27;
-  const greeting = data.greeting || (data.company ? `Dear ${sanitizeText(data.company)} team,` : "Dear Hiring Manager,");
-  page.drawText(greeting, { x: C.margin, y, size: C.bodySize, font: fonts.regular, color: bodyColour });
-  y -= 24;
-
-  const wrap = (text: string, availableWidth = width): string[] => {
+  const wrap = (text: string): string[] => {
     const words = sanitizeText(text).split(/\s+/).filter(Boolean);
     const lines: string[] = [];
     let current = "";
     for (const word of words) {
       const candidate = current ? `${current} ${word}` : word;
-      if (current && fonts.regular.widthOfTextAtSize(candidate, C.bodySize) > availableWidth) {
+      if (current && fonts.regular.widthOfTextAtSize(candidate, C.bodySize) > width) {
         lines.push(current);
         current = word;
       } else current = candidate;
@@ -64,36 +46,60 @@ export function renderAtsCoverLetter(
     if (current) lines.push(current);
     return lines;
   };
-
-  const drawSpaced = (text: string, spacing: number, font = fonts.regular, x = C.margin) => {
-    page.pushOperators(setWordSpacing(spacing));
-    page.drawText(text, { x, y, size: C.bodySize, font, color: bodyColour });
-    page.pushOperators(setWordSpacing(0));
-  };
-
-  for (const paragraph of coverLetterBodyParagraphs(data.paragraphs, name)) {
-    const items = /^\s*[-•]\s/m.test(paragraph) ? paragraph.split(/\n(?=\s*[-•]\s)/) : [paragraph];
-    for (const item of items) {
-      const bullet = /^\s*[-•]\s/.test(item);
-      const indent = bullet ? 12 : 0;
-      const lines = wrap(item.replace(/^\s*[-•]\s+/, ''), width - indent);
-      if (bullet) page.drawCircle({ x: C.margin + 3, y: y + 3, size: 1.7, color: bodyColour });
-      lines.forEach((line, index) => {
-        const last = index === lines.length - 1;
-        const spacing = last ? 0 : justifiedWordSpacing(line, fonts.regular.widthOfTextAtSize(line, C.bodySize), width - indent);
-        drawSpaced(line, spacing, fonts.regular, C.margin + indent);
-        y -= C.lineHeight;
-      });
-      if (bullet) y -= 4;
-    }
-    y -= 8;
+  const target = letterTargetNames(data.jobTitle || "", data.company || "", data.posting || "");
+  const clean = (text: string) => normaliseLetterTargets(text, data.jobTitle || "", data.company || "", data.posting || "");
+  const body = coverLetterBodyParagraphs(data.paragraphs.map(clean), name);
+  if (body.length) body[body.length - 1] += ` ${LETTER_CLOSING}`;
+  else body.push(LETTER_CLOSING);
+  const rows = body.map(wrap);
+  const savedSignOff = data.paragraphs.join("\n").match(/^(?:sincerely|yours sincerely|yours faithfully|kind regards|best regards|regards)[^\n]*$/im)?.[0];
+  const signOff = sanitizeText(data.signOff || savedSignOff || "Sincerely,");
+  let image;
+  let dimensions = { width: 0, height: 0 };
+  if (data.style?.signature) {
+    const bytes = Uint8Array.from(atob(data.style.signature.png), (c) => c.charCodeAt(0));
+    image = await pdfDoc.embedPng(bytes);
+    const inches = signatureDimensions({ ...data.style.signature, w: image.width, h: image.height });
+    dimensions = { width: inches.width * 72, height: inches.height * 72 };
   }
+  const top = C.pageHeight - C.margin - C.nameSize;
+  const bodyTop = top - 22 - 20 - 22 - 27 - 24;
+  const lineCount = rows.reduce((count, lines) => count + lines.length, 0);
+  const ending = 24 + 24 + (image ? 9 + dimensions.height : 0);
+  const fit = [{ lead: C.lineHeight, gap: 8 }, { lead: 15, gap: 6 }, { lead: 14, gap: 4 }, { lead: 13.2, gap: 2 }]
+    .find(({ lead, gap }) => bodyTop - lineCount * lead - rows.length * gap - ending >= C.margin);
+  if (!fit) throw new Error("The cover letter is too long for one page at 11pt. Shorten the letter before exporting.");
 
+  const page = pdfDoc.addPage([C.pageWidth, C.pageHeight]);
+  let y = top;
+  page.drawText(name, { x: C.margin, y, size: C.nameSize, font: fonts.bold, color: nameColour });
+  y -= 22;
+  const contact = letterContactLine(data.personalInfo.contact);
+  const contactWidth = fonts.regular.widthOfTextAtSize(contact, C.contactSize);
+  const contactSize = contactWidth > width ? C.contactSize * width / contactWidth : C.contactSize;
+  if (contact) page.drawText(contact, { x: C.margin, y, size: contactSize, font: fonts.regular, color: contactColour });
+  y -= 20;
+  page.drawLine({ start: { x: C.margin, y }, end: { x: C.margin + width, y }, thickness: 0.6, color: rgb(...C.ruleColour) });
+  y -= 22;
+  const date = new Date().toLocaleDateString("en-GB", { year: "numeric", month: "long", day: "numeric" });
+  page.drawText(date, { x: C.margin, y, size: C.bodySize, font: fonts.regular, color: contactColour });
+  y -= 27;
+  page.drawText(sanitizeText(clean(data.greeting || (target.company ? `Dear ${target.company} team,` : "Dear Hiring Manager,"))), { x: C.margin, y, size: C.bodySize, font: fonts.regular, color: bodyColour });
+  y -= 24;
+  const draw = (text: string) => page.drawText(text, { x: C.margin, y, size: C.bodySize, font: fonts.regular, color: bodyColour });
+  for (const lines of rows) {
+    for (const line of lines) { draw(line); y -= fit.lead; }
+    y -= fit.gap;
+  }
   y -= 8;
-  drawSpaced(LETTER_CLOSING, 0);
+  draw(signOff);
   y -= 24;
-  drawSpaced("Sincerely,", 0);
-  y -= 24;
-  drawSpaced(name, 0, fonts.bold);
+  draw(name);
+  if (image && data.style?.signature) {
+    y -= 9 + dimensions.height;
+    const align = data.style.signature.align;
+    const x = align === "right" ? C.margin + width - dimensions.width : align === "center" ? C.margin + (width - dimensions.width) / 2 : C.margin;
+    page.drawImage(image, { x, y, ...dimensions });
+  }
   return [page];
 }

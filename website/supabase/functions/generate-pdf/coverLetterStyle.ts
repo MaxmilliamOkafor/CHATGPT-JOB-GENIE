@@ -9,7 +9,8 @@ export function parseCoverLetterStyle(raw: unknown): CoverLetterStyle {
   const s = o.signature && typeof o.signature === "object" ? o.signature as Record<string, unknown> : {};
   const png = typeof s.png === "string" ? s.png : "";
   const w = Number(s.w), h = Number(s.h);
-  const valid = png.length < 8_000_000 && /^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(png) && Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0;
+  const userImage = /^(?:draw|drawn|upload|uploaded)$/.test(String(s.source || o.mode || ""));
+  const valid = userImage && png.length < 8_000_000 && /^iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(png) && Number.isFinite(w) && w > 0 && Number.isFinite(h) && h > 0;
   return {
     template: o.template === "classic" ? "classic" : "block",
     accent: typeof o.accent === "string" && /^#[0-9a-f]{6}$/i.test(o.accent) ? o.accent.slice(1) : "1F4E79",

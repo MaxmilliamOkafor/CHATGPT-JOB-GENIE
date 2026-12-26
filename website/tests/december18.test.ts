@@ -124,7 +124,8 @@ describe('18 Dec: every ad, first scan', () => {
       const letter = toolCasing(letterFloor18(grounded.letter, out.cv, ad).letter);
       expect(wordCount(letter)).toBeGreaterThanOrEqual(180);
       expect(wordCount(letter)).toBeLessThanOrEqual(300);
-      const sentences = letterEmployerSentences(letter, out.cv);
+      const diagnosticLetter = letter.replace(/In my current role(?: at ([^,]+))?, I /g, (_, employer) => `At ${employer || cvRoles[0].company}, I `).replace(/Previously, at /g, "At ");
+      const sentences = letterEmployerSentences(diagnosticLetter, out.cv);
       expect(sentences.length).toBeGreaterThanOrEqual(1);
       for (const s of sentences) expect({ sentence: s.sentence, quoted: s.quoted }).toEqual({ sentence: s.sentence, quoted: true });
       expect(letter).not.toMatch(/\bAt [A-Z][A-Za-z ]+, I also\b/);

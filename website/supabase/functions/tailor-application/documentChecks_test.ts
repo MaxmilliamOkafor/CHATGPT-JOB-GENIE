@@ -35,8 +35,8 @@ test('4: no why means no company paragraph, even for taglines', () => {
  const body = letterBody({...parts,companyFact:'Elite Technology builds client reporting systems.',why:'My reporting rebuild removed the manual work for clients.'}); ok(body.join(' ').includes('My reporting rebuild'));
 });
 test('5: closing omits role; ordinary opening names it once', () => {
- const body=letterBody(parts).join(' '); ok(body.endsWith('I am available for a call whenever suits you.')); equal(body.match(/Consultant/g)?.length,1);
- equal(letterBody({...parts,role:''}).at(-1),'I am available for a call whenever suits you.');
+ const body=letterBody(parts).join(' '); ok(body.endsWith('I would welcome a conversation about how I can help.')); equal(body.match(/Consultant/g)?.length,1);
+ equal(letterBody({...parts,role:''}).at(-1),'I would welcome a conversation about how I can help.');
 });
 test('6: action fragments gain a subject; existing subjects stay', () => {
  equal(sentenceSubjects('Mentored two junior engineers.'),'I mentored two junior engineers.'); equal(sentenceSubjects('I mentored two junior engineers.'),'I mentored two junior engineers.');

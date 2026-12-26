@@ -53,7 +53,7 @@ import { enforceEducationSection } from "../_shared/resumeSections.ts";
 import { finalLetterChecks, bodyWords, buildSlotLetter, isStandInCompany, profileBullets, profileTextOf, rightToWorkSentence, shortTitle } from "./letterSlots.ts";
 import { criteriaTerms, extractCriteria, isStepDown, profileYearsSpan, runScreenerPasses, secondPassNote, screenerSystemPrompt, screenerUserPrompt, ScreenerCriterion } from "./review.ts";
 import { letterSignOff, letterToolList, protectedSentences, withProtected, applySignOff, dropSentences, employerToolSentences, enforceLetterRightToWork, findFragments, applyBulletRewrites, applyLetterDate, bulletLimits, bulletRewritePrompt, dropClaimSentences, enforceBulletCounts, shapeCoverLetter, findCopiedSentences, letterRewordPrompt, acceptLetterRewording, findBadBullets, formatSkillsSection, markContractRoles, stripLetterBanned, stripSummaryFiller, applyRightToWork, checkCoverLetter, coverLetterBlock, coverLetterShapeBlock, cvContentBlock, fixGreeting, humanWordingBlock, restoreRoleHeadings, rightToWorkStatement, letterRightToWorkSentence, wordCount, isNotAJobTitle, originalCvText, originalRoles, protectedKeywords, protectionBlock, restoreProtected, stripDashes, stripInvisible } from "./guards.ts";
-import { buildEvidenceLetter, chooseHeadline, enforceCoverLetterOriginality, isEmployerNameLine } from "../_shared/coverLetter.ts";
+import { buildEvidenceLetter, normaliseLetterClosing, chooseHeadline, enforceCoverLetterOriginality, isEmployerNameLine } from "../_shared/coverLetter.ts";
 import { plainCvBullets, polishTailoredDocuments } from "./guards.ts";
 import { stripNonRequirementSections, rolePostingText } from "../_shared/postingRequirements.ts";
 import { filterJobKeywords, filterJobKeywordLists } from "../_shared/keywordChecks.ts";
@@ -4852,7 +4852,7 @@ ${
       candidateName,
       posting: originalDescription,
       requirements: topRequirements.length >= 2 ? topRequirements : jdKeywords.allKeywords.filter(handsOnTerm).slice(0, 3),
-      roles: letterRoles,
+      roles: userProfile.professionalExperience || [],
       profileText: profileTextOf(userProfile),
       rightToWork: letterRightToWorkSentence(userProfile.citizenship || "", userProfile.workAuthorizedCountries || [], location || ""),
     });
@@ -4869,9 +4869,9 @@ ${
       const rightOnly = onlyJobRightToWork(grounded.letter, letterRight);
       // 18 Dec: a short letter gains one more result from a CV bullet of a
       // role it has not used; tools keep their own casing.
-      const floor = letterFloor18(december11Prose(rightOnly.text), result.tailoredResume || "", description);
+      const floor = evidenceLetter ? { letter: december11Prose(rightOnly.text), added: [] as string[] } : letterFloor18(december11Prose(rightOnly.text), result.tailoredResume || "", description);
       if (floor.added.length) console.log(`[LETTER 18 DEC] added ${floor.added.length} grounded sentence(s)`);
-      result.tailoredCoverLetter = toolCasing(removeMonetaryClaims(floor.letter));
+      result.tailoredCoverLetter = normaliseLetterClosing(toolCasing(removeMonetaryClaims(floor.letter)));
       result.letterAdded = floor.added.length;
       result.letterGrounding = { dropped: grounded.dropped.length, strengthened: grounded.strengthened, rightToWork: letterRight, rightToWorkRemoved: rightOnly.removed.length };
       if (grounded.dropped.length || rightOnly.removed.length) console.log(`[LETTER 14 DEC] generic or unsupported sentences removed: ${grounded.dropped.length}; right-to-work sentences removed: ${rightOnly.removed.length}`);
@@ -5247,6 +5247,7 @@ ${
         phone: userProfile.phone,
         jobTitle,
         company,
+        posting: originalDescription,
       };
 
       const generatePdf = async (payload: any): Promise<{ pdf: string | null; fileName: string }> => {

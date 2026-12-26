@@ -516,7 +516,7 @@ export function coverLetterShapeBlock(contactName: string, noticePeriod: string,
 - Paragraph 1: ${story ? `this opening story word for word, never reworded: "${story}". Then one sentence naming the role and the company.` : "the role name and the candidate's single strongest result that matches the job's top requirement, in one or two sentences."}
 - Paragraph 2: two results that match the job's top two requirements, with their numbers, told in different words from the CV bullets.
 - Paragraph 3: one specific fact about the company taken from the job description, and why it matters to the candidate. Never invent a company fact.
-- Paragraph 4: ${facts.length ? `${facts.join("; ")}, stated only as given, ` : "no right to work or notice period (none recorded, so leave them out completely), "}then "I am available for a call whenever suits you."
+- Paragraph 4: ${facts.length ? `${facts.join("; ")}, stated only as given, ` : "no right to work or notice period (none recorded, so leave them out completely), "}then "I would welcome a conversation about how I can help."
 - Never copy a CV bullet into the letter. No run of 8 or more words may match the tailored CV.
 - Only state a right to work when given above. Never write "authorized to work in the United States" unless it is given above.
 - Only name a tool at an employer when the profile's experience for that employer names it.

@@ -131,13 +131,13 @@ describe("evidence-ranked letter", () => {
         ] },
       ],
     });
-    expect(letter).toContain("I am applying for the Staff Security Engineer role at Paddle because it centres on Okta, SentinelOne and incident response.");
-    expect(letter).toContain("At Meta, I built Okta");
+    expect(letter).toContain("I am applying for the Staff Security Engineer role at Paddle. It centres on Okta, SentinelOne and incident response, the work I do at Meta.");
+    expect(letter).toContain("In my current role, I built Okta");
     expect(letter).toContain("Previously, at Accenture, I delivered incident response");
     expect(letter).not.toContain("pre-sales");
-    expect(letter).toContain("With hands-on experience in Okta, SentinelOne and incident response");
+    expect(letter).not.toContain("With hands-on experience");
     expect(letter.endsWith("Sincerely,\n\nMax Okafor")).toBe(true);
-    expect(letter).toContain("I would welcome the opportunity to discuss how I can contribute.");
+    expect(letter).toContain("I would welcome a conversation about how I can help.");
     const words = letter.split(/\s+/).filter(Boolean).length;
     expect(words).toBeGreaterThanOrEqual(150);
     expect(words).toBeLessThanOrEqual(280);
@@ -148,7 +148,7 @@ describe("PDF template rules", () => {
   it("keeps the exact measurements and colours", () => {
     expect(CV_TEMPLATE).toMatchObject({ pageWidth: 595, pageHeight: 842, left: 15, right: 581, nameSize: 22.5, contactSize: 9, sectionSize: 13.5, bodySize: 10.5, lineHeight: 15, bulletX: 45, skillColumns: [15, 208, 400] });
     expect(CV_TEMPLATE.text).toEqual([0.180, 0.239, 0.314]);
-    expect(LETTER_TEMPLATE).toMatchObject({ margin: 28.35, nameSize: 24, bodySize: 11, lineHeight: 16 });
+    expect(LETTER_TEMPLATE).toMatchObject({ margin: 28.35, nameSize: 20, contactSize: 9.5, bodySize: 11, lineHeight: 16 });
   });
   it("formats role dates", () => {
     expect(formatExperienceDates("January 2023 - Present")).toBe("Jan 2023 \u2013 Present");

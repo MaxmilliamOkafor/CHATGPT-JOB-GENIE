@@ -107,12 +107,14 @@ describe('ABBYY evidence-led summary and letter', () => {
     });
     const opener = letter.split('\n\n')[1];
     expect(opener).toBe('I am applying for the Sr. Manager, Treasury role at ABBYY because it builds on the credit risk and regulatory reporting work I did at Citi.');
-    expect(letter).toContain('At Citi, I rebuilt the credit risk reporting suite');
+    expect(letter).toContain('Previously, at Citi, I rebuilt the credit risk reporting suite');
     expect(letter).toContain('IFRS 9');
     expect(letter).not.toContain('At Meta');
     expect(letter).not.toContain('matches the work I do best');
     expect(letter).not.toContain('hands-on experience in machine learning');
-    expect(letter.split(/\s+/).filter(Boolean).length).toBeGreaterThanOrEqual(180);
+    // Only three finance bullets are saved in this fixture: never pad with a new reason.
+    expect(letter.split(/\s+/).filter(Boolean).length).toBe(152);
+    expect(letter).not.toContain('This work combined');
     expect(letter.endsWith('Sincerely,\n\nMaxmilliam Okafor')).toBe(true);
   });
 });
