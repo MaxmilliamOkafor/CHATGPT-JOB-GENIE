@@ -1436,7 +1436,7 @@
     if (/^(?:your |home |current |postal |mailing )?address\b/.test(l) && !/line|street|e ?mail|2\b|1\b/.test(l)) {
       // The form asks the city and postcode in boxes of their own (JazzHR,
       // live 24 Dec 2026): the street alone goes here.
-      const street = String(P.address_line1 || P.address1 || P.address || '').trim();
+      const street = _streetAlone(P, o);
       if (o.cityAskedApart && street) return street;
       const parts = [P.address_line1 || P.address1 || P.address, P.city, P.postal_code || P.zip_code || P.zip, _country(P)]
         .map((x) => String(x || '').trim()).filter(Boolean);
@@ -1448,7 +1448,7 @@
     }
     if (/address\s*(?:line)?\s*2|\bline 2\b|apartment|apt\b|suite|\bunit\b|\bflat\b|address 2/.test(l) && !/e ?mail/.test(l)) return P.address_line2 || P.address2 || P.addressLine2 || '';
     if (/address\s*(?:line)?\s*1|street address|\bstreet\b|address 1/.test(l) && !/e ?mail/.test(l)) {
-      const a = String(P.address_line1 || P.address1 || P.address || '').trim();
+      const a = _streetAlone(P, o);
       return a && a.toLowerCase() !== String(_country(P)).toLowerCase() && !ISO2_NAMES[a.toUpperCase()] ? a : '';
     }
     if (/\b(state|province|region|county)\b|^administrative area$/.test(l)
@@ -1457,7 +1457,7 @@
       // "Dublin, IE" is a place, not a county: the county alone. An Irish
       // address has a county and no province (Oracle asks both, Dell).
       const st = String(P.state || '').replace(/,\s*[A-Z]{2,3}\s*$/, '').trim();
-      if (/\bprovince\b/.test(l) && !/county|state/.test(l) && /^ireland$/i.test(String(_country(P) || ''))) return '';
+      if (/\bprovince\b/.test(l) && !/county|state/.test(l) && /^ireland$/i.test(String(_country(P) || ''))) return o.provinceAlone ? _irishProvince(st) : '';
       return st;
     }
     // ORACLE CLOUD: the postcode in your profile (Eircode/postcode on the
@@ -1602,6 +1602,8 @@
     }
     if (/relocat|willing to move/.test(l)) return DEFAULTS.relocation;
     if (/remote|work from home|hybrid|on.?site/.test(l)) return DEFAULTS.remote;
+    // "Please share your availability conflicts" is about holidays, not notice.
+    if (/\b(?:conflicts?|clash(?:es)?)\b/.test(l) && !/notice/.test(l)) return '';
     if (/notice.?period|how soon|when can you start|available .*start|start.?date|availab/.test(l)) {
       return P.notice_period || DEFAULTS.availability;
     }
@@ -1886,7 +1888,23 @@
       if (!RANGE_OK_Q.test(t) || RANGE_NOT.test(t) || !/\b(range|salary|compensation|pay|rate|base)\b/.test(t)) return false;
       return localCurrency(place(P)) === 'USD' || payRanges(question).length > 0;
     }
-    return { RATES, PER_YEAR, US_SALARY, currencyIn, unitIn, localCurrency, payRanges, postedRange, jobPayOnPage, forQuestion, currencyFor, rangeOk, CURRENCY_Q, UNIT_Q, norm };
+    // The ad's own yearly pay, in its currency, against the pay you ask for.
+    function adReaches(P) {
+      const me = own(P);
+      const text = String((P && P._jobText) || '');
+      if (!me || !text) return false;
+      const re = /(£|€)\s?(\d{2,3}(?:,\d{3})|\d{2,3}(?=\s?k))\s?(k)?\s*(?:-|–|—|to)\s*(?:£|€)?\s?(\d{2,3}(?:,\d{3})|\d{2,3}(?=\s?k))\s?(k)?/gi;
+      let m;
+      while ((m = re.exec(text))) {
+        const hi = Number(m[4].replace(/,/g, '')) * (m[5] ? 1000 : 1), code = m[1] === '£' ? 'GBP' : 'EUR';
+        if (hi < 20000 || hi > 1000000) continue;
+        const mine = me.amount * PER_YEAR[me.unit];
+        const want = code === me.code ? mine : (RATES[code] && RATES[me.code] ? mine / RATES[me.code] * RATES[code] : 0);
+        return !!want && hi >= want;
+      }
+      return false;
+    }
+    return { adReaches, RATES, PER_YEAR, US_SALARY, currencyIn, unitIn, localCurrency, payRanges, postedRange, jobPayOnPage, forQuestion, currencyFor, rangeOk, CURRENCY_Q, UNIT_Q, norm };
   })();
 
   /** The text a pay box gets, '' when no figure is saved. */
@@ -1912,6 +1930,29 @@
    * have done? Only the first kind can be answered from prose the user
    * has already written.
    */
+  // "21 Mount Andrew Crescent, Lucan" beside a City box holding "Lucan"
+  // (BambooHR, JazzHR and Paylocity, 26 Dec 2026): the street alone.
+  function _streetAlone(P, o) {
+    const a = String(P.address_line1 || P.address1 || P.address || '').trim();
+    const city = String(P.city || '').trim();
+    if (!o || !o.cityAskedApart || !city || !a.includes(',')) return a;
+    const parts = a.split(/\s*,\s*/);
+    while (parts.length > 1 && _lower(parts[parts.length - 1]) === _lower(city)) parts.pop();
+    return parts.join(', ');
+  }
+
+  // The province an Irish county is in: BambooHR requires "Province" and has
+  // no county box (DOCOsoft, 26 Dec 2026, left empty for you).
+  const _IE_PROVINCE = { leinster: 'carlow dublin kildare kilkenny laois longford louth meath offaly westmeath wexford wicklow',
+    munster: 'clare cork kerry limerick tipperary waterford', connacht: 'galway leitrim mayo roscommon sligo', ulster: 'cavan donegal monaghan' };
+  function _irishProvince(county) {
+    const c = _norm(county).replace(/\b(?:co|county)\b/g, '').trim();
+    if (!c) return '';
+    if (_IE_PROVINCE[c]) return c.charAt(0).toUpperCase() + c.slice(1);
+    const hit = Object.keys(_IE_PROVINCE).find((k) => _IE_PROVINCE[k].split(' ').indexOf(c) !== -1);
+    return hit ? hit.charAt(0).toUpperCase() + hit.slice(1) : '';
+  }
+
   function _isMotivationQuestion(l) {
     // Naming a specific skill or tool makes it a claim, not a motivation.
     if (_skillSubject(l)) return false;
@@ -2381,6 +2422,13 @@
     // your employment with Analog Devices?": No (your notice period is
     // answered where it is asked).
     if (/\b(?:commitments?|obligations?)\b.{0,30}\b(?:another|other|any other|a different) (?:organi[sz]ation|company|employer)\b.{0,60}\b(?:affect|impact|interfere|conflict|limit)/.test(l)) return _pref(P.other_commitments, 'No');
+    // "Do you have any planned holidays, travel, or other commitments over the
+    // next 6 weeks that might clash with interview scheduling?" (Zinc on
+    // Pinpoint, 26 Dec 2026) was answered Yes. No unless you said otherwise.
+    if (/^(?:do|will|did) you have\b/.test(l) && /\b(?:holidays?|vacations?|travel|leave|commitments?|time off|trips?)\b.{0,140}\b(?:clash|conflict|interfere|affect|impact|prevent)/.test(l)) return _pref(P.planned_time_off, 'No');
+    // "Are you happy with the salary for this role?": Yes when the ad's own
+    // range reaches the pay you ask for; otherwise the question is yours.
+    if (/\b(?:happy|ok|okay|comfortable|satisfied|content)\b.{0,30}\b(?:with|about)\b.{0,40}\b(?:salary|compensation|pay|package|remuneration)\b/.test(l) && _PAY.adReaches(P)) return 'Yes';
     // A remote job's basics: "Do you have consistent internet access?",
     // "…access to power/electricity?", "…phone/mobile/cellular access"
     // (JumpCloud on Lever, 24 Dec 2026, all left blank). Yes, unless your
@@ -2691,7 +2739,7 @@
     const goes = _namesOtherPlace(question, P) || jobElsewhere ? _pref(P.willing_to_relocate, '') : (located ? 'Yes' : '');
     if (/commut|travel to (?:the )?(?:office|site)|report to (?:the )?office/.test(l)) return _pref(P.willing_to_commute, goes);
     if (/relocat|willing to move/.test(l)) return _pref(P.willing_to_relocate, '');
-    if (/remote|work from home|hybrid|on ?site|in ?office|in person|(?:in|from|at) (?:the|our) office|\bwork from (?:our|out|the|your) (?:\w+ ){1,3}offices?\b/.test(l)) {
+    if (/remote|work from home|hybrid|on ?site|in ?office|in person|(?:in|from|at|into|to) (?:the|our) office|\bwork from (?:our|out|the|your) (?:\w+ ){1,3}offices?\b/.test(l)) {
       if (/remote|work from home/.test(l) && !/hybrid|on ?site|in ?office|in person/.test(l)) return _pref(P.open_to_remote, 'Yes');
       return _pref(P.open_to_onsite, goes);
     }
@@ -4295,11 +4343,37 @@
       }
       if (!row) { setValue(input, ''); input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); input.blur(); return 0; }
       for (const type of ['mousedown', 'mouseup', 'click']) row.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
-      await wait(300);
+      const boxes = () => Array.prototype.map.call(doc.querySelectorAll('input[id^="public-site-address-"]'), (x) => x.id).join();
+      const before = boxes();
+      for (let i = 0; i < 10 && boxes() === before; i++) await wait(120);
       return _lower(shownNow()) === _lower(want) ? 1 : 0;
     };
     let n = await pick('country', String(_country(P) || P.country || '').trim());
     if (/^united states/i.test(String(_country(P) || P.country || ''))) n += await pick('us-state', String(P.state || '').trim());
+    return n;
+  }
+
+  // "Type a skill and press enter" (Paylocity, 26 Dec 2026, live): the list was
+  // typed as one text that never became a skill. One at a time, each with
+  // Enter: this job's CV skills first, else those on your profile.
+  function _skillTags(scope, profile) {
+    const boxes = Array.prototype.filter.call(scope.querySelectorAll('.react-tagsinput-input'), (e) => /\bskills?\b/i.test(String(e.placeholder || '') + ' ' + String(e.id || '')));
+    if (!boxes.length) return 0;
+    const row = (/^SKILLS\s*\n+([^\n]+)/m.exec(String((profile && profile._docText) || '')) || [])[1] || '';
+    const fromCv = row.replace(/^[^,:]{2,40}:\s*/, '').split(/\s*,\s*/).map((x) => x.trim()).filter((x) => x && x.length < 40);
+    const names = (fromCv.length > 3 ? fromCv : _skillNames((profile && profile.skills) || [])).slice(0, 12);
+    let n = 0;
+    for (const el of boxes) {
+      const box = el.closest('.react-tagsinput');
+      const have = () => (box ? box.querySelectorAll('.react-tagsinput-tag').length : 0);
+      if (have() || !names.length) continue;
+      for (const name of names) {
+        setValue(el, name);
+        for (const type of ['keydown', 'keyup']) el.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      }
+      if (have()) n++;
+      setValue(el, '');
+    }
     return n;
   }
 
@@ -4394,6 +4468,11 @@
     let answerable = 0;
     let lastSelectAt = 0;
 
+    // The country first: Paylocity then draws new address boxes ("Locality",
+    // "Administrative Area"), and a list made before held the old ones
+    // (Post Acute Analytics, 26 Dec 2026, live: three required boxes empty).
+    try { filled += await _paylocityAddress(scope, profile); } catch (e) {}
+
     // PHONE LAST (3 Dec). Greenhouse's form (Tigera, live) checks the phone
     // against its Country picker: typed while Country was still empty, the
     // number was flagged "Phone is required" and Country "Select a
@@ -4463,13 +4542,14 @@
     if (hasCountryCodeField) o.hasCountryCodeField = true;
     {
       const named = (re) => controls.some((el) => { try { return re.test(_clean(labelFor(el))) && isVisible(el); } catch (e) { return false; } });
-      if (named(/^(?:city|town|town ?\/ ?city)$/i) && named(/^(?:post(?:al)?(?: ?code)?|zip(?: ?code)?|eircode)\b/i)) o.cityAskedApart = true;
+      if (named(/^\W*province\W*$/i) && !named(/\bcounty\b/i)) o.provinceAlone = true;
+      if (named(/^\W*(?:city|town|town ?\/ ?city|locality)\W*$/i) && named(/^(?:post(?:al)?(?: ?code)?|zip(?: ?code)?|eircode)\b/i)) o.cityAskedApart = true;
       if (named(/^\W*(?:last ?name|surname|family ?name)\W*$/i) && !named(/^\W*(?:first|given) ?name\W*$|^\W*forename/i)) o.surnameAskedApart = true;
     }
     try { if (/(^|\.)paylocity\.com$/i.test(location.hostname)) o.compactPhone = true; } catch (e) {}
 
-    try { filled += await _paylocityAddress(scope, profile); } catch (e) {}
     try { filled += _paylocityHistory(scope, profile); } catch (e) {}
+    try { filled += _skillTags(scope, profile); } catch (e) {}
     try {
       // "Have you worked with us before?": who "us" is, from the tab.
       if (/(^|\.)paylocity\.com$/i.test(location.hostname) && profile && !profile._company) {
@@ -4507,6 +4587,7 @@
         if (_pastEmployerDetail(el, label)) continue;
         if (_historyEntry(el)) continue;
         if (_flagOfPhoneBox(el)) continue;
+        if (el.classList.contains('react-tagsinput-input')) continue;   // one entry at a time, above
 
         // A control that only offers Yes and No has to be answered as a
         // QUESTION, not as a field. Asked as a field, "are you able to

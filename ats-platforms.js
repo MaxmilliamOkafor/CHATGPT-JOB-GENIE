@@ -1087,6 +1087,41 @@
     } catch (e) { return none; }
   }
 
+  // THE JOB DECLARED IN THE PAGE'S OWN MARKUP (SAP SuccessFactors career sites:
+  // Ornua and EY, 26 Dec 2026, live). They sit on the employer's address and
+  // carry no JSON: the popup had the title alone, no employer and no place.
+  function fromMicrodata(doc) {
+    const none = { found: false, title: '', company: '', location: '', description: '' };
+    try {
+      const shell = doc.querySelector('[itemtype$="schema.org/JobPosting" i]');
+      if (!shell) return none;
+      const prop = (n) => {
+        const e = shell.querySelector('[itemprop="' + n + '"]');
+        const inner = e && !e.getAttribute('content') && e.querySelector('[itemprop="name"]');
+        const x = inner || e;
+        return x ? String(x.getAttribute('content') || x.textContent || '').replace(/\s+/g, ' ').trim() : '';
+      };
+      const box = shell.querySelector('[itemprop="description"]');
+      const title = prop('title') || prop('name');
+      if (!title || !box) return none;
+      const d = box.cloneNode(true);
+      d.querySelectorAll('script, style').forEach((n) => n.remove());
+      d.querySelectorAll('li').forEach((n) => n.insertBefore(doc.createTextNode('- '), n.firstChild));
+      d.querySelectorAll('p, li, br, div, h1, h2, h3, h4').forEach((n) => n.parentNode && n.parentNode.insertBefore(doc.createTextNode('\n'), n.nextSibling));
+      const description = String(d.textContent || '').replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      // "Dublin, IE, D02 H638" -> "Dublin, Ireland"; "San Jose, CA, US, 95134".
+      const spoken = [prop('addressLocality'), prop('addressRegion'), prop('addressCountry')].filter(Boolean).join(', ') || prop('streetAddress');
+      const parts = spoken.split(/\s*,\s*/).filter(Boolean);
+      let at = -1;
+      parts.forEach((p, i) => { if (i && /^[A-Z]{2}$/.test(p)) at = i; });
+      if (at > 0) {
+        parts.length = at + 1;
+        try { parts[at] = new Intl.DisplayNames(['en'], { type: 'region' }).of(parts[at]) || parts[at]; } catch (e) {}
+      }
+      return { found: true, title, company: prop('hiringOrganization'), location: parts.join(', '), description };
+    } catch (e) { return none; }
+  }
+
   function fromJobPostingLd(doc) {
     const out = { title: '', company: '', location: '', description: '', jobId: '', found: false };
     const d = doc || (typeof document !== 'undefined' ? document : null);
@@ -1409,7 +1444,7 @@
     PLATFORMS, GENERIC, detect, selectorsFor, descriptionPartsFor,
     apiRequestFor, fromApiResponse, autofillCapability,
     allDescriptionSelectors, jobIdFromUrl, list,
-    fromJobPostingLd, fromPaylocityPage, paylocityAdPath, closedBlockFor, looksLikeApplicationForm, linkedinJob,
+    fromJobPostingLd, fromMicrodata, fromPaylocityPage, paylocityAdPath, closedBlockFor, looksLikeApplicationForm, linkedinJob,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.ATSPlatforms;
 })(typeof window !== 'undefined' ? window : globalThis);

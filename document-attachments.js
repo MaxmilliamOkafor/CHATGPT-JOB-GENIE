@@ -174,6 +174,12 @@
     for (const f of beside || []) transfer.items.add(f);
     transfer.items.add(file);
     input.dataset.jgAttachOk = '1';
+    // JazzHR keeps its box folded behind "Attach resume": the CV was in and
+    // the form still read as if nothing was attached (BlueVoyant, 26 Dec 2026).
+    if (input.id === 'resumator-resume-value') {
+      const open = doc.getElementById('resumator-choose-upload');
+      try { if (open && open.getClientRects().length) open.click(); } catch (e) {}
+    }
     input.files = transfer.files;
     // composed: a component's own listener sits outside the shadow root
     // the input lives in (SmartRecruiters' spl-dropzone, 4 Dec 2026).

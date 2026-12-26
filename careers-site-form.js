@@ -44,13 +44,15 @@
   const HOSTED = [
     { files: 'recruiteecdn.com', path: /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/o\/[a-z0-9-]{4,}(?:\/c\/new)?\/?$/i },
     { files: 'teamtailor-cdn.com', path: /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/jobs\/\d{4,}[^/]*(?:\/applications\/new)?\/?$/i },
+    // SAP SuccessFactors: careers.ornua.com/job/<name>/<id>/ (26 Dec 2026).
+    { files: 'successfactors.', path: /^(?:\/[\w-]+)?\/job\/[^/]+\/\d{6,}\/?$/i, markup: true },
   ];
   function adOf(doc, pathname) {
     try {
-      const h = HOSTED.find((x) => x.path.test(String(pathname || '')) && doc.querySelector('script[src*="' + x.files + '"], link[href*="' + x.files + '"]'));
+      const h = HOSTED.find((x) => x.path.test(String(pathname || '')) && doc.querySelector('script[src*="' + x.files + '"], link[href*="' + x.files + '"]' + (x.markup ? ', img[src*="' + x.files + '"]' : '')));
       if (!h) return '';
       const says = Array.from(doc.querySelectorAll('script[type="application/ld+json"]')).some((s) => /"@type"\s*:\s*\[?\s*"JobPosting"/i.test(s.textContent || ''));
-      return says ? h.files : '';
+      return says || (h.markup && doc.querySelector('[itemtype$="schema.org/JobPosting" i]')) ? h.files : '';
     } catch (e) { return ''; }
   }
   window.JGCareersSiteForm = { adOf: adOf, formOf: formOf, SIGN: SIGN, postingPathOf: postingPathOf };

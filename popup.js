@@ -7563,7 +7563,7 @@ class ATSTailor {
       indicator.classList.remove('ready', 'error', 'working', 'success', 'idle');
       indicator.classList.add(type);
     }
-    if (statusText) statusText.textContent = text;
+    if (statusText) { statusText.textContent = text; statusText.title = text; }
   }
 
   async login() {
@@ -7776,6 +7776,20 @@ class ATSTailor {
         } catch (e) {}
       }
 
+      // SUCCESSFACTORS career sites (Ornua, EY, 26 Dec 2026): the employer and
+      // the place are in the page's own job markup.
+      if (fresh && !fresh._fromAd && typeof ATSPlatforms !== 'undefined' && ATSPlatforms.fromMicrodata) {
+        try {
+          const page = await chrome.scripting.executeScript({ target: { tabId: tab.id },
+            func: () => { const e = document.querySelector('[itemtype$="schema.org/JobPosting" i]'); return e ? e.outerHTML.slice(0, 400000) : ''; } });
+          const html = String((page && page[0] && page[0].result) || '');
+          const got = html ? ATSPlatforms.fromMicrodata(new DOMParser().parseFromString(html, 'text/html')) : null;
+          if (got && got.found && got.description.length >= 200) {
+            Object.assign(fresh, { title: got.title, company: got.company || fresh.company, location: got.location || fresh.location, rawLocation: got.location || fresh.location, description: got.description, detectedCompany: got.company || fresh.detectedCompany, _fromAd: true });
+          }
+        } catch (e) {}
+      }
+
       // ORACLE CLOUD (6 Dec 2026, JPMorgan Chase). The page is drawn by
       // script, so read from the page its title was "." and its
       // description the privacy notice: "No job here" on a real posting.
@@ -7884,7 +7898,7 @@ class ATSTailor {
       if (!listedHost && !ATSTailor.looksLikePosting(fresh, tab.url)) {
         this.currentJob = null;
         this.updateJobDisplay();
-        this.setStatus('No job posting found on this page', 'error');
+        this.setStatus('No job found', 'error');
         return false;
       }
 

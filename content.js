@@ -529,6 +529,16 @@ var JD_MAX_CHARS = 20000;
         }
       } catch (e) {}
 
+      // A posting declared in the page's markup (SuccessFactors career sites).
+      try {
+        const AMd = (typeof ATSPlatforms !== 'undefined') ? ATSPlatforms : window.ATSPlatforms;
+        const md = info._via !== 'platform-api' && AMd && AMd.fromMicrodata ? AMd.fromMicrodata(document) : null;
+        if (md && md.found && md.description.length >= 200) {
+          return Object.assign({}, info, { title: md.title, company: md.company || info.company, location: md.location || info.location,
+            rawLocation: md.location || info.rawLocation, description: guardJd(md.description), _via: 'posting-page', _fromAd: true });
+        }
+      } catch (e) {}
+
       // THE POSTING BEHIND A FORM OF ITS OWN (Teamtailor, Holafly, 25 Dec
       // 2026): /jobs/<id>/applications/new shows the questions only, and on
       // the employer's own domain no earlier page was seen. The posting is

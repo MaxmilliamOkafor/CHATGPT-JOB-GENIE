@@ -980,6 +980,7 @@
       // Where the job is, so "Do you require sponsorship?" is answered
       // for that country, not guessed.
       _jobLocation: (o.docs && o.docs.location) || pageLocation(),
+      _jobText: String((o.docs && o.docs.description) || '').slice(0, 60000),
     });
     // THIS JOB'S LETTER, NOT THE ONE SAVED ON YOUR PROFILE (SmartRecruiters,
     // SAP, 4 Dec 2026): "Message to the Hiring Team" got the profile's old

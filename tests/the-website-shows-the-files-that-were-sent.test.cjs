@@ -24,7 +24,7 @@ global.fetch = async (url, init) => {
   calls.push({ method, table, auth: init.headers.Authorization, body });
   const filters = [...u.searchParams].filter(([k]) => !['select', 'limit'].includes(k)).map(([k, v]) => [k, v.replace(/^eq\./, '')]);
   const match = (r) => filters.every(([k, v]) => String(r[k]) === v);
-  const ok = (data, status = 200) => ({ ok: true, status, json: async () => data, text: async () => '' });
+  const ok = (data, status = 200) => ({ ok: true, status, json: async () => data, text: async () => (data == null ? '' : JSON.stringify(data)) });
   if (method === 'GET') return ok(db[table].filter(match).map((r) => ({ id: r.id })));
   if (method === 'POST') { const row = Object.assign({ id: table + (db[table].length + 1) }, body); db[table].push(row); return ok([{ id: row.id }], 201); }
   if (method === 'PATCH') {

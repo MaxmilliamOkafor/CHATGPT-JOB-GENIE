@@ -136,7 +136,9 @@
     // pipeline" is infrastructure; neither is a KPI to report on.
     'KPI': { need: /\bKPIs?\b|key performance indicators?|\b(?:performance|business|success|product|sales|marketing|financial|operational|program(?:me)?|team|customer|growth|revenue|engagement)\s+metrics\b|\b(?:defin|track|report|measur|own|set|agree)\w*\s+(?:\w+\s+){0,3}(?:kpis?|metrics)\b/i,
       reject: /\b[A-Z][a-z]+\s+(?:Cloud\s+)?Metrics\b|\bmetrics\s+(?:pipelines?|ingestion|storage|backends?|databases?|platforms?|collection|scraping|exporters?|endpoints?|stack)\b|\btime[- ]series\b/ },
-    'Go': { siblings: true, need: /\bgolang\b|\bgo\s*(?:lang|routines?|modules?|programming)\b|\bin go\b/i,
+    // "the person who has to press go on everything" (Zinc, 26 Dec 2026): the
+    // language is written with a capital, or in a list of languages.
+    'Go': { siblings: true, bare: /\bgolang\b|\bGo\b|\bGO\b|[,/(]\s*go\b|\bgo\s*[,/)]|\bgo\s*(?:lang|routines?|modules?|programming)\b|\bin go\b/, need: /\bgolang\b|\bgo\s*(?:lang|routines?|modules?|programming)\b|\bin go\b/i,
       reject: /\bgo\s+(?:to|through|live|beyond|above|the extra|out of)\b|\bon the go\b|\bgo-to\b|\bgo home\b|\blet\s+go\b/i },
     // "R&D", "R&S", "C-level", "C-suite" and "Series C" are not the
     // languages (4 Dec 2026, five real postings). `mask` blanks those
@@ -811,10 +813,8 @@
   function resolve(label, statement, known) {
     const rule = AMBIGUOUS[label];
     if (!rule) return label;
-    if (rule.mask) {
-      statement = String(statement).replace(rule.mask, ' ');
-      if (rule.bare && !rule.bare.test(statement)) return null;
-    }
+    if (rule.mask) statement = String(statement).replace(rule.mask, ' ');
+    if (rule.bare && !rule.bare.test(statement)) return null;
     if (rule.reject && rule.reject.test(statement)) return null;
     if (Array.isArray(rule.qualify)) {
       for (const [re, qualified] of rule.qualify) if (re.test(statement)) return qualified;

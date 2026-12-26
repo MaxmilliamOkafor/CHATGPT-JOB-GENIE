@@ -83,6 +83,16 @@
 
   // ---- resolve a human-readable label for a field ----
   function _findLabel(el) {
+    // 0. A choice in a group: the group's question, never its first option
+    // ("Yes" twice in the list on Pinpoint, 26 Dec 2026).
+    if (el.type === 'radio' && el.name) {
+      try {
+        const core = (typeof AutofillCore !== 'undefined' && AutofillCore) || (typeof window !== 'undefined' && window.AutofillCore);
+        const q = core && core.questionFor ? _noSvgText(core.questionFor(el)) : '';
+        const own = core && core.optionTextFor ? _noSvgText(core.optionTextFor(el)) : '';
+        if (q && q !== own && q !== el.name && q !== el.id && !/^(?:yes|no)$/i.test(q)) return q.slice(0, 300);
+      } catch (e) {}
+    }
     // 1. <label for="id">
     if (el.id) {
       const lbl = _rootOf(el).querySelector(`label[for="${CSS.escape(el.id)}"]`);

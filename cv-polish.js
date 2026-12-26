@@ -6588,9 +6588,18 @@ const JF_THEMES = [
   // for each employer;
   // and no keyword left in brackets at the end of a sentence (Huawei:
   // "... for customers (model monitoring).").
-  function openerMatchesStories(letter, cv) {
+  const GO_NAMED = /\bgolang\b|\bG[oO]\b(?!\s+(?:to|above|beyond|through|live|out|the extra|home)\b)|[,/(]\s*go\b|\bgo\s*[,/)]|\bin go\b/;
+  function openerMatchesStories(letter, cv, ad) {
     let l = String(letter || '');
     if (!/^\s*dear\b/im.test(l)) return l;
+    // "press go on everything" does not make a job centre on Go (Zinc on
+    // Pinpoint, 26 Dec 2026): named only when the ad writes the language.
+    if (ad && !GO_NAMED.test(ad)) {
+      l = l.replace(/(\bIt centres on |because it centres on )([^.\n]+?)(, (?:the )?work I\b)/, (m0, a, list, z) => {
+        const keep = list.split(/\s*,\s*|\s+and\s+/).filter((x) => x && !/^go(?:lang)?$/i.test(x));
+        return keep.length ? a + (keep.length > 1 ? keep.slice(0, -1).join(', ') + ' and ' + keep[keep.length - 1] : keep[0]) + z : m0;
+      });
+    }
     const roles = cvRoles(String(cv || '').split('\n')).filter((r) => r.co && r.bullets.length);
     const told = Array.from(new Set(roles.map((r) => r.co))).filter((c, k) => new RegExp('\\bat ' + esc(c) + ',? I\\b', 'i').test(l)
       // "In my current role, I ..." tells about the first employer (Hostaway,
@@ -6649,7 +6658,7 @@ const JF_THEMES = [
       if (cleaned !== led) lr.changes.push('skills row keeps real skills');
       const short = underTheRule(cleaned, String(o.posting || ''));
       if (short !== cleaned) lr.changes.push('under 1,000 words, every bullet kept');
-      const spoken = openerMatchesStories(said, short);
+      const spoken = openerMatchesStories(said, short, String(o.posting || ''));
       if (spoken !== said) lr.changes.push('letter opener and stories agree');
       return { cv: short, letter: spoken, changes: r.changes.concat(rr.changes, lr.changes) };
     };
