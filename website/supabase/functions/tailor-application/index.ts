@@ -62,7 +62,7 @@ import { jobCountry, onlyJobRightToWork } from "./guards.ts";
 import { groundLetter } from "../_shared/december14.ts";
 import { december18Cv, proofBulletFor, keywordCoverage, summaryFaults, summaryToolsCheck, letterFloor18, letterRolesFromCv, toolCasing, companyOfPosting } from "../_shared/december18.ts";
 import { isExcludedTerm, titleWithoutPlace } from "../_shared/jobscanFit.ts";
-import { finishCv, modelWorkInLetter, withoutCertifications } from "../_shared/finishCv.ts";
+import { cleanJobBullets, compoundWords, finishCv, modelWorkInLetter, withoutCertifications } from "../_shared/finishCv.ts";
 import { realWords } from "../_shared/underTheRule.ts";
 import { cleanJobTitle, keepTerritory } from "../_shared/headlineTitle.ts";
 import { unwrapPageTitle } from "../_shared/postingLessons.ts";
@@ -4745,6 +4745,7 @@ ${
     const parity = enforceBulletParity(everyRole.cv, userProfile.professionalExperience || [], {
       postingTerms: [...new Set([...requiredTerms, ...jdKeywords.allKeywords])],
       skills: (userProfile.skills || []).map((s: any) => typeof s === "string" ? s : String(s?.name || "")).filter(Boolean),
+      savedOnly: true,
     });
     result.bullets_restored = parity.restored;
     console.log(`[BULLET PARITY] bullets_restored: ${parity.restored}, reverted ${parity.reverted}, replaced ${parity.replaced}; ${parity.counts.map((c) => `${c.role} ${c.source}/${c.output}`).join(", ")}`);
@@ -4810,7 +4811,7 @@ ${
       // section, the ad's title as headline and summary opener, figures as
       // numerals, under 1,000 words. Runs after every other CV rule; only
       // monetary exclusion follows it.
-      const beforeLimit = result.tailoredResume || "";
+      const beforeLimit = cleanJobBullets(result.tailoredResume || "");
       const dec18 = december18Cv(beforeLimit, {
         posting: originalDescription || description,
         jobTitle,
@@ -4821,7 +4822,17 @@ ${
         excluded: userProfile.excludedKeywords,
       });
       if (dec18.notes.length) console.log(`[18 DEC] ${dec18.notes.join("; ")}`);
-      const finished = finishCv(removeMonetaryClaims(dec18.cv), {
+      // 25 December: the final Summary replaces every earlier opener. 26 Dec:
+      // before the last word count, so no CV goes over the limit with it.
+      const recruiterOpening = (cv: string): string => {
+        const summary = removeMonetaryClaims(buildJobSummary(summaryContext));
+        const sec = summarySectionOf(cv);
+        if (!summary || !sec) return cv;
+        const lines = cv.split("\n");
+        lines.splice(sec.start + 1, sec.end - sec.start - 1, summary, "");
+        return lines.join("\n");
+      };
+      const finished = finishCv(removeMonetaryClaims(recruiterOpening(dec18.cv)), {
         posting: originalDescription || description,
         jobTitle,
         before: beforeLimit,
@@ -4840,7 +4851,7 @@ ${
         // The 18 Dec summary is the opener, one achievement and an optional
         // closing line, so the earlier 60 to 90 word shape and its
         // rebuilt-summary comparison no longer apply.
-        result.summaryShape = { ...(result.summaryShape || {}), summary: shipped, words: shipped.split(/\s+/).filter(Boolean).length, violations: findViolations(shipped, summaryContext).filter((v) => !/words|sentences|closest evidenced field/.test(v)) };
+        result.summaryShape = { ...(result.summaryShape || {}), summary: shipped, words: shipped.split(/\s+/).filter(Boolean).length, violations: findViolations(shipped, summaryContext) };
       }
     }
     const checkedLetter = finalLetterChecks(polished.letter, shortTitle(jobTitle), profileBullets(userProfile.professionalExperience || []).map((b) => b.text), result.tailoredResume);
@@ -4886,7 +4897,7 @@ ${
       // role it has not used; tools keep their own casing.
       const floor = evidenceLetter ? { letter: december11Prose(rightOnly.text), added: [] as string[] } : letterFloor18(december11Prose(rightOnly.text), result.tailoredResume || "", description);
       if (floor.added.length) console.log(`[LETTER 18 DEC] added ${floor.added.length} grounded sentence(s)`);
-      result.tailoredCoverLetter = modelWorkInLetter(normaliseLetterClosing(toolCasing(removeMonetaryClaims(floor.letter))), originalDescription || description, userProfile.relevantProjects);
+      result.tailoredCoverLetter = modelWorkInLetter(compoundWords(normaliseLetterClosing(toolCasing(removeMonetaryClaims(floor.letter)))), originalDescription || description, userProfile.relevantProjects);
       result.letterAdded = floor.added.length;
       result.letterGrounding = { dropped: grounded.dropped.length, strengthened: grounded.strengthened, rightToWork: letterRight, rightToWorkRemoved: rightOnly.removed.length };
       if (grounded.dropped.length || rightOnly.removed.length) console.log(`[LETTER 14 DEC] generic or unsupported sentences removed: ${grounded.dropped.length}; right-to-work sentences removed: ${rightOnly.removed.length}`);
@@ -5073,19 +5084,6 @@ ${
     console.log(
       `Successfully tailored application. Match score: ${result.matchScore}, Resume: ${result.resumeGenerationStatus}, Cover Letter: ${result.coverLetterGenerationStatus}`,
     );
-
-    // 25 December: the final Summary replaces every earlier opener. No bullet pays for its length.
-    {
-      const summary = removeMonetaryClaims(buildJobSummary(summaryContext));
-      const sec = summarySectionOf(result.tailoredResume || "");
-      if (summary && sec) {
-        const lines = result.tailoredResume.split("\n");
-        lines.splice(sec.start + 1, sec.end - sec.start - 1, summary, "");
-        result.tailoredResume = lines.join("\n");
-        if (result.resumeStructured) result.resumeStructured.summary = summary;
-        result.summaryShape = { summary, words: summary.split(/\s+/).length, violations: findViolations(summary, summaryContext) };
-      }
-    }
 
     const pdfStarted = Date.now();
     // --- Generate PDFs (server-side) so the extension only needs 1 backend call per job ---

@@ -12,6 +12,7 @@
 //     except the Irish layout;
 //  E. letter: no keyword brackets, every achievement names its own employer,
 //     each said once, long paragraphs split per employer, plain opening.
+import { figuresAsNumerals } from "./jobscanFit.ts";
 import { isFurniture } from "./evidence.ts";
 import { losesFigure } from "./december14.ts";
 import { formatContactPhone } from "./contactPhone.ts";
@@ -32,6 +33,19 @@ export function bulletOverlap(source: string, candidate: string): number {
   return s.filter((w) => c.has(w)).length / s.length;
 }
 
+/** "(MLOps) (distributed systems at scale, model serving)": keyword tags an
+ *  older tailoring left on saved bullets. An abbreviation or a figure stays. */
+export const withoutTags = (bullet: string): string => String(bullet || "")
+  .replace(/\s*\((?![A-Z0-9/&+.-]{2,8}\))(?![^)]*[£$€%])[^)]{2,120}\)/g, "").replace(/\s*\([A-Z][A-Za-z]{1,7}\)(?=\s*\.?\s*$)/, "")
+  .replace(/\s+([,.;])/g, "$1").replace(/\s{2,}/g, " ").trim();
+const FILLER = /\b(?:significant(?:ly)?|enhanc\w+|foster\w+|advanced analytics|collaborative environment|timely|efficiency|improved accuracy|closely|seamless\w*|streamlin\w+|leverag\w+)\b/gi;
+/** A rewrite that says less: a figure in words gone ("six hours"), under
+ *  three quarters of the length, or praise the saved bullet does not carry. */
+export function saysLess(saved: string, reworded: string): boolean {
+  const n = (t: string) => t.split(/\s+/).filter(Boolean).length;
+  return losesFigure(figuresAsNumerals(`- ${saved}`), figuresAsNumerals(`- ${reworded}`)) || n(reworded) < n(saved) * 0.75
+    || (reworded.match(FILLER) || []).some((w) => !saved.toLowerCase().includes(w.toLowerCase()));
+}
 const MATCH = 0.5;
 const WEAK = 0.25;
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -101,7 +115,8 @@ function pairRoles(blocks: RoleBlock[], roles: SourceRole[]): Array<SourceRole |
 
 export interface BulletParityResult { cv: string; restored: number; reverted: number; replaced: number; counts: Array<{ role: string; source: number; output: number }> }
 
-export function enforceBulletParity(cv: string, roles: SourceRole[], opts: { postingTerms?: string[]; skills?: string[] } = {}): BulletParityResult {
+export function enforceBulletParity(cv: string, roles: SourceRole[], opts: { postingTerms?: string[]; skills?: string[]; /** Only what the profile says: a bullet the model added is left out, and no keyword tag stays on one. */ savedOnly?: boolean } = {}): BulletParityResult {
+  const own = (t: string) => opts.savedOnly ? withoutTags(t) : t;
   const lines = cv.split("\n");
   const range = experienceRange(lines);
   const empty = { cv, restored: 0, reverted: 0, replaced: 0, counts: [] };
@@ -111,12 +126,12 @@ export function enforceBulletParity(cv: string, roles: SourceRole[], opts: { pos
   const terms = (opts.postingTerms || []).filter((t) => t && t.length > 1);
   let restored = 0, reverted = 0, replaced = 0;
   const counts: BulletParityResult["counts"] = [];
-  const allSources = paired.map((r) => (r?.bullets || []).map((b) => String(b).trim()).filter(Boolean));
+  const allSources = paired.map((r) => (r?.bullets || []).map((b) => own(String(b).trim())).filter(Boolean));
   const newBullets: string[][] = [];
 
   blocks.forEach((b, bi) => {
     const src = allSources[bi];
-    const out = b.bulletIdx.map((i) => lines[i].replace(BULLET, "").trim());
+    const out = b.bulletIdx.map((i) => own(lines[i].replace(BULLET, "").trim()));
     if (!paired[bi] || !src.length) { newBullets.push(out); return; }
     const usedSrc = new Map<number, string>();
     const extras: string[] = [];
@@ -128,7 +143,7 @@ export function enforceBulletParity(cv: string, roles: SourceRole[], opts: { pos
         const lostTool = namedTools(s, opts.skills).some((t) => !hasTerm(o, t));
         const lostTerm = terms.some((t) => hasTerm(s, t) && !hasTerm(o, t));
         // 14 Dec: a reworded bullet keeps every figure of its saved bullet.
-        const lostFigure = losesFigure(s, o);
+        const lostFigure = losesFigure(s, o) || (!!opts.savedOnly && saysLess(s, o));
         if (lostTool || lostTerm || lostFigure) reverted++;
         usedSrc.set(best, lostTool || lostTerm || lostFigure ? s : o);
         continue;
@@ -152,7 +167,7 @@ export function enforceBulletParity(cv: string, roles: SourceRole[], opts: { pos
       if (best >= 0 && score >= WEAK) {
         if (!usedSrc.has(best)) {
           const s = src[best];
-          const lost = namedTools(s, opts.skills).some((t) => !hasTerm(o, t)) || terms.some((t) => hasTerm(s, t) && !hasTerm(o, t)) || losesFigure(s, o);
+          const lost = namedTools(s, opts.skills).some((t) => !hasTerm(o, t)) || terms.some((t) => hasTerm(s, t) && !hasTerm(o, t)) || losesFigure(s, o) || (!!opts.savedOnly && saysLess(s, o));
           if (lost) reverted++;
           usedSrc.set(best, lost ? s : o);
         }
@@ -167,6 +182,7 @@ export function enforceBulletParity(cv: string, roles: SourceRole[], opts: { pos
       if (usedSrc.has(si)) final.push(usedSrc.get(si)!);
       else { final.push(s); restored++; }
     });
+    if (opts.savedOnly) extras.length = 0;
     final.push(...extras);
     newBullets.push(final);
     counts.push({ role: `${b.company} ${b.title}`.trim(), source: src.length, output: final.length - extras.length });

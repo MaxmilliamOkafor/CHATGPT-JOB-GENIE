@@ -18,6 +18,7 @@ const BRINGS = / Brings [^.\n]* (?:experience|background)[^.\n]* to the [^\n]*\.
 
 /** The summary without its closing line. */
 export const alsoSaid = (line: string) => line.replace(CLOSER, "").replace(BRINGS, "");
+export const withoutDegree = (line: string) => line.replace(DEGREE, "");
 
 export function underTheRule(cv: string, ad: string, maxWords = 990, asFarAsItGoes = false, countWords: (t: string) => number = (t) => t.split(/\s+/).filter(Boolean).length): string {
   const text = String(cv || "");

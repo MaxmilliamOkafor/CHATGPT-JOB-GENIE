@@ -4,7 +4,8 @@
 // missing, and mentoring stood before the engineering. Every word put back is
 // the saved profile's own; no job's bullet is ever cut here.
 import { figuresAsNumerals } from "./jobscanFit.ts";
-import { alsoSaid, MAX_REAL_WORDS, realWords } from "./underTheRule.ts";
+import { withoutTags } from "./extensionParity.ts";
+import { alsoSaid, MAX_REAL_WORDS, realWords, withoutDegree } from "./underTheRule.ts";
 
 const HEAD = /^[A-Z][A-Z &/-]{3,}:?$/;
 const BULLET = /^(\s*[-•*]\s+)(.+)$/;
@@ -40,6 +41,20 @@ const tokens = (x: string) => new Set(figuresAsNumerals(x).toLowerCase().replace
 const alike = (a: string, b: string) => { const A = tokens(a), B = tokens(b); let n = 0; A.forEach((w) => { if (B.has(w)) n++; }); return n / Math.max(1, Math.min(A.size, B.size)); };
 const stem = (t: string) => t.toLowerCase().replace(/^apache\s+/, "").replace(/[^a-z0-9+#]+/g, "").replace(/ies$/, "y").replace(/s$/, "");
 
+const summaryLine = (lines: string[]) => { const at = lines.findIndex((x) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE):?$/i.test(x.trim())); return at >= 0 && lines[at + 1] ? at + 1 : -1; };
+
+/** Compound modifiers take their hyphen ("a multi-week request"), as in the extension. */
+export function compoundWords(text: string): string {
+  return [/\bmulti week\b/g, /\bcross team\b/g, /\brole based\b/g, /\bfour week\b/g, /\bfive month\b/g, /\bGo based\b/g, /\bright sizing\b/g, /\bmonth end\b/g, /\btwo year\b/g,
+    /\b\d+ tab\b/g, /\banti money laundering\b/g, /\bticker level\b/g, /\bend to end\b/g, /\breal time\b(?= [a-z])/g].reduce((t, re) => t.replace(re, (m) => m.replace(/ /g, "-")), String(text || "")).replace(/\bGitHub Action\b(?!s)/g, "GitHub Actions");
+}
+/** No keyword tag on a job's bullet. */
+export const cleanJobBullets = (cv: string): string => {
+  const lines = cv.split("\n");
+  jobBullets(lines).flat().forEach((n) => { const m = BULLET.exec(lines[n])!; lines[n] = m[1] + withoutTags(m[2]); });
+  return lines.join("\n");
+};
+
 /** Every job bullet back. The room comes from what is said twice: a skill in
  *  two forms ("SLO, SLOs"), the summary's closing line, then a skill whose
  *  words a longer one on the row holds, then the tail of a project line. */
@@ -50,7 +65,6 @@ export function everyBullet(cv: string, before: string): string {
   if (was.length !== now.length) return cv;
   const lost: Array<{ role: number; at: number; text: string }> = [];
   was.forEach((b, r) => b.forEach((n, k) => { if (now[r].length < was[r].length && !now[r].some((i) => alike(lines[i], src[n]) >= 0.6)) lost.push({ role: r, at: k, text: figuresAsNumerals(src[n]) }); }));
-  if (!lost.length) return cv;
   for (const l of lost) { const at = jobBullets(lines)[l.role], k = Math.min(l.at, at.length); lines.splice(k < at.length ? at[k] : at[at.length - 1] + 1, 0, l.text); }
   const over = () => realWords(lines.join("\n")) > MAX_REAL_WORDS;
   const rowsOf = () => { let sec = ""; return lines.map((x, n) => { if (HEAD.test(x.trim())) { sec = x.trim(); return -1; } return /SKILL/i.test(sec) && x.includes(",") ? n : -1; }).filter((n) => n >= 0); };
@@ -67,6 +81,7 @@ export function everyBullet(cv: string, before: string): string {
   };
   if (over()) thin((t, all) => all.some((u) => stem(u) === stem(t)));
   if (over()) lines = lines.map((x) => over() ? alsoSaid(x) : x);
+  if (over()) { const at = summaryLine(lines); if (at > 0) lines[at] = withoutDegree(lines[at]); }
   if (over()) thin((t, all) => all.some((u) => u.length > t.length && named(u, esc(t), "i")));
   for (let n = lines.length - 1, sec = lines.map((x, k) => { for (let i = k; i >= 0; i--) if (HEAD.test(lines[i].trim())) return lines[i].trim(); return x; }); n >= 0 && over(); n--) {
     const m = /PROJECTS?:?$/i.test(sec[n]) ? /^(\s*[-•*]\s+[^,]{45,}?),\s.*$/.exec(lines[n]) : null;
@@ -74,15 +89,19 @@ export function everyBullet(cv: string, before: string): string {
   }
   // The summary quotes a bullet: its second half is on that bullet already.
   if (over()) {
-    const at = lines.findIndex((x) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE):?$/i.test(x.trim()));
-    if (at >= 0 && lines[at + 1]) lines[at + 1] = lines[at + 1].replace(/( (?:At|In) [A-Z][^,.]{1,40}, [^.]{70,}?),? and (?:kept|cut|cutting|led|closed|removed|removing|presented|presenting|ended|ending|reduced|reducing|taking)\b[^.]*\.\s*$/, "$1.");
+    const at = summaryLine(lines);
+    if (at > 0) lines[at] = lines[at].replace(/( (?:At|In) [A-Z][^,.]{1,40}, [^.]{70,}?),? and (?:kept|cut|cutting|led|closed|removed|removing|presented|presenting|ended|ending|reduced|reducing|taking)\b[^.]*\.\s*$/, "$1.");
   }
   // A skill a job's bullet names word for word.
   if (over()) { const work = jobBullets(lines).flat().map((n) => lines[n]).join("\n"); thin((t) => named(work, esc(t), "i")); }
   // A word anyone can claim ("Positive attitude") gives way to work you did.
   if (over()) thin((t) => WORDS_ONLY.test(t));
+  // Then a plain phrase of the ad ("Engineering practices"), never a named tool.
+  if (over()) thin((t) => /^[A-Z][a-z-]+(?: [a-z-]+){1,3}$/.test(t));
   // The least about this job stays out when all of that is not enough.
   while (over() && lost.length) { const l = lost.pop()!; const i = lines.indexOf(l.text); if (i >= 0) lines.splice(i, 1); }
+  // Bullets stand in order of the job, so the longest role gives its last.
+  while (over()) { const long = jobBullets(lines).sort((a, b) => b.length - a.length)[0]; if (!long || long.length < 4) break; lines.splice(long[long.length - 1], 1); }
   return lines.join("\n");
 }
 
@@ -181,7 +200,9 @@ export function finishCv(cv: string, ctx: FinishContext): { cv: string; notes: s
   const notes: string[] = [];
   let out = String(cv || "");
   const step = (name: string, next: string) => { if (next !== out) { out = next; notes.push(name); } };
-  if (ctx.before) step("every job bullet", everyBullet(out, ctx.before));
+  // Hyphens first: "a multi-week request" is a word shorter, so the count is the final one.
+  step("compound words", compoundWords(out));
+  if (ctx.before) step("every job bullet", everyBullet(out, compoundWords(ctx.before)));
   step("degree in full", degreeNamesWhole(out));
   step("tools the ad names and the profile lists", toolsBothName(out, ctx));
   step("work before mentoring", workBeforeMentoring(out, ctx.jobTitle));

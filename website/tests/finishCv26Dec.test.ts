@@ -94,3 +94,50 @@ test('the function runs these steps and follows the certificates switch', () => 
   expect(src).toMatch(/certificationsHidden: Boolean\(profile\.certificationsHidden \|\| profile\.certifications_hidden\)/);
   expect(src).toMatch(/certificationsHidden \? withoutCertifications\(dec11\.cv\)/);
 });
+
+// Found on the first live run, once the per-role cap no longer hid it.
+import { enforceBulletParity, saysLess, withoutTags } from '../supabase/functions/_shared/extensionParity';
+describe('the live run of 26 December', () => {
+  const pipeline = 'Rebuilt the Spark pipeline behind impression reporting, cutting the overnight run from six hours to under one so the data is ready for the reporting team (Airflow, data quality checks).';
+  const mentor = 'Mentored two junior engineers and an intern who converted to a permanent role (cross-functional collaboration, written and verbal communication).';
+  const roles = [{ company: 'Acme', title: 'Engineer', bullets: [mentor, pipeline] }] as any;
+  const drafted = `Sam Lee
+
+PROFESSIONAL EXPERIENCE
+Acme\tDublin
+Engineer
+2020 - Present
+- ${mentor}
+- Rebuilt the Spark pipeline for impression reporting, reducing processing time significantly to meet reporting deadlines.
+- Fostered a culture of innovation, shipping features on schedule with product and design partners.
+
+EDUCATION
+BSc Computer Science`;
+  const out = enforceBulletParity(drafted, roles, { savedOnly: true }).cv;
+  test('a bullet the model added is left out; your two stay, in your words, with their figures and no tags', () => {
+    expect(out.match(/^- /gm)!.length).toBe(2);
+    expect(out).toMatch(/from six hours to under one so the data is ready for the reporting team\./);
+    expect(out).toMatch(/converted to a permanent role\./);
+    expect(out).not.toMatch(/innovation|significantly|\(/);
+  });
+  test('an abbreviation and a figure in brackets stay; a run of tags goes', () => {
+    expect(withoutTags('Ran NLP on filings (RAG) for the desk.')).toMatch(/\(RAG\)/);
+    expect(withoutTags('Cut the run (down 40%) for the team.')).toMatch(/\(down 40%\)/);
+    expect(withoutTags('Ran calls in parallel (MLOps) (model serving, latency p99).')).toBe('Ran calls in parallel.');
+  });
+  test('a fair rewording is no loss', () => expect(saysLess('Built the billing service in Python for two client teams.', 'Built the Python billing service for 2 client teams.')).toBe(false));
+  test('a longer summary never pushes the CV over the limit nor costs a bullet', () => {
+    const posting = readFileSync(join(FX, 'ads-26dec', 'toast.txt'), 'utf8'), jobTitle = 'Staff Software Engineer - Data Platform';
+    const before = finish.withoutCertifications(limitCvBullets(base, [], jobTitle, [], true).cv);
+    const cv = december18Cv(before, { posting, company: 'Toast', jobTitle, profileText: base, keepBullets: true }).cv.split('\n');
+    cv[cv.indexOf('PROFESSIONAL SUMMARY') + 1] = "Developer with a strong background in cloud, data and AI, and 7+ years at Meta, Accenture and Citi. Skilled in production monitoring and backend services, with Python, TypeScript, Go, AWS, React and GraphQL. At Accenture, built a UK retail client's move from a legacy application to AWS microservices on EKS, delivering 47 services in 11 months. MSc in AI and Machine Learning, Imperial College London. Aiming to apply this expertise to the Staff Software Engineer role at Toast.";
+    const done = finish.finishCv(cv.join('\n'), { posting, jobTitle, before, projects: PROJECTS, skills: [] }).cv;
+    expect(words(done)).toBeLessThanOrEqual(999); expect(jobs(done)).toBe(27); expect(done).toMatch(/delivering 47 services in 11 months\./);
+  });
+  test('the function writes the final summary before the last count, not after', () => {
+    const src = readFileSync(join(import.meta.dir, '../supabase/functions/tailor-application/index.ts'), 'utf8');
+    expect(src).toMatch(/finishCv\(removeMonetaryClaims\(recruiterOpening\(dec18\.cv\)\)/);
+    expect(src.match(/buildJobSummary\(summaryContext\)/g)!.length).toBe(1);
+    expect(src).toMatch(/savedOnly: true/);
+  });
+});
