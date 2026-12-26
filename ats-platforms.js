@@ -1057,6 +1057,36 @@
     }
   }
 
+  // PAYLOCITY'S AD PAGE (ABEC, 26 Dec 2026, live). It carries no job data of
+  // its own kind, and its form page (/Jobs/Apply/<id>) holds only a consent
+  // notice: the employer was read as "Recruiting", the title as "ABEC Inc -
+  // Bioprocess Solutions Engineer ... Application", and the CV was tailored
+  // to the drug-screening notice.
+  function paylocityAdPath(url) {
+    try {
+      const u = new URL(String(url || ''));
+      const m = /(^|\.)paylocity\.com$/i.test(u.hostname) && /^\/recruiting\/jobs\/(?:apply|details)\/(\d+)/i.exec(u.pathname);
+      return m ? '/Recruiting/Jobs/Details/' + m[1] : '';
+    } catch (e) { return ''; }
+  }
+  function fromPaylocityPage(doc) {
+    const none = { found: false, title: '', company: '', location: '', description: '' };
+    try {
+      const tx = (s) => { const e = doc.querySelector(s); return e ? String(e.textContent || '').replace(/\s+/g, ' ').trim() : ''; };
+      const title = tx('.job-preview-title') || tx('.breadcrumb-title');
+      const box = doc.querySelector('.job-preview-details');
+      if (!title || !box) return none;
+      const tab = String(doc.title || '').replace(/\s+/g, ' ').trim();
+      const company = tx('#LayoutLogoName') || (tab.endsWith(' - ' + title) ? tab.slice(0, -(title.length + 3)).trim() : '');
+      const d = box.cloneNode(true);
+      d.querySelectorAll('.mobile-apply-btn, .preview-bottom-apply-btn, a.apply-link-marker, script, style').forEach((n) => n.remove());
+      d.querySelectorAll('li').forEach((n) => n.insertBefore(doc.createTextNode('- '), n.firstChild));
+      d.querySelectorAll('p, li, br, div, h1, h2, h3, h4').forEach((n) => n.appendChild ? n.parentNode && n.parentNode.insertBefore(doc.createTextNode('\n'), n.nextSibling) : 0);
+      const description = String(d.textContent || '').replace(/[ \t\u00a0]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+      return { found: true, title, company, location: tx('.preview-location'), description };
+    } catch (e) { return none; }
+  }
+
   function fromJobPostingLd(doc) {
     const out = { title: '', company: '', location: '', description: '', jobId: '', found: false };
     const d = doc || (typeof document !== 'undefined' ? document : null);
@@ -1379,7 +1409,7 @@
     PLATFORMS, GENERIC, detect, selectorsFor, descriptionPartsFor,
     apiRequestFor, fromApiResponse, autofillCapability,
     allDescriptionSelectors, jobIdFromUrl, list,
-    fromJobPostingLd, closedBlockFor, looksLikeApplicationForm, linkedinJob,
+    fromJobPostingLd, fromPaylocityPage, paylocityAdPath, closedBlockFor, looksLikeApplicationForm, linkedinJob,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.ATSPlatforms;
 })(typeof window !== 'undefined' ? window : globalThis);

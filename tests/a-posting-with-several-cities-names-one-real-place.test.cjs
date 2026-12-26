@@ -16,6 +16,11 @@ const cases = [
   ['London, United Kingdom', 'Relocating to London, United Kingdom'],
   ['Hybrid - London, England, United Kingdom; Manchester', 'Relocating to London, United Kingdom'],
   ['Berlin, Germany (Hybrid)', 'Relocating to Berlin, Germany (EU citizen)'],
+  // cities listed with commas (Personio, 26 Dec 2026)
+  ['Munich, Dublin', ''],
+  ['Dublin, Ireland, Munich, Germany', ''],
+  ['London, Munich', 'Relocating to Munich, Germany (EU citizen)'],
+  ['New York, New York', 'Relocating to New York'],
   ['Pune, India', 'Relocating to Pune, India'],
   ['Remote', ''],
 ];

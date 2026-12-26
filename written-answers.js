@@ -26,9 +26,12 @@
 
   const STOP = new Set('a an the and or of to for in on at is are you your do does did have has had with this that these those what why how when where which who please describe tell us about be will would can could our we i me my it as by from was were been any give example time share walk through'.split(' '));
   const words = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9+#. ]+/g, ' ').split(/\s+/)
-    .map((w) => w.replace(/\.$/, '')).filter((w) => w.length > 2 && !STOP.has(w));
+    .map((w) => w.replace(/\.$/, '')).filter((w) => (w.length > 2 || /^(?:ai|ml|bi|qa|ux)$/.test(w)) && !STOP.has(w));
 
   const KIND = [
+    // Asked of you in person: "Write it yourself", "no AI-written answers",
+    // your own contributions with their links (Hugging Face, 26 Dec 2026).
+    ['never', /\bwrite (?:it|this|these|them|your (?:own )?(?:answers?|responses?)) yourself\b|\b(?:do not|don['\u2019]?t|please avoid|without) (?:use|using|the use of|the help of|help from)\b.{0,30}\b(?:ai|llms?|chatgpt|generative)\b|\bai[- ](?:generated|written|assisted) (?:answers?|responses?|applications?|content|text)\b|\b(?:true|accurate|correct|honest)\b.{0,20}\band your own\b|\b(?:your|my) own (?:work|words) and not\b|\bwritten by (?:you|me)(?:rself|self)?\b.{0,30}\b(?:not|without)\b|\bdid (?:you|i) (?:use|write).{0,60}\b(?:ai|chatgpt|yourself)\b|\bexact (?:phrase|words?|sentence)\b|\b(?:share|list|name|give)\b.{0,40}\bopen[- ]source contributions\b/i],
     // Facts the profile owns: never a paragraph from the CV (Fenergo,
     // 13 Dec 2026: "What is your eligibility to work in Ireland/England?"
     // got two CV bullets about ranking models).
@@ -102,8 +105,10 @@
       if (!inExp) continue;
       const bullet = line.match(/^[-•*▪◦]\s*(.+)$/);
       if (bullet) { out.push({ employer, text: norm(bullet[1]) }); continue; }
-      // "Company | Title | dates" or "Title, Company"
-      const parts = line.split(/\s*[|]\s*/);
+      // "Company | Title | dates", or "Company<TAB>Place" as the tailored CV
+      // writes it: read as no company, two jobs were told as one ("I mentored
+      // ... I also owned the product roadmap", Hostaway, 26 Dec 2026).
+      const parts = line.split(/\s*[|\t]\s*/);
       if (parts.length >= 2) employer = parts[0];
     }
     return out;
@@ -125,6 +130,12 @@
     problem: ['resolved', 'fixed', 'root', 'cause', 'diagnosed'],
     data: ['sql', 'python', 'analysis', 'dashboards', 'reports', 'data'],
     customer: ['customers', 'clients', 'client', 'satisfaction', 'nps'],
+    // "The latest AI feature you deployed": the AI work, not the mentoring.
+    ai: ['pytorch', 'tensorflow', 'nlp', 'model', 'models', 'machine', 'learning'],
+    ml: ['ai', 'pytorch', 'tensorflow', 'model', 'models', 'machine', 'learning'],
+    llm: ['ai', 'language', 'model', 'nlp'],
+    deployed: ['delivered', 'built', 'developed', 'designed', 'launched', 'shipped'],
+    impact: ['increase', 'cutting', 'reduced', 'reducing', 'revenue', 'improvements'],
     risk: ['risk', 'controls', 'audit', 'compliance', 'assessments'],
   };
 
@@ -148,11 +159,14 @@
     // one is usually asking for; the role and the posting break ties.
     const q = new Set(words(question));
     for (const w of [...q]) for (const x of (INTENT[w] || [])) q.add(x);
+    const subject = /\b(?:AI|artificial intelligence|machine learning|ML|LLMs?)\b/.test(question) ? /\bAI\b|\bML\b|machine learning|PyTorch|TensorFlow|\bNLP\b|language model/i : null;
     const jd = new Set(words((ctx.title || '') + ' ' + (ctx.description || '')).slice(0, 400));
     const scored = bullets.map((b, i) => {
       const w = words(b.text);
       let s = 0;
       for (const x of w) { if (q.has(x)) s += 4; else if (jd.has(x)) s += 1; }
+      // The subject the question names has to be in the answer.
+      if (subject && !subject.test(b.text)) s -= 12;
       if (/\d/.test(b.text)) s += 1;                 // a number is evidence
       return { b, s, i };
     }).sort((a, b) => b.s - a.s || a.i - b.i);

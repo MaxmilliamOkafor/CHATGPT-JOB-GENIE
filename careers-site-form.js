@@ -26,7 +26,8 @@
   function postingPathOf(pathname) {
     const x = String(pathname || '');
     const m = /^((?:\/[a-z]{2}(?:-[a-z]{2})?)?\/jobs\/\d{4,}[^/]*)\/applications?(?:\/new)?\/?$/i.exec(x)
-      || /^(\/p\/[0-9a-f]{8,}-[^/]+)\/apply\/?$/i.exec(x);
+      || /^(\/p\/[0-9a-f]{8,}-[^/]+)\/apply\/?$/i.exec(x)
+      || /^((?:\/[a-z]{2}(?:-[a-z]{2})?)?\/o\/[^/]+)\/c\/new\/?$/i.exec(x);
     return m ? m[1] : '';
   }
   // Pure so the test can run it on a page's markup.
@@ -36,7 +37,23 @@
     const form = hit && (String(hit.tagName).toUpperCase() === 'FORM' ? hit : hit.closest && hit.closest('form'));
     return form && form.querySelector('input[type="file"]') ? form : null;
   }
-  window.JGCareersSiteForm = { formOf: formOf, SIGN: SIGN, postingPathOf: postingPathOf };
+  // THE AD ITSELF ON THE EMPLOYER'S OWN ADDRESS (Hostaway on Recruitee,
+  // careers.hostaway.com/o/..., 26 Dec 2026, live): the form comes only after
+  // Apply, so nothing ever started there. The page's own files name the job
+  // site that serves it, its address is one ad's, and it says it is a job.
+  const HOSTED = [
+    { files: 'recruiteecdn.com', path: /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/o\/[a-z0-9-]{4,}(?:\/c\/new)?\/?$/i },
+    { files: 'teamtailor-cdn.com', path: /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/jobs\/\d{4,}[^/]*(?:\/applications\/new)?\/?$/i },
+  ];
+  function adOf(doc, pathname) {
+    try {
+      const h = HOSTED.find((x) => x.path.test(String(pathname || '')) && doc.querySelector('script[src*="' + x.files + '"], link[href*="' + x.files + '"]'));
+      if (!h) return '';
+      const says = Array.from(doc.querySelectorAll('script[type="application/ld+json"]')).some((s) => /"@type"\s*:\s*\[?\s*"JobPosting"/i.test(s.textContent || ''));
+      return says ? h.files : '';
+    } catch (e) { return ''; }
+  }
+  window.JGCareersSiteForm = { adOf: adOf, formOf: formOf, SIGN: SIGN, postingPathOf: postingPathOf };
   // Defined above on every page, the job sites' too (Breezy, where the page
   // script loads first and reads postingPathOf); only the looking below
   // is for careers sites, and once.
@@ -45,7 +62,7 @@
   let asked = false, tries = 0;
   function check() {
     if (asked || window.__JG_CONTENT__) return true;
-    if (!formOf(document)) return false;
+    if (!formOf(document) && !adOf(document, location.pathname)) return false;
     asked = true;
     try {
       chrome.runtime.sendMessage({ action: 'JG_CAREERS_SITE_FORM', url: location.href }, (r) => {

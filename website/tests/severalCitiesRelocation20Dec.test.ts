@@ -13,5 +13,10 @@ describe('a posting with several cities names one real place', () => {
   test('an EU city comes first', () => expect(reloc('London, UK or Berlin')).toBe('Relocating to Berlin, Germany'));
   test('a city-state is named once', () => expect(reloc('Singapore or Hong Kong')).toBe('Relocating to Singapore'));
   test('an offer at home means no move', () => expect(reloc('Dublin, Ireland or London')).toBe(''));
+  test('cities listed with commas are two places', () => {
+    expect(reloc('Munich, Dublin')).toBe('');
+    expect(reloc('Munich, Germany, Dublin, Ireland')).toBe('');
+    expect(reloc('London, Munich')).toBe('Relocating to Munich, Germany');
+  });
   test('one place is unchanged', () => expect(reloc('Pune, India')).toBe('Relocating to Pune, India'));
 });

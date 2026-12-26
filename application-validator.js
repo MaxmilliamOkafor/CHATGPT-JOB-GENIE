@@ -27,6 +27,13 @@
     if (!el) return false;
     if (el.disabled || el.readOnly) return false;
     if (el.type === 'hidden') return false;
+    // A DRAWN RADIO OR TICK BOX (Workable, 26 Dec 2026, live): the input is
+    // see-through under its picture, so three required Yes/No questions left
+    // for you were never listed. Its label on screen is what you click.
+    if (/^(?:radio|checkbox)$/i.test(el.type || '')) {
+      const core = global.AutofillCore;
+      if (core && core.isVisible && core.isVisible(el)) return true;
+    }
     // offsetParent is null for display:none (except position:fixed, handled below)
     const style = el.ownerDocument.defaultView.getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false;
@@ -79,11 +86,11 @@
     // 1. <label for="id">
     if (el.id) {
       const lbl = _rootOf(el).querySelector(`label[for="${CSS.escape(el.id)}"]`);
-      if (lbl && lbl.textContent.trim()) return lbl.textContent.trim();
+      if (lbl && _noSvgText(lbl.textContent)) return _noSvgText(lbl.textContent);
     }
     // 2. wrapping <label>
     const wrap = el.closest('label');
-    if (wrap && wrap.textContent.trim()) return wrap.textContent.trim();
+    if (wrap && _noSvgText(wrap.textContent) && !(el.type === 'radio' && el.name && global.AutofillCore)) return _noSvgText(wrap.textContent);
     // 3. aria-label / aria-labelledby
     if (el.getAttribute('aria-label')) return el.getAttribute('aria-label').trim();
     // aria-labelledby can list several ids (Workable: "<label id> <description id>").
@@ -175,7 +182,7 @@
         const group = _rootOf(el).querySelectorAll(
           `input[name="${CSS.escape(name)}"]`
         );
-        return ![...group].some((g) => g.checked);
+        return ![...group].some((g) => g.checked || !!g.closest('[role="radio"][aria-checked="true"], [role="checkbox"][aria-checked="true"]'));
       }
       return !el.checked;
     }

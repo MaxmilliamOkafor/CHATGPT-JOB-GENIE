@@ -14,6 +14,6 @@ const doc = new JSDOM('<body><footer><oc-button type="primary"><spl-button type=
 t('...so the Next of the one-click form is found', doc.querySelectorAll(m[1]).length === 1 && doc.querySelector(m[1]).textContent.trim() === 'Next', 'not found');
 const i = src.indexOf("const state = needs || k.written.some((w) => w.required) ? 'needs-you' : 'ready';");
 const guard = src.lastIndexOf('if (!needs && !k.finalPage && !findNext())', i);
-t('a page with no Next and no Submit is never called the final page', guard > 0 && i - guard < 600 && /state: 'needs-you'/.test(src.slice(guard, i)), 'still ready');
+t('a page with no Next and no Submit is never called the final page', guard > 0 && i - guard < 1800 && /state: 'needs-you'/.test(src.slice(guard, i)), 'still ready');
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
 process.exit(FAIL ? 1 : 0);

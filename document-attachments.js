@@ -168,8 +168,10 @@
   }
 
   /** Write the file straight into the input. The last resort, and what the previous build always did. */
-  function writeFile(doc, input, file) {
+  function writeFile(doc, input, file, beside) {
     const transfer = new (doc.defaultView.DataTransfer || global.DataTransfer)();
+    // Beside the files the box already holds, not in their place.
+    for (const f of beside || []) transfer.items.add(f);
     transfer.items.add(file);
     input.dataset.jgAttachOk = '1';
     input.files = transfer.files;
@@ -209,6 +211,51 @@
 
   const UPLOAD_WAIT_MS = 15000;
 
+  // ONE BOX FOR EVERY DOCUMENT (Personio, 26 Dec 2026, live): "Please upload
+  // any documents that you want to include with your application (e.g. CV)",
+  // and a single box that takes several files. The cover letter goes in beside
+  // the CV. Only where the form says so, and never when it asks for the
+  // letter in a text box of its own.
+  const ANY_DOCUMENTS = /\b(?:any|all|other|further|additional|supporting|relevant)\s+(?:\w+\s+)?(?:documents?|files|attachments)\b|cover\s*letter|\b(?:dokumente|unterlagen|anschreiben|motivationsschreiben)\b/i;
+  const LETTER_NAME = /cover[\s_-]*letter|anschreiben|motivation/i;
+  function sharedDocumentBox(doc, file) {
+    const typed = Array.from(doc.querySelectorAll('textarea')).some((t) => LETTER_NAME.test([t.name, t.id, t.placeholder, t.getAttribute('aria-label'), t.labels && t.labels[0] && t.labels[0].textContent].filter(Boolean).join(' ')));
+    if (typed) return null;
+    const boxes = deepFileInputs(doc).filter((i) => i.multiple && !i.disabled && !isForeignUi(i) && !isParserBox(i) && accepts(i, file) && (() => {
+      let node = i.parentElement;
+      for (let k = 0; k < 5 && node && !['FORM', 'BODY', 'HTML'].includes(node.tagName); k++, node = node.parentElement) {
+        if (node.querySelector('input:not([type="file"]):not([type="hidden"]), select')) break;
+        // The words of the form, not the names of files already on it.
+        const said = Array.from(node.querySelectorAll('*')).filter((e) => !e.children.length && !/\.(?:pdf|docx?|txt)\b/i.test(e.textContent || '')).map((e) => e.textContent).join(' ') + ' ' + Array.from(node.childNodes).filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ');
+        if (ANY_DOCUMENTS.test(said.slice(0, 800))) return true;
+      }
+      return false;
+    })());
+    return boxes.length === 1 ? boxes[0] : null;
+  }
+  /** The remove buttons of files named as this kind of document, in one box's list. */
+  function removalsOfKind(scope, kind) {
+    return Array.from((scope && scope.querySelectorAll('button, [role="button"]')) || []).filter((b) => {
+      const l = String(b.getAttribute('aria-label') || '') || (/^[\s\u00d7xX\u2715]*$/.test(b.textContent || '') && b.parentElement ? 'remove ' + b.parentElement.textContent : '');
+      if (!/^\s*(?:remove|delete)\b/i.test(l) || !/\.(?:pdf|docx?|txt)\b/i.test(l)) return false;
+      return kind === 'cover' ? LETTER_NAME.test(l) : !LETTER_NAME.test(l) && /(?:^|[^a-z])(?:cv|resume|curriculum)(?:[^a-z]|$)/i.test(l);
+    });
+  }
+  async function addBesideTheCv(doc, input, file) {
+    const scope = input.closest('[role="group"], fieldset') || fieldScope(input);
+    for (const b of removalsOfKind(scope, 'cover')) { b.click(); await wait(150); }
+    const live = () => (input.isConnected ? input : sharedDocumentBox(doc, file) || input);
+    const box = live();
+    writeFile(doc, box, file, Array.from(box.files || []).filter((f) => !LETTER_NAME.test(f.name)));
+    const until = Date.now() + UPLOAD_WAIT_MS;
+    do {
+      await wait(150);
+      const shown = String((scope && scope.textContent) || '').includes(file.name);
+      if (shown || Array.from(live().files || []).some((f) => sameFile(f, file))) return { success: true, filename: file.name, confirmation: shown ? 'filename' : 'file-input', beside: true };
+    } while (Date.now() < until);
+    return { success: false, message: 'Upload did not confirm the new file. Check the employer form.' };
+  }
+
   async function replace({ doc, file, alternatives, matches, kind, timeout = 2500 }) {
     if (kind === 'cv') { try { declineResumeParsing(doc); } catch (e) {} }
     const find = () => deepFileInputs(doc).filter((el) => !isForeignUi(el))
@@ -234,6 +281,10 @@
       }
     }
 
+    if (!candidates.length && kind === 'cover') {
+      const box = sharedDocumentBox(doc, file);
+      if (box) return addBesideTheCv(doc, box, file);
+    }
     if (!candidates.length) return { success: false, skipped: true, message: 'No matching upload field found.' };
     let input = pickTarget(candidates);
     if (!input) return { success: false, skipped: true, message: 'No matching upload field found.' };
@@ -281,6 +332,11 @@
       if (!emptied && !cleared && removalControl(scope)) {
         return { success: false, message: 'Existing attachment was not removed. Confirm removal on the form, then retry.' };
       }
+    }
+    // Several files in the box: the earlier CV goes, whatever sits beside it stays.
+    else if (input.multiple && kind === 'cv') {
+      for (const b of removalsOfKind(input.closest('[role="group"], fieldset') || scope, 'cv')) { b.click(); await wait(150); }
+      if (!input.isConnected) { candidates = find(); input = pickTarget(candidates) || input; scope = fieldScope(input) || scope; }
     }
     if (input.getAttribute('data-ats-tailor-disabled') === '1') {
       input.disabled = false;

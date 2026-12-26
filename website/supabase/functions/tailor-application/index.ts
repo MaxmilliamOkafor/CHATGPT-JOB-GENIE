@@ -424,7 +424,9 @@ function validateRequest(data: any): TailorRequest {
     .map((c: any, i: number) => ({
       requirement: validateString(c?.requirement || "", MAX_STRING_MEDIUM, `screenerCriteria[${i}].requirement`),
       kind: (c?.kind === "must" ? "must" : "preferred") as "must" | "preferred",
-      adSays: validateString(c?.adSays || "", MAX_STRING_MEDIUM, `screenerCriteria[${i}].adSays`),
+      // A quote from the ad, cut to fit: a long sentence there stopped the
+      // whole run (Huawei, 26 Dec 2026).
+      adSays: validateString(typeof c?.adSays === "string" ? c.adSays.trim().slice(0, MAX_STRING_MEDIUM) : (c?.adSays || ""), MAX_STRING_MEDIUM, `screenerCriteria[${i}].adSays`),
     }))
     .filter((c: ScreenerCriterion) => c.requirement);
 
@@ -4809,6 +4811,7 @@ ${
         company,
         address: (userProfile as any).address || "",
         profileText: `${profileTextOf(userProfile)}\n${JSON.stringify((userProfile as any).savedCertificates || [])}\n${JSON.stringify((userProfile as any).certifications || [])}`,
+        keepBullets: true,
         excluded: userProfile.excludedKeywords,
       });
       if (dec18.notes.length) console.log(`[18 DEC] ${dec18.notes.join("; ")}`);

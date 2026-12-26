@@ -3144,8 +3144,22 @@
     const optionsOf = (v) => {
       const raw = String(v || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
       const segs = raw.split(/\s*(?:;|\/|\bor\b)\s*/i).map((x) => x.trim()).filter(Boolean);
-      if (segs.length < 2) return [placeOf(raw)];
       const fill = (o) => ({ city: o.city, country: o.country || countryForCity(o.city) });
+      // "Munich, Dublin", "Dublin, Ireland, Munich, Germany" (Personio, 26 Dec
+      // 2026, live): two cities the commas list, not a city and its country.
+      // The header of someone in Dublin said "Relocating to Munich, Dublin".
+      if (segs.length < 2) {
+        const bits = raw.split(/\s*[,|\u2022\u00b7&]\s*|\s+and\s+/i).map((x) => x.trim()).filter(Boolean);
+        const known = bits.filter((b) => CITY_COUNTRY[b.toLowerCase()] && !CITY_STATES.has(b.toLowerCase()));
+        if (new Set(known.map((b) => b.toLowerCase())).size < 2) return [placeOf(raw)];
+        const out = [];
+        for (const b of bits) {
+          const k = b.toLowerCase().replace(/\./g, '');
+          if (CITY_COUNTRY[k]) out.push({ city: b, country: '' });
+          else if (out.length && (ISO[k] || COUNTRY_NAMES.has(k))) out[out.length - 1].country = norm(k);
+        }
+        return out.map(fill);
+      }
       // "A, B or C": when the last option is one bare place, the commas
       // before it separate places too; a country after a city stays its
       // country ("London, UK or Dublin").

@@ -13,7 +13,14 @@ export const jfNoPlace = (t: unknown): string => String(t || '').replace(JF_PLAC
 // "(m/w/d)", "(all genders)", "(12 Month Fixed Term Contract)").
 export const jfNoAside = (t: unknown): string => String(t || '').replace(/\s*\([^)]*\)/g, ' ').replace(/\s{2,}/g, ' ').trim();
 // The cleaned job title: no place, no aside, the territory kept.
-export const jfCleanTitle = (t: unknown): string => jfNoAside(jfNoPlace(String(t || '').trim()));
+// "2026 - Senior Researcher - Permanent" (Huawei, 25 Dec 2026): the hiring
+// year, the kind of contract and "m/w/d" are not the job (3.13.112).
+const jfNoTerms = (t: string): string => {
+  const u = t.replace(/\s+(?:[-–|]\s*)?(?:[mwfdx]\/){2}[mwfdx]$/i, '').replace(/^20\d\d\s*(?:[-–—|:]\s*)?(?=[A-Z])/, '')
+    .replace(/\s*(?:\s[-–—]|[,|])\s*(?:permanent|contract(?:or)?|full[- ]?time|part[- ]?time|fixed[- ]term|temporary|FTC|perm)(?:\s+(?:role|position|contract))?$/i, '').trim();
+  return /[A-Za-z]{3}/.test(u) ? u : t;
+};
+export const jfCleanTitle = (t: unknown): string => jfNoAside(jfNoPlace(jfNoTerms(jfNoAside(jfNoPlace(String(t || '').trim())))));
 /** The job title as the headline writes it: no place, no bracketed aside, the territory kept. */
 export const cleanJobTitle: (title: string) => string = jfCleanTitle;
 

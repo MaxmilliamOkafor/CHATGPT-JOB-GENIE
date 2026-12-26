@@ -6,6 +6,7 @@
 // show. The body never drops under the 150-word floor and no paragraph is
 // emptied to satisfy a rule.
 import { isToolName, wordCount } from "./guards.ts";
+import { alsoOnce } from "../_shared/underTheRule.ts";
 import { termAppearsIn } from "../_shared/coverage.ts";
 import { hasSelfTalk } from "../_shared/documentRules.ts";
 import { GAP_ADMISSION, inOwnVoice, unbackedAdjacent } from "../_shared/truthfulClaims.ts";
@@ -188,5 +189,7 @@ export function finalLetterRules(letter: string, ctx: LetterRuleContext): { lett
   if (needed !== next) { notes.push("opening need the posting never states replaced"); next = needed; }
   const spoken = languageTheAdAsks(next, ctx.posting || "", ctx.cv || "");
   if (spoken !== next) { notes.push("language the posting asks for stated at the CV's level"); next = spoken; }
+  const once = alsoOnce(next);
+  if (once !== next) { notes.push('"I also" once for each employer'); next = once; }
   return { letter: notes.length || next !== letter ? next : letter, notes };
 }

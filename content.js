@@ -221,7 +221,8 @@ var JD_MAX_CHARS = 20000;
     // An employer's careers site that draws a Greenhouse or Lever form in
     // its own page (Rubrik, 19 Dec 2026): careers-site-form.js found it.
     try {
-      if (window.JGCareersSiteForm && window.JGCareersSiteForm.formOf(document)) return true;
+      if (window.JGCareersSiteForm && (window.JGCareersSiteForm.formOf(document)
+        || (window.JGCareersSiteForm.adOf && window.JGCareersSiteForm.adOf(document, window.location.pathname)))) return true;
     } catch (e) {}
 
     // Tier 1/2 company domains — only on career/job paths
@@ -508,6 +509,23 @@ var JD_MAX_CHARS = 20000;
           };
           walk(document, 0);
           if (best.length > String(info.description || '').length) info = Object.assign({}, info, { description: guardJd(best.slice(0, 20000)), _via: 'components' });
+        }
+      } catch (e) {}
+
+      // PAYLOCITY: the ad, on its page or read from the form's page.
+      try {
+        const APl = (typeof ATSPlatforms !== 'undefined') ? ATSPlatforms : window.ATSPlatforms;
+        const ad = APl && APl.paylocityAdPath ? APl.paylocityAdPath(window.location.href) : '';
+        if (ad) {
+          let got = APl.fromPaylocityPage(document);
+          if (!got.found) {
+            const res = await fetch(window.location.origin + ad, { credentials: 'same-origin' });
+            if (res.ok) got = APl.fromPaylocityPage(new DOMParser().parseFromString(await res.text(), 'text/html'));
+          }
+          if (got.found && got.description.length >= 200) {
+            return Object.assign({}, info, { title: got.title, company: got.company || info.company, location: got.location || info.location,
+              rawLocation: got.location || info.rawLocation, description: guardJd(got.description), _via: 'posting-page', _fromAd: true });
+          }
         }
       } catch (e) {}
 
@@ -2754,14 +2772,19 @@ var JD_MAX_CHARS = 20000;
     }
 
     if (coverLetterText) {
+      // From its greeting on, as the other two writers do: with the name and
+      // contact lines above it, the letter was taken for words you typed
+      // ("already has text in it", Workable, 26 Dec 2026, live).
+      const at = coverLetterText.search(/^\s*(?:dear|hello|hi|to whom)\b/im);
+      const letter = (at > 0 ? coverLetterText.slice(at) : coverLetterText).trim();
       document.querySelectorAll('textarea').forEach((textarea) => {
         const label = textarea.labels?.[0]?.textContent || textarea.name || textarea.id || '';
         if (/cover/i.test(label)) {
-          if ((textarea.value || '').trim() === coverLetterText.trim()) {
+          if ((textarea.value || '').trim() === letter) {
             attached = true;
             return;
           }
-          textarea.value = coverLetterText;
+          textarea.value = letter;
           fireEvents(textarea);
           attached = true;
         }
@@ -3074,7 +3097,29 @@ var JD_MAX_CHARS = 20000;
     // said "Manchester, England - Remote" and "Remote" as the workplace
     // type; the place was read without it and the CV said "Relocating to
     // Manchester". The workplace type the board shows travels with the job.
-    let remoteHere = /\bremote\b/i.test(rawLocation || '');
+    // The page's own data says it too, with every country it takes people
+    // from (Hostaway, 26 Dec 2026: "FULLY remote", Vienna shown first).
+    const ldPlaces = (() => {
+        const out = { remote: false, countries: [] };
+        try {
+          const add = (c) => {
+            let n = String((c && typeof c === 'object' ? c.name : c) || '').trim();
+            if (/^[A-Za-z]{2}$/.test(n)) { try { n = new Intl.DisplayNames(['en'], { type: 'region' }).of(n.toUpperCase()) || n; } catch (e) {} }
+            if (n && out.countries.indexOf(n) === -1) out.countries.push(n);
+          };
+          for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+            let j = null; try { j = JSON.parse(s.textContent || ''); } catch (e) { continue; }
+            const list = [].concat(j && j['@graph'] ? j['@graph'] : j).filter((x) => x && /JobPosting/.test([].concat(x['@type'] || '').join(' ')));
+            if (list.length !== 1) continue;
+            const p = list[0];
+            if (/TELECOMMUTE/i.test([].concat(p.jobLocationType || '').join(' '))) out.remote = true;
+            [].concat(p.applicantLocationRequirements || []).forEach((x) => { if (x && /country/i.test(String(x['@type'] || ''))) add(x.name); });
+            [].concat(p.jobLocation || []).forEach((x) => add(x && x.address && x.address.addressCountry));
+          }
+        } catch (e) {}
+        return out;
+      })();
+    let remoteHere = ldPlaces.remote || /\bremote\b/i.test(rawLocation || '') || /\b100\s?% remote\b|\b(?:fully|completely|entirely)[ -]remote (?:role|position|job|opportunity)\b/i.test(String((document.querySelector('h1') || {}).textContent || '') + ' ' + String(ld.description || '').slice(0, 3000));
     if (!remoteHere) {
       try {
         remoteHere = Array.from(document.querySelectorAll('.workplaceTypes, [class*="workplaceType"], [class*="workplace-type"], [data-qa*="workplace"]'))
@@ -3131,7 +3176,7 @@ var JD_MAX_CHARS = 20000;
     const guardRemoved = guardDropped.concat(guarded.removed);
     if (guardRemoved.length) console.warn('[ATS Tailor] Job ad guard: left out', guardRemoved.length, 'hidden or AI-directed line(s):', guardRemoved);
 
-    return { title, company, location, rawLocation: rawLocationOut || location, description, url: window.location.href, platform: platformKey || hostname, guardRemoved };
+    return { title, company, location, rawLocation: rawLocationOut || location, placeCountries: ldPlaces.countries, description, url: window.location.href, platform: platformKey || hostname, guardRemoved };
   }
 
   // ============ BASIC KEYWORD EXTRACTION (Fallback if TurboPipeline unavailable) ============
@@ -3408,6 +3453,15 @@ var JD_MAX_CHARS = 20000;
           CacheManager.setCachedProfile(session.user.id, p);
         }
       }
+      // WHERE YOU MAY WORK, AS THE POPUP KNOWS IT (Hostaway, 26 Dec 2026, live):
+      // read here without your citizenship and countries, "the right to work
+      // in Austria" stayed in the letter of a job open in Ireland.
+      try {
+        const own = (await new Promise((r) => chrome.storage.local.get(['ats_profile'], (x) => r((x && x.ats_profile) || {})))) || {};
+        for (const k of ['citizenship', 'citizenship_status', 'nationality', 'work_authorized_countries', 'sponsorship_required', 'notice_period', 'willing_to_relocate', 'relocation_date']) {
+          if ((p[k] === undefined || p[k] === null || p[k] === '') && own[k] !== undefined && own[k] !== null) p = Object.assign({}, p, { [k]: own[k] });
+        }
+      } catch (e) {}
       // Your own extra lines (real-work.js), used once the ad is read.
       let realWork = '';
       try {
@@ -3610,7 +3664,7 @@ var JD_MAX_CHARS = 20000;
             const np = AutofillCore.normaliseProfile ? AutofillCore.normaliseProfile(p) : p;
             authorisedFor = (sentence) => AutofillCore.authorisedForQuestion(sentence, np);
           }
-          const where = String((jobInfo && (jobInfo.rawLocation || jobInfo.location)) || '');
+          const where = CvPolish.jobPlaceFor(jobInfo, p);
           const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
           // The header says where you live, and offers to relocate only for
           // an office job abroad, read from what the posting said ("Remote
@@ -3701,7 +3755,7 @@ var JD_MAX_CHARS = 20000;
               const np = AutofillCore.normaliseProfile ? AutofillCore.normaliseProfile(p) : p;
               authorisedFor = (sentence) => AutofillCore.authorisedForQuestion(sentence, np);
             }
-            const whereNow = String((jobInfo && (jobInfo.rawLocation || jobInfo.location)) || '');
+            const whereNow = CvPolish.jobPlaceFor(jobInfo, p);
             let place = (typeof FlowLinkedIn !== 'undefined' && FlowLinkedIn.placeOf) ? FlowLinkedIn.placeOf(whereNow) : { country: '' };
             if ((!place || !place.country) && typeof AutofillCore !== 'undefined' && AutofillCore.jobCountry) {
               const NAMES = { GB: 'United Kingdom', US: 'United States', IE: 'Ireland', DE: 'Germany', FR: 'France', NL: 'Netherlands', ES: 'Spain', PT: 'Portugal', IT: 'Italy', CH: 'Switzerland', BE: 'Belgium', SE: 'Sweden', DK: 'Denmark', NO: 'Norway', FI: 'Finland', PL: 'Poland', AT: 'Austria', CA: 'Canada', LU: 'Luxembourg', MA: 'Morocco' };
@@ -3745,9 +3799,14 @@ var JD_MAX_CHARS = 20000;
           coverLetterText: coverTextOut,
           cvFileName: cvPdfName,
           coverFileName: coverPdfName,
+          // Which job they are for: without this note the popup, opened on
+          // an ad tailored here, tailored it all over again (26 Dec 2026).
+          jg_last_tailored_for: { url: currentJobUrl, title: (jobInfo && jobInfo.title) || '', at: Date.now() },
+          // The finished text, the one in the files: the draft was handed to
+          // the popup, which showed it and could attach it.
           ats_lastGeneratedDocuments: {
-            cv: result.tailoredResume,
-            coverLetter: result.tailoredCoverLetter || result.coverLetter,
+            cv: cvTextOut,
+            coverLetter: coverTextOut,
             cvPdf: cvPdfB64,
             coverPdf: coverPdfB64,
             cvFileName: cvPdfName,
@@ -4058,7 +4117,7 @@ var JD_MAX_CHARS = 20000;
       // An earlier letter of ours for this job (Breezy keeps the form's draft,
       // so the last run's letter was still there): same greeting, same
       // opening sentence.
-      const opening = (t) => { const m = /^((?:dear|hello|hi|to whom)[^\n]*?[,:]?)\s+(.{40,}?[.!?])(?:\s|$)/i.exec(flat(t)); return m ? (m[1] + ' ' + m[2]).toLowerCase() : ''; };
+      const opening = (t) => { const g = String(t || '').search(/^\s*(?:dear|hello|hi|to whom)\b/im); const m = /^((?:dear|hello|hi|to whom)[^\n]*?[,:]?)\s+(.{40,}?[.!?])(?:\s|$)/i.exec(flat(g > 0 ? String(t).slice(g) : t)); return m ? (m[1] + ' ' + m[2]).toLowerCase() : ''; };
       const ours = current && flat(current).length > 80 && (flat(current).slice(0, 200) === flat(body).slice(0, 200) || (!!opening(body) && opening(current) === opening(body)));
       if (current && current !== body && !ours && !isSavedLetter(current)) {
         return { success: false, message: 'A cover letter box already has text in it. Clear it and attach again.' };

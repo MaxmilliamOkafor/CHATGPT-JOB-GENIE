@@ -352,6 +352,9 @@
         .replace(/\s*(?:\s[-\u2013\u2014]|[,|])\s*(?:permanent|contract(?:or)?|full[- ]?time|part[- ]?time|fixed[- ]term|temporary|FTC|perm)(?:\s+(?:role|position|contract))?$/i, '')
         .replace(/\s*\((?:permanent|contract(?:or)?|full[- ]?time|part[- ]?time|fixed[- ]term|temporary|FTC|perm)\)$/i, '').trim();
       if (/[A-Za-z]{3}/.test(u)) t = u;
+      // "Senior Backend Engineer, AI Platform - 100% Remote - Europe"
+      // (Hostaway, 26 Dec 2026): how remote, and where, is not the job.
+      t = t.replace(/\s*(?:[-\u2013\u2014,|]\s*)?\(?\b(?:100\s?%|fully|full)[\s-]remote\b\)?(?:\s*[-\u2013\u2014,|(]\s*[A-Z][A-Za-z ,&/]{1,30}\)?)?\s*$/i, '').trim() || t;
     }
     for (let i = 0; i < 3 && PLACE_END.test(t); i++) t = t.replace(PLACE_END, '').trim();
     // "Product AnalyticsDublin": the page ran the place onto the title (4 Dec).
@@ -4288,6 +4291,19 @@
     return out.join('\n').replace(/\n{3,}/g, '\n\n');
   }
 
+  // WHERE THE JOB IS, FOR YOU (Hostaway, 26 Dec 2026, live): a job open in
+  // twenty countries showed Vienna first, and a Dublin CV said "Relocating to
+  // Vienna, Austria". When the ad's own data lists your country, that is it.
+  function jobPlaceFor(job, profile) {
+    const j = job || {}, p = profile || {};
+    const raw = String(j.rawLocation || j.location || '');
+    const home = String(p.country || '').trim();
+    const all = Array.isArray(j.placeCountries) ? j.placeCountries : [];
+    if (home && all.length > 1 && all.some((c) => String(c).trim().toLowerCase() === home.toLowerCase())) {
+      return [p.city, home].filter(Boolean).join(', ') + (/\bremote\b/i.test(raw) ? ' - Remote' : '');
+    }
+    return raw;
+  }
   function availabilityLine(letter, opts) {
     const o = opts || {};
     let text = String(letter || '');
@@ -6576,16 +6592,22 @@ const JF_THEMES = [
     let l = String(letter || '');
     if (!/^\s*dear\b/im.test(l)) return l;
     const roles = cvRoles(String(cv || '').split('\n')).filter((r) => r.co && r.bullets.length);
-    const told = Array.from(new Set(roles.map((r) => r.co))).filter((c) => new RegExp('\\bat ' + esc(c) + ',? I\\b', 'i').test(l));
+    const told = Array.from(new Set(roles.map((r) => r.co))).filter((c, k) => new RegExp('\\bat ' + esc(c) + ',? I\\b', 'i').test(l)
+      // "In my current role, I ..." tells about the first employer (Hostaway,
+      // 26 Dec 2026: the opener dropped Meta, which the letter told first).
+      || (c === (roles[0] && roles[0].co) && /\bIn my current role,? I\b/.test(l)));
     l = l.replace(/(\bIt centres on )([^.\n]+?), (?:the )?work I (?:have done|did|do) at ([^.\n]+)\./, (m0, a, list, where) => {
       const now = where.split(/\s*,\s*|\s+and\s+/).map((x) => x.trim()).filter(Boolean);
-      if (!told.length || now.every((c) => told.indexOf(c) !== -1)) return m0;
+      if (!told.length) return m0;
       const shows = (need, c) => {
         const al = NEED_SHOWN.find((z) => z[0].test(need));
         const re = al ? al[1] : new RegExp('(^|[^A-Za-z0-9])' + esc(need) + '(?![A-Za-z0-9])', 'i');
         return roles.some((r) => r.co === c && r.bullets.some((b) => re.test(b)));
       };
       let left = list.split(/\s*,\s*|\s+and\s+/).map((x) => x.trim()).filter(Boolean);
+      // The employer the letter tells first is named when it shows a need.
+      const lead = roles[0].co, leads = told.indexOf(lead) !== -1 && now.indexOf(lead) === -1 && left.some((x) => shows(x, lead));
+      if (!leads && now.every((c) => told.indexOf(c) !== -1)) return m0;
       const pick = [];
       while (left.length) {
         const best = told.map((c) => ({ c, n: left.filter((x) => shows(x, c)).length })).sort((x, y) => y.n - x.n)[0];
@@ -7380,7 +7402,7 @@ const JF_THEMES = [
     return '';
   }
 
-  const api = { jobscanFit, jobscanFitOnce, jfOpener, adPhrases, AD_PHRASES, adTools, headlineTools, lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
+  const api = { jobPlaceFor, jobscanFit, jobscanFitOnce, jfOpener, adPhrases, AD_PHRASES, adTools, headlineTools, lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
     cleanEmployerName, employerNotTitle, cleanJobTitle, oneHeadline, cutPadding, claimPadding, lastChecks, recruiterRead, letterRead, storiesFirst, knownTitle, yearsAsked, whatTheyDo, ownSignOff, certificationsShown };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

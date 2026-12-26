@@ -1408,33 +1408,26 @@ class ATSTailor {
             }
             // The job, not the page of it: .../job/210766085/apply/email
             // is the posting .../job/210766085 (Oracle, Workday, Lever).
-            const jobOf = (u) => String(u || '').split('#')[0].split('?')[0].replace(/\/(?:apply|application|applyManually)(?:\/.*)?$/i, '').replace(/\/$/, '');
-            const url = jobOf((message.jobInfo && message.jobInfo.url) || (tab && tab.url) || '');
-            const r = await chrome.storage.local.get(['jg_last_tailored_for']);
-            const last = r && r.jg_last_tailored_for;
-            const same = last && url && jobOf(last.url) === url;
+            // On a careers page the job is after the "?", so that stays.
+            const jobOf = (u) => (window.JobKey ? window.JobKey.of(u) : String(u || '').split('#')[0]);
+            const url = String((message.jobInfo && message.jobInfo.url) || (tab && tab.url) || '');
             const doneState = await this.alreadyDoneFor(url);
             if (doneState === 'submitted') { sendResponse({ status: 'already-applied' }); this.showAlreadyDone(doneState); return; }
-            if (same && doneState === 'tailored') {
+            if (doneState === 'tailored') {
               this._keepWorkdayDocsIfMissing(String((tab && tab.url) || url)).catch(() => {});
               sendResponse({ status: 'already-tailored' });
               // THE FORM ON A LATER PAGE OF THE SAME JOB (Dell, Oracle, 6 Dec
               // 2026): tailored on the ad, then Apply opened /apply/email and
               // nothing filled it. The documents are ready, so the form is
               // filled with them, once at a time.
-              const onForm = tab && tab.id && /\/(?:apply|application|applyManually)(?:\/|$|\?)/i.test(String(tab.url || '').split('#')[0]);
-              if (onForm && !this._autoFillRunning && this.generatedDocuments && this.generatedDocuments.cv) {
-                this._autoFillRunning = true;
-                this._jobTabId = tab.id;
-                this.fillFormAfterTailor().catch(() => {}).finally(() => { this._autoFillRunning = false; });
-              }
+              this.fillReadyForm(tab);
               return;
             }
             // The page asks twice (directly and through the background):
             // the same job already running is "triggered", not "busy".
             if (this._tailoringInProgress) {
-              const cur = jobOf(this.currentJob && this.currentJob.url);
-              sendResponse({ status: cur && url && cur === url ? 'triggered' : 'busy' });
+              const cur = this.currentJob && this.currentJob.url;
+              sendResponse({ status: cur && url && jobOf(cur) === jobOf(url) ? 'triggered' : 'busy' });
               return;
             }
           } catch (e) {}
@@ -1764,7 +1757,7 @@ class ATSTailor {
         const meaningful = (x) => String(x || '').replace(/[\[\]{}"',:\s]|null|undefined/g, '').length > 200;
         const profileText = meaningful(fromProfile) ? fromProfile + (ownCv ? ' ' + ownCv : '') : (meaningful(ownCv) ? ownCv : '');
         const noEvidence = !profileText;
-        const where = String((this.currentJob && (this.currentJob.rawLocation || this.currentJob.location)) || '');
+        const where = CvPolish.jobPlaceFor(this.currentJob, p);
         const usStyle = /united states|\bU\.?S\.?A?\.?\b|,\s*(?:A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY])\b/.test(where);
         // The right to work is checked per country, as the forms are.
         let authorisedFor;
@@ -2064,19 +2057,58 @@ class ATSTailor {
    * Returns 'submitted', 'tailored' or ''.
    */
   async alreadyDoneFor(rawUrl) {
-    const jobOf = (u) => String(u || '').split('#')[0].split('?')[0]
-      .replace(/\/(?:apply|application|applyManually)(?:\/.*)?$/i, '').replace(/\/$/, '').toLowerCase();
-    const url = jobOf(rawUrl);
+    const url = String(rawUrl || '').split('#')[0];
     if (!url) return '';
+    // A careers page names its job after the "?" (?gh_jid=123): cut there,
+    // every job of that employer was "already applied to" or "tailored".
+    const bare = (u) => String(u || '').split('#')[0].split('?')[0]
+      .replace(/\/(?:apply|application|applyManually)(?:\/.*)?$/i, '').replace(/\/$/, '').toLowerCase();
+    const J = typeof window !== 'undefined' && window.JobKey, Q = typeof window !== 'undefined' && window.BulkQueue;
+    const isIt = (u) => {
+      if (!u) return false;
+      if (J && J.same && J.same(u, url)) return true;
+      if (Q && Q.samePosting && Q.samePosting(u, url)) return true;
+      return !(J && J.same) && bare(u) === bare(url);
+    };
     try {
       const r = await chrome.storage.local.get(['jg_submitted', 'jg_last_tailored_for', 'ats_lastGeneratedDocuments']);
-      for (const k of Object.keys(r.jg_submitted || {})) if (jobOf(k) === url) return 'submitted';
+      for (const k of Object.keys(r.jg_submitted || {})) if (isIt(k)) return 'submitted';
       const last = r.jg_last_tailored_for;
       const docs = r.ats_lastGeneratedDocuments;
       const hasDocs = !!((docs && (docs.cv || docs.cvPdf)) || (this.generatedDocuments && this.generatedDocuments.cv));
-      if (last && jobOf(last.url) === url && Date.now() - (last.at || 0) < 30 * 60000 && hasDocs) return 'tailored';
+      if (last && isIt(last.url) && Date.now() - (last.at || 0) < 30 * 60000 && hasDocs) {
+        // Made by the page while this popup was open on something else: the
+        // popup shows that job's files, not the ones it held.
+        if (docs && docs.cv && this._docsForUrl !== undefined && !isIt(this._docsForUrl)) {
+          this.generatedDocuments = { ...docs };
+          this._docsForUrl = last.url;
+          this._preparedSig = (docs.cv || '') + '\u0000' + (docs.coverLetter || '');
+        }
+        return 'tailored';
+      }
     } catch (e) {}
     return '';
+  }
+
+  /** The application form of a job whose files are ready: filled, once at a time. */
+  async fillReadyForm(tab, look, how) {
+    let onForm = tab && tab.id && /\/(?:apply|application|applyManually|c\/new)(?:\/|$|\?)/i.test(String(tab.url || '').split('#')[0]);
+    // The form can be on the ad's own page (Greenhouse): an upload box or an
+    // email box beside other boxes says so. An ad without one is left alone.
+    if (!onForm && look && tab && tab.id) {
+      try {
+        const got = await chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => {
+          const boxes = Array.from(document.querySelectorAll('input[type="text"],input[type="email"],input[type="tel"],input:not([type])')).filter((e) => e.offsetParent && !e.disabled);
+          return boxes.length > 2 && !!document.querySelector('input[type="file"],input[type="email"],input[autocomplete="email"]');
+        } });
+        onForm = (got || []).some((x) => x && x.result);
+      } catch (e) {}
+    }
+    if (!onForm || this._autoFillRunning || !this.generatedDocuments || !this.generatedDocuments.cv) return false;
+    this._autoFillRunning = true;
+    this._jobTabId = tab.id;
+    this.fillFormAfterTailor(how).catch(() => {}).finally(() => { this._autoFillRunning = false; });
+    return true;
   }
 
   /** Says the job is done instead of showing a run that is not happening. */
@@ -2139,7 +2171,15 @@ class ATSTailor {
         const pendUrl = (pendingTrigger.jobInfo && pendingTrigger.jobInfo.url) || (this.currentJob && this.currentJob.url);
         const done = await this.alreadyDoneFor(pendUrl);
         if (done === 'tailored') await this._keepWorkdayDocsIfMissing(this._jobTabUrl || pendUrl);
-        if (done) { this.showAlreadyDone(done); return; }
+        if (done) {
+          this.showAlreadyDone(done);
+          // Opened on the form itself with the files ready (Personio, 26 Dec
+          // 2026): the form is filled, as when the page asks a popup already open.
+          if (done === 'tailored') {
+            try { const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }); await this.fillReadyForm(tab, true); } catch (e) {}
+          }
+          return;
+        }
 
         // Trigger immediately (visible button animation). A page out of
         // sight draws no frames: the runner, in its minimised window or
@@ -2159,6 +2199,22 @@ class ATSTailor {
         await chrome.storage.local.remove(['pending_extract_apply']);
       }
     }
+    if (this.offerToFill) await this.offerToFill();
+  }
+
+  /**
+   * THE FORM IS OPEN AND ITS FILES ARE READY (Hostaway on Recruitee, 26 Dec
+   * 2026, live): Apply drew the form long after the tailoring, and the popup
+   * had nothing to press for it. The button is offered; opening the popup
+   * to look never fills or sends anything by itself.
+   */
+  async offerToFill() {
+    if (window.JG_TAILOR_RUNNER) return false;
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab || !tab.id || (await this.alreadyDoneFor(tab.url)) !== 'tailored') return false;
+      return await this.fillReadyForm(tab, true, { offer: true });
+    } catch (e) { return false; }
   }
   
   /**
@@ -6857,7 +6913,8 @@ class ATSTailor {
   // kept from the last job (ABBYY). Until this job is tailored there is no
   // CV for it, so there is no score and no "What changed".
   docsForThisJob() {
-    const key = (u) => String(u || '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase();
+    const key = (u) => (!u ? '' : (typeof window !== 'undefined' && window.JobKey && window.JobKey.of)
+      ? window.JobKey.of(u) : String(u).replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase());
     const now = key(this.currentJob && this.currentJob.url);
     if (!now || this._docsForUrl === undefined) return true;
     return !!this._docsForUrl && key(this._docsForUrl) === now;
@@ -7706,6 +7763,19 @@ class ATSTailor {
       // have a job description to work from.
       const fresh = results?.[0]?.result || null;
 
+      // PAYLOCITY (ABEC, 26 Dec 2026): the ad's own page names the job, the
+      // employer and the work; its form page holds a consent notice.
+      if (fresh && typeof ATSPlatforms !== 'undefined' && ATSPlatforms.paylocityAdPath && ATSPlatforms.paylocityAdPath(tab.url)) {
+        try {
+          const page = await chrome.scripting.executeScript({ target: { tabId: tab.id }, args: [ATSPlatforms.paylocityAdPath(tab.url)],
+            func: async (p) => { try { const r = await fetch(p, { credentials: 'same-origin' }); return r.ok ? await r.text() : ''; } catch (e) { return ''; } } });
+          const got = ATSPlatforms.fromPaylocityPage(new DOMParser().parseFromString(String((page && page[0] && page[0].result) || ''), 'text/html'));
+          if (got.found && got.description.length >= 200) {
+            Object.assign(fresh, { title: got.title, company: got.company || fresh.company, location: got.location || fresh.location, rawLocation: got.location || fresh.location, description: got.description, detectedCompany: got.company || fresh.detectedCompany, _fromAd: true });
+          }
+        } catch (e) {}
+      }
+
       // ORACLE CLOUD (6 Dec 2026, JPMorgan Chase). The page is drawn by
       // script, so read from the page its title was "." and its
       // description the privacy notice: "No job here" on a real posting.
@@ -7762,7 +7832,7 @@ class ATSTailor {
       // posting is the same address without /apply (/application on
       // Ashby); its description is read from there, on the same site.
       if (fresh && !listedHost && !ATSTailor.looksLikePosting(fresh, tab.url)
-          && /(?:^|\.)(?:lever\.co|ashbyhq\.com|rippling\.com|rippling-ats\.com)$/i.test(url.hostname)
+          && /(?:^|\.)(?:lever\.co|ashbyhq\.com|rippling\.com|rippling-ats\.com|personio\.(?:de|com))$/i.test(url.hostname)
           && /\/(?:apply|application)\/?$/i.test(url.pathname)) {
         try {
           const postingUrl = url.origin + url.pathname.replace(/\/(?:apply|application)\/?$/i, '') + url.search;
@@ -7799,6 +7869,16 @@ class ATSTailor {
           const co = String(fresh.company || '').trim();
           const tt = String(fresh.title || '').trim();
           if (co && tt.toLowerCase().indexOf(co.toLowerCase() + ' - ') === 0) fresh.title = tt.slice(co.length + 3).trim();
+        } catch (e) {}
+      }
+      // THE AD YOU CAME FROM (Personio, 26 Dec 2026, live): its form page says
+      // no more than the title, so the popup read "No job detected" on a job
+      // it had just tailored for. The ad's text, kept when it was open, is used.
+      if (fresh && !listedHost && typeof JDContext !== 'undefined' && !ATSTailor.looksLikePosting(fresh, tab.url)
+          && /\/(?:apply|application|applications)(?:\/|$)|\/c\/new\/?$/i.test(url.pathname)) {
+        try {
+          const kept = await JDContext.recall(tab.url, { tabId: tab.id, isApplicationPage: true, fresh });
+          if (kept) Object.assign(fresh, JDContext.merge(fresh, kept, { isApplicationPage: true }), { url: fresh.url || tab.url });
         } catch (e) {}
       }
       if (!listedHost && !ATSTailor.looksLikePosting(fresh, tab.url)) {
@@ -11617,7 +11697,7 @@ class ATSTailor {
             // claiming the posting's location. See ensureTruthfulLocation.
             profileLocation: [profile.city, profile.country].filter(Boolean).join(', ')
               || profile.location || this._defaultLocation || '',
-            jdLocation: this.currentJob?.rawLocation || this.currentJob?.location || '',
+            jdLocation: CvPolish.jobPlaceFor(this.currentJob, profile),
             willingToRelocate: [profile.willing_to_relocate, profile.willingToRelocate]
               .find((v) => v !== undefined && v !== null && v !== ''),
             relocationDate: profile.relocation_date || profile.relocationDate || '',
@@ -13738,6 +13818,10 @@ class ATSTailor {
       say('Your CV and cover letter were tailored for ' + forOther + '. Tailor this job first, then fill the form.', false);
       return { state: 'other-job', job: forOther };
     }
+    if (opts.offer) {
+      say('Your tailored CV and cover letter for this job are ready.', true);
+      return { state: 'offered' };
+    }
     const st = await chrome.storage.local.get(['jg_fill_after_tailor']);
     if (st.jg_fill_after_tailor === false && !opts.force) {
       say(this._filesLine(tab.id) + ' Filling the form after tailoring is switched off.', true);
@@ -15389,7 +15473,29 @@ function extractJobInfoFromPageInjected() {
     // place is kept for the forms, and the remote reading travels beside
     // it for the CV header, so it never says "Relocating to Manchester".
     {
-      let remoteHere = /\b(?:remote|work\s*from\s*home|wfh|fully\s*remote)\b/i.test(result.location);
+      const ldPlaces = (() => {
+        const out = { remote: false, countries: [] };
+        try {
+          const add = (c) => {
+            let n = String((c && typeof c === 'object' ? c.name : c) || '').trim();
+            if (/^[A-Za-z]{2}$/.test(n)) { try { n = new Intl.DisplayNames(['en'], { type: 'region' }).of(n.toUpperCase()) || n; } catch (e) {} }
+            if (n && out.countries.indexOf(n) === -1) out.countries.push(n);
+          };
+          for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+            let j = null; try { j = JSON.parse(s.textContent || ''); } catch (e) { continue; }
+            const list = [].concat(j && j['@graph'] ? j['@graph'] : j).filter((x) => x && /JobPosting/.test([].concat(x['@type'] || '').join(' ')));
+            if (list.length !== 1) continue;
+            const p = list[0];
+            if (/TELECOMMUTE/i.test([].concat(p.jobLocationType || '').join(' '))) out.remote = true;
+            [].concat(p.applicantLocationRequirements || []).forEach((x) => { if (x && /country/i.test(String(x['@type'] || ''))) add(x.name); });
+            [].concat(p.jobLocation || []).forEach((x) => add(x && x.address && x.address.addressCountry));
+          }
+        } catch (e) {}
+        return out;
+      })();
+      result.placeCountries = ldPlaces.countries;
+      let remoteHere = ldPlaces.remote || /\b(?:remote|work\s*from\s*home|wfh|fully\s*remote)\b/i.test(result.location)
+        || /\b100\s?% remote\b|\b(?:fully|completely|entirely)[ -]remote (?:role|position|job|opportunity)\b/i.test(String(result.title || '') + ' ' + String(result.description || '').slice(0, 3000));
       if (!remoteHere) {
         try {
           remoteHere = Array.from(document.querySelectorAll('.workplaceTypes, [class*="workplaceType"], [class*="workplace-type"], [data-qa*="workplace"]'))

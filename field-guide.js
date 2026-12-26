@@ -90,6 +90,11 @@
     });
   }
 
+  // A declaration or an answer this form asks of you in person is given again
+  // for each employer: a saved "Yes" to "this is all my own work" would sign
+  // the next form for you (Hugging Face, 26 Dec 2026).
+  const onceOnly = (q) => { const c = global.AutofillCore; return NEVER_SAVE.test(q) || !!(c && c.yoursAlone && c.yoursAlone(q)); };
+
   /** Fill it and, when asked to, keep it. What the list says afterwards. */
   async function answer(it, value, keep) {
     const question = questionOf(it);
@@ -110,7 +115,7 @@
     const ok = await fillWith(it.el, a, question);
     if (!ok) return 'That did not fit this field. Pick it on the form instead.';
     drafts.delete(it.label);
-    if (keep && !NEVER_SAVE.test(question)) {
+    if (keep && !onceOnly(question)) {
       await saveAnswer(question, a);
       return 'Filled and saved to your answers.';
     }
@@ -368,10 +373,10 @@
     keep.className = 's';
     const tick = document.createElement('input');
     tick.type = 'checkbox';
-    const personal = NEVER_SAVE.test(questionOf(it));
-    tick.checked = !personal;
-    tick.disabled = personal;
-    keep.append(tick, document.createTextNode(personal ? 'Personal details are not saved' : 'Save to my answers'));
+    const personal = NEVER_SAVE.test(questionOf(it)), once = onceOnly(questionOf(it));
+    tick.checked = !once;
+    tick.disabled = once;
+    keep.append(tick, document.createTextNode(personal ? 'Personal details are not saved' : once ? 'Asked of you each time, so not saved' : 'Save to my answers'));
     const msg = document.createElement('div');
     msg.className = 'm';
     msg.setAttribute('role', 'status');

@@ -319,6 +319,8 @@ export interface December18Context {
   /** Saved profile text (certificates included): a credential it names may stay. */
   profileText?: string;
   maxWords?: number;
+  /** Skills said twice give way before any job's bullet (extension 3.13.112). */
+  keepBullets?: boolean;
   /** The profile's excluded_keywords ({ term, covers[] }): never added, removed from Skills if present. */
   excluded?: unknown[];
 }
@@ -381,7 +383,7 @@ export function december18Cv(cv: string, ctx: December18Context): { cv: string; 
 
   function build(maxWords: number): { cv: string; notes: string[]; words: number; added: string[] } {
     const notes: string[] = [];
-    const fit = fitToJobscan(before, { posting: ad, jobTitle: title, company: ctx.company, address: ctx.address, maxWords, excluded: ctx.excluded, freshSummary: true });
+    const fit = fitToJobscan(before, { posting: ad, jobTitle: title, company: ctx.company, address: ctx.address, maxWords, keepBullets: ctx.keepBullets, excluded: ctx.excluded, freshSummary: true });
     let lines = fit.text.split("\n");
     // The summary quotes a bullet: its figures read as the bullet's do.
     {

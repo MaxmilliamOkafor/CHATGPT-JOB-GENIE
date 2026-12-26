@@ -10,6 +10,7 @@
 // Skills section takes ad terms without proof (Max's Jobscan exception).
 import { KeywordTaxonomy } from "./jobscanTaxonomy.ts";
 import { JOBSCAN_VOCAB, jobscanLabel } from "./jobscanVocab.ts";
+import { underTheRule } from "./underTheRule.ts";
 import { jfNoPlace, jfNoAside, jfCleanTitle, JF_TERRITORY } from "./headlineTitle.ts";
 // One sweep per ad: the extension asks for the ad's terms five times in a
 // fit; the answer is the same list (the first 60 of 80 are the 60).
@@ -1167,6 +1168,11 @@ const JF_THEMES = [
       }
       void sec;
     }
+    // Skills said twice give way before any job's bullet (3.13.112).
+    if (o.keepBullets && words() > maxWords) {
+      const roomier = underTheRule(lines.join('\n'), ad, maxWords, true).split('\n');
+      if (roomier.join('\n') !== lines.join('\n')) { lines = roomier; changes.push('room from repeated skills'); }
+    }
     if (words() > maxWords) {
       // Roles in order; each keeps at least 3 bullets (2 for a role of 3 or fewer).
       const sec = secOf();
@@ -1236,7 +1242,7 @@ const JF_THEMES = [
     return { text: out, changes, words: jfWords(out) };
   }
 
-export interface JobscanFitOptions { posting: string; jobTitle?: string; company?: string; address?: string; town?: string; maxWords?: number; excluded?: unknown[]; /** Website only: the summary came from the tailoring model, so its proof is scored bare on the first run. */ freshSummary?: boolean }
+export interface JobscanFitOptions { posting: string; jobTitle?: string; company?: string; address?: string; town?: string; maxWords?: number; /** Skills said twice give way before a job's bullet. */ keepBullets?: boolean; excluded?: unknown[]; /** Website only: the summary came from the tailoring model, so its proof is scored bare on the first run. */ freshSummary?: boolean }
 export interface JobscanFitResult { text: string; changes: string[]; words?: number }
 export const fitToJobscan = (text: string, opts: JobscanFitOptions): JobscanFitResult => {
   const summary = /((?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)\n)([^\n]+Aiming to apply this expertise to the[^\n]+)(?=\n|$)/.exec(text);

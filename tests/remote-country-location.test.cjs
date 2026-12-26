@@ -22,6 +22,6 @@ const out = window.CvPolish.polishLetter(L, { jobLocation: 'Remote (Bulgaria)', 
 t('letter: "an EU"', /As an EU citizen/.test(out) && !/\ba EU\b/.test(out));
 t('letter: right to work in Bulgaria', /right to work in Bulgaria/.test(out) && !/Belgium/.test(out));
 const popup = R('popup.js'), content = R('content.js');
-t('popup keeps the posting location for the header', /jdLocation: this\.currentJob\?\.rawLocation/.test(popup) && /this\.currentJob\.rawLocation = String/.test(popup));
+t('popup keeps the posting location for the header', /jdLocation: [^\n]*jobPlaceFor\(this\.currentJob/.test(popup) && /j\.rawLocation \|\| j\.location/.test(R('cv-polish.js')) && /this\.currentJob\.rawLocation = String/.test(popup));
 t('page tailoring checks the header location too', /RecruiterAudit\.ensureTruthfulLocation\(cvTextOut/.test(content));
 process.exit(fail ? 1 : 0);

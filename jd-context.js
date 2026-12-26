@@ -229,7 +229,7 @@
     if (i !== -1) {
       const existing = list[i];
       // ...unless it is another job altogether, which is replaced.
-      if (richness(existing.job) > richness(entry.job) && !_namesAnotherJob(entry.job, existing.job)) {
+      if (!entry.job._fromAd && richness(existing.job) > richness(entry.job) && !_namesAnotherJob(entry.job, existing.job)) {
         // Keep the richer capture, but let it follow the user's tab and
         // stay alive so the lineage match still finds it.
         existing.at = Date.now();
@@ -414,7 +414,9 @@
     // A page whose own heading is furniture ("Forgot Password") is no
     // posting either: the remembered job names it, company included.
     const furniture = !!String(f.title || '').trim() && PAGE_LABEL.test(String(f.title).trim());
-    const preferRemembered = !!o.isApplicationPage || furniture;
+    // Read from the ad's own page just now (Paylocity): that reading stands,
+    // whatever an earlier one of the form remembered.
+    const preferRemembered = !f._fromAd && (!!o.isApplicationPage || furniture);
     const pick = (a, b) => {
       const A = _usable(a), B = _usable(b);
       return preferRemembered ? (B || A || '') : (A || B || '');
@@ -428,7 +430,7 @@
     // A cookie or privacy notice is never the description, however long.
     const fd = isNoise(f.description) ? '' : String(f.description || '');
     const rd = isNoise(r.description) ? '' : String(r.description || '');
-    out.description = fd.length >= rd.length ? fd : rd;
+    out.description = (f._fromAd && fd) || fd.length >= rd.length ? fd : rd;
     if (!(f.emails || []).length && (r.emails || []).length) out.emails = r.emails;
     if (!(f.keywords || []).length && (r.keywords || []).length) out.keywords = r.keywords;
     out.url = f.url || r.url;

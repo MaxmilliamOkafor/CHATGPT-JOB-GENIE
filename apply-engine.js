@@ -901,6 +901,7 @@
     }, true);
   }
   function remember(question, a) {
+    if (C() && C().yoursAlone && C().yoursAlone(question)) return;   // asked of you each time (field-guide.js)
     try {
       chrome.storage.local.get(['ua_profile'], (r) => {
         const prof = (r && r.ua_profile) || {};
@@ -1237,6 +1238,13 @@
     // Submit button is on screen; a page where neither could be found is
     // left for you, said as it is.
     if (!needs && !k.finalPage && !findNext()) {
+      // Submit is there, greyed out until the robot box is ticked (Personio,
+      // 26 Dec 2026): that is the step, not a missing button.
+      const waiting = deepAll(CLICKABLE, 300).find((el) => visible(el) && !enabled(el) && isSubmitLabel(controlText(el)));
+      // Cloudflare draws its box where no page script can see it; its own
+      // script or answer field on the page says it is there.
+      const robot = k.captcha || !!document.querySelector('.cf-turnstile, input[name="cf-turnstile-response"], script[src*="challenges.cloudflare.com"]');
+      if (waiting) return { state: 'needs-you', filled: f.filled, check: k, reason: robot ? 'Everything is filled in. Tick the "Verify you are human" box, then press Submit.' : 'Everything asked is filled in, but the site keeps its Submit button switched off. Check the form on the tab.' };
       return { state: 'needs-you', filled: f.filled, check: k, reason: 'Filled what this page asks, but no Next or Submit button Job Genie recognises was found. Finish on the tab.' };
     }
     const state = needs || k.written.some((w) => w.required) ? 'needs-you' : 'ready';

@@ -371,8 +371,27 @@
   // explicitly excluded here, which is why this can't just call labelFor.
   const QUESTION_IN_GROUP = 'legend, h1, h2, h3, h4, [class*="label" i], [class*="title" i], p, span';
 
+  // Your skills are saved with their years ({ name, years }): a Skills box got
+  // "[object Object], [object Object]" (Paylocity, 26 Dec 2026, live).
+  function _skillNames(list) {
+    return (Array.isArray(list) ? list : []).map((s) => String((s && typeof s === 'object') ? s.name || s.label || s.skill || '' : s || '').trim()).filter(Boolean);
+  }
+
   function questionFor(el) {
     try {
+      // THE QUESTION STANDS ABOVE A GROUP THAT DOES NOT NAME IT (Paylocity, 26
+      // Dec 2026, live): "How did you hear about us?" over a radiogroup whose
+      // first words are its own first option, read as the question.
+      if (el.type === 'radio' && el.closest) {
+        const rg = el.closest('[role="radiogroup"]');
+        if (rg && !_clean(rg.getAttribute('aria-label') || '') && !rg.getAttribute('aria-labelledby') && !rg.querySelector('legend')) {
+          for (let n = rg, i = 0; n && i < 3 && !/^(?:FORM|BODY)$/.test(n.tagName); i++, n = n.parentElement) {
+            const above = n.previousElementSibling;
+            const t = above && !above.querySelector('input, select, textarea') ? _clean(above.textContent) : '';
+            if (t.length > 3 && t.length < 300) return t.slice(0, 160);
+          }
+        }
+      }
       // Every radio of the group carrying the same aria-label, which is
       // not the option's own text: that aria-label IS the question
       // (LinkedIn, 20 Dec 2026 -- the question <p> sits outside the
@@ -1163,6 +1182,14 @@
     return s.trim();
   }
 
+  // YOURS TO ANSWER (Hugging Face on Workable, 26 Dec 2026): "Write it
+  // yourself", "everything in this application is true and your own", "Did you
+  // start with the exact phrase we asked for?", "Share 2-3 of your open-source
+  // contributions with links". The declaration was ticked Yes and the
+  // contributions got one bare profile link. Only an answer you saved goes in.
+  const _YOURS_ALONE = /\bwrite (?:it|this|these|them|your (?:own )?(?:answers?|responses?)) yourself\b|\b(?:do not|don['\u2019]?t|please avoid|without) (?:use|using|the use of|the help of|help from)\b.{0,30}\b(?:ai|llms?|chatgpt|generative)\b|\bai[- ](?:generated|written|assisted) (?:answers?|responses?|applications?|content|text)\b|\b(?:true|accurate|correct|honest)\b.{0,20}\band your own\b|\b(?:your|my) own (?:work|words) and not\b|\bwritten by (?:you|me)(?:rself|self)?\b.{0,30}\b(?:not|without)\b|\bdid (?:you|i) (?:use|write).{0,60}\b(?:ai|chatgpt|yourself)\b|\bexact (?:phrase|words?|sentence)\b|\b(?:share|list|name|give)\b.{0,40}\bopen[- ]source contributions\b/i;
+  const yoursAlone = (q) => _YOURS_ALONE.test(String(q || ''));
+
   function answerFor(label, p, opts) {
     const o = { ...(opts || {}) };
     const raw = String(label || '');
@@ -1177,6 +1204,7 @@
     // answer to it, and nothing is written when the citizenship is unknown.
     if (_WHICH_COUNTRIES.test(l) && (saved === undefined || saved === null || /^(?:yes|no)$/i.test(String(saved).trim()))) return whichCountriesAnswer(P);
     if (saved !== undefined && saved !== null) return String(saved);
+    if (yoursAlone(raw)) return '';
     // 2,180 QUESTIONS FROM 125 LIVE GREENHOUSE FORMS (23 Dec 2026).
     // "If you answered 'Yes - Consultant', please provide the name of the
     // employer": hangs on the answer above, so the follow-up step decides
@@ -1221,6 +1249,18 @@
       const list = (Array.isArray(P.skills) ? P.skills.map((s) => (s && typeof s === 'object') ? s.name || s.label || '' : s) : String(P.skills || '').split(/[,;\n|]/)).map((s) => String(s).trim());
       return list.find((s) => /^(?:python|java|javascript|typescript|c\+\+|c#|c|go|golang|rust|ruby|scala|kotlin|swift|php|r|sql|perl|matlab)$/i.test(s)) || '';
     }
+    // "What tech stack are you most familiar with?" (Hostaway, 26 Dec 2026:
+    // a required box left empty): the tools this job's CV leads with, else
+    // the first of your skills. Never your spoken languages.
+    if (/\b(?:tech|technology|technical|software) stacks?\b.{0,60}\b(?:familiar|comfortable|experienced?|proficient|work(?:ed|ing)? (?:with|in)|used?|know|strongest|prefer)|^(?:what|which)\b.{0,40}\b(?:technologies|programming languages|coding languages|frameworks|tools)\b.{0,60}\b(?:familiar|comfortable|experienced|proficient|work(?:ed|ing)? (?:with|in)|used?|know|strongest)\b/.test(l)
+      && !/years|\bwe\b|\bour\b|\bwhy\b/.test(l)) {
+      const kit = /(?:^|\n)\s*(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)\s*\n[\s\S]{0,900}?\b(?:Skilled in [^.\n]*?, with|Works with) ((?:[^.\n]|\.(?=\w))+)\./.exec(String(P._docText || p && p._docText || ''));
+      if (kit) return kit[1].trim();
+      const TECH = /^(?:python|java|javascript|typescript|c\+\+|c#|go|golang|rust|ruby|scala|kotlin|swift|php|r|sql|react|angular|vue(?:\.js)?|node(?:\.js)?|graphql|fastapi|django|flask|spring(?: boot)?|aws|azure|microsoft azure|gcp|google cloud|kubernetes|docker|terraform|kafka|airflow|spark|pyspark|snowflake|postgresql|mysql|mongodb|pytorch|tensorflow|power bi|tableau)$/i;
+      const mine = (Array.isArray(P.skills) ? P.skills.map((s) => (s && typeof s === 'object') ? s.name || s.label || '' : s) : String(P.skills || '').split(/[,;\n|]/)).map((s) => String(s).trim()).filter((s, i, a) => TECH.test(s) && a.indexOf(s) === i).slice(0, 8);
+      if (mine.length > 2) return mine.slice(0, -1).join(', ') + ' and ' + mine[mine.length - 1];
+      return mine.join(' and ');
+    }
     if (/^if you (?:do )?(?:require|need)\b.{0,60}\b(?:sponsorship|assistance|support)\b.{0,60}\b(?:list|state|describe|specify|type)\b/.test(l)) {
       const ok = authorisedForQuestion(raw, P);
       return ok === 'Yes' ? 'N/A' : (P.sponsorship_details || (ok === 'No' ? 'Visa sponsorship' : ''));
@@ -1254,7 +1294,7 @@
     // "If you were referred by a DataKinder..., please let us know their
     // name" and "Who referred you?" ask for a person, not where you saw
     // the job: they got "LinkedIn" (5 Nov).
-    if (/referral.*name|referr(er|ing).*name|employee.?s? .*name|name of .*(referr|employee)|\breferred\b.*\b(?:their|his|her|the person'?s?|who)\b.*\bname\b|\bwho referred\b|\breferred\b.*\bname\b/.test(l)) return /^(yes|true)$/i.test(String(P.was_referred || '')) ? (P.referrer_name || '') : 'N/A';
+    if (/^referred by\b|referral.*name|referr(er|ing).*name|employee.?s? .*name|name of .*(referr|employee)|\breferred\b.*\b(?:their|his|her|the person'?s?|who)\b.*\bname\b|\bwho referred\b|\breferred\b.*\bname\b/.test(l)) return /^(yes|true)$/i.test(String(P.was_referred || '')) ? (P.referrer_name || '') : 'N/A';
     // "What sponsorship would you require" needs a sentence, not Yes/No.
     if (/what .*sponsor|which .*sponsor|sponsor(ship)? .*(would|do) .*(require|need)/.test(l)) {
       return P.sponsorship_details || '';
@@ -1463,7 +1503,7 @@
       return P.degree_level || P.degree || '';
     }
     if (/\bdegree\b/.test(l)) return P.degree_level || P.degree || '';
-    if (/major|field.?of.?study|discipline|concentration/.test(l)) return P.major || '';
+    if (/major|field.?of.?study|discipline|concentration|^area of study\b/.test(l)) return P.major || '';
     if (/\bgpa\b|grade.?point/.test(l)) return P.gpa || '';
     // "Enter today's date" / "Date signed" typed into a text box (Marsh on
     // Workday, 9 Dec 2026): today, day first.
@@ -1582,6 +1622,12 @@
       const base = payAnswer(raw, P);
       const n = Number(String(base || '').replace(/[^\d.]/g, ''));
       // A range in two boxes: both the minimum and the maximum get the same figure.
+      // One box asking for both (Hostaway, 26 Dec 2026: a bare "60000"): your
+      // figure is the minimum, and no maximum is made up for you.
+      if (n && /\bmin(?:imum)?\b.{0,12}\bmax(?:imum)?\b/i.test(raw)) {
+        const cur = (_PAY && typeof _PAY.forQuestion === 'function' && (_PAY.forQuestion(raw, P) || {}).code) || 'EUR';
+        return 'Minimum ' + n.toLocaleString('en-GB') + ' ' + cur + ', maximum open to discussion';
+      }
       // "Please explain / tell us about your salary expectations": one plain sentence.
       if (n && /^(please )?(explain|describe|tell us (about|more about)|elaborate on)\b|\b(explain|elaborate|justify)\b/.test(l)) {
         const cur = (_PAY && typeof _PAY.forQuestion === 'function' && (_PAY.forQuestion(raw, P) || {}).code) || 'EUR';
@@ -1629,7 +1675,7 @@
       const names = _languages(P).map((x) => x.label);
       return names.length ? names.join(', ') : (typeof P.languages === 'string' ? P.languages : '');
     }
-    if (/skills/.test(l) && !/soft/.test(l)) return Array.isArray(P.skills) ? P.skills.slice(0, 12).join(', ') : (P.skills || '');
+    if (/skills/.test(l) && !/soft/.test(l)) return Array.isArray(P.skills) ? _skillNames(P.skills).slice(0, 12).join(', ') : (P.skills || '');
     // A box that asks for a letter gets the letter, greeting and all. A
     // box that asks about you ("Additional information", "Anything else")
     // gets its paragraphs only: "Dear Hiring Manager" and "Warm regards,
@@ -1923,7 +1969,7 @@
     const t = _norm(term);
     if (!t || t.length < 2) return false;
     const hay = _norm([
-      Array.isArray(P.skills) ? P.skills.join(' ') : (P.skills || ''),
+      Array.isArray(P.skills) ? _skillNames(P.skills).join(' ') : (P.skills || ''),
       P.summary || '', P.current_title || P.title || '',
       _languages(P).map((x) => x.label).join(' '), P.certifications || '', P.cover_letter || '',
       // The job's own tailored CV, when the form is filled for one: what
@@ -2307,6 +2353,7 @@
     // Your own saved answer always wins.
     const saved = _pref(_savedAnswer(P, question), '');
     if (saved) return saved;
+    if (yoursAlone(question)) return '';
     // ANALOG DEVICES ON WORKDAY (25 Dec 2026), three required questions left
     // blank:
     // "Are you less than 65 years old?": Yes while your career is shorter
@@ -2817,6 +2864,10 @@
     // Never an opt-in to marketing, newsletters or alerts, nor to text
     // messages (ClearCompany's optional "sms-opt-in", 2026-11-09): "I
     // consent to receive text messages" is not consent to the application.
+    // "Do you give us permission to text you?" with only Yes and No, required
+    // (Paylocity, 26 Dec 2026): No unless you said yes; the form says it does
+    // not count against you.
+    if (/\bpermission to (?:text|sms)\b|\bmay we (?:text|sms) you\b/.test(l)) return _pref(P.sms_consent, 'No');
     if (/marketing|newsletter|subscribe|promotional|job alerts?|special offers|text messag|\bsms\b|updates about|new (?:job )?opportunities|keep (?:me|you) (?:informed|updated)/.test(l)) return '';
     if (/agree|acknowledge|consent|certif|attest|confirm|allow us to (?:process|store)|understand and accept|terms|privacy|store my data|retain my data/.test(l)) return 'Yes';
     if (/available to start|able to start|can you start|start (?:on|by|immediately|within)/.test(l)) {
@@ -2868,7 +2919,10 @@
   // ===================================================================
   function isVisible(el) {
     try {
-      if (!el || el.disabled || el.readOnly) return false;
+      if (!el || el.disabled) return false;
+      // A list you open and pick from takes no typing (Workable's notice
+      // period, 26 Dec 2026): read-only, and still a question to answer.
+      if (el.readOnly && !(el.getAttribute('role') === 'combobox' && el.getAttribute('aria-haspopup') === 'listbox')) return false;
       if (el.type === 'hidden') return false;
       const st = el.ownerDocument.defaultView.getComputedStyle(el);
       // A STYLED RADIO OR TICK BOX (Ashby, 4 Dec 2026): the real input sits
@@ -3117,6 +3171,12 @@
       && options.some((o) => /^\s*yes\b.*\brequire\b.*\bsponsor/i.test(String(text(o) || '')))) return null;
     for (const o of options) {
       if (optionMatches(text(o), value)) return o;
+    }
+    // "One month" and " 1 month" are one notice period (Workable).
+    const span = (t) => _norm(t).replace(/^(one|two|three|four|five|six|eight|twelve)(?= (?:day|week|month)s?\b)/, (n) => ({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, eight: 8, twelve: 12 })[n]).replace(/s$/, '');
+    if (/^\d+ (?:day|week|month)$/.test(span(value))) {
+      const same = options.filter((o) => span(text(o)) === span(value));
+      if (same.length === 1) return same[0];
     }
     const near = options.filter((o) => optionStartsWith(text(o), value));
     if (near.length === 1) return near[0];
@@ -3784,6 +3844,11 @@
   }
 
   function _pastEmployerDetail(el, label) {
+    // Your expected pay is not what a past job paid, and your town is not
+    // your university's (Paylocity, 26 Dec 2026, live: "60000" as Meta's
+    // starting and ending salary, "Lucan" as Imperial College's city).
+    if (/^(?:starting|ending|beginning|final|last|previous|current) (?:salary|pay|wage)\b/i.test(_clean(label)) && /history|previous/i.test((el.id || '') + ' ' + (el.name || ''))) return true;
+    if (/^educationHistory\.(?:city|state|zip)/i.test(el.id || '')) return true;
     if (!/phone|address|street|\bcity\b|\btown\b|\bcounty\b|\bstate\b|province|locality|administrative area|zip|post(?:al)? ?code|^country|start date|end date/i.test(label)) return false;
     let node = el;
     for (let i = 0; node && i < 14; i++, node = node.parentElement) {
@@ -3985,7 +4050,7 @@
         // Nothing listed yet (or nothing that answers it): a typeahead
         // needs a few letters. The answer's first word is enough to bring
         // up its options without filtering out a longer wording of it.
-        if (!typed && isInput && value && Date.now() > deadline - 1900) {
+        if (!typed && isInput && !el.readOnly && value && Date.now() > deadline - 1900) {
           const probe = /^(yes|no)$/i.test(value) ? value : (String(value).split(/\s+/)[0].replace(/[,;:.]+$/, '') || String(value).split(/\s+/)[0]);
           setValue(el, probe);
           el.dispatchEvent(new KeyboardEvent('keydown', { key: probe.slice(-1), bubbles: true }));
@@ -4154,6 +4219,16 @@
     } catch (e) { return x.textContent || ''; }
   }
 
+  // THE FLAG LIST THAT FOLLOWS THE NUMBER (Recruitee's PhoneInput, Hostaway, 26
+  // Dec 2026, live): the number box holds the code itself ("+43"), and the
+  // list turns to the number's own country. Worked as a list of its own, it
+  // landed on Jamaica and wiped the number to "+1".
+  function _flagOfPhoneBox(el) {
+    if (!el || String(el.type || '').toLowerCase() === 'tel') return false;
+    const box = el.closest && el.closest('.PhoneInput');
+    const tel = box && box.querySelector('input[type="tel"]');
+    return !!tel && tel !== el && /^\+/.test(String(tel.value || '').trim());
+  }
   function _dialCodeBeside(el) {
     try {
       let box = el.parentElement;
@@ -4225,6 +4300,37 @@
     };
     let n = await pick('country', String(_country(P) || P.country || '').trim());
     if (/^united states/i.test(String(_country(P) || P.country || ''))) n += await pick('us-state', String(P.state || '').trim());
+    return n;
+  }
+
+  // THE JOB IT ASKS ABOUT, WHOLE (Paylocity, 26 Dec 2026, live): the company and
+  // the title went in and the dates, "Currently Working Here" and what you
+  // did stayed empty. Only the entry that already names your own role.
+  function _paylocityHistory(scope, profile) {
+    if (!/(^|\.)paylocity\.com$/i.test(location.hostname)) return 0;
+    const roles = [].concat((profile && (profile.professional_experience || profile.work_experience || profile.experience)) || []).filter((r) => r && typeof r === 'object');
+    const doc = (scope && scope.ownerDocument) || document;
+    const low = (v) => _clean(String(v || '')).toLowerCase();
+    let n = 0;
+    for (let i = 0; i < 10; i++) {
+      const co = doc.getElementById('workHistory.companyName.' + i);
+      if (!co) break;
+      // The first entry is your latest job; any other only when it is named.
+      const r = low(co.value) ? roles.find((x) => low(x.company || x.employer) === low(co.value)) : roles[i];
+      if (!r) continue;
+      const put = (id, v) => { const el = doc.getElementById(id); if (el && v && !String(el.value || '').trim() && setValue(el, v)) { el.dispatchEvent(new Event('blur', { bubbles: true })); n++; } };
+      const my = (v) => { const m = /^(\d{4})-(\d{2})/.exec(String(v || '')); return m ? m[2] + '/' + m[1] : ''; };
+      const start = r.startDate || r.start_date || r.start, end = r.endDate || r.end_date || r.end;
+      const now = r.current === true || /^(?:present|current|now)?$/i.test(String(end || '').trim());
+      put('workHistory.companyName.' + i, String(r.company || r.employer || ''));
+      put('workHistory.position.' + i, String(r.title || r.position || ''));
+      put('txt-workHistory-startDate-' + i, my(start));
+      const box = doc.getElementById('workHistory.currentlyWorkingHere.' + i);
+      if (now && start) { if (box && !box.checked) { box.click(); n++; } }
+      else put('txt-workHistory-endDate-' + i, my(end));
+      const did = [].concat(r.bullets || r.achievements || r.responsibilities || r.description || []).map((b) => String((b && b.text) || b || '').trim()).filter(Boolean).slice(0, 3).map((b) => (/[.!?]$/.test(b) ? b : b + '.')).join(' ');
+      put('workHistory.responsibilities.' + i, did.slice(0, 900));
+    }
     return n;
   }
 
@@ -4348,7 +4454,7 @@
     for (const el of controls) {
       try {
         const l = String(labelFor(el) || '').toLowerCase();
-        if (/country.?code|phone.?code|dial.?code|calling.?code/.test(l)) {
+        if (/country.?code|phone.?code|dial.?code|calling.?code/.test(l) && !_flagOfPhoneBox(el)) {
           hasCountryCodeField = true;
           break;
         }
@@ -4363,6 +4469,14 @@
     try { if (/(^|\.)paylocity\.com$/i.test(location.hostname)) o.compactPhone = true; } catch (e) {}
 
     try { filled += await _paylocityAddress(scope, profile); } catch (e) {}
+    try { filled += _paylocityHistory(scope, profile); } catch (e) {}
+    try {
+      // "Have you worked with us before?": who "us" is, from the tab.
+      if (/(^|\.)paylocity\.com$/i.test(location.hostname) && profile && !profile._company) {
+        const co = String(document.title || '').split(' - ')[0].trim();
+        if (co && co.length < 80) profile = Object.assign({}, profile, { _company: co });
+      }
+    } catch (e) {}
 
     for (const el of controls) {
       if (o.shouldContinue && !o.shouldContinue()) break;
@@ -4392,6 +4506,7 @@
         // notice period as the day you started there.
         if (_pastEmployerDetail(el, label)) continue;
         if (_historyEntry(el)) continue;
+        if (_flagOfPhoneBox(el)) continue;
 
         // A control that only offers Yes and No has to be answered as a
         // QUESTION, not as a field. Asked as a field, "are you able to
@@ -4453,6 +4568,9 @@
         // A BOX THAT TAKES ONLY A NUMBER (LinkedIn marks it "-numeric"):
         // "60,000" was refused with "Enter a whole number larger than 0".
         else if (value && el.tagName === 'INPUT' && _numericBox(el)) value = _asNumber(value);
+        // A month and a year asked, only the year known (Paylocity's Graduation
+        // Date): "2021" is refused there, so it waits for you.
+        if (value && el.tagName === 'INPUT' && /^mm\s*\/\s*yyyy$/i.test(String(el.getAttribute('placeholder') || '').trim()) && /^\d{4}$/.test(String(value).trim())) continue;
         if (!value && !isChoice) continue;
         if (value) answerable++;
 
@@ -4887,7 +5005,7 @@
     isVisible, optionMatches, optionStartsWith, soleMatch, escapeSelector, DEFAULTS, _isDecline,
     // Exported so the boundary between "motivation" and "claim", and the
     // length clamp, can be asserted directly rather than through a DOM.
-    _isMotivationQuestion, _clampToMaxLength, _nationalPhone, _dropTrunkZero, _dialCodeBeside,
+    yoursAlone, _isMotivationQuestion, _clampToMaxLength, _nationalPhone, _dropTrunkZero, _dialCodeBeside,
     _textOf, _typedDateFormat, _asTypedDate, _numericBox, _asNumber, _startDate,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.AutofillCore;

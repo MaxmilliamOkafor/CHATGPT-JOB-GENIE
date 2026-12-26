@@ -39,7 +39,15 @@
       if (oc) return 'sr:' + oc[1].toLowerCase() + '|' + oc[2].toLowerCase();
     }
 
+    // Paylocity's ad (/Jobs/Details/<id>) and its form (/Jobs/Apply/<id>).
+    if (/(^|\.)paylocity\.com$/.test(host)) {
+      const pl = u.pathname.match(/^\/recruiting\/jobs\/(?:apply|details)\/(\d+)/i);
+      if (pl) return 'pl:' + pl[1];
+    }
+
     let path = u.pathname.toLowerCase()
+      // Recruitee's form sits at /o/<job>/c/new (Hostaway, 26 Dec 2026).
+      .replace(/^((?:\/[a-z]{2}(?:-[a-z]{2})?)?\/o\/[^/]+)\/c\/new\/?$/, '$1')
       .replace(/\/(?:apply|application|applications|applynow|apply-now)(?:\/.*)?$/, '')
       .replace(/\/+$/, '');
     const kept = JOB_PARAMS.filter((k) => params.has(k) && params.get(k)).map((k) => k + '=' + params.get(k));

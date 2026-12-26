@@ -51,3 +51,10 @@ test('over the rule, a long project line loses its tail before the CV goes out t
   assert.ok(w(cv) > 999 && w(r) <= 999, w(cv) + ' -> ' + w(r));
   assert.match(r, /deployed machine learning model\.\n/); assert.equal((r.match(/before the doors had opened/g) || []).length, (cv.match(/before the doors had opened/g) || []).length);
 });
+
+require('node:test').test('the page knows where you may work, as the popup does', () => {
+  const s = require('fs').readFileSync(require('path').join(process.env.JG_DIR || require('path').join(__dirname, '..'), 'content.js'), 'utf8');
+  const at = s.indexOf("for (const k of ['citizenship'");
+  require('node:assert').ok(at > 0 && at < s.indexOf('RecruiterAudit.ensureTruthfulLocation(cvTextOut'), 'citizenship and countries reach the page');
+  require('node:assert').match(s.slice(at, at + 400), /work_authorized_countries/);
+});

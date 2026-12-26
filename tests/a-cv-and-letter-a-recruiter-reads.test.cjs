@@ -122,9 +122,9 @@ t('a plain text PDF is as it was', !/Helvetica-Bold/.test(plain) && /\(A plain n
 // ── "Fields need you" takes your answer ──
 const G = src('field-guide.js');
 t('each field in the list has an answer box and Fill', /function answerRow\(it\)/.test(G) && /fill\.textContent = 'Fill'/.test(G) && /li\.appendChild\(answerRow\(it\)\)/.test(G), 'missing');
-t('...with "Save to my answers" ticked', /'Save to my answers'/.test(G) && /tick\.checked = !personal/.test(G), 'missing');
+t('...with "Save to my answers" ticked', /'Save to my answers'/.test(G) && /tick\.checked = !once/.test(G), 'missing');
 t('...kept where the other saved answers are', /application_answers/.test(G) && /ua_profile/.test(G), 'missing');
-t('personal details are never saved', /NEVER_SAVE\.test\(question\)/.test(G) && /tick\.disabled = personal/.test(G) && /password\|ssn\|social security/.test(G), 'missing');
+t('personal details are never saved', /!onceOnly\(question\)/.test(G) && /onceOnly = \(q\) => \{[^\n]*NEVER_SAVE\.test\(q\) \|\|/.test(G) && /tick\.disabled = once/.test(G) && /password\|ssn\|social security/.test(G), 'missing');
 t('an answer that does not fit is not saved', /if \(!ok\) return 'That did not fit this field/.test(G) && G.indexOf("if (!ok) return") < G.indexOf('await saveAnswer(question, a)'), 'order');
 t('it fills only on your click', !/fillWith\([^)]*\)/.test(G.slice(G.indexOf('function refresh()'), G.indexOf('function show()'))), 'fills on refresh');
 const E = src('apply-engine.js');

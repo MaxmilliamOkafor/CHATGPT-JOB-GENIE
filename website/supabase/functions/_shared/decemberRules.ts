@@ -160,7 +160,16 @@ const OFFER_EU = new Set(['Ireland', 'Germany', 'France', 'Netherlands', 'Spain'
 
 /** One place from a posting that offers several; null when it offers just one. */
 export function pickOfferedPlace(jobLocation: string, homeCountry: string): { home: boolean; place: string } | null {
-  const raw = String(jobLocation || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  // "Munich, Dublin" (Personio, 26 Dec 2026) is two cities, not a city and
+  // its country: a second known city after a comma is another offer.
+  let seen = '';
+  const raw = String(jobLocation || '').replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim().split(/\s*,\s*/).reduce((out, part, n) => {
+    const key = part.trim().toLowerCase();
+    const isCity = !!OFFER_CITY_COUNTRY[key] && !OFFER_COUNTRIES[key];
+    const apart = isCity && !!seen && seen !== key;
+    if (isCity) seen = key;
+    return n === 0 ? part : out + (apart ? '; ' : ', ') + part;
+  }, '');
   const segs = raw.split(/\s*(?:;|\/|\bor\b)\s*/i).map((x) => x.trim()).filter(Boolean);
   if (segs.length < 2) return null;
   const places: { city: string; country: string }[] = [];

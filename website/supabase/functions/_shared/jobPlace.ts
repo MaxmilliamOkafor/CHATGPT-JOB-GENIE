@@ -194,11 +194,25 @@ export function parsePlace(text: string, workplaceType?: string | null): Place {
   return { country, city: city ? titleCase(city) : null, remote, region: remote ? region : null };
 }
 
+// "Munich, Dublin" (Personio, 26 Dec 2026) is two cities, not a city and its
+// country: a second known city after a comma starts a place of its own.
+function citiesApart(text: string): string {
+  let seen = '';
+  return text.split(/\s*,\s*/).reduce((out, part, n) => {
+    const key = part.trim().toLowerCase();
+    const isCity = !!CITY_COUNTRY[key] && !COUNTRY_ALIASES[key];
+    const apart = isCity && !!seen && seen !== key;
+    if (isCity) seen = key;
+    return n === 0 ? part : out + (apart ? '; ' : ', ') + part;
+  }, '');
+}
+
 /** Every place a posting names: "Dublin, Ireland; London, UK" is two. */
 export function placesOf(location: string | null | undefined, workplaceType?: string | null): Place[] {
   const text = squash(String(location ?? ''));
   if (!text) return workplaceType === 'Remote' ? [{ country: null, city: null, remote: true, region: null }] : [];
   return text
+    .split(';').map(citiesApart).join(';')
     .split(/\s*(?:;|\s\|\s|\bor\b|\n|\s&\s(?=remote\b))\s*/i)
     .map((p) => p.trim())
     .filter(Boolean)

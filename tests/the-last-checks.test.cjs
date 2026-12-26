@@ -123,7 +123,7 @@ console.log('THE PAGE ROUTE ENDS WITH THE SAME CHECKS');
   t('  Lever and Ashby stay off the page script, as asked', main && !main.matches.some((x) => /lever\.co|ashbyhq\.com/.test(x)), 'registered');
   const con = fs.readFileSync(path.join(DIR, 'content.js'), 'utf8');
   t('  the page runs the same last checks before its PDFs', /CvPolish\.lastChecks\(cvTextOut/.test(con), 'missing');
-  t('  a remote workplace travels with the place ("Relocating to Manchester")', /rawLocation: rawLocationOut/.test(con) && /jobInfo\.rawLocation \|\| jobInfo\.location/.test(con), 'missing');
+  t('  a remote workplace travels with the place ("Relocating to Manchester")', /rawLocation: rawLocationOut/.test(con) && /CvPolish\.jobPlaceFor\(jobInfo, p\)/.test(con) && /j\.rawLocation \|\| j\.location/.test(fs.readFileSync(path.join(DIR, 'cv-polish.js'), 'utf8')), 'missing');
 }
 
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
