@@ -13,6 +13,7 @@
 
 import { handsOnTerm, proseCase, jobProofFor } from './decemberRules.ts';
 import { rolePostingText } from './postingRequirements.ts';
+import { sharedThemes, LETTER_THEMES } from './letterThemes.ts';
 
 const STOPWORDS = new Set([
   "the", "a", "an", "and", "or", "but", "if", "of", "to", "in", "on", "at", "by", "for", "with",
@@ -424,9 +425,18 @@ export function buildEvidenceLetter(input: EvidenceLetterInput): string {
   const kinds = jobProofFor(role, rolePosting);
   const finance = kinds.some((item) => item.kind === 'finance');
   const experienceText = input.roles.flatMap(roleBullets).join('\n');
-  const duties = [...new Set(input.requirements.map((r) => r.trim()).filter((term) =>
-    handsOnTerm(term) && !/^[A-Z]{2,}$/.test(term) && termInText(term, rolePosting) && termInText(term, experienceText)
+  const named = [...new Set(input.requirements.map((r) => r.trim()).filter((term) =>
+    handsOnTerm(term) && (!/^[A-Z]{2,}$/.test(term) || /^(?:SQL|AWS|GCP|NLP)$/.test(term)) && termInText(term, rolePosting) && termInText(term, experienceText)
   ))].slice(0, 3);
+  // Fewer than two named needs: the kinds of work the ad asks for and a saved
+  // bullet shows complete the opening, instead of "the work I did at Meta".
+  const shows = (duty: string, bullet: string): boolean => termInText(duty, bullet)
+    || LETTER_THEMES.some((theme) => theme.label === duty && theme.shown.test(bullet));
+  const duties = finance || named.length >= 2 ? named : [
+    ...named,
+    ...sharedThemes(role, rolePosting, input.roles.flatMap(roleBullets)).map((theme) => theme.label)
+      .filter((label) => !named.some((term) => termInText(term, label) || termInText(label, term))),
+  ].slice(0, 3);
 
   const postingWords = new Set(contentWords(rolePosting));
   const postingPairs = bigrams(rolePosting);
@@ -435,7 +445,7 @@ export function buildEvidenceLetter(input: EvidenceLetterInput): string {
   const ranked = (item: EvidenceRole) => roleBullets(item)
     .map((text, index) => {
       let score = bulletScore(text, postingWords, postingPairs, titleWords, salesRole)
-        + duties.filter((term) => termInText(term, text)).length * 12
+        + duties.filter((term) => shows(term, text)).length * 12
         + (kinds.some((kind) => kind.proof.test(text)) ? 30 : 0)
         - (!salesRole && /\bmentor|junior engineers/i.test(text) && !/\bmentor/i.test(rolePosting) ? 12 : 0);
       if (finance && /credit risk/i.test(text)) score += 100;
@@ -450,7 +460,7 @@ export function buildEvidenceLetter(input: EvidenceLetterInput): string {
   });
   const current = input.roles[currentIndex >= 0 ? currentIndex : 0];
   const all = input.roles.flatMap(ranked);
-  const selected = finance
+  let selected = finance
     ? all.filter((item) => kinds.some((kind) => kind.proof.test(item.text))).sort((a, b) => b.score - a.score).slice(0, 4)
     : [
         ...ranked(current).slice(0, 2),
@@ -462,7 +472,7 @@ export function buildEvidenceLetter(input: EvidenceLetterInput): string {
   const fallbackKind = kinds.find((kind) => kind.label && kind.proof.test(fallback.text));
   // Find the smallest employer set covering every duty, in saved history order.
   const employers = [...new Set(input.roles.map((item) => String(item.company || '').trim()).filter(Boolean))];
-  const covers = (names: string[]) => duties.every((duty) => input.roles.some((item) => names.includes(String(item.company || '').trim()) && roleBullets(item).some((bullet) => termInText(duty, bullet))));
+  const covers = (names: string[]) => duties.every((duty) => input.roles.some((item) => names.includes(String(item.company || '').trim()) && roleBullets(item).some((bullet) => shows(duty, bullet))));
   let dutyEmployers: string[] = [];
   const choose = (size: number, from = 0, names: string[] = []): boolean => {
     if (names.length === size) { if (covers(names)) { dutyEmployers = names; return true; } return false; }
@@ -470,12 +480,43 @@ export function buildEvidenceLetter(input: EvidenceLetterInput): string {
     return false;
   };
   if (duties.length) for (let size = 1; size <= Math.min(3, employers.length); size++) if (choose(size)) break;
+  // THE LETTER PROVES WHAT ITS OPENING NAMES (26 Dec 2026). Ornua's opened on
+  // "the work I did at Citi" and never told any of it; Toast's named data
+  // pipelines without the pipeline. Each named need gets a saved bullet from an
+  // employer the opening credits, then the best of the rest fills the places.
+  if (!finance && dutyEmployers.length) {
+    const credited = (item: typeof selected[number]) => dutyEmployers.includes(String(item.role.company || '').trim());
+    const open = new Set(duties);
+    const byProof = (pool: typeof selected, places: number, most: number): typeof selected => {
+      const picks: typeof selected = [];
+      while (picks.length < most && open.size) {
+        const best = pool.filter((item) => credited(item) && !picks.includes(item))
+          .map((item) => {
+            const told = duties.filter((duty) => open.has(duty) && shows(duty, item.text));
+            // Doing the work proves it better than teaching it; ties follow the opening's order.
+            return { item, n: told.length && told.length - (/^(?:Trained|Mentor)/.test(item.text) ? 0.9 : 0), first: duties.indexOf(told[0]) };
+          })
+          .filter((x) => x.n).sort((a, b) => b.n - a.n || a.first - b.first || b.item.score - a.item.score)[0];
+        if (!best) break;
+        picks.push(best.item);
+        duties.forEach((duty) => { if (shows(duty, best.item.text)) open.delete(duty); });
+      }
+      for (const item of [...pool.filter(credited), ...pool.filter((x) => !credited(x))]) if (picks.length < places && !picks.includes(item)) picks.push(item);
+      return picks;
+    };
+    const now = byProof(ranked(current), 2, 3);
+    const before = byProof(all.filter((item) => item.role !== current && item.score > 0).sort((a, b) => b.score - a.score), 2, 3);
+    // One employer's stories stay together.
+    const order = [...new Set(before.map((item) => String(item.role.company || '').trim()))];
+    selected = [...now, ...order.flatMap((name) => before.filter((item) => String(item.role.company || '').trim() === name))];
+  }
   const onlyCurrent = dutyEmployers.length === 1 && currentIndex >= 0 && dutyEmployers[0] === String(current.company || '').trim();
   const opening = duties.length && dutyEmployers.length
     ? `${sentence(`I am applying for the ${role} role at ${company}`)} ${sentence(`It centres on ${joinWords(duties)}, ${dutyEmployers.length === 1 ? `the work I ${onlyCurrent ? 'do' : 'did'} at ${dutyEmployers[0]}` : `work I have done at ${joinWords(dutyEmployers)}`}`)}`
     : fallbackKind && String(fallback.role.company || '').trim()
       ? sentence(`I am applying for the ${role} role at ${company} because it builds on the ${fallbackKind.label} work I did at ${String(fallback.role.company).trim()}`)
-      : sentence(`I am applying for the ${role} role at ${company} because it builds on the work I did at ${String(fallback.role.company || '').trim()}`);
+      // Nothing shared to name: the letter goes straight to the work itself.
+      : sentence(`I am applying for the ${role} role at ${company}`);
 
   let lastEmployer = '';
   let currentMentioned = false;
@@ -492,8 +533,9 @@ export function buildEvidenceLetter(input: EvidenceLetterInput): string {
     lastEmployer = employer;
     return sentence(`${prefix} ${lowerBullet(item.text)}`);
   };
-  const firstProof = selected.slice(0, 2).map(proofSentence).join(' ');
-  const secondProof = selected.slice(2, 4).map(proofSentence).join(' ');
+  const split = finance ? 2 : Math.max(1, selected.filter((item) => item.role === current).length);
+  const firstProof = selected.slice(0, split).map(proofSentence).join(' ');
+  const secondProof = selected.slice(split).map(proofSentence).join(' ');
 
   const paragraphs = [opening, firstProof];
   if (secondProof) paragraphs.push(secondProof);

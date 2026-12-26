@@ -35,10 +35,11 @@ describe('cover letter 3.13.106', () => {
     ] });
     expect(text).toContain('the work I did at Accenture.');
   });
-  it('keeps the fallback when no duty has saved bullet evidence', () => {
+  it('claims nothing in the opening when no duty has saved bullet evidence', () => {
     const text = buildEvidenceLetter({ ...base, roles: [{ company: 'Meta', endDate: 'Present', bullets: ['Built useful services for clients.'] }] });
     expect(text).not.toContain('It centres on');
-    expect(text).toContain('because it builds on the work');
+    expect(text).toContain('I am applying for the Data Engineer role at Acme.\n\nIn my current role at Meta, I built useful services');
+    expect(text).not.toContain('because it builds on');
   });
   it('replaces both old closings and keeps notice and right to work', () => {
     const letter = 'Dear Acme team,\n\nI built useful services.\n\nMy notice period is one month. I have the right to work in Ireland. I would welcome the opportunity to discuss how I can contribute. I am available for a call whenever suits you.\n\nKind regards,\nSam';
