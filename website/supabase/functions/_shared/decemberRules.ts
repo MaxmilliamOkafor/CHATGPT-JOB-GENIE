@@ -288,7 +288,7 @@ export function bulletTailoringDepth(cv: string, roles: Array<{ bullets?: unknow
 }
 
 /** 5/4/4/3 by newest role, ranked for this posting. Sole requirement evidence survives. */
-export function limitCvBullets(cv: string, requirements: string[], targetTitle = '', alwaysKeep: string[] = []): { cv: string; notes: string[] } {
+export function limitCvBullets(cv: string, requirements: string[], targetTitle = '', alwaysKeep: string[] = [], keepAll = false): { cv: string; notes: string[] } {
   // 18 Dec fifth follow-up: a bullet named here (the summary's proof) is kept
   // whatever the cap ranks it.
   const pinned = new Set(alwaysKeep.map((b) => String(b || '').replace(/^\s*[-•*]\s+/, '').trim()).filter(Boolean));
@@ -309,7 +309,9 @@ export function limitCvBullets(cv: string, requirements: string[], targetTitle =
   const replacements = new Map<number, string[]>();
   const proof = jobProofFor(targetTitle);
   blocks.forEach((block, role) => {
-    const cap = [5, 4, 4, 3][role] ?? 3;
+    // The word limit decides what goes, not a count per role (26 Dec 2026:
+    // 5/4/4/3/3 printed 19 of 27 bullets on a CV that had room for all).
+    const cap = keepAll ? block.length : [5, 4, 4, 3][role] ?? 3;
     const score = (index: number) => {
       const text = lines[index];
       const asked = requirements.filter((term) => whole(text, term)).length;

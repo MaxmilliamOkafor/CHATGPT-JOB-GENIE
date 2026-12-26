@@ -10,7 +10,7 @@
 // Skills section takes ad terms without proof (Max's Jobscan exception).
 import { KeywordTaxonomy } from "./jobscanTaxonomy.ts";
 import { JOBSCAN_VOCAB, jobscanLabel } from "./jobscanVocab.ts";
-import { underTheRule } from "./underTheRule.ts";
+import { realWords, underTheRule } from "./underTheRule.ts";
 import { jfNoPlace, jfNoAside, jfCleanTitle, JF_TERRITORY } from "./headlineTitle.ts";
 // One sweep per ad: the extension asks for the ad's terms five times in a
 // fit; the answer is the same list (the first 60 of 80 are the 60).
@@ -1143,7 +1143,8 @@ const JF_THEMES = [
       return out;
     })();
     const fit = (s) => adTerms.reduce((n, t) => n + (jfRe(t, '').test(s) ? 1 : 0), 0);
-    const words = () => jfWords(lines.join('\n'));
+    const count = o.keepBullets ? realWords : jfWords;
+    const words = () => count(lines.join('\n'));
     if (words() > maxWords) {
       const sec = secOf();
       const pAt = lines.findIndex((l, n) => /^PROJECTS?$|^(?:TECHNICAL|KEY|SELECTED|PERSONAL) PROJECTS$/.test(l.trim()));
@@ -1170,7 +1171,7 @@ const JF_THEMES = [
     }
     // Skills said twice give way before any job's bullet (3.13.112).
     if (o.keepBullets && words() > maxWords) {
-      const roomier = underTheRule(lines.join('\n'), ad, maxWords, true).split('\n');
+      const roomier = underTheRule(lines.join('\n'), ad, maxWords, true, count).split('\n');
       if (roomier.join('\n') !== lines.join('\n')) { lines = roomier; changes.push('room from repeated skills'); }
     }
     if (words() > maxWords) {
@@ -1199,7 +1200,7 @@ const JF_THEMES = [
       // 18 Dec: the newest role keeps the most bullets, so one of its bullets
       // goes only while it still has at least as many as every other role.
       const left = roles.map((r) => r.idx.length);
-      const over = () => jfWords(lines.filter((l, n) => !gone.has(n)).join('\n')) > maxWords;
+      const over = () => count(lines.filter((l, n) => !gone.has(n)).join('\n')) > maxWords;
       const others = () => Math.max(0, ...left.slice(1));
       // A bullet holding the CV's only mention of one of the ad's terms is
       // cut last, after every other candidate (3.13.52); the length limit wins.
@@ -1239,7 +1240,7 @@ const JF_THEMES = [
     // A rewording can put a vowel sound after "a" ("a AI product"): fix the article.
     const out = lines.join('\n').replace(/\n{3,}/g, '\n\n')
       .replace(/\b([Aa]) (?=(?:AI|ML|NLP|API|SQL|AWS|ETL|LLM|MLOps|SaaS|[AEIOae]\w|i[mn]\w|o[bfnprtuv]\w)\b)/g, (m0, a1) => a1 + 'n ');
-    return { text: out, changes, words: jfWords(out) };
+    return { text: out, changes, words: count(out) };
   }
 
 export interface JobscanFitOptions { posting: string; jobTitle?: string; company?: string; address?: string; town?: string; maxWords?: number; /** Skills said twice give way before a job's bullet. */ keepBullets?: boolean; excluded?: unknown[]; /** Website only: the summary came from the tailoring model, so its proof is scored bare on the first run. */ freshSummary?: boolean }

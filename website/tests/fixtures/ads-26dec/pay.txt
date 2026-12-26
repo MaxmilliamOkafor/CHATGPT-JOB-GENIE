@@ -1,0 +1,71 @@
+
+Post Acute Analytics, Inc. - Senior Software Engineer, Applied AI
+In order to use this site, it is necessary to enable JavaScript.
+      Here are the 
+instructions how to enable JavaScript in your web browser
+.
+All Jobs
+                 > 
+Senior Software Engineer, Applied AI
+Post Acute Analytics, Inc.
+Apply
+Senior Software Engineer, Applied AI
+Fully Remote              
+ • 
+          Remote                  
+Apply
+Description
+At Post Acute Analytics, we have developed a state-of-the-art solution for resolving healthcare's biggest 
+challenges, and we are on path to become the number one solution for supporting patient journeys, 
+creating utilization management efficiencies, and helping providers and payors deliver the highest quality 
+of care. 
+We are seeking a Senior Software Engineer to join our Data Science team and take ownership of one of 
+the clinical AI models at the core of our platform. Our team builds production systems that use large 
+language models (LLMs) to read clinical documentation and support clinical decision making. You will own 
+one of those systems end to end — its accuracy, its releases, and its behavior in production. This role sits 
+at the intersection of production software engineering and applied AI with high standards for both. 
+What You Will Do
+Own a production clinical AI model end to end: iteration, releases, accuracy, and production incident response. 
+Collaborate with other engineers and clinical team members to design and maintain the evaluation systems that prove model correctness. 
+Partner directly with our clinical team on model audits and requirements, translating clinical rules into system behavior and explaining model output to clinical and product stakeholders. 
+Evaluate and integrate new foundation models, including open-weight alternatives, balancing accuracy against latency and cost. 
+Act as the internal escalation point when a client or clinician reports issues or has questions about a model. 
+Maintain the runtime inference infrastructure in partnership with other engineers. 
+Collaborate within an Agile team, engaging in sprint planning, daily standups, backlog refinement, code review, and design discussions. Partner with Product, DevOps, InfoSec, and other engineering teams to align development efforts with business goals. 
+Technical Experience
+6 or more years of professional software engineering experience. 
+Strong Python skills building and maintaining production services and pipelines. 
+Demonstrated experience designing evaluations for AI systems. 
+Practical depth in prompt and context engineering. 
+Experience with Docker and Kubernetes. 
+Experience with PostgreSQL or similar relational databases. 
+Experience with event-driven architecture patterns (Kafka or similar).
+Requirements
+Nice To Have
+Experience with agentic AI patterns and coding tools. 
+Experience with AWS and AWS Bedrock. 
+Node.js, TypeScript, React experience. 
+LLM fine-tuning experience. 
+Advanced statistics, NLP, feature engineering, and/or classical machine learning. 
+Professional Skills
+Strong collaboration skills with a team-oriented mindset. 
+Demonstrated interest / experience in the health care industry. 
+Excellent communication, including the ability to explain model behavior and its limitations to non-technical clinical and product stakeholders. 
+Comfort with ambiguity. 
+Ownership mindset with a track record of being accountable for a system in production rather than delivering tickets. 
+Passion for best practices and continuous improvement in software engineering and applied AI. 
+What We Provide
+Competitive compensation commensurate with experience. 
+401K. 
+Health, dental, and disability insurance. 
+Flexible, results-oriented work schedule and time off. 
+Platform for rapid career growth. 
+PAA is based out of Dallas, TX and this role will be performed remotely. This role will require 0-5% travel 
+for internal meetings or client interactions. 
+Apply
+View All Jobs
+Powered by 
+      Paylocity Privacy Policy
+    |
+      Payroll & HR Software
+      SMS Terms and Conditions and Privacy Policy

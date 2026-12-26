@@ -1,0 +1,57 @@
+AI Engineer (Harness)
+﻿
+﻿
+In 2026, Zinc used AI as an aspirational tool: everyone using it, building skills, getting into it. In 2027, AI works with the team. Agents join teams as colleagues and act without being asked, so people stop being the person who has to press go on everything.
+That needs a harness: the skills, memory, context and guardrails that let an agent act on its own, safely. For example, an agent that notices something happening in one of our tools, such as a new request, and gets the right work set up for the right team, with no prompting. Some of it is already live. Today one person builds all of this across Claude, and demand is well ahead of capacity.
+You'll help build and maintain the harness, for Claude today and for agent platforms tomorrow, and you'll give it to teams who then run it themselves. This is a hybrid role: part software engineer, part AI builder. What matters most is how you think. We hire on instincts, ingenuity and inquisitiveness: how you ask questions, how you solve problems, and what you've built to prove it.
+How we hire
+Discovery call with our talent team (25 to 30 minutes), or a short recorded video screen.
+Technical test. It covers both your engineering fundamentals and how you use AI to work faster and more safely. You'll explain your reasoning in a short video (about two minutes).
+Interview over Google Meet with Dan Course and a Zinc colleague.
+Final stage in the office: a task-based exercise with the wider team.
+Key Responsibilities
+What you'll focus on first
+An agent per team.
+ Start with an agent that knows a team's work, one they can rely on to support their OKRs. It might live in Claude Tag or be a custom build. You judge what fits by the value it delivers, then iterate with the team until they run it themselves.
+Work around work.
+ Each team runs its own harness, and you set it up with them. Start where the repeated work is visible and valuable, such as inbox and FAQ lookups. Consult the team on how they work, then build on the skills colleagues already share.
+Observations and self learning.
+ Start by building the observation and agent action layer: usage, failures and reuse across skills and agents. Then close the loop so the harness improves itself from what it observes. Agents learn from what worked and what failed, and sharpen their own skills. Guardrails set how far they can go alone, and you push that line out as trust is earned.
+What you'll own
+Skills, memory, context and guardrails that let agents act proactively across the business.
+New agents and plugins, scoped with teams, built, secured and shipped.
+Keeping live agents healthy: watching them, fixing them and improving them in a build-measure-learn loop.
+A harness that is portable, so it works whether agents run on Claude, Claude Enterprise or an agent platform we buy in.
+What you won't own
+Product engineering for Zinc's customer-facing platform. That's the Tech team.
+AI strategy and platform decisions for the business. You'll advise; leadership decides.
+IT infrastructure, procurement or vendor management.
+Skills, Knowledge and Expertise
+Engineering foundations:
+ 3+ years building software or automation in a professional setting, with a real grasp of engineering fundamentals. You use AI as a multiplier on solid engineering, not a substitute for it. Titles don't matter. Evidence of building does.
+Builder energy:
+ you build things to solve problems, then keep improving them. Automations, mini agents, reusable skills, small harnesses, apps: whatever fits, on evenings and weekends or at work. Our days vary, from tuning a skill to rolling out new context across Zinc to maintaining a vibe-coded tool that skips layers of costly process. You may have been doing harness work without it being in your job description.
+Security instinct:
+ we handle sensitive personal data, so you build safely by default. You think about least privilege and what an agent should never do alone. You won't sign up to random SaaS and push company data into it.
+Instincts and ingenuity:
+ you're inquisitive and ask good questions. You stitch things together, work out how to make them fit, and solve problems rather than wait for a spec.
+Agent fundamentals:
+ you can explain the difference between a chain and an agent, and you've built both. You've worked hands-on with Claude Code, Codex or similar, and you've organised skills, context, memory and guardrails around a model.
+Systems at pace:
+ you can stitch systems together quickly: APIs, auth, databases, where data lives and how it moves. You code in a language such as Python or TypeScript, and you can pull an API apart and set up a secure server.
+Platform-agnostic:
+ you're comfortable across Claude, Codex and agent runtimes, and don't tie yourself to one vendor. Claude experience is helpful, but experience with OpenAI or similar tools transfers well.
+Consultative:
+ you can run a scoping conversation, hold scope, say "v1 is happy-path only" and mean it. You ask a team what it needs, not just "how do I build it". Whoever you work with, you can project-manage, deliver, secure it and move on to the next one.
+Delivery bias:
+ you ship and iterate with real users, not just in a sandbox.
+Can teach:
+ you explain clearly and can take a colleague from zero to capable.
+This is not a search for a perfect CV match.
+ We care about your instincts, what you've built and how you work with others. If you're unsure you fit, apply and show us what you've made.
+Nice to have
+Experience with Claude Code skills, plugins and MCP connectors; workflow tools such as n8n; Slack, Notion and Google Workspace APIs; and public work we can look at, such as a repo, an app or a write-up.
+Benefits
+Salary of £60,000 to £65,000.
+25 days' holiday.
+Hybrid working: two days a week in the office, on Mondays and Thursdays.

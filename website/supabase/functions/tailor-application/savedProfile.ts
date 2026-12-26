@@ -23,8 +23,8 @@ export async function loadSavedProfile(client: any, userId: string) {
     skills: Array.isArray(profile.skills) ? profile.skills : [],
     certificationsHidden: Boolean(profile.certifications_hidden),
     certifications: profile.certifications_hidden ? [] : profile.certifications || [],
-    // The saved list as written. The final CV carries certificates word for
-    // word on every application (11 Dec); the switch still governs prompts.
+    // The saved list as written: what is held, for the credential checks. It
+    // is printed only while the profile does not hide it (26 Dec).
     savedCertificates: Array.isArray(profile.certifications) ? profile.certifications : [],
     achievements: Array.isArray(profile.achievements) ? profile.achievements : [],
     atsStrategy: profile.ats_strategy || "",

@@ -1,3 +1,4 @@
+import { realWords } from "./underTheRule.ts";
 import { recruiterSummaryFaults } from "./recruiterSummary.ts";
 // 18 December 2026 rules (extension 3.13.44 parity). Pure and safe to run
 // twice. Runs last on the tailored CV and letter, before monetary exclusion.
@@ -344,8 +345,9 @@ export function rolesOf(cv: string): CvRole[] {
 export function december18Cv(cv: string, ctx: December18Context): { cv: string; notes: string[]; words: number; added: string[] } {
   const notes: string[] = [];
   const src = String(cv || "");
+  const count = ctx.keepBullets ? realWords : wordCount;
   const ad = String(ctx.posting || "");
-  if (ad.trim().length < 200 || src.length < 400) return { cv: toolCasing(src), notes, words: wordCount(src), added: [] };
+  if (ad.trim().length < 200 || src.length < 400) return { cv: toolCasing(src), notes, words: count(src), added: [] };
   // B1: the headline is the ad's title with no place.
   let lines = src.split("\n");
   let first = 0; while (first < lines.length && !lines[first].trim()) first++;
@@ -363,17 +365,17 @@ export function december18Cv(cv: string, ctx: December18Context): { cv: string; 
   // Fourth follow-up: the "Job skills" row is no longer the sign of a fitted
   // CV (the fit may add every name to the tools and methods rows); a finished
   // CV is one the checks below find nothing to change in.
-  if (fittedRange && wordCount(before) < 1000 && cvIsFinished(before, ad, ctx)) {
+  if (fittedRange && count(before) < 1000 && cvIsFinished(before, ad, ctx)) {
     const rows = dedupeSkillRows(readRows(lines, fittedRange));
     const tidy = toolCasing(writeRows(lines, fittedRange, rows).join("\n").replace(/\n{3,}/g, "\n\n"));
     const acted = summaryToolsCheck(tidy, ad, ctx.company);
     if (acted.changed) notes.push("summary tools");
-    return { cv: acted.cv, notes, words: wordCount(acted.cv), added: [] };
+    return { cv: acted.cv, notes, words: count(acted.cv), added: [] };
   }
   // Under the word limit whatever the ad's skills add: the skills stay and
   // the fit is run again with less room, so the bullets that say least about
   // the ad go (oldest role first).
-  const limit = ctx.maxWords || 990;
+  const limit = ctx.maxWords || (ctx.keepBullets ? 995 : 990);
   let budget = limit, built = build(budget);
   for (let round = 0; round < 4 && built.words > limit; round++) {
     budget -= built.words - limit + 2;
@@ -455,7 +457,7 @@ export function december18Cv(cv: string, ctx: December18Context): { cv: string; 
     const acted = summaryToolsCheck(toolCasing(lines.join("\n").replace(/\n{3,}/g, "\n\n")), ad, ctx.company);
     if (acted.changed) notes.push("summary tools");
     const out = acted.cv;
-    return { cv: out, notes, words: wordCount(out), added: [...new Set([...added, ...checked])] };
+    return { cv: out, notes, words: count(out), added: [...new Set([...added, ...checked])] };
   }
 }
 

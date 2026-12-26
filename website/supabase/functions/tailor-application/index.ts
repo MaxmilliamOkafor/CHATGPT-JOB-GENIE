@@ -61,7 +61,9 @@ import { toolChronologyNotes } from "./guards.ts";
 import { jobCountry, onlyJobRightToWork } from "./guards.ts";
 import { groundLetter } from "../_shared/december14.ts";
 import { december18Cv, proofBulletFor, keywordCoverage, summaryFaults, summaryToolsCheck, letterFloor18, letterRolesFromCv, toolCasing, companyOfPosting } from "../_shared/december18.ts";
-import { titleWithoutPlace } from "../_shared/jobscanFit.ts";
+import { isExcludedTerm, titleWithoutPlace } from "../_shared/jobscanFit.ts";
+import { finishCv, modelWorkInLetter, withoutCertifications } from "../_shared/finishCv.ts";
+import { realWords } from "../_shared/underTheRule.ts";
 import { cleanJobTitle, keepTerritory } from "../_shared/headlineTitle.ts";
 import { unwrapPageTitle } from "../_shared/postingLessons.ts";
 import { loadSavedProfile } from "./savedProfile.ts";
@@ -128,6 +130,8 @@ interface TailorRequest {
     skills: any[];
     certifications: string[];
     savedCertificates?: string[];
+    /** The profile's own switch: no certificate is printed while it is on. */
+    certificationsHidden?: boolean;
     achievements: any[];
     atsStrategy: string;
     // Declared because the tailoring flow reads them: projects are injected
@@ -397,6 +401,7 @@ function validateRequest(data: any): TailorRequest {
       MAX_STRING_MEDIUM,
       "certifications",
     ),
+    certificationsHidden: Boolean(profile.certificationsHidden || profile.certifications_hidden),
     savedCertificates: Array.isArray(profile.savedCertificates)
       ? profile.savedCertificates.map((c: unknown) => (typeof c === "string" ? c : String((c as any)?.name || ""))).filter(Boolean).slice(0, 20)
       : [],
@@ -4756,7 +4761,7 @@ ${
     // found before the cap, so the cap never cuts the job's best proof.
     const proofBullet = proofBulletFor(result.tailoredResume || "", { posting: originalDescription || description, jobTitle, company, address: (userProfile as any).address || "", excluded: userProfile.excludedKeywords });
     if (proofBullet) console.log("[18 DEC] proof bullet kept through the cap");
-    const capped = limitCvBullets(toolsFirstSkills(educationWording(result.tailoredResume, description)), [...requiredTerms, ...jdKeywords.allKeywords], jobTitle, proofBullet ? [proofBullet] : []);
+    const capped = limitCvBullets(toolsFirstSkills(educationWording(result.tailoredResume, description)), [...requiredTerms, ...jdKeywords.allKeywords], jobTitle, proofBullet ? [proofBullet] : [], true);
     result.layoutNotes = capped.notes;
     result.tailoredResume = removeMonetaryClaims(tidyHeader(capped.cv));
     result.tailoredResume = normaliseCvHeader(result.tailoredResume, {
@@ -4788,11 +4793,11 @@ ${
       // projects word for word. Runs last so no earlier step can undo it.
       const dec11 = december11Cv(result.tailoredResume || "", {
         roles: userProfile.professionalExperience || [],
-        base: { projects: userProfile.relevantProjects, certifications: (userProfile as any).savedCertificates, languages: userProfile.languages },
+        base: { projects: userProfile.relevantProjects, certifications: userProfile.certificationsHidden ? [] : (userProfile as any).savedCertificates, languages: userProfile.languages },
         skills: (userProfile.skills || []).map((s: any) => (typeof s === "string" ? s : String(s?.name || ""))).filter(Boolean),
       });
       if (dec11.notes.length) console.log(`[11 DEC] ${dec11.notes.join("; ")}`);
-      result.tailoredResume = removeMonetaryClaims(dec11.cv);
+      result.tailoredResume = removeMonetaryClaims(userProfile.certificationsHidden ? withoutCertifications(dec11.cv) : dec11.cv);
       result.december11 = dec11.notes;
       const shipped = summarySectionOf(result.tailoredResume || "")?.body?.trim() || "";
       if (shipped) {
@@ -4805,7 +4810,8 @@ ${
       // section, the ad's title as headline and summary opener, figures as
       // numerals, under 1,000 words. Runs after every other CV rule; only
       // monetary exclusion follows it.
-      const dec18 = december18Cv(result.tailoredResume || "", {
+      const beforeLimit = result.tailoredResume || "";
+      const dec18 = december18Cv(beforeLimit, {
         posting: originalDescription || description,
         jobTitle,
         company,
@@ -4815,10 +4821,19 @@ ${
         excluded: userProfile.excludedKeywords,
       });
       if (dec18.notes.length) console.log(`[18 DEC] ${dec18.notes.join("; ")}`);
-      result.tailoredResume = removeMonetaryClaims(dec18.cv);
+      const finished = finishCv(removeMonetaryClaims(dec18.cv), {
+        posting: originalDescription || description,
+        jobTitle,
+        before: beforeLimit,
+        projects: userProfile.relevantProjects,
+        skills: userProfile.skills,
+        excluded: (term) => isExcludedTerm(term, userProfile.excludedKeywords),
+      });
+      if (finished.notes.length) console.log(`[FINISH] ${finished.notes.join("; ")}`);
+      result.tailoredResume = removeMonetaryClaims(finished.cv);
       result.december18 = dec18.notes;
       result.jobSkills = dec18.added;
-      result.cvWords = dec18.words;
+      result.cvWords = realWords(result.tailoredResume);
       const shipped = summarySectionOf(result.tailoredResume || "")?.body?.trim() || "";
       if (shipped) {
         if (result.resumeStructured) result.resumeStructured.summary = shipped;
@@ -4871,7 +4886,7 @@ ${
       // role it has not used; tools keep their own casing.
       const floor = evidenceLetter ? { letter: december11Prose(rightOnly.text), added: [] as string[] } : letterFloor18(december11Prose(rightOnly.text), result.tailoredResume || "", description);
       if (floor.added.length) console.log(`[LETTER 18 DEC] added ${floor.added.length} grounded sentence(s)`);
-      result.tailoredCoverLetter = normaliseLetterClosing(toolCasing(removeMonetaryClaims(floor.letter)));
+      result.tailoredCoverLetter = modelWorkInLetter(normaliseLetterClosing(toolCasing(removeMonetaryClaims(floor.letter))), originalDescription || description, userProfile.relevantProjects);
       result.letterAdded = floor.added.length;
       result.letterGrounding = { dropped: grounded.dropped.length, strengthened: grounded.strengthened, rightToWork: letterRight, rightToWorkRemoved: rightOnly.removed.length };
       if (grounded.dropped.length || rightOnly.removed.length) console.log(`[LETTER 14 DEC] generic or unsupported sentences removed: ${grounded.dropped.length}; right-to-work sentences removed: ${rightOnly.removed.length}`);

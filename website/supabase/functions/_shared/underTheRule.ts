@@ -9,9 +9,17 @@ const CLOSER = / Aiming to apply this expertise to the [^\n]*\.\s*$/;
 const HEAD = /^[A-Z][A-Z &/]{3,}:?$/;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const names = (text: string, term: string) => new RegExp(`(^|[^A-Za-z0-9])${esc(term)}(?![A-Za-z0-9+#])`, "i").test(text);
-const countWords = (t: string) => t.split(/\s+/).filter(Boolean).length;
+/** Words as a recruiter's word count has them: a bullet's dash and the "|" between two links are none. */
+export const realWords = (t: string) => String(t || "").split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w)).length;
+export const MAX_REAL_WORDS = 999;
+/** The degree in the summary, which Education prints in full. */
+const DEGREE = / (?:MSc|BSc|Master's|Bachelor's|PhD|MBA)\b[^.]*\.(?=\s*$| (?:Speaks|Aiming|Brings) )/;
+const BRINGS = / Brings [^.\n]* (?:experience|background)[^.\n]* to the [^\n]*\.\s*$/;
 
-export function underTheRule(cv: string, ad: string, maxWords = 990, asFarAsItGoes = false): string {
+/** The summary without its closing line. */
+export const alsoSaid = (line: string) => line.replace(CLOSER, "").replace(BRINGS, "");
+
+export function underTheRule(cv: string, ad: string, maxWords = 990, asFarAsItGoes = false, countWords: (t: string) => number = (t) => t.split(/\s+/).filter(Boolean).length): string {
   const text = String(cv || "");
   if (countWords(text) <= maxWords) return text;
   const lines = text.split("\n");
@@ -27,6 +35,10 @@ export function underTheRule(cv: string, ad: string, maxWords = 990, asFarAsItGo
     if (want && over()) {
       const n = lines.findIndex((x) => CLOSER.test(x));
       if (n !== -1) lines[n] = lines[n].replace(CLOSER, "");
+      for (const extra of [BRINGS, DEGREE]) {
+        const d = over() ? lines.findIndex((x, k) => /SUMMARY|PROFILE/i.test(at[k]) && extra.test(x)) : -1;
+        if (d !== -1) lines[d] = lines[d].replace(extra, "");
+      }
     }
     for (let r = rows.length - 1; r >= 0 && over(); r--) {
       const m = /^([^:,]{3,60}:\s*)?(.+)$/.exec(lines[rows[r]]);

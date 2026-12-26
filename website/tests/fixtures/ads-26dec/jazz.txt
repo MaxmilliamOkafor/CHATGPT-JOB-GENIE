@@ -1,0 +1,165 @@
+
+Sales Engineer - UKI/EMEA - BlueVoyant - Career Page
+Skip To Job Description
+View All Jobs
+View Our Website
+Thanks for visiting our Job Board. Please review our open positions and apply to the positions that match your qualifications.
+Sales Engineer - UKI/EMEA
+Remote, UK, United Kingdom                    
+Full Time                
+Sales Engineering                    
+Experienced                
+                    Share
+Position: 
+Sales Engineer
+Reports To: 
+Global Director of Sales Engineering
+Department: 
+Sales Engineering
+Location: 
+Remote, United Kingdom / Ireland (covering UK, Ireland and EMEA)
+Work Authorization: 
+Must have the right to work in the United Kingdom or Ireland
+BlueVoyant is seeking an experienced, results-oriented 
+Sales Engineer 
+to support the sale of our managed security services to enterprise organizations across the UK, Ireland and EMEA. Working within the global Sales Engineering organization, you will partner with BlueVoyant Client Executives and channel partner sales teams in the region, acting as the trusted technical advisor who helps win new business and build customer confidence in our full portfolio of services.
+You'll combine deep security and Microsoft security expertise with excellent communication skills to articulate the value of BlueVoyant's solutions to both technical and non-technical audiences, from security practitioners to C-suite stakeholders.
+What You'll Do:
+Sales Partnership: 
+Participate actively in the sales process, working closely with direct and channel sales teams across the UK, Ireland and EMEA to build pipeline and close business as a team.
+Discovery & Solution Alignment: 
+Discover and understand customer requirements, fully scope the client environment and align BlueVoyant's standard portfolio of services to address them.
+Value Positioning: 
+Present BlueVoyant's business functions, value and competitive differences as part of the sales motion, to both technical and executive audiences.
+Demonstrations: 
+Deliver service and product demonstrations, in person or virtually, including the Microsoft security solutions Defender, Sentinel and Purview.
+RFP Leadership: 
+Lead RFP responses in coordination with the Product and Engineering teams.
+Channel Partner Support: 
+Act as the technical point of contact for channel partners across the UK, Ireland and EMEA.
+Customer Insight: 
+Share feedback from prospects and customers to help refine BlueVoyant's services and products.
+Continuous Learning: 
+Maintain a deep technical skillset through self-study and provided training.
+Travel: 
+Up to 30% travel, including across the EMEA region. 
+What You'll Bring:
+You're a technically credible, client-facing seller who enjoys translating complex security concepts into clear business value. You're persuasive and goal-oriented, comfortable working independently or as part of a team, and you thrive in a dynamic, fast-paced environment with a passion for cybersecurity technologies and services.
+5+ years of experience in a Sales Engineering, Solutions Engineering or similar pre-sales role selling managed security services or complex security solutions to enterprise customers, with demonstrated sales results and a track record of meeting and exceeding targets and quotas.
+In-depth technical knowledge of core security technologies, including next-generation antivirus, Endpoint Detection and Response (EDR), Security Orchestration, Automation and Response (SOAR), Security Information and Event Management (SIEM) and firewalls.
+Hands-on Microsoft security expertise, including Microsoft Sentinel, Microsoft Defender (Defender XDR, Defender for Endpoint, Identity, Office 365, Cloud and Cloud Apps), Microsoft Entra ID, Azure Log Analytics and the Microsoft 365 suite.
+In-depth knowledge of log management strategy, with the ability to evaluate log ingestion and management cost against security and threat intelligence value.
+Experience delivering product and service demonstrations that lead to closing new business.
+The ability to fully scope a client environment and provide a detailed scope of requirements, shaping the deal towards the standard portfolio of service offerings.
+Knowledge of trends in the security space, including emerging vulnerabilities, threat intelligence and expanding attack surfaces.
+Knowledge and experience of operating in a partner-led sales process from initiation to close.
+Experience working with both executive C-suite and technical customer contacts.
+Excellent verbal and written communication skills, with the patience and enthusiasm to engage prospects at every level.
+The ability to work accurately under pressure to meet competing deadlines, and the tenacity to handle rejection and continue with a positive attitude. 
+Nice to Have:
+Third Party Risk Management (TPRM) sales or pre-sales experience.
+Relevant industry certifications, such as Microsoft security certifications
+ (e.g. SC-200, SC-100, AZ-500), CISSP or equivalent.
+Education:
+Bachelor's degree in Information Technology, Cybersecurity, Business or a related field, or equivalent professional experience and certifications. 
+Why BlueVoyant?
+Join a global, mission-driven cybersecurity company defending organizations worldwide with cutting-edge data, technology, and expertise.
+Competitive compensation and a comprehensive benefits package, with support for wellbeing, development, and career growth.
+Be the technical voice of BlueVoyant's managed security services across the UK, Ireland and EMEA, helping enterprises and channel partners get more from their Microsoft security investments.
+Take a high-visibility, high-impact role in a global Sales Engineering team, working alongside Client Executives, channel partners and expert Product and Engineering teams to win complex deals and shape how our services evolve.
+About BlueVoyant
+BlueVoyant is an AI-driven cybersecurity company dedicated to standing between our customers and cyber threats. By combining human, artificial, and proprietary intelligence, we deliver a unified solution that protects every organization’s network, identities, vendors, and digital footprints as a single attack surface. The company’s award-winning Microsoft Security expertise helps organizations maximize their security investments while reducing risk and ensuring compliance.
+Led by CEO, John Hernandez, BlueVoyant’s highly skilled team includes former government cyber officials with extensive frontline experience in responding to advanced cyber threats on behalf of the National Security Agency, Federal Bureau of Investigation, Unit 8200, and GCHQ, together with private sector experts. BlueVoyant services utilize large real-time datasets with industry leading analytics and technologies.
+Founded in 2017 by Fortune 500 executives, including Chairman of the Board, Jim Rosenthal, Vice Chairman, Tom Glocer, and former Government cyber officials, BlueVoyant is headquartered in New York City and has offices in Maryland, Tel Aviv, London, Budapest, and Latin America and is committed to building a workplace where talented people are empowered to do their best work in the fight against global cyber threats.
+All applicants must have the right to work in the United Kingdom. BlueVoyant provides equal employment opportunities to all employees and applicants for employment without regard to age, disability, gender reassignment, marriage or civil partnership status, pregnancy or maternity, race, religion or belief, sex, or sexual orientation. BlueVoyant complies with the Equality Act 2010 and all other applicable UK employment legislation in every location in which the company has facilities.
+Disclaimer: 
+Please note that candidates will be required to provide evidence of their right to work in the United Kingdom prior to commencing employment, in line with UK immigration law. Where a role requires government or client security clearance (e.g. SC/DV), continued employment on that contract is contingent upon obtaining and maintaining the relevant clearance.
+#LI-AH1 
+#LI-Remote
+Important Information for Applicants: 
+BlueVoyant uses AI-assisted tools within our applicant tracking system to help identify candidates whose experience and skills best match the requirements of a role. This technology provides hiring teams with added insights to support fair and efficient hiring decisions. All applications are reviewed by a member of our hiring team, and final hiring decisions are made by humans, not AI. By submitting your application, you acknowledge that AI tools may assist in the evaluation of your resume as part of the recruitment process. 
+Interview Expectations: 
+As part of our interview process, we assess your experience through real-time discussion, so we expect responses to be your own. While we embrace the use of AI within our business and recruitment process, we do not permit its use during interviews. Any suspected use of AI during an interview will be challenged, and this may include the use of detection tools. 
+BlueVoyant Candidate Privacy Notice: 
+To understand how we secure and manage your personal data upon submitting a job application, please see our Candidate Privacy Notice, which can be found here - 
+Candidate Privacy Notice
+                        Share
+                        Apply
+        Apply for this position    
+Required
+*
+First Name
+*
+Last Name
+*
+Email Address
+*
+Phone
+*
+Address
+*
+Resume
+*
+We've received your resume. Click 
+here
+ to update it.
+Attach resume
+                    or
+Paste resume
+                        Attach resume as .pdf, .doc, .docx, .odt, .txt, or .rtf (limit 5MB) or
+Paste resume
+                            Paste your resume here or
+Attach resume file
+Are you resident in the United Kingdom or Ireland, and do you have the legal right to work there?
+*
+-- No answer --
+Yes
+No
+Are you able to work remotely and travel up to 30% of the time, including across the EMEA region, to meet customers and partners and attend events?
+*
+-- No answer --
+Yes
+No
+Do you have at least 5 years of experience as a Sales Engineer, Solutions Engineer or in an equivalent pre-sales role selling security solutions or services to enterprise customers?
+*
+-- No answer --
+Yes
+No
+Have you supported enterprise sales as a technical seller with a quota or sales target?
+*
+-- No answer --
+Yes
+No
+Do you have hands-on experience with SIEM and EDR/XDR technologies in production environments?
+*
+-- No answer --
+Yes
+No
+Do you have hands-on experience with Microsoft security products (such as Sentinel, Defender or Purview) in a technical or pre-sales capacity, for example demonstrations, proofs of concept or scoping?
+*
+-- No answer --
+Yes
+No
+Have you delivered technical demonstrations to customers and contributed to RFI/RFP responses?
+*
+-- No answer --
+Yes
+No
+Have you worked in a partner or channel-led sales model, supporting deals alongside partners from initiation to close?
+*
+-- No answer --
+Yes
+No
+Please acknowledge that you accept our Candidate Privacy Notice Terms and Conditions - https://www.bluevoyant.com/candidate-privacy-notice
+*
+-- No answer --
+Yes
+No
+Human Check
+*
+Submit Application
+This website uses cookies and other analytics technologies.
+By selecting "Allow", you consent to the recording, use and sharing of your website activity by this website and its service providers.
+Allow
+Reject All
+Powered by
