@@ -52,7 +52,7 @@ Imperial College London 2021
 
 SKILLS
 Testing, Java, Python, SQL, Tableau, Power BI, Docker, AWS, Access Control
-Tools & technologies: Excel, Dashboards
+Tools & technologies: Excel, Dashboards, N8n
 Methods & professional skills: Collaboration, Machine Learning, Attention to detail
 
 LANGUAGES
@@ -60,7 +60,7 @@ English (Native)`.replace(/\n\n\nBank/, '\n\nBank');
 const PROFILE = JSON.stringify({ skills: ['Java', 'Python', 'SQL', 'Tableau', 'Power BI', 'Docker', 'AWS', 'Machine Learning', 'Excel'], projects: [
   { name: 'NewsDesk', bullets: ['Streams live financial news through an LLM that extracts ticker-level sentiment, citing the source line behind every signal.'] },
   { name: 'DriftWatch', bullets: ['Framework that detects data and concept drift in a deployed model, then retrains, validates and deploys the replacement without human intervention.'] }] });
-const AD = 'Data Analyst. You will build reporting dashboards in Tableau and Power BI, write SQL and Python, and analyse data for finance. Testing and access control matter. Machine learning is a plus. Collaboration, attention to detail. Excel, Docker, AWS and Java.';
+const AD = 'Data Analyst. You will build reporting dashboards in Tableau and Power BI, write SQL and Python, and analyse data for finance. Testing and access control matter. Machine learning is a plus. Collaboration, attention to detail. Excel, Docker, AWS, n8n and Java.';
 const run = (o, ad, letter, more) => CP.lastChecks(cv(o), letter || '', Object.assign({ maxWords: 1080, posting: ad, company: 'Contoso', profileText: PROFILE }, more));
 const skills = (t) => t.split('\nSKILLS\n')[1].split('\n');
 
@@ -76,6 +76,7 @@ test('the degree keeps its name; tools you have used open Skills', () => {
   assert.equal(row[0], 'Python');
   for (const t of ['Java', 'Testing', 'Access Control', 'Machine Learning']) assert.ok(row.includes(t), t);
   assert.ok(row.indexOf('Java') > row.indexOf('AWS') && row.indexOf('Testing') > row.indexOf('Java'));
+  assert.match(r, /, n8n\b/);
   assert.doesNotMatch(s.find((x) => /professional/.test(x)), /Machine Learning/);
 });
 test('the work comes before the mentoring, unless the job leads people', () => {
@@ -113,4 +114,13 @@ test('a job about language models is told about yours; another job is not', () =
   assert.match(l, /My own project NewsDesk streams live financial news through an LLM that extracts ticker-level sentiment, citing the source line behind every signal\./);
   assert.match(l, /at Bank, I rebuilt the credit risk/);
   assert.doesNotMatch(run({ title: 'Data Analyst' }, AD, LETTER.replace('AI Engineer', 'Data Analyst')).letter, /NewsDesk/);
+});
+test('a tool the ad names and your profile lists is on the CV; one you do not list is not', () => {
+  const list = [{ category: 'technical', name: 'Python' }, { category: 'tools', name: 'Azure' }, { category: 'tools', name: 'Snowflake' }, { category: 'soft', name: 'Team Building' }, 'Kafka'];
+  const profileText = JSON.stringify(list) + ' ' + PROFILE + ' ["Microsoft Certified: Azure Solutions Architect Expert"]';
+  const ad = AD + ' You run our Azure platform and Azure PaaS services with Kafka and Pulumi. Team Building.';
+  const s = skills(run({ title: 'Data Analyst' }, ad, '', { profileText }).cv), all = s.join('\n'), row = s[0].split(', ');
+  assert.ok(row.includes('Azure') && row.includes('Kafka'), s[0]);
+  assert.ok(row.indexOf('Azure') < row.indexOf('Kafka'), 'certified comes first: ' + s[0]);
+  assert.doesNotMatch(all, /Pulumi|Snowflake|Team Building/);
 });

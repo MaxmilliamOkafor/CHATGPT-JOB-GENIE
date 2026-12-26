@@ -6601,12 +6601,13 @@ const JF_THEMES = [
       const m = /^(\s*[-\u2022*]\s+)(.+?)\.?\s*$/.exec(x);
       if (!m || !/PROJECTS?$/i.test(sec)) return;
       const cut = /^(.{40,}?),\s+(?:and\s+)?then\s+[a-z]+$/.exec(m[2]);
-      if (!cut) return;
-      const at = own.toLowerCase().indexOf(m[2].toLowerCase());
-      const rest = at === -1 ? '' : (/^[^."\n]*/.exec(own.slice(at + m[2].length)) || [''])[0].trimEnd();
-      const more = rest ? realWords(rest) : 0;
-      if (rest && /^[,\s]/.test(rest) && words + more <= 990) { lines[n] = m[1] + m[2] + rest + '.'; words += more; }
-      else lines[n] = m[1] + cut[1] + '.';
+      // Where your own line goes on after the last words printed here
+      // ("ticker-level" is "ticker level" on some profiles).
+      const tail = m[2].split(/[\s-]+/).slice(-5).map(esc).join('[\\s-]+');
+      const hit = m[2].split(/\s+/).length < 8 ? null : new RegExp(tail + '(,[^."\\n]*)', 'i').exec(own);
+      const rest = hit ? hit[1].trimEnd() : '', more = rest ? realWords(rest) : 0;
+      if (rest && words + more <= MAX_WORDS) { lines[n] = m[1] + m[2] + rest + '.'; words += more; }
+      else if (cut) lines[n] = m[1] + cut[1] + '.';
     });
     return lines.join('\n');
   }
@@ -6619,11 +6620,51 @@ const JF_THEMES = [
       return x.replace(/\bMachine Learning \(ML\)|\bML\b/g, 'Machine Learning').replace(/\bArtificial Intelligence \(AI\)|\bAI\b/g, 'Artificial Intelligence');
     }).join('\n');
   }
+  /** A tool the ad names and your profile lists is in Skills (DOCOsoft, 26 Dec
+   *  2026, live: "Platform Engineer (Azure SaaS)" names Azure five times, the
+   *  profile lists it, and the CV never said it). */
+  function profileTools(profileText) {
+    const t = String(profileText || '').trim();
+    if (t[0] !== '[') return [];
+    let depth = 0, str = false, end = -1;
+    for (let i = 0; i < t.length; i++) {
+      const c = t[i];
+      if (str) { if (c === '\\') i++; else if (c === '"') str = false; continue; }
+      if (c === '"') str = true; else if (c === '[') depth++; else if (c === ']' && !--depth) { end = i; break; }
+    }
+    let list = [];
+    try { list = JSON.parse(t.slice(0, end + 1)); } catch (e) { return []; }
+    // A nested list first ([[...skills], [...]]) reads the same.
+    if (Array.isArray(list[0])) list = list[0];
+    return list.filter((x) => typeof x === 'string' || (x && !/soft/i.test(x.category || ''))).map((x) => String(typeof x === 'string' ? x : x.name || '').trim())
+      .filter((x) => x.length > 1 && x.length <= 40 && !SOFT_SKILL_ITEM.test(x));
+  }
+  const TOOL_ALSO = [[/^(?:google cloud(?: platform)?|gcp)$/i, 'Google Cloud(?: Platform)?|GCP'], [/^(?:microsoft )?azure$/i, 'Azure'], [/^aws$/i, 'AWS|Amazon Web Services'], [/^(?:apache )?spark$/i, '(?:Apache |Py)?Spark'],
+    [/^nlp$/i, 'NLP|[Nn]atural [Ll]anguage [Pp]rocessing'], [/^ci\/cd$/i, 'CI/CD'], [/^node\.js$/i, 'Node(?:\\.js|JS)'], [/^kubernetes$/i, 'Kubernetes|K8s'], [/^machine learning$/i, '[Mm]achine [Ll]earning'], [/^deep learning$/i, '[Dd]eep [Ll]earning'], [/^frontend$/i, '[Ff]ront-?end']];
+  function toolsBothName(cv, ad, profileText) {
+    const lines = String(cv || '').split('\n');
+    const st = lines.findIndex((x) => /^(?:[A-Z& ]*)SKILLS$/.test(x.trim()));
+    if (st === -1 || !ad) return cv;
+    const row = lines.findIndex((x, n) => n > st && /\S/.test(x));
+    if (row === -1 || lines[row].indexOf(',') === -1 || isHeading(lines[row].trim())) return cv;
+    const add = [];
+    for (const t of profileTools(profileText)) {
+      const al = TOOL_ALSO.find((z) => z[0].test(t));
+      const re = new RegExp('(^|[^A-Za-z0-9])(?:' + (al ? al[1] : esc(t)) + ')(?![A-Za-z0-9+#])', 'g');
+      const n = (ad.match(re) || []).length;
+      re.lastIndex = 0;
+      if (n && !re.test(String(cv)) && !jfExcluded(t, {})) add.push({ t, n });
+    }
+    if (!add.length) return cv;
+    add.sort((a, b) => b.n - a.n);
+    lines[row] = lines[row].replace(/\s*$/, '') + ', ' + add.map((x) => x.t).join(', ');
+    return lines.join('\n');
+  }
   /** The first skills a recruiter reads are tools, not "Testing" or "Access
    *  Control"; Machine Learning is no "professional skill". Nothing is dropped. */
   const SKILL_AREA = /^(?:testing|scripting|automation|access (?:control|management)|saas|paas|incident (?:response|management)|(?:technical|team) leadership|leadership|observability|reliability|(?:[a-z-]+ )?(?:engineering|documentation|management|governance))$/i;
   const HARD_SKILL = /^(?:machine learning|deep learning|nlp|natural language processing|feature engineering|a\/b testing|computer vision)$/i;
-  function toolsLeadSkills(cv) {
+  function toolsLeadSkills(cv, profileText) {
     const lines = String(cv || '').split('\n');
     const st = lines.findIndex((x) => /^(?:[A-Z& ]*)SKILLS$/.test(x.trim()));
     if (st === -1) return cv;
@@ -6643,11 +6684,13 @@ const JF_THEMES = [
       // What your work shows first, then what only the profile lists ("Java").
       const work = lines.slice(0, st).join('\n');
       const ALSO = [[/^kubernetes$/i, /\bEKS\b/], [/spark$/i, /PySpark/], [/^infrastructure as code$/i, /Terraform/], [/^ETL$/i, /pipeline|data feed/], [/^ci\/cd$/i, /GitHub Actions|Jenkins/], [/^LLMs?$/i, /\bLLMs?\b|language model/], [/^NLP$/i, /natural language/i], [/^(?:machine|deep) learning$/i, /PyTorch|TensorFlow/]];
-      const shown = (t) => new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '(?![A-Za-z0-9+#])', 'i').test(work) || ALSO.some((z) => z[0].test(t) && z[1].test(work));
+      const shown = (t) => new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '(?![A-Za-z0-9+#])', 'i').test(work) || ALSO.some((z) => z[0].test(t) && z[1].test(work))
+        // You are certified in it.
+        || new RegExp('"[^"]*Certif[^"]*\\b' + esc(t) + '(?![A-Za-z0-9+#])[^"]*"').test(String(profileText || ''));
       const tools = first.items.filter((t) => !SKILL_AREA.test(t));
       if (tools.length >= 3) first.items = tools.filter(shown).concat(tools.filter((t) => !shown(t)), first.items.filter((t) => SKILL_AREA.test(t)));
     }
-    rows.forEach((r) => { lines[r.n] = r.label + r.items.join(', '); });
+    rows.forEach((r) => { lines[r.n] = r.label + fixNames(r.items.join(', ')); });
     return lines.join('\n');
   }
   /** Mentoring is not the second thing an analyst or engineer is hired for: in
@@ -6826,9 +6869,11 @@ const JF_THEMES = [
       if (led !== rr.cv) lr.changes.push('the work your letter tells leads each role');
       const cleaned = plainSkillRows(led, o.profileText);
       if (cleaned !== led) lr.changes.push('skills row keeps real skills');
-      const proven = resultInSummary(cleaned, String(o.posting || ''));
-      if (proven !== cleaned) lr.changes.push('under 1,000 words, every bullet kept, one result in the summary');
-      const short = toolsLeadSkills(workBeforeMentoring(degreeNamesWhole(projectLinesWhole(proven, o.profileText)), said));
+      const both = toolsBothName(cleaned, String(o.posting || ''), o.profileText);
+      if (both !== cleaned) lr.changes.push('tools the ad names and your profile lists are in Skills');
+      const proven = resultInSummary(both, String(o.posting || ''));
+      if (proven !== both) lr.changes.push('under 1,000 words, every bullet kept, one result in the summary');
+      const short = toolsLeadSkills(workBeforeMentoring(degreeNamesWhole(projectLinesWhole(proven, o.profileText)), said), o.profileText);
       if (short !== proven) lr.changes.push('project lines whole, degree in full, tools lead Skills');
       const spoken = openerMatchesStories(said, short, String(o.posting || ''));
       if (spoken !== said) lr.changes.push('letter opener and stories agree');
