@@ -305,7 +305,7 @@
     [/\bGitHub Action\b(?!s)/g, 'GitHub Actions'],
     [/\bGithub\b/g, 'GitHub'], [/\bGitlab\b/g, 'GitLab'], [/\bJavascript\b/g, 'JavaScript'], [/\bTypescript\b/g, 'TypeScript'],
     [/\bPowerBI\b/g, 'Power BI'], [/\bpower bi\b/gi, 'Power BI'], [/\bPostgresql\b/gi, 'PostgreSQL'], [/\bMongodb\b/g, 'MongoDB'], [/\bPytorch\b/g, 'PyTorch'],
-    [/\bTensorflow\b/g, 'TensorFlow'], [/\bNode\.JS\b/g, 'Node.js'], [/\bFastApi\b/g, 'FastAPI'], [/\bLinkedin\b/g, 'LinkedIn'],
+    [/\bTensorflow\b/g, 'TensorFlow'], [/\bNode\.JS\b/g, 'Node.js'], [/\bFastApi\b/g, 'FastAPI'], [/\bLinkedin\b/g, 'LinkedIn'], [/\bN8[nN]\b/g, 'n8n'],
   ];
   const fixNames = (t) => NAMES.reduce((s, [re, to]) => s.replace(re, to), String(t || ''));
 
@@ -6545,6 +6545,7 @@ const JF_THEMES = [
   // line (the headline carries the same title), then Skills the ad does not ask
   // for and a bullet already shows. When all of that is still not
   // enough, nothing is touched: a CV over the rule loses nothing for nothing.
+  const SUM_DEGREE = / (?:MSc|BSc|Master's|Bachelor's|PhD|MBA)\b[^.]*\.(?=\s*$| (?:Speaks|Aiming) )/;
   const MAX_WORDS = 999, CLOSER = / Aiming to apply this expertise to the [^\n]*\.\s*$/;
   const realWords = (t) => String(t || '').split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w)).length;
   function underTheRule(cv, ad) {
@@ -6562,6 +6563,10 @@ const JF_THEMES = [
     for (const want of [0, 1]) {
       const n = want && over() ? lines.findIndex((x) => CLOSER.test(x)) : -1;
       if (n !== -1) lines[n] = lines[n].replace(CLOSER, '');
+      // Then the degree, which Education prints in full (Zinc, 26 Dec 2026: it
+      // cost Terraform, FastAPI and the end of a project).
+      const d = want && over() ? lines.findIndex((x, k) => /SUMMARY|PROFILE/i.test(at[k]) && SUM_DEGREE.test(x)) : -1;
+      if (d !== -1) lines[d] = lines[d].replace(SUM_DEGREE, '');
       for (let r = rows.length - 1; r >= 0 && over(); r--) {
         const m = /^([^:,]{3,60}:\s*)?(.+)$/.exec(lines[rows[r]]);
         const its = m[2].split(/\s*,\s*/).filter(Boolean);
@@ -6581,6 +6586,168 @@ const JF_THEMES = [
       if (m) lines[n] = m[1].replace(/[.\s]+$/, '') + '.';
     }
     return over() ? cv : lines.join('\n');
+  }
+  // SIX REAL CVS READ AS A RECRUITER READS THEM (26 Dec 2026: Toast,
+  // DOCOsoft, BlueVoyant, Zinc, Post Acute Analytics, Ornua). Every word put
+  // back is your own.
+  /** A project line cut short ("... in a deployed model, then retrains.") gets
+   *  your own ending back when there is room, else stops at the clause before. */
+  function projectLinesWhole(cv, profileText) {
+    const lines = String(cv || '').split('\n');
+    const own = String(profileText || '').replace(/\\"/g, '"');
+    let sec = '', words = realWords(cv);
+    lines.forEach((x, n) => {
+      if (isHeading(x.trim())) { sec = x.trim(); return; }
+      const m = /^(\s*[-\u2022*]\s+)(.+?)\.?\s*$/.exec(x);
+      if (!m || !/PROJECTS?$/i.test(sec)) return;
+      const cut = /^(.{40,}?),\s+(?:and\s+)?then\s+[a-z]+$/.exec(m[2]);
+      if (!cut) return;
+      const at = own.toLowerCase().indexOf(m[2].toLowerCase());
+      const rest = at === -1 ? '' : (/^[^."\n]*/.exec(own.slice(at + m[2].length)) || [''])[0].trimEnd();
+      const more = rest ? realWords(rest) : 0;
+      if (rest && /^[,\s]/.test(rest) && words + more <= 990) { lines[n] = m[1] + m[2] + rest + '.'; words += more; }
+      else lines[n] = m[1] + cut[1] + '.';
+    });
+    return lines.join('\n');
+  }
+  /** A degree keeps the name the university gave it ("MSc Artificial Intelligence and ML"). */
+  function degreeNamesWhole(cv) {
+    let sec = '';
+    return String(cv || '').split('\n').map((x) => {
+      if (isHeading(x.trim())) { sec = x.trim(); return x; }
+      if (!/^EDUCATION\b/i.test(sec) || !/\b(?:MSc|BSc|MEng|BEng|PhD|Master|Bachelor|Degree)\b/i.test(x)) return x;
+      return x.replace(/\bMachine Learning \(ML\)|\bML\b/g, 'Machine Learning').replace(/\bArtificial Intelligence \(AI\)|\bAI\b/g, 'Artificial Intelligence');
+    }).join('\n');
+  }
+  /** The first skills a recruiter reads are tools, not "Testing" or "Access
+   *  Control"; Machine Learning is no "professional skill". Nothing is dropped. */
+  const SKILL_AREA = /^(?:testing|scripting|automation|access (?:control|management)|saas|paas|incident (?:response|management)|(?:technical|team) leadership|leadership|observability|reliability|(?:[a-z-]+ )?(?:engineering|documentation|management|governance))$/i;
+  const HARD_SKILL = /^(?:machine learning|deep learning|nlp|natural language processing|feature engineering|a\/b testing|computer vision)$/i;
+  function toolsLeadSkills(cv) {
+    const lines = String(cv || '').split('\n');
+    const st = lines.findIndex((x) => /^(?:[A-Z& ]*)SKILLS$/.test(x.trim()));
+    if (st === -1) return cv;
+    let end = lines.findIndex((x, n) => n > st && isHeading(x.trim())); if (end === -1) end = lines.length;
+    const rows = [];
+    for (let n = st + 1; n < end; n++) { const m = /^([^:]{3,60}:\s*)?(.+)$/.exec(lines[n]); if (m && /\S/.test(lines[n])) rows.push({ n, label: m[1] || '', items: m[2].split(/\s*,\s*/).filter(Boolean) }); }
+    if (!rows.length) return cv;
+    const first = rows[0];
+    const soft = rows.find((r) => /professional|soft/i.test(r.label));
+    const hard = soft ? soft.items.filter((t) => HARD_SKILL.test(t)) : [];
+    if (hard.length && hard.length < soft.items.length && first !== soft) {
+      soft.items = soft.items.filter((t) => !HARD_SKILL.test(t));
+      const have = first.items.map((t) => t.toLowerCase());
+      first.items = first.items.concat(hard.filter((t) => have.indexOf(t.toLowerCase()) === -1));
+    }
+    if (!first.label || first.label === PLAIN_SKILLS) {
+      // What your work shows first, then what only the profile lists ("Java").
+      const work = lines.slice(0, st).join('\n');
+      const ALSO = [[/^kubernetes$/i, /\bEKS\b/], [/spark$/i, /PySpark/], [/^infrastructure as code$/i, /Terraform/], [/^ETL$/i, /pipeline|data feed/], [/^ci\/cd$/i, /GitHub Actions|Jenkins/], [/^LLMs?$/i, /\bLLMs?\b|language model/], [/^NLP$/i, /natural language/i], [/^(?:machine|deep) learning$/i, /PyTorch|TensorFlow/]];
+      const shown = (t) => new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '(?![A-Za-z0-9+#])', 'i').test(work) || ALSO.some((z) => z[0].test(t) && z[1].test(work));
+      const tools = first.items.filter((t) => !SKILL_AREA.test(t));
+      if (tools.length >= 3) first.items = tools.filter(shown).concat(tools.filter((t) => !shown(t)), first.items.filter((t) => SKILL_AREA.test(t)));
+    }
+    rows.forEach((r) => { lines[r.n] = r.label + r.items.join(', '); });
+    return lines.join('\n');
+  }
+  /** Mentoring is not the second thing an analyst or engineer is hired for: in
+   *  a role it follows the work, unless the job leads people or the letter tells it. */
+  function workBeforeMentoring(cv, letter) {
+    const lines = String(cv || '').split('\n');
+    const si = lines.findIndex((x) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)$/.test(x.trim()));
+    const head = lines.slice(1, Math.max(1, si)).filter((x) => !/@/.test(x)).join(' ');
+    if (/\b(?:lead|manager|head|director|principal|staff|chief|vp|president|training|trainer|coach|enablement)\b/i.test(head)) return cv;
+    const flat = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    const l = flat(letter);
+    for (const r of experienceRoles(lines)) {
+      const idx = r.bullets;
+      if (idx.length < 3 || idx.some((i, k) => k && i !== idx[k - 1] + 1)) continue;
+      const people = (x) => { const t = BULLET.exec(x)[2]; return /^(?:Mentor(?:ed)?|Coached|Trained)\b/.test(t) && l.indexOf(flat(t).split(' ').slice(1, 7).join(' ')) === -1; };
+      const rows = idx.map((i) => lines[i]);
+      rows.filter((x) => !people(x)).concat(rows.filter(people)).forEach((x, k) => { lines[idx[k]] = x; });
+    }
+    return lines.join('\n');
+  }
+  /** Every summary shows one result (DOCOsoft and Post Acute Analytics had
+   *  none: the CV was full). Its room comes from Skills the ad never names and
+   *  a project's closing words, never from a job's bullet. */
+  function resultInSummary(cv, ad) {
+    const lines = String(cv || '').split('\n');
+    const si = lines.findIndex((x) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)$/.test(x.trim()));
+    let sum = si === -1 ? '' : String(lines[si + 1] || '').trim();
+    const ruled = underTheRule(String(cv || ''), String(ad || ''));
+    if (!ad || !/\b\d{1,2}\+ years\b/.test(sum)) return ruled;
+    const over = realWords(ruled) > MAX_WORDS, RESULT = /^(?:At|In) [A-Z][^,.]{1,40}, [a-z]/;
+    let S = sum.split(/(?<=\.)\s+(?=[A-Z])/);
+    const projects = (t) => { let sec = ''; return t.split('\n').filter((x) => { if (isHeading(x.trim())) sec = x.trim(); return /PROJECTS?$/i.test(sec); }).join('\n'); };
+    const was = projects(String(cv)), had = S.some((x) => RESULT.test(x));
+    if (had) {
+      if (!over && projects(ruled) === was) return ruled;
+      // Too long with this one: a shorter result, not a CV over the rule and
+      // not a project without its ending.
+      S = (S.filter((x) => !RESULT.test(x)).join(' ')).replace(CLOSER, '').replace(SUM_DEGREE, '').split(/(?<=\.)\s+(?=[A-Z])/);
+      sum = S.join(' ');
+    }
+    const head = lines.slice(1, si).map((x) => x.trim()).find((x) => x && !/[@|]|\d{4}|https?:|\.com|\+\d/.test(x) && x.length <= 70) || '';
+    // Work, not a board chaired or people trained.
+    const roles = cvRoles(lines).map((r, n) => Object.assign({}, r, { bullets: r.bullets.filter((b, k) => (!n && !k) || !/^(?:Mentor|Train|Chair|Coach)ed\b/.test(b)) }));
+    const about = SUM_AREAS.filter((x) => new RegExp('\\b' + esc(x[0]) + '\\b', 'i').test(sum)).map((x) => x[2]);
+    const at = (T) => { const out = lines.slice(); out[si + 1] = T.join(' '); return underTheRule(out.join('\n'), ad); };
+    let second = '';
+    for (const longest of [36, 30, 26, 24, 22, 20, 18]) {
+      const p = bestProof(roles, ad, S, longest, about, head);
+      if (!p) continue;
+      // The same result without its second half ("... in the browser and kept
+      // patients engaged through an uncomfortable assessment").
+      const half = /^(.{90,}?[a-z)]),? and (?:kept|cut|led|closed|removed|presented|ended|added|reduced|introduced) [^,]+\.$/.exec(p.text);
+      for (const t of half ? [p.text, half[1] + '.'] : [p.text]) {
+        const T = S.slice(); T.splice(Math.min(2, T.length), 0, t);
+        const fit = at(T);
+        if (realWords(fit) > MAX_WORDS) continue;
+        if (projects(fit) === was) return fit;
+        second = second || fit;               // it costs a project its last words
+      }
+    }
+    if (had && !over) return ruled;
+    if (second) return second;
+    if (!over) return ruled;
+    const bare = at(S);
+    return realWords(bare) < realWords(ruled) ? bare : ruled;
+  }
+  /** A job about language models is told about yours (Zinc, "AI Harness
+   *  Engineer", 26 Dec 2026: 15 lines on agents and LLMs, and the letter told a
+   *  dashboard). Your own project line takes the place of the last story. */
+  function modelWorkInLetter(letter, cv, ad, profileText) {
+    const l = String(letter || ''), LM = /\bLLMs?\b|language models?/i;
+    if (!/^\s*dear\b/im.test(l) || LM.test(l)) return l;
+    const a0 = String(ad || ''), about = /\bLLMs?\b|language models?|\bagentic\b|\bAI agents?\b|generative AI|\bRAG\b|prompt engineering|\bClaude\b|\bOpenAI\b/gi;
+    const n0 = (a0.match(about) || []).length;
+    // "An agent per team": agents count once the ad is about models at all.
+    if (n0 + (n0 ? (a0.match(/\bagents?\b/gi) || []).length : 0) < 3) return l;
+    const lines = String(cv || '').split('\n');
+    let sec = '', name = '', last = '', found = null;
+    lines.forEach((x) => {
+      const t = x.trim();
+      if (isHeading(t)) { sec = t; name = ''; last = ''; return; }
+      if (!/PROJECTS?$/i.test(sec) || !t || found) return;
+      const b = /^[-\u2022*]\s+(.+)$/.exec(t);
+      if (!b) { if (!/https?:|,/.test(t) && t.length < 40) name = t; last = t; return; }
+      if (name && LM.test(b[1]) && /^[A-Z][a-z]+s\b/.test(b[1])) found = { name, text: b[1] };
+    });
+    if (!found) return l;
+    let text = found.text.replace(/[.\s]+$/, '').replace(/an AI language model \(LLM\)/, 'an LLM');
+    const own = String(profileText || ''), at = own.indexOf(text);
+    if (at !== -1) text = text + (/^[^."\n]*/.exec(own.slice(at + text.length)) || [''])[0].trimEnd();
+    const said = 'My own project ' + found.name + ' ' + text.charAt(0).toLowerCase() + text.slice(1) + '.';
+    const P = l.split(/\n\s*\n/);
+    const end = P.findIndex((x) => /I would welcome a conversation|right to work|can start on|notice/i.test(x));
+    if (end < 3) return l;
+    const S = P[end - 1].split(/(?<=\.)\s+(?=[A-Z])/);
+    // Only a second or third story gives way; each employer keeps its first.
+    if (S.length === 1 && /^At [^,]{2,40}, I also\b/.test(S[0])) P[end - 1] = said;
+    else if (S.length > 1 && /^I\b/.test(S[S.length - 1])) { S.pop(); P[end - 1] = S.join(' '); P.splice(end, 0, said); }
+    else return l;
+    return P.join('\n\n');
   }
   // The opener names the employers the letter goes on to tell about (Toast,
   // 25 Dec 2026: "work I have done at Meta and Solim Health", then Meta and
@@ -6643,21 +6810,26 @@ const JF_THEMES = [
     // The summary is written last, in the room your bullets leave.
     const finish = (r) => {
       const o = opts || {};
-      const rr = recruiterRead(r.cv, r.letter, String(o.posting || ''), String(o.profileText || ''), o.company, o.maxWords || 990);
+      const rr = recruiterRead(degreeNamesWhole(r.cv), r.letter, String(o.posting || ''), String(o.profileText || ''), o.company, o.maxWords || 990);
       const lr = letterRead(rr.letter, rr.cv, o.posting);
       const LS = root.LetterStory;
       const why = o.why && LS && LS.whyFor ? LS.whyFor(o.why, { company: o.company, title: o.whyTitle, description: o.posting }) : '';
       // "environment Provisioning": the ad's capital, in your sentence.
       const low = (t) => String(t || '').replace(/([a-z+#] )(Provisioning|Monitoring|Automation|Reporting|Deployment|Troubleshooting|Backend|Frontend)(?= [a-z])/g, (m, a, w) => a + w.toLowerCase());
       lr.letter = low(lr.letter); rr.cv = rr.cv.split('\n').map((x) => (BULLET.test(x) ? low(x).replace(/\b(?:an?|the) Large (?:AI )?Language Model\b(?:\s*\(LLM\))?/g, 'a large language model (LLM)') : x)).join('\n');
+      const model = modelWorkInLetter(lr.letter, rr.cv, String(o.posting || ''), o.profileText);
+      if (model !== lr.letter) lr.changes.push('letter tells your own language model work');
+      lr.letter = model;
       const said = why ? LS.addWhy(lr.letter, why) : lr.letter;
       if (said !== lr.letter) lr.changes.push('letter gives your own reason for this employer');
       const led = storiesFirst(rr.cv, said);
       if (led !== rr.cv) lr.changes.push('the work your letter tells leads each role');
       const cleaned = plainSkillRows(led, o.profileText);
       if (cleaned !== led) lr.changes.push('skills row keeps real skills');
-      const short = underTheRule(cleaned, String(o.posting || ''));
-      if (short !== cleaned) lr.changes.push('under 1,000 words, every bullet kept');
+      const proven = resultInSummary(cleaned, String(o.posting || ''));
+      if (proven !== cleaned) lr.changes.push('under 1,000 words, every bullet kept, one result in the summary');
+      const short = toolsLeadSkills(workBeforeMentoring(degreeNamesWhole(projectLinesWhole(proven, o.profileText)), said));
+      if (short !== proven) lr.changes.push('project lines whole, degree in full, tools lead Skills');
       const spoken = openerMatchesStories(said, short, String(o.posting || ''));
       if (spoken !== said) lr.changes.push('letter opener and stories agree');
       return { cv: short, letter: spoken, changes: r.changes.concat(rr.changes, lr.changes) };

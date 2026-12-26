@@ -14,7 +14,11 @@ const P = { first_name: 'Test', last_name: 'Person', phone: '+353850000000', cit
 const at = (loc, more) => Object.assign({}, P, { _jobLocation: loc }, more);
 const pick = (q, o, p) => { const a = C.isYesNoOptions(o) ? C.yesNoFor(q, p) : C.answerFor(q, p); return (a && C.soleMatch(o, a, (x) => x)) || C.chooseOption(q, o, p, a || ''); };
 test('"at least 1 year" does not loop until the page dies', () => {
-  for (const q of ['Do you have at least 1 year of experience training clients?', 'Do you have at least 1 year of experience in sales?']) for (const f of ['yesNoFor', 'answerFor']) assert.equal(C[f](q, P), 'Yes');
+  for (const q of ['Do you have at least 1 year of experience training clients?', 'Do you have at least 1 year of experience in sales?']) for (const f of ['yesNoFor', 'answerFor']) {
+    // Yes when the CV shows it, left for you when it does not (26 Dec 2026).
+    assert.equal(C[f](q, P), '');
+    assert.equal(C[f](q, Object.assign({}, P, { summary: 'Met sales targets while training clients' })), 'Yes', q);
+  }
 });
 test('a salary question for "the role" gets the salary, not the job title', () => {
   for (const q of ['What is your expected yearly salary for the role?', 'What are your compensation expectations for this role?']) assert.match(C.answerFor(q, P), /^\d/, q);

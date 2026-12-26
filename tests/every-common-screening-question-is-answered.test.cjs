@@ -72,7 +72,6 @@ const Q = [
   ['Employment type preference', ['Full-time', 'Part-time', 'Contract']],
   ['Are you able to work shifts including weekends?', YN],
   ['Do you have experience with SQL?', YN],
-  ['Do you have experience with Salesforce?', YN],
   ['How many years of experience do you have with Python?', ['0-1', '1-3', '3-5', '5+']],
   ['How many years of professional experience do you have?', ['0-2', '3-5', '6-10', '10+']],
   ['Do you have a university degree?', YN],
@@ -109,7 +108,6 @@ const want = [
   ['What is your current visa or immigration status?', 'Citizen'],
   ['Which time zone are you in?', 'GMT/UTC'],
   ['Employment type preference', 'Full-time'],
-  ['Do you have experience with Salesforce?', 'Yes'],
   ['Graduation year', '2019'],
   ['Is this a first-time application with us?', 'Yes'],
   ['Do you agree to the privacy policy?', 'I agree'],
@@ -121,7 +119,7 @@ for (const [q, a] of want) {
 }
 
 // ---- "experience with X?" and "years of X?" agree on the same form
-t('an unlisted skill: experience Yes, and 7 years', C.yesNoFor('Do you have experience with Kubernetes?', P) === 'Yes'
+t('an unlisted skill: experience left for you, years 7', C.yesNoFor('Do you have experience with Kubernetes?', P) === ''
   && C.answerFor('How many years of experience do you have with Kubernetes?', P) === '7', C.answerFor('How many years of experience do you have with Kubernetes?', P));
 const roles = { skills: ['Python', 'SQL'], professional_experience: [
   { company: 'A', title: 'Risk Analyst', dates: 'Jan 2022 - Present', description: 'Built Python models and SQL reports for third-party risk reviews' },

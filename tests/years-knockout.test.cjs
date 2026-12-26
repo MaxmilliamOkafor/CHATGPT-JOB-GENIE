@@ -83,7 +83,7 @@ for (const q of ['Years of experience with Kubernetes',
 // A skill the profile and the CV do not show gets the default: 7 years.
 for (const [q, want] of [['How many years of experience in Salesforce?', '7'],
   ['Years of experience with COBOL', '7'],
-  ['Do you have 5+ years of experience with Salesforce?', 'Yes'],
+  ['Do you have 5+ years of experience with Salesforce?', ''],   // yes/no: only what the CV shows (26 Dec 2026)
   ['Do you have 10+ years of experience with Salesforce?', 'No']]) {
   t('  ' + JSON.stringify(q.slice(0, 46)) + ' -> ' + want, ans(q) === want, JSON.stringify(ans(q)));
 }

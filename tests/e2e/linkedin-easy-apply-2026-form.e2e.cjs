@@ -13,6 +13,8 @@ const EXT = path.resolve(__dirname, '..', '..');
 const MOCK = fs.readFileSync(path.join(__dirname, 'mock-linkedin-sdui.js'), 'utf8');
 const PROFILE = Object.assign(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'linkedin-easy-apply-profile.json'), 'utf8')),
   { cv_file_name: 'Maxmilliam_Okafor_CV.pdf', cv_file_path: 'b0eb1751/1790260734668.pdf', city: 'Dublin', country: 'Ireland' });
+// The form asks for ecommerce experience: Yes only when the profile shows it (26 Dec 2026).
+const BARE = JSON.parse(JSON.stringify(PROFILE)); PROFILE.summary = ((PROFILE.summary || '') + ' Built ecommerce services for a retail client.').trim();
 const PDF = '%PDF-1.4\n% Maxmilliam Okafor profile CV fixture\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n';
 const B64 = Buffer.from(PDF).toString('base64');
 const html = '<!doctype html><html><head><meta charset="utf-8"><title>Solutions Architect | ESW | LinkedIn</title><script>' + MOCK + '</script></head><body></body></html>';
@@ -56,7 +58,7 @@ const URL0 = 'https://www.linkedin.com/jobs/view/4493430067/?x=1';
   check('LinkedIn refused nothing on the way', a.errors.length === 0, JSON.stringify(a.errors));
   check('Location (city): Dublin, County Dublin, Ireland is picked (not Lucan, not typed text)', a.answers.city === 'Dublin, County Dublin, Ireland', a.answers.city);
   check('phone: national digits beside Ireland (+353)', a.answers.pcc === 'Ireland (+353)' && /^8\d{6,9}$/.test(String(a.answers.phone || '').replace(/\D/g, '')), a.answers.pcc + ' / ' + a.answers.phone);
-  check('a Yes/No whose labels are empty is answered (ecommerce)', /^(Yes|No)$/.test(a.answers.ecom || ''), a.answers.ecom);
+  check('a Yes/No whose labels are empty is answered (ecommerce)', a.answers.ecom === 'Yes', a.answers.ecom);
   check('authorised to work in Ireland: Yes', a.answers.auth === 'Yes', a.answers.auth);
   check('sponsorship: No', a.answers.sponsor === 'No', a.answers.sponsor);
   check('visa select: does not require sponsorship', /^No, I do not/.test(a.answers.visa || ''), a.answers.visa);
@@ -72,6 +74,10 @@ const URL0 = 'https://www.linkedin.com/jobs/view/4493430067/?x=1';
   check('profile PDF already saved on LinkedIn: chosen over the pre-selected Word CV, nothing uploaded', b.submitted && b.answers.resume === 'Maxmilliam_Okafor_CV.pdf' && b.uploads.length === 0, JSON.stringify({ sent: b.answers.resume, up: b.uploads, errors: b.errors }));
   console.log('      resume traces: ' + [a, b].map((x) => x.trace.filter((t) => /resume\./.test(t)).join(' | ')).join('  //  '));
 
+  await ext.evaluate((p) => chrome.storage.local.set({ ats_profile: p }), BARE);
+  const c = await run('&resumes=docx');
+  check('ecommerce not on the profile: no Yes is claimed, nothing is sent, the question is named for you',
+    !c.submitted && !c.answers.ecom && c.trace.some((t) => /needs-you/.test(t) && /ecommerce/.test(t)), JSON.stringify({ sent: c.submitted, ecom: c.answers.ecom, end: c.trace.slice(-2) }));
   await ctx.close();
   console.log(failed ? failed + ' failed' : 'all passed');
   process.exit(failed ? 1 : 0);

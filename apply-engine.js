@@ -841,6 +841,8 @@
     let best = null, score = 0;
     for (const [q, a] of Object.entries(saved || {})) {
       if (!a) continue;
+      // "Yes" saved for Kafka is not the answer for Salesforce.
+      if (C() && C().sameClaim && !C().sameClaim(label, q)) continue;
       const s = similarity(label, q);
       if (s > score) { score = s; best = a; }
     }

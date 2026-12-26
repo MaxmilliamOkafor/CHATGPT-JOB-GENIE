@@ -153,12 +153,12 @@ for (const [q, want] of YESNO) {
 }
 
 // ---- 3. claims the profile does NOT support ---------------------------
-// A skill answers Yes, agreeing with the 7-year default for "years of X".
+// A skill the profile does not show is left for you (26 Dec 2026).
 // A spoken language comes from the profile's languages.
 console.log('\nSKILLS AND LANGUAGES NOT IN THE PROFILE');
 for (const [q, want] of [
-  ['Do you have experience with SAP S/4HANA?', 'Yes'],
-  ['Do you have experience with Kubernetes?', 'Yes'],
+  ['Do you have experience with SAP S/4HANA?', ''],
+  ['Do you have experience with Kubernetes?', ''],
   ['Are you proficient in Mandarin?', 'No'],
   ['Do you speak German?', 'No'],
 ]) {
@@ -242,8 +242,8 @@ console.log('\nEND TO END THROUGH fillContainer');
   t('city still filled as a FIELD', g('f').value === 'Dublin', g('f').value);
   t('consent checkbox ticked', g('g').checked === true, String(g('g').checked));
   t('an evidenced skill -> Yes', g('h').value === 'Yes', g('h').value);
-  // Owner's rule: experience with any skill is Yes (7 years by default).
-  t('an unevidenced skill -> Yes', g('i').value === 'Yes', g('i').value);
+  // Owner's rule since 26 Dec 2026: Yes only for what the CV shows; the rest is his to answer.
+  t('an unevidenced skill is left for you', g('i').value === '', g('i').value);
 
   console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
   process.exit(FAIL ? 1 : 0);

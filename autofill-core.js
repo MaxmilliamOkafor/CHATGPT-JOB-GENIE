@@ -1069,7 +1069,7 @@
     if (A.size < 2) return undefined;
     let best, score = 0;
     for (const [k, v] of Object.entries(all)) {
-      if (v === undefined || v === null || v === '') continue;
+      if (v === undefined || v === null || v === '' || !sameClaim(q, k)) continue;
       const B = words(k);
       let both = 0;
       for (const w of A) if (B.has(w)) both++;
@@ -1268,7 +1268,7 @@
     // "Were you referred by an employee?" is a Yes/No question too (5 Nov),
     // and so is one after a lead-in sentence ("We work under a hybrid
     // model. Are you willing to work from our office 3 days per week?").
-    let asked = (core.split(/(?<=[.!])\s+/).pop() || '').toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').trim();
+    let asked = (core.replace(/\b(e)\.\s?(g)\./gi, '$1$2').split(/(?<=[.!])\s+/).pop() || '').toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').trim();
     // A lead-in before a comma too ("This is a Hybrid position, are you
     // comfortable with that?", Holafly on Teamtailor, 25 Dec 2026: left
     // empty, a required box). Only a clause that asks "<verb> you".
@@ -1557,7 +1557,9 @@
       // "Do you have 5+ years?" is a Yes/No field. Writing a number into
       // it fails validation or leaves it unset, which scores as
       // "requirement not met".
-      if (threshold != null) return n >= threshold ? 'Yes' : 'No';
+      // A Yes that names a skill or a job your CV does not show is yours to
+      // give (26 Dec 2026); the number box above keeps its default.
+      if (threshold != null) return n < threshold ? 'No' : claimBacked(raw, P) === false ? '' : 'Yes';
       return String(n);
     }
     // "WHAT IS YOUR ELIGIBILITY TO WORK IN IRELAND/ENGLAND?" (Fenergo on
@@ -2226,26 +2228,6 @@
     const raw = m[1].replace(/\b(?:direct|hands on|prior|previous|professional|proven|relevant|practical|commercial|demonstrable|significant|strong|solid|real|any|some)\b/g, ' ');
     return raw.replace(/\s+/g, ' ').trim();
   }
-  /** Does the work history show one of the roles named ("a/b or c")? */
-  function _historyShows(P, roles) {
-    const exp = P.professional_experience || P.professionalExperience || [];
-    const hay = ' ' + _norm(JSON.stringify([exp, P.skills || '', P.summary || '', P.headline || '', P.current_title || P.title || '',
-      P.achievements || '', P._docText || ''])) + ' ';
-    const has = (w) => {
-      const st = w.replace(/(?:ies|es|s)$/, '');
-      return st.length > 1 && new RegExp(' ' + st.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[a-z]{0,3} ').test(hay);
-    };
-    const alts = String(roles).split(/\s*(?:\/|,|\bor\b|&|\band\b)\s*/).map((x) => _norm(x)).filter(Boolean);
-    return alts.some((alt) => {
-      const words = alt.replace(/\b(?:a|an|the|role|roles|position|in|of|for|with)\b/g, ' ').split(/\s+/).filter((w) => w.length > 1);
-      if (!words.length) return false;
-      // "pre sales" also reads as one word, "presales".
-      const joined = alt.replace(/\bpre sales\b/g, 'presales');
-      if (joined !== alt && hay.indexOf(' presales') !== -1 && joined.split(/\s+/).filter((w) => w.length > 1).every((w) => w === 'presales' || has(w))) return true;
-      return words.every(has);
-    });
-  }
-
   // The subject of "do you have experience with X" / "are you proficient
   // in X" -- what has to be checked against the profile before claiming it.
   function _skillSubject(l) {
@@ -2385,6 +2367,184 @@
     if (age <= 18 && (P.degree || P.school || career)) return 'Yes';
     if (age <= 21 && (P.degree || (years != null && years >= 3))) return 'Yes';
     return '';
+  }
+
+  // ===================================================================
+  // YES IS ONLY SAID FOR WHAT YOUR OWN CV SHOWS (Max, 26 Dec 2026)
+  // -------------------------------------------------------------------
+  // "Do you have hands-on experience with SIEM and EDR/XDR technologies?"
+  // and "...at least 5 years as a Sales Engineer?" (BlueVoyant on JazzHR)
+  // were answered Yes from a default, with neither on the CV. Now the thing
+  // asked about is looked up in the profile: your roles, bullets, skills,
+  // projects, education and certifications. There: Yes. Not there: the
+  // question is left for you, never a No on your behalf. The tailored CV is
+  // not evidence, because it carries the ad's own words. "How many years"
+  // boxes keep their default (Max, 21 Dec 2026).
+  // ===================================================================
+  const _CLAIM_FILLER = new Set(('experience experiences experienced work works working worked use uses used using utilising utilizing usage tool tools tooling technology technologies'
+    + ' system systems platform platforms environment environments skill skills knowledge strong solid proven relevant professional commercial practical hands on with in of the and or a an any some'
+    + ' etc other others similarly equivalent comparable direct prior previous previously good excellent deep extensive demonstrable demonstrated significant real world day to daily basis both either all one more'
+    + ' production software solution solutions product products application applications service services technical industry standard modern common popular framework frameworks library libraries language languages'
+    + ' programming scripting concepts concept principles practices practice methodologies methodology techniques at for from by is are be your you this that these those following least role roles position capacity setting settings'
+    + ' building developing creating writing implementing fast paced team teams large scale scalable complex enterprise level advanced high quality end new multiple various different as minimum years year plus').split(' '));
+  const _claimNorm = (s) => _norm(String(s || '').replace(/\bC\+\+/gi, ' cpp ').replace(/\b([CF])#/gi, ' $1sharp ').replace(/(^|[^\w])\.NET\b/gi, '$1 dotnet ')
+    .replace(/\b(node|react|vue|next|nuxt|angular|express)\.?js\b/gi, '$1js').replace(/\bCI\s*\/\s*CD\b/gi, 'cicd'))
+    .replace(/\b(node|vue|next|nuxt|express) js\b/g, '$1js').replace(/\b(react|angular)js\b/g, '$1')
+    .replace(/is(e|ed|es|ing|ation|ations)\b/g, 'iz$1').replace(/modell/g, 'model').replace(/\bpresales?\b/g, 'pre sales').replace(/\bpre sale\b/g, 'pre sales');
+  // One thing under two names. Left: how a form writes it; right: what counts.
+  const _CLAIM_SAME = [
+    [/^(?:public )?cloud(?: computing| infrastructure| native| technolog\w+| providers?| architecture)?$/, /\b(?:aws|amazon web services|azure|google cloud|gcp)\b/],
+    [/^(?:aws|amazon web services)(?: cloud)?$/, /\b(?:aws|amazon web services)\b/],
+    [/^(?:gcp|google cloud(?: platform)?)$/, /\b(?:gcp|google cloud)\b/],
+    [/^(?:microsoft |ms )?azure(?: cloud)?$/, /\bazure\b/],
+    [/^(?:kubernetes|k8s)$/, /\b(?:kubernetes|k8s|eks|aks|gke)\b/],
+    [/^(?:containers?|containeriz\w+)(?: orchestration)?$/, /\b(?:docker|kubernetes|eks)\b/],
+    [/^(?:infrastructure (?:as )?code|iac)$/, /\b(?:terraform|cloudformation|pulumi|bicep)\b/],
+    [/^devops$/, /\b(?:devops|cicd|terraform|github actions|argocd)\b/],
+    [/^(?:cicd|continuous integration|continuous delivery|continuous deployment)(?: pipelines?)?$/, /\b(?:cicd|jenkins|github actions|gitlab ci|argocd)\b/],
+    [/^(?:git|github|version control|source control)$/, /\b(?:git|github|gitlab)\b/],
+    [/^(?:rest|restful|apis?|rest(?:ful)? apis?|api (?:design|development|integrations?))$/, /\b(?:apis?|fastapi|graphql)\b/],
+    [/^(?:relational )?(?:databases?|rdbms)$/, /\b(?:sql|postgres\w*|mysql|mongodb)\b/],
+    [/^nosql(?: databases?)?$/, /\b(?:nosql|mongodb|dynamodb|cassandra|redis)\b/],
+    [/^(?:apache )?(?:spark|pyspark)$/, /\b(?:spark|pyspark)\b/],
+    [/^(?:apache )?(?:airflow|kafka)$/, null],
+    [/^(?:postgres|postgresql)$/, /\bpostgres\w*\b/],
+    [/^big data$/, /\b(?:big data|spark|pyspark|hadoop)\b/],
+    [/^(?:data|etl|elt)(?: \w+)? pipelines?$|^etl$|^data engineering$/, /\b(?:etl|elt|airflow|pyspark|data engineer\w*)\b/],
+    [/^data (?:analysis|analytics)$|^analytics$/, /\b(?:data analyst|data analysis|analytics)\b/],
+    [/^(?:development|engineering|coding|programming)$/, /\b(?:engineer|developer)\b/],
+    [/^(?:monitoring|observability)(?: monitoring| observability)?$/, /\b(?:prometheus|grafana|datadog|observability)\b/],
+    [/^(?:ai|artificial intelligence)$/, /\b(?:ai|artificial intelligence|machine learning)\b/],
+    [/^(?:ml|machine learning)(?: models?)?$/, /\b(?:ml|machine learning)\b/],
+    [/^(?:ai ml|ml ai)$/, /\bmachine learning\b/],
+    [/^(?:nlp|natural language processing)$/, /\b(?:nlp|natural language processing)\b/],
+    [/^(?:llms?|large models?|generative ai|gen ?ai)(?: llms?| models?)?$/, /\b(?:llms?|retrieval augmented generation|generative ai)\b/],
+    [/^(?:rag|retrieval augmented generation)$/, /\b(?:rag|retrieval augmented generation)\b/],
+    [/^(?:automated |unit |test )?(?:testing|tests|automation testing|test automation)$/, /\b(?:pytest|automated tests?|test coverage|unit tests?)\b/],
+    [/^(?:agile|scrum)(?: (?:agile|scrum|delivery|development|ceremonies))?$/, /\b(?:agile|scrum)\b/],
+    [/^stakeholders?(?: (?:management|engagement|communication))?$/, /\bstakeholders?\b/],
+    [/^(?:mentoring|coaching)(?: \w+)?$/, /\bmentor\w*\b/],
+    [/^(?:leadership|technical leadership|tech lead\w*)$/, /\b(?:leadership|technical lead)\b/],
+    [/^(?:customer|client)(?: customer| client)? facing$/, /\b(?:clients?|customers?) (?:facing|ctos?)\b/],
+    [/^sales$/, /\bsales (?:targets?|quotas?|representative|executive|manager|team lead)\b|\bsold\b/],
+    [/^pre sales(?: (?:design|support|engineering|consulting|consultancy|architecture|activit\w+))*$/, /\bpre sales\b/],
+  ];
+  const _claimCache = new WeakMap();
+  /** Each role line, bullet, skill, project and certificate of the profile, on its own. */
+  function _claimEvidence(P) {
+    if (P && typeof P === 'object' && _claimCache.has(P)) return _claimCache.get(P);
+    const raw = [], titles = [];
+    const add = (v) => {
+      if (v == null || v === '' || typeof v === 'boolean') return;
+      if (Array.isArray(v)) { v.forEach(add); return; }
+      if (typeof v === 'object') {
+        for (const k of Object.keys(v)) if (!/^id$|date|url|location|years?$|category|employment|company|employer|school|institution|issuer|level|proficiency/i.test(k)) add(v[k]);
+        return;
+      }
+      String(v).split(/\n+|(?<=[a-z\d)])\.\s+(?=[A-Z])/).forEach((x) => { if (x.trim()) raw.push(x); });
+    };
+    const exp = P.professional_experience || P.professionalExperience || P.work_experience || P.workExperience || [];
+    (Array.isArray(exp) ? exp : []).forEach((e) => { if (e && typeof e === 'object') titles.push(e.title || e.role || e.position || e.job_title || ''); });
+    titles.push(P.current_title || P.title || '');
+    add(exp);
+    for (const k of ['skills', 'technical_skills', 'soft_skills', 'summary', 'headline', 'base_cv', 'achievements', 'certifications', 'education', 'current_title', 'title', 'field_of_study', 'major']) {
+      add(k === 'skills' && typeof P[k] === 'string' ? P[k].split(/[,;\n|]/) : P[k]);
+    }
+    add(P.relevant_projects || P.relevantProjects || P.projects);
+    const out = { raw, lines: raw.map((x) => ' ' + _claimNorm(x) + ' '), titles: titles.filter(Boolean).map((x) => ' ' + _claimNorm(x) + ' ') };
+    if (P && typeof P === 'object') _claimCache.set(P, out);
+    return out;
+  }
+  const _claimWords = (s) => _claimNorm(s).split(' ').filter((w) => w && !/^\d+$/.test(w) && !_CLAIM_FILLER.has(w));
+  const _claimHas = (line, w) => {
+    const st = w.length > 4 ? w.replace(/(?:ies|es|s|ing)$/, '') : w.length > 3 ? w.replace(/s$/, '') : w;
+    return new RegExp(' ' + st + (st.length > 3 ? '(?:s|es|ies|y|ing|e|ed)?' : 's?') + ' ').test(line);
+  };
+  const _JOB_NOUN = /\b(?:engineer|architect|manager|analyst|developer|consultant|designer|administrator|scientist|director|officer|specialist|technician|recruiter|accountant|lead|owner|coordinator|executive|representative|advisor|tester|programmer|intern)s?$/;
+  /** One named thing: true / false, or null when nothing is named. */
+  function _claimAtom(text, P, asRole) {
+    const ev = _claimEvidence(P);
+    const words = _claimWords(text);
+    if (!words.length) {
+      // "programming", "software engineering" are the job itself.
+      const n = _claimNorm(text);
+      if (/\b(?:programming|scripting|software)\b/.test(n) && /\b(?:programming|scripting|engineering|development)\b/.test(n)) return ev.titles.some((t) => /engineer|developer|programmer/.test(t)) || ev.lines.some((x) => / (?:python|java|sql|javascript|typescript|csharp|cpp) /.test(x));
+      return null;
+    }
+    // A job name ("Sales Engineer", "Solutions Architect") is a title you
+    // held, never a word in a bullet about someone else.
+    const full = _claimNorm(text).replace(/^(?:an?|the) /, '').replace(/ (?:role|position|capacity)$/, '');
+    if (asRole && _JOB_NOUN.test(full)) {
+      const want = full.split(' ').filter((w) => !/^(?:a|an|the|senior|junior|lead|principal|staff|as|equivalent|similar)$/.test(w));
+      return ev.titles.some((t) => want.length && want.every((w) => _claimHas(t, w)));
+    }
+    const phrase = words.join(' ');
+    for (const [ask, shows] of _CLAIM_SAME) if (shows && ask.test(phrase)) return ev.lines.some((x) => shows.test(x));
+    if (phrase === 'go' || phrase === 'golang') return ev.raw.some((x) => /\bGo\b(?!\s+live)|\bgolang\b/.test(x));
+    return ev.lines.some((x) => words.every((w) => _claimHas(x, w)));
+  }
+  /** "A, B or C": one is enough. "A, B and C": all. "A/B": either name. */
+  function _claimList(text, P, any, asRole) {
+    const t = String(text || '').replace(/\bCI\s*\/\s*CD\b/gi, 'CICD').replace(/\band\s*\/\s*or\b/gi, ' or ').replace(/\s+/g, ' ').trim();
+    const fold = (xs, one) => { const v = xs.filter((x) => x !== null); return !v.length ? null : one ? v.some(Boolean) : v.every(Boolean); };
+    const either = any || /\bor\b/i.test(t);
+    return fold(t.split(either ? /\s*(?:,|;|\bor\b)\s*/i : /\s*(?:,|;|&|\band\b)\s*/i).map((g) =>
+      fold(g.split(either && !any ? /\s*(?:&|\band\b)\s*/i : any ? /\s*(?:&|\band\b)\s*/i : /$^/).map((a) =>
+        fold(a.split('/').map((x) => _claimAtom(x, P, asRole)), true)), any)), either);
+  }
+  /** What a yes/no question says you have done: { text, role } or null. */
+  function _claimIn(question) {
+    const q = _coreQuestion(question).replace(/[\u2018\u2019]/g, "'").replace(/\?.*$/, '').replace(/[\s*.:]+$/, '');
+    if (/\bworked with (?:us|(?:this|our) (?:company|organi[sz]ation|firm|business|employer|team))\b/i.test(q)) return null;
+    let m = /\bexperienc(?:e|ed)\s+(?:(?:working|serving|acting|employed)\s+)?as\s+(.+)$/i.exec(q);
+    if (m) return { text: m[1], role: true };
+    m = /(?:\bexperienc(?:e|ed)\s+(?:(?:do|have) you (?:have|had|got)\s+)?(?:working\s+)?(?:with|in|using|of|on|across)|\bproficien(?:t|cy)\s+(?:with|in)|\bfamiliar(?:ity)?\s+with|\bworked\s+with|\bknowledge\s+of|\bskilled\s+in|\bexpertise\s+(?:with|in))\s+(.+)$/i.exec(q);
+    if (m) return { text: m[1], role: false };
+    m = /\bexperience\s+((?:[a-z]+ing)\b.+)$/i.exec(q);
+    if (m) return { text: m[1], role: false };
+    // "5+ years of Kubernetes experience", "Do you have pre-sales experience"
+    m = /\byears?'?\s+(?:of\s+)?(.+?)\s+experience$/i.exec(q) || /^(?:do|have) you (?:have |had |got )?(?:any |some )?(.+?)\s+experience$/i.exec(q);
+    if (m && !/\byears?\b|\d/.test(m[1])) return { text: m[1], role: false };
+    m = /\byears?'?\s+(?:working\s+)?as\s+(.+)$/i.exec(q);
+    return m ? { text: m[1], role: true } : null;
+  }
+  /**
+   * Does your own CV show what the question says you have done?
+   * true / false; null when it names nothing that can be looked up.
+   */
+  function claimBacked(question, p) {
+    const c = _claimIn(question);
+    if (!c) return null;
+    const P = normaliseProfile(p || {});
+    const EX = /(?:\bsuch as|\be\.?\s?g\.?,?|\bfor example,?|\bfor instance,?|\blike)\s+(.+)$/i;
+    let t = c.text, examples = '';
+    // "(such as Sentinel, Defender or Purview)": the named ones decide.
+    t = t.replace(/\(([^()]*)\)/g, (all, inner) => { const e = EX.exec(inner); if (e && !examples) examples = e[1]; return ' '; });
+    const e = EX.exec(t);
+    if (e) { if (!examples) examples = e[1]; t = t.slice(0, e.index); }
+    if (examples) { const got = _claimList(examples.replace(/\s+(?:in|within|for|at|on|to)\s+(?:an?|the|your|our)\s+.*$/i, ''), P, true, c.role); if (got !== null) return got; }
+    // "SIEM in production environments": the setting is looked up too, word
+    // by word, so a named tool or trade in it is never skipped.
+    const cut = /\s+(?:in|within|across|for|at|on|during|through|while|when|where|that|which|who|from|to)\s+/i;
+    const at = cut.exec(t);
+    let head = at ? t.slice(0, at.index) : t, rest = at ? t.slice(at.index + at[0].length) : '';
+    const own = _claimList(head, P, false, c.role);
+    if (own === false) return false;
+    if (!rest) return own;
+    const around = _claimWords(rest.replace(cut, ' '));
+    const ev = _claimEvidence(P);
+    if (own === null) return around.length ? _claimList(rest.replace(new RegExp(cut.source, 'gi'), ' '), P, false, c.role) : null;
+    return around.every((w) => ev.lines.some((x) => _claimHas(x, w)));
+  }
+  /**
+   * An answer saved for one skill is not the answer for another: "...with
+   * Kafka in production?" and "...with Salesforce in production?" share most
+   * of their words. True when both ask about the same thing, or neither
+   * names one.
+   */
+  function sameClaim(a, b) {
+    const of = (q) => { const c = _claimIn(q); return c ? _claimWords(c.text).sort().join(' ') : ''; };
+    return of(a) === of(b);
   }
 
   function yesNoFor(question, p) {
@@ -2624,6 +2784,7 @@
     if (/experience/.test(l) && _yearsThreshold(l) != null && !/\b(?:age|old)\b/.test(l)) {
       const a = answerFor(question, p);
       if (a === 'Yes' || a === 'No') return a;
+      if (claimBacked(question, P) === false) return '';
     }
 
     // "Do you have documents entitling you to work in the EU (valid work
@@ -2852,24 +3013,15 @@
     if (/\bgraduat(?:e|ed)\b|(?:university|college|third level) (?:degree|education)/.test(l) && !/when|year|date/.test(l)) {
       return P.degree || P.school || P.university ? 'Yes' : '';
     }
-    // Experience with a skill: Yes, so it agrees with the years answer
-    // (your roles, or 7 years by default, for "years of X" on the same form).
+    // Experience with a skill: Yes when your own CV shows it, otherwise the
+    // question is left for you (Max, 26 Dec 2026; it was always Yes).
     const subject = _skillSubject(l);
-    if (subject) return 'Yes';
+    if (subject) return claimBacked(question, P) === false ? '' : 'Yes';
     // EXPERIENCE AS A ROLE (LinkedIn, PFH Technology, 21 Dec 2026): "Do
     // you have direct experience as EUC Architect/Pre Sales Solution
-    // Design?", "...as a Solutions Architect?", "Do you have pre-sales
-    // experience?" matched nothing and stopped the flow. Yes when any one
-    // of the roles named is in your own history (titles, bullets, skills,
-    // summary); otherwise unanswered, so nothing is claimed that is not
-    // there.
-    {
-      const roles = _roleSubject(l);
-      if (roles) {
-        const yes = _historyShows(P, roles);
-        if (yes) return 'Yes';
-      }
-    }
+    // Design?", "Do you have pre-sales experience?", "...experience mentoring
+    // engineers?". Yes when your own history shows it; otherwise left for you.
+    if (/^(?:do|have|are) you\b/.test(l) && claimBacked(question, P)) return 'Yes';
     // A DEGREE OF A STATED LEVEL. "Do you have a PhD?" was not recognised
     // at all, and any degree answered Yes to "a Master's degree": the level
     // asked is compared with the highest one you hold.
@@ -5086,7 +5238,7 @@
     isVisible, optionMatches, optionStartsWith, soleMatch, escapeSelector, DEFAULTS, _isDecline,
     // Exported so the boundary between "motivation" and "claim", and the
     // length clamp, can be asserted directly rather than through a DOM.
-    yoursAlone, _isMotivationQuestion, _clampToMaxLength, _nationalPhone, _dropTrunkZero, _dialCodeBeside,
+    yoursAlone, claimBacked, sameClaim, _isMotivationQuestion, _clampToMaxLength, _nationalPhone, _dropTrunkZero, _dialCodeBeside,
     _textOf, _typedDateFormat, _asTypedDate, _numericBox, _asNumber, _startDate,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.AutofillCore;
