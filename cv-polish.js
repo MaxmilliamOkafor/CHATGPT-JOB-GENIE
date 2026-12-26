@@ -342,6 +342,17 @@
     let t = String(v || '').trim();
     const loc = String(location || '').toLowerCase();
     // ", London, UK" first, then ", London" when London is where the job is.
+    // "2026 - Senior Agentic AI Researcher/Engineer - Permanent" (Huawei,
+    // 25 Dec 2026): the hiring year and the kind of contract are not the job.
+    {
+      // "(m/w/d)", "(d/f/m)", "(all genders)": the tag German ads must carry.
+      t = t.replace(/\s*(?:[-\u2013|,]\s*)?[([](?:[mwfdxhi*]\s*[/|]\s*){1,3}[mwfdxhi*][)\]]/gi, '').replace(/\s*[([](?:all genders?|gn|any gender)[)\]]/gi, '')
+        .replace(/\s+(?:[-\u2013|]\s*)?(?:[mwfdx]\/){2}[mwfdx]$/i, '').trim();
+      const u = t.replace(/^20\d\d\s*(?:[-\u2013\u2014|:]\s*)?(?=[A-Z])/, '')
+        .replace(/\s*(?:\s[-\u2013\u2014]|[,|])\s*(?:permanent|contract(?:or)?|full[- ]?time|part[- ]?time|fixed[- ]term|temporary|FTC|perm)(?:\s+(?:role|position|contract))?$/i, '')
+        .replace(/\s*\((?:permanent|contract(?:or)?|full[- ]?time|part[- ]?time|fixed[- ]term|temporary|FTC|perm)\)$/i, '').trim();
+      if (/[A-Za-z]{3}/.test(u)) t = u;
+    }
     for (let i = 0; i < 3 && PLACE_END.test(t); i++) t = t.replace(PLACE_END, '').trim();
     // "Product AnalyticsDublin": the page ran the place onto the title (4 Dec).
     const city = String(location || '').split(/[,|(]/)[0].trim();
@@ -5971,7 +5982,7 @@ const JF_THEMES = [
   // need is tied to the employer whose bullets show it, or not named at all.
   // A deployment pipeline is no data pipeline (The Trade Desk, 25 Dec 2026).
   const NEED_SHOWN = [[/^data pipelines?$|^etl$|data engineering/i, /Spark|Airflow|\bETL\b|data feed|(?:data|Presto|analysis|reporting) pipeline/i], [/pre-?sales/i, /pre-?sales/i], [/^back-?end/i, /back-?end|\bAPIs?\b|micro-?services/i], [/pipeline|^etl$|data engineering/i, /pipeline|\bETL\b|Airflow|Spark|data feed/i],
-    [/infrastructure as code/i, /Terraform|infrastructure as code|Helm/i], [/^monitoring|observability/i, /monitoring|alerting|Prometheus|Datadog/i], [/^(?:AI|ML|LLMs?|machine learning|artificial intelligence)$/i, /\bAI\b|\bML\b|PyTorch|TensorFlow|machine learning|language model/i],
+    [/infrastructure as code/i, /Terraform|infrastructure as code|Helm/i], [/^monitoring|observability/i, /monitoring|alerting|Prometheus|Datadog/i], [/^(?:LLMs?|large language models?|generative AI|gen ?AI|RAG|AI agents?|agentic AI)$/i, /\bLLMs?\b|language models?|\bRAG\b|\bagentic\b|\bAI agents?\b/i], [/^(?:AI|ML|machine learning|artificial intelligence)$/i, /\bAI\b|\bML\b|PyTorch|TensorFlow|machine learning|language model/i],
     [/^ci\/cd/i, /CI\/CD|GitHub Actions|ArgoCD|Jenkins|build pipeline/i], [/kubernetes/i, /Kubernetes|\bEKS\b/i], [/^security/i, /security|access control|ISO 27001/i], [/microservices/i, /micro-?services/i], [/cloud/i, /\bAWS\b|\bAzure\b|cloud/i],
     [/^incident response/i, /on-call|incident response/i], [/^automated testing/i, /pytest|automated test/i], [/^solution architecture/i, /architecture|architect/i], [/^web front ends/i, /\bReact\b/],
     [/^data analysis|analytics/i, /\banalys[ie]s\b|reporting suite|dashboard/i], [/requirements/i, /requirements/i], [/presentation/i, /\bpresent(?:ed|ing)\b/i]];
@@ -6201,7 +6212,7 @@ const JF_THEMES = [
     ['mentoring engineers', /mentor\w*|coaching/gi, /mentored \d* ?(?:junior )?engineers?/i],
   ];
   const SUM_LANG = /^(?:Python|Java|Go|Golang|SQL|C|C\+\+|C#|TypeScript|JavaScript|Scala|Kotlin|Ruby|Rust|PHP|Swift|R|Bash|Perl|MATLAB|Dart|Elixir)$/;
-  const SUM_NOT_TOOL = /^(?:audits?|auditing|compliance|agile.*|scrum|saas|paas|iaas|rest(?:ful)?(?: apis?)?|apis?|etl|elt|nlp|ci\/cd|micro-?services|cloud.*|public cloud|ai\b.*|ml|machine learning|deep learning|llms?.*|crm|html|css|.*\b(?:skills?|systems?|infrastructure|structures|patterns|algorithms|management|communication|development|security|analysis|analytics|design|testing|automation|orchestration|success|services?|networking|engineering|monitoring|modell?ing|visuali[sz]ation|warehousing|delivery|reporting))$/i;
+  const SUM_NOT_TOOL = /^(?:research|audits?|auditing|compliance|agile.*|scrum|saas|paas|iaas|rest(?:ful)?(?: apis?)?|apis?|etl|elt|nlp|ci\/cd|micro-?services|cloud.*|public cloud|ai\b.*|ml|machine learning|deep learning|llms?.*|crm|html|css|.*\b(?:skills?|systems?|infrastructure|structures|patterns|algorithms|management|communication|development|security|analysis|analytics|design|testing|automation|orchestration|success|services?|networking|engineering|monitoring|modell?ing|visuali[sz]ation|warehousing|delivery|reporting))$/i;
   const listAnd = (x) => (x.length > 1 && x.some((t) => / and /.test(t)) ? x.slice(0, -1).join(', ') + ', and ' + x[x.length - 1] : x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0] || '');
   function degreeWords(lines) {
     const st = lines.findIndex((x) => /^EDUCATION\b/i.test(x.trim()));
@@ -6477,7 +6488,7 @@ const JF_THEMES = [
   // "Pricing" and "Billing" are what the employer's product does, and no
   // bullet or profile shows them; "Creative" alone is no skill's name.
   const SUBJECT_WORD = /^(?:pricing|billing|discounting|payments|charging|checkout|logistics|bookings?|subscriptions?|marketplace|insurance|retail|energy|healthcare|travel|gaming|media)$/i;
-  const SKILL_NAME = { creative: 'Creativity', collaborative: 'Collaboration', analytical: 'Analytical skills', curious: 'Curiosity', proactive: 'Initiative' };
+  const SKILL_NAME = { creative: 'Creativity', collaborative: 'Collaboration', analytical: 'Analytical skills', curious: 'Curiosity', proactive: 'Initiative', resilient: 'Resilience', troubleshoot: 'Troubleshooting', 'team player': 'Teamwork', adaptable: 'Adaptability', flexible: 'Flexibility', mentor: 'Mentoring' };
   function plainSkillRows(cv, profileText) {
     const lines = String(cv || '').split('\n');
     const st = lines.findIndex((x) => /^(?:[A-Z& ]*)SKILLS$/.test(x.trim()));
@@ -6512,6 +6523,83 @@ const JF_THEMES = [
     }
     return lines.join('\n');
   }
+  // UNDER 1,000 WORDS WITH EVERY BULLET (Toast, 25 Dec 2026, live: 1,033).
+  // Your bullets are never cut. The room comes from what says a thing twice:
+  // first Skills neither the ad nor a bullet names, then the summary's closing
+  // line (the headline carries the same title), then Skills the ad does not ask
+  // for and a bullet already shows. When all of that is still not
+  // enough, nothing is touched: a CV over the rule loses nothing for nothing.
+  const MAX_WORDS = 999, CLOSER = / Aiming to apply this expertise to the [^\n]*\.\s*$/;
+  const realWords = (t) => String(t || '').split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w)).length;
+  function underTheRule(cv, ad) {
+    if (realWords(cv) <= MAX_WORDS) return cv;
+    const lines = String(cv).split('\n');
+    const names = (s, v) => new RegExp('(^|[^A-Za-z0-9])' + esc(v) + '(?![A-Za-z0-9+#])', 'i').test(s);
+    let sec = '';
+    const at = lines.map((x) => { if (isHeading(x.trim())) sec = x.trim(); return sec; });
+    const work = lines.filter((x, n) => /EXPERIENCE|EMPLOYMENT|PROJECT/i.test(at[n])).join('\n');
+    // A tool the summary names stays in Skills.
+    const kept = ad + '\n' + lines.filter((x, n) => /SUMMARY|PROFILE/i.test(at[n])).map((x) => x.replace(CLOSER, '')).join('\n');
+    const over = () => realWords(lines.join('\n')) > MAX_WORDS;
+    const rows = lines.map((x, n) => n).filter((n) => /SKILL/i.test(at[n]) && !isHeading(lines[n].trim()) && lines[n].indexOf(',') !== -1);
+    const total = () => rows.reduce((a, n) => a + lines[n].split(',').length, 0);
+    for (const want of [0, 1]) {
+      const n = want && over() ? lines.findIndex((x) => CLOSER.test(x)) : -1;
+      if (n !== -1) lines[n] = lines[n].replace(CLOSER, '');
+      for (let r = rows.length - 1; r >= 0 && over(); r--) {
+        const m = /^([^:,]{3,60}:\s*)?(.+)$/.exec(lines[rows[r]]);
+        const its = m[2].split(/\s*,\s*/).filter(Boolean);
+        for (let k = its.length - 1; k >= 0 && its.length > 3 && total() > 18 && over(); k--) {
+          if (names(kept, its[k]) || (names(work, its[k]) ? 1 : 0) !== want) continue;
+          its.splice(k, 1);
+          lines[rows[r]] = (m[1] || '') + its.join(', ');
+        }
+      }
+    }
+    return over() ? cv : lines.join('\n');
+  }
+  // The opener names the employers the letter goes on to tell about (Toast,
+  // 25 Dec 2026: "work I have done at Meta and Solim Health", then Meta and
+  // Accenture), when their bullets show every need it lists. "I also" once
+  // for each employer;
+  // and no keyword left in brackets at the end of a sentence (Huawei:
+  // "... for customers (model monitoring).").
+  function openerMatchesStories(letter, cv) {
+    let l = String(letter || '');
+    if (!/^\s*dear\b/im.test(l)) return l;
+    const roles = cvRoles(String(cv || '').split('\n')).filter((r) => r.co && r.bullets.length);
+    const told = Array.from(new Set(roles.map((r) => r.co))).filter((c) => new RegExp('\\bat ' + esc(c) + ',? I\\b', 'i').test(l));
+    l = l.replace(/(\bIt centres on )([^.\n]+?), (?:the )?work I (?:have done|did|do) at ([^.\n]+)\./, (m0, a, list, where) => {
+      const now = where.split(/\s*,\s*|\s+and\s+/).map((x) => x.trim()).filter(Boolean);
+      if (!told.length || now.every((c) => told.indexOf(c) !== -1)) return m0;
+      const shows = (need, c) => {
+        const al = NEED_SHOWN.find((z) => z[0].test(need));
+        const re = al ? al[1] : new RegExp('(^|[^A-Za-z0-9])' + esc(need) + '(?![A-Za-z0-9])', 'i');
+        return roles.some((r) => r.co === c && r.bullets.some((b) => re.test(b)));
+      };
+      let left = list.split(/\s*,\s*|\s+and\s+/).map((x) => x.trim()).filter(Boolean);
+      const pick = [];
+      while (left.length) {
+        const best = told.map((c) => ({ c, n: left.filter((x) => shows(x, c)).length })).sort((x, y) => y.n - x.n)[0];
+        if (!best.n) return m0;                       // only the other employer shows it: it stays
+        pick.push(best.c); left = left.filter((x) => !shows(x, best.c));
+      }
+      const w = told.filter((c) => pick.indexOf(c) !== -1);
+      const first = roles[0] && roles[0].co;
+      const work = w.length > 1 ? 'work I have done at ' + w.slice(0, -1).join(', ') + ' and ' + w[w.length - 1]
+        : (w[0] === first && /In my current role/.test(l) ? 'the work I do at ' : 'the work I did at ') + w[0];
+      return a + list + ', ' + work + '.';
+    });
+    l = l.replace(/(\w) \(([a-z][a-z-]+(?: [a-z-]+){0,3})\)(?=[.,])/g, '$1');
+    // Once for each employer: a second "I also" about the same one says "I".
+    let also = 0;
+    l = l.replace(/(\b[Aa]t [A-Z][^,.\n]{1,40}, )?I ((?:also )*)(?=[a-z])/g, (m0, lead, al) => {
+      if (lead) also = 0;
+      if (!al) return m0;
+      return (lead || '') + (also++ ? 'I ' : 'I also ');
+    });
+    return l;
+  }
   function lastChecksOnRows(cv, letter, opts) {
     // The summary is written last, in the room your bullets leave.
     const finish = (r) => {
@@ -6529,7 +6617,11 @@ const JF_THEMES = [
       if (led !== rr.cv) lr.changes.push('the work your letter tells leads each role');
       const cleaned = plainSkillRows(led, o.profileText);
       if (cleaned !== led) lr.changes.push('skills row keeps real skills');
-      return { cv: cleaned, letter: said, changes: r.changes.concat(rr.changes, lr.changes) };
+      const short = underTheRule(cleaned, String(o.posting || ''));
+      if (short !== cleaned) lr.changes.push('under 1,000 words, every bullet kept');
+      const spoken = openerMatchesStories(said, short);
+      if (spoken !== said) lr.changes.push('letter opener and stories agree');
+      return { cv: short, letter: spoken, changes: r.changes.concat(rr.changes, lr.changes) };
     };
     const first = lastChecksOnce(cv, letter, opts);
     if (!first.changes.length || (opts && opts._again)) return finish(first);
@@ -7130,7 +7222,7 @@ const JF_THEMES = [
       // about that employer, as "I also ...".
       {
         const P = l.split(/\n\n/);
-        const LEADW = /^(?:Previously, at|At|In my current role at) ([^,]{2,40}), I /;
+        const LEADW = /^(?:Previously, at|At|In my current role at) ([^,]{2,40}), I (?:also )?/;
         const sentsOf = (x) => x.split(/(?<=[.!?])\s+(?=[A-Z])/);
         for (let n = 1; n < P.length; n++) {
           const m = LEADW.exec(P[n].trim());

@@ -1301,6 +1301,22 @@
     // Sponsorship, work authorisation and relocation are the three
     // polarity-critical fields on any form; an unanswered one is read
     // as a knockout.
+    // "What is your visa / immigration status?" as free text: a sentence from
+    // the citizenship, never a bare "No" (8 Dec 2026). Before the yes/no
+    // rules, which read "authorisation" and answered No.
+    if (/^(what is |please state |please describe |describe )?(your )?(current )?(visa|immigration|work authori[sz]ation|right to work|work permit|residency)( (?:or|and) (?:visa|immigration|work authori[sz]ation|right to work|work permit|residency))? status( in [a-z ]+| required)?$/.test(l)) {
+      // "... visa or work authorisation status?" (Huawei, 26 Dec 2026, live)
+      // was answered "No" in a text box.
+      const codes = _citizenshipCodes(P);
+      const EUC = ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','NO','IS','LI'];
+      const cit = String(P.citizenship || P.nationality || '').split(/[,/;]|\band\b/i)[0].replace(/\b(citizen(ship)?|national(ity)?)\b/gi, '').trim();
+      if (codes.length && cit) {
+        const eu = codes.some((c) => EUC.includes(c));
+        const uk = codes.includes('IE') || codes.includes('GB');
+        const nice = cit.charAt(0).toUpperCase() + cit.slice(1);
+        return nice + ' citizen' + (eu ? ': free to work in the EU' + (uk ? ' and the UK' : '') : '') + '. No visa sponsorship needed' + (eu ? ' there.' : '.');
+      }
+    }
     if (/sponsor|authoriz|authoris|right to work|eligible to work|relocat|willing to move/.test(l) && !_FREE_ELIGIBILITY.test(l)) {
       const screened = yesNoFor(raw, P);
       if (screened) return screened;
@@ -1534,19 +1550,6 @@
     if (/authoriz|authoris|legally .*(work|entitled)|eligible to work|rights? to work|\bwork(?:ing)? rights?\b|work .*(right|permit).*(yes|no)?/.test(l)) {
       const byCountry = authorisedForQuestion(label, P);
       return byCountry || P.work_authorized || DEFAULTS.authorized;
-    }
-    // "What is your visa / immigration status?" as free text: a sentence from
-    // the citizenship, never a bare "No" (8 Dec 2026).
-    if (/^(what is |please state |please describe |describe )?(your )?(current )?(visa|immigration|work authori[sz]ation|right to work|work permit|residency) status( in [a-z ]+)?$/.test(l)) {
-      const codes = _citizenshipCodes(P);
-      const EUC = ['AT','BE','BG','HR','CY','CZ','DK','EE','FI','FR','DE','GR','HU','IE','IT','LV','LT','LU','MT','NL','PL','PT','RO','SK','SI','ES','SE','NO','IS','LI'];
-      const cit = String(P.citizenship || P.nationality || '').split(/[,/;]|\band\b/i)[0].replace(/\b(citizen(ship)?|national(ity)?)\b/gi, '').trim();
-      if (codes.length && cit) {
-        const eu = codes.some((c) => EUC.includes(c));
-        const uk = codes.includes('IE') || codes.includes('GB');
-        const nice = cit.charAt(0).toUpperCase() + cit.slice(1);
-        return nice + ' citizen' + (eu ? ': free to work in the EU' + (uk ? ' and the UK' : '') : '') + '. No visa sponsorship needed' + (eu ? ' there.' : '.');
-      }
     }
     if (/sponsor|visa|immigration|work.?permit/.test(l)) {
       // Sponsorship is the same fact asked the other way round.
@@ -2660,6 +2663,10 @@
     // wrong Yes here is a claim about a relationship that can be checked.
     if (/(?:current(?:ly)?|previous(?:ly)?|former(?:ly)?|ever) .{0,24}(?:employee|employed|worked|intern)\b.{0,4}(?:at|for|with|by|of)\b/.test(l)
         || /(?:employee|worked|intern) (?:at|for|with|of) (?:this|our) (?:company|organi)/.test(l)
+        // "Have you previously held a position within Huawei or any of its
+        // subsidiaries?" (Huawei on Teamtailor, 26 Dec 2026, live): left blank.
+        || /\bhave you (?:ever |previously |already )?(?:held|had) an? (?:position|role|job|post|contract) (?:within|at|with|for) (?:us\b|(?:this|our) (?:company|group|organi|firm|business))/.test(l)
+        || /\b[Hh]ave you (?:ever |previously |already )?(?:held|had) an? (?:position|role|job|post|contract) (?:within|at|with|for) [A-Z]/.test(String(question || ''))
         // "Have you worked with us before?" (Paylocity, 22 Dec 2026).
         || /\bhave you (?:ever |previously |already )?worked (?:for|with|at) us\b/.test(l)
         // "Have you ever accepted an offer to work at Fidelity in any
@@ -2680,7 +2687,7 @@
       // A company the question names comes first (25 Nov): "Have you ever
       // been employed by Meta?" on a Terzo form was checked against Terzo
       // and answered No for someone who worked at Meta.
-      const named = (question.match(/\b(?:by|for|at|with)\s+([A-Z][\w&.-]*(?:\s[A-Z][\w&.-]*){0,3})/) || [])[1] || '';
+      const named = (question.match(/\b(?:by|for|at|with|within)\s+([A-Z][\w&.-]*(?:\s[A-Z][\w&.-]*){0,3})/) || [])[1] || '';
       const employer = _norm(named || P._company || '');
       if (!employer || !Array.isArray(exp) || !exp.length) return '';
       const had = exp.some((j) => { const c = _norm(j && (j.company || j.employer || j.organisation || j.organization) || ''); return c && (c === employer || c.indexOf(employer) === 0 || employer.indexOf(c) === 0); });

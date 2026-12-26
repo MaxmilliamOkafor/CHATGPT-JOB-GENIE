@@ -15063,7 +15063,11 @@ function extractJobInfoFromPageInjected() {
     // --- Teamtailor ---
     else if (!result.title && host.includes('teamtailor')) {
       result.title = getText('h1.job-title', 'h1');
-      result.company = result.company || getText('.company-name', '[class*="company"]') || document.querySelector('meta[property="og:site_name"]')?.content || '';
+      // Never '[class*="company"]' here: Teamtailor's <body> itself is
+      // "font-company-body", so the whole page became the employer's name
+      // ("Skip to main content This website uses cookies ... Huawei
+      // Ireland", live, 26 Dec 2026).
+      result.company = result.company || getText('.company-name') || document.querySelector('meta[property="og:site_name"]')?.content || '';
       result.location = result.location || locText('.location', '[class*="location"]');
       result.description = result.description || getText('.job-ad-body', '.job-body', '.description', 'main');
       result.companySource = 'selector';
@@ -15142,6 +15146,12 @@ function extractJobInfoFromPageInjected() {
     // employer's own structured description was being read and discarded
     // on every page where the selectors missed, which is exactly the case
     // it exists to cover.
+    // A wrapper's text is not a name: the posting's own data, the tab title
+    // or the site name answers instead.
+    {
+      const co = String(result.company || '').replace(/\s+/g, ' ').trim();
+      if (co.length > 70 || co.split(' ').length > 9 || /\bskip to (?:main )?content\b|\bcookies?\b/i.test(co)) result.company = '';
+    }
     const jsonLdScripts = document.querySelectorAll('script[type="application/ld+json"]');
     let adLines = '';
     for (const script of jsonLdScripts) {
@@ -15159,12 +15169,13 @@ function extractJobInfoFromPageInjected() {
           if (!result.location) {
             const loc = Array.isArray(data.jobLocation) ? data.jobLocation[0] : data.jobLocation;
             if (loc?.address?.addressLocality) {
-              result.location = loc.address.addressLocality;
-              if (loc.address.addressRegion) result.location += ', ' + loc.address.addressRegion;
+              // Each place once: locality "Dublin", region "Dublin, Ireland".
+              const bits = (loc.address.addressLocality + ', ' + (loc.address.addressRegion || '')).split(',').map((x) => x.trim()).filter(Boolean);
+              result.location = bits.filter((x, n) => bits.findIndex((y) => y.toLowerCase() === x.toLowerCase()) === n).join(', ');
               // The country as well: "Dublin, Leinster" was taken for Dublin
               // in the US (OpenAI on Ashby, 25 Dec 2026).
               const c = loc.address.addressCountry, cn = String((c && c.name) || c || '').trim();
-              if (cn && !result.location.toLowerCase().includes(cn.toLowerCase())) result.location += ', ' + cn;
+              if (cn && !(cn.length === 2 && String(loc.address.addressRegion || '').includes(',')) && !result.location.toLowerCase().includes(cn.toLowerCase())) result.location += ', ' + cn;
             } else if (typeof loc === 'string') {
               result.location = loc;
             }

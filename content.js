@@ -4104,15 +4104,7 @@ var JD_MAX_CHARS = 20000;
     // upload field of the employer's on the page, nothing is tried and
     // nothing is flagged; the files go in on the form.
     try {
-      const own = (window.JobGenieAttachments.deepFileInputs ? window.JobGenieAttachments.deepFileInputs(document) : Array.from(document.querySelectorAll('input[type="file"]')))
-        .filter(notForeignUi).filter((i) => !(typeof isMatchBox === 'function' && isMatchBox(i)));
-      // Greenhouse can take its input away while an attachment is shown;
-      // its labelled Resume / Cover letter group is still a form.
-      const docGroup = Array.from(document.querySelectorAll('[role="group"], fieldset, [data-qa-upload], [data-qa="upload"], [data-qa="attach"]'))
-        .some((g) => g.matches('[data-qa-upload], [data-qa="upload"], [data-qa="attach"]')
-          || /(^|[^a-z])(resume|cv|cover\s*letter)([^a-z]|$)/i.test((g.getAttribute('aria-label') || '') + ' ' + ((g.querySelector('legend') || {}).textContent || '')
-            + ' ' + String(g.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map((id) => ((document.getElementById(id) || {}).textContent || '')).join(' ')));
-      if (!own.length && !docGroup) {
+      if (!employerFormHere()) {
         return { success: false, noForm: true, cv: { success: false, skipped: true }, cover: { success: false, skipped: true },
           message: cvFile ? 'Your tailored CV and cover letter are ready. Press Apply: they go in on the application form.' : '' };
       }
@@ -4162,6 +4154,49 @@ var JD_MAX_CHARS = 20000;
     return { success, filed, ...outcomes, message };
   }
 
+  /** The employer's own upload field, or its labelled Resume / Cover letter group, is on the page. */
+  function employerFormHere() {
+    const own = (window.JobGenieAttachments.deepFileInputs ? window.JobGenieAttachments.deepFileInputs(document) : Array.from(document.querySelectorAll('input[type="file"]')))
+      .filter(notForeignUi).filter((i) => !(typeof isMatchBox === 'function' && isMatchBox(i)));
+    // Greenhouse can take its input away while an attachment is shown;
+    // its labelled Resume / Cover letter group is still a form.
+    const docGroup = Array.from(document.querySelectorAll('[role="group"], fieldset, [data-qa-upload], [data-qa="upload"], [data-qa="attach"]'))
+      .some((g) => g.matches('[data-qa-upload], [data-qa="upload"], [data-qa="attach"]')
+        || /(^|[^a-z])(resume|cv|cover\s*letter)([^a-z]|$)/i.test((g.getAttribute('aria-label') || '') + ' ' + ((g.querySelector('legend') || {}).textContent || '')
+          + ' ' + String(g.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean).map((id) => ((document.getElementById(id) || {}).textContent || '')).join(' ')));
+    return !(!own.length && !docGroup);
+  }
+  // THE FORM OPENS OVER THE AD (Huawei on Teamtailor, 25 Dec 2026, live): the
+  // files were ready and the banner said "Press Apply: they go in on the
+  // form", but Apply drew the form on the same page, with no new address to
+  // notice, and nothing looked again: CV and letter boxes stayed empty. The
+  // page is watched until the form is there or the job changes. Nothing is
+  // pressed and nothing is sent.
+  let formWatch = null;
+  function watchForForm() {
+    clearInterval(formWatch);
+    const epoch = jobEpoch, until = Date.now() + 30 * 60000;
+    let busy = false, tries = 0;
+    const stop = () => { clearInterval(formWatch); formWatch = null; };
+    formWatch = setInterval(async () => {
+      if (busy) return;
+      if (epoch !== jobEpoch || !cvFile || Date.now() > until) { stop(); return; }
+      if (tailoringInProgress || !window.JobGenieAttachments || !employerFormHere()) return;
+      busy = true;
+      try {
+        await new Promise((r) => setTimeout(r, 900));   // the form finishes drawing
+        if (epoch !== jobEpoch) { stop(); return; }
+        const r = await lazySafe_attachPreparedDocuments();
+        if (epoch !== jobEpoch) { stop(); return; }
+        if (r.noForm) return;
+        const done = r.success || r.filed;
+        if (!done && ++tries < 4) return;               // drawn again under us: once more
+        stop();
+        updateBanner(r.message, done ? 'success' : 'error');
+      } catch (e) { if (++tries >= 4) stop(); } finally { busy = false; }
+    }, 700);
+  }
+
   function loadFilesAndStart(given) {
     const epochAtLoad = jobEpoch;
     filesPending++;
@@ -4208,7 +4243,7 @@ var JD_MAX_CHARS = 20000;
       // start" window closes now (live run, AG1 12 Dec 2026: it held the
       // mark 27 s after both PDFs were attached, until its 45 s ran out).
       if (result && (result.success || result.filed)) tailorStartingAt = 0;
-      if (result && result.noForm) { if (result.message) updateBanner(result.message, 'success'); return; }
+      if (result && result.noForm) { if (result.message) updateBanner(result.message, 'success'); watchForForm(); return; }
       updateBanner(result.message, result.success || result.filed ? 'success' : 'error');
     } finally { release(); } });
   }
