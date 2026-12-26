@@ -3629,6 +3629,18 @@ var JD_MAX_CHARS = 20000;
             cvTextOut = CvPolish.yourToolsStay(cvTextOut, { experience: [].concat(p.professional_experience || p.work_experience || p.experience || []), baseCv: typeof p.base_cv === 'string' ? p.base_cv : '' });
           }
           if (cvTextOut && CvPolish.skillsARecruiterReads) cvTextOut = CvPolish.skillsARecruiterReads(cvTextOut, {});
+          // THE PAGE KEEPS EVERY BULLET, AS THE BUTTON DOES (Huawei, 26 Dec
+          // 2026, live): the same ad gave 29 of your bullets from the popup and
+          // 26 from the page, one of them reworded to "fostering a culture of
+          // knowledge sharing". The engine puts your own bullets back, in your
+          // words, the ones that prove this ad first.
+          if (cvTextOut && window.AiApplyEngine && window.AiApplyEngine.tailor) {
+            try {
+              const r = window.AiApplyEngine.tailor(cvTextOut, (jobInfo && jobInfo.description) || '', { title: (jobInfo && jobInfo.title) || '', company: (jobInfo && jobInfo.company) || '', profile: p });
+              if (r && r.text && r.text.length > 400) cvTextOut = r.text;
+              if (typeof AiApplyFormat !== 'undefined' && AiApplyFormat.summary) cvTextOut = AiApplyFormat.summary(cvTextOut, { jobDescription: (jobInfo && jobInfo.description) || '', jobTitle: (jobInfo && jobInfo.title) || '', baseCv: typeof p.base_cv === 'string' ? p.base_cv : '' }).text || cvTextOut;
+            } catch (e) { console.warn('[ATS Tailor] your bullets were not put back:', e && e.message); }
+          }
           // The ad's own hard and soft skills (Max, 17 Dec 2026: the Jobscan exception).
           if (cvTextOut && CvPolish.adPhrases) { try { cvTextOut = CvPolish.adPhrases(cvTextOut, { posting: (jobInfo && jobInfo.description) || '', company: (jobInfo && jobInfo.company) || '' }).text; } catch (e) {} }
           // The headline is the ad's title alone, as the hosted step writes it (18 Dec 2026):

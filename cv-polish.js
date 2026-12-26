@@ -6212,7 +6212,7 @@ const JF_THEMES = [
     ['mentoring engineers', /mentor\w*|coaching/gi, /mentored \d* ?(?:junior )?engineers?/i],
   ];
   const SUM_LANG = /^(?:Python|Java|Go|Golang|SQL|C|C\+\+|C#|TypeScript|JavaScript|Scala|Kotlin|Ruby|Rust|PHP|Swift|R|Bash|Perl|MATLAB|Dart|Elixir)$/;
-  const SUM_NOT_TOOL = /^(?:research|audits?|auditing|compliance|agile.*|scrum|saas|paas|iaas|rest(?:ful)?(?: apis?)?|apis?|etl|elt|nlp|ci\/cd|micro-?services|cloud.*|public cloud|ai\b.*|ml|machine learning|deep learning|llms?.*|crm|html|css|.*\b(?:skills?|systems?|infrastructure|structures|patterns|algorithms|management|communication|development|security|analysis|analytics|design|testing|automation|orchestration|success|services?|networking|engineering|monitoring|modell?ing|visuali[sz]ation|warehousing|delivery|reporting))$/i;
+  const SUM_NOT_TOOL = /^(?:research|back-?end|front-?end|audits?|auditing|compliance|agile.*|scrum|saas|paas|iaas|rest(?:ful)?(?: apis?)?|apis?|etl|elt|nlp|ci\/cd|micro-?services|cloud.*|public cloud|ai\b.*|ml|machine learning|deep learning|llms?.*|crm|html|css|.*\b(?:skills?|systems?|infrastructure|structures|patterns|algorithms|management|communication|development|security|analysis|analytics|design|testing|automation|orchestration|success|services?|networking|engineering|monitoring|modell?ing|visuali[sz]ation|warehousing|delivery|reporting))$/i;
   const listAnd = (x) => (x.length > 1 && x.some((t) => / and /.test(t)) ? x.slice(0, -1).join(', ') + ', and ' + x[x.length - 1] : x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0] || '');
   function degreeWords(lines) {
     const st = lines.findIndex((x) => /^EDUCATION\b/i.test(x.trim()));
@@ -6556,6 +6556,14 @@ const JF_THEMES = [
         }
       }
     }
+    // Last, the tail of a long project line ("..., citing the source line
+    // behind every signal and testing itself for hallucination"): what the
+    // project does stays, its links carry the rest. Never a job's bullet.
+    for (let n = lines.length - 1; n >= 0 && over(); n--) {
+      if (!/^(?:SELECTED |KEY |PERSONAL )?PROJECTS?$/i.test(at[n]) || !/^\s*[-\u2022*]\s/.test(lines[n])) continue;
+      const m = /^(\s*[-\u2022*]\s+[^,]{45,}?),\s.*$/.exec(lines[n]);
+      if (m) lines[n] = m[1].replace(/[.\s]+$/, '') + '.';
+    }
     return over() ? cv : lines.join('\n');
   }
   // The opener names the employers the letter goes on to tell about (Toast,
@@ -6609,8 +6617,8 @@ const JF_THEMES = [
       const LS = root.LetterStory;
       const why = o.why && LS && LS.whyFor ? LS.whyFor(o.why, { company: o.company, title: o.whyTitle, description: o.posting }) : '';
       // "environment Provisioning": the ad's capital, in your sentence.
-      const low = (t) => String(t || '').replace(/([a-z] )(Provisioning|Monitoring|Automation|Reporting|Deployment|Troubleshooting)(?= [a-z])/g, (m, a, w) => a + w.toLowerCase());
-      lr.letter = low(lr.letter); rr.cv = rr.cv.split('\n').map((x) => (BULLET.test(x) ? low(x) : x)).join('\n');
+      const low = (t) => String(t || '').replace(/([a-z+#] )(Provisioning|Monitoring|Automation|Reporting|Deployment|Troubleshooting|Backend|Frontend)(?= [a-z])/g, (m, a, w) => a + w.toLowerCase());
+      lr.letter = low(lr.letter); rr.cv = rr.cv.split('\n').map((x) => (BULLET.test(x) ? low(x).replace(/\b(?:an?|the) Large (?:AI )?Language Model\b(?:\s*\(LLM\))?/g, 'a large language model (LLM)') : x)).join('\n');
       const said = why ? LS.addWhy(lr.letter, why) : lr.letter;
       if (said !== lr.letter) lr.changes.push('letter gives your own reason for this employer');
       const led = storiesFirst(rr.cv, said);

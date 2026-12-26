@@ -10838,7 +10838,11 @@ class ATSTailor {
               const reqs = (JR.extract(String(this.currentJob.description || '')).requirements || []).filter((r) => r && r.coverage !== false);
               const must = JM.mustHaves(reqs).map((g) => ({ requirement: g.any.join(' or '), kind: 'must', adSays: g.evidence }));
               const pref = reqs.filter((r) => r.status === 'preferred').map((r) => ({ requirement: r.label, kind: 'preferred', adSays: r.evidence || '' }));
-              return must.concat(pref).slice(0, 12);
+              // The service takes 500 characters a field and refuses the whole
+              // run past that ("screenerCriteria[3].adSays exceeds maximum
+              // length", Huawei, 26 Dec 2026): a long sentence is cut at a word.
+              const cut = (v) => { const t = String(v || '').replace(/\s+/g, ' ').trim(); return t.length <= 480 ? t : t.slice(0, 480).replace(/\s+\S*$/, ''); };
+              return must.concat(pref).slice(0, 12).map((c) => ({ requirement: cut(c.requirement), kind: c.kind, adSays: cut(c.adSays) }));
             } catch (e) { return undefined; }
           })(),
           keywordCoverageTarget: { minimum: 90, ideal: 100, keywords: keywords.all || [], highPriority: keywords.highPriority || [] },

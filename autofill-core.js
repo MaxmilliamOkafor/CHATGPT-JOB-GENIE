@@ -1313,7 +1313,10 @@
       if (codes.length && cit) {
         const eu = codes.some((c) => EUC.includes(c));
         const uk = codes.includes('IE') || codes.includes('GB');
-        const nice = cit.charAt(0).toUpperCase() + cit.slice(1);
+        // "Ireland citizen" (Huawei, 26 Dec 2026, live): a country's name is no
+        // nationality; an EU one reads "EU citizen".
+        const country = Object.keys(ISO2_NAMES).some((k) => String(ISO2_NAMES[k]).toLowerCase() === cit.toLowerCase());
+        const nice = country && eu ? 'EU' : cit.charAt(0).toUpperCase() + cit.slice(1);
         return nice + ' citizen' + (eu ? ': free to work in the EU' + (uk ? ' and the UK' : '') : '') + '. No visa sponsorship needed' + (eu ? ' there.' : '.');
       }
     }

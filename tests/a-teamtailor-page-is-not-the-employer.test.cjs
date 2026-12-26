@@ -38,6 +38,9 @@ const P = { first_name: 'Jane', citizenship: 'EU Citizen', city: 'Dublin', count
 test('a visa or work authorisation status in a text box is a sentence, never "No"', () => {
   assert.match(C.answerFor('What is your current visa or work authorisation status?*Required', P, {}), /^EU citizen: free to work in the EU/);
   assert.equal(C.answerFor('Do you require visa sponsorship to work in Ireland?', P, {}), 'No');
+  const q = 'What is your visa status?';
+  assert.match(C.answerFor(q, Object.assign({}, P, { citizenship: 'Ireland' }), {}), /^EU citizen:/);
+  assert.match(C.answerFor(q, Object.assign({}, P, { citizenship: 'Irish' }), {}), /^Irish citizen:/);
 });
 test('"held a position within <employer>" is answered from your jobs', () => {
   assert.equal(C.yesNoFor('Have you previously held a position within Acme or any of its subsidiaries?', P), 'No');
