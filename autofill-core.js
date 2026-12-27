@@ -4217,7 +4217,11 @@
           // or for you.
           if (!/^(?:yes|no)$/i.test(String(value).trim())) {
             if (same.length && !ctry) return same[0];
-            return null;
+            // A list of countries, not of cities (Fin's "Current Location",
+            // 27 Dec 2026): yours, by its whole name. "Lucan, Dublin" was
+            // typed instead, nothing matched, and the required box stayed empty.
+            const iso = ctry ? _toIso(ctry) : '';
+            return (iso && list.find((o) => _toIso(optText(o).toLowerCase().replace(/\s*\(.*\)$/, '').trim()) === iso)) || null;
           }
         }
         if (!question) return null;
