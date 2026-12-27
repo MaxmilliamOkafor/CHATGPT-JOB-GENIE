@@ -81,8 +81,8 @@ test('the degree keeps its name; tools you have used open Skills', () => {
 });
 test('the work comes before the mentoring, unless the job leads people', () => {
   const at = (t, w) => t.indexOf('- ' + w);
-  const a = run({ title: 'Data Analyst' }, AD).cv, b = run({ title: 'Lead Data Analyst' }, AD).cv;
-  assert.ok(at(a, 'Mentored') > at(a, 'Rebuilt the PySpark')); assert.ok(at(b, 'Mentored') < at(b, 'Rebuilt the PySpark'));
+  const a = run({ title: 'Data Analyst' }, AD).cv, b = run({ title: 'Lead Data Analyst' }, AD + '\nYou will lead a team of analysts, with coaching and mentoring every week. Mentor new joiners, coach seniors.').cv;
+  assert.ok(at(a, 'Mentored') > at(a, 'Rebuilt the PySpark')); assert.ok(at(b, 'Mentored') < at(b, 'Build and own')); assert.ok(at(b, 'Rebuilt the PySpark') < at(b, 'Mentored'), 'the reporting work the ad asks about still leads');
 });
 test('a full CV: under 1,000 words, every bullet, one result in the summary', () => {
   for (const fill of [4, 22, 23, 24, 25]) {

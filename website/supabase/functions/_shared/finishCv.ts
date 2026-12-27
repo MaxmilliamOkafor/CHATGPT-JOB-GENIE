@@ -3,6 +3,7 @@
 // degree lost its name, a tool the ad asks for and the profile lists was
 // missing, and mentoring stood before the engineering. Every word put back is
 // the saved profile's own; no job's bullet is ever cut here.
+import { bulletsForThisAd, endingsThisAdWants, projectsForThisAd, skillsForThisAd } from "./adFit.ts";
 import { figuresAsNumerals } from "./jobscanFit.ts";
 import { withoutTags } from "./extensionParity.ts";
 import { alsoSaid, MAX_REAL_WORDS, realWords, withoutDegree } from "./underTheRule.ts";
@@ -58,7 +59,7 @@ export const cleanJobBullets = (cv: string): string => {
 /** Every job bullet back. The room comes from what is said twice: a skill in
  *  two forms ("SLO, SLOs"), the summary's closing line, then a skill whose
  *  words a longer one on the row holds, then the tail of a project line. */
-export function everyBullet(cv: string, before: string): string {
+export function everyBullet(cv: string, before: string, own = ""): string {
   const src = before.split("\n"), was = jobBullets(src);
   let lines = cv.split("\n");
   const now = jobBullets(lines);
@@ -98,6 +99,9 @@ export function everyBullet(cv: string, before: string): string {
   if (over()) thin((t) => WORDS_ONLY.test(t));
   // Then a plain phrase of the ad ("Engineering practices"), never a named tool.
   if (over()) thin((t) => /^[A-Z][a-z-]+(?: [a-z-]+){1,3}$/.test(t));
+  // A name the ad uses and neither the profile nor the CV shows ("C#", "Vector
+  // Databases" for MongoDB, 27 Dec 2026) never costs work you did.
+  if (over() && own) { const all = lines.filter((_x, n) => !rowsOf().includes(n)).join("\n") + "\n" + own; thin((t) => !named(all, esc(t), "i")); }
   // The least about this job stays out when all of that is not enough.
   while (over() && lost.length) { const l = lost.pop()!; const i = lines.indexOf(l.text); if (i >= 0) lines.splice(i, 1); }
   // Bullets stand in order of the job, so the longest role gives its last.
@@ -202,10 +206,16 @@ export function finishCv(cv: string, ctx: FinishContext): { cv: string; notes: s
   const step = (name: string, next: string) => { if (next !== out) { out = next; notes.push(name); } };
   // Hyphens first: "a multi-week request" is a word shorter, so the count is the final one.
   step("compound words", compoundWords(out));
-  if (ctx.before) step("every job bullet", everyBullet(out, compoundWords(ctx.before)));
+  // What the profile holds, as the extension passes it: skills, then projects.
+  const own = JSON.stringify(ctx.skills || []) + " " + JSON.stringify(ctx.projects || []);
+  step("the projects this ad asks about", projectsForThisAd(out, ctx.posting, own));
+  step("skills of this job only", skillsForThisAd(out, ctx.posting, own));
+  if (ctx.before) step("every job bullet", everyBullet(out, compoundWords(ctx.before), own));
   step("degree in full", degreeNamesWhole(out));
   step("tools the ad names and the profile lists", toolsBothName(out, ctx));
   step("work before mentoring", workBeforeMentoring(out, ctx.jobTitle));
+  if (String(ctx.posting || "").length >= 200) step("the work this ad asks about leads each role", bulletsForThisAd(out, ctx.posting, ""));
+  step("the project ending this ad asks for", endingsThisAdWants(out, ctx.posting, own));
   step("project lines whole", projectLinesWhole(out, ctx.projects));
   return { cv: out, notes };
 }

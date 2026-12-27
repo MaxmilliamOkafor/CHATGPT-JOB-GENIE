@@ -96,13 +96,14 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
     const short = about ? onePoint(first1) : first1;
       if (short.split(/\s+/).length > longest) return;
       const hit = Array.from(new Set(_rrWords(short).filter((w) => !PLAIN.test(w)).map(one))).filter((w) => adw.has(w) && !PLAIN.test(w)).reduce((n, w) => n + Math.min(3, adw.get(w)), 0);
-      const score = hit + (/\d/.test(short) ? 3 : 0) - (/^(?:Mentored|Trained|Chaired|Presented|Attended)\b/.test(short) ? 4 : 0) - ri * 0.5 - (about && short.split(/\s+/).length > 32 ? 6 : 0)
+      const score = hit + (/\d/.test(short) ? 3 : 0) - (/^(?:Mentored|Trained|Chaired|Presented|Attended)\b/.test(short) ? 15 : 0) - (/pre-?sales/i.test(short) && !/pre-?sales|\bsales\b|\bbids?\b|proposals?\b/i.test((head || '') + ' ' + ad) ? 10 : 0) - ri * 0.5 - (about && short.split(/\s+/).length > 32 ? 6 : 0)
         // A number that measures something: "47 services in 11 months", "to 3".
         + (about && /\b(?:from|to|in|by|every|under)\s+(?:a release every\s+)?\d|\d+\s*%|\d[\d,.]*[kmb]?\s+(?:services|users|requests|hours|days|weeks|months)/i.test(short) ? 3 : 0)
         // It shows one of the skill areas the summary has just named.
         + (about || []).reduce((n, re, k) => n + (re.test(short) ? ([8, 4, 2, 1, 1][k] || 0) : 0), 0)
         // An AI job wants AI work, a security job security work.
-        + ((/\b(?:AI|artificial intelligence|machine learning|ML)\b/i.test(head || '') && /\bAI\b|artificial intelligence|natural language|PyTorch|TensorFlow|machine learning/i.test(short.split(',')[0])) || (/\bsecurity\b/i.test(head || '') && /security|access control/i.test(short)) ? (/\bmodels?\b|PyTorch/.test(short.split(',')[0]) ? 18 : 12) : 0)
+        + ((/\b(?:AI|artificial intelligence|machine learning|ML)\b/i.test(head || '') && /\bAI\b|artificial intelligence|natural language|PyTorch|TensorFlow(?!\.js)|machine learning/i.test(short.split(',')[0]))
+          || (/front-?end|full[- ]?stack|\bUI\b/i.test(head || '') && /\bReact\b/.test(short.split(',')[0])) || (/\bsecurity\b/i.test(head || '') && /security|access control/i.test(short)) ? (/\bmodels?\b|PyTorch/.test(short.split(',')[0]) ? 18 : 12) : 0)
         - (builds && /\banalyst\b/i.test(r.title) ? 10 : 0);
       if (hit > 0 && (!best || score > best.score)) best = { score, text: 'At ' + r.co + ', ' + (/^[A-Z][a-z]/.test(short) ? short.charAt(0).toLowerCase() : short.charAt(0)) + short.slice(1) };
     }));
@@ -127,7 +128,7 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
     ['machine learning', /machine learning|\bML\b|\bAI models?\b|deep learning/gi, /PyTorch|TensorFlow|machine learning|AI model/i],
     ['large language models', /\bLLMs?\b|language models?|generative AI|\bRAG\b/gi, /\bLLMs?\b|language model/i],
     ['natural language processing', /\bNLP\b|natural language/gi, /\bNLP\b|natural language processing/i],
-    ['data pipelines', /data pipelines?|\bETL\b|\bELT\b|data engineering|data warehous/gi, /PySpark|Airflow|\bETL\b|data pipelines?/i],
+    ['data pipelines', /data pipelines?|\bETL\b|\bELT\b|data engineering|data warehous|data lakehouse|streaming (?:pipelines?|infrastructure)|Apache Spark/gi, /PySpark|Airflow|\bETL\b|data pipelines?/i],
     ['data analysis', /data analy|analytics|analy[sz]e data|analytical/gi, /\banalys[ie]s\b|\banalyst\b/i],
     ['reporting dashboards', /dashboards?|reporting|business intelligence|data visuali[sz]ation/gi, /Power BI|Tableau|dashboard|reporting/i],
     ['credit risk analysis', /credit risk|\brisk (?:analysis|management|model)/gi, /credit risk/i],
@@ -136,7 +137,7 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
     ['solution architecture', /solutions? (?:architect|design)|architecture/gi, /solutions? architect|architecture/i],
     ['technical pre-sales', /\bpre-?sales\b|\bsales\b|\bproposals?\b|\bRFPs?\b|\bdemos?\b/gi, /pre-?sales/i],
     ['stakeholder management', /\bclients?\b|customer-facing|stakeholders?/gi, /\bclients?\b|\bstakeholders?\b/i],
-    ['web front ends', /front-?end|user interfaces?|web applications?/gi, /\bReact\b|front-?end/i],
+    ['web front ends', /front-?end|full[- ]?stack|user interfaces?|web (?:applications?|experiences?)/gi, /\bReact\b|front-?end/i],
     ['product management', /product (?:management|roadmap|owner|strategy)|roadmaps?/gi, /product manager|product owner/i],
     ['automated testing', /test automation|automated test\w*|unit test\w*/gi, /pytest|automated test/i],
     ['Agile delivery', /\bagile\b|\bscrum\b/gi, /\bagile\b|\bscrum\b/i],
@@ -146,7 +147,7 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
   // "go above and beyond" and "press go" are not it.
   const GO_NAMED = /\b[Gg][Oo][Ll][Aa][Nn][Gg]\b|(?:[,/(&+•|:]|^\s*-|\b(?:and|or|in|with|using|like|as|of|both|preferably))\s*\bG[oO]\b(?!\s*[-/]?\s*(?:[Tt][Oo]|[Ll][Ii][Vv][Ee]|[Nn][Oo]|[Aa]bove|[Bb]eyond|[Tt]hrough|[Oo]ut|[Hh]ome|[Aa]head|[Ff]orward|[Mm]arket|the extra)\b)|\bG[oO]\b(?!\s*[-/]?\s*(?:[Tt][Oo]|[Ll][Ii][Vv][Ee]|[Nn][Oo]|[Aa]bove|[Bb]eyond|[Tt]hrough|[Oo]ut|[Hh]ome|[Aa]head|[Ff]orward|[Mm]arket|the extra)\b)(?=\s*[,/)&+;|]|-based\b|\s+(?:and|or)\s+[A-Z]|\s+(?:services?|micro-?services?|developers?|engineers?|programming|language|experience|code(?:base)?|back-?end|modules?|\d))|[,/(]\s*go\s*[,/)]|\bin go\b(?!\s*[-/]?\s*(?:[Tt][Oo]|[Ll][Ii][Vv][Ee]|[Nn][Oo]|[Aa]bove|[Bb]eyond|[Tt]hrough|[Oo]ut|[Hh]ome|[Aa]head|[Ff]orward|[Mm]arket|the extra)\b)|^\s*G[oO]\s*$/m;
   const SUM_LANG = /^(?:Python|Java|Go|Golang|SQL|C|C\+\+|C#|TypeScript|JavaScript|Scala|Kotlin|Ruby|Rust|PHP|Swift|R|Bash|Perl|MATLAB|Dart|Elixir)$/;
-  const SUM_NOT_TOOL = /^(?:agile.*|scrum|saas|paas|iaas|rest(?:ful)?(?: apis?)?|apis?|etl|elt|nlp|ci\/cd|micro-?services|cloud.*|public cloud|ai\b.*|ml|machine learning|deep learning|llms?.*|crm|html|css|.*\b(?:skills?|systems?|infrastructure|structures|patterns|algorithms|management|communication|development|security|analysis|analytics|design|testing|automation|orchestration|success|services?|networking|engineering|monitoring|modell?ing|visuali[sz]ation|warehousing|delivery|reporting))$/i;
+  const SUM_NOT_TOOL = /^(?:pre-?sales|customer-facing|agile.*|scrum|saas|paas|iaas|rest(?:ful)?(?: apis?)?|apis?|etl|elt|nlp|ci\/cd|micro-?services|cloud.*|public cloud|ai\b.*|ml|machine learning|deep learning|llms?.*|crm|html|css|.*\b(?:skills?|systems?|infrastructure|structures|patterns|algorithms|management|communication|development|security|analysis|analytics|design|testing|automation|orchestration|success|services?|networking|engineering|monitoring|modell?ing|visuali[sz]ation|warehousing|delivery|reporting))$/i;
   const listAnd = (x) => (x.length > 1 && x.some((t) => / and /.test(t)) ? x.slice(0, -1).join(', ') + ', and ' + x[x.length - 1] : x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0] || '');
   function degreeWords(lines) {
     const st = lines.findIndex((x) => /^EDUCATION\b/i.test(x.trim()));
@@ -189,6 +190,9 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
     // the ad asks for it, never to fill the row (Toast, DOCOsoft and Zinc,
     // 27 Dec 2026).
     const isGo = (t) => /^go(?:lang)?$/i.test(t);
+    // C++ fills the row only where the ad wants a typed, object-oriented
+    // language ("Python, C++, Terraform" for an Azure platform job).
+    const noFill = (t) => t === 'C++' && !/object[- ]oriented|strongly[- ]typed|statically[- ]typed|systems programming|low[- ]latency/i.test(ad);
     const inAd = (t) => (isGo(t) ? ad.search(GO_NAMED) : at(ad, t));
     const order = (x) => x.map((t) => [t, inAd(t)]).filter((p) => p[1] !== -1).sort((p, q) => p[1] - q[1]).map((p) => p[0]);
     // "Skilled in" is for what your bullets show: the ad's own first, then
@@ -198,7 +202,7 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
     let part = '';
     const work = lines.filter((x) => { if (isHeading(x.trim())) { part = x.trim(); return false; } return /EXPERIENCE|EMPLOYMENT|PROJECTS?/i.test(part); }).join('\n');
     const shown = (t) => at(work, t) !== -1 || (/^Kubernetes$/i.test(t) && /\b(?:EKS|AKS|GKE)\b/.test(work));
-    const pick = (x, min, max) => { const y = order(x.filter(shown)).slice(0, max); for (const t of x) if (y.length < min && y.indexOf(t) === -1 && !isGo(t) && shown(t)) y.push(t); return y; };
+    const pick = (x, min, max) => { const y = order(x.filter(shown)).slice(0, max); for (const t of x) if (y.length < min && y.indexOf(t) === -1 && !isGo(t) && !noFill(t) && shown(t)) y.push(t); return y; };
     const isTool = (t) => !SUM_LANG.test(t) && /^[A-Za-z]/.test(t) && /[A-Z]/.test(t) && t.split(' ').length <= 3 && !SUM_NOT_TOOL.test(t);
     const codeAd = mine.some((t) => SUM_LANG.test(t) && inAd(t) !== -1) || /\b(?:software|developer|programming|coding|back-?end|front-?end)\b/i.test(ad);
     const langs = pick(mine.filter((t) => SUM_LANG.test(t)), !codeAd ? 0 : /\b(?:data|analyst|analytics|BI|reporting)\b/i.test(head) ? 2 : 3, 5);

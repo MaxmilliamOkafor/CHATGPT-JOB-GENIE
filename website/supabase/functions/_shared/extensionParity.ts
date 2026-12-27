@@ -43,6 +43,9 @@ const FILLER = /\b(?:significant(?:ly)?|enhanc\w+|foster\w+|advanced analytics|c
  *  three quarters of the length, or praise the saved bullet does not carry. */
 export function saysLess(saved: string, reworded: string): boolean {
   const n = (t: string) => t.split(/\s+/).filter(Boolean).length;
+  // "serving billions of requests daily" is a figure too (DOCOsoft, 27 Dec 2026).
+  const SCALE = /\b(?:hundreds|thousands|millions|billions) of\b/i;
+  if (SCALE.test(saved) && !SCALE.test(reworded)) return true;
   return losesFigure(figuresAsNumerals(`- ${saved}`), figuresAsNumerals(`- ${reworded}`)) || n(reworded) < n(saved) * 0.75
     || (reworded.match(FILLER) || []).some((w) => !saved.toLowerCase().includes(w.toLowerCase()));
 }
