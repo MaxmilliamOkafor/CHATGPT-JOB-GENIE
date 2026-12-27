@@ -36,7 +36,7 @@ Deno.test("18 Dec: role lines print the full employer name, the Job skills row k
   const trace: string[] = [];
   renderAtsResume(pdf, fonts, data, 0, trace);
   const drawn = trace.join("\n");
-  for (const line of ["Software Engineer | Meta Platforms, Inc.", "Solutions Architect | Accenture plc", "Data Analyst | Citigroup (Citi)", "Junior Analyst | Citigroup (Citi)"]) assert(drawn.includes(line), `missing role line: ${line}\n${drawn.slice(0, 900)}`);
+  for (const line of ["Software Engineer | Meta Platforms Inc", "Solutions Architect | Accenture plc", "Data Analyst | Citigroup Inc", "Junior Analyst | Citigroup Inc"]) assert(drawn.includes(line), `missing role line: ${line}\n${drawn.slice(0, 900)}`);
   assert(drawn.includes("Meta's ads delivery platform"));
   for (const skill of ["Effective communication", "Demand generation", "Problem-solving skills"]) assert(trace.includes(skill), `missing job skill: ${skill}`);
   // Fourth follow-up: a section that carries the "Job skills" row was fitted to

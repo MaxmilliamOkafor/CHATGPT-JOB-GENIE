@@ -300,7 +300,10 @@
   // identifiable" fail a bare "Meta", "Accenture" or "Citi" and pass the
   // registered name. Only the role line changes; the summary, bullets and
   // letter keep the short name a person uses.
-  const FULL_CO = { 'meta': 'Meta Platforms, Inc.', 'accenture': 'Accenture plc', 'citi': 'Citigroup (Citi)', 'citibank': 'Citigroup (Citi)' };
+  // No comma, full stop or bracket (27 Dec 2026): a careers site read "Meta
+  // Platforms, Inc." as no company at all and "Citigroup (Citi)" as
+  // "Citigroup Citi". The same names go in form boxes (autofill-core.js).
+  const FULL_CO = { 'meta': 'Meta Platforms Inc', 'accenture': 'Accenture plc', 'citi': 'Citigroup Inc', 'citibank': 'Citigroup Inc' };
   function fullCo(c) {
     const k = String(c || '').trim();
     return FULL_CO[k.toLowerCase()] || k;

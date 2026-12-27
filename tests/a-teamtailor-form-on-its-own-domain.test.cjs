@@ -217,7 +217,7 @@ test('the roles Breezy read out of the CV get your companies and no end date for
     { company: 'Citi', title: 'Junior Analyst', startDate: '2017-08', endDate: '2019-04' } ] };
   const changed = w.AutofillCore.tidyParsedHistory(w.document, P);
   const v = (m) => Array.prototype.map.call(w.document.querySelectorAll('[ng-model="candidatePosition.' + m + '"]'), (e) => e.value);
-  assert.deepStrictEqual(v('company_name'), ['Meta', 'Solim Health', 'Citi', 'Citi', 'Somewhere Else']);
+  assert.deepStrictEqual(v('company_name'), ['Meta Platforms Inc', 'Solim Health', 'Citigroup Inc', 'Citigroup Inc', 'Somewhere Else']);
   assert.deepStrictEqual(v('date_end'), ['', '2022-12-01', '2021-03-01', '2019-04-01', '2016-01-01']);
   assert.equal(changed, 4);
   // What you change after that is yours.

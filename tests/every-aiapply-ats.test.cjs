@@ -82,7 +82,7 @@ if (!JSDOM) { console.log('  SKIP  CareerPlug form (jsdom missing)'); return fin
   t('CareerPlug phone', /87\s?426\s?1508/.test(v('phone').replace(/[^\d ]/g, ' ').replace(/\s+/g, ' ')) || /874261508/.test(v('phone').replace(/\D/g, '')), v('phone'));
   t('CareerPlug city', v('city') === 'Dublin', v('city'));
   t('CareerPlug recent job title', v('recent_title') === 'Software Engineer', v('recent_title'));
-  t('CareerPlug recent employer', v('recent_employer') === 'Meta', v('recent_employer'));
+  t('CareerPlug recent employer', v('recent_employer') === 'Meta Platforms Inc', v('recent_employer'));
   finish();
 })();
 function finish() { console.log(`\n${PASS} passed, ${FAIL} failed`); process.exit(FAIL ? 1 : 0); }

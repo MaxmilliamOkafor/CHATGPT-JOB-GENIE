@@ -33,7 +33,7 @@ const name = runs.find((r) => r[4] === 'Maxmilliam Okafor');
 t('the name is centred, 22.5pt bold', name && name[2] === 2 && name[3] === 22.5 && Math.abs(name[0] + A.width('Maxmilliam Okafor', 22.5, true) / 2 - 297.96) < 1);
 // 3.13.59 (Terzo): the job title has its own line under the name, bold 11 pt.
 t('the job title sits on its own line under the name', runs.some((r) => r[4] === 'CX Engineer' && r[3] === 11));
-t('role lines read "Role | Company" in bold', runs.some((r) => r[4] === 'Software Engineer | Meta Platforms, Inc.' && r[2] === 2));
+t('role lines read "Role | Company" in bold', runs.some((r) => r[4] === 'Software Engineer | Meta Platforms Inc' && r[2] === 2));
 // LinkedIn's months in one numeric format (Atom's ATS check, 17 Dec 2026).
 t('dates are LinkedIn\'s months as 01/2023 \u2013 Present, bold, on the right', runs.some((r) => /^01\/2023 \x96 Present$/.test(r[4]) && r[2] === 2 && r[0] > 450));
 const sk = texts.indexOf('SKILLS'), lg = texts.indexOf('LANGUAGES');

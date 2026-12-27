@@ -599,7 +599,7 @@ export function letterEmployerSentences(letter: string, cv: string): Array<{ sen
 /* -------------------------------------------------------- role lines (C1) */
 
 export { fullEmployerName } from "./employerNames.ts";
-/** The role lines a CV PDF prints ("Software Engineer | Meta Platforms, Inc."). */
+/** The role lines a CV PDF prints ("Software Engineer | Meta Platforms Inc"). */
 export function pdfRoleLines(cv: string): string[] {
   return rolesOf(cv).map((r) => [r.title, fullEmployerName(r.company)].filter(Boolean).join(" | "));
 }

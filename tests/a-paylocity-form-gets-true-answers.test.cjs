@@ -44,7 +44,7 @@ test('each box gets its own true answer', async () => {
 });
 test('your latest job goes in whole, still current', async () => {
   const w = await fill(), v = (id) => w.document.getElementById(id).value;
-  assert.equal(v('workHistory.companyName.0'), 'Meta');
+  assert.equal(v('workHistory.companyName.0'), 'Meta Platforms Inc');
   assert.equal(v('txt-workHistory-startDate-0'), '01/2023');
   assert.equal(v('txt-workHistory-endDate-0'), '');
   assert.equal(w.document.getElementById('workHistory.currentlyWorkingHere.0').checked, true);

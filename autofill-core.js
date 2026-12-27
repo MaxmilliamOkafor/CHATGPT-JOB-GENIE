@@ -1514,7 +1514,7 @@
     if (/graduation|grad.?year|grad.?date/.test(l)) return P.graduation_year || P.grad_year || '';
     // "How can our company benefit from hiring you?" got the last employer's
     // name (TRAFFIT, 24 Dec 2026): that is a written question.
-    if (/company|employer|organisation|organization/.test(l) && !/why|about|salary|compensation|remunerat|^how\b|\bour (?:company|organi[sz]ation)\b|benefit|hiring you/.test(l)) return P.current_company || P.company || '';
+    if (/company|employer|organisation|organization/.test(l) && !/why|about|salary|compensation|remunerat|^how\b|\bour (?:company|organi[sz]ation)\b|benefit|hiring you/.test(l)) return employerInFull(P.current_company || P.company || '');
     // "role" appears inside eligibility questions ("...of this role?").
     // A question put to you ("This role is hybrid. Are you able to work
     // from our office?") is not a title field (25 Nov: it got the title).
@@ -4533,6 +4533,15 @@
     return n;
   }
 
+  // THE EMPLOYER A FORM SAYS IS THE ONE ON THE CV (Max, 27 Dec 2026): the CV
+  // prints "Meta Platforms Inc" and the Company box said "Meta". Letters and
+  // written answers keep the short name. Same list as aiapply-format.js.
+  const _FULL_CO = { meta: 'Meta Platforms Inc', accenture: 'Accenture plc', citi: 'Citigroup Inc', citibank: 'Citigroup Inc' };
+  function employerInFull(c) {
+    const k = String(c || '').trim();
+    return _FULL_CO[k.toLowerCase()] || k;
+  }
+
   // THE JOB IT ASKS ABOUT, WHOLE (Paylocity, 26 Dec 2026, live): the company and
   // the title went in and the dates, "Currently Working Here" and what you
   // did stayed empty. Only the entry that already names your own role.
@@ -4546,13 +4555,13 @@
       const co = doc.getElementById('workHistory.companyName.' + i);
       if (!co) break;
       // The first entry is your latest job; any other only when it is named.
-      const r = low(co.value) ? roles.find((x) => low(x.company || x.employer) === low(co.value)) : roles[i];
+      const r = low(co.value) ? roles.find((x) => [low(x.company || x.employer), low(employerInFull(x.company || x.employer))].includes(low(co.value))) : roles[i];
       if (!r) continue;
       const put = (id, v) => { const el = doc.getElementById(id); if (el && v && !String(el.value || '').trim() && setValue(el, v)) { el.dispatchEvent(new Event('blur', { bubbles: true })); n++; } };
       const my = (v) => { const m = /^(\d{4})-(\d{2})/.exec(String(v || '')); return m ? m[2] + '/' + m[1] : ''; };
       const start = r.startDate || r.start_date || r.start, end = r.endDate || r.end_date || r.end;
       const now = r.current === true || /^(?:present|current|now)?$/i.test(String(end || '').trim());
-      put('workHistory.companyName.' + i, String(r.company || r.employer || ''));
+      put('workHistory.companyName.' + i, employerInFull(r.company || r.employer));
       put('workHistory.position.' + i, String(r.title || r.position || ''));
       put('txt-workHistory-startDate-' + i, my(start));
       const box = doc.getElementById('workHistory.currentlyWorkingHere.' + i);
@@ -4597,10 +4606,10 @@
       const mine = roles.filter((r) => low(r.title || r.job_title) === low(t.value));
       const role = mine.length === 1 && !start ? mine[0] : mine.find((r) => start && ym(r.startDate || r.start_date) === start);
       if (!role) continue;
-      const company = _clean(String(role.company || role.company_name || ''));
+      const short = _clean(String(role.company || role.company_name || '')), company = employerInFull(short);
       if (co && company && _tidied.get(co) === undefined) {
         const c = low(co.value);
-        if (!c || (c !== low(company) && c.indexOf(low(company)) !== -1)) put(co, company);
+        if (!c || (c !== low(company) && c.indexOf(low(short)) !== -1)) put(co, company);
       }
       const end = String(role.endDate || role.end_date || '');
       const current = role.current === true || role.is_current === true || /present|current|now/i.test(end) || (!end && !!(role.startDate || role.start_date));
@@ -5236,7 +5245,7 @@
     __jg: true,
     labelFor, optionTextFor, questionFor, answerFor, yesNoFor, isYesNoOptions, fillContainer, tidyParsedHistory, loadProfile, isToggleOn, DEFAULT_ON,
     authorisedCountries, countryInQuestion, jobCountry, authorisedForQuestion, _citizenshipCodes, deepQueryAll, isForeignUi, isTrapField,
-    normaliseProfile, _fieldOfStudy, _degreeLevel,
+    normaliseProfile, employerInFull, _fieldOfStudy, _degreeLevel,
     setValue, valueFitsField, fillSelect, fillRadioGroup, fillCustomDropdown, chooseOption, HOW_HEARD, _fieldFallbacks, _FIELD_Q,
     payAnswer: (question, p) => payAnswer(question, p), pay: (question, p) => _PAY.forQuestion(question, normaliseProfile(p || {})), payRangeOk: (question, p) => _PAY.rangeOk(question, normaliseProfile(p || {})), localCurrency: (place) => _PAY.localCurrency(place),
     isVisible, optionMatches, optionStartsWith, soleMatch, escapeSelector, DEFAULTS, _isDecline,

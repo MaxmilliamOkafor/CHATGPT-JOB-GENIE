@@ -98,9 +98,9 @@ describe('18 Dec: every ad, first scan', () => {
 
     test(`${company}: role lines carry the full employer name, bullets the short one`, () => {
       const roleLines = pdfRoleLines(out.cv);
-      expect(roleLines[0]).toBe('Software Engineer | Meta Platforms, Inc.');
+      expect(roleLines[0]).toBe('Software Engineer | Meta Platforms Inc');
       expect(roleLines).toContain('Solutions Architect | Accenture plc');
-      expect(roleLines.filter((l) => l.endsWith('| Citigroup (Citi)')).map((l) => l.split(' | ')[0])).toEqual(['Data Analyst', 'Junior Analyst']);
+      expect(roleLines.filter((l) => l.endsWith('| Citigroup Inc')).map((l) => l.split(' | ')[0])).toEqual(['Data Analyst', 'Junior Analyst']);
       expect(roleLines).toContain('AI Product Manager | Solim Health');
       expect(roleLines.join(' ')).not.toMatch(/internship/i);
       const bullets = roles.flatMap((r) => r.bullets).join(' ');
@@ -302,8 +302,8 @@ describe('18 Dec: letter, casing, employer and company', () => {
     for (const head of ['TECHNICAL SKILLS', 'Skills:', 'PROJECTS', 'Professional Experience', 'KEY SKILLS', 'SELECTED PROJECTS']) expect({ head, is: isCvSectionHeader(head, headers) }).toEqual({ head, is: true });
   });
   test('full employer names for role lines only', () => {
-    expect(['Meta', 'Accenture', 'Citi', 'Solim Health'].map(fullEmployerName)).toEqual(['Meta Platforms, Inc.', 'Accenture plc', 'Citigroup (Citi)', 'Solim Health']);
-    expect(fullEmployerName('Meta Platforms, Inc.')).toBe('Meta Platforms, Inc.');
+    expect(['Meta', 'Accenture', 'Citi', 'Solim Health'].map(fullEmployerName)).toEqual(['Meta Platforms Inc', 'Accenture plc', 'Citigroup Inc', 'Solim Health']);
+    expect(fullEmployerName('Meta Platforms Inc')).toBe('Meta Platforms Inc');
   });
   test('the company is the posting page owner, not a recruiter or parent named in the ad', () => {
     const ad = 'About the role\nIntercom is hiring a Director of ML Science. Intercom, now part of Salesforce, builds Fin. At Intercom you will lead a team.';

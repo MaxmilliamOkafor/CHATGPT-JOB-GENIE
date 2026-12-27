@@ -131,7 +131,7 @@ console.log('\nAND IT NEVER OUTRANKS A FIELD THE EXTENSION ANSWERS PROPERLY');
     ['Why do you require sponsorship?', 'No'],
     ['Why are you authorized to work in the US?', 'Yes'],
     ['Why do you want to relocate?', 'Yes'],
-    ['What is your current company?', 'Meta'],
+    ['What is your current company?', 'Meta Platforms Inc'],
     ['What is your current title?', 'Engineer'],
   ];
   for (const [q, want] of cases) {

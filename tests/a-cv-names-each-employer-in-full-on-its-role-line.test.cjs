@@ -1,7 +1,7 @@
 // Max, 17 Dec 2026 ("what you recommend" on full employer names): Atom's ATS
 // check "Employers are identifiable" failed a bare "Meta", "Accenture" and
-// "Citi" (92) and passed "Meta Platforms, Inc.", "Accenture plc" and
-// "Citigroup (Citi)" (94). The role lines of every CV style print the full
+// "Citi" (92) and passed the full names (94). Since 27 Dec 2026 they
+// carry no comma, full stop or bracket, which a careers site misread. The role lines of every CV style print the full
 // name; the summary, bullets and letter keep the short name a person uses,
 // and the dates, page count and other employers are unchanged.
 const fs = require('fs'), path = require('path');
@@ -18,11 +18,11 @@ const pages = (pdf) => (pdf.match(/\/Type\s*\/Page\b/g) || []).length;
 for (const style of [undefined, 'blue', 'classic']) {
   const pdf = bin(style ? A.buildCv(S, { style }) : A.buildCv(S));
   const tx = tj(pdf), nm = style || 'default (AI Apply)';
-  t(nm + ': Meta role line reads "Meta Platforms, Inc."', /Meta Platforms, Inc\./.test(tx), tx.slice(0, 400));
+  t(nm + ': Meta role line reads "Meta Platforms Inc"', /Meta Platforms Inc(?![.,])/.test(tx), tx.slice(0, 400));
   t(nm + ': Accenture role line reads "Accenture plc"', /Accenture plc/.test(tx));
-  t(nm + ': both Citi roles read "Citigroup (Citi)"', (tx.match(/Citigroup \\?\(Citi\\?\)/g) || []).length === 2, (tx.match(/Citi[^\n]{0,30}/g) || []).join(' | '));
+  t(nm + ': both Citi roles read "Citigroup Inc"', (tx.match(/Citigroup Inc(?![.,])/g) || []).length === 2, (tx.match(/Citi[^\n]{0,30}/g) || []).join(' | '));
   t(nm + ': Solim Health is left as written', /Solim Health/.test(tx) && !/Solim Health (?:Inc|plc|Ltd)/.test(tx));
-  t(nm + ': the full name is never doubled', !/Meta Platforms, Inc\. Platforms|Accenture plc plc|Citigroup \\?\(Citi\\?\) \\?\(Citi/.test(tx));
+  t(nm + ': the full name is never doubled', !/Inc Platforms|Inc,? Inc|Accenture plc plc|\(Citi/.test(tx));
 }
 const pdf = bin(A.buildCv(S)), tx = tj(pdf);
 t('default style stays at 2 pages', pages(pdf) === 2, pages(pdf));

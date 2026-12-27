@@ -246,7 +246,7 @@
       const title = first(j, ['title', 'role', 'position', 'job_title', 'jobTitle']);
       const company = first(j, ['company', 'employer', 'organisation', 'organization', 'companyName']);
       const tb = tailoredBullets(o.docs && o.docs.cv, company, title);
-      return Object.assign({ title, company, location: first(j, ['location', 'city']),
+      return Object.assign({ title, company: C.employerInFull ? C.employerInFull(company) : company, short: company, location: first(j, ['location', 'city']),
         bullets: tb.length ? tb : listOf(j.bullets || j.achievements || j.responsibilities || j.description || j.highlights).map(plainBullet) }, rangeOf(j));
     }).filter((w) => w.title && w.company);
     const edu = (Array.isArray(P.education) ? P.education : []).map((e) => {
@@ -1106,7 +1106,9 @@
   /** Review: the summary still shows your name and jobs. */
   function reviewGaps(me) {
     const body = D().text(document.body).toLowerCase();
-    return [me.first, me.last].concat(me.work.map((w) => w.company)).filter(Boolean).filter((v) => body.indexOf(String(v).toLowerCase()) === -1);
+    const shown = (v) => body.indexOf(String(v).toLowerCase()) !== -1;
+    // An account filled before may still list "Meta" for Meta Platforms Inc.
+    return [me.first, me.last].filter((v) => v && !shown(v)).concat(me.work.filter((w) => w.company && !shown(w.company) && !(w.short && shown(w.short))).map((w) => w.company));
   }
 
   // THIS JOB'S TAILORED CV AND LETTER (6 Dec 2026). Tailored on the ad,
