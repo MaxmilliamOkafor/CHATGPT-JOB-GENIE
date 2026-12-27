@@ -30,6 +30,20 @@ function placeOnly(key: string): boolean {
   return words.length > 0 && words.every((w) => PLACE_WORDS.has(w) || countryWords!.has(w));
 }
 
+// Read once, not per term (27 Dec 2026): 676 look-ups for each word of a long
+// ad took the function over the host's processor limit (error 546).
+let countryNames: Set<string> | null = null;
+function isCountryName(key: string): boolean {
+  if (!countryNames) {
+    countryNames = new Set();
+    const countries = new Intl.DisplayNames(['en'], { type: 'region' });
+    for (let a = 65; a <= 90; a++) for (let b = 65; b <= 90; b++) {
+      const code = String.fromCharCode(a, b), name = countries.of(code)?.toLowerCase();
+      if (name && name !== code.toLowerCase()) countryNames.add(name);
+    }
+  }
+  return countryNames.has(key);
+}
 export function excludedKeyword(term: string): boolean {
   const key = term.toLowerCase().trim();
   if (/\b(?:consultants|managers|engineers|analysts|developers|stakeholders|clients|partners|users|customers|vendors|employees|teams)$/.test(key)) return true;
@@ -42,12 +56,7 @@ export function excludedKeyword(term: string): boolean {
   if (placeOnly(key)) return true;
   if (/\b(?:hsa|fsa|eap|401\s*\(?k\)?|pto|pension|dental|vision|gym|wellness|cycle to work|health savings|insurance|perks?)\b/i.test(key)) return true;
   if (/^(?:take ownership of your work|thought leadership)$/i.test(key)) return true;
-  const countries = new Intl.DisplayNames(['en'], { type: 'region' });
-  for (let a = 65; a <= 90; a++) for (let b = 65; b <= 90; b++) {
-    const code = String.fromCharCode(a, b);
-    if (countries.of(code)?.toLowerCase() === key && key !== code.toLowerCase()) return true;
-  }
-  return false;
+  return isCountryName(key);
 }
 const escRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wholeTerm = (term: string, flags = 'i') => new RegExp(`(?<![\\w&/+#])${escRe(term)}(?![\\w&/+#])`, flags);

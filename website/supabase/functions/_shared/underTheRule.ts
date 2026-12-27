@@ -10,7 +10,7 @@ const HEAD = /^[A-Z][A-Z &/]{3,}:?$/;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const names = (text: string, term: string) => new RegExp(`(^|[^A-Za-z0-9])${esc(term)}(?![A-Za-z0-9+#])`, "i").test(text);
 /** Words as a recruiter's word count has them: a bullet's dash and the "|" between two links are none. */
-export const realWords = (t: string) => String(t || "").split(/\s+/).filter((w) => /[A-Za-z0-9]/.test(w)).length;
+export const realWords = (t: string) => (String(t || "").match(/[A-Za-z0-9]\S*/g) || []).length;
 export const MAX_REAL_WORDS = 999;
 /** The degree in the summary, which Education prints in full. */
 const DEGREE = / (?:MSc|BSc|Master's|Bachelor's|PhD|MBA)\b[^.]*\.(?=\s*$| (?:Speaks|Aiming|Brings) )/;

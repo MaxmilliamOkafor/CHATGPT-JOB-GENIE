@@ -36,7 +36,15 @@ const SKILLS_HEAD = /^(TECHNICAL SKILLS|SKILLS|CORE SKILLS|KEY SKILLS|TECHNICAL 
   // Salesforce", "Together with Salesforce, the #1 AI CRM". A tool named
   // only there is the employer's brand, not a skill the job asks for.
   const ABOUT_US = /\b(?:part of|acquired|together with|future of|backed by|our mission|on a mission|we are|we're|founded|investors?|customers? (?:like|include)|trusted by|equal opportunity|headquartered|when you join|join us|applicants|for employment|pursuant|benefits|perks|limitless)\b/i;
+  // Read once per ad: one run asks for the same ad's tools many times (27 Dec).
+  const toolsKept = new Map();
   function adTools(ad, company) {
+    const id = String(company || '') + '\n' + ad;
+    let r = toolsKept.get(id);
+    if (!r) { r = readAdTools(ad, company); if (toolsKept.size > 12) toolsKept.clear(); toolsKept.set(id, r); }
+    return r.slice();
+  }
+  function readAdTools(ad, company) {
     const T = root.KeywordTaxonomy;
     const firm = String(company || '').trim().toLowerCase();
     if (!T || typeof T.sweep !== 'function' || typeof T.categoryOf !== 'function') return [];
@@ -454,6 +462,7 @@ const JF_THEMES = [
   // the CV being fitted, so a Jobscan name the ad repeats is not taken as
   // covered by the headline alone, and the CV's spelling of a name takes the
   // ad's hyphenation in place. Without fx (the exported helper) it only lists.
+  const vocabRe = new Map();
   function jfWanted(ad, company, cvNow, fx) {
       ad = jfSkillAd(ad, company);
       const T = root.KeywordTaxonomy;
@@ -555,7 +564,8 @@ const JF_THEMES = [
         JOBSCAN_VOCAB.forEach((name) => {
           if (firm && name.toLowerCase() === firm) return;
           if (wordNotTool(name)) return;
-          const re = new RegExp('(?:^|[^A-Za-z0-9])(' + jfEsc(name).replace(/(?:\\s|[ -])+/g, '[\\s-]+') + ')(?![A-Za-z0-9])', 'i');
+          let re = vocabRe.get(name);
+          if (!re) { re = new RegExp('(?:^|[^A-Za-z0-9])(' + jfEsc(name).replace(/(?:\\s|[ -])+/g, '[\\s-]+') + ')(?![A-Za-z0-9])', 'i'); vocabRe.set(name, re); }
           const m = re.exec(cutAd);
           if (!m) return;
           // A name the ad repeats counts in Skills even when the headline already

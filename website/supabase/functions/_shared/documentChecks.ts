@@ -2,7 +2,14 @@
 export function numericTokens(text: string): string[] {
   return [...(text.match(/\d+(?:[.,]\d+)*/g) || []), ...(text.match(/\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|half|twice)\b/gi) || [])].map((x) => x.toLowerCase());
 }
+const stems = new Map<string, string>();
+/** Kept per word: one run asks for the same words thousands of times (27 Dec). */
 export function evidenceStem(word: string): string {
+  let s = stems.get(word);
+  if (s === undefined) { s = stemOf(word); if (stems.size > 8000) stems.clear(); stems.set(word, s); }
+  return s;
+}
+function stemOf(word: string): string {
   const w = word.toLowerCase();
   if (/^anal(?:ysis|yst|ysts|yses|ysing|yzing|ysed|yzed)$/.test(w)) return 'analys';
   if (/^consult(?:ant|ants|ing|ed|ation|ations)?$/.test(w)) return 'consult';

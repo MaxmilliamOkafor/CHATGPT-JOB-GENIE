@@ -100,12 +100,25 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+// The last few texts in the shape containsTerm searches: one CV or ad is asked
+// about many terms in a row.
+const hays = new Map<string, string>();
+function hayOf(text: string): string {
+  let h = hays.get(text);
+  if (h === undefined) {
+    h = " " + norm(text).split(/[^a-z0-9+#.]+/).map(stem).join(" ") + " ";
+    if (hays.size > 60) hays.clear();
+    hays.set(text, h);
+  }
+  return h;
+}
+
 /** True when the phrase appears in text, case-insensitive, allowing simple word forms. */
 export function containsTerm(text: string, term: string): boolean {
   if (term.trim().toLowerCase() === "go" && !isGoLanguageMention(text)) return false;
   const t = stemPhrase(term);
   if (!t) return false;
-  const hay = " " + norm(text).split(/[^a-z0-9+#.]+/).map(stem).join(" ") + " ";
+  const hay = hayOf(text);
   return new RegExp(`(?:^|\\s)${escapeRe(t).replace(/ /g, "\\s")}(?=\\s)`).test(hay);
 }
 
@@ -1448,7 +1461,12 @@ export function fixIndustryPhrasing(letter: string): string {
   return String(letter || "").replace(/\b(solutions|services|products|platforms) of\b/gi, "$1 for");
 }
 
-const bulletWords = (s: string) => (s.toLowerCase().match(/[a-z0-9+#.]+/g) || []).map((w) => w.replace(/\.$/, ""));
+const wordsKept = new Map<string, string[]>();
+const bulletWords = (s: string): string[] => {
+  let r = wordsKept.get(s);
+  if (!r) { r = ((s.toLowerCase().match(/[a-z0-9+#.]+/g) || []) as string[]).map((w) => w.replace(/\.$/, "")); if (wordsKept.size > 200) wordsKept.clear(); wordsKept.set(s, r); }
+  return r;
+};
 const firstVerb = (s: string) => (s.match(/^[a-z]+/i) || [""])[0].toLowerCase();
 const PAST_OPEN = /^(?:[a-z]+ed|built|rebuilt|led|ran|cut|made|wrote|drove|grew|set|took|held|won)\b/i;
 

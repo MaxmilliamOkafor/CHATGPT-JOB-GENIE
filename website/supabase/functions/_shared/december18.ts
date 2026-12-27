@@ -157,7 +157,14 @@ export interface AdSkill { name: string; credential: boolean }
  * table tool ("k8s" when the ad writes k8s), and the credentials it asks for.
  * Read from the ad alone; never the employer's own name.
  */
+const adSkillsKept = new Map<string, AdSkill[]>();
 export function adSkillNames(ad: string, company = ""): AdSkill[] {
+  const id = String(company || "") + "\n" + ad;
+  let r = adSkillsKept.get(id);
+  if (!r) { r = readAdSkillNames(ad, company); if (adSkillsKept.size > 8) adSkillsKept.clear(); adSkillsKept.set(id, r); }
+  return r.map((s) => ({ ...s }));
+}
+function readAdSkillNames(ad: string, company = ""): AdSkill[] {
   const body = adWithoutBenefits(ad);
   const firm = String(company || "").trim().toLowerCase();
   const out = new Map<string, AdSkill>();

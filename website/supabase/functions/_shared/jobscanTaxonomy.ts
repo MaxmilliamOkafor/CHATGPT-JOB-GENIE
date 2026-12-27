@@ -39,7 +39,19 @@ const __host: any = {};
   const _DASH = /[‐‑‒–—―−]/g;
   const _SPACE = /[     ]/g;
 
-  function norm(s) {
+  // Server only (27 Dec 2026): the same few hundred terms are read thousands of
+  // times in one run. Each answer depends on the text alone, so it is kept.
+  function _kept(fn, longest = 80, most = 6000) {
+    const seen = new Map();
+    return (s) => {
+      const t = String(s == null ? '' : s);
+      if (t.length > longest) return fn(t);
+      let r = seen.get(t);
+      if (r === undefined) { r = fn(t); if (seen.size >= most) seen.clear(); seen.set(t, r); }
+      return r;
+    };
+  }
+  const norm = _kept((s) => {
     return String(s == null ? '' : s)
       .normalize('NFKC')
       .toLowerCase()
@@ -47,7 +59,7 @@ const __host: any = {};
       .replace(/[^a-z0-9+#./ -]+/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
-  }
+  });
 
   /**
    * A document put into the same shape the search terms are in.
@@ -58,18 +70,16 @@ const __host: any = {};
    * plain one. Nothing else is touched, so the text a caller matches
    * against is still the text it was given.
    */
-  function fold(s) {
+  const fold = _kept((s) => {
     return String(s == null ? '' : s)
       .normalize('NFKC')
       .replace(_APOSTROPHE, '')
       .replace(_DASH, '-')
       .replace(_SPACE, ' ');
-  }
+  }, 60000, 12);
 
   /** All separators removed, so "node.js", "node js" and "nodejs" agree. */
-  function tight(s) {
-    return norm(s).replace(/[ ./-]/g, '');
-  }
+  const tight = _kept((s) => norm(s).replace(/[ ./-]/g, ''));
 
   // ── THE TABLE ────────────────────────────────────────────────────────
   //
@@ -760,7 +770,7 @@ const __host: any = {};
     return /iness$/i.test(t) ? t.replace(/iness$/i, 'y') : t.replace(/ness$/i, '');
   }
 
-  function groupIndexOf(term) {
+  const groupIndexOf = _kept((term) => {
     const exact = BY_FORM.get(tight(term));
     if (exact !== undefined) return exact;
     const stripped = BY_FORM.get(tight(stripQualifiers(term)));
@@ -780,7 +790,7 @@ const __host: any = {};
       if (hit !== undefined) return hit;
     }
     return null;
-  }
+  });
   function _acronymSingular(term) {
     const m = String(term == null ? '' : term).trim().match(/^([A-Z][A-Z0-9]{1,7})s$/);
     return m ? m[1] : '';
@@ -898,7 +908,9 @@ const __host: any = {};
   }
 
   /** Every surface form worth testing for this term. */
-  function variantsOf(term) {
+  const _variantsKept = _kept((term) => _variantsOf(term));
+  const variantsOf = (term) => _variantsKept(term).slice();
+  function _variantsOf(term) {
     const group = groupOf(term);
     const base = group ? group.slice() : (() => {
       const out = [String(term == null ? '' : term).trim()];
