@@ -147,6 +147,8 @@
       if (company && fold(name).split(' ').indexOf(company.split(' ')[0]) >= 0) continue;
       const at = lines.filter((l) => re.test(l));
       if (!at.length) continue;
+      // Fin's ad, "now part of Salesforce": its owner, not a skill it relies on.
+      if (root.CvPolish && root.CvPolish.ownerNotSkill && root.CvPolish.ownerNotSkill(text, name)) continue;
       const w = Math.min(3, at.length);
       // "Python, Java, Go or similar": one you have shown answers for the rest.
       const covered = !has[name] && group && at.every((l) => (/^(?:cloud|wh|bi)$/.test(group) || /\bor\b|\/|e\.g\.|such as|similar|\blike\b|including/i.test(l)) && SKILLS.some((s) => s[2] === group && has[s[0]] && s[1].test(l)));

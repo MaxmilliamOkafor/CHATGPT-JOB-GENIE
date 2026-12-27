@@ -62,6 +62,7 @@ import { jobCountry, onlyJobRightToWork } from "./guards.ts";
 import { groundLetter } from "../_shared/december14.ts";
 import { december18Cv, proofBulletFor, keywordCoverage, summaryFaults, summaryToolsCheck, letterFloor18, letterRolesFromCv, toolCasing, companyOfPosting } from "../_shared/december18.ts";
 import { isExcludedTerm, titleWithoutPlace } from "../_shared/jobscanFit.ts";
+import { ownerNotSkill } from "../_shared/adFit.ts";
 import { cleanJobBullets, compoundWords, finishCv, modelWorkInLetter, withoutCertifications } from "../_shared/finishCv.ts";
 import { alsoOnce, realWords } from "../_shared/underTheRule.ts";
 import { cleanJobTitle, keepTerritory } from "../_shared/headlineTitle.ts";
@@ -2334,9 +2335,9 @@ const handleTailor = async (req: Request): Promise<Response> => {
     const preparedPosting = postingInput(originalDescription);
     if (preparedPosting.noticeOnly) return new Response(JSON.stringify({ error: 'This page contains only a cookie, privacy or recruitment-database notice, not the job description.' }), { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     const description = rolePostingText(preparedPosting.text) || preparedPosting.text;
-    const fallbackTerms = filterJobKeywords(literalPostingTerms(description), description, company, userProfile.excludedKeywords);
+    const fallbackTerms = filterJobKeywords(literalPostingTerms(description), description, company, userProfile.excludedKeywords).filter((t) => !ownerNotSkill(originalDescription, t));
     const coreTerms = literalPostingTerms(coreRequirements(originalDescription));
-    const requiredTerms = filterJobKeywords([...new Set([...coreTerms, ...unfilteredRequiredTerms])], description, company, userProfile.excludedKeywords);
+    const requiredTerms = filterJobKeywords([...new Set([...coreTerms, ...unfilteredRequiredTerms])], description, company, userProfile.excludedKeywords).filter((t) => !ownerNotSkill(originalDescription, t));
 
     // Validate that profile has required info
     if (!userProfile.firstName || !userProfile.lastName) {

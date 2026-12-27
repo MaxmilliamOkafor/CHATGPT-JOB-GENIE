@@ -1,3 +1,4 @@
+import { ownerNotSkill } from "./adFit.ts";
 import { isGoLanguageMention } from './documentChecks.ts';
 import { stripNonRequirementSections, rolePostingText } from './postingRequirements.ts';
 const REGIONS = new Set(`Alberta|British Columbia|Manitoba|New Brunswick|Newfoundland and Labrador|Nova Scotia|Ontario|Prince Edward Island|Quebec|Saskatchewan|Northwest Territories|Nunavut|Yukon|EMEA|APAC|LATAM|Europe|Asia|Africa|North America|South America|Middle East|Caribbean`.toLowerCase().split('|'));
@@ -200,7 +201,7 @@ export function filterJobKeywords(terms: string[], posting: string, company = ''
     if (term.toLowerCase() === 'go' && !isGoLanguageMention(posting)) continue;
     // Bare numbers and counts ("6+", "10", "6+ years") are never requirements.
     if (/^\d+(?:\.\d+)?\s*\+?\s*%?(?:\s*(?:yrs?|years?))?$/i.test(term)) continue;
-    if (isEmployerName(term, posting, company)) continue;
+    if (isEmployerName(term, posting, company) || ownerNotSkill(posting, term)) continue;
     if (isFragmentOfLongerTerm(term, posting)) continue;
     if (onlyInNonRequirementPhrase(term, posting)) continue;
     const key = term.toLowerCase();

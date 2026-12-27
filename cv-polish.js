@@ -6940,6 +6940,20 @@ const JF_THEMES = [
     });
     return { yes: yes.join('\n'), no: no.join('\n') };
   }
+  /** The company that owns the employer ("Fin, now part of Salesforce") is no
+   *  skill of the job, however often its notices name it, unless the ad asks
+   *  for the product ("experience with Salesforce", "Salesforce CRM"). */
+  const OWNED_BY = /(?:,\s*(?:now\s+|a\s+|proudly\s+)*|\b(?:is|are|now|became|becoming)\s+(?:now\s+|a\s+|proudly\s+)*)(?:part of|acquired by|owned by|(?:subsidiary|division|unit) of)\s+(?:the\s+)?([A-Z][\w&'-]*(?:\s+[A-Z][\w&'-]*){0,2})/g;
+  function ownerNotSkill(ad, term) {
+    const text = String(ad || ''), t = String(term || '').trim().toLowerCase();
+    if (t.length < 2) return false;
+    const names = Array.from(text.matchAll(OWNED_BY)).map((m) => m[1].replace(/\s+(?:Group|Inc|Ltd|LLC|Company|Corp(?:oration)?)$/, ''));
+    const name = names.find((n) => n.toLowerCase() === t);
+    if (!name) return false;
+    const e = esc(name);
+    return !new RegExp('\\b(?:[Ee]xperienced?|[Kk]nowledge|[Pp]roficien\\w*|[Ff]amiliar\\w*|[Ee]xpertise|[Ss]kill(?:s|ed)|[Hh]ands-on|[Uu]sing|[Ii]ntegrat\\w*|[Aa]dminist\\w*|[Cc]onfigur\\w*|[Cc]ertified)\\b[^.\\n]{0,60}(?<!\\b(?:at|join|joining|by|from|of) )\\b' + e + '(?![\\w-])(?! (?:employ|journey|famil|team|cultur|benefit))'
+      + '|\\b' + e + ' (?:CRM|Apex|admin\\w*|APIs?|Lightning|Flow|CPQ|SOQL|certif\\w*|integrations?)\\b|[,:(/]\\s*' + e + '\\s*[,/)] ?(?:and |or )?[A-Z]').test(text);
+  }
   /** Skills named the way a person lists them: no adjective ("Supportive"),
    *  no half name ("Apache"), no word misread ("embed security" is not
    *  embeddings), nothing this job leaves to others. The ad's two spellings
@@ -6968,6 +6982,8 @@ const JF_THEMES = [
         // "Embed security by design" is not embeddings; no KPI is asked for.
         .filter((t) => !(/^(?:embeddings?|KPIs?)$/i.test(t) && !has(rest, t) && !/\b(?:embeddings|KPIs?)\b/i.test(ad)))
         .filter((t) => !(!serves && /^(?:customer (?:service|support|success|experience)|crm)$/i.test(t) && !has(rest, t)))
+        // "At Salesforce, we believe in equality": the owner, not a tool.
+        .filter((t) => !(ownerNotSkill(ad, t) && !has(rest, t)))
         // "DynamoDB for core persistence" is a database, not a trait.
         .filter((t) => !(/^persistence$/i.test(t) && /\b(?:core|data|for|storage) persistence\b/i.test(ad)))
         .map((t) => SAY_SKILL[t.toLowerCase()] || t)
@@ -7877,7 +7893,7 @@ const JF_THEMES = [
   }
 
   const api = { jobPlaceFor, jobscanFit, jobscanFitOnce, jfOpener, adPhrases, AD_PHRASES, adTools, headlineTools, lastWordFacts, fixWrongPast, unrepeatWeave, bareWord, recruiterFinish, letterFinish, keepYourFacts, topUpSkills, onlyBackedSkills, backedByProfile, junkTerm, bulletsForTheJob, noTagTails, polishCv, polishLetter, dropTrailingTags, unbackedAdjacent, noCutOffBullets, letterOwnVoice, ADJACENT, letterReadsOnce, noPerksInSkills, skillsARecruiterReads, yourToolsStay, letterFloor, keywordsAtWork, bothForms, pairsInPosting, anyOneOf, metByAlternative, mustAtWork, noMoreThanThree, projectsForTheJob, availabilityLine, noticePhrase, linksWhenAsked, needThenProof, openWithThem, NOT_A_SKILL, postingWordBesideYours, CREDENTIAL, letterVoice, fixPhones, cvBullets, tightenBullet, dropUnnamedTools, layout, labelSkills, groupSkills, mergeSkillItems, fixNames, widthPt, BULLET_WIDTH_PT,
-    cleanEmployerName, employerNotTitle, cleanJobTitle, oneHeadline, cutPadding, claimPadding, lastChecks, recruiterRead, letterRead, storiesFirst, bulletsForThisAd, notTheJob, skillsForThisAd, projectsForThisAd, endingsThisAdWants, workBeforeMentoring, knownTitle, yearsAsked, whatTheyDo, ownSignOff, certificationsShown };
+    cleanEmployerName, employerNotTitle, cleanJobTitle, oneHeadline, cutPadding, claimPadding, lastChecks, recruiterRead, letterRead, storiesFirst, bulletsForThisAd, notTheJob, ownerNotSkill, skillsForThisAd, projectsForThisAd, endingsThisAdWants, workBeforeMentoring, knownTitle, yearsAsked, whatTheyDo, ownSignOff, certificationsShown };
   root.CvPolish = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
