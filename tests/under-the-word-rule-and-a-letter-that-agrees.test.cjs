@@ -43,6 +43,12 @@ test('the opener names the employers the letter tells about', () => {
   assert.ok(!/Umbrella/.test(l), l);
   assert.match(l, /centres on AWS, machine learning and backend services, work I have done at Globex and Initech\./);
 });
+test('"I also" once in the whole letter, however many employers it tells (DOCOsoft, 27 Dec 2026)', () => {
+  const l = P.lastChecks(cvOf(1), LETTER, opts).letter;
+  assert.ok((l.match(/\bI also\b/g) || []).length <= 1, l);
+  assert.ok((l.match(/While there, I/g) || []).length <= 1, l);
+  assert.equal(P.lastChecks(cvOf(1), l, opts).letter, l);
+});
 test('"I also" once per employer, never "also also", and no keyword left in brackets', () => {
   const l = P.lastChecks(cvOf(1), LETTER, opts).letter;
   assert.ok((l.split('\n\n').every((p) => (p.match(/\bI also\b/g) || []).length <= 1)), l);

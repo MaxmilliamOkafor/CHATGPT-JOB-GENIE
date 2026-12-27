@@ -34,8 +34,21 @@ test('the title is the job alone', () => {
   expect(cleanJobTitle('Contract Manager')).toBe('Contract Manager');
 });
 
-test('"I also" once for each employer', () => {
-  expect(alsoOnce('At Meta, I built X. I also led Y. I also also ran Z. At Citi, I also wrote Q.')).toBe('At Meta, I built X. I also led Y. I ran Z. At Citi, I also wrote Q.');
+test('"I also" once in the whole letter', () => {
+  expect(alsoOnce('At Meta, I built X. I also led Y. I also also ran Z. At Citi, I also wrote Q.')).toBe('At Meta, I built X. I also led Y. I ran Z. At Citi, I wrote Q.');
+});
+test('the DOCOsoft letter of 27 Dec 2026 said it three times', () => {
+  const l = 'In my current role at Meta, I hold on-call. I also build Python services.\n\nPreviously, at Accenture, I replaced Jenkins. I also set up alerting. I also authored the Terraform modules.\n\nI would welcome a conversation.';
+  const want = 'In my current role at Meta, I hold on-call. I also build Python services.\n\nPreviously, at Accenture, I replaced Jenkins. While there, I set up alerting. I authored the Terraform modules.\n\nI would welcome a conversation.';
+  expect(alsoOnce(l)).toBe(want);
+  expect(alsoOnce(want)).toBe(want);
+});
+test('"While there" never follows the current job', () => {
+  expect(alsoOnce('Previously, at Citi, I built A. I also ran B.\n\nIn my current role, I own C. I also lead D.')).toBe('Previously, at Citi, I built A. I also ran B.\n\nIn my current role, I own C. I lead D.');
+});
+test('the letter that ships gets the rule, not only the draft before it', () => {
+  const src = readFileSync(join(import.meta.dir, '../supabase/functions/tailor-application/index.ts'), 'utf8');
+  expect(src).toMatch(/result\.tailoredCoverLetter = alsoOnce\(modelWorkInLetter\(/);
 });
 
 test('a long quote from the ad never stops the run', () => {

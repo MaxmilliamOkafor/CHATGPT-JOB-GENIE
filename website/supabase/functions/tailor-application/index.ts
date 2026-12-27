@@ -63,7 +63,7 @@ import { groundLetter } from "../_shared/december14.ts";
 import { december18Cv, proofBulletFor, keywordCoverage, summaryFaults, summaryToolsCheck, letterFloor18, letterRolesFromCv, toolCasing, companyOfPosting } from "../_shared/december18.ts";
 import { isExcludedTerm, titleWithoutPlace } from "../_shared/jobscanFit.ts";
 import { cleanJobBullets, compoundWords, finishCv, modelWorkInLetter, withoutCertifications } from "../_shared/finishCv.ts";
-import { realWords } from "../_shared/underTheRule.ts";
+import { alsoOnce, realWords } from "../_shared/underTheRule.ts";
 import { cleanJobTitle, keepTerritory } from "../_shared/headlineTitle.ts";
 import { unwrapPageTitle } from "../_shared/postingLessons.ts";
 import { loadSavedProfile } from "./savedProfile.ts";
@@ -4897,7 +4897,8 @@ ${
       // role it has not used; tools keep their own casing.
       const floor = evidenceLetter ? { letter: december11Prose(rightOnly.text), added: [] as string[] } : letterFloor18(december11Prose(rightOnly.text), result.tailoredResume || "", description);
       if (floor.added.length) console.log(`[LETTER 18 DEC] added ${floor.added.length} grounded sentence(s)`);
-      result.tailoredCoverLetter = modelWorkInLetter(compoundWords(normaliseLetterClosing(toolCasing(removeMonetaryClaims(floor.letter)))), originalDescription || description, userProfile.relevantProjects);
+      // Last, on the letter that ships: finalLetterRules ran on the draft this one replaces.
+      result.tailoredCoverLetter = alsoOnce(modelWorkInLetter(compoundWords(normaliseLetterClosing(toolCasing(removeMonetaryClaims(floor.letter)))), originalDescription || description, userProfile.relevantProjects));
       result.letterAdded = floor.added.length;
       result.letterGrounding = { dropped: grounded.dropped.length, strengthened: grounded.strengthened, rightToWork: letterRight, rightToWorkRemoved: rightOnly.removed.length };
       if (grounded.dropped.length || rightOnly.removed.length) console.log(`[LETTER 14 DEC] generic or unsupported sentences removed: ${grounded.dropped.length}; right-to-work sentences removed: ${rightOnly.removed.length}`);

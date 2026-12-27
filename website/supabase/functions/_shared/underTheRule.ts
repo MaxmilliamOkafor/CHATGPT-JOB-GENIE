@@ -60,12 +60,21 @@ export function underTheRule(cv: string, ad: string, maxWords = 990, asFarAsItGo
   return over() && !asFarAsItGoes ? text : lines.join("\n");
 }
 
-/** "I also" once for each employer the letter tells about, never "also also". */
+/**
+ * "I also" once in the whole letter (DOCOsoft, 27 Dec 2026: three sentences
+ * began with it). After "Previously, at X, I ..." the next one reads "While
+ * there, I ..."; any other says "I ...". Running it again changes nothing.
+ */
 export function alsoOnce(letter: string): string {
-  let also = 0;
-  return String(letter || "").replace(/(\b[Aa]t [A-Z][^,.\n]{1,40}, )?I ((?:also )*)(?=[a-z])/g, (whole, lead, al) => {
-    if (lead) also = 0;
-    if (!al) return whole;
-    return (lead || "") + (also++ ? "I " : "I also ");
-  });
+  let seen = false, there = false;
+  return String(letter || "").replace(/\bWhile there, I (?=[a-z])/g, "I also ").split(/(\n\s*\n)/).map((para) => {
+    let past = false;
+    return para.replace(/(\bPreviously, at [A-Z][^,.\n]{1,40}, |\b[Aa]t [A-Z][^,.\n]{1,40}, |\bIn my current role, )?\bI ((?:also )*)(?=[a-z])/g, (whole, lead, al, at) => {
+      if (lead) past = /^Previously/.test(lead);
+      if (!al) return whole;
+      if (!seen) { seen = true; return `${lead || ""}I also `; }
+      if (!lead && past && !there && /[.!?]\s+$/.test(para.slice(0, at))) { there = true; return "While there, I "; }
+      return `${lead || ""}I `;
+    });
+  }).join("");
 }

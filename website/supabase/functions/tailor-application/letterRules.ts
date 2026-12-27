@@ -190,6 +190,6 @@ export function finalLetterRules(letter: string, ctx: LetterRuleContext): { lett
   const spoken = languageTheAdAsks(next, ctx.posting || "", ctx.cv || "");
   if (spoken !== next) { notes.push("language the posting asks for stated at the CV's level"); next = spoken; }
   const once = alsoOnce(next);
-  if (once !== next) { notes.push('"I also" once for each employer'); next = once; }
+  if (once !== next) { notes.push('"I also" once in the letter'); next = once; }
   return { letter: notes.length || next !== letter ? next : letter, notes };
 }

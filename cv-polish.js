@@ -6795,8 +6795,7 @@ const JF_THEMES = [
   // The opener names the employers the letter goes on to tell about (Toast,
   // 25 Dec 2026: "work I have done at Meta and Solim Health", then Meta and
   // Accenture), when their bullets show every need it lists. "I also" once
-  // for each employer;
-  // and no keyword left in brackets at the end of a sentence (Huawei:
+  // in the letter; and no keyword left in brackets at the end of a sentence (Huawei:
   // "... for customers (model monitoring).").
   const GO_NAMED = /\bgolang\b|\bG[oO]\b(?!\s+(?:to|above|beyond|through|live|out|the extra|home)\b)|[,/(]\s*go\b|\bgo\s*[,/)]|\bin go\b/;
   function openerMatchesStories(letter, cv, ad) {
@@ -6840,15 +6839,27 @@ const JF_THEMES = [
       return a + list + ', ' + work + '.';
     });
     l = l.replace(/(\w) \(([a-z][a-z-]+(?: [a-z-]+){0,3})\)(?=[.,])/g, '$1');
-    // Once for each employer: a second "I also" about the same one says "I".
-    let also = 0;
-    l = l.replace(/(\b[Aa]t [A-Z][^,.\n]{1,40}, )?I ((?:also )*)(?=[a-z])/g, (m0, lead, al) => {
-      if (lead) also = 0;
-      if (!al) return m0;
-      return (lead || '') + (also++ ? 'I ' : 'I also ');
-    });
-    return l;
+    return alsoOnce(l);
   }
+  /** "I also" once in the whole letter (DOCOsoft, 27 Dec 2026: three sentences
+   *  began with it). After "Previously, at X, I ..." the next one reads "While
+   *  there, I ..."; any other says "I ...". The website's underTheRule.ts has
+   *  the same rule. */
+  function alsoOnce(letter) {
+    let seen = false, there = false;
+    return plainAlso(letter).split(/(\n\s*\n)/).map((para) => {
+      let past = false;
+      return para.replace(/(\bPreviously, at [A-Z][^,.\n]{1,40}, |\b[Aa]t [A-Z][^,.\n]{1,40}, |\bIn my current role, )?\bI ((?:also )*)(?=[a-z])/g, (m0, lead, al, at) => {
+        if (lead) past = /^Previously/.test(lead);
+        if (!al) return m0;
+        if (!seen) { seen = true; return (lead || '') + 'I also '; }
+        if (!lead && past && !there && /[.!?]\s+$/.test(para.slice(0, at))) { there = true; return 'While there, I '; }
+        return (lead || '') + 'I ';
+      });
+    }).join('');
+  }
+  /** The checks below read "I also"; the last step varies it again. */
+  function plainAlso(letter) { return String(letter || '').replace(/\bWhile there, I (?=[a-z])/g, 'I also '); }
   function lastChecksOnRows(cv, letter, opts) {
     // The summary is written last, in the room your bullets leave.
     const finish = (r) => {
@@ -6889,7 +6900,7 @@ const JF_THEMES = [
     const o = opts || {};
     const posting = String(o.posting || '');
     let c = String(cv || '');
-    let l = String(letter || '');
+    let l = plainAlso(letter);
     const changes = [];
     const esc = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const JDR = root.JDRequirements;

@@ -94,7 +94,7 @@ console.log('THE SAME ACHIEVEMENT ONCE (third Vodafone run)');
   t('  Solim Health: dementia detection told once', (r.cv.match(/dementia detection/g) || []).length === 1, (r.cv.match(/dementia detection/g) || []).length);
   t('  the letter does not tell the echo either', !/led incident response efforts, creating/.test(r.letter) && /(?:At|In my current role at) Meta, I held primary on-call/.test(r.letter), r.letter.split('\n').find((x) => /Meta/.test(x)));
   const para = r.letter.split('\n\n').find((x) => /Accenture/.test(x)) || '';
-  t('  one employer at a time: Accenture, then Solim Health', /Accenture[^]*I also transitioned[^]*At Solim Health[^]*I also defined/.test(para) && (para.match(/At Accenture|at Accenture/g) || []).length === 1, para);
+  t('  one employer at a time: Accenture, then Solim Health', /Accenture[^]*(?:I also|While there, I|I) transitioned[^]*At Solim Health[^]*(?:I also|While there, I|I) defined/.test(para) && (para.match(/At Accenture|at Accenture/g) || []).length === 1, para);
   const L = fs.readFileSync(path.join(L24, 'wr-letter.txt'), 'utf8');
   const r2 = P.lastChecks(fs.readFileSync(path.join(L24, 'wr-cv.txt'), 'utf8'), L, { posting: fs.readFileSync(path.join(L24, 'wr-jd.txt'), 'utf8'), company: 'WRITER', profileText: prof, showCertifications: false, signOff: 'Warm regards,' });
   // Fourth run: two retellings of the backend bullet. The echo goes before
