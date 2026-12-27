@@ -14,7 +14,6 @@ Jan 2023 - Present
 - Delivered AI ranking data science model enhancements in Python and PyTorch, achieving a significant revenue increase during live testing.
 - Rewrote the internal campaign diagnostics tool in React, TypeScript and GraphQL. It had been slow enough that sales engineers raised tickets rather than use it, and the rewrite cleared most of that queue.
 - Rebuilt the PySpark and Presto pipeline behind impression reporting, cutting the overnight run from 6 hours to under one so the data is ready before the reporting team's deadline rather than after it.
-- Held primary on-call responsibility for 2 critical services, wrote the incident response documentation the team uses, and led the review that resolved a failure recurring monthly for over a year.
 
 Solim Health	Dallas, Texas, United States
 AI Product Manager
@@ -22,6 +21,7 @@ Aug 2022 - Dec 2022
 - Designed and delivered AI and natural language processing (NLP) systems for a dementia detection product that identified cognitive decline early enough for clinicians to intervene.
 - Built the AI speech analysis pipeline with AWS Transcribe and NLTK, converting recorded patient conversations into the language measures clinicians assess, with better accuracy than the manual scoring it replaced.
 - Developed a clinician dashboard in React and TypeScript with a TensorFlow.js AI avatar that ran cognitive screenings in the browser and kept patients engaged through an uncomfortable assessment.
+- Defined patient data and HIPAA requirements, including audit logging, role based access control, and de-identification of data used for AI model training.
 
 Accenture	London, United Kingdom
 Solutions Architect

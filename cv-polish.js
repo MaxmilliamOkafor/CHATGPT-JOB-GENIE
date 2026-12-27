@@ -4797,14 +4797,14 @@
       [/\bcredit risk API\b/i, 'AI credit risk API'],
       [/\b(speech analysis pipeline)\b/i, 'AI $1'],
       [/\bTensorFlow\.js avatar\b/, 'TensorFlow.js AI avatar'],
-      [/\bthrough AWS certification\b/i, 'through AWS certification, including machine learning and AI'],
+      // Never what those consultants were certified in: you did not say (Fin, 27 Dec 2026).
     ],
     algorithms: [[/\bRedesigned the grouping and scoring of\b/, 'Redesigned the grouping and scoring algorithms for']],
     analytics: [[/\bcredit risk reporting\b/i, 'credit risk reporting and analytics'], [/\bcampaign diagnostics tool\b/i, 'campaign diagnostics and analytics tool'], [/\bbehind impression reporting\b/i, 'behind impression reporting and analytics']],
     consistent: [[/\ball shipped on the dates committed\b/i, 'all shipped with consistent delivery on the dates committed'], [/\band it met every deadline thereafter\b/i, 'and it met every deadline thereafter with consistent delivery']],
     'data analysis': [[/\b(Led|led) the analysis\b/, '$1 the data analysis'], [/\banalysis of (\w+) data\b/i, 'data analysis of $1 data']],
     analytical: [[/\bLed the analysis\b/, 'Led the analytical work']],
-    collaboration: [[/\bacross (four|three|two|five) (delivery )?teams\b/i, 'in collaboration with $1 $2teams'], [/\bCollected requirements from (\w+) stakeholder groups\b/, 'Collaborated with $1 stakeholder groups to collect requirements'], [/\bpresenting proposed solutions to client CTOs\b/i, 'presenting proposed solutions to client CTOs in close collaboration with their teams'], [/\bfor cross team changes\b/i, 'for cross team collaboration on changes']],
+    collaboration: [[/\bacross (four|three|two|five) (delivery )?teams\b/i, 'in collaboration with $1 $2teams'], [/\bCollected requirements from (\w+) stakeholder groups\b/, 'Collaborated with $1 stakeholder groups to collect requirements'], [/\bfor cross team changes\b/i, 'for cross team collaboration on changes']],
     'cross-functional': [[/\bcross team\b/i, 'cross-functional']],
     automation: [[/\bAutomated the\b/, 'Built automation for the'], [/\badded build pipeline checks\b/i, 'added build automation checks']],
     'data science': [[/\bmodel enhancements\b/i, 'data science model enhancements']],
@@ -6899,9 +6899,12 @@ const JF_THEMES = [
     return lines.slice(1, Math.max(1, si)).map((x) => x.trim()).find((x) => x && !/[@|\u00b7]|\d{4}|https?:|\.com|\+\d/.test(x) && x.length <= 160) || ''; };
   const LEADS_PEOPLE = /\b(?:lead|manager|head|director|principal|staff|chief|vp|president|training|trainer|coach|enablement)\b/i;
   const timesIn = (t, re) => (String(t).match(re) || []).length;
+  /** Words an older rewording added after the end of your bullet, on this CV or
+   *  in a draft from the website: you never said them (Fin, 27 Dec 2026). */
+  const ADDED_ENDING = /(through AWS certification), including machine learning and AI\b|(solutions to client CTOs) in close collaboration with their teams\b/g;
   function bulletsForThisAd(cv, ad, letter) {
-    const lines = String(cv || '').split('\n');
-    if (!ad || String(ad).length < 200) return storiesFirst(cv, letter);
+    const lines = String(cv || '').replace(ADDED_ENDING, (m0, a, b) => a || b).split('\n');
+    if (!ad || String(ad).length < 200) return storiesFirst(lines.join('\n'), letter);
     const head = headOf(lines), said = notTheJob(ad).yes;
     const areas = FIT_AREAS.map((a) => { const n = timesIn(said, a[0]); return { show: a[1], w: a[2] * (Math.min(8, n) + (n && (a[4] || a[0]).test(head) ? a[3] || 8 : 0)) }; }).filter((a) => a.w >= 1);
     FIT_AREAS.forEach((a) => { a[0].lastIndex = 0; if (a[4]) a[4].lastIndex = 0; });
@@ -6951,6 +6954,8 @@ const JF_THEMES = [
     let end = lines.findIndex((x, n) => n > st && isHeading(x.trim())); if (end === -1) end = lines.length;
     const J = notTheJob(ad), rest = lines.slice(0, st).concat(lines.slice(end)).join('\n') + '\n' + String(profileText || '');
     const has = (s, t) => new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '(?![A-Za-z0-9+#])', 'i').test(s);
+    // "Transforming customer service through AI" is what the employer sells.
+    const serves = /\b(?:customer|client|sales|support|success|account|service|solutions?|consultant)\b/i.test(headOf(lines));
     const seen = new Set();
     let left = 0;
     const rows = [];
@@ -6962,6 +6967,7 @@ const JF_THEMES = [
         .filter((t) => !(J.no && has(J.no, t) && !has(J.yes, t) && !has(rest, t)))
         // "Embed security by design" is not embeddings; no KPI is asked for.
         .filter((t) => !(/^(?:embeddings?|KPIs?)$/i.test(t) && !has(rest, t) && !/\b(?:embeddings|KPIs?)\b/i.test(ad)))
+        .filter((t) => !(!serves && /^(?:customer (?:service|support|success|experience)|crm)$/i.test(t) && !has(rest, t)))
         // "DynamoDB for core persistence" is a database, not a trait.
         .filter((t) => !(/^persistence$/i.test(t) && /\b(?:core|data|for|storage) persistence\b/i.test(ad)))
         .map((t) => SAY_SKILL[t.toLowerCase()] || t)

@@ -91,3 +91,15 @@ test('whole CVs: every bullet, under 1,000 words, no mentoring as the one result
     assert.doesNotMatch(sum, /At \w+, (?:mentored|chaired|trained)/); assert.doesNotMatch(sum, /C\+\+/);
   }
 });
+test('nothing is added to the end of your bullet (Fin, live: "..., including machine learning and AI")', () => {
+  const own = /- Chaired the architecture review board .*AWS certification\.$/m;
+  assert.match(base, own);
+  const drafted = titled('Senior Cloud Security Engineer').replace(/through AWS certification\./, 'through AWS certification, including machine learning and AI.').replace(/to client CTOs\./, 'to client CTOs in close collaboration with their teams.');
+  const cv = P.bulletsForThisAd(drafted, read('icsec'), '');
+  assert.match(cv, own); assert.doesNotMatch(cv, /including machine learning and AI|in close collaboration with their teams/);
+  for (const f of ['cv-polish.js', 'website/supabase/functions/_shared/jobscanFit.ts']) assert.doesNotMatch(fs.readFileSync(path.join(ROOT, f), 'utf8'), /'through AWS certification, including|CTOs in close collaboration/);
+});
+test('what the employer sells is not your skill (Fin: "customer service through AI")', () => {
+  const t = P.skillsForThisAd(page('Tools: Python, Terraform, AWS, Docker, CI/CD\nJob skills: Customer service, Observability', PROJECTS.slice(0, 2)), read('icsec'), PROFILE);
+  assert.match(t, /Job skills: Observability$/m);
+});

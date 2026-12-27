@@ -9,7 +9,7 @@ PROFESSIONAL EXPERIENCE
 Meta	Dublin, Ireland
 Software Engineer
 Jan 2023 - Present
-- Mentored 2 junior engineers and an intern who converted to a permanent role, and authored the design documents for cross team changes, including consolidating 3 duplicated services behind one interface.
+- Mentored 2 junior engineers and an intern who converted to a permanent role, and authored the design documents for cross team collaboration on changes, including consolidating 3 duplicated services behind one interface.
 - Built and owned Python and C++ backend services for Meta's ads delivery platform, serving billions of requests daily, and cut response times by running downstream calls in parallel.
 - Delivered AI ranking model enhancements in Python and PyTorch, achieving a significant revenue increase during live testing.
 - Rewrote the internal campaign diagnostics tool in React, TypeScript and GraphQL. It had been slow enough that sales engineers raised tickets rather than use it, and the rewrite cleared most of that queue.
@@ -31,7 +31,7 @@ Apr 2021 - Jul 2022
 - Authored the Terraform modules and Helm charts the client continues to operate, reducing environment provisioning from a multi week request to a single automated pipeline run.
 - Replaced Jenkins with GitHub Actions and ArgoCD in collaboration with 4 delivery teams and introduced Go based deployment tooling, taking the client from a release every 2 weeks to daily deployment.
 - Led the security architecture for a regulated financial services client, covering access control, credential rotation, network segmentation and encryption, and closed all but 3 gaps found in their ISO 27001 pre-audit.
-- Acted as technical lead on 5 pre-sales bids, authoring the architecture sections and presenting proposed solutions to client CTOs in close collaboration with their teams.
+- Acted as technical lead on 5 pre-sales bids, authoring the architecture sections and presenting proposed solutions to client CTOs.
 
 Citi	London, United Kingdom
 Data Analyst

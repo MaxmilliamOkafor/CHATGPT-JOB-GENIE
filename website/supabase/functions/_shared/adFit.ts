@@ -70,9 +70,12 @@ const CLOSER = / Aiming to apply this expertise to the [^\n]*\.\s*$/;
     return lines.slice(1, Math.max(1, si)).map((x) => x.trim()).find((x) => x && !/[@|\u00b7]|\d{4}|https?:|\.com|\+\d/.test(x) && x.length <= 160) || ''; };
   const LEADS_PEOPLE = /\b(?:lead|manager|head|director|principal|staff|chief|vp|president|training|trainer|coach|enablement)\b/i;
   const timesIn = (t, re) => (String(t).match(re) || []).length;
+  /** Words an older rewording added after the end of your bullet, on this CV or
+   *  in a draft from the website: you never said them (Fin, 27 Dec 2026). */
+  const ADDED_ENDING = /(through AWS certification), including machine learning and AI\b|(solutions to client CTOs) in close collaboration with their teams\b/g;
   export function bulletsForThisAd(cv, ad, letter) {
-    const lines = String(cv || '').split('\n');
-    if (!ad || String(ad).length < 200) return storiesFirst(cv, letter);
+    const lines = String(cv || '').replace(ADDED_ENDING, (m0, a, b) => a || b).split('\n');
+    if (!ad || String(ad).length < 200) return storiesFirst(lines.join('\n'), letter);
     const head = headOf(lines), said = notTheJob(ad).yes;
     const areas = FIT_AREAS.map((a) => { const n = timesIn(said, a[0]); return { show: a[1], w: a[2] * (Math.min(8, n) + (n && (a[4] || a[0]).test(head) ? a[3] || 8 : 0)) }; }).filter((a) => a.w >= 1);
     FIT_AREAS.forEach((a) => { a[0].lastIndex = 0; if (a[4]) a[4].lastIndex = 0; });
@@ -122,6 +125,8 @@ const CLOSER = / Aiming to apply this expertise to the [^\n]*\.\s*$/;
     let end = lines.findIndex((x, n) => n > st && isHeading(x.trim())); if (end === -1) end = lines.length;
     const J = notTheJob(ad), rest = lines.slice(0, st).concat(lines.slice(end)).join('\n') + '\n' + String(profileText || '');
     const has = (s, t) => new RegExp('(^|[^A-Za-z0-9])' + esc(t) + '(?![A-Za-z0-9+#])', 'i').test(s);
+    // "Transforming customer service through AI" is what the employer sells.
+    const serves = /\b(?:customer|client|sales|support|success|account|service|solutions?|consultant)\b/i.test(headOf(lines));
     const seen = new Set();
     let left = 0;
     const rows = [];
@@ -133,6 +138,7 @@ const CLOSER = / Aiming to apply this expertise to the [^\n]*\.\s*$/;
         .filter((t) => !(J.no && has(J.no, t) && !has(J.yes, t) && !has(rest, t)))
         // "Embed security by design" is not embeddings; no KPI is asked for.
         .filter((t) => !(/^(?:embeddings?|KPIs?)$/i.test(t) && !has(rest, t) && !/\b(?:embeddings|KPIs?)\b/i.test(ad)))
+        .filter((t) => !(!serves && /^(?:customer (?:service|support|success|experience)|crm)$/i.test(t) && !has(rest, t)))
         // "DynamoDB for core persistence" is a database, not a trait.
         .filter((t) => !(/^persistence$/i.test(t) && /\b(?:core|data|for|storage) persistence\b/i.test(ad)))
         .map((t) => SAY_SKILL[t.toLowerCase()] || t)
