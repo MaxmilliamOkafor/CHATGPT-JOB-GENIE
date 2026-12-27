@@ -43,7 +43,7 @@ const body = [
   extract('_attachedFileNames'), extract('_withoutAttachmentNoise'), extract('_spacedText'),
   extract('_fieldOwnText'), CV_WORDS_SRC, PARSER_BOX_SRC, extract('isParserBox'), MATCH_BOX_SRC, extract('isMatchBox'),
   PICTURE_WORDS_SRC, extract('isPictureBox'),
-  extract('fileFieldKind'), EXTRA_DOCS_SRC, extract('isExtraDocumentsBox'), extract('soleCandidate'),
+  extract('fileFieldKind'), EXTRA_DOCS_SRC, extract('isExtraDocumentsBox'), extract('soleCandidate'), extract('othersBox'),
   extract('isCVField'), extract('isCoverField'),
 ].join('\n');
 

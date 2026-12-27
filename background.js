@@ -12,6 +12,14 @@ try { importScripts('job-key.js', 'followup-resume.js'); } catch (e) {}
 // tailored one (profile-cv.js, 20 Dec 2026). Only this extension's own
 // LinkedIn page script asks, and only for that file.
 try { importScripts('profile-cv.js'); } catch (e) {}
+// Forms are filled from the profile as it is on your account now, not from
+// the copy of the last time the popup was open (27 Dec 2026): read again when
+// this script starts and when the sign-in is renewed, at most every 10 min.
+try {
+  const freshProfile = (renew) => { try { if (globalThis.JGProfileCv) JGProfileCv.refreshSavedProfile({ maxAgeMs: 600000, renew: !!renew }); } catch (e) {} };
+  freshProfile(true);
+  chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.ats_session && c.ats_session.newValue) freshProfile(); });
+} catch (e) {}
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || message.action !== 'JG_PROFILE_CV') return;
   if (sender.id !== chrome.runtime.id) return;

@@ -10,7 +10,7 @@ try { ({ JSDOM } = require('jsdom')); } catch (e) { console.log('SKIP: jsdom not
 const src = fs.readFileSync(path.join(DIR, 'content.js'), 'utf8');
 const grab = (name) => { const i = src.indexOf('  function ' + name + '('); const j = src.indexOf('\n  }\n', i); return src.slice(i, j + 4); };
 const AC_SRC = fs.readFileSync(path.join(DIR, 'application-confirmed.js'), 'utf8');
-const code = [grab('isWorkdayHost'), grab('isWorkdayJobPage'), grab('isWorkdayCreateAccountPage'), grab('isWorkdayMyExperiencePage'), grab('hasUploadFields'),
+const code = [grab('isWorkdayHost'), grab('isWorkdayJobPage'), grab('isWorkdayCreateAccountPage'), grab('isWorkdayMyExperiencePage'), grab('othersBox'), grab('hasUploadFields'),
   src.slice(src.indexOf('  const JOB_ADDRESS = '), src.indexOf('  function looksLikeJobPage()')), grab('looksLikeJobPage')].join('\n') + '\nwindow.__job = looksLikeJobPage();';
 
 function check(url, body) {

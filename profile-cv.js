@@ -47,6 +47,46 @@
     } catch (e) { return null; }
   }
 
+  /**
+   * THE PROFILE THE FORMS ARE FILLED FROM IS THE ONE ON YOUR ACCOUNT
+   * (27 Dec 2026). Page autofill, the Workday job descriptions and the CV
+   * above read the copy in storage (ats_profile), and only opening the popup
+   * renewed it: a line corrected on the website (FLUX Kontext at Solim) kept
+   * going into forms from the old copy, and the old CV file with it.
+   * `renew`: may renew an expired sign-in (it lasts an hour, so it nearly
+   * always has expired when the browser starts). A sign-in the popup renewed
+   * meanwhile is used instead of renewing it again.
+   */
+  let busy = null;
+  function refreshSavedProfile(o) {
+    if (!busy) busy = readProfile(o || {}).catch(() => false).then((r) => { busy = null; return r; });
+    return busy;
+  }
+  async function readProfile({ maxAgeMs = 0, renew = false }) {
+    const st = await get(['ats_session', 'ats_profile', 'jg_profile_at']);
+    let session = st.ats_session;
+    if (!session || !session.access_token || !session.user || !session.user.id) return false;
+    const age = Date.now() - (Number(st.jg_profile_at) || 0);
+    if (st.ats_profile && age >= 0 && age < maxAgeMs) return false;
+    const ask = () => fetch(SUPABASE_URL + '/rest/v1/profiles?user_id=eq.' + encodeURIComponent(session.user.id) + '&select=*',
+      { headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + session.access_token } });
+    let r = await ask();
+    if (r.status === 401 && renew) {
+      const now = async () => { const s = (await get(['ats_session'])).ats_session; return s && s.access_token && s.access_token !== session.access_token ? s : null; };
+      const s = (await now()) || (session.refresh_token && (await refreshed(session))) || (await now());
+      if (s && s.user && s.user.id) { session = s; r = await ask(); }
+    }
+    if (!r.ok) return false;                       // the saved copy stays
+    const row = ((await r.json()) || [])[0];
+    if (!row || !(row.first_name || row.email)) return false;
+    // Your AI keys stay on the server's side, as in the popup's copy.
+    for (const k of Object.keys(row)) if (/api_?key|secret|token|password/i.test(k)) delete row[k];
+    const old = st.ats_profile || {};
+    const same = !old.user_id || old.user_id === row.user_id;
+    await set({ ats_profile: Object.assign({}, same ? old : {}, row), jg_profile_at: Date.now() });
+    return true;
+  }
+
   function toBase64(buf) {
     const bytes = new Uint8Array(buf); let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
@@ -55,6 +95,7 @@
 
   /** { ok, name, mime, base64, path, from } or { ok:false, reason }. */
   async function getProfileCv() {
+    await refreshSavedProfile({ maxAgeMs: 60000, renew: true });
     const st = await get(['ats_session', 'ats_profile', 'jg_profile_cv']);
     let session = st.ats_session;
     const prof = st.ats_profile || {};
@@ -95,6 +136,6 @@
     }
   }
 
-  root.JGProfileCv = { getProfileCv, sameName };
+  root.JGProfileCv = { getProfileCv, refreshSavedProfile, sameName };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.JGProfileCv;
 })(typeof self !== 'undefined' ? self : globalThis);

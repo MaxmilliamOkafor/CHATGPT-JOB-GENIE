@@ -31,7 +31,7 @@ const file = (bytes, type) => ({ ok: true, status: 200, headers: { get: () => ty
     assert.strictEqual(Buffer.from(r.base64, 'base64').toString(), '%PDF-1.4 x');
     assert.strictEqual(store.jg_profile_cv.path, 'u1/9.pdf');
     const r2 = await P.getProfileCv();
-    assert.strictEqual(r2.from, 'cache'); assert.strictEqual(calls.length, 1, 'downloaded twice');
+    assert.strictEqual(r2.from, 'cache'); assert.strictEqual(calls.filter((c) => /storage\/v1/.test(c.url)).length, 1, 'downloaded twice');
   });
   await t('a new upload on the website replaces the kept copy', async () => {
     const store = { ats_session: { access_token: 'A', user: { id: 'u1' } }, ats_profile: { cv_file_path: 'u1/10.pdf', cv_file_name: 'New_CV.pdf' },

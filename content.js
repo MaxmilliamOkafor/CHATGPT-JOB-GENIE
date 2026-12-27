@@ -2397,7 +2397,7 @@ var JD_MAX_CHARS = 20000;
   }
   function soleCandidate(kind) {
     const inputs = Array.from(document.querySelectorAll('input[type="file"]'))
-      .filter((i) => !isMatchBox(i) && !i.disabled && i.getAttribute('data-ats-tailor-disabled') !== '1' && !isPictureBox(i));
+      .filter((i) => !othersBox(i) && !isMatchBox(i) && !i.disabled && i.getAttribute('data-ats-tailor-disabled') !== '1' && !isPictureBox(i));
     if (!inputs.length) return null;
     const kinds = inputs.map(fileFieldKind);
     if (kinds.indexOf(kind) !== -1) return null;        // a real match exists; use it
@@ -2453,8 +2453,13 @@ var JD_MAX_CHARS = 20000;
     return false;
   }
 
+  // ANOTHER TOOL'S OWN UPLOAD BOX IS NOT THE EMPLOYER'S (27 Dec 2026).
+  // Jobright keeps its "add a CV" box in the page: this loop put each job's
+  // tailored CV in it, Jobright saved all 38 as CVs of yours and used the
+  // last one (another job's, old wording) for the next forms.
+  function othersBox(el) { try { const A = window.JobGenieAttachments; return !!(A && A.isForeignUi && A.isForeignUi(el)); } catch (e) { return false; } }
   function isCVField(input) {
-    if (isMatchBox(input)) return false;
+    if (othersBox(input) || isMatchBox(input)) return false;
     if (isParserBox(input) && Array.from(document.querySelectorAll('input[type="file"]'))
       .some((other) => other !== input && !isParserBox(other) && fileFieldKind(other) === 'cv')) return false;
     if (fileFieldKind(input) === 'cv') return true;
@@ -2500,14 +2505,14 @@ var JD_MAX_CHARS = 20000;
   }
 
   function isCoverField(input) {
-    if (isMatchBox(input)) return false;
+    if (othersBox(input) || isMatchBox(input)) return false;
     if (fileFieldKind(input) === 'cover') return true;
     return soleCandidate('cover') === input;
   }
 
   function hasUploadFields() {
     // Check for file inputs
-    const fileInputs = document.querySelectorAll('input[type="file"]');
+    const fileInputs = Array.from(document.querySelectorAll('input[type="file"]')).filter((i) => !othersBox(i));
     if (fileInputs.length > 0) return true;
     
     // Check for Greenhouse-style upload buttons
@@ -2851,7 +2856,7 @@ var JD_MAX_CHARS = 20000;
     
     // STEP 2: Make any hidden file inputs visible and accessible
     document.querySelectorAll('input[type="file"]').forEach(input => {
-      if (input.offsetParent === null) {
+      if (input.offsetParent === null && !othersBox(input)) {
         input.style.cssText = 'display:block !important; visibility:visible !important; opacity:1 !important; position:relative !important;';
       }
     });
@@ -4049,7 +4054,7 @@ var JD_MAX_CHARS = 20000;
     // A hidden input still accepts a DataTransfer write, but its own
     // scope reads as empty to the confirmation check, so unhide it.
     Array.from(document.querySelectorAll('input[type="file"]')).filter(notForeignUi).forEach((input) => {
-      if (input.offsetParent === null) {
+      if (input.offsetParent === null && !othersBox(input)) {
         input.style.cssText = 'display:block !important; visibility:visible !important; opacity:1 !important; position:relative !important;';
       }
     });
