@@ -142,6 +142,9 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
     ['Agile delivery', /\bagile\b|\bscrum\b/gi, /\bagile\b|\bscrum\b/i],
     ['mentoring engineers', /mentor\w*|coaching/gi, /mentored \d* ?(?:junior )?engineers?/i],
   ];
+  // "Go" is the language only where the ad writes it as one: "Go-to-market",
+  // "go above and beyond" and "press go" are not it.
+  const GO_NAMED = /\b[Gg][Oo][Ll][Aa][Nn][Gg]\b|(?:[,/(&+•|:]|^\s*-|\b(?:and|or|in|with|using|like|as|of|both|preferably))\s*\bG[oO]\b(?!\s*[-/]?\s*(?:[Tt][Oo]|[Ll][Ii][Vv][Ee]|[Nn][Oo]|[Aa]bove|[Bb]eyond|[Tt]hrough|[Oo]ut|[Hh]ome|[Aa]head|[Ff]orward|[Mm]arket|the extra)\b)|\bG[oO]\b(?!\s*[-/]?\s*(?:[Tt][Oo]|[Ll][Ii][Vv][Ee]|[Nn][Oo]|[Aa]bove|[Bb]eyond|[Tt]hrough|[Oo]ut|[Hh]ome|[Aa]head|[Ff]orward|[Mm]arket|the extra)\b)(?=\s*[,/)&+;|]|-based\b|\s+(?:and|or)\s+[A-Z]|\s+(?:services?|micro-?services?|developers?|engineers?|programming|language|experience|code(?:base)?|back-?end|modules?|\d))|[,/(]\s*go\s*[,/)]|\bin go\b(?!\s*[-/]?\s*(?:[Tt][Oo]|[Ll][Ii][Vv][Ee]|[Nn][Oo]|[Aa]bove|[Bb]eyond|[Tt]hrough|[Oo]ut|[Hh]ome|[Aa]head|[Ff]orward|[Mm]arket|the extra)\b)|^\s*G[oO]\s*$/m;
   const SUM_LANG = /^(?:Python|Java|Go|Golang|SQL|C|C\+\+|C#|TypeScript|JavaScript|Scala|Kotlin|Ruby|Rust|PHP|Swift|R|Bash|Perl|MATLAB|Dart|Elixir)$/;
   const SUM_NOT_TOOL = /^(?:agile.*|scrum|saas|paas|iaas|rest(?:ful)?(?: apis?)?|apis?|etl|elt|nlp|ci\/cd|micro-?services|cloud.*|public cloud|ai\b.*|ml|machine learning|deep learning|llms?.*|crm|html|css|.*\b(?:skills?|systems?|infrastructure|structures|patterns|algorithms|management|communication|development|security|analysis|analytics|design|testing|automation|orchestration|success|services?|networking|engineering|monitoring|modell?ing|visuali[sz]ation|warehousing|delivery|reporting))$/i;
   const listAnd = (x) => (x.length > 1 && x.some((t) => / and /.test(t)) ? x.slice(0, -1).join(', ') + ', and ' + x[x.length - 1] : x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0] || '');
@@ -182,7 +185,12 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
     });
     const at = (s, w) => { const m = new RegExp('(^|[^A-Za-z0-9])' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![A-Za-z0-9+#])', /^(?:Go|R|C|Rust|Swift|Dart)$/.test(w) ? '' : 'i').exec(s); return m ? m.index : -1; };
     const mine = items.filter((t) => !o.profileText || at(bul, t) !== -1 || at(o.profileText, t) !== -1);
-    const order = (x) => x.map((t) => [t, at(ad, t)]).filter((p) => p[1] !== -1).sort((p, q) => p[1] - q[1]).map((p) => p[0]);
+    // Go is one piece of deployment tooling on this CV: named here only when
+    // the ad asks for it, never to fill the row (Toast, DOCOsoft and Zinc,
+    // 27 Dec 2026).
+    const isGo = (t) => /^go(?:lang)?$/i.test(t);
+    const inAd = (t) => (isGo(t) ? ad.search(GO_NAMED) : at(ad, t));
+    const order = (x) => x.map((t) => [t, inAd(t)]).filter((p) => p[1] !== -1).sort((p, q) => p[1] - q[1]).map((p) => p[0]);
     // "Skilled in" is for what your bullets show: the ad's own first, then
     // your others, so it is never one word long. What only your profile
     // names stays in Skills.
@@ -190,9 +198,9 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
     let part = '';
     const work = lines.filter((x) => { if (isHeading(x.trim())) { part = x.trim(); return false; } return /EXPERIENCE|EMPLOYMENT|PROJECTS?/i.test(part); }).join('\n');
     const shown = (t) => at(work, t) !== -1 || (/^Kubernetes$/i.test(t) && /\b(?:EKS|AKS|GKE)\b/.test(work));
-    const pick = (x, min, max) => { const y = order(x.filter(shown)).slice(0, max); for (const t of x) if (y.length < min && y.indexOf(t) === -1 && shown(t)) y.push(t); return y; };
+    const pick = (x, min, max) => { const y = order(x.filter(shown)).slice(0, max); for (const t of x) if (y.length < min && y.indexOf(t) === -1 && !isGo(t) && shown(t)) y.push(t); return y; };
     const isTool = (t) => !SUM_LANG.test(t) && /^[A-Za-z]/.test(t) && /[A-Z]/.test(t) && t.split(' ').length <= 3 && !SUM_NOT_TOOL.test(t);
-    const codeAd = mine.some((t) => SUM_LANG.test(t) && at(ad, t) !== -1) || /\b(?:software|developer|programming|coding|back-?end|front-?end)\b/i.test(ad);
+    const codeAd = mine.some((t) => SUM_LANG.test(t) && inAd(t) !== -1) || /\b(?:software|developer|programming|coding|back-?end|front-?end)\b/i.test(ad);
     const langs = pick(mine.filter((t) => SUM_LANG.test(t)), !codeAd ? 0 : /\b(?:data|analyst|analytics|BI|reporting)\b/i.test(head) ? 2 : 3, 5);
     const tools = pick(mine.filter(isTool), 3, 6);
     // Up to six tools, never a minimum that hides a valid evidence summary.
