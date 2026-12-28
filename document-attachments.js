@@ -186,6 +186,35 @@
     for (const type of ['input', 'change']) input.dispatchEvent(new doc.defaultView.Event(type, { bubbles: true, composed: true }));
   }
 
+  // A FILE THE FORM REFUSED IS NOT ATTACHED (Fin on Greenhouse, 28 Dec 2026,
+  // live): the CV went in before the page had loaded its uploader. The box kept
+  // the file, the form said "Resume/CV is required. Cannot read properties of
+  // undefined (reading 'uploadFile')", and the CV counted as attached. The same
+  // file is offered again, at most six times.
+  function refused(input) {
+    if (!(input && input.files && input.files.length)) return false;
+    const box = input.closest && input.closest('.file-upload, [role="group"], fieldset, .field, .field-wrapper');
+    if (!box) return false;
+    // More than one upload in the box: whose complaint it is cannot be told.
+    if (box.querySelectorAll('input[type="file"]').length > 1) return false;
+    if (String(box.textContent || '').includes(input.files[0].name)) return false;
+    const said = Array.from(box.querySelectorAll('[role="alert"], [id$="-error"], [class*="--error"], .field-error, .error-message')).filter((e) => !/label/i.test(e.className || '')).map((e) => e.textContent || '').join(' ');
+    return /is required|cannot read|undefined|try again|failed|went wrong|could ?n.t (?:be )?upload/i.test(said);
+  }
+  const resent = new WeakMap();
+  function resendRefused(doc) {
+    let n = 0;
+    for (const input of deepFileInputs(doc)) {
+      if (input.dataset.jgAttachOk !== '1' || input.disabled || !refused(input)) continue;
+      const times = resent.get(input) || 0;
+      if (times >= 6) continue;
+      resent.set(input, times + 1);
+      for (const type of ['input', 'change']) input.dispatchEvent(new doc.defaultView.Event(type, { bubbles: true, composed: true }));
+      n++;
+    }
+    return n;
+  }
+
   // WHAT THIS FIELD WILL TAKE, IN THE ORDER WE WOULD RATHER SEND IT.
   //
   // The caller's file first. A tailored document goes as a PDF and only
@@ -439,6 +468,6 @@
     }
     return last || { success: false, message: 'Upload did not confirm the new file. Check the employer form.' };
   }
-  global.JobGenieAttachments = { replace, deepFileInputs, outerKind, declineResumeParsing, isForeignUi, sameFile, fieldScope, accepts, removalControl, pickTarget, chooseFile };
+  global.JobGenieAttachments = { replace, refused, resendRefused, deepFileInputs, outerKind, declineResumeParsing, isForeignUi, sameFile, fieldScope, accepts, removalControl, pickTarget, chooseFile };
   if (typeof module !== 'undefined') module.exports = global.JobGenieAttachments;
 })(typeof window === 'undefined' ? globalThis : window);

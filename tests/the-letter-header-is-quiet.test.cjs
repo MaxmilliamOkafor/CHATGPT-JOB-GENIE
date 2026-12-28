@@ -27,7 +27,7 @@ test('a letter with only a name on top gets the contact details from the profile
 });
 test('an old P:/E: header and its date are read, and today is written once', () => {
   const { pdf } = go('Jane Doe\nP: +353 87 123 4567\nE: jane@example.com\n8 December 2026' + body);
-  assert.ok(at(pdf, 'jane@example.com')); assert.ok(!/8 December 2026/.test(pdf)); assert.ok(!/\((?:P|E):/.test(pdf));
+  assert.ok(at(pdf, 'jane@example.com')); assert.ok(!/\b8 December 2026/.test(pdf)); assert.ok(!/\((?:P|E):/.test(pdf));
 });
 test('words lost from the letter itself are still caught', () => {
   assert.ok(B.check(F.buildLetter('Jane Doe\n\nDear team,\n\nShort.', {}), { kind: 'cover', source: full }).problems.some((p) => p.code === 'words'));

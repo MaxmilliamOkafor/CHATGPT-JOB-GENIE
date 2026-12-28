@@ -4168,6 +4168,8 @@ var JD_MAX_CHARS = 20000;
     || Date.now() - tailorStartingAt < STARTING_MS
     || Date.now() - (window.__jgPopupBusy || 0) < 15000;
   setInterval(() => { if (window.JGLazy) window.JGLazy.working(jgBusyNow()); }, 500);
+  // A CV or letter the form refused because its uploader was not ready is sent again.
+  setInterval(() => { try { const A = window.JobGenieAttachments; const n = A && A.resendRefused ? A.resendRefused(document) : 0; if (n) console.log('[ATS Tailor] The form had refused ' + n + ' file(s): sent again'); } catch (e) {} }, 2500);
 
   async function lazySafe_attachPreparedDocuments() {
     attachBusy++;
