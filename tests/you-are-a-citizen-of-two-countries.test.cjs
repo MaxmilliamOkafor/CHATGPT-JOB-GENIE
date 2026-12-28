@@ -25,5 +25,8 @@ eq('a list of nationalities: Irish', A.chooseOption('Nationality', ['American', 
 eq('second citizenship: United States', A.answerFor('Second citizenship', two, {}), 'United States');
 eq('visa status names both', A.answerFor('What is your current visa status?', two, {}), 'EU and US citizen: free to work in the EU, the UK and the US. No visa sponsorship needed there.');
 eq('visa status, one citizenship: unchanged', A.answerFor('What is your current visa status?', base, {}), 'EU citizen: free to work in the EU and the UK. No visa sponsorship needed there.');
+const ST = ['No answer', 'U.S. Citizen/Permanent Resident', 'I have an ongoing application for a permit', 'Irish citizen'], status = (_jobLocation) => { const P = Object.assign({}, two, { _jobLocation }), q = 'What is your work authorization status?'; return A.chooseOption(q, ST, P, A.answerFor(q, P, {})); };
+for (const at of ['Dublin, Ireland', 'London, United Kingdom', 'Berlin, Germany']) eq('status list, ' + at + ': Irish citizen', status(at), 'Irish citizen');
+eq('status list, a US job: US citizen', status('New York, United States'), ST[1]);
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
 process.exit(FAIL ? 1 : 0);

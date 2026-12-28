@@ -3742,7 +3742,15 @@
       }
       if (!authorised) return _pick(opts, [(t) => NEGATIVE.test(t) && /authori[sz]|eligib|right|permit|sponsor|visa/.test(t), (t) => /^no\b/.test(t), (t) => /\b(?:seeking|require|need)\b.*\b(?:authori[sz]ation|sponsorship|visa|permit)\b/.test(t)]);
       const positive = (t) => !NEGATIVE.test(t.replace(/\bno (sponsorship|visa)\b/g, '')) || /^yes\b/.test(t);
+      // "U.S. Citizen" and "Irish citizen" on one list: the one that lets you
+      // work where the job is, not the first (28 Dec 2026).
+      const gives = (t) => (/citizen|national|passport/.test(t) && _citizenshipCodes({ citizenship: (t.match(/([a-z]+) (?:citizen|national|passport)\b/) || [])[1] || '' })[0]) || (/citizen/.test(t) && countryInQuestion(t)) || '';
+      const EU = (c) => _EEA.indexOf(c) !== -1;
       return _pick(opts, [
+        ...[jobCountry(P._jobLocation || ''), iso].filter(Boolean).flatMap((at) => [
+          (t) => positive(t) && gives(t) === at && citizen.indexOf(at) !== -1,
+          (t) => positive(t) && citizen.indexOf(gives(t)) !== -1 && ((EU(at) && EU(gives(t))) || (at === 'GB' && gives(t) === 'IE')),
+        ]),
         (t) => byNationality && positive(t) && /nationality|citizen|national of|passport|by birth|eu\/eea|eea|european union/.test(t),
         (t) => byNationality && positive(t) && /authori[sz]ed|eligible|right to work|entitled|permitted/.test(t) && !/permit|visa|stamp|residence card|green card|sponsor/.test(t),
         (t) => !byNationality && positive(t) && /permit|visa|stamp|residence|green card|permanent resident/.test(t),
