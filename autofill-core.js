@@ -651,6 +651,21 @@
     INDIAN: 'IN', SINGAPOREAN: 'SG', 'NEW ZEALANDER': 'NZ',
   };
 
+  // The countries you are a citizen of, named one by one. "EU Citizen" names
+  // none: it gives the right to work across the EEA, not 30 nationalities.
+  // Empty = the profile does not say, and nothing is claimed from it.
+  function _nations(p) {
+    const P = p || {};
+    const out = [];
+    for (const v of [P.citizenships, P.nationality, P.citizenship, P.additional_citizenship, P.second_citizenship, P.dual_citizenship]) {
+      if (!v || v === true) continue;
+      const codes = _citizenshipCodes({ citizenships: v });
+      if (codes.length >= _EEA.length) continue;
+      for (const c of codes) if (out.indexOf(c) === -1) out.push(c);
+    }
+    return Array.isArray(P.citizenships) && P.citizenships.length ? out : [];
+  }
+
   function _citizenshipCodes(p) {
     const P = p || {};
     const raw = [];
@@ -805,7 +820,8 @@
     const others = codes.filter((c) => !_EEA.includes(c)).map((c) => ISO2_NAMES[c] || c);
     if (allEea) {
       const lead = homeName && !/^(?:eu|eea)$/i.test(homeName) ? homeName + ' and all EU/EEA member states' : 'All EU/EEA member states';
-      return lead + (others.length ? ', plus ' + others.join(', ') : '') + ' (EU citizen)';
+      const us = _nations(P).indexOf('US') !== -1;
+      return lead + (others.length ? ', plus ' + others.join(', ') : '') + (us ? ' (EU and US citizen)' : ' (EU citizen)');
     }
     return codes.map((c) => ISO2_NAMES[c] || c).join(', ');
   }
@@ -1099,6 +1115,9 @@
     out.ethnicity = DEFAULTS.ethnicity;
     take('drivers_license', p.driving_license, p.drivingLicense, p.drivers_licence);
     take('sponsorship_required', p.visa_required, p.visaRequired);
+    // Every citizenship you hold, by country (28 Dec 2026). The one-line
+    // `citizenship` still words letters and CVs; this list answers forms.
+    take('citizenships', p.learned_preferences && p.learned_preferences.citizenships);
     take('years', p.total_experience, p.totalExperience, p.years_experience);
     take('school', _firstOf(p.education, ['school', 'institution', 'university', 'college', 'name']));
     take('university', out.school);
@@ -1119,6 +1138,19 @@
     if (out.currently_employed === undefined && _stillEmployed(exp)) out.currently_employed = true;
     _adapted.set(p, out);
     return out;
+  }
+
+  /* An employer under every name a form uses (28 Dec 2026): "Citigroup Inc" on the CV was
+     compared letter for letter, so "Have you ever worked for Citi?" came out No. */
+  function employerNames(company) {
+    const n = String(company || '').toLowerCase().replace(/[^a-z0-9&]+/g, ' ').replace(/\b(incorporated|inc|ltd|limited|llc|plc|gmbh|corp|corporation|co|company|group|holdings?|the)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const same = [['citi', 'citigroup', 'citibank'], ['meta', 'meta platforms', 'facebook']].find((g) => g.includes(n));
+    return !n ? [] : same || [n];
+  }
+  // The same employer, as whole words: "Citi" is not "Citizens Bank".
+  function sameEmployer(a, b) {
+    const x = employerNames(a), y = employerNames(b);
+    return x.some((m) => y.some((n) => (m + ' ').indexOf(n + ' ') === 0 || (n + ' ').indexOf(m + ' ') === 0));
   }
 
   // Everything the profile says you have worked with, lower-cased.
@@ -1357,12 +1389,19 @@
         // nationality; an EU one reads "EU citizen".
         const country = Object.keys(ISO2_NAMES).some((k) => String(ISO2_NAMES[k]).toLowerCase() === cit.toLowerCase());
         const nice = country && eu ? 'EU' : cit.charAt(0).toUpperCase() + cit.slice(1);
+        if (eu && uk && _nations(P).indexOf('US') !== -1) return 'EU and US citizen: free to work in the EU, the UK and the US. No visa sponsorship needed there.';
         return nice + ' citizen' + (eu ? ': free to work in the EU' + (uk ? ' and the UK' : '') : '') + '. No visa sponsorship needed' + (eu ? ' there.' : '.');
       }
     }
     if (/sponsor|authoriz|authoris|right to work|eligible to work|relocat|willing to move/.test(l) && !_FREE_ELIGIBILITY.test(l)) {
       const screened = yesNoFor(raw, P);
       if (screened) return screened;
+    }
+    // "Are you a U.S. citizen or permanent resident?", "Do you hold Irish
+    // citizenship?": yes or no, from the countries you are a citizen of.
+    if (/^(?:are|do) you\b/i.test(raw.trim()) && /\b(?:citizen|national|nationality|citizenship|person|passport)\b/.test(l) && _nations(P).length) {
+      const mine = yesNoFor(raw, P);
+      if (mine) return mine;
     }
 
     // --- identity ----------------------------------------------------
@@ -1465,7 +1504,15 @@
     // for Oracle only (oracle_postal_code) is the fallback; no fixed code.
     if (/zip|postal|eircode|post.?code/.test(l) && typeof location !== 'undefined' && (/(^|\.)oraclecloud\.com$/i.test(location.hostname || '') || /^\/hcmUI\/CandidateExperience\//i.test(location.pathname || ''))) return P.postal_code || P.zip || P.oracle_postal_code || '';
     if (/zip|postal|eircode|post.?code/.test(l)) return P.postal_code || P.zip || '';
-    if (/nationality|citizenship/.test(l)) return P.nationality || P.citizenship || '';
+    if (/nationality|citizenship/.test(l)) {
+      const mine = _nations(P);
+      if (mine.length) {
+        // Which one came first is not in the profile.
+        if (/\bfirst\b.*\b(?:obtain|acquire|receive)|\b(?:obtain|acquire|receive)\w*\b.*\bfirst\b/.test(l)) return '';
+        return ISO2_NAMES[/\b(?:second|secondary|additional|other|dual|2)\b/.test(l) ? mine[1] : mine[0]] || '';
+      }
+      return P.nationality || P.citizenship || '';
+    }
     // "Please choose the country in which you are located" on a US role
     // (GitLab, 6 Nov): United States, when the profile says you can work
     // there. Residence, citizenship and nationality still get your own.
@@ -2574,6 +2621,7 @@
     // a US citizen or hold a green card.
     if (/\bus citizen|\bu s citizen|united states citizen|citizen of the united states|green card|1324b|protected (?:person|individual)/.test(l)
         && /citizen|green card|permanent resident/.test(l) && !/\b(?:cuba|iran|north korea|syria)\b/.test(l)) {
+      if (_nations(P).indexOf('US') !== -1) return 'Yes';
       const mine = _norm([P.citizenship, P.nationality, P.green_card, P.us_status].filter(Boolean).join(' '));
       if (/\b(?:us|u s|usa|united states|american|green card|permanent resident)\b/.test(mine)) return 'Yes';
       return P.citizenship || P.nationality ? 'No' : '';
@@ -2611,7 +2659,20 @@
     // from the citizenship on your profile, and never guessed without one.
     {
       const m = l.match(/\bare you (?:currently )?an? ((?:[a-z]+ ){1,3})citizen\b(.*)$/);
-      const c = m && !/\b(?:dual|senior|eu|eea|european)\b/.test(m[1]) ? countryInQuestion(m[1]) : '';
+      let c = m && !/\b(?:dual|senior|eu|eea|european)\b/.test(m[1]) ? countryInQuestion(m[1]) : '';
+      // "Are you an Irish citizen?", "Are you a citizen of France?": from the
+      // countries you are a citizen of, never from the whole EU.
+      const own = _nations(P);
+      if (own.length) {
+        if (/^are you (?:currently )?(?:considered )?an? (?:us|u s|united states) person\b/.test(l) && own.indexOf('US') !== -1) return 'Yes';
+        const of = l.match(/^are you (?:currently )?(?:an? )?(?:citizen|national) of (?:the )?((?:[a-z]+ ?){1,3})$/)
+          || l.match(/^do you (?:currently )?(?:hold|have) (?:an? )?((?:[a-z]+ ){1,3})(?:citizenship|nationality|passport)$/);
+        const asked = (m && !/\b(?:dual|senior|eu|eea|european)\b/.test(m[1]) && _citizenshipCodes({ citizenship: m[1] })[0]) || c || (of && (_citizenshipCodes({ citizenship: of[1] })[0] || countryInQuestion(of[1]))) || '';
+        if (asked && asked !== 'EU') {
+          if (own.indexOf(asked) !== -1) return 'Yes';
+          return m && /\bor\b/.test(m[2]) ? '' : 'No';
+        }
+      }
       const codes = c ? _citizenshipCodes(P) : [];
       if (codes.length) {
         if (codes.indexOf(c) !== -1) return 'Yes';
@@ -2639,7 +2700,7 @@
       const m = String(question).match(/^\s*(?:do you (?:currently |presently )?work (?:for|at)|are you (?:currently |presently )?an? (?:current )?employee of)\s+([A-Z][\w&.-]*)/);
       const co = m ? _norm(m[1]) : '';
       const exp = P.professional_experience || P.professionalExperience || [];
-      if (co && _norm(P._company || '').indexOf(co) === 0 && Array.isArray(exp) && exp.length) return exp.some((j) => _norm((j && (j.company || j.employer)) || '').indexOf(co) === 0) ? 'Yes' : 'No';
+      if (co && _norm(P._company || '').indexOf(co) === 0 && Array.isArray(exp) && exp.length) return exp.some((j) => sameEmployer((j && (j.company || j.employer)) || '', co)) ? 'Yes' : 'No';
     }
     // Where you LIVE, asked together with the commute: "Are you located in
     // the tri-state area and able to commute into the NYC office?" was Yes
@@ -2688,14 +2749,14 @@
       if (st) return st;
       const co = _norm(P._company || '');
       const exp = P.professional_experience || P.professionalExperience || [];
-      return co && Array.isArray(exp) && exp.some((j) => _norm((j && (j.company || j.employer)) || '').indexOf(co) !== -1) ? 'Yes' : 'No';
+      return co && Array.isArray(exp) && exp.some((j) => sameEmployer((j && (j.company || j.employer)) || '', co) || _norm((j && (j.company || j.employer)) || '').indexOf(co) !== -1) ? 'Yes' : 'No';
     }
     // "Are you also a citizen of another country?", "...of more than one
     // country?", "Do you hold dual citizenship?" (NGC on Workday, 9 Dec
     // 2026: left empty). No, unless the profile names a second one.
     if (/\bcitizen(?:ship)? of (?:another|any other|more than one|other|a second|multiple)\b|\b(?:dual|second|additional|multiple|other) (?:citizenship|nationality|citizen|national)\b/.test(l)) {
       const extra = P.additional_citizenship || P.second_citizenship || P.dual_citizenship || '';
-      return extra && !/^(?:no|none|n\/?a|false)$/i.test(String(extra)) ? 'Yes' : 'No';
+      return _nations(P).length > 1 || (extra && !/^(?:no|none|n\/?a|false)$/i.test(String(extra))) ? 'Yes' : 'No';
     }
     // "The range for this role is $150,000 - $190,000. Is that acceptable?"
     // Yes: your answer sits at the bottom of that range (8 Dec 2026).
@@ -2949,7 +3010,7 @@
       const named = (question.match(/\b(?:by|for|at|with|within)\s+([A-Z][\w&.-]*(?:\s[A-Z][\w&.-]*){0,3})/) || [])[1] || '';
       const employer = _norm(named || P._company || '');
       if (!employer || !Array.isArray(exp) || !exp.length) return '';
-      const had = exp.some((j) => { const c = _norm(j && (j.company || j.employer || j.organisation || j.organization) || ''); return c && (c === employer || c.indexOf(employer) === 0 || employer.indexOf(c) === 0); });
+      const had = exp.some((j) => sameEmployer(j && (j.company || j.employer || j.organisation || j.organization) || '', employer));
       return had ? 'Yes' : 'No';
     }
     // "Do you have any relatives (1) or persons in any other Covered
@@ -3519,13 +3580,13 @@
     // EXPORT CONTROL FOLLOW-UPS (Fin, 13 Dec): "Do you hold an ADDITIONAL
     // citizenship ... that is NOT Iran, Cuba...?" and "In which country did
     // you obtain citizenship first?" offering N/A, Iran..., The additional
-    // country. Not a national of any of them and no second citizenship: N/A,
-    // as the form asks of everyone who answered No above.
+    // country. Not a national of any of them: N/A, however many citizenships
+    // you hold. The form's own note says "If you answered No to above
+    // question(s), choose N/A here" (28 Dec 2026).
     if (/\b(?:iran|cuba|north korea|syria)\b/.test(q + ' ' + _lower(opts.join(' '))) && /citizen|national|residen/.test(q) && /\b(?:additional|which country|what country|first)\b/.test(q)) {
       const mine = _lower([P.citizenship, P.nationality, P.country].filter(Boolean).join(' '));
-      const extra = P.additional_citizenship || P.second_citizenship || P.dual_citizenship || '';
       const na = opts.find((t) => /^\s*(?:n\/?a|not applicable)\b/i.test(t));
-      if (na && !/\b(?:iran|cuba|north korea|syria)/.test(mine) && (!extra || /^(?:no|none|n\/?a|false)$/i.test(String(extra)))) return na;
+      if (na && !/\b(?:iran|cuba|north korea|syria)/.test(mine) && !_nations(P).some((c) => /^(?:IR|CU|KP|SY)$/.test(c))) return na;
     }
     // Do you live there, or would you move? Both are on offer: your home and
     // your relocation answer decide, never a bare Yes.
@@ -3856,6 +3917,9 @@
       const code = _toIso(wanted);
       const hit = opts.find((t) => _toIso(t) === code || _toIso(t.replace(/^republic of /i, '').replace(/\s*\(.*\)$/, '')) === code);
       if (hit) return hit;
+      // "Irish" for Ireland, in a list of nationalities.
+      const nat = /nationality|citizenship/.test(q) && code ? opts.find((t) => { const c = _citizenshipCodes({ citizenship: t }); return c.length === 1 && c[0] === code; }) : '';
+      if (nat) return nat;
     }
 
     // The same answer in more words: the one option that shares most of them.
@@ -5244,7 +5308,7 @@
   global.AutofillCore = {
     __jg: true,
     labelFor, optionTextFor, questionFor, answerFor, yesNoFor, isYesNoOptions, fillContainer, tidyParsedHistory, loadProfile, isToggleOn, DEFAULT_ON,
-    authorisedCountries, countryInQuestion, jobCountry, authorisedForQuestion, _citizenshipCodes, deepQueryAll, isForeignUi, isTrapField,
+    authorisedCountries, countryInQuestion, jobCountry, authorisedForQuestion, _citizenshipCodes, _nations, sameEmployer, deepQueryAll, isForeignUi, isTrapField,
     normaliseProfile, employerInFull, _fieldOfStudy, _degreeLevel,
     setValue, valueFitsField, fillSelect, fillRadioGroup, fillCustomDropdown, chooseOption, HOW_HEARD, _fieldFallbacks, _FIELD_Q,
     payAnswer: (question, p) => payAnswer(question, p), pay: (question, p) => _PAY.forQuestion(question, normaliseProfile(p || {})), payRangeOk: (question, p) => _PAY.rangeOk(question, normaliseProfile(p || {})), localCurrency: (place) => _PAY.localCurrency(place),

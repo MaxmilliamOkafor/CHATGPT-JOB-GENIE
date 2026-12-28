@@ -926,6 +926,8 @@
   const ISO_NAME = { IE: 'Ireland', GB: 'United Kingdom', UK: 'United Kingdom', US: 'United States', DE: 'Germany', FR: 'France', NL: 'Netherlands', ES: 'Spain', IT: 'Italy', PT: 'Portugal', BE: 'Belgium', PL: 'Poland', SE: 'Sweden', DK: 'Denmark', FI: 'Finland', AT: 'Austria', CA: 'Canada', NG: 'Nigeria', IN: 'India' };
   function citizenshipCountry(P) {
     P = P || {};
+    const listed = P.citizenships || (P.learned_preferences && P.learned_preferences.citizenships);
+    if (listed && listed.length) P = Object.assign({}, P, { citizenship: '', citizenships: listed });
     const stated = [P.citizenship, P.citizenships, P.nationality, P.nationalities, P.citizenship_status, P.citizenshipStatus].flat().filter((v) => typeof v === 'string' && v.trim());
     for (const v of stated) {
       for (const piece of v.split(/[,/;]|\band\b|\bor\b/i)) {
@@ -949,8 +951,11 @@
     const list = (options || []).map((o) => String(o || '').trim());
     const perCountry = list.filter((o) => /\([^()]+\)\s*$/.test(o)).length;
     if (list.length && perCountry < 2) return '';
-    const country = citizenshipCountry(P);
+    let country = citizenshipCountry(P);
     if (!country) return '';
+    // A second citizenship, when the list has no line for the first.
+    const all = P && (P.citizenships || (P.learned_preferences && P.learned_preferences.citizenships));
+    if (list.length && Array.isArray(all)) country = all.find((c) => list.some((o) => o.toLowerCase().endsWith('(' + String(c).toLowerCase() + ')'))) || country;
     const esc = country.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const mine = list.filter((o) => new RegExp('\\(' + esc + '\\)\\s*$', 'i').test(o) && /citizen|national/i.test(o) && !/^(?:non|not|no)\b|\bnon[- ]/i.test(o));
     const plain = mine.find((o) => /^(?:citizen|national)\s*\(/i.test(o));
