@@ -693,7 +693,8 @@
         const adjective = _NATIONALITY_ADJECTIVES[upper];
         if (adjective) { out.push(adjective); continue; }
         const iso = _toIso(token);
-        if (ISO2_NAMES[iso]) out.push(iso);
+        // "UK citizen" and "British" are the same country (28 Dec 2026).
+        if (ISO2_NAMES[iso]) out.push(iso === 'UK' ? 'GB' : iso);
       }
     }
     return out;
@@ -820,8 +821,8 @@
     const others = codes.filter((c) => !_EEA.includes(c)).map((c) => ISO2_NAMES[c] || c);
     if (allEea) {
       const lead = homeName && !/^(?:eu|eea)$/i.test(homeName) ? homeName + ' and all EU/EEA member states' : 'All EU/EEA member states';
-      const us = _nations(P).indexOf('US') !== -1;
-      return lead + (others.length ? ', plus ' + others.join(', ') : '') + (us ? ' (EU and US citizen)' : ' (EU citizen)');
+      const us = _nations(P).indexOf('US') !== -1, gb = _nations(P).indexOf('GB') !== -1;
+      return lead + (others.length ? ', plus ' + others.join(', ') : '') + (us ? (gb ? ' (EU, UK and US citizen)' : ' (EU and US citizen)') : ' (EU citizen)');
     }
     return codes.map((c) => ISO2_NAMES[c] || c).join(', ');
   }
@@ -1389,7 +1390,7 @@
         // nationality; an EU one reads "EU citizen".
         const country = Object.keys(ISO2_NAMES).some((k) => String(ISO2_NAMES[k]).toLowerCase() === cit.toLowerCase());
         const nice = country && eu ? 'EU' : cit.charAt(0).toUpperCase() + cit.slice(1);
-        if (eu && uk && _nations(P).indexOf('US') !== -1) return 'EU and US citizen: free to work in the EU, the UK and the US. No visa sponsorship needed there.';
+        if (eu && uk && _nations(P).indexOf('US') !== -1) return (_nations(P).indexOf('GB') !== -1 ? 'EU, UK and US citizen' : 'EU and US citizen') + ': free to work in the EU, the UK and the US. No visa sponsorship needed there.';
         return nice + ' citizen' + (eu ? ': free to work in the EU' + (uk ? ' and the UK' : '') : '') + '. No visa sponsorship needed' + (eu ? ' there.' : '.');
       }
     }
@@ -1399,7 +1400,7 @@
     }
     // "Are you a U.S. citizen or permanent resident?", "Do you hold Irish
     // citizenship?": yes or no, from the countries you are a citizen of.
-    if (/^(?:are|do) you\b/i.test(raw.trim()) && /\b(?:citizen|national|nationality|citizenship|person|passport)\b/.test(l) && _nations(P).length) {
+    if (/^(?:are|do) you\b/i.test(raw.trim().replace(/^if you (?:answered|selected|said)\b[^,?]*,\s*/i, '')) && /\b(?:citizen|national|nationality|citizenship|person|passport)\b/.test(l) && _nations(P).length) {
       const mine = yesNoFor(raw, P);
       if (mine) return mine;
     }
@@ -2658,7 +2659,8 @@
     // "Are you a U.S. Citizen?" (LufCo on Breezy, 24 Dec 2026, left blank):
     // from the citizenship on your profile, and never guessed without one.
     {
-      const m = l.match(/\bare you (?:currently )?an? ((?:[a-z]+ ){1,3})citizen\b(.*)$/);
+      const m = l.match(/\bare you (?:currently )?an? ((?:[a-z]+ ){1,3})citizen\b(.*)$/)
+        || (_nations(P).length ? l.match(/^are you (?:currently )?an? ((?:[a-z]+ ){1,3})national\b(.*)$/) : null);
       let c = m && !/\b(?:dual|senior|eu|eea|european)\b/.test(m[1]) ? countryInQuestion(m[1]) : '';
       // "Are you an Irish citizen?", "Are you a citizen of France?": from the
       // countries you are a citizen of, never from the whole EU.
@@ -2667,9 +2669,11 @@
         if (/^are you (?:currently )?(?:considered )?an? (?:us|u s|united states) person\b/.test(l) && own.indexOf('US') !== -1) return 'Yes';
         const of = l.match(/^are you (?:currently )?(?:an? )?(?:citizen|national) of (?:the )?((?:[a-z]+ ?){1,3})$/)
           || l.match(/^do you (?:currently )?(?:hold|have) (?:an? )?((?:[a-z]+ ){1,3})(?:citizenship|nationality|passport)$/);
+        // "Are you a UK or Irish citizen?": either one will do.
+        if (m && /\bor\b/.test(m[1]) && _citizenshipCodes({ citizenship: m[1] }).some((x) => own.indexOf(x) !== -1)) return 'Yes';
         const asked = (m && !/\b(?:dual|senior|eu|eea|european)\b/.test(m[1]) && _citizenshipCodes({ citizenship: m[1] })[0]) || c || (of && (_citizenshipCodes({ citizenship: of[1] })[0] || countryInQuestion(of[1]))) || '';
         if (asked && asked !== 'EU') {
-          if (own.indexOf(asked) !== -1) return 'Yes';
+          if (own.indexOf(asked === 'UK' ? 'GB' : asked) !== -1) return 'Yes';
           return m && /\bor\b/.test(m[2]) ? '' : 'No';
         }
       }
@@ -2754,7 +2758,7 @@
     // "Are you also a citizen of another country?", "...of more than one
     // country?", "Do you hold dual citizenship?" (NGC on Workday, 9 Dec
     // 2026: left empty). No, unless the profile names a second one.
-    if (/\bcitizen(?:ship)? of (?:another|any other|more than one|other|a second|multiple)\b|\b(?:dual|second|additional|multiple|other) (?:citizenship|nationality|citizen|national)\b/.test(l)) {
+    if (/\bcitizen(?:ship)? of (?:another|any other|more than one|other|a second|multiple)\b|\b(?:dual|second|additional|multiple|other) (?:citizenship|nationality|citizen|national)\b|\b(?:more than one|two or more|multiple) (?:citizenships?|nationalit(?:y|ies)|passports?)\b/.test(l)) {
       const extra = P.additional_citizenship || P.second_citizenship || P.dual_citizenship || '';
       return _nations(P).length > 1 || (extra && !/^(?:no|none|n\/?a|false)$/i.test(String(extra))) ? 'Yes' : 'No';
     }

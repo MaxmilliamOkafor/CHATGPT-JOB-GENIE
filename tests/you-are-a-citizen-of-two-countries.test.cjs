@@ -28,5 +28,15 @@ eq('visa status, one citizenship: unchanged', A.answerFor('What is your current 
 const ST = ['No answer', 'U.S. Citizen/Permanent Resident', 'I have an ongoing application for a permit', 'Irish citizen'], status = (_jobLocation) => { const P = Object.assign({}, two, { _jobLocation }), q = 'What is your work authorization status?'; return A.chooseOption(q, ST, P, A.answerFor(q, P, {})); };
 for (const at of ['Dublin, Ireland', 'London, United Kingdom', 'Berlin, Germany']) eq('status list, ' + at + ': Irish citizen', status(at), 'Irish citizen');
 eq('status list, a US job: US citizen', status('New York, United States'), ST[1]);
+// A third one, the same day. "UK citizen" was No with the United Kingdom listed: UK and GB were two countries.
+const three = Object.assign({}, base, { learned_preferences: { citizenships: ['Ireland', 'United States', 'United Kingdom'] } });
+for (const q of ['Are you a British citizen?', 'Are you a UK citizen?', 'Are you a U.K. citizen?', 'Are you a UK national?', 'Are you a British national?', 'Are you a citizen of the United Kingdom?', 'Do you hold a British passport?', 'Are you a UK or Irish citizen?', 'Are you a US citizen?', 'Are you an Irish citizen?',
+  'Do you hold more than one citizenship?', 'If you answered "No" to the above, do you hold an ADDITIONAL citizenship or permanent residency in a country that is NOT Iran, Cuba, North Korea or Syria?']) eq('three: ' + q.slice(0, 70) + ' Yes', yn(q, three), 'Yes');
+for (const q of ['Are you a German citizen?', 'Are you a French national?', 'Are you a citizen, national or permanent resident of Iran, Cuba, North Korea or Syria?']) eq('three: ' + q + ' No', yn(q, three), 'No');
+eq('two: a UK citizen is still No', yn('Are you a UK citizen?', two), 'No');
+eq('one on file: more than one is No', yn('Do you hold more than one citizenship?', base), 'No');
+eq('three: nationality stays Irish', A.answerFor('Nationality', three, {}), 'Ireland');
+eq('three: visa status', A.answerFor('What is your current visa status?', three, {}), 'EU, UK and US citizen: free to work in the EU, the UK and the US. No visa sponsorship needed there.');
+for (const [at, want] of [['Dublin, Ireland', 'Irish citizen'], ['Berlin, Germany', 'Irish citizen'], ['London, United Kingdom', 'British citizen'], ['New York, United States', 'U.S. Citizen']]) { const P = Object.assign({}, three, { _jobLocation: at }), q = 'What is your work authorization status?'; eq('three: status list, ' + at, A.chooseOption(q, ['No answer', 'U.S. Citizen', 'British citizen', 'Irish citizen'], P, A.answerFor(q, P, {})), want); }
 console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
 process.exit(FAIL ? 1 : 0);
