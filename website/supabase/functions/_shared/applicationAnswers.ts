@@ -1,9 +1,33 @@
 export interface ApplicationQuestion { id: string; label: string; type?: string; options?: string[] }
 export interface AnswerContext { country?: string; company?: string; now?: Date }
 const norm = (s: unknown) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const aliases: Record<string, string> = { ireland: 'Ireland', irish: 'Ireland', ie: 'Ireland', nigeria: 'Nigeria', nigerian: 'Nigeria', ng: 'Nigeria', 'united states': 'United States', usa: 'United States', us: 'United States', american: 'United States', 'united kingdom': 'United Kingdom', uk: 'United Kingdom', british: 'United Kingdom', germany: 'Germany', german: 'Germany', france: 'France', french: 'France', canada: 'Canada', canadian: 'Canada', india: 'India', indian: 'India', cuba: 'Cuba', iran: 'Iran', 'north korea': 'North Korea', syria: 'Syria', crimea: 'Crimea' };
+const aliases: Record<string, string> = { ireland: 'Ireland', irish: 'Ireland', ie: 'Ireland', nigeria: 'Nigeria', nigerian: 'Nigeria', ng: 'Nigeria', 'united states': 'United States', usa: 'United States', us: 'United States', 'u s': 'United States', 'u s a': 'United States', 'united states of america': 'United States', american: 'United States', 'united kingdom': 'United Kingdom', uk: 'United Kingdom', 'u k': 'United Kingdom', gb: 'United Kingdom', 'great britain': 'United Kingdom', britain: 'United Kingdom', british: 'United Kingdom', germany: 'Germany', german: 'Germany', france: 'France', french: 'France', canada: 'Canada', canadian: 'Canada', india: 'India', indian: 'India', cuba: 'Cuba', iran: 'Iran', 'north korea': 'North Korea', syria: 'Syria', crimea: 'Crimea' };
 /** A form's choice that declines to answer a demographic question. */
 export const DECLINE_CHOICE = /^(?:(?:i\s+)?(?:decline|prefer not|do not wish|don[’']?t wish|do not want|choose not|would rather not)\b.*|(?:i\s+)?prefer not to (?:say|answer|disclose|self[- ]identify).*)$/i;
+const EU_STATES = ['Austria','Belgium','Bulgaria','Croatia','Cyprus','Czechia','Denmark','Estonia','Finland','France','Germany','Greece','Hungary','Ireland','Italy','Latvia','Lithuania','Luxembourg','Malta','Netherlands','Poland','Portugal','Romania','Slovakia','Slovenia','Spain','Sweden'];
+const EMBARGOED = ['Cuba','Iran','North Korea','Syria','Crimea'];
+const DEMONYM: Record<string, string> = { Ireland: 'Irish', 'United Kingdom': 'British', 'United States': 'US', Nigeria: 'Nigerian', Germany: 'German', France: 'French', Canada: 'Canadian', India: 'Indian' };
+const withThe = (c: string) => /^United /.test(c) ? `the ${c}` : c;
+/** EU citizenships first, then the United Kingdom, the United States, then the rest. */
+const byOrder = (held: string[]) => [...held].sort((a, b) => rank(a) - rank(b));
+const rank = (c: string) => EU_STATES.includes(c) ? 0 : c === 'United Kingdom' ? 1 : c === 'United States' ? 2 : 3;
+const list = (items: string[]) => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+/** Every citizenship the saved profile holds: the citizenship field, then learned_preferences.citizenships. */
+export function heldCitizenships(p: Record<string, any>): string[] {
+  const learned = Array.isArray(p?.learned_preferences?.citizenships) ? p.learned_preferences.citizenships : [];
+  const own = Array.isArray(p?.citizenships) ? p.citizenships : [];
+  const raw = [...String(p?.citizenship || '').split(/,|\/|;|&|\band\b|\bplus\b/i), ...learned, ...own];
+  return [...new Set(raw.map(answerCountry).filter(Boolean))];
+}
+/** Free-text answer to "In what countries do you have the right to work?". */
+export function rightToWorkCountries(held: string[]): string | null {
+  if (!held.length) return null;
+  const eu = held.filter((c) => EU_STATES.includes(c));
+  const rest = byOrder(held).filter((c) => !EU_STATES.includes(c));
+  const places = [...(eu.length ? [`${list(eu)} and all EU/EEA member states`] : []), ...rest.map(withThe)];
+  const who = [...eu, ...rest].map((c) => DEMONYM[c] || c);
+  return `${list(places)} (${list(who)} citizen)`;
+}
 export function answerCountry(raw: unknown): string {
   const text = norm(raw).replace(/\b(?:citizen|citizenship|resident|permanent)\b/g, '').trim();
   return aliases[text] || Object.entries(aliases).find(([key]) => new RegExp(`\\b${key}\\b`).test(text))?.[1] || '';
@@ -33,7 +57,23 @@ export function profileAnswer(q: ApplicationQuestion, p: Record<string, any>, ct
   const chosen = (value: unknown) => value === null || value === undefined || value === '' ? null : option(String(value), choices);
   const boolean = (value: unknown) => typeof value === 'boolean' ? chosen(value ? 'Yes' : 'No') : null;
   const history = Array.isArray(p.professional_experience) ? p.professional_experience : [];
-  const home = answerCountry(p.country), citizen = answerCountry(p.citizenship);
+  const held = heldCitizenships(p);
+  const home = answerCountry(p.country), citizen = held[0] || '';
+  const euCitizen = held.some((c) => EU_STATES.includes(c)) || /\b(?:eu|european union)\b/.test(norm(p.citizenship));
+  const yesNo = !choices?.length || !!option('Yes', choices);
+  // A status list ("British citizen", "Irish citizen", "U.S. Citizen/Permanent Resident"):
+  // the job's country when held, else the EU one, else any other held country.
+  const statusChoice = (): string | null => {
+    if (!choices?.length || !held.length) return null;
+    const targets = [...new Set([...(held.includes(jobCountry) ? [jobCountry] : []), ...held.filter((c) => EU_STATES.includes(c)), ...held])];
+    for (const target of targets) {
+      const bracket = choices.find((item) => /^citizen\s*\(/i.test(item.trim()) && answerCountry(item) === target);
+      if (bracket) return bracket;
+      const named = choices.find((item) => !/\bnon\b|\bnot\b|visa|require|sponsor/i.test(item) && answerCountry(item) === target);
+      if (named) return named;
+    }
+    return choices.find((item) => norm(item) === (euCitizen ? 'eu citizen' : 'non eu citizen')) || null;
+  };
   const jobCountry = answerCountry(ctx.country);
   const askedCountry = answerCountry(q.label) || jobCountry;
   if (profileIdentityQuestion(q.label)) {
@@ -70,8 +110,8 @@ export function profileAnswer(q: ApplicationQuestion, p: Record<string, any>, ct
     return chosen(elapsed < threshold ? 'Yes' : 'No');
   }
   if (/export control|citizen or resident of.*(?:cuba|iran|north korea|syria|crimea)/.test(label)) {
-    if (!citizen || !home) return null;
-    return chosen(['Cuba','Iran','North Korea','Syria','Crimea'].some((c) => c === citizen || c === home) ? 'Yes' : 'No');
+    if (!held.length || !home) return null;
+    return chosen([...held, home].some((c) => EMBARGOED.includes(c)) ? 'Yes' : 'No');
   }
   if (/employee of|employed by|worked for|worked at/.test(label)) {
     const firm = q.label.match(/(?:employee of|employed by|worked for|worked at)\s+(.+?)(?:[?.]|$)/i)?.[1];
@@ -79,23 +119,38 @@ export function profileAnswer(q: ApplicationQuestion, p: Record<string, any>, ct
     return chosen(history.some((r: any) => norm(firm).includes(norm(r.company)) && norm(r.company).length > 2) ? 'Yes' : 'No');
   }
   if (/authori[sz]ed.*work|right to work|legally.*work|sponsor|work authori[sz]ation/.test(label)) {
+    if (!choices?.length && /(?:what|which|list)\b.*countr|countries/.test(label)) return rightToWorkCountries(held);
+    if (!yesNo) return statusChoice();
     if (!askedCountry) return null;
     const countries = [...(p.authorized_countries || []), ...(p.work_authorized_countries || [])].map(answerCountry).filter(Boolean);
-    if (!countries.length && citizen !== askedCountry) return null;
-    const authorised = countries.includes(askedCountry) || citizen === askedCountry;
+    if (!countries.length && !held.includes(askedCountry)) return null;
+    const authorised = countries.includes(askedCountry) || held.includes(askedCountry) || (EU_STATES.includes(askedCountry) && held.some((c) => EU_STATES.includes(c)));
     const requires = /(?:require|need|requirement).*sponsor/.test(label) && !/without.*sponsor/.test(label);
     return chosen((requires ? !authorised : authorised) ? 'Yes' : 'No');
   }
   if (/tax residen/.test(label)) return home && askedCountry ? chosen(home === askedCountry ? 'Yes' : 'No') : null;
-  if (/citizenship status|citizen/.test(label)) {
-    if (!citizen) return null;
-    const matching = choices?.find((item) => /^citizen\s*\(/i.test(item.trim()) && answerCountry(item) === citizen);
-    if (matching) return matching;
-    if (choices?.length) {
-      const eu = ['Ireland','Germany','France','Italy','Spain','Netherlands','Portugal','Poland'].includes(citizen);
-      return choices.find((item) => norm(item) === (eu ? 'eu citizen' : 'non eu citizen')) || null;
+  if (/citizen|nationalit|national\b|passport/.test(label)) {
+    if (!held.length) return euCitizen && choices?.length ? choices.find((item) => norm(item) === 'eu citizen') || null : null;
+    const asked = label.replace(/^if you answered\b.*?\b(?:yes|no)\b\s*/, '');
+    // "Dual / more than one / additional citizenship?"
+    if (/\bdual\b|more than one|two or more|multiple|additional|second|other (?:citizenship|nationalit)/.test(asked)) {
+      const na = /additional/.test(asked) ? choices?.find((item) => /^(?:n\s*\/?\s*a|not applicable)\b/i.test(item.trim())) : undefined;
+      return na || chosen(held.length > 1 ? 'Yes' : 'No');
     }
-    return `Citizen (${citizen})`;
+    // "Are you a British / UK or Irish / EU citizen?", "Do you hold a US passport?"
+    if (yesNo && choices?.length !== 0) {
+      const claims = [asked.match(/(?:are you|do you (?:hold|have)|is your)\s+(?:an?\s+|the\s+)?(.{1,60}?)\s+(?:citizen|national|passport|citizenship|nationality)\b/)?.[1],
+        asked.match(/(?:citizen|national)s?(?:\s+or\s+(?:a\s+)?(?:lawful\s+)?(?:permanent\s+)?resident)?\s+of\s+(?:the\s+)?(.{1,60}?)(?:\s+or any\b|$)/)?.[1]];
+      for (const claim of claims) {
+        const parts = String(claim || '').split(/\s+or\s+|\s+and\s+/);
+        const eu = parts.some((x) => /\b(?:eu|eea|european union)\b/.test(x));
+        const named = parts.map(answerCountry).filter(Boolean);
+        if (!named.length && !eu) continue;
+        return chosen(named.some((c) => held.includes(c)) || (eu && euCitizen) ? 'Yes' : 'No');
+      }
+    }
+    if (choices?.length) return statusChoice();
+    return held.length > 1 ? `${list(byOrder(held).map((c) => DEMONYM[c] || c))} citizen` : `Citizen (${citizen})`;
   }
   // Race, ethnicity and Hispanic/Latino always take the form's decline option,
   // whatever the profile's Race/Ethnicity field says (owner's rule, 18 Dec
