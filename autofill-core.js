@@ -1264,6 +1264,7 @@
     if (_WHICH_COUNTRIES.test(l) && (saved === undefined || saved === null || /^(?:yes|no)$/i.test(String(saved).trim()))) return whichCountriesAnswer(P);
     if (saved !== undefined && saved !== null) return String(saved);
     if (yoursAlone(raw)) return '';
+    { const a = agreementAnswer(raw, P); if (a) return a; }
     // It names your citizenship but asks for a Yes, never for "Ireland".
     if (_DECLARES.test(raw)) return '';
     // 2,180 QUESTIONS FROM 125 LIVE GREENHOUSE FORMS (23 Dec 2026).
@@ -2639,6 +2640,29 @@
     return of(a) === of(b);
   }
 
+  // Your own answer, 29 Dec 2026: you are not bound by any confidentiality, patent, non-compete or
+  // similar agreement. 'held' = the question asks whether you are bound by one, 'free' = whether you
+  // are free of them, '' = anything else (being asked to SIGN one is another question).
+  function agreementAsks(question) {
+    const q = String(question || '').toLowerCase().replace(/[\u2019']/g, '').replace(/[^a-z0-9?]+/g, ' ').trim();
+    if (!q || /^if\b/.test(q)) return '';
+    const strong = /\bnon ?(compet\w*|solicit\w*)\b|\brestrictive covenants?\b|\bgarden leave\b|\bpost ?employment (restriction|obligation|covenant)s?\b/.test(q);
+    const paper = /\b(agreements?|clauses?|covenants?|undertakings?|obligations?|contracts?|restrictions?|ndas?)\b/.test(q);
+    const topic = /\b(ndas?|non ?disclosure|confidentiality|secrecy|trade secrets?|patents?|inventions?|intellectual property)\b/.test(q);
+    const limits = paper && /\b((current|former|previous|past|prior|another|other|any|third) (or (current|former|previous|past|prior) )?(employers?|compan(y|ies)|organi[sz]ations?|part(y|ies)))\b/.test(q) &&
+      /\b(restrict|prevent|limit|prohibit|impair|interfere|affect|conflict)(s|ed|ing)?\b/.test(q);
+    if (!strong && !(topic && paper) && !limits) return '';
+    if (/\b(sponsor\w*|visas?|work permit|right to work|authori[sz]\w*|experience|experienced|familiar\w*|knowledge|relatives?|holidays?|vacations?|exclude|prior inventions?)\b/.test(q)) return '';
+    if (/\b(free (from|of)|not (currently |presently )?(bound|subject|(a )?party|restricted|under)|do not have any)\b/.test(q)) return /\bor (are |am )?not\b/.test(q) ? '' : 'free';
+    if (/\b(willing|willingness|prepared|happy|comfortable|agree|consent|acknowledge|understand|have (you )?read|accept|able to sign|required to sign|sign (a|an|our|the|this))\b|^(would|will|can|could) you\b/.test(q)) return '';
+    return /\b(bound|subject to|part(y|ies) to|signed|agreed to|entered into|under|restricted|restrict you|have|hold|covered by|obligated|obliged)\b/.test(q) ? 'held' : '';
+  }
+  function agreementAnswer(question, P) {
+    const k = agreementAsks(question);
+    if (!k) return '';
+    const own = _pref(P.non_compete, 'No');
+    return k === 'held' ? own : own === 'No' ? 'Yes' : own === 'Yes' ? 'No' : '';
+  }
   function yesNoFor(question, p) {
     const P = normaliseProfile(p);
     const l = _coreQuestion(question).toLowerCase().replace(/[^a-z0-9/ ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -2647,6 +2671,7 @@
     const saved = _pref(_savedAnswer(P, question), '');
     if (saved) return saved;
     if (yoursAlone(question)) return '';
+    { const a = agreementAnswer(question, P); if (a) return a; }
     // ANALOG DEVICES ON WORKDAY (25 Dec 2026), three required questions left
     // blank:
     // "Are you less than 65 years old?": Yes while your career is shorter
@@ -3182,6 +3207,8 @@
     // not count against you.
     if (/\bpermission to (?:text|sms)\b|\bmay we (?:text|sms) you\b/.test(l)) return _pref(P.sms_consent, 'No');
     if (/marketing|newsletter|subscribe|promotional|job alerts?|special offers|text messag|\bsms\b|updates about|new (?:job )?opportunities|keep (?:me|you) (?:informed|updated)/.test(l)) return '';
+    // "experience drafting non-disclosure agreements" is a skill, not a consent: only your profile can say.
+    if (/^(?:do|have) you (?:have|had|got)\b.{0,60}\bexperience\b.{0,80}\b(?:agreements?|terms|privacy|consent)\b/.test(l)) return '';
     if (_DECLARES.test(l) || /agree|acknowledge|consent|certif|attest|confirm|allow us to (?:process|store)|understand and accept|terms|privacy|store my data|retain my data/.test(l)) return 'Yes';
     if (/available to start|able to start|can you start|start (?:on|by|immediately|within)/.test(l)) {
       const want = P.notice_period ? _days(P.notice_period) : null;
@@ -3635,6 +3662,10 @@
     const P = normaliseProfile(profile || {});
     const q = _lower(_coreQuestion(question));
     const w = _lower(wanted);
+    if (agreementAsks(question)) {
+      const a = _lower(yesNoFor(question, P)), hit = a ? opts.filter((t) => new RegExp('^\\s*' + a + '\\b', 'i').test(t)) : [];
+      if (hit.length) return hit.length === 1 ? hit[0] : '';
+    }
     // Your declaration, on a Yes/No list.
     if (_DECLARES.test(question || '') && !yoursAlone(question)) {
       const yes = opts.filter((t) => /^\s*(?:yes|i (?:agree|confirm|declare|accept|acknowledge)|agree|confirm|accept)\b/i.test(t) && !/\bnot\b/i.test(t));
@@ -3848,6 +3879,7 @@
 
     // Consent: the agreeing option, never a marketing opt-in.
     if (/consent|agree|acknowledge|privacy|terms|gdpr|data (?:protection|processing|storage)|store (?:my|your) data|retain (?:my|your)|background check|drug (?:test|screen)|reference check/.test(q)
+        && !/^(?:do|have) you (?:have|had|got)\b.{0,60}\bexperience\b/.test(q)
         && !/marketing|newsletter|subscribe|promotional|job alerts?|updates about|new (?:job )?opportunities|keep (?:me|you) (?:informed|updated)/.test(q)) {
       const hit = _pick(opts, [(t) => /^(?:yes|i agree|i consent|i accept|i acknowledge|i understand|agree|accept|consent|acknowledged?)\b/.test(t) && !/\b(?:not|don't|do not|decline|disagree)\b/.test(t)]);
       if (hit) return hit;
