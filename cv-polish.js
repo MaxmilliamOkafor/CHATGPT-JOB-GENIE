@@ -6040,6 +6040,13 @@ const JF_THEMES = [
         if (Object.keys(cos).length) { keep.push(k); shown.push(cos); }
       });
       if (!keep.length) return m0;
+      // An architect job is about architecture: "It centres on CI/CD, Kubernetes and AWS" named
+      // three tools and never the work (GE Vernova, 29 Dec 2026).
+      if (/\barchitect\b/i.test(jobTitle) && kindNeeds.indexOf('solution architecture') !== -1 && !keep.some((k) => /architect/i.test(k))) {
+        const al = NEED_SHOWN.find((z) => z[0].test('solution architecture')), cos = {};
+        roles.forEach((r) => { const n = r.bullets.filter((b) => al[1].test(b)).length; if (n) cos[r.co] = (cos[r.co] || 0) + n; });
+        if (Object.keys(cos).length) { keep.unshift('solution architecture'); shown.unshift(cos); if (keep.length > 3) { keep.length = 3; shown.length = 3; } }
+      }
       // "monitoring and Airflow" for a job that asks for Python, SQL and
       // Airflow (Salesforce, 25 Dec 2026): the languages and tools the ad
       // names most, that a bullet shows, come before a general practice.
@@ -6317,7 +6324,10 @@ const JF_THEMES = [
     const about = top.map((x) => SUM_AREAS[x.n][2]);
     const code = roles.some((r) => /\b(?:engineer|developer|programmer|architect)\b/i.test(r.title));
     const known = roles.find((r) => knownTitle(r.title));
-    const who = code ? 'Developer' : known ? known.title : '';
+    // An architect job reads the architect title you held, not "Developer" (GE Vernova,
+    // 29 Dec 2026: "Developer with a strong background ..." for a Delivery Solution Architect).
+    const arch = /\barchitect\b/i.test(head) && roles.find((r) => /^(?:(?:Senior|Lead|Principal) )?(?:Solutions?|Cloud|Data|Software|Enterprise|Technical|Security|Integration) Architect$/i.test(String(r.title || '').trim()));
+    const who = arch ? arch.title.trim() : code ? 'Developer' : known ? known.title : '';
     if (!who) return '';
     // "Best X: data, cloud and AI" (25 Dec 2026): what "Developer" alone
     // leaves out. Each only when a job held, or the degree, shows it; the

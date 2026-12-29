@@ -430,13 +430,17 @@ export function buildEvidenceLetter(input: EvidenceLetterInput): string {
   ))].slice(0, 3);
   // Fewer than two named needs: the kinds of work the ad asks for and a saved
   // bullet shows complete the opening, instead of "the work I did at Meta".
-  const shows = (duty: string, bullet: string): boolean => termInText(duty, bullet)
+  const ARCHITECTURE = 'solution architecture';
+  const shows = (duty: string, bullet: string): boolean => (duty === ARCHITECTURE && /\barchitect/i.test(bullet)) || termInText(duty, bullet)
     || LETTER_THEMES.some((theme) => theme.label === duty && theme.shown.test(bullet));
-  const duties = finance || named.length >= 2 ? named : [
+  const asked = finance || named.length >= 2 ? named : [
     ...named,
     ...sharedThemes(role, rolePosting, input.roles.flatMap(roleBullets)).map((theme) => theme.label)
       .filter((label) => !named.some((term) => termInText(term, label) || termInText(label, term))),
   ].slice(0, 3);
+  // An architect job is about architecture, not three tools (GE Vernova, 29 Dec 2026).
+  const duties = !finance && /\barchitect\b/i.test(role) && /\barchitect/i.test(experienceText) && !asked.some((duty) => /architect/i.test(duty))
+    ? [ARCHITECTURE, ...asked].slice(0, 3) : asked;
 
   const postingWords = new Set(contentWords(rolePosting));
   const postingPairs = bigrams(rolePosting);

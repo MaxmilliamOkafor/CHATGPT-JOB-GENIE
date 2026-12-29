@@ -222,7 +222,9 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
     const about = top.map((x) => SUM_AREAS[x.n][2]);
     const code = roles.some((r) => /\b(?:engineer|developer|programmer|architect)\b/i.test(r.title));
     const known = roles.find((r) => knownTitle(r.title));
-    const who = code ? 'Developer' : known ? known.title : '';
+    // An architect job reads the architect title held, not "Developer" (GE Vernova, 29 Dec 2026).
+    const arch = /\barchitect\b/i.test(head) ? roles.find((r) => /^(?:(?:Senior|Lead|Principal) )?(?:Solutions?|Cloud|Data|Software|Enterprise|Technical|Security|Integration) Architect$/i.test(String(r.title || '').trim())) : undefined;
+    const who = arch ? String(arch.title).trim() : code ? 'Developer' : known ? known.title : '';
     if (!who) return '';
     // "Best X: data, cloud and AI" (25 Dec 2026): what "Developer" alone
     // leaves out. Each only when a job held, or the degree, shows it; the
