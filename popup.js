@@ -13939,7 +13939,7 @@ class ATSTailor {
     const toPage = (text, status) => { try { chrome.tabs.sendMessage(tab.id, { action: 'UPDATE_BANNER', text, status }).catch(() => {}); } catch (e) {} };
     if (r && (r.state === 'submitted' || r.state === 'confirmed' || r.state === 'already')) toPage(r.state === 'already' ? 'This application was already sent.' : 'Application submitted.', 'success');
     else if (r && r.state === 'ready') toPage('Form filled. Review it, then press Submit.', 'success');
-    else if (n > 0) toPage(left ? 'Form filled. One step needs you:' + left : 'Form filled. Check it, then press Submit.', left ? 'error' : 'success');
+    else if (n > 0) toPage('Form filled.', 'success');
     else toPage('The form could not be filled here' + (r && r.reason ? ': ' + String(r.reason).replace(/[.\s]+$/, '') : '') + '.', 'error');
     // The Review page has no boxes: that is the end, not a failure.
     if (r && r.state === 'ready' && !n) {

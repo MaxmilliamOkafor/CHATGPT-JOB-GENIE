@@ -119,80 +119,12 @@ t('...and its phone reads as the CV\'s does', /\+353 87 426 1508/.test(lp) && !/
 const plain = TextPdf.build('A plain note.\nSecond line.');
 t('a plain text PDF is as it was', !/Helvetica-Bold/.test(plain) && /\(A plain note\.\) Tj/.test(plain), plain.slice(0, 300));
 
-// ── "Fields need you" takes your answer ──
-const G = src('field-guide.js');
-t('each field in the list has an answer box and Fill', /function answerRow\(it\)/.test(G) && /fill\.textContent = 'Fill'/.test(G) && /li\.appendChild\(answerRow\(it\)\)/.test(G), 'missing');
-t('...with "Save to my answers" ticked', /'Save to my answers'/.test(G) && /tick\.checked = !once/.test(G), 'missing');
-t('...kept where the other saved answers are', /application_answers/.test(G) && /ua_profile/.test(G), 'missing');
-t('personal details are never saved', /!onceOnly\(question\)/.test(G) && /onceOnly = \(q\) => \{[^\n]*NEVER_SAVE\.test\(q\) \|\|/.test(G) && /tick\.disabled = once/.test(G) && /password\|ssn\|social security/.test(G), 'missing');
-t('an answer that does not fit is not saved', /if \(!ok\) return 'That did not fit this field/.test(G) && G.indexOf("if (!ok) return") < G.indexOf('await saveAnswer(question, a)'), 'order');
-t('it fills only on your click', !/fillWith\([^)]*\)/.test(G.slice(G.indexOf('function refresh()'), G.indexOf('function show()'))), 'fills on refresh');
+// ── Your own picks are remembered; no card asks for them (29 Dec 2026) ──
 const E = src('apply-engine.js');
 t('a Greenhouse or Lever dropdown pick is remembered', /GREENHOUSE, LEVER, ASHBY/.test(E) && /\[role="combobox"\]\[aria-expanded="true"\]/.test(E) && /remember\(q, picked\)/.test(E), 'missing');
 t('...only your own click, never a personal detail', /if \(!e\.isTrusted\) return;\s*\n\s*const D = global\.JGWorkdayDom;/.test(E) && /NEVER_SAVE\.test\(q\)\) return;/.test(E), 'missing');
 t('Workday\'s own learning is unchanged', /const question = field \? norm\(D\.labelOf\(field\)\) : '';/.test(E), 'changed');
 
-(async () => {
-  let chromium = null;
-  try { chromium = require('playwright-core').chromium; } catch (e) {}
-  if (chromium && process.env.CHROMIUM_PATH) {
-    const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
-    const page = await browser.newPage();
-    await page.setContent('<html><body><form>'
-      + '<label for="pay">What is your ideal annual pay range? *</label><input id="pay" name="pay" required>'
-      + '<label for="cert">I certify the information I have provided is true and complete. *</label><select id="cert" name="cert" required><option value="">Select...</option><option value="1">Yes</option><option value="0">No</option></select>'
-      + '<label for="em">Email address *</label><input id="em" name="email" type="email" required>'
-      + '</form></body></html>');
-    await page.evaluate(() => {
-      const store = {};
-      window.__store = store;
-      window.chrome = { storage: { local: {
-        get: (keys, cb) => cb(Object.fromEntries(keys.map((k) => [k, store[k]]))),
-        set: (obj, cb) => { Object.assign(store, obj); if (cb) cb(); },
-      } } };
-    });
-    for (const f of ['autofill-core.js', 'application-validator.js', 'field-guide.js']) await page.addScriptTag({ content: src(f) });
-    const r = await page.evaluate(async () => {
-      const out = { n: window.JGFieldGuide.show() };
-      const root = document.querySelector('[data-jg-field-guide]').shadowRoot;
-      const rows = Array.from(root.querySelectorAll('li'));
-      const row = (re) => rows.find((li) => re.test(li.textContent));
-      const wait = () => new Promise((res) => setTimeout(res, 60));
-      const pay = row(/pay range/);
-      out.payIsText = pay.querySelector('.r input') && pay.querySelector('.r input').type === 'text';
-      const cert = row(/certify/);
-      out.certChoices = Array.from(cert.querySelectorAll('.r select option')).map((o) => o.textContent);
-      const em = row(/Email/);
-      out.emailTick = [em.querySelector('.s input').checked, em.querySelector('.s input').disabled, em.querySelector('.s').textContent];
-      pay.querySelector('.r button').click(); await wait();
-      out.empty = pay.querySelector('.m').textContent;
-      pay.querySelector('.r input').value = '$90,000 - $110,000';
-      pay.querySelector('.r button').click(); await wait();
-      out.payValue = document.getElementById('pay').value;
-      out.payMsg = pay.querySelector('.m').textContent;
-      cert.querySelector('.s input').checked = false;
-      cert.querySelector('.r select').value = 'Yes';
-      cert.querySelector('.r button').click(); await wait();
-      out.certValue = document.getElementById('cert').value;
-      out.certMsg = cert.querySelector('.m').textContent;
-      out.saved = (window.__store.ua_profile || {}).application_answers || {};
-      out.left = window.JGFieldGuide.refresh();
-      return out;
-    });
-    t('the list shows all three fields', r.n === 3, JSON.stringify(r.n));
-    t('a text question gets a text box', r.payIsText === true, JSON.stringify(r.payIsText));
-    t('a dropdown gets its own choices', r.certChoices.length === 3 && r.certChoices.slice(1).join('|') === 'Yes|No', r.certChoices.join('|'));
-    t('an email is never offered for saving', r.emailTick[0] === false && r.emailTick[1] === true && /not saved/.test(r.emailTick[2]), JSON.stringify(r.emailTick));
-    t('Fill with nothing typed asks for an answer', /Type your answer first/.test(r.empty), r.empty);
-    t('Fill puts your answer in the field', r.payValue === '$90,000 - $110,000', r.payValue);
-    t('...and saves it under the whole question', Object.keys(r.saved).some((q) => /ideal annual pay range/.test(q) && r.saved[q] === '$90,000 - $110,000') && /saved to your answers/.test(r.payMsg), JSON.stringify(r.saved) + r.payMsg);
-    t('a choice is picked on the form', r.certValue === '1' && /^Filled\.$/.test(r.certMsg), r.certValue + ' ' + r.certMsg);
-    t('...and not saved when the box is unticked', !Object.keys(r.saved).some((q) => /certify/.test(q)), JSON.stringify(r.saved));
-    t('only the field you have not answered is left', r.left === 1, String(r.left));
-    await browser.close();
-  } else {
-    console.log('  SKIP  the answer box in a browser (playwright not installed)');
-  }
-  console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
-  process.exit(FAIL ? 1 : 0);
-})().catch((e) => { console.error(e); process.exit(1); });
+console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
+process.exit(FAIL ? 1 : 0);
+

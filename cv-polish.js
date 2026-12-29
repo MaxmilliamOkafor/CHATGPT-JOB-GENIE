@@ -6227,7 +6227,7 @@ const JF_THEMES = [
   // "go above and beyond" and "press go" are not it.
   const GO_NAMED = /\b[Gg][Oo][Ll][Aa][Nn][Gg]\b|(?:[,/(&+•|:]|^\s*-|\b(?:and|or|in|with|using|like|as|of|both|preferably))\s*\bG[oO]\b(?!\s*[-/]?\s*(?:[Tt][Oo]|[Ll][Ii][Vv][Ee]|[Nn][Oo]|[Aa]bove|[Bb]eyond|[Tt]hrough|[Oo]ut|[Hh]ome|[Aa]head|[Ff]orward|[Mm]arket|the extra)\b)|\bG[oO]\b(?!\s*[-/]?\s*(?:[Tt][Oo]|[Ll][Ii][Vv][Ee]|[Nn][Oo]|[Aa]bove|[Bb]eyond|[Tt]hrough|[Oo]ut|[Hh]ome|[Aa]head|[Ff]orward|[Mm]arket|the extra)\b)(?=\s*[,/)&+;|]|-based\b|\s+(?:and|or)\s+[A-Z]|\s+(?:services?|micro-?services?|developers?|engineers?|programming|language|experience|code(?:base)?|back-?end|modules?|\d))|[,/(]\s*go\s*[,/)]|\bin go\b(?!\s*[-/]?\s*(?:[Tt][Oo]|[Ll][Ii][Vv][Ee]|[Nn][Oo]|[Aa]bove|[Bb]eyond|[Tt]hrough|[Oo]ut|[Hh]ome|[Aa]head|[Ff]orward|[Mm]arket|the extra)\b)|^\s*G[oO]\s*$/m;
   const SUM_LANG = /^(?:Python|Java|Go|Golang|SQL|C|C\+\+|C#|TypeScript|JavaScript|Scala|Kotlin|Ruby|Rust|PHP|Swift|R|Bash|Perl|MATLAB|Dart|Elixir)$/;
-  const SUM_NOT_TOOL = /^(?:research|pre-?sales|customer-facing|back-?end|front-?end|audits?|auditing|compliance|agile.*|scrum|saas|paas|iaas|rest(?:ful)?(?: apis?)?|apis?|etl|elt|nlp|ci\/cd|micro-?services|cloud.*|public cloud|ai\b.*|ml|machine learning|deep learning|llms?.*|crm|html|css|.*\b(?:skills?|systems?|infrastructure|structures|patterns|algorithms|management|communication|development|security|analysis|analytics|design|testing|automation|orchestration|success|services?|networking|engineering|monitoring|modell?ing|visuali[sz]ation|warehousing|delivery|reporting))$/i;
+  const SUM_NOT_TOOL = /^(?:roadmaps?|roadmapping|research|pre-?sales|customer-facing|back-?end|front-?end|audits?|auditing|compliance|agile.*|scrum|saas|paas|iaas|rest(?:ful)?(?: apis?)?|apis?|etl|elt|nlp|ci\/cd|micro-?services|cloud.*|public cloud|ai\b.*|ml|machine learning|deep learning|llms?.*|crm|html|css|.*\b(?:skills?|systems?|infrastructure|structures|patterns|algorithms|management|communication|development|security|analysis|analytics|design|testing|automation|orchestration|success|services?|networking|engineering|monitoring|modell?ing|visuali[sz]ation|warehousing|delivery|reporting))$/i;
   const listAnd = (x) => (x.length > 1 && x.some((t) => / and /.test(t)) ? x.slice(0, -1).join(', ') + ', and ' + x[x.length - 1] : x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0] || '');
   function degreeWords(lines) {
     const st = lines.findIndex((x) => /^EDUCATION\b/i.test(x.trim()));
@@ -6679,6 +6679,12 @@ const JF_THEMES = [
     const rows = [];
     for (let n = st + 1; n < end; n++) { const m = /^([^:]{3,60}:\s*)?(.+)$/.exec(lines[n]); if (m && /\S/.test(lines[n])) rows.push({ n, label: m[1] || '', items: m[2].split(/\s*,\s*/).filter(Boolean) }); }
     if (!rows.length) return cv;
+    // A roadmap is no tool (GitLab, Senior Solutions Architect, live 29 Dec
+    // 2026: "Python, TypeScript, SQL, Roadmap, Docker"): a skill only for a
+    // product or programme job.
+    const si0 = lines.findIndex((x) => /^(?:PROFESSIONAL SUMMARY|SUMMARY|PROFILE)$/.test(x.trim()));
+    const job0 = lines.slice(1, Math.max(1, si0)).filter((x) => !/@/.test(x)).join(' ');
+    if (!/\bproduct|program(?:me)?|project manager|\bowner\b/i.test(job0)) rows.forEach((r) => { const k = r.items.filter((t) => !/^(?:roadmaps?|roadmapping)$/i.test(t.trim())); if (k.length) r.items = k; });
     const first = rows[0];
     const soft = rows.find((r) => /professional|soft/i.test(r.label));
     const hard = soft ? soft.items.filter((t) => HARD_SKILL.test(t)) : [];

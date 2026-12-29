@@ -86,7 +86,6 @@
         workdayNoProfile = !(p && (p.first_name || p.firstName || p.email));
         const r = await W.step({ fillOnly: true, submit: false, docs: null });
         const report = { success: enabled, filledCount: (r && r.filled) || 0, workday: true, state: r && r.state };
-        if (r && r.state === 'needs-you') { try { window.JGFieldGuide?.show(); } catch (e) {} }
         window.JobGenieAutofill.lastResult = report;
         return report;
       }
@@ -123,8 +122,6 @@
       try { const a = await chrome.storage.local.get(['jg_auto_submit']); submitForMe = !!(a && a.jg_auto_submit !== false); } catch (e) {}
       const result = await core.fillContainer(document, profile, {allowConsent: submitForMe, shouldContinue: () => enabled && !(window.JGLazy && window.JGLazy.running())});
       const validation = window.ApplicationValidator?.checkRequiredFields();
-      // What your profile could not answer is outlined and listed.
-      if (enabled && validation && validation.missing && validation.missing.length) { try { window.JGFieldGuide?.show(); } catch (e) {} }
       const report = { success: enabled, filledCount: result.filled, alreadySet: result.alreadySet, validation };
       window.JobGenieAutofill.lastResult = report;
       return report;

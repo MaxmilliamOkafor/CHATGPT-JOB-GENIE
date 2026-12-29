@@ -24,7 +24,6 @@ const m = src('popup.js').match(/const NOT_A_JOB_TITLE = (\/.*\/i);/);
 const NOT = eval(m[1]);
 t('the session pop-up is not a job title', NOT.test('Are You Still With Us?') && NOT.test('Confirm Your Identity') && !NOT.test('Vice President - Birmingham'));
 t('content.js skips pop-up headings for the title', /closest\('\[role="dialog"\], \[role="alertdialog"\], \[aria-modal="true"\], dialog'\)/.test(src('content.js')));
-t('code boxes are not "fields that need you"', src('field-guide.js').includes('digit \\d+ of'));
 t('a box per digit is a code box', /DIGIT_BOX = /.test(src('apply-engine.js')) && /verify your \(email\|account\|address\|identity\)/.test(src('apply-engine.js')));
 t('Verify is pressed after the code', /verifyBtn \|\| authSubmit\('signin'\)/.test(src('apply-engine.js')));
 console.log(`\n${PASS} passed, ${FAIL} failed`);

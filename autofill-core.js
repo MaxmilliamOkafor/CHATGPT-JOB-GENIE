@@ -1243,6 +1243,10 @@
   // contributions with links". The declaration was ticked Yes and the
   // contributions got one bare profile link. Only an answer you saved goes in.
   const _YOURS_ALONE = /\bwrite (?:it|this|these|them|your (?:own )?(?:answers?|responses?)) yourself\b|\b(?:do not|don['\u2019]?t|please avoid|without) (?:use|using|the use of|the help of|help from)\b.{0,30}\b(?:ai|llms?|chatgpt|generative)\b|\bai[- ](?:generated|written|assisted) (?:answers?|responses?|applications?|content|text)\b|\b(?:true|accurate|correct|honest)\b.{0,20}\band your own\b|\b(?:your|my) own (?:work|words) and not\b|\bwritten by (?:you|me)(?:rself|self)?\b.{0,30}\b(?:not|without)\b|\bdid (?:you|i) (?:use|write).{0,60}\b(?:ai|chatgpt|yourself)\b|\bexact (?:phrase|words?|sentence)\b|\b(?:share|list|name|give)\b.{0,40}\bopen[- ]source contributions\b/i;
+  // "I hereby declare that I am legal of age and the information provided about
+  // my citizenship(s) is true, correct and complete" (Isar Aerospace, 29 Dec
+  // 2026): the applicant's own declaration, answered like "I certify".
+  const _DECLARES = /\bi (?:hereby |solemnly |also |further )*(?:declare|affirm|state|warrant)\b|\bhereby (?:declare|affirm|state)\b|\binformation\b.{0,60}\bis (?:true|correct|accurate|complete)\b/i;
   const yoursAlone = (q) => _YOURS_ALONE.test(String(q || ''));
 
   function answerFor(label, p, opts) {
@@ -1260,6 +1264,8 @@
     if (_WHICH_COUNTRIES.test(l) && (saved === undefined || saved === null || /^(?:yes|no)$/i.test(String(saved).trim()))) return whichCountriesAnswer(P);
     if (saved !== undefined && saved !== null) return String(saved);
     if (yoursAlone(raw)) return '';
+    // It names your citizenship but asks for a Yes, never for "Ireland".
+    if (_DECLARES.test(raw)) return '';
     // 2,180 QUESTIONS FROM 125 LIVE GREENHOUSE FORMS (23 Dec 2026).
     // "If you answered 'Yes - Consultant', please provide the name of the
     // employer": hangs on the answer above, so the follow-up step decides
@@ -1268,6 +1274,13 @@
     // "If you selected "Employee Referral" or "Other", could you please
     // specify?" (Alan on Ashby, 29 Dec 2026, live) got "No".
     if (/^\s*if\s+you\s+(?:have\s+)?(?:selected|chose|chosen|picked|ticked|answered)\b.{0,80}\b(?:other|referral|referred)\b.{0,60}\b(?:specify|details?|name|who|explain|tell us)\b/i.test(raw)) return '';
+    // WHERE YOU WERE BORN IS NOT WHERE YOU LIVE (Isar Aerospace, live 29 Dec
+    // 2026): "Country of birth" was answered "Ireland" from your address. Only
+    // a birth place your profile states is ever given; otherwise it is yours.
+    if (_BIRTH_PLACE.test(l)) {
+      const place = String((/country/.test(l) ? P.country_of_birth || P.birth_country : /city|town/.test(l) ? P.city_of_birth || P.birth_city : P.place_of_birth || P.birth_place) || '').trim();
+      return /country/.test(l) ? ISO2_NAMES[_toIso(place)] || place : place;
+    }
     // 1,690 MORE QUESTIONS (Recruitee, Workable, Lever, Ashby; 24 Dec 2026).
     if (/^\s*if yes\b.{0,40}\bvisa\b/i.test(raw)) return '';
     // "Current Address (State)": the part in the brackets is what is asked.
@@ -1745,7 +1758,7 @@
     }
     // Your profile's "no" is an answer (Ashby, 4 Dec 2026): disability
     // false came out "I don't wish to answer".
-    if (/disabilit/.test(l)) return P.disability === false ? 'No' : P.disability === true ? 'Yes' : (P.disability || DEFAULTS.disability);
+    if (/disabilit|\b(?:are you|do you|registered|severely|considered)\b.{0,40}\bdisabled\b/.test(l)) return P.disability === false ? 'No' : P.disability === true ? 'Yes' : (P.disability || DEFAULTS.disability);
     // An age BRACKET is a voluntary question like gender: declining is one
     // of its own answers. A date of birth is never invented.
     if (/date of birth|\bdob\b|birth ?date/.test(l)) return P.date_of_birth || P.dob || '';
@@ -3169,7 +3182,7 @@
     // not count against you.
     if (/\bpermission to (?:text|sms)\b|\bmay we (?:text|sms) you\b/.test(l)) return _pref(P.sms_consent, 'No');
     if (/marketing|newsletter|subscribe|promotional|job alerts?|special offers|text messag|\bsms\b|updates about|new (?:job )?opportunities|keep (?:me|you) (?:informed|updated)/.test(l)) return '';
-    if (/agree|acknowledge|consent|certif|attest|confirm|allow us to (?:process|store)|understand and accept|terms|privacy|store my data|retain my data/.test(l)) return 'Yes';
+    if (_DECLARES.test(l) || /agree|acknowledge|consent|certif|attest|confirm|allow us to (?:process|store)|understand and accept|terms|privacy|store my data|retain my data/.test(l)) return 'Yes';
     if (/available to start|able to start|can you start|start (?:on|by|immediately|within)/.test(l)) {
       const want = P.notice_period ? _days(P.notice_period) : null;
       const asked = _days(l);
@@ -3181,7 +3194,7 @@
     // are usually written as questions. Declining is one of the offered
     // answers on every one of these forms and claims nothing.
     if (/veteran|armed forces|military service/.test(l)) return _pref(P.veteran_status, DEFAULTS.veteran);
-    if (/disabilit/.test(l)) return _pref(P.disability_status != null ? P.disability_status : P.disability, DEFAULTS.disability);
+    if (/disabilit|\b(?:are you|do you|registered|severely|considered)\b.{0,40}\bdisabled\b/.test(l)) return _pref(P.disability_status != null ? P.disability_status : P.disability, DEFAULTS.disability);
     // Reached through this path because both are usually written as
     // questions -- "Are you Hispanic or Latino?", "Do you identify as
     // LGBTQ+?" -- and both were falling to the end and answering
@@ -3610,12 +3623,25 @@
    * The option text that answers `question` for this profile, or ''.
    * texts: the option labels. wanted: the plain answer, if one exists.
    */
+  const _BIRTH_PLACE = /\b(?:country|city|town|place|state|county|region) (?:of|in which you were) (?:your )?(?:birth|born)\b|\bbirth ?(?:country|place|city|town)\b|\b(?:where|which (?:country|city|town)|what (?:country|city|town)) (?:were|was) you born\b/;
   function chooseOption(question, texts, profile, wanted) {
     const opts = (texts || []).map(String).filter((t) => t.trim() && !/^(select|choose|please select|--|none selected)/i.test(t.trim()) && !_NOT_ANSWERED.test(t));
+    // German forms ask "Are you severely disabled?" with only "Disabled" and
+    // "No selection" (Isar Aerospace, live 29 Dec 2026): here that is an answer.
+    if (/\bdisabled\b|disabilit/i.test(question || '') && (/^\s*no\s*$/i.test(wanted || '') || _isDecline(wanted)) && opts.length === 1 && /^\s*(?:severely )?disabled\s*$/i.test(opts[0])) {
+      return (texts || []).map(String).find((t) => _NOT_ANSWERED.test(t)) || '';
+    }
     if (!opts.length) return '';
     const P = normaliseProfile(profile || {});
     const q = _lower(_coreQuestion(question));
     const w = _lower(wanted);
+    // Your declaration, on a Yes/No list.
+    if (_DECLARES.test(question || '') && !yoursAlone(question)) {
+      const yes = opts.filter((t) => /^\s*(?:yes|i (?:agree|confirm|declare|accept|acknowledge)|agree|confirm|accept)\b/i.test(t) && !/\bnot\b/i.test(t));
+      if (yes.length === 1) return yes[0];
+    }
+    // Where you were born, unless your profile says: never your home country.
+    if (_BIRTH_PLACE.test(q)) return w ? opts.find((t) => _lower(t) === w || (_toIso(t) && _toIso(t) === _toIso(wanted))) || '' : '';
     // EXPORT CONTROL FOLLOW-UPS (Fin, 13 Dec): "Do you hold an ADDITIONAL
     // citizenship ... that is NOT Iran, Cuba...?" and "In which country did
     // you obtain citizenship first?" offering N/A, Iran..., The additional
@@ -4220,6 +4246,53 @@
     return false;
   }
 
+  // A LIST THAT TAKES SEVERAL CITIZENSHIPS GETS ALL OF YOURS (Isar Aerospace,
+  // live 29 Dec 2026): "Select your citizenship(s) (both present and past)"
+  // sits above a declaration that it is complete, and only "Ireland" went in.
+  // Only a control that shows its picks as chips takes more than one.
+  async function _everyCitizenship(el, options) {
+    try {
+      const q = _lower(options.question || '');
+      if (!/citizenship|nationalit/.test(q) || /\b(?:birth|born|primary|main|first|second|secondary|additional|dual|other)\b/.test(q)) return;
+      const box = el.tagName === 'INPUT' && el.closest('[class*="value-container" i], [class*="control" i]');
+      if (!box) return;
+      const codes = (t) => _citizenshipCodes({ citizenship: String(t || '').replace(/\s+/g, ' ').trim() });
+      const chips = () => Array.prototype.map.call(box.querySelectorAll('[class*="multi-value__label" i]'), (c) => codes(c.textContent)[0] || '?');
+      if (!chips().length) return;
+      const mine = _nations(normaliseProfile(options.profile || {}));
+      // A country you did not list was chosen by you: the box is yours.
+      if (mine.length < 2 || chips().some((c) => mine.indexOf(c) === -1)) return;
+      const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+      const root = (el.closest('[class*="select__control" i]') || box).parentElement;
+      // Greenhouse draws the open list at the end of the page, not under the box.
+      const OPT = '[id^="react-select-"][id*="-option-"], [class*="select__option" i]';
+      const list = () => {
+        const own = Array.prototype.filter.call(root.querySelectorAll(OPT), isVisible);
+        return own.length || el.getAttribute('aria-expanded') !== 'true' ? own : Array.prototype.filter.call(el.ownerDocument.querySelectorAll(OPT), isVisible);
+      };
+      for (const iso of mine) {
+        if (chips().indexOf(iso) !== -1) continue;
+        if (options.shouldContinue && !options.shouldContinue()) return;
+        let hit = null;
+        for (let i = 0; i < 12 && !hit; i++) {
+          if (!list().length && i % 4 === 0) {
+            try { el.focus(); } catch (e) {}
+            // The whole press: with mousedown alone Greenhouse's list stays shut.
+            for (const type of ['mousedown', 'mouseup']) el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true }));
+          }
+          await wait(80);
+          hit = list().find((o) => { const c = codes(o.textContent); return c.length === 1 && c[0] === iso; }) || null;
+        }
+        if (!hit) continue;
+        hit.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+        hit.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+        hit.click();
+        for (let i = 0; i < 6 && chips().indexOf(iso) === -1; i++) await wait(60);
+      }
+      if (el.getAttribute('aria-expanded') === 'true' && typeof el.blur === 'function') { el.blur(); await wait(60); }
+    } catch (e) {}
+  }
+
   // Custom (non-<select>) dropdowns: LinkedIn/Ashby/Greenhouse render a
   // button + listbox. Open it, pick the matching option, and bail out
   // cleanly if the listbox never appears.
@@ -4236,7 +4309,10 @@
         const cont = isInput && typeof el.closest === 'function' ? el.closest('[class*="value-container" i], [class*="control" i]') : null;
         const chip = cont && cont.querySelector('[class*="multi-value__label" i], [class*="single-value" i]');
         const has = chip ? String(chip.textContent || '').trim() : '';
-        if (has && !_defaultCountry(el, has, value, options.question)) return true;
+        if (has && !_defaultCountry(el, has, value, options.question)) {
+          await _everyCitizenship(el, options);
+          return true;
+        }
       } catch (e) {}
       const question = options.question || '';
       const profile = options.profile || null;
@@ -4449,7 +4525,10 @@
           || el.getAttribute('aria-expanded') === 'false'
           || (fixedSubject && picked && _lower(shown).includes(_lower(picked).slice(0, 20)))
           || optionMatches(shown, value) || optionStartsWith(shown, value)
-          || (picked && _lower(shown).includes(_lower(picked).slice(0, 20)))) return true;
+          || (picked && _lower(shown).includes(_lower(picked).slice(0, 20)))) {
+          await _everyCitizenship(el, options);
+          return true;
+        }
       }
 
       // NOTHING MATCHED, AND AN EMPTY REQUIRED FIELD IS NOT THE SAFER ANSWER.
@@ -4961,7 +5040,7 @@
         } else if (type === 'checkbox') {
           if (!value) continue;
           // Only affirmative consent boxes -- never opt-ins to marketing.
-          if (o.allowConsent === true && !el.checked && /^(yes|true)$/i.test(String(value)) && /agree|acknowledge|consent|certif|attest|confirm|terms|privacy|\baccept\b|allow us to (?:process|store)/i.test(label) && !/marketing|subscribe|newsletter/i.test(label)) {
+          if (o.allowConsent === true && !el.checked && /^(yes|true)$/i.test(String(value)) && (_DECLARES.test(label) || /agree|acknowledge|consent|certif|attest|confirm|terms|privacy|\baccept\b|allow us to (?:process|store)/i.test(label)) && !/marketing|subscribe|newsletter/i.test(label)) {
             // A drawn box (Workable's Privacy Notice, 4 Dec 2026) holds the
             // real input hidden inside it: the box is what takes the click.
             // Ticked on the drawn box already (the hidden input may still read

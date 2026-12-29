@@ -31,9 +31,7 @@ test('the usual questions are still answered', () => {
   assert.match(C.answerFor('Github profile', P), /github\.com\/sam/);
 });
 test('a declaration is never kept for the next employer', () => {
-  const g = fs.readFileSync(path.join(ROOT, 'field-guide.js'), 'utf8'), e = fs.readFileSync(path.join(ROOT, 'apply-engine.js'), 'utf8');
-  assert.match(g, /if \(keep && !onceOnly\(question\)\)/);
-  assert.match(g, /tick\.checked = !once;/);
+  const e = fs.readFileSync(path.join(ROOT, 'apply-engine.js'), 'utf8');
   assert.match(e, /function remember\([^)]*\) \{\n\s*if \(C\(\) && C\(\)\.yoursAlone/);
 });
 // The drawn Yes/No, the pick-only list and the letter box of the same form.

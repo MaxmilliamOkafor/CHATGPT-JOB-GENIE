@@ -1970,7 +1970,7 @@ var JD_MAX_CHARS = 20000;
   let _bannerFadeTimer = null;
   let _bannerRoot = null;
   const BANNER_ACCENT = '#5b5bf0';
-  const BANNER_STATE = { working: 'Working on it', success: 'Done', error: 'Needs your attention', info: 'Waiting for you' };
+  const BANNER_STATE = { working: 'Working on it', success: 'Done', error: '', info: '' };
   // Line icons drawn in the state's colour (currentColor) on a tinted tile.
   const BANNER_ICON = {
     info: '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 9.2v4.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="6.6" r="1.05" fill="currentColor"/></svg>',
@@ -2083,6 +2083,14 @@ var JD_MAX_CHARS = 20000;
     const host = document.getElementById('ats-auto-banner');
     if (!host || !_bannerRoot) return;
     const kind = type === 'success' ? 'success' : type === 'error' ? 'error' : type === 'info' ? 'info' : 'working';
+    // NO "NEEDS YOUR ATTENTION" ON THE PAGE (Max, 29 Dec 2026, asked many
+    // times): the page shows progress and done, never a card that asks for
+    // something. What stopped a run is written in the Job Genie panel.
+    if (kind === 'error' || kind === 'info') {
+      console.log('[ATS Tailor] ' + bannerText(status));
+      host.remove(); _bannerRoot = null;
+      return;
+    }
     const card = _bannerRoot.querySelector('.c');
     card.classList.remove('working', 'success', 'error', 'info', 'out');
     card.classList.add(kind, 'in');
@@ -4187,7 +4195,7 @@ var JD_MAX_CHARS = 20000;
     }
     if (!window.JobGenieAttachments) return { success: false, message: 'Reload this application page to load the attachment engine.' };
     // AN AD WITH NO FORM ON IT HAS NOTHING TO ATTACH TO (Vodafone on
-    // Eightfold, 24 Dec 2026): the job page showed "Needs your attention:
+    // Eightfold, 24 Dec 2026): the job page showed "needs your attention:
     // Your CV is not attached" before Apply was even pressed. With no
     // upload field of the employer's on the page, nothing is tried and
     // nothing is flagged; the files go in on the form.

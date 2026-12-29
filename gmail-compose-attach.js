@@ -252,7 +252,7 @@
           + 'box-shadow:0 12px 32px -8px rgba(15,23,42,.22),0 2px 6px rgba(15,23,42,.06)';
         const brand = document.createElement('div');
         brand.style.cssText = 'font:600 11px/16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#92400e;margin-bottom:2px';
-        brand.textContent = 'Job Genie · Needs your attention';
+        brand.textContent = 'Job Genie';
         const msg = document.createElement('div');
         msg.textContent = 'Your CV and cover letter could not be attached here. They were downloaded, so drag them into the email.';
         note.append(brand, msg);

@@ -9,7 +9,7 @@ const R = require('path').resolve(__dirname, '..', '..');
   const boxes = [1,2,3,4,5,6].map((i) => `<input type="text" inputmode="numeric" aria-label="Enter verification code digit ${i} of six." class="b">`).join('');
   await p.setContent(`<html><head><title>Oracle</title></head><body><h1>Confirm Your Identity</h1><p>The verification code was sent to this email address: m@x.com. When you get the code, type the code into the field to confirm your identity and complete your job application.</p>
   <div class="code">${boxes}</div><label><input type="checkbox"> Keep me signed in</label><button id="v">VERIFY</button><script>window.pressed=0;document.getElementById('v').onclick=()=>window.pressed++;</script></body></html>`);
-  for (const f of ['autofill-core.js', 'application-confirmed.js', 'application-validator.js', 'field-guide.js', 'apply-engine.js']) await p.addScriptTag({ content: fs.readFileSync(R + '/' + f, 'utf8') });
+  for (const f of ['autofill-core.js', 'application-confirmed.js', 'application-validator.js', 'apply-engine.js']) await p.addScriptTag({ content: fs.readFileSync(R + '/' + f, 'utf8') });
   const r = await p.evaluate(async () => {
     const c = window.JGApplyEngine.classify();
     const probe = window.JGApplyEngine.probe();

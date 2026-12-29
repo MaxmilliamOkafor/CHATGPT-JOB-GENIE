@@ -903,7 +903,7 @@
     }, true);
   }
   function remember(question, a) {
-    if (C() && C().yoursAlone && C().yoursAlone(question)) return;   // asked of you each time (field-guide.js)
+    if (C() && C().yoursAlone && C().yoursAlone(question)) return;   // asked of you each time
     try {
       chrome.storage.local.get(['ua_profile'], (r) => {
         const prof = (r && r.ua_profile) || {};
@@ -1173,7 +1173,6 @@
       if (pre) return pre;
       if (W.isWizard()) {
         const r = await W.step(Object.assign({}, o, { api: { savedAnswerFor } }));
-        if (r && r.state === 'needs-you' && global.JGFieldGuide) { try { global.JGFieldGuide.show(); } catch (e) {} }
         return r;
       }
     }
@@ -1251,9 +1250,6 @@
       return { state: 'needs-you', filled: f.filled, check: k, reason: 'Filled what this page asks, but no Next or Submit button Job Genie recognises was found. Finish on the tab.' };
     }
     const state = needs || k.written.some((w) => w.required) ? 'needs-you' : 'ready';
-    // Needs you: the fields are outlined on the page and listed, so the
-    // tab opens on exactly what to answer.
-    if (state === 'needs-you' && global.JGFieldGuide) { try { global.JGFieldGuide.show(); } catch (e) {} }
     return { state, filled: f.filled, check: k };
   }
 
