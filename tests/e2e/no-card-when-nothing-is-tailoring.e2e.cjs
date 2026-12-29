@@ -1,6 +1,6 @@
 // A job ad opened with the popup closed and no other tool filling: nothing
-// tailors it, so the banner says to click Job Genie, never "Tailoring…" for
-// ever (Salesforce, 24 Dec 2026).
+// tailors it, so "Tailoring…" must not stand there for ever (Salesforce, 24 Dec
+// 2026), and no card asks for anything on the page (Max, 29 Dec 2026).
 const { chromium } = require('playwright-core'); const fs = require('fs'), os = require('os'), path = require('path');
 const EXT = path.resolve(__dirname, '..', '..');
 const URL_ = 'https://acme.wd5.myworkdayjobs.com/en-US/External/job/London/Senior-Software-Engineer_R-12345';
@@ -15,8 +15,8 @@ const PAGE = '<!doctype html><title>Senior Software Engineer</title><script type
   if (!ctx.serviceWorkers()[0]) await ctx.waitForEvent('serviceworker', { timeout: 20000 });
   const p = await ctx.newPage(); await p.goto(URL_);
   const banner = () => p.evaluate(() => { const b = document.querySelector('#ats-auto-banner'); return b && b.shadowRoot ? b.shadowRoot.textContent : ''; });
-  let t = ''; for (let i = 0; i < 40 && !/Not tailored yet/.test(t); i++) { await p.waitForTimeout(500); t = await banner(); }
-  const ok = /Not tailored yet\. Click the Job Genie icon/.test(t);
-  console.log((ok ? 'PASS  ' : 'FAIL  ') + 'the banner asks for a click when nothing is tailoring' + (ok ? '' : ': ' + t.slice(-160)));
+  let t = 'x', shown = []; for (let i = 0; i < 60; i++) { await p.waitForTimeout(500); t = await banner(); if (t) shown.push(t.slice(-120)); if (!t && i > 40) break; }
+  const ok = !t && !shown.some((x) => /needs? your|attention|Click the Job Genie icon/i.test(x));
+  console.log((ok ? 'PASS  ' : 'FAIL  ') + 'nothing tailoring: no card is left on the page, and none asks for anything' + (ok ? '' : ': ' + t.slice(-160) + JSON.stringify(shown.slice(-2))));
   await ctx.close(); process.exit(ok ? 0 : 1);
 })().catch((e) => { console.error(e); process.exit(1); });
