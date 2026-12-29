@@ -1096,6 +1096,25 @@
     return score >= 0.75 ? best : undefined;
   }
 
+  // WHERE YOU LIVE, AS A FORM ASKS IT (Max, 28 Dec 2026: "Lucan, Ireland"
+  // stood in a Location box). LazyApply's shared answers carry the postal town;
+  // a location question gets the city: Dublin for a home in Co. Dublin. A
+  // postal address, with its street and postcode, keeps the town.
+  const _IE_CITY = /^(?:dublin|cork|galway|limerick|waterford)$/i;
+  const _DUBLIN_TOWN = /^(?:lucan|swords|tallaght|blanchardstown|clondalkin|d[uú]n laoghaire|malahide|balbriggan|rathfarnham|dundrum|howth|skerries|castleknock|finglas|santry|sandyford|stillorgan|blackrock|dalkey|killiney|portmarnock)$/i;
+  function _homeCity(P) {
+    const town = String((P && P.city) || '').split(',')[0].trim();
+    if (!town || _toIso(String(P.country || '')) !== 'IE') return String((P && P.city) || '').trim();
+    const county = [P.state, P.county].map((x) => String(x || '').split(',')[0].replace(/^\s*(?:co\.?|county)\s+/i, '').trim()).find((x) => _IE_CITY.test(x));
+    return county || (_DUBLIN_TOWN.test(town) ? 'Dublin' : String(P.city).trim());
+  }
+  // Workday and Oracle ask the city as part of your postal address, a page at a time.
+  function _addressHost() { try { return /(^|\.)(?:myworkdayjobs|myworkdaysite|oraclecloud)\.com$/i.test(location.hostname || ''); } catch (e) { return false; } }
+  /** Does this text name your city, by either name? */
+  function _namesHome(text, P) {
+    return [_homeCity(P), P.city].some((c) => { const x = _lower(c); return x.length > 2 && new RegExp('\\b' + x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(_lower(text)); });
+  }
+
   function normaliseProfile(p) {
     if (!p || typeof p !== 'object') return p || {};
     if (_adapted.has(p)) return _adapted.get(p);
@@ -1275,7 +1294,7 @@
     if (/\benglish\b/.test(l) && /\b(?:level|proficiency|fluency|skills)\b/.test(l)) return _languageLevel(P, 'english') || 'Fluent';
     // "If located in the US, in what city and state do you reside?"
     if (/^if (?:you are |youre )?(?:located|based|living|residing) in (?:the )?(?:us|usa|u s|united states)\b/.test(l) && P.country && _toIso(P.country) && _toIso(P.country) !== 'US') return 'N/A';
-    if (/\b(?:where|from where|which (?:city|location)) (?:do|would|will) you (?:intend|plan|expect|want|like)(?: to| on)? (?:be )?work(?:ing)?\b/.test(l) && !/relocat|office/.test(l)) return P.city ? P.city + (_country(P) ? ', ' + _country(P) : '') : '';
+    if (/\b(?:where|from where|which (?:city|location)) (?:do|would|will) you (?:intend|plan|expect|want|like)(?: to| on)? (?:be )?work(?:ing)?\b/.test(l) && !/relocat|office/.test(l)) return P.city ? _homeCity(P) + (_country(P) ? ', ' + _country(P) : '') : '';
     if (/\b(?:links?|urls?)\b.{0,40}\bopen source\b|\bopen source\b.{0,40}\b(?:links?|urls?)\b/.test(l)) return P.github || P.github_url || '';
     // Your skills in your own order: the first language listed.
     if (/^(?:what|which) (?:is|s)\b.{0,30}\b(?:most proficient|primary|main|strongest|preferred)\b.{0,20}\b(?:programming|development|coding) language\b/.test(l)) {
@@ -1462,7 +1481,8 @@
     }
 
     // --- location ----------------------------------------------------
-    if (/^(?:town|town ?\/ ?city|suburb \/ town|post town|locality)$|^city$|\bcity\b|current.?city/.test(l)) return P.city || '';
+    if (/\bcity\W{1,4}(?:and )?country\b/i.test(String(label || '')) && P.city && P.country) return _homeCity(P) + ', ' + _country(P);
+    if (/^(?:town|town ?\/ ?city|suburb \/ town|post town|locality)$|^city$|\bcity\b|current.?city/.test(l)) return ((o && o.cityAskedApart) || /^(?:post town|suburb)/.test(l) || _addressHost() ? P.city : _homeCity(P)) || '';
     // "state" as a NOUN only -- never "please state the...", "stated location".
     // "Country/Region" is a country field, not a region field, and it is
     // one of the commonest labels on LinkedIn Easy Apply. Matching
@@ -1531,8 +1551,13 @@
     // Location FIELDS only -- not eligibility questions mentioning "location".
     if (/location|where .*(you|do you) (?:currently |presently )?(live|based|located|reside)|where are you|based in|current.?residence/.test(l) && !/authoriz|authoris|sponsor|relocat|eligib|stated|willing/.test(l)) {
       // "(City, country)" asks for exactly those two (Recruitee, 22 Dec 2026).
-      if (/\bcity\W{1,4}(?:and )?country\b/i.test(String(label || '')) && P.city && P.country) return P.city + ', ' + P.country;
-      return P.city ? (P.city + (P.state ? ', ' + P.state : '')) : '';
+      if (/\bcity\W{1,4}(?:and )?country\b/i.test(String(label || '')) && P.city && P.country) return _homeCity(P) + ', ' + P.country;
+      {
+        const home = _homeCity(P);
+        // "Dublin, Ireland", never "Dublin, Dublin".
+        const wide = P.state && _lower(P.state).replace(/^(?:co\.?|county)\s+/, '').split(',')[0].trim() !== _lower(home) ? P.state : (_toIso(String(P.country || '')) === 'IE' ? _country(P) : '');
+        return home ? home + (wide ? ', ' + wide : '') : '';
+      }
     }
 
     // --- links / education / work ------------------------------------
@@ -2341,7 +2366,7 @@
   }
   function _tzLabel(P) {
     const z = _tzOf(P);
-    const city = P.city ? ' (' + P.city + ')' : '';
+    const city = P.city ? ' (' + _homeCity(P) + ')' : '';
     return z === 'WET' ? 'GMT' + city : z === 'CET' ? 'CET' + city : z === 'EET' ? 'EET' + city : '';
   }
 
@@ -2353,7 +2378,7 @@
   const _PLACE_STOP = /^(?:office|offices|the|our|this|a|an|headquarters|hq|hybrid|remote|monday|tuesday|wednesday|thursday|friday|saturday|sunday|weekends?|yes|no|person|site|days?)$/i;
   function _namesOtherPlace(question, P) {
     const q = String(question || '');
-    const mine = [P.city, P.state, P.country, _country(P)].filter(Boolean).map((x) => String(x).toLowerCase());
+    const mine = [P.city, _homeCity(P), P.state, P.country, _country(P)].filter(Boolean).map((x) => String(x).toLowerCase());
     const iso = countryInQuestion(question);
     if (iso && iso !== _toIso(P.country || '')) return true;
     const re = /\b(?:in|to|at|near|from|within|around)\s+(?:our\s+|the\s+)?([A-Z][a-zA-Z]+(?:\s[A-Z][a-zA-Z]+)?)/g;
@@ -2713,7 +2738,7 @@
       const home = _toIso(P.country || '');
       const where = countryInQuestion(question) || jobCountry(P._jobLocation || '');
       if (home && /\bare you (?:currently |presently )?(?:located|based|living) (?:in|within|near)\b/.test(l) && /\b(?:and|to) (?:able|can|commut|work)/.test(l) && !/\bor\b.{0,40}\b(?:relocat|move|willing|able|commut)/.test(l) && where && where !== home && where !== 'EU') return 'No';
-      if (/\blive in the (?:city|town) where (?:this|the) (?:role|job|position)\b/.test(l) && P.city && P._jobLocation) return _lower(P._jobLocation).indexOf(_lower(P.city)) !== -1 ? 'Yes' : 'No';
+      if (/\blive in the (?:city|town) where (?:this|the) (?:role|job|position)\b/.test(l) && P.city && P._jobLocation) return _namesHome(P._jobLocation, P) ? 'Yes' : 'No';
       if (home && /^are you (?:currently )?(?:based|located|living) in an? eu\b.{0,20}\btime ?zone\b/.test(l)) return _EEA.indexOf(home) !== -1 || home === 'GB' || home === 'CH' ? 'Yes' : '';
       if (home && /^are you (?:currently )?(?:a resident of|based in|located in|living in) (?:the )?(?:nyc|new york|bay area|san francisco|california|greater toronto|asia|apac)\b/.test(l) && !/\bor\b|relocat/i.test(String(question))) {
         const at = /asia|apac/.test(l) ? null : (/toronto/.test(l) ? 'CA' : 'US');
@@ -2746,7 +2771,7 @@
       return ok ? (ok === 'Yes' ? 'No' : 'Yes') : (countryInQuestion(question) ? '' : _pref(P.sponsorship_required, ''));
     }
     // "Are you willing to relocate to Dublin?" when Dublin is home.
-    if (/\brelocat\w*\b/.test(l) && P.city && _lower(P.city).length > 2 && l.indexOf('to ' + _lower(P.city)) !== -1 && !/\b(?:from|outside)\b/.test(l)) return 'Yes';
+    if (/\brelocat\w*\b/.test(l) && P.city && [P.city, _homeCity(P)].some((c) => _lower(c).length > 2 && l.indexOf('to ' + _lower(c)) !== -1) && !/\b(?:from|outside)\b/.test(l)) return 'Yes';
     // "Have you been employed, or otherwise engaged, by an Asana entity in the past?"
     if (/^have you (?:ever |previously )?been employed\b.{0,40}\bby an? [a-z0-9 ]{2,30}(?:entity|affiliate|subsidiary)\b/.test(l)) {
       const st = _pref(P.worked_here_before, '');
@@ -2930,7 +2955,7 @@
       const named = countryInQuestion(question);
       const home = _toIso(P.country || '');
       const city = _lower(P.city);
-      if (city && city.length > 2 && new RegExp('\\b' + city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(askedPart)) return 'Yes';
+      if (city && city.length > 2 && _namesHome(askedPart, P)) return 'Yes';
       // "The EU" is a region, not a country: Ireland is in it. This was
       // compared as if it were one country and answered No, which is a
       // knockout on every EU-only role.
@@ -2944,7 +2969,7 @@
     if (/\b(?:based|live|living|reside|located)\b.{0,30}\bor\b.{0,30}\b(?:relocat|move)/.test(askedPart)) {
       const city = _lower(P.city);
       const home = _toIso(P.country || '');
-      if (city && city.length > 2 && new RegExp('\\b' + city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b').test(askedPart)) return 'Yes';
+      if (city && city.length > 2 && _namesHome(askedPart, P)) return 'Yes';
       const named = countryInQuestion(question);
       if (named && home && (named === home || (named === 'EU' && _EEA.indexOf(home) !== -1))) return 'Yes';
     }
@@ -3597,7 +3622,7 @@
     if (opts.some((t) => /relocat/i.test(t)) && opts.some((t) => /\b(?:based|located|living|live)\b/i.test(t) || /^\s*yes\s*$/i.test(t)) && /\b(?:office|location|based|located|live|city|hub)\b/.test(q) && !/relocat/.test(q)) {
       const city = _lower(P.city);
       if (city && city.length > 2 && P._jobLocation) {
-        if ((_lower(P._jobLocation) + ' ' + q).indexOf(city) !== -1) {
+        if (_namesHome(P._jobLocation + ' ' + q, P)) {
           const here = _pick(opts, [(t) => /^yes\b/.test(t) && !/relocat/.test(t), (t) => /\b(?:based|live|located)\b/.test(t) && !/\bnot\b|relocat/.test(t)]);
           if (here) return here;
         } else {
@@ -3648,9 +3673,9 @@
     // is posted" among the answers (Workday): the true answer that keeps
     // you in, when the job is in your city. Picked before a plain Yes.
     if (/relocat|willing to move/.test(q)) {
-      const city = _lower(P.city), where = _lower(P._jobLocation);
+      const city = _lower(P.city);
       const local = opts.find((t) => /\b(?:i am|i'm|already)\b.{0,20}\b(?:local|based|living|live)\b|\blocal to\b/i.test(t) && !/\bnot\b/i.test(t));
-      if (local && city && city.length > 2 && where.indexOf(city) !== -1) return local;
+      if (local && city && city.length > 2 && _namesHome(P._jobLocation, P)) return local;
     }
     // Contact about other roles, marketing, talent community: always the
     // "No, please do not contact me" side (Salesforce on Workday).
@@ -3681,7 +3706,7 @@
       // "No" is an answer, not Norway.
       const bare = (t) => (/^(?:yes|no)$/i.test(String(t).trim()) ? '-' : _lower(t).replace(/\s*\(.*\)$/, '').replace(/^republic of /, '').trim());
       const place = (t) => !!ISO2_NAMES[_toIso(bare(t))] || !!_REGION_COUNTRY[bare(t)];
-      const own = opts.find((t) => (home && _toIso(bare(t)) === home) || (state && bare(t) === state) || (city && bare(t) === city));
+      const own = opts.find((t) => (home && _toIso(bare(t)) === home) || (city && bare(t) === city) || bare(t) === _lower(_homeCity(P)) && !!city || (state && bare(t) === state));
       if (own) return own;
       if (home && opts.some(place)) {
         const none = _pick(opts, [(t) => /none of (?:these|the above)|not listed|\bother\b|outside|elsewhere|not applicable|\bn\/a\b|i do not|i don't|neither|\bno\b/.test(t)]);
@@ -3794,7 +3819,7 @@
 
     // Which office: the one in your city, or your country.
     if (/which office|office location|preferred (?:office|location)|work location|location preference|which location/.test(q)) {
-      const city = _lower(P.city), home = _toIso(P.country || '');
+      const city = _lower(_homeCity(P)), home = _toIso(P.country || '');
       // THE ROLE'S OWN OFFICE FIRST (Fidelity Workday, 25 Dec 2026): "your
       // scheduled week is tied to the location listed for this role ...
       // select which office location you are applying to" offered Galway and
@@ -3895,7 +3920,7 @@
     // Time zone, from where you live.
     if (/time ?zone/.test(q)) {
       const z = _tzOf(P);
-      const city = _lower(P.city);
+      const city = _lower(_homeCity(P));
       const tests = [(t) => !!city && t.indexOf(city) !== -1];
       if (z === 'WET') tests.push((t) => /\b(?:gmt|utc|wet|greenwich)\b(?!\s*[+-]\s*0?[1-9])|dublin|london|lisbon|irish|british/.test(t));
       if (z === 'CET') tests.push((t) => /\bcet\b|\bcest\b|central europe|(?:gmt|utc)\s*\+\s*0?1\b|berlin|paris|madrid|rome|amsterdam|brussels|vienna|warsaw/.test(t));
@@ -4025,7 +4050,7 @@
   const _ISO3 = { ireland: 'IRL', 'united kingdom': 'GBR', uk: 'GBR', 'united states': 'USA', usa: 'USA', germany: 'DEU', france: 'FRA', spain: 'ESP', netherlands: 'NLD', canada: 'CAN', india: 'IND', nigeria: 'NGA', portugal: 'PRT', poland: 'POL', italy: 'ITA' };
   async function _leverLocation(el, profile) {
     const P = (profile && profile.profile) || profile || {};
-    const city = String(P.city || '').trim();
+    const city = String(_homeCity(P) || '').trim();
     const country = String(_country(P) || P.country || '').trim();
     if (!city) return false;
     const doc = el.ownerDocument;
