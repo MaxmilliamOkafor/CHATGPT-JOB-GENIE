@@ -87,6 +87,7 @@ export function nameOnly(raw: string): string {
 export function fullCountryNames(raw: string): string {
   const text = String(raw || '').replace(/\s+/g, ' ').trim();
   return text.replace(/^(.*,\s*)([A-Za-z]{2})$/, (_match, prefix: string, code: string) => {
+    if (/^relocating to /i.test(prefix) && /^(?:UK|US)$/.test(code)) return _match;
     const upper = code.toUpperCase();
     const special: Record<string, string> = { UK: 'United Kingdom', GB: 'United Kingdom', HU: 'Hungary', IE: 'Ireland', US: 'United States' };
     let country = special[upper] || '';
@@ -203,6 +204,22 @@ export function pickOfferedPlace(jobLocation: string, homeCountry: string): { ho
   return { home: false, place };
 }
 
+/**
+ * The move in a few words (Max, 29 Dec 2026: "Relocating to North
+ * Rhine-Westphalia, Germany" took half the line): city and country while they
+ * are short, then the country's short name, then the country alone.
+ */
+export function shortMove(place: string): string {
+  const full = String(place || '').trim();
+  const cut = full.lastIndexOf(',');
+  if (full.length <= 23 || cut < 0) return full;
+  const city = full.split(',')[0].trim(), country = full.slice(cut + 1).trim();
+  const abbr = ({ 'united kingdom': 'UK', 'united states': 'US', 'united arab emirates': 'UAE' } as Record<string, string>)[country.toLowerCase()];
+  if (`${city}, ${country}`.length <= 23) return `${city}, ${country}`;
+  if (abbr && `${city}, ${abbr}`.length <= 23) return `${city}, ${abbr}`;
+  return /^(?:united|netherlands)/i.test(country) ? `the ${abbr || country}` : country;
+}
+
 /** Rebuild the header from saved evidence, with relocation only across cities. */
 export function normaliseCvHeader(document: string, input: CvHeaderInput): string {
   const lines = String(document || '').split('\n');
@@ -220,7 +237,7 @@ export function normaliseCvHeader(document: string, input: CvHeaderInput): strin
   // A job given only as the home country ("Ireland" for someone in Dublin) is not a move.
   const plainCountry = (value: string) => fullCountryNames(String(value || '')).trim().toLowerCase().replace(/^(?:the\s+)?republic of\s+/, '');
   const homeCountryOnly = !job.includes(',') && !!plainCountry(input.country || '') && plainCountry(job) === plainCountry(input.country || '');
-  const relocating = !(offered && offered.home) && !remote && !homeCountryOnly && jobCity && homeCity && jobCity.toLowerCase() !== homeCity ? `Relocating to ${job}` : '';
+  const relocating = !(offered && offered.home) && !remote && !homeCountryOnly && jobCity && homeCity && jobCity.toLowerCase() !== homeCity ? `Relocating to ${shortMove(job)}` : '';
   const right = /EU citizen|EU work/i.test(String(input.rightToWork || ''))
     ? 'EU work authorised'
     : String(input.rightToWork || '').trim();

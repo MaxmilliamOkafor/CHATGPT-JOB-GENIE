@@ -286,34 +286,20 @@ export function toolCasing(text: string): string {
 
 /* --------------------------------------------------------------- the CV */
 
-const IRISH_COUNTY = /^(?:carlow|cavan|clare|cork|donegal|dublin|galway|kerry|kildare|kilkenny|laois|leitrim|limerick|longford|louth|mayo|meath|monaghan|offaly|roscommon|sligo|tipperary|waterford|westmeath|wexford|wicklow)$/i;
-/** The town of a saved street address: "21 Mount Andrew Crescent, Lucan" gives "Lucan". */
-export function townOf(address: unknown): string {
-  const town = String(address || "").split(",").map((x) => x.trim())
-    .filter((x) => x && !/\d/.test(x) && !/\b(?:street|st|road|rd|avenue|ave|lane|drive|crescent|court|close|park|way|place|square|grove|terrace|apartment|apt|unit|suite|co\.?|county|ireland|dublin)\b/i.test(x)).pop() || "";
-  return /^[A-Za-z .'-]{2,30}$/.test(town) ? town : "";
-}
 /**
- * C4: the CV's place reads "Town, Co. County, Ireland" ("Lucan, Co. Dublin,
- * Ireland"), which passes Jobscan's address check where "Dublin, Ireland"
- * sometimes fails. Only the header's own "City, Country" changes; anything
- * after it on the line (relocation, right to work, contacts) stays.
+ * C4, reversed 29 Dec 2026 (Max: "Lucan" stood in the header): the place is
+ * the city, "Dublin, Ireland", never the postal town. A town already in the
+ * header gives way to its city; anything after it on the line stays.
  */
-export function fullAddressLine(lines: string[], address: unknown): { lines: string[]; changed: boolean } {
-  const town = townOf(address);
-  if (!town) return { lines, changed: false };
+export function homeCityLine(lines: string[]): { lines: string[]; changed: boolean } {
   let first = 0; while (first < lines.length && !lines[first].trim()) first++;
   // The line under the name is the headline ("AI Engineer, Customer Success"), never the place.
   for (let n = first + 2; n <= first + 4 && n < lines.length; n++) {
     if (isHead(lines[n])) break;
-    const m = /^(\s*)([A-Za-z .'-]+),\s*([A-Za-z .'-]+?)(?=\s*(?:[\u00B7|]|$))/.exec(lines[n]);
-    if (!m) continue;
-    const city = m[2].trim(), country = m[3].trim();
-    if (new RegExp("\\b" + esc(town) + "\\b", "i").test(lines[n]) || town.toLowerCase() === city.toLowerCase()) return { lines, changed: false };
-    const mid = /^ireland$/i.test(country) && IRISH_COUNTY.test(city) ? `Co. ${city}` : city;
-    const out = lines.slice();
-    out[n] = `${m[1]}${town}, ${mid}, ${country}${lines[n].slice(m[0].length)}`;
-    return { lines: out, changed: true };
+    const next = lines[n]
+      .replace(/^(\s*)[A-Za-z\u00C0-\u017F .'-]{2,30},\s*(?:Co\.?|County)\s+(Dublin|Cork|Galway|Limerick|Waterford),\s*(Ireland)(?=\s*(?:[|\u00B7\u2022]|$))/i, "$1$2, $3")
+      .replace(/^(\s*)Lucan,\s*(?:Dublin,\s*)?(Ireland)(?=\s*(?:[|\u00B7\u2022]|$))/i, "$1Dublin, $2");
+    if (next !== lines[n]) { const out = lines.slice(); out[n] = next; return { lines: out, changed: true }; }
   }
   return { lines, changed: false };
 }
@@ -457,7 +443,7 @@ export function december18Cv(cv: string, ctx: December18Context): { cv: string; 
       if (checked.length) notes.push(`added by the final check: ${checked.length}`);
     }
     {
-      const addressed = fullAddressLine(lines, ctx.address);
+      const addressed = homeCityLine(lines);
       if (addressed.changed) { lines = addressed.lines; notes.push("address"); }
     }
     for (const c of fit.changes) if (!c.startsWith("skill:") && !notes.includes(c)) notes.push(c);

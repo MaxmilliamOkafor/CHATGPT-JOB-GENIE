@@ -1482,7 +1482,11 @@ class ATSTailor {
   _aiApplyPdf(kind, text) {
     if (typeof AiApplyFormat === 'undefined' || !text) return '';
     try {
-      if (kind === 'cv') return AiApplyFormat.buildCv(text, { posting: String((this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '') });
+      // The ad this CV was written for, not the one now in front.
+      if (kind === 'cv') {
+        if (this._docsAreForCurrentJob()) this._docsPosting = String((this.currentJob && (this.currentJob.description || this.currentJob.jdText)) || '');
+        return AiApplyFormat.buildCv(text, { posting: this._docsPosting || '' });
+      }
       const p = this._cachedProfile || this.profileInfo || {};
       const name = [p.first_name || p.firstName, p.last_name || p.lastName].filter(Boolean).join(' ');
       return AiApplyFormat.buildLetter(text, { name, email: p.email || '', phone: p.phone || '', linkedin: p.linkedin || '', github: p.github || '', portfolio: p.portfolio || '' });
@@ -1716,6 +1720,22 @@ class ATSTailor {
     return this._lastJobCompany || '';
   }
 
+  // Are the CV and letter in memory the ones of the job being read? Always
+  // during a run, which holds its own job; unknown counts as yes.
+  _docsAreForCurrentJob() {
+    if (this._tailoringInProgress || !this._docsForUrl || !this.currentJob || !this.currentJob.url) return true;
+    return typeof this.docsForThisJob !== 'function' || this.docsForThisJob();
+  }
+
+  // A run keeps the job it started with: a page read that was already under
+  // way, or the refresh button, never swaps it for the tab in front.
+  _jobHeldByRun() {
+    if (!this._tailoringInProgress || Date.now() - (this._tailoringStartedAt || 0) > 5 * 60000) return false;
+    if (!this.currentJob || !this.currentJob.description) return false;
+    this._followPending = true;
+    return true;
+  }
+
   prepareDocumentText() {
     if (!this.generatedDocuments || typeof DocxGenerator === 'undefined') return;
     // ALREADY FINISHED TEXT IS NOT FINISHED AGAIN (Max, 7 Dec 2026: "the
@@ -1724,6 +1744,11 @@ class ATSTailor {
     // with the popup frozen. Same text in, same text out, so it is skipped.
     const sigOf = () => (this.generatedDocuments.cv || '') + '\u0000' + (this.generatedDocuments.coverLetter || '');
     if (this._preparedSig && this._preparedSig === sigOf()) return;
+    // ONE JOB'S FILES ARE NEVER FINISHED WITH ANOTHER JOB'S AD (Max, 29 Dec
+    // 2026): a CV made for "Account Manager, Neurovascular" was finished
+    // again after he opened a Celonis ad, and came out for "the Account
+    // Manager role at Celonis" with a letter to Celonis.
+    if (!this._docsAreForCurrentJob()) return;
     // THE LAST PASS FOR THE READER RUNS LAST (cv-polish.js). It ran where
     // the text first arrived, and later passes (the audit, the projects
     // restore) put back what it had fixed. Here nothing comes after it but
@@ -2018,6 +2043,13 @@ class ATSTailor {
   buildDocxArtifact() {
     this.prepareDocumentText();
     if (!this.generatedDocuments) return;
+    // Another job is in front: the finished files stay as they were made.
+    if (!this._docsAreForCurrentJob() && this.generatedDocuments.cvPdf) {
+      const g = this.generatedDocuments;
+      if (g.cv && !g.cvExportText) g.cvExportText = g.cv;
+      if (g.coverLetter && !g.coverExportText) g.coverExportText = g.coverLetter;
+      return;
+    }
     // ONCE PER TEXT (4 Dec 2026): one tailoring built the same CV and
     // letter seven times. Same text, same files: nothing to rebuild.
     {
@@ -2041,7 +2073,7 @@ class ATSTailor {
       } catch (e) { console.warn('[ATS Tailor] PDF build failed:', e && e.message); }
     }
     // The website's Documents page shows the text these files were built from.
-    if (typeof DocumentSync !== 'undefined' && this.currentJob) {
+    if (typeof DocumentSync !== 'undefined' && this.currentJob && this._docsAreForCurrentJob()) {
       const j = this.currentJob;
       DocumentSync.save({ title: j.title, company: j.company, url: j.url, location: j.location, description: j.description || j.jdText, platform: j.platform },
         { cv: this.generatedDocuments.cv, coverLetter: this.generatedDocuments.coverLetter }).catch(() => {});
@@ -7695,12 +7727,14 @@ class ATSTailor {
   }
 
   async detectCurrentJob() {
+    if (this._jobHeldByRun()) return true;
     this.setStatus('Scanning...', 'working');
 
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 
       if (!tab?.id || !tab?.url) {
+        if (this._jobHeldByRun()) return true;
         this.currentJob = null;
         this.updateJobDisplay();
         this.setStatus('No active tab', 'error');
@@ -7714,6 +7748,7 @@ class ATSTailor {
         tab.url.startsWith('chrome-extension://') ||
         tab.url.startsWith('moz-extension://')
       ) {
+        if (this._jobHeldByRun()) return true;
         this.currentJob = null;
         this.updateJobDisplay();
         this.setStatus('No job here', 'idle');
@@ -7730,6 +7765,7 @@ class ATSTailor {
       // Never a job page: mail, calendars, documents, chat and search. On
       // Gmail the inbox was read as a posting and tailoring started (6 Nov).
       if (ATSTailor.neverAJobHost(url.hostname)) {
+        if (this._jobHeldByRun()) return true;
         this.currentJob = null;
         this.updateJobDisplay();
         this.setStatus('No job here', 'idle');
@@ -7834,6 +7870,7 @@ class ATSTailor {
       // characters describing 99 other people's roles, and then restored
       // onto the next page as "Job found (from the posting)".
       if (fresh && fresh.isListPage) {
+        if (this._jobHeldByRun()) return true;
         this.currentJob = null;
         this.updateJobDisplay();
         this.setStatus('This is a results list. Open a job posting.', 'error');
@@ -7896,6 +7933,7 @@ class ATSTailor {
         } catch (e) {}
       }
       if (!listedHost && !ATSTailor.looksLikePosting(fresh, tab.url)) {
+        if (this._jobHeldByRun()) return true;
         this.currentJob = null;
         this.updateJobDisplay();
         this.setStatus('No job found', 'error');
@@ -7924,6 +7962,7 @@ class ATSTailor {
           reconciled.title = alt;
         } else {
           console.log('[ATS Tailor] not a job page, heading was:', reconciled.title);
+          if (this._jobHeldByRun()) return true;
           this.currentJob = null;
           this._notAJobHeading = String(reconciled.title || '').slice(0, 80);
           this.updateUI && this.updateUI();
@@ -7961,6 +8000,7 @@ class ATSTailor {
       }
 
       if (reconciled && (reconciled.description || reconciled.title)) {
+        if (this._jobHeldByRun()) return true;
         this.currentJob = reconciled;
         this.guardJobText();
         // A page read while tailoring runs is cleaned too: the raw names
@@ -7985,12 +8025,14 @@ class ATSTailor {
         return true;
       }
 
+      if (this._jobHeldByRun()) return true;
       this.currentJob = null;
       this.updateJobDisplay();
       this.setStatus('No job found on page', 'error');
       return false;
     } catch (error) {
       console.error('Job detection error:', error);
+      if (this._jobHeldByRun()) return true;
       this.currentJob = null;
       this.updateJobDisplay();
       this.setStatus('Detection failed', 'error');

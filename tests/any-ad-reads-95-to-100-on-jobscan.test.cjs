@@ -55,7 +55,7 @@ t('"AI" appears more often than in the base CV', count(cs.text, /\bAI\b/g) > cou
 t('collaboration appears more often', count(cs.text, /collaborat/gi) > count(cv, /collaborat/gi), count(cs.text, /collaborat/gi));
 t('under 1,000 words', words(cs.text) < 1000, words(cs.text));
 t('never "a AI"', !/\b[Aa] AI\b/.test(cs.text), (cs.text.match(/.{20}\b[Aa] AI\b.{20}/) || [''])[0]);
-t('the address gains the town', /Lucan, Co\. Dublin, Ireland|Lucan, Dublin, Ireland/.test(cs.text.split('\n').slice(0, 4).join(' ')), cs.text.split('\n').slice(2, 3)[0]);
+t('the address stays the city, never the postal town (Max, 29 Dec 2026)', ((h) => /Dublin, Ireland/.test(h) && !/Lucan/.test(h))(cs.text.split('\n').slice(0, 4).join(' ')), cs.text.split('\n').slice(2, 3)[0]);
 t('Projects stays', /\nPROJECTS\n/.test(cs.text), 'no PROJECTS');
 t('Education stays', /\nEDUCATION\n/.test(cs.text), 'no EDUCATION');
 

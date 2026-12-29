@@ -1,6 +1,6 @@
 Maxmilliam Okafor
 GenAI Engineer
-Lucan, Co. Dublin, Ireland | Relocating to France, Paris | +353 87 426 1508 | maxokafordev@gmail.com | linkedin.com/in/maxokafor | github.com/MaxmilliamOkafor | maxmilliamlabs-ai.web.app
+Dublin, Ireland | Relocating to France, Paris | +353 87 426 1508 | maxokafordev@gmail.com | linkedin.com/in/maxokafor | github.com/MaxmilliamOkafor | maxmilliamlabs-ai.web.app
 
 PROFESSIONAL SUMMARY
 Generative AI Engineer with 9+ years of experience at Meta, Solim Health, Accenture and Citi, working with AWS, Python and SQL. At Solim Health, designed and delivered AI and natural language processing (NLP) systems for a dementia detection product that identified cognitive decline early enough for clinicians to intervene. Brings collaboration experience from Meta and Accenture to the GenAI Engineer role.

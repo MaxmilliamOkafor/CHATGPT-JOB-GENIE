@@ -26,7 +26,7 @@ t('Cork, IRL - 3300 Cork Airport Business Pk (C210) -> no relocation line',
 t('the street address never reaches the header', !/Airport|3300/.test(line('Cork, IRL - 3300 Cork Airport Business Pk (C210)')), line('Cork, IRL - 3300 Cork Airport Business Pk (C210)'));
 t('London, GBR - 1 Canada Square -> Relocating to London, United Kingdom',
   /Relocating to London, United Kingdom(\s|$)/.test(line('London, GBR - 1 Canada Square')) && !/Canada Square/.test(line('London, GBR - 1 Canada Square')), line('London, GBR - 1 Canada Square'));
-t('Berlin, DEU -> Relocating to Berlin, Germany (EU citizen)', /Relocating to Berlin, Germany \(EU citizen\)/.test(line('Berlin, DEU')), line('Berlin, DEU'));
+t('Berlin, DEU -> Relocating to Berlin, Germany', /Relocating to Berlin, Germany(?! \()/.test(line('Berlin, DEU')), line('Berlin, DEU'));
 t('Cork, Ireland stays plain', !/Relocating/.test(line('Cork, Ireland')), line('Cork, Ireland'));
 
 console.log('\nTHE SUMMARY OPENS WITH THE JOB YOU HOLD NOW');

@@ -1,6 +1,6 @@
 Maxmilliam Okafor
 Staff Software Engineer - Hosting Services
-Lucan, Co. Dublin, Ireland  |  Relocating to London, United Kingdom  |  +353 87 426 1508  |  maxokafordev@gmail.com  |  linkedin.com/in/maxokafor  |  github.com/MaxmilliamOkafor  |  maxmilliamlabs-ai.web.app
+Dublin, Ireland  |  Relocating to London, United Kingdom  |  +353 87 426 1508  |  maxokafordev@gmail.com  |  linkedin.com/in/maxokafor  |  github.com/MaxmilliamOkafor  |  maxmilliamlabs-ai.web.app
 
 PROFESSIONAL SUMMARY
 Software Engineer with 9+ years of experience at Meta, Solim Health, Accenture and Citi, building backend systems, APIs and distributed systems. At Accenture, acted as technical lead on 5 pre-sales bids, authoring the architecture sections and presenting proposed solutions to client CTOs. Brings leadership and collaboration experience from Accenture to the Staff Software Engineer role.

@@ -1,6 +1,6 @@
 Maxmilliam Okafor
 Customer Success Manager II - EMEA
-Lucan, Co. Dublin, Ireland  |  +353 87 426 1508  |  maxokafordev@gmail.com  |  linkedin.com/in/maxokafor  |  github.com/MaxmilliamOkafor  |  maxmilliamlabs-ai.web.app
+Dublin, Ireland  |  +353 87 426 1508  |  maxokafordev@gmail.com  |  linkedin.com/in/maxokafor  |  github.com/MaxmilliamOkafor  |  maxmilliamlabs-ai.web.app
 
 PROFESSIONAL SUMMARY
 Customer-facing Solutions Architect and Software Engineer with 9+ years of experience at Meta, Solim Health, Accenture and Citi. At Citi, automated the daily regulatory data feed using Airflow and SQL Server after 3 late submissions in a single year. Brings Customer Success, business reviews and customer needs to the Customer Success Manager II - EMEA role.

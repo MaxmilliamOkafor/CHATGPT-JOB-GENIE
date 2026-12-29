@@ -48,12 +48,13 @@ t('the opener names no Azure or Kafka', open && !/Azure|Kafka/.test(open), open 
 t('the opener names only work his jobs show (backend systems)', /backend systems/.test(open), open);
 t('the letter shows his AI work', /\bAI\b/.test(letter.split('\n').slice(2).join('\n')), letter);
 t('no "The role also calls for Python" paragraph repeating Meta', !/also calls for Python/.test(letter), letter);
-// The PDF: the title on a line of its own under the name.
+// The PDF: the title opens the line under the name, in bold, the city after it
+// (three-line header, Max, 29 Dec 2026).
 const pdf = Buffer.from(A.buildCv(cv, { posting: jd }).bytes || A.buildCv(cv, { posting: jd }), 'binary').toString('latin1');
 const yOf = (s) => { const m = new RegExp('([0-9.]+) Td \\(' + s.replace(/[/()]/g, '\\$&') + '\\) Tj').exec(pdf); return m ? m[1] : null; };
 const yT = yOf(title);
 const sameLine = yT ? (pdf.match(new RegExp(' ' + yT.replace('.', '\\.') + ' Td \\(', 'g')) || []).length : 0;
-t('the PDF prints the title on its own line', yT && sameLine === 1 && yT !== yOf('Lucan, Co. Dublin, Ireland'), 'y=' + yT + ' items on that line=' + sameLine);
+t('the title opens its line, above how to reach you', yT && sameLine <= 3 && yT !== yOf('maxokafordev@gmail.com') && yT !== yOf('Maxmilliam Okafor'), 'y=' + yT + ' items on that line=' + sameLine);
 t('a second run changes nothing', P.jobscanFit(cv, o).text === cv);
 // With no engine list, the posting's own needs lead, and a bare "backend"
 // after "and" still reads as the ad's noun (3.13.59 follow-up).

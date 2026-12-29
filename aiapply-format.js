@@ -122,7 +122,7 @@
     if (opens > closes) v = v.replace(/\((?![^(]*\))/g, '');
     else if (closes > opens) v = v.replace(/(^|[^(]*?)\)/, '$1');
     v = v.replace(/^\(([^()]*)\)$/, '$1').replace(/^[\s,;|\u00b7]+|[\s,;|\u00b7]+$/g, '').replace(/\s{2,}/g, ' ');
-    v = v.replace(/^(relocating to .+?,\s*)([A-Za-z]{2})$/i, (m, a, cc) => a + (COUNTRY[cc.toLowerCase()] || cc.toUpperCase()));
+    v = v.replace(/^(relocating to .+?,\s*)([A-Za-z]{2})$/i, (m, a, cc) => a + (/^(?:UK|US)$/.test(cc) ? cc : COUNTRY[cc.toLowerCase()] || cc.toUpperCase()));
     return v;
   }
 
@@ -866,20 +866,25 @@
     // The job title gets its own line under the name: squeezed into the
     // contact row it read as one more contact item (Terzo, 19 Dec 2026).
     const headLine = cv.headline && !items.some((s) => s.toLowerCase() === ansi(cv.headline).toLowerCase()) ? ansi(cv.headline) : '';
-    const GAP = 21, CS = 9;
-    const rowW = (r) => r.reduce((a, s) => a + width(s, CS, false), 0) + GAP * (r.length - 1);
-    let rows = [items];
-    for (let n = 2; n <= 4 && rowW(items) > TW; n++) {
-      const per = Math.ceil(items.length / n);
-      rows = [];
-      for (let k = 0; k < items.length; k += per) rows.push(items.slice(k, k + per));
-      if (rows.every((r) => rowW(r) <= TW)) break;
-    }
+    // THREE LINES, THE WIDTH OF THE PAGE (Max, 29 Dec 2026): the header ran to
+    // five short ones, the website alone on the last. The name; the job title,
+    // in bold, with where you are and the move; then every way to reach you.
+    // The gap and the type give a little before anything wraps.
+    const head = headLine ? [{ s: headLine, b: true }] : [];
+    const place = items.filter((s) => rank(s) === 0).map((s) => ({ s })), reach = items.filter((s) => rank(s) !== 0).map((s) => ({ s }));
+    const wOf = (o, CS) => width(o.s, o.b ? CS + 2 : CS, !!o.b);
+    const rowW = (r, CS, GAP) => r.reduce((a, o) => a + wOf(o, CS), 0) + GAP * (r.length - 1);
+    const fitted = (r) => { for (const CS of [9, 8.6, 8.2]) for (const GAP of [21, 18, 15, 12, 10]) if (rowW(r, CS, GAP) <= TW) return { r, CS, GAP }; return null; };
+    const wrapRow = (list) => { const out = []; let cur = []; list.forEach((o) => { if (cur.length && rowW(cur.concat(o), 9, 12) > TW) { out.push(cur); cur = []; } cur.push(o); }); if (cur.length) out.push(cur); return out.map((r) => ({ r, CS: 9, GAP: 12 })); };
+    const rows = [];
+    const put = (list) => { if (list.length) { const f = fitted(list); if (f) rows.push(f); else rows.push(...wrapRow(list)); } };
+    if (fitted(head.concat(place))) { put(head.concat(place)); put(reach); } else { put(head); put(place); put(reach); }
     c.y = nameY + 18;
-    if (headLine) { const HS = 11; c.text((W - width(headLine, HS, true)) / 2, headLine, HS, 2, INK); c.y += 15; }
-    rows.forEach((r) => {
-      let x = (W - rowW(r)) / 2;
-      r.forEach((s, n) => {
+    rows.forEach(({ r, CS, GAP }) => {
+      let x = (W - rowW(r, CS, GAP)) / 2;
+      r.forEach((o, n) => {
+        const s = o.s;
+        if (o.b) { c.text(x, s, CS + 2, 2, INK); x += wOf(o, CS); if (n < r.length - 1) { c.dot(x + GAP / 2, c.y - 3, 1.1, INK); x += GAP; } return; }
         c.text(x, s, CS, 1, INK);
         const w = width(s, CS, false);
         if (/@/.test(s)) c.rect(x, c.y + 1.2, w, 0.6, INK);
@@ -887,7 +892,7 @@
         x += w;
         if (n < r.length - 1) { c.dot(x + GAP / 2, c.y - 3, 1.1, INK); x += GAP; }
       });
-      c.y += 12;
+      c.y += r.some((o) => o.b) ? 14 : 12;
     });
     let first = true;
     const heading = (title) => {

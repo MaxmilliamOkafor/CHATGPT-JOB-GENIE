@@ -78,6 +78,12 @@ export function contactRowSize(rowWidthAt: (size: number) => number, maxWidth: n
   return null;
 }
 
+/** A header item that is a web address, with or without https:// ("maxmilliamlabs-ai.web.app" was read as a place). */
+export function isWebLink(part: string): boolean {
+  const value = String(part || "").trim();
+  return !value.includes("@") && (/https?:|linkedin|github/i.test(value) || /^(?:www\.)?[\w-]+(?:\.[\w-]+)*\.(?:com|io|dev|app|me|net|org|ai|co|site|page|tech|xyz)(?:\/\S*)?$/i.test(value));
+}
+
 /** One centred contact row, or two rows split at the most balanced boundary. */
 export function balancedContactRows(items: string[], widths: number[], maxWidth: number, separatorWidth = 14): number[][] {
   const indexes = items.map((_, index) => index);

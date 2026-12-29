@@ -1,6 +1,6 @@
 Maxmilliam Okafor
 Global Solutions Architect - Cloud
-Lucan, Co. Dublin, Ireland  |  +353 87 426 1508  |  maxokafordev@gmail.com  |  linkedin.com/in/maxokafor  |  github.com/MaxmilliamOkafor  |  maxmilliamlabs-ai.web.app
+Dublin, Ireland  |  +353 87 426 1508  |  maxokafordev@gmail.com  |  linkedin.com/in/maxokafor  |  github.com/MaxmilliamOkafor  |  maxmilliamlabs-ai.web.app
 
 PROFESSIONAL SUMMARY
 Global Solutions Architect with 9+ years of experience at Meta, Solim Health, Accenture and Citi, working with AWS, Terraform and Python. At Accenture, acted as technical lead on five pre-sales bids, authoring the architecture sections and presenting proposed solutions to client CTOs. Brings leadership experience from Meta and Accenture.

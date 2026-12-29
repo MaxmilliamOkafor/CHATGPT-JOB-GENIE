@@ -2,7 +2,7 @@ import { PDFArray, PDFDocument, PDFFont, PDFName, PDFPage, PDFString, rgb } from
 import { formatContactPhone } from "../_shared/contactPhone.ts";
 import { sanitizeText } from "./documentIntegrity.ts";
 import { nameOnly } from "../_shared/decemberRules.ts";
-import { CV_TEMPLATE, CV_FITS, balancedContactRows, certificateParts, contactRowSize, formatExperienceDates } from "./templateRules.ts";
+import { CV_TEMPLATE, CV_FITS, certificateParts, contactRowSize, formatExperienceDates } from "./templateRules.ts";
 import { contactLink } from "../_shared/december14.ts";
 import { cleanSkillLines } from "../_shared/december11.ts";
 
@@ -209,52 +209,56 @@ function layoutCv(pdfDoc: PDFDocument, fonts: { regular: PDFFont; bold: PDFFont;
   const nameWidth = measure(name, fonts.bold, C.nameSize);
   text(name, C.left + (contentWidth - nameWidth) / 2, C.nameSize, fonts.bold);
   y -= 18;
-  // The job title gets its own line under the name: squeezed into the
-  // contact row it read as one more contact item (Terzo, 19 Dec 2026).
+  // THREE LINES, THE WIDTH OF THE PAGE (Max, 29 Dec 2026): the name; the job
+  // title in bold with where you are and the move; every way to reach you.
+  // The type gives a little before anything wraps (extension buildCvAA).
   const headTitle = sanitizeText(String(data.targetTitle || "")).trim();
-  if (headTitle) {
-    const HS = 11;
-    text(headTitle, C.left + (contentWidth - measure(headTitle, fonts.bold, HS)) / 2, HS, fonts.bold);
-    y -= 15;
-  }
   const contact = data.personalInfo.contact;
-  const placeItems = String(contact.location || "").split(" · ").map((item) => item.trim()).filter(Boolean);
-  const contactItems = [
+  const seenItems = new Set<string>(headTitle ? [headTitle.toLowerCase()] : []);
+  const itemsOf = (list: string[]) => list.map((item) => sanitizeText(String(item || "")).trim())
+    .filter((item) => { const key = item.toLowerCase(); if (!item || seenItems.has(key)) return false; seenItems.add(key); return true; })
+    .map((value) => ({ value, head: false }));
+  const place = itemsOf(String(contact.location || "").split(" · "));
+  const reach = itemsOf([
     formatContactPhone(contact.phone || ""),
     contact.email || "",
-    ...placeItems,
     contact.linkedin ? displayUrl(contact.linkedin) : "",
     contact.github ? displayUrl(contact.github) : "",
     contact.portfolio ? displayUrl(contact.portfolio) : "",
-  ].map((item) => sanitizeText(String(item || "")).trim()).filter((item, index, all) => item && item.toLowerCase() !== headTitle.toLowerCase() && all.findIndex((other) => other.toLowerCase() === item.toLowerCase()) === index);
+  ]);
+  const head = headTitle ? [{ value: headTitle, head: true }] : [];
+  type HeaderItem = { value: string; head: boolean };
   const SEPARATOR = " | ";
-  // One line first: the type tightens in small steps before the row may wrap.
-  const rowAt = (size: number) => contactItems.reduce((sum, item) => sum + measure(item, fonts.regular, size), 0) + Math.max(0, contactItems.length - 1) * measure(SEPARATOR, fonts.regular, size);
-  const contactSize = contactRowSize(rowAt, contentWidth) ?? C.contactSize;
-  const separatorWidth = measure(SEPARATOR, fonts.regular, contactSize);
-  const widths = contactItems.map((item) => measure(item, fonts.regular, contactSize));
-  const rowWidthOf = (row: number[]) => row.reduce((sum, index) => sum + widths[index], 0) + Math.max(0, row.length - 1) * separatorWidth;
-  let rows = balancedContactRows(contactItems, widths, contentWidth, separatorWidth);
-  if (rows.some((row) => rowWidthOf(row) > contentWidth)) {
-    rows = [];
-    let current: number[] = [];
-    contactItems.forEach((_, index) => {
-      if (current.length && rowWidthOf([...current, index]) > contentWidth) { rows.push(current); current = []; }
-      current.push(index);
+  const itemWidth = (item: HeaderItem, size: number) => measure(item.value, item.head ? fonts.bold : fonts.regular, item.head ? size + 2 : size);
+  const rowWidth = (row: HeaderItem[], size: number) => row.reduce((sum, item) => sum + itemWidth(item, size), 0) + Math.max(0, row.length - 1) * measure(SEPARATOR, fonts.regular, size);
+  const rowsFor = (list: HeaderItem[]): Array<{ row: HeaderItem[]; size: number }> => {
+    if (!list.length) return [];
+    const size = contactRowSize((at) => rowWidth(list, at), contentWidth, [9, 8.6, 8.2]);
+    if (size) return [{ row: list, size }];
+    const out: HeaderItem[][] = [];
+    let current: HeaderItem[] = [];
+    for (const item of list) {
+      if (current.length && rowWidth([...current, item], C.contactSize) > contentWidth) { out.push(current); current = []; }
+      current.push(item);
+    }
+    if (current.length) out.push(current);
+    return out.map((row) => ({ row, size: C.contactSize }));
+  };
+  const together = rowsFor([...head, ...place]);
+  const headerRows = together.length <= 1 ? [...together, ...rowsFor(reach)] : [...rowsFor(head), ...rowsFor(place), ...rowsFor(reach)];
+  for (const { row, size } of headerRows) {
+    const separatorWidth = measure(SEPARATOR, fonts.regular, size);
+    let x = C.left + (contentWidth - rowWidth(row, size)) / 2;
+    row.forEach((entry, position) => {
+      const item = entry.value;
+      const wide = itemWidth(entry, size);
+      text(item, x, entry.head ? size + 2 : size, entry.head ? fonts.bold : fonts.regular);
+      const link = entry.head ? "" : item.includes("@") ? `mailto:${item}` : /linkedin\.com/i.test(item) ? ensureUrl(contact.linkedin || item) : /github\.com/i.test(item) ? ensureUrl(contact.github || item) : "";
+      if (link) addLink(link, x, y, wide, size);
+      x += wide;
+      if (position < row.length - 1) { text(SEPARATOR, x, size, fonts.regular); x += separatorWidth; }
     });
-    if (current.length) rows.push(current);
-  }
-  for (const row of rows) {
-    let x = C.left + (contentWidth - rowWidthOf(row)) / 2;
-    row.forEach((index, position) => {
-      const item = contactItems[index];
-      text(item, x, contactSize, fonts.regular);
-      const link = item.includes("@") ? `mailto:${item}` : /linkedin\.com/i.test(item) ? ensureUrl(contact.linkedin || item) : /github\.com/i.test(item) ? ensureUrl(contact.github || item) : "";
-      if (link) addLink(link, x, y, widths[index], contactSize);
-      x += widths[index];
-      if (position < row.length - 1) { text(SEPARATOR, x, contactSize, fonts.regular); x += separatorWidth; }
-    });
-    y -= 12;
+    y -= row.some((entry) => entry.head) ? 14 : 12;
   }
   y -= 2;
 

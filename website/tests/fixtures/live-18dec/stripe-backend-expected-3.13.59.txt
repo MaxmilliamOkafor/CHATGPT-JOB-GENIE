@@ -1,6 +1,6 @@
 Maxmilliam Okafor
 Backend Engineer, Core Technology
-Lucan, Co. Dublin, Ireland  |  +353 87 426 1508  |  maxokafordev@gmail.com  |  linkedin.com/in/maxokafor  |  github.com/MaxmilliamOkafor  |  maxmilliamlabs-ai.web.app
+Dublin, Ireland  |  +353 87 426 1508  |  maxokafordev@gmail.com  |  linkedin.com/in/maxokafor  |  github.com/MaxmilliamOkafor  |  maxmilliamlabs-ai.web.app
 
 PROFESSIONAL SUMMARY
 Backend Engineer with 9+ years of experience at Meta, Solim Health, Accenture and Citi, working with Go and C++. At Meta, built and owned Python and C++ backend services for Meta's ads delivery platform, serving billions of requests daily.
@@ -23,6 +23,7 @@ Aug 2022 - Dec 2022
 - Designed and delivered artificial intelligence and natural language processing systems for a dementia detection product that identified cognitive decline early enough for clinicians to intervene.
 - Built the speech analysis pipeline with AWS Transcribe and NLTK, converting recorded patient conversations into the language measures clinicians assess, with better accuracy than the manual scoring it replaced.
 - Developed a clinician dashboard in React and TypeScript with a TensorFlow.js avatar that ran cognitive screenings in the browser and kept patients engaged through an uncomfortable assessment.
+- Integrated FLUX Kontext with MongoDB for memory reconstruction, so each screening session drew on the patient's own history instead of generic test material.
 - Owned the product roadmap and wrote requirements and acceptance criteria for every release across a 5-month contract, all shipped on the dates committed to the clinical team.
 
 Accenture	London, United Kingdom

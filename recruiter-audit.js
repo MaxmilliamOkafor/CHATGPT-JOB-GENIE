@@ -2962,6 +2962,17 @@
   // back this does nothing at all, because guessing is what produced
   // the problem.
   const _CONTACT_LINE = /[|·•]/;
+  // THE MOVE IN A FEW WORDS (Max, 29 Dec 2026): "Relocating to North
+  // Rhine-Westphalia, Germany (EU citizen)" took half the contact line. The
+  // city and country while they are short, then the country's short name,
+  // then the country alone. The right to work is the letter's to say.
+  function shortMove(city, country) {
+    const full = [city, country].filter(Boolean).join(', ');
+    if (full.length <= 23 || !country) return full;
+    const abbr = { 'united kingdom': 'UK', 'united states': 'US', 'united arab emirates': 'UAE' }[String(country).toLowerCase()];
+    if (abbr && city && (city + ', ' + abbr).length <= 23) return city + ', ' + abbr;
+    return /^(?:united|netherlands)/i.test(country) ? 'the ' + (abbr || country) : country;
+  }
   function ensureTruthfulLocation(cvText, profileLocation, jobLocation, citizenship, opts = {}) {
     const text = String(cvText || '');
     const real = String(profileLocation || '').replace(/\s+/g, ' ').trim();
@@ -3241,11 +3252,10 @@
         const pl = jobPlace;
         // A city-state is named once: "Singapore", never "Singapore, Singapore".
         const plCountry = pl.country && pl.country !== String(pl.city || '').toLowerCase() ? titleCase(pl.country) : '';
-        where = 'to ' + [pl.city, plCountry].filter(Boolean).join(', ');
+        where = 'to ' + shortMove(pl.city, plCountry);
       }
       const date = String(opts.relocationDate || '').trim();
-      reloc = 'Relocating ' + where + (date ? ' from ' + date : '')
-        + (euCitizen && (regional || _IN_EU.has(jobCountry)) ? ' (EU citizen)' : '');
+      reloc = 'Relocating ' + where + (date ? ' from ' + date : '');
     }
 
     const next = parts.slice();

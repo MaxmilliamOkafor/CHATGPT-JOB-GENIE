@@ -4,6 +4,7 @@ import { formatContactPhone, normaliseHeaderPhones } from "../_shared/contactPho
 import { REGULAR_TTF, BOLD_TTF, ITALIC_TTF, decodeFont } from "./fonts/fontBytes.ts";
 import { nameOnly, cleanContactItem, fullCountryNames, educationWording } from "../_shared/decemberRules.ts";
 import { renderAtsResume } from "./cvPdfTemplate.ts";
+import { isWebLink } from "./templateRules.ts";
 import { isCvSectionHeader } from "./templateRules.ts";
 import { cleanJobTitle } from "../_shared/headlineTitle.ts";
 import { fullEmployerName } from "../_shared/employerNames.ts";
@@ -1426,7 +1427,7 @@ async function handleRawContentRequest(body: {
       .map(cleanContactItem).filter(Boolean);
     if (headerParts.length) {
       contactLine = headerParts.join(" | ");
-      linksLine = headerParts.filter((part) => /https?:|linkedin|github|\.github\.io/i.test(part)).join(" | ");
+      linksLine = headerParts.filter(isWebLink).join(" | ");
     }
 
     for (const line of lines) {
@@ -1556,7 +1557,7 @@ async function handleRawContentRequest(body: {
         if (p.includes("@")) contactEmail = p;
         else if (/^[+\d]/.test(p) || /\d{3}/.test(p)) {
           if (!contactPhone) contactPhone = formatContactPhone(p);
-        } else if (!/https?:|linkedin|github|\.github\.io/i.test(p)) places.push(fullCountryNames(p));
+        } else if (!isWebLink(p)) places.push(fullCountryNames(p));
       }
       contactLoc = places.join(" · ");
     }

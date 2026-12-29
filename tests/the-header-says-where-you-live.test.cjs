@@ -68,7 +68,7 @@ console.log('\nAND IT IS ADDED WHERE SILENCE COSTS THE APPLICATION');
 console.log('\nAN EU POSTING GETS THE THING IT ACTUALLY WANTS TO KNOW');
 for (const job of ['Berlin, Germany', 'Amsterdam, Netherlands', 'Madrid, Spain']) {
   t('  ' + job.padEnd(24) + ' names the right to work',
-    header(job, EU) === D + 'Relocating to ' + job + ' (EU citizen)', header(job, EU));
+    header(job, EU) === D + 'Relocating to ' + job, header(job, EU));
 }
 
 console.log('\nAND A REGION IS A PLACE TOO');
@@ -80,7 +80,7 @@ console.log('\nAND A REGION IS A PLACE TOO');
   for (const [job, as] of [['Europe', 'Europe'], ['EMEA', 'EMEA'], ['EU-wide', 'Europe'],
     ['Nordics', 'the Nordics'], ['DACH', 'DACH']]) {
     t('  ' + job.padEnd(24) + ' is treated as abroad',
-      header(job, EU) === D + 'Relocating within ' + as + ' (EU citizen)', header(job, EU));
+      header(job, EU) === D + 'Relocating within ' + as, header(job, EU));
   }
   t('  ...but "Remote (EMEA)" is still remote',
     header('Remote (EMEA)', EU) === 'Dublin, Ireland', header('Remote (EMEA)', EU));
@@ -135,7 +135,7 @@ for (const [job, want] of [
   ['London, England, United Kingdom', 'Relocating to London, United Kingdom'],
   ['Hybrid - London, United Kingdom', 'Relocating to London, United Kingdom'],
   ['London, United Kingdom; Manchester, United Kingdom', 'Relocating to London, United Kingdom'],
-  ['Berlin, Germany (Hybrid)', 'Relocating to Berlin, Germany (EU citizen)'],
+  ['Berlin, Germany (Hybrid)', 'Relocating to Berlin, Germany'],
 ]) {
   t('  ' + JSON.stringify(job), header(job, EU) === D + want, header(job, EU));
 }

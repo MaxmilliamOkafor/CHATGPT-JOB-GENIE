@@ -5,7 +5,7 @@ import fontkit from "https://esm.sh/@pdf-lib/fontkit@1.1.1?target=denonext";
 import { REGULAR_TTF, BOLD_TTF, ITALIC_TTF, decodeFont } from "./fonts/fontBytes.ts";
 import { createCandidatePdf } from "./documentIntegrity.ts";
 import { renderAtsResume, type CvPdfData } from "./cvPdfTemplate.ts";
-import { CV_TEMPLATE, contactRowSize } from "./templateRules.ts";
+import { CV_TEMPLATE, contactRowSize, isWebLink } from "./templateRules.ts";
 import { documentEnvelope } from "./fileDelivery.ts";
 
 // The ABBYY header that wrapped onto two lines on 11 December. A copy, never a profile row.
@@ -30,13 +30,14 @@ Deno.test("14 Dec: the contact row fits one A4 line and prints the short LinkedI
   };
   const trace: string[] = [];
   renderAtsResume(pdf, fonts, data, 0, trace);
-  const items = ["Sr. Manager, Treasury", "+353 87 426 1508", "maxokafordev@gmail.com", "Dublin, Ireland", "Relocating to Budapest, Hungary", "EU work authorised", "linkedin.com/in/maxokafor"];
-  // The title on its own line first (Terzo, 19 Dec 2026), then the contact
-  // items in order with a separator between every pair: one row, never split.
-  const start = trace.indexOf(items[0]);
-  assertEquals(trace[start + 1], items[1]);
-  const row = items.slice(1);
-  assertEquals(trace.slice(start + 1, start + 1 + row.length * 2 - 1), row.flatMap((item, index) => index ? [" | ", item] : [item]));
+  // Three lines (Max, 29 Dec 2026): the title, the place, the move and the
+  // right to work on one; every way to reach you on the next.
+  const joined = (row: string[]) => row.flatMap((item, index) => index ? [" | ", item] : [item]);
+  const second = ["Sr. Manager, Treasury", "Dublin, Ireland", "Relocating to Budapest, Hungary", "EU work authorised"];
+  const row = ["+353 87 426 1508", "maxokafordev@gmail.com", "linkedin.com/in/maxokafor"];
+  const start = trace.indexOf(second[0]);
+  const want = [...joined(second), ...joined(row)];
+  assertEquals(trace.slice(start, start + want.length), want);
   assert(!trace.some((line) => /https?:|www\./.test(line)));
 
   const width = CV_TEMPLATE.right - CV_TEMPLATE.left;
@@ -51,4 +52,9 @@ Deno.test("14 Dec: the document envelope carries a PDF and nothing else", async 
   assertEquals(documentEnvelope("JVBERi0xLjQ=", "Maxmilliam_Okafor_CV.docx").fileName, "Maxmilliam_Okafor_CV.pdf");
   const source = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
   assert(!/npm:docx|DocxBytes|base64Docx/.test(source));
+});
+
+Deno.test("29 Dec: a portfolio site is a link, never a place", () => {
+  for (const link of ["maxmilliamlabs-ai.web.app", "linkedin.com/in/maxokafor", "https://github.com/MaxmilliamOkafor"]) assert(isWebLink(link));
+  for (const other of ["Dublin, Ireland", "Relocating to San Francisco, US", "EU work authorised", "maxokafordev@gmail.com"]) assert(!isWebLink(other));
 });

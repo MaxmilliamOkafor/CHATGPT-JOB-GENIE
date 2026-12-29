@@ -5,9 +5,10 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { describe, expect, test } from 'bun:test';
 import {
-  proofBulletFor, adSkillNames, adWithoutBenefits, bulletAsLetterSentence, companyOfPosting, december18Cv, fullAddressLine, fullEmployerName, jobscanNamesFor, keywordCoverage, letterEmployerSentences, summaryToolsCheck,
+  proofBulletFor, adSkillNames, adWithoutBenefits, bulletAsLetterSentence, companyOfPosting, december18Cv, homeCityLine, fullEmployerName, jobscanNamesFor, keywordCoverage, letterEmployerSentences, summaryToolsCheck,
   letterFloor18, letterRolesFromCv, pdfRoleLines, rolesOf, skillsOf, toolCasing, wordCount,
 } from '../supabase/functions/_shared/december18';
+import { shortMove } from '../supabase/functions/_shared/decemberRules';
 import { cleanSkillLines } from '../supabase/functions/_shared/december11';
 import { fitToJobscan, isExcludedTerm, proofBulletOf } from '../supabase/functions/_shared/jobscanFit';
 import { limitCvBullets } from '../supabase/functions/_shared/decemberRules';
@@ -112,7 +113,7 @@ describe('18 Dec: every ad, first scan', () => {
       expect(out.cv).toMatch(/Mentored 2 junior engineers|Built and owned/);
       expect(out.cv).not.toMatch(/\bBuilt and own\b(?!ed)/);
       expect(out.cv).not.toMatch(/\ba two year\b|\btwo junior engineers\b/);
-      expect(lines[2].startsWith('Lucan, Co. Dublin, Ireland')).toBe(true);
+      expect(lines[2].startsWith('Dublin, Ireland')).toBe(true);
       expect(out.cv).not.toMatch(/power bi|pytorch|github actions/);
       expect(out.cv).not.toMatch(/date of birth|\bDOB\b|born on/i);
     });
@@ -278,14 +279,21 @@ describe('18 Dec: letter, casing, employer and company', () => {
     expect(toolCasing('Built power bi and pytorch reports with github actions. See github.com/MaxmilliamOkafor and maxokafordev@gmail.com'))
       .toBe('Built Power BI and PyTorch reports with GitHub Actions. See github.com/MaxmilliamOkafor and maxokafordev@gmail.com');
   });
-  test('the server header (place on its own line) reads "Lucan, Co. Dublin, Ireland" and keeps the rest', () => {
-    const header = ['Maxmilliam Okafor', 'Associate Solutions Architect', 'Dublin, Ireland \u00B7 EU work authorised', '+353 87 426 1508 \u00B7 maxokafordev@gmail.com'];
-    const out = fullAddressLine(header, '21 Mount Andrew Crescent, Lucan');
-    expect(out.lines[2]).toBe('Lucan, Co. Dublin, Ireland \u00B7 EU work authorised');
+  test('the server header names the city, never the postal town (Max, 29 Dec 2026)', () => {
+    const header = ['Maxmilliam Okafor', 'Associate Solutions Architect', 'Lucan, Co. Dublin, Ireland \u00B7 EU work authorised', '+353 87 426 1508 \u00B7 maxokafordev@gmail.com'];
+    const out = homeCityLine(header);
+    expect(out.lines[2]).toBe('Dublin, Ireland \u00B7 EU work authorised');
     expect(out.lines[3]).toBe(header[3]);
-    expect(fullAddressLine(out.lines, '21 Mount Andrew Crescent, Lucan').changed).toBe(false);
-    expect(fullAddressLine(header, '').changed).toBe(false);
-    expect(fullAddressLine(['Max', 'Engineer', 'London, United Kingdom | +44 20'], '5 High Street, Camden').lines[2]).toBe('Camden, London, United Kingdom | +44 20');
+    expect(homeCityLine(out.lines).changed).toBe(false);
+    expect(homeCityLine(['Max', 'Engineer', 'Lucan, Ireland | +353 87']).lines[2]).toBe('Dublin, Ireland | +353 87');
+    expect(homeCityLine(['Max', 'Engineer', 'London, United Kingdom | +44 20']).changed).toBe(false);
+  });
+  test('the move is said in a few words', () => {
+    expect(shortMove('North Rhine-Westphalia, Germany')).toBe('Germany');
+    expect(shortMove('Berlin, Germany')).toBe('Berlin, Germany');
+    expect(shortMove('London, United Kingdom')).toBe('London, United Kingdom');
+    expect(shortMove('San Francisco, California, United States')).toBe('San Francisco, US');
+    expect(shortMove('Philadelphia, Pennsylvania, United States')).toBe('Philadelphia, US');
   });
   test('a bullet with bracketed keywords at its end still gives a whole summary sentence', () => {
     const cv = baseCv.replace('identified cognitive decline early enough for clinicians to intervene.', 'identified cognitive decline early enough for clinicians to intervene (Retrieval-Augmented Generation/RAG, prompt engineering).')

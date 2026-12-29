@@ -9,17 +9,17 @@ const reloc = (loc) => (RA.ensureTruthfulLocation(cv, 'Lucan, Co. Dublin, Irelan
 const cases = [
   ['Mumbai, Hong Kong or London', 'Relocating to London, United Kingdom'],
   ['New York, NY or London', 'Relocating to London, United Kingdom'],
-  ['London, UK or Berlin', 'Relocating to Berlin, Germany (EU citizen)'],
+  ['London, UK or Berlin', 'Relocating to Berlin, Germany'],
   ['Singapore or Hong Kong', 'Relocating to Singapore'],
   ['Dublin, Ireland or London', ''],
   // one place: unchanged
   ['London, United Kingdom', 'Relocating to London, United Kingdom'],
   ['Hybrid - London, England, United Kingdom; Manchester', 'Relocating to London, United Kingdom'],
-  ['Berlin, Germany (Hybrid)', 'Relocating to Berlin, Germany (EU citizen)'],
+  ['Berlin, Germany (Hybrid)', 'Relocating to Berlin, Germany'],
   // cities listed with commas (Personio, 26 Dec 2026)
   ['Munich, Dublin', ''],
   ['Dublin, Ireland, Munich, Germany', ''],
-  ['London, Munich', 'Relocating to Munich, Germany (EU citizen)'],
+  ['London, Munich', 'Relocating to Munich, Germany'],
   ['New York, New York', 'Relocating to New York'],
   ['Pune, India', 'Relocating to Pune, India'],
   ['Remote', ''],

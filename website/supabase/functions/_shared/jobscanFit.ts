@@ -1128,21 +1128,16 @@ const JF_THEMES = [
         if (/(?:^|[,:]\s*)Azure(?=\s*(?:,|$))/.test(lines[n])) { lines[n] = lines[n].replace(/((?:^|[,:]\s*))Azure(?=\s*(?:,|$))/, '$1Microsoft Azure'); changes.push('skills:Microsoft Azure'); break; }
       }
     }
-    // A full address line: "Town, Co. County, Ireland" (Jobscan reads "City, Country" as incomplete).
-    // The town from the profile's street address ("21 Mount Andrew Crescent, Lucan" gives Lucan).
-    const fromAddr = String(o.address || '').split(',').map((x) => x.trim())
-      .filter((x) => x && !/\d/.test(x) && !/\b(?:street|st|road|rd|avenue|ave|lane|drive|crescent|court|close|park|way|place|square|grove|terrace|apartment|apt|unit|suite|co\.?)\b/i.test(x)).pop() || '';
-    const town = String(o.town || fromAddr).trim();
-    if (town && /^[A-Za-z .'-]{2,30}$/.test(town)) {
+    // THE HEADER NAMES THE CITY (Max, 29 Dec 2026: "Lucan" stood in it). This
+    // step used to add the postal town for Jobscan's address check; now a town
+    // already there gives way to its city: "Lucan, Co. Dublin, Ireland" is
+    // "Dublin, Ireland", as on the letter and on every form.
+    {
       const c = lines.findIndex((l, n) => n <= first + 4 && /@|\+\d/.test(l));
       if (c >= 0) {
-        const seg = lines[c].split(/\s*\|\s*/)[0].trim();
-        const m2 = /^([A-Za-z .'-]+),\s*([A-Za-z .'-]+)$/.exec(seg);
-        if (m2 && !new RegExp('\\b' + jfEsc(town) + '\\b', 'i').test(seg) && town.toLowerCase() !== m2[1].trim().toLowerCase()) {
-          const IE = /^(?:carlow|cavan|clare|cork|donegal|dublin|galway|kerry|kildare|kilkenny|laois|leitrim|limerick|longford|louth|mayo|meath|monaghan|offaly|roscommon|sligo|tipperary|waterford|westmeath|wexford|wicklow)$/i;
-          const mid = /^ireland$/i.test(m2[2].trim()) && IE.test(m2[1].trim()) ? 'Co. ' + m2[1].trim() : m2[1].trim();
-          lines[c] = lines[c].replace(seg, town + ', ' + mid + ', ' + m2[2].trim()); changes.push('address');
-        }
+        const next = lines[c].replace(/^(\s*)[A-Za-z\u00C0-\u017F .'-]{2,30},\s*(?:Co\.?|County)\s+(Dublin|Cork|Galway|Limerick|Waterford),\s*(Ireland)(?=\s*(?:[|\u00B7\u2022]|$))/i, '$1$2, $3')
+          .replace(/^(\s*)Lucan,\s*(?:Dublin,\s*)?(Ireland)(?=\s*(?:[|\u00B7\u2022]|$))/i, '$1Dublin, $2');
+        if (next !== lines[c]) { lines[c] = next; changes.push('address'); }
       }
     }
     // (3) Under maxWords: projects first (the two that fit the ad stay), then bullets.
