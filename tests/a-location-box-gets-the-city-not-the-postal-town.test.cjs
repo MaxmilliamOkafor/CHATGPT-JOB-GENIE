@@ -59,3 +59,16 @@ for (const [name, first] of [['Lucan listed first', ['Lucan, Ontario, Canada', '
   assert.equal(d.getElementById('sv').textContent, 'Dublin, Ireland', 'typed: ' + typed.join('|'));
   w.close();
 });
+test('"Are you a former Motive Employee?" is read with the name in the middle', () => {
+  const w = page(''), y = (q, more) => w.AutofillCore.yesNoFor(q, { ...ME, _company: 'Motive', professional_experience: [{ company: 'Meta Platforms Inc' }, { company: 'Accenture plc' }], ...more });
+  assert.equal(y('Are you a former Motive Employee?'), 'No');
+  assert.equal(y('Are you a current or former Accenture employee?', { _company: 'Accenture' }), 'Yes');
+  assert.equal(y('Are you a former Accenture team member?'), 'Yes');
+  assert.equal(y('Are you a former Motive Employee?', { professional_experience: [] }), '', 'no history: yours to say');
+  w.close();
+});
+test('"If you selected Other, please specify" is left alone', () => {
+  const w = page('');
+  assert.equal(w.AutofillCore.answerFor('If you selected "Employee Referral" or "Other", could you please specify?', ME, {}), '');
+  w.close();
+});

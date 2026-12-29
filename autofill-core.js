@@ -1173,6 +1173,9 @@
     return x.some((m) => y.some((n) => (m + ' ').indexOf(n + ' ') === 0 || (n + ' ').indexOf(m + ' ') === 0));
   }
 
+  // "Are you a former Motive Employee?", "Are you a current or former Citi team member?"
+  const _FORMER_STAFF = /\b(?:are|were) you (?:an? )?(?:(?:current|existing)(?: or |\/| and\/or ))?(?:former|ex|past|previous|returning)[ -]((?:[A-Z][\w&.-]*\s){1,3})(?:[Ee]mployee|[Ss]taff|[Cc]olleague|[Aa]ssociate|[Tt]eam [Mm]ember)\b/i;
+
   // Everything the profile says you have worked with, lower-cased.
   function _toolEvidence(profile) {
     try {
@@ -1262,6 +1265,9 @@
     // employer": hangs on the answer above, so the follow-up step decides
     // ("N/A" or yours to write). It got the current employer's name.
     if (/^\s*if\s+(?:you\s+(?:have\s+)?(?:answered|selected)\s+)?['"\u2018\u201c]?(?:yes|no)\b/i.test(raw) && /\b(?:elaborate|explain|specify|details?|provide|list|n\/a)\b/i.test(raw)) return '';
+    // "If you selected "Employee Referral" or "Other", could you please
+    // specify?" (Alan on Ashby, 29 Dec 2026, live) got "No".
+    if (/^\s*if\s+you\s+(?:have\s+)?(?:selected|chose|chosen|picked|ticked|answered)\b.{0,80}\b(?:other|referral|referred)\b.{0,60}\b(?:specify|details?|name|who|explain|tell us)\b/i.test(raw)) return '';
     // 1,690 MORE QUESTIONS (Recruitee, Workable, Lever, Ashby; 24 Dec 2026).
     if (/^\s*if yes\b.{0,40}\bvisa\b/i.test(raw)) return '';
     // "Current Address (State)": the part in the brackets is what is asked.
@@ -3016,6 +3022,9 @@
         // subsidiaries?" (Huawei on Teamtailor, 26 Dec 2026, live): left blank.
         || /\bhave you (?:ever |previously |already )?(?:held|had) an? (?:position|role|job|post|contract) (?:within|at|with|for) (?:us\b|(?:this|our) (?:company|group|organi|firm|business))/.test(l)
         || /\b[Hh]ave you (?:ever |previously |already )?(?:held|had) an? (?:position|role|job|post|contract) (?:within|at|with|for) [A-Z]/.test(String(question || ''))
+        // "Are you a former Motive Employee?" (Motive on Greenhouse, 29 Dec
+        // 2026, live): the employer's name stands in the middle; left blank.
+        || _FORMER_STAFF.test(String(question || ''))
         // "Have you worked with us before?" (Paylocity, 22 Dec 2026).
         || /\bhave you (?:ever |previously |already )?worked (?:for|with|at) us\b/.test(l)
         // "Have you ever accepted an offer to work at Fidelity in any
@@ -3037,7 +3046,8 @@
       // been employed by Meta?" on a Terzo form was checked against Terzo
       // and answered No for someone who worked at Meta.
       const named = (question.match(/\b(?:by|for|at|with|within)\s+([A-Z][\w&.-]*(?:\s[A-Z][\w&.-]*){0,3})/) || [])[1] || '';
-      const employer = _norm(named || P._company || '');
+      const former = (_FORMER_STAFF.exec(String(question || '')) || [])[1] || '';
+      const employer = _norm(named || former || P._company || '');
       if (!employer || !Array.isArray(exp) || !exp.length) return '';
       const had = exp.some((j) => sameEmployer(j && (j.company || j.employer || j.organisation || j.organization) || '', employer));
       return had ? 'Yes' : 'No';
