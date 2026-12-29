@@ -139,6 +139,9 @@
 
   // ── WORDING IN SEVERAL LANGUAGES (from your i18n.ts) ───────────────────
   const rx = (parts) => new RegExp(parts.join('|'), 'iu');
+  // A choice that opens by saying it is so ("I am a protected veteran, but I choose not to self-identify the
+  // classifications") is a claim, not a way of not answering (Pinpoint, 29 Dec 2026).
+  const saysNothing = (re) => new RegExp("^(?!\\s*(?:yes\\b|i(?:['’]| a)m an?\\s|i have an?\\s|i identify as\\s|i belong\\s))[\\s\\S]*?(?:" + re.source + ")", re.flags);
   const LABEL = {
     firstName: rx(['^(legal )?first name', 'given name', '^vorname', '^prénom', '^nombre( de pila)?$', '^(primeiro )?nome$', '^voornaam', '^imię']),
     lastName: rx(['^(legal )?last name', 'family name', 'surname', '^nachname', '^familienname', '^nom( de famille)?$', '^apellido', '^sobrenome', '^cognome', '^achternaam', '^nazwisko']),
@@ -188,9 +191,9 @@
   const ADD_RX = rx(['^add( another)?$', '^hinzufügen$', '^weitere hinzufügen$', '^ajouter', '^(añadir|agregar)', '^adicionar', '^aggiungi', '^toevoegen$', '^nog een toevoegen$', '^dodaj']);
   const DELETE_RX = rx(['^(delete|remove)$', '^(löschen|entfernen)$', '^supprimer$', '^(eliminar|borrar|quitar)$', '^(excluir|remover)$', '^(elimina|rimuovi)$', '^verwijderen$', '^usuń$']);
   const MANUAL_RX = rx(['^apply manually$', '^manuell bewerben$', '^postuler manuellement$', '^(postular|solicitar) manualmente$', '^candidatar(-se)? manualmente$', '^candidati manualmente$', '^handmatig solliciteren$', '^aplikuj ręcznie$']);
-  const DECLINE_RX = rx(['decline', 'not wish', 'prefer not', "don'?t wish", 'do not want', 'choose not', 'not to (answer|disclose|self.?identify)', 'rather not',
+  const DECLINE_RX = saysNothing(rx(['decline', 'not wish', 'prefer not', "don'?t wish", 'do not want', 'choose not', 'not to (answer|disclose|self.?identify)', 'rather not',
     'keine angabe', 'möchte (ich )?(keine angabe|nicht)', 'nicht angeben', 'ne (souhaite|veux) pas', 'préfère ne pas', 'prefiero no', 'no deseo', 'prefiro não', 'não desejo',
-    'preferisco non', 'non desidero', 'wil (ik )?(niet|liever niet)', 'zeg ik liever niet', 'wolę nie', 'nie chcę']);
+    'preferisco non', 'non desidero', 'wil (ik )?(niet|liever niet)', 'zeg ik liever niet', 'wolę nie', 'nie chcę']));
   // Never answered except from what you saved yourself.
   const SENSITIVE_RX = rx(['convict', 'criminal', 'felony', 'misdemeanou?r', 'offen[cs]e', 'arrest', 'non-?compete', 'non-?solicit', 'restrictive covenant',
     'relative', 'related to', 'family member', 'conflict of interest', 'government official', 'politically exposed', 'attest', 'certify', 'signature',
