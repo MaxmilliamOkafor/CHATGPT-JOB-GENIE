@@ -1,10 +1,12 @@
 export interface ApplicationQuestion { id: string; label: string; type?: string; options?: string[] }
 export interface AnswerContext { country?: string; company?: string; now?: Date }
 const norm = (s: unknown) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-const aliases: Record<string, string> = { ireland: 'Ireland', irish: 'Ireland', ie: 'Ireland', nigeria: 'Nigeria', nigerian: 'Nigeria', ng: 'Nigeria', 'united states': 'United States', usa: 'United States', us: 'United States', 'u s': 'United States', 'u s a': 'United States', 'united states of america': 'United States', american: 'United States', 'united kingdom': 'United Kingdom', uk: 'United Kingdom', 'u k': 'United Kingdom', gb: 'United Kingdom', 'great britain': 'United Kingdom', britain: 'United Kingdom', british: 'United Kingdom', germany: 'Germany', german: 'Germany', france: 'France', french: 'France', canada: 'Canada', canadian: 'Canada', india: 'India', indian: 'India', cuba: 'Cuba', iran: 'Iran', 'north korea': 'North Korea', syria: 'Syria', crimea: 'Crimea' };
+const aliases: Record<string, string> = { 'northern ireland': 'United Kingdom', ireland: 'Ireland', irish: 'Ireland', ie: 'Ireland', nigeria: 'Nigeria', nigerian: 'Nigeria', ng: 'Nigeria', 'united states': 'United States', usa: 'United States', us: 'United States', 'u s': 'United States', 'u s a': 'United States', 'united states of america': 'United States', american: 'United States', 'united kingdom': 'United Kingdom', uk: 'United Kingdom', 'u k': 'United Kingdom', gb: 'United Kingdom', 'great britain': 'United Kingdom', britain: 'United Kingdom', british: 'United Kingdom', germany: 'Germany', german: 'Germany', france: 'France', french: 'France', canada: 'Canada', canadian: 'Canada', india: 'India', indian: 'India', cuba: 'Cuba', iran: 'Iran', 'north korea': 'North Korea', syria: 'Syria', crimea: 'Crimea', 'austria': 'Austria', 'austrian': 'Austria', 'belgium': 'Belgium', 'belgian': 'Belgium', 'bulgaria': 'Bulgaria', 'bulgarian': 'Bulgaria', 'croatia': 'Croatia', 'croatian': 'Croatia', 'cyprus': 'Cyprus', 'cypriot': 'Cyprus', 'czechia': 'Czechia', 'czech': 'Czechia', 'czech republic': 'Czechia', 'denmark': 'Denmark', 'danish': 'Denmark', 'estonia': 'Estonia', 'estonian': 'Estonia', 'finland': 'Finland', 'finnish': 'Finland', 'greece': 'Greece', 'greek': 'Greece', 'hungary': 'Hungary', 'hungarian': 'Hungary', 'italy': 'Italy', 'italian': 'Italy', 'latvia': 'Latvia', 'latvian': 'Latvia', 'lithuania': 'Lithuania', 'lithuanian': 'Lithuania', 'luxembourg': 'Luxembourg', 'luxembourgish': 'Luxembourg', 'malta': 'Malta', 'maltese': 'Malta', 'netherlands': 'Netherlands', 'dutch': 'Netherlands', 'holland': 'Netherlands', 'poland': 'Poland', 'polish': 'Poland', 'portugal': 'Portugal', 'portuguese': 'Portugal', 'romania': 'Romania', 'romanian': 'Romania', 'slovakia': 'Slovakia', 'slovak': 'Slovakia', 'slovenia': 'Slovenia', 'slovenian': 'Slovenia', 'spain': 'Spain', 'spanish': 'Spain', 'sweden': 'Sweden', 'swedish': 'Sweden', 'switzerland': 'Switzerland', 'swiss': 'Switzerland', 'norway': 'Norway', 'norwegian': 'Norway', 'iceland': 'Iceland', 'icelandic': 'Iceland', 'liechtenstein': 'Liechtenstein' };
 /** A form's choice that declines to answer a demographic question. */
 export const DECLINE_CHOICE = /^(?:(?:i\s+)?(?:decline|prefer not|do not wish|don[’']?t wish|do not want|choose not|would rather not)\b.*|(?:i\s+)?prefer not to (?:say|answer|disclose|self[- ]identify).*)$/i;
 const EU_STATES = ['Austria','Belgium','Bulgaria','Croatia','Cyprus','Czechia','Denmark','Estonia','Finland','France','Germany','Greece','Hungary','Ireland','Italy','Latvia','Lithuania','Luxembourg','Malta','Netherlands','Poland','Portugal','Romania','Slovakia','Slovenia','Spain','Sweden'];
+// Where an EU citizen works without a visa or sponsorship: the EU, the EEA and Switzerland.
+const FREE_MOVEMENT = [...EU_STATES, 'Iceland', 'Liechtenstein', 'Norway', 'Switzerland'];
 const EMBARGOED = ['Cuba','Iran','North Korea','Syria','Crimea'];
 const DEMONYM: Record<string, string> = { Ireland: 'Irish', 'United Kingdom': 'British', 'United States': 'US', Nigeria: 'Nigerian', Germany: 'German', France: 'French', Canada: 'Canadian', India: 'Indian' };
 const withThe = (c: string) => /^United /.test(c) ? `the ${c}` : c;
@@ -95,7 +97,8 @@ export function profileAnswer(q: ApplicationQuestion, p: Record<string, any>, ct
     return choices.find((item) => norm(item) === (euCitizen ? 'eu citizen' : 'non eu citizen')) || null;
   };
   const jobCountry = answerCountry(ctx.country);
-  const askedCountry = answerCountry(q.label) || jobCountry;
+  // "work with us" is not the United States.
+  const askedCountry = answerCountry(q.label.replace(/(?<!\bthe )\bus\b/g, ' ')) || jobCountry;
   if (profileIdentityQuestion(q.label)) {
     if (/first|given/.test(label)) return chosen(p.first_name);
     if (/last|family|surname/.test(label)) return chosen(p.last_name);
@@ -138,14 +141,15 @@ export function profileAnswer(q: ApplicationQuestion, p: Record<string, any>, ct
     if (!firm || !history.length) return null;
     return chosen(history.some((r: any) => norm(firm).includes(norm(r.company)) && norm(r.company).length > 2) ? 'Yes' : 'No');
   }
-  if (/authori[sz]ed.*work|right to work|legally.*work|sponsor|work authori[sz]ation/.test(label)) {
+  if (/authori[sz]ed.*work|right to work|legally.*work|sponsor|work authori[sz]ation|\b(?:require|need)\b.*\b(?:visa|work permit)\b/.test(label)) {
     if (!choices?.length && /(?:what|which|list)\b.*countr|countries/.test(label)) return rightToWorkCountries(held);
     if (!yesNo) return statusChoice();
     if (!askedCountry) return null;
     const countries = [...(p.authorized_countries || []), ...(p.work_authorized_countries || [])].map(answerCountry).filter(Boolean);
-    if (!countries.length && !held.includes(askedCountry)) return null;
-    const authorised = countries.includes(askedCountry) || held.includes(askedCountry) || (EU_STATES.includes(askedCountry) && held.some((c) => EU_STATES.includes(c)));
-    const requires = /(?:require|need|requirement).*sponsor/.test(label) && !/without.*sponsor/.test(label);
+    const free = FREE_MOVEMENT.includes(askedCountry) && euCitizen;
+    if (!countries.length && !held.includes(askedCountry) && !free) return null;
+    const authorised = countries.includes(askedCountry) || held.includes(askedCountry) || free;
+    const requires = /(?:require|need|requirement).*(?:sponsor|visa|work permit)/.test(label) && !/without.*(?:sponsor|visa|work permit)|\bnot (?:require|need)\b/.test(label);
     return chosen((requires ? !authorised : authorised) ? 'Yes' : 'No');
   }
   if (/tax residen/.test(label)) return home && askedCountry ? chosen(home === askedCountry ? 'Yes' : 'No') : null;
