@@ -36,3 +36,15 @@ for (const t of ["Customer Success Manager", "Client Success Manager", "Technica
 test("even when the ad shares no word with them", () => expect(cs("Customer Success Manager", "Renewals and adoption. Python, SQL and AWS.")).toContain("pre-sales bids"));
 test("a coding job keeps its engineering example", () => expect(cs("Platform Engineer", csAd)).not.toContain("pre-sales bids"));
 test("no loose bracket ends the example", () => expect(cs("Platform Engineer", csAd)).not.toContain("landing zones"));
+
+// The tools it names are the cloud ones his bullets show, web tools last ("React, GraphQL and PyTorch"
+// for a Customer Success Manager, 30 Dec 2026). The live site lists tools in the order the bullets name them.
+const kit = (t: string, posting: string) => /, with ([^.]+)\.|Works with ([^.]+)\./.exec(composeRecruiterSummary(cv(t)
+  .replace("- Build and own", "- Rewrote the diagnostics tool in React and GraphQL.\n- Improved ranking models in PyTorch.\n- Build and own")
+  .replace("technologies: Python, AWS, SQL, Kubernetes", "technologies: React, GraphQL, PyTorch, Python, AWS, SQL, Kubernetes"), posting, "Hooli", "", 7))?.slice(1).find(Boolean) || "";
+const plain = "Own onboarding, adoption and renewals. Stakeholder management and solution design workshops.";
+for (const t of ["Customer Success Manager", "Major Account Manager", "Solutions Architect"])
+  test(t + " names cloud tools first", () => expect(kit(t, plain)).toBe("AWS, Kubernetes and PyTorch"));
+test("a tool the ad asks for still comes first", () => expect(kit("Customer Success Manager", plain + " Our product is built on GraphQL.")).toMatch(/^GraphQL, AWS/));
+test("a front-end job keeps its web tools", () => expect(kit("Front-end Engineer", plain)).toMatch(/React/));
+test("an AI job leads with PyTorch", () => expect(kit("AI Engineer", plain)).toMatch(/^PyTorch/));

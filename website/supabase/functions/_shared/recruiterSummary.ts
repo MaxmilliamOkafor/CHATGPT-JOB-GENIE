@@ -213,7 +213,15 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
     const isTool = (t) => !SUM_LANG.test(t) && /^[A-Za-z]/.test(t) && /[A-Z]/.test(t) && t.split(' ').length <= 3 && !SUM_NOT_TOOL.test(t);
     const codeAd = mine.some((t) => SUM_LANG.test(t) && inAd(t) !== -1) || /\b(?:software|developer|programming|coding|back-?end|front-?end)\b/i.test(ad);
     const langs = pick(mine.filter((t) => SUM_LANG.test(t)), !codeAd ? 0 : /\b(?:data|analyst|analytics|BI|reporting)\b/i.test(head) ? 2 : 3, 5);
-    const tools = pick(mine.filter(isTool), 3, 6);
+    // What fills the row when the ad names fewer than three: tools of this
+    // kind of job first, web tools last ("React, GraphQL and FastAPI" for a
+    // pre-sales architect and a data engineer, 25 Dec 2026).
+    const near = /\b(?:data|analyst|analytics|BI|reporting)\b/i.test(head) ? /^(?:Apache )?(?:Airflow|Spark|PySpark|Presto|Snowflake|Power BI|Tableau|SQL Server|dbt|BigQuery|Redshift)$/i
+      : /\b(?:AI|machine learning|ML|NLP|LLM)\b/i.test(head) ? /^(?:PyTorch|TensorFlow|NLTK|MLflow|LangChain|AWS|Kubernetes|Docker)$/i : /^(?:AWS|Microsoft Azure|Azure|GCP|Kubernetes|Docker|Terraform|Helm)$/i;
+    const web = /front-?end|full[- ]?stack|\bUI\b|\bweb\b/i.test(head) ? 0 : 2;
+    const rank = (t) => (near.test(t) ? 0 : /^(?:React|GraphQL|Next\.js|Node\.js|Angular|Vue(?:\.js)?|FastAPI|Express)$/i.test(t) ? web : 1);
+    const toolList = mine.filter(isTool).map((t, n) => ({ t, n })).sort((a, b) => rank(a.t) - rank(b.t) || a.n - b.n).map((z) => z.t);
+    const tools = pick(toolList, 3, 6);
     // Up to six tools, never a minimum that hides a valid evidence summary.
     const own = [bul, items.join('\n'), roles.map((r) => r.title).join('\n')].join('\n');
     // The job title decides first (Figma "AI Engineer", Ramp "Software
