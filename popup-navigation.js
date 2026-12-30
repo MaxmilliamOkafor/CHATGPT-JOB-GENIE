@@ -269,6 +269,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const onOff = section('', fu);
   move(fuRow, onOff);
   onOff.appendChild(el('p', 'setting-help', 'After you apply, sends the recruiter a short note with your CV and cover letter.'));
+  move($('#followupOutbox'), fu);
   move(card('recipient'), fu);
   move(card('message template'), fu);
 

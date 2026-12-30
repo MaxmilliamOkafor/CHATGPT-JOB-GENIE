@@ -298,6 +298,8 @@
         <p class="setting-help">After you submit, if the job posting <strong>published</strong> a recruiter email, offers to send a short note from your Gmail with the job title and Job ID so they can find your application. Nothing sends without your click.</p>
 
         <p class="setting-help">Hiring contacts are suggestions for this listing. Review the recipient and draft before sending. API lookups require a configured provider account and may consume credits.</p>
+        <!-- Notes that could not go in the background yet (followup-outbox.js) -->
+        <div id="followupOutbox" class="fu-card" style="display:none"></div>
         <details id="followupPanel" class="fu-panel">
           <summary>✉️ Gmail &amp; email template - setup and test</summary>
           <div class="fu-body">
@@ -634,6 +636,10 @@
                 <label class="fu-check">
                   <input type="checkbox" id="followupAttachToggle" checked />
                   <span>Attach my tailored CV and cover letter</span>
+                </label>
+                <label class="fu-check">
+                  <input type="checkbox" id="followupUnconfirmedToggle" />
+                  <span>Also send to unconfirmed addresses (some may bounce or reach the wrong person)</span>
                 </label>
               </div>
               <div class="fu-actions jg-send">
@@ -1320,6 +1326,7 @@
   <script src="linkedin-voyager.js"></script>
   <script src="linkedin-profile-memory.js"></script>
   <script src="followup-email.js"></script>
+  <script src="followup-outbox.js"></script>
   <script src="mailbox-codes.js"></script>
   <script src="vault.js"></script>
   <script src="apply-driver.js"></script>

@@ -20,7 +20,7 @@ t('the second note exists', !!hmSrc && !!auto);
 t('the posting address is sent first, the hiring manager after it',
   /await this\.autoSendFollowup\(\);[\s\S]*followupHiringManagerToo\(this\._followupPostingSent, first\)/.test(auto));
 t('only after the first note went (or its inbox was only recently written to)',
-  /first\.state === 'sent' \|\| first\.state === 'compose-opened' \|\| personOnly/.test(auto) && /samePerson/.test(auto));
+  /first\.state === 'sent' \|\| first\.state === 'waiting' \|\| personOnly/.test(auto) && /samePerson/.test(auto));
 t('only for an address the posting published, not one you typed',
   /if \(publishedForHiring && !typedByYou\) this\._followupPostingSent = ctx\.email;/.test(auto));
 
@@ -55,7 +55,7 @@ async function run(opts) {
     return null;
   };
   app.followupSend = async () => { calls.send++; calls.sentTo = els.followupTo.value; return o.sendResult || { state: 'sent' }; };
-  app.followupCompose = async () => { calls.compose++; calls.composedTo = els.followupTo.value; return o.composeResult; };
+  app.followupCompose = async () => { calls.compose++; calls.composedTo = els.followupTo.value; return o.composeResult || 'held'; };
   await app.followupHiringManagerToo('jobs@acme.com', { state: 'sent', message: 'Follow-up sent to jobs@acme.com with 2 attachment(s).' });
   return { calls, mem, app, els };
 }
@@ -69,10 +69,10 @@ const HM = { email: 'sarah@acme.com', contactName: 'Sarah Kelly', contactRole: '
   t('the posting contact is put back afterwards', r.app.jdContact.email === 'jobs@acme.com' && r.els.followupTo.value === 'jobs@acme.com' && r.els.followupTo.dataset.autofilled === '1');
 
   r = await run({ found: Object.assign({}, HM, { verified: false }) });
-  t('an unverified hiring manager opens in Gmail to check', r.calls.send === 0 && r.calls.compose === 1 && r.calls.composedTo === 'sarah@acme.com');
+  t('an unverified hiring manager waits for you to check', r.calls.send === 0 && r.calls.compose === 1 && r.calls.composedTo === 'sarah@acme.com');
 
   r = await run({ found: HM, gmail: false });
-  t('Gmail not connected: it opens in Gmail', r.calls.send === 0 && r.calls.compose === 1);
+  t('Gmail not connected: it waits', r.calls.send === 0 && r.calls.compose === 1);
 
   r = await run({ found: { email: 'tom@acme.com', contactRole: 'recruiter', verified: true } });
   t('a recruiter is not a second note', r.calls.send === 0 && r.calls.compose === 0 && /no hiring manager/.test(r.mem.followup_last_outcome.message));

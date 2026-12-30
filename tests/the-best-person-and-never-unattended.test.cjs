@@ -50,11 +50,11 @@ t('  the built address is marked for review', /requiresReview: true/.test(fmt), 
 t('  ...with its own source label', /emailSource: 'company-email-format'/.test(fmt), '');
 t('  ...and the panel says it is not verified', /Not verified\. Review before sending/.test(fmt), '');
 const auto = /^  async autoSendFollowup\(\) \{[\s\S]*?\n  \}/m.exec(SRC)[0];
-// Not sent silently: a built address goes to Gmail's compose window,
-// where the user looks at it and presses Send.
-t('  a recipient that needs review opens compose instead of sending',
-  /const needsReview = !typedByYou && !publishedForHiring && !verifiedContact;/.test(auto) && /enriched\|company-email-format\|fallback/.test(auto) && /if \(needsReview \|\| !gmailReady\)/.test(auto)
-    && /followupCompose\(\{ auto: true \}\)/.test(auto), '');
+// Not sent silently: a built address waits in the popup, where the user
+// looks at it and presses Send.
+t('  a recipient that needs review waits instead of being sent',
+  /const needsReview = !typedByYou && !publishedForHiring && !verifiedContact && !\(anyone && !recipient\.personal\);/.test(auto) && /enriched\|company-email-format\|fallback/.test(auto) && /if \(needsReview \|\| !gmailReady\)/.test(auto)
+    && /followupCompose\(\{ auto: true, why: needsReview \? 'check' : 'gmail' \}\)/.test(auto), '');
 // The exception the owner chose: a looked-up contact whose work email the
 // lookup showed at this employer with no warning, who can act on THIS job:
 // a recruiter for its field or a hiring manager for it. The lookup ranks

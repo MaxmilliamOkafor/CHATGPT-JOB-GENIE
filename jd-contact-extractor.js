@@ -237,6 +237,11 @@
   // Role LOCATION. Matters because the same title is often open in several
   // offices -- "Client Value Partner" alone is ambiguous at a global
   // company, "Client Value Partner, Stockholm" is not.
+  // The place, not the sentence after it: "Geneva, Switzerland. Our Work
+  // Experience is the c" (Barclays, 30 Dec 2026). "St. Gallen" stays whole.
+  function placeOnly(s) {
+    return String(s).replace(/\s+/g, ' ').trim().replace(/(\b[A-Za-z][A-Za-z'\-]{2,})\.(?:\s.*)?$/, '$1').trim();
+  }
   function extractLocation(text) {
     const t = String(text || '');
     const labelled = [
@@ -245,7 +250,7 @@
     ];
     for (const re of labelled) {
       const m = t.match(re);
-      if (m && m[1]) return m[1].replace(/\s+/g, ' ').trim();
+      if (m && m[1]) return placeOnly(m[1]);
     }
     // Postings usually print "City, Country" in the header block.
     const head = t.slice(0, 600);

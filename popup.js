@@ -4004,7 +4004,7 @@ class ATSTailor {
         sub = acct ? 'Sends from ' + acct : 'Sends from your own Gmail account';
       } else if (ok) {
         title = 'Signed out';
-        sub = 'Google signed you out. Until you reconnect, each message opens in Gmail for you to send.';
+        sub = 'Google signed you out. Until you reconnect, each note waits in "Waiting to send".';
       } else if (mode === 'unconfigured') {
         title = 'Not configured';
         sub = 'Paste a client ID below, then Connect.';
@@ -4049,6 +4049,10 @@ class ATSTailor {
     try {
       await FollowupEmail.connect();
       this.showToast('Gmail connected', 'success');
+      if (typeof FollowupOutbox !== 'undefined') {
+        const gone = await FollowupOutbox.flush().catch(() => []);
+        FollowupOutbox.paint(gone.length ? 'Sent in the background: ' + gone.map((n) => n.to).join(', ') + '.' : '');
+      }
     } catch (e) {
       this.showToast('Gmail connect failed - run Diagnose setup', 'error');
       await this.followupDiagnose();
@@ -4166,7 +4170,7 @@ class ATSTailor {
   // already written. Uses the same context, template and anti-spam policy
   // as the API path -- the only difference is that the user presses Send,
   // so no OAuth client, redirect URI or Cloud Console project is involved.
-  async followupCompose({ auto = false } = {}) {
+  async followupCompose({ auto = false, why = 'check' } = {}) {
     const result = document.getElementById('followupResult');
     const setMsg = (msg, color) => { if (result) { result.textContent = msg; result.style.color = color || ''; } };
     if (typeof FollowupEmail === 'undefined') { setMsg('Follow-up module not loaded', 'var(--error)'); return; }
@@ -4233,6 +4237,17 @@ class ATSTailor {
       // the same way a person would, by dropping them on the compose
       // window. Written BEFORE the tab opens so they are already waiting.
       const files = this.followupAttachments();
+      // A run on its own never opens a tab (30 Dec 2026: seven Gmail tabs
+      // after a morning of applying). The note waits in the popup instead
+      // and goes out in the background once it can (followup-outbox.js).
+      if (auto) {
+        const rec = this.jdContact || {};
+        await FollowupOutbox.add({ reason: why, personal: rec.personal === true, jobKey, to: ctx.email, name: ctx.contactName || '', title: ctx.title || '',
+          jobId: ctx.jobId || '', company: ctx.company || '', subject, body, fromName: ctx.myName || '',
+          files: files.map((f) => ({ filename: f.filename, base64: f.base64, mimeType: f.mimeType })) });
+        this._followupComposeOpened = jobKey;
+        return 'held';
+      }
       if (files.length) {
         await new Promise((r) => chrome.storage.local.set({
           followup_pending_attachments: {
@@ -4246,7 +4261,6 @@ class ATSTailor {
       const from = await FollowupEmail.senderAccount();
       await FollowupEmail.openCompose({ to: ctx.email, subject, body, account: from.account });
       try { chrome.alarms.create('jg_bounce_check', { delayInMinutes: 10 }); } catch (e) {}
-      if (auto) this._followupComposeOpened = jobKey;
       // Logged only after the compose window opens, so the history stays
       // an honest record of notes the user actually acted on.
       // A draft until Gmail's Send is pressed: it is not a sent note yet.
@@ -4296,7 +4310,7 @@ class ATSTailor {
       // heard from you lately (a shared jobs@ for another role): this job's
       // hiring manager is someone else.
       const personOnly = first && first.state === 'skipped' && this._followupLastPolicy && this._followupLastPolicy.samePerson;
-      if (this._followupPostingSent && first && (first.state === 'sent' || first.state === 'compose-opened' || personOnly)) {
+      if (this._followupPostingSent && first && (first.state === 'sent' || first.state === 'waiting' || personOnly)) {
         await this.followupHiringManagerToo(this._followupPostingSent, first);
       }
       await this.followupLinkedInNote(first);
@@ -4434,7 +4448,9 @@ class ATSTailor {
         && (recipient.contactRole === 'recruiter' || recipient.contactRole === 'hiring-manager'))
         // Someone at the employer who wrote to you: the address is real.
         || recipient.emailSource === 'warm-contact');
-      const needsReview = !typedByYou && !publishedForHiring && !verifiedContact;
+      // "Also send to unconfirmed addresses", off unless you switch it on.
+      const anyone = typeof FollowupOutbox !== 'undefined' && await FollowupOutbox.unconfirmedOn().catch(() => false);
+      const needsReview = !typedByYou && !publishedForHiring && !verifiedContact && !(anyone && !recipient.personal);
       // The posting's own address: the hiring manager is looked up as well.
       if (publishedForHiring && !typedByYou) this._followupPostingSent = ctx.email;
 
@@ -4453,17 +4469,17 @@ class ATSTailor {
       // never set up, and an address that was built or looked up rather
       // than published needs a person to look at it. Both used to end the
       // run with nothing sent and nothing opened, so a tailored
-      // application went out with no follow-up at all. Both now open
-      // Gmail's own compose window with the recipient, the note and the
-      // documents already in it: one press of Send. The anti-spam policy
-      // applies either way.
+      // application went out with no follow-up at all. Both now wait in the popup
+      // with the note and the documents; no tab is opened. The anti-spam
+      // policy applies either way.
       let gmailReady = false;
       // Linked is not enough: the token must renew without a window, or
-      // the unattended send fails at the last step. Otherwise Gmail opens
-      // with everything ready, one press of Send.
+      // the unattended send fails at the last step. Otherwise the note waits.
       try { gmailReady = !!(await FollowupEmail.isConnected({ verify: true })); } catch (e) { gmailReady = false; }
+      // Notes from before that only waited for Gmail go now, unseen.
+      if (gmailReady && typeof FollowupOutbox !== 'undefined') await FollowupOutbox.flush().catch(() => []);
       if (needsReview || !gmailReady) {
-        const opened = await this.followupCompose({ auto: true });
+        const opened = await this.followupCompose({ auto: true, why: needsReview ? 'check' : 'gmail' });
         if (opened === 'skipped') {
           // The rule that said no, in its own words ("Already contacted
           // Sarah Kelly ... one note per person, ever"), not a generic line.
@@ -4471,9 +4487,10 @@ class ATSTailor {
           await outcome('skipped', 'Follow-up skipped for ' + (ctx.company || 'this employer') + ': ' + String(why).replace(/\.$/, '') + '.', 'warning');
           return;
         }
-        await outcome('compose-opened', (needsReview ? 'Possible hiring contact ' + ctx.email
-          + ' found. ' : '') + 'Gmail is open with the note and ' + files.length
-          + ' attachment(s) ready. Review it and press Send.', 'success');
+        if (opened !== 'held') { await outcome('failed', document.getElementById('followupResult')?.textContent || 'The follow-up could not be written.', 'error'); return; }
+        await outcome('waiting', needsReview
+          ? 'Possible hiring contact ' + ctx.email + ' found, but not confirmed. The note waits in "Waiting to send" for your Send.'
+          : 'Gmail is not connected, so the note to ' + ctx.email + ' waits in "Waiting to send" and goes out by itself once you connect it.', 'warning');
         return;
       }
 
@@ -4484,10 +4501,10 @@ class ATSTailor {
       const sent = await this.followupSend({ test: false });
       if (sent && sent.state === 'skipped') { await outcome('skipped', sent.message, 'warning'); return; }
       if (!sent || sent.state !== 'sent') {
-        // Never just dropped: the note opens in Gmail for one press of Send.
+        // Never just dropped: the note waits in the popup for your Send.
         const opened = await this.followupCompose({ auto: true });
-        await outcome(opened === 'skipped' ? 'skipped' : 'compose-opened', ((sent && sent.message) || 'Gmail did not take the note.')
-          + (opened === 'skipped' ? '' : ' Gmail is open with the note and ' + files.length + ' attachment(s) ready. Press Send.'), 'error');
+        await outcome(opened === 'skipped' ? 'skipped' : opened === 'held' ? 'waiting' : 'failed', ((sent && sent.message) || 'Gmail did not take the note.')
+          + (opened === 'held' ? ' The note is kept in "Waiting to send".' : ''), 'error');
         return;
       }
       await outcome('sent', 'Follow-up sent to ' + ctx.email + ' with '
@@ -4688,16 +4705,11 @@ class ATSTailor {
         if (sent && sent.state === 'sent') { await report('Also sent to the hiring manager, ' + who + '.', 'success', 'sent'); return; }
         if (sent && sent.state === 'skipped') { await report('Hiring manager not emailed: ' + sent.message); return; }
       }
-      // Checked by you first: wait for the first Gmail window to take its
-      // documents, so the two windows never share them.
-      for (let i = 0; i < 60; i++) {
-        const pending = (await chrome.storage.local.get(['followup_pending_attachments'])).followup_pending_attachments;
-        if (!pending || Date.now() - (pending.at || 0) > 5 * 60 * 1000) break;
-        await new Promise((r) => setTimeout(r, 1000));
-      }
-      const opened = await this.followupCompose({ auto: true });
+      const sure = hm.verified === true && !hm.personal;
+      const opened = await this.followupCompose({ auto: true, why: sure && !gmailReady ? 'gmail' : 'check' });
       if (opened === 'skipped') { await report('Hiring manager not emailed: the spam guard is holding off on another note to this employer.'); return; }
-      await report('A note to the hiring manager, ' + who + ', is open in Gmail. Review it and press Send.', 'success', 'compose-opened');
+      if (opened !== 'held') { await report('Hiring manager not emailed: the note could not be written.', 'error'); return; }
+      await report('A note to the hiring manager, ' + who + ', waits in "Waiting to send".', 'success', 'waiting');
     } catch (e) {
       await report('Hiring manager not emailed: ' + ((e && e.message) || e) + '.', 'error');
     } finally {
@@ -5495,7 +5507,7 @@ class ATSTailor {
       if (gmailReady && gmailLive) {
         ok('Gmail connected', gmailMode ? 'via ' + gmailMode + ' client' : '');
       } else if (gmailReady) {
-        bad('Gmail needs you to sign in again', 'press "Reconnect Gmail" above; until then each follow-up opens in Gmail for you to send');
+        bad('Gmail needs you to sign in again', 'press "Reconnect Gmail" above; until then each follow-up waits in "Waiting to send"');
       }
       else if (gmailMode === 'unconfigured') {
         // No OAuth client at all: the API send cannot work, but the compose
