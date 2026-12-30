@@ -334,8 +334,14 @@
     target.dispatchEvent(new MouseEvent('click', opts));
   }
   function clickFilterOf(el) {
-    const f = el && el.parentElement && el.parentElement.querySelector(sel('clickFilter'));
-    return f && isVisible(f) ? f : null;
+    // The filter over THIS button: beside a second button (Create Account next to
+    // Sign In) the first one found belongs to the other (30 Dec 2026).
+    if (!el || !el.parentElement) return null;
+    const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    return qa(sel('clickFilter'), el.parentElement).find((f) => {
+      const c = f.getBoundingClientRect();
+      return isVisible(f) && x >= c.left && x <= c.right && y >= c.top && y <= c.bottom;
+    }) || null;
   }
   function buttonByText(re, root) {
     return qa('button, [role="button"], a', root).find((b) => isVisible(b) && re.test(text(b) || b.getAttribute('aria-label') || '')) || null;
