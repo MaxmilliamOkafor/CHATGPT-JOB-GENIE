@@ -840,6 +840,167 @@
     const iss = AA_ISSUER.find(([re]) => re.test(v));
     return [v, iss ? iss[1] : ''];
   }
+  // ---- ONE HEADER, ALWAYS THE SAME ----------------------------------------
+  // Max, 30 Dec 2026: "permanently fix the CV header for every possible
+  // scenario, I keep seeing a new format every time". The lines used to be
+  // laid out from whatever the text held, so a short title, a long one, a
+  // move or a missing link each gave another header. Now every CV has the same
+  // three lines in the same places, whatever the text looks like:
+  //   the name, centred
+  //   the job title at the left margin, where you live (and the move) at the right
+  //   phone, email, LinkedIn, GitHub, website, from margin to margin
+  let WHO = null;
+  /** The profile, for a detail the CV text lost on the way. */
+  function setWho(p) { WHO = p && typeof p === 'object' ? p : null; }
+  const LINK_RE = /^(?:https?:\/\/)?(?:www\.)?[\w-]+(?:\.[\w-]+)*\.(?:com|io|dev|app|me|net|org|ai|co|to|ie|uk|eu|site|page|tech|xyz)(?:\/\S*)?$/i;
+  const bareLink = (v) => String(v || '').trim().replace(/^[a-z ]{2,12}:\s+/i, '').replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+  const ROLE_WORD = /\b(?:engineer|developer|analyst|manager|director|architect|scientist|consultant|specialist|administrator|designer|lead|officer|associate|assistant|coordinator|supervisor|technician|advis[eo]r|strategist|researcher|programmer|intern|president|head|chief|partner|controller|accountant|recruiter|planner|owner|executive|representative|expert|master|stage|sales|support|operations)\b/i;
+  const LAND = new Set(Object.values(COUNTRY).map((v) => v.toLowerCase()).concat(['uk', 'us', 'usa', 'uae', 'england', 'scotland', 'wales', 'northern ireland', 'india', 'morocco', 'monaco', 'brazil', 'mexico', 'turkey', 'south africa']));
+  // Where you live, one way: "Dublin, IE" and the postal town "Lucan, Co.
+  // Dublin, Ireland" are both "Dublin, Ireland".
+  function homePlace(v) {
+    let p = String(v || '').replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim().replace(/[,;.]+$/, '');
+    p = p.replace(/^[^,]+,\s*(?:Co\.?|County)\s+([^,]+),/i, '$1,');
+    return p.replace(/,\s*([A-Za-z]{2})$/, (m, cc) => (COUNTRY[cc.toLowerCase()] ? ', ' + COUNTRY[cc.toLowerCase()] : m));
+  }
+  const isPlace = (v) => {
+    const bits = homePlace(v).split(/\s*,\s*/);
+    return bits.length <= 4 && LAND.has(bits[bits.length - 1].toLowerCase()) && !ROLE_WORD.test(v);
+  };
+  // The move: city and country while short, then the country alone.
+  function moveNote(v) {
+    const m = /^relocating\s+(to|within)\s+(.+)$/i.exec(String(v || '').replace(/\s*\([^)]*\)/g, '').trim());
+    if (!m) return '';
+    let where = contactItem('Relocating to ' + m[2]).replace(/^Relocating to\s+/i, '');
+    if (where.length > 23 && where.includes(',')) {
+      const bits = where.split(/\s*,\s*/), land = bits[bits.length - 1];
+      const short = { 'united kingdom': 'UK', 'united states': 'US', 'united arab emirates': 'UAE' }[land.toLowerCase()] || land;
+      where = short !== land && (bits[0] + ', ' + short).length <= 23 ? bits[0] + ', ' + short : (/^(?:UK|US|UAE)$|^netherlands/i.test(short) ? 'the ' : '') + short;
+    }
+    return 'Relocating ' + m[1].toLowerCase() + ' ' + where;
+  }
+  /** { name, title, place, move, reach: [phone, email, LinkedIn, GitHub, website] } of any CV text. */
+  function headerOf(text) {
+    const lines = String(text || '').replace(/\r/g, '').split('\n').map((l) => l.trim());
+    const top = [];
+    for (const l of lines) {
+      if (!l) continue;
+      if (top.length && HEAD.test(l.replace(/:$/, '').toUpperCase()) && /^(?:professional |career |executive |personal )?(?:summary|profile|statement|objective|experience|employment|education|skills|core competencies|work (?:experience|history))\b/i.test(l) && l.split(/\s+/).length <= 4) break;
+      if (top.length && !/@|\+?\d[\d\s()-]{6,}|linkedin|github|https?:|\|/i.test(l) && (l.split(/\s+/).length > 16 || l.length > 130 || BULLET.test(l))) break;
+      top.push(l);
+      if (top.length === 12) break;
+    }
+    const h = { name: '', title: '', place: '', move: '', reach: ['', '', '', '', ''] };
+    const take = (k, v) => { if (!h.reach[k]) h.reach[k] = v; };
+    const split = (l) => l.split(/\s*[│┃¦|]\s*|\s+[·•]\s+|\t+|\s{2,}/).map(contactItem).filter(Boolean);
+    top.forEach((l, row) => {
+      let segs = split(l);
+      // Contact details run together with single spaces come apart.
+      segs = segs.flatMap((x) => {
+        if (!/\s/.test(x)) return [x];
+        const out = [];
+        let rest = x.replace(/\S+/g, (w) => { const v = w.replace(/^[(,;]+|[),;]+$/g, ''); if (/\S@\S+\.\S/.test(v) || (LINK_RE.test(bareLink(v)) && !/^[A-Z][a-z]+\.\w+$/.test(v))) { out.push(v); return ' '; } return w; });
+        const tel = PHONE_RE.exec(rest);
+        if (tel && /[a-z]{4,}/i.test(rest)) { out.push(tel[0]); rest = rest.replace(tel[0], ' '); }
+        rest = rest.replace(/(?:^|\s)(?:e-?mail|phone|tel|mobile|linkedin|github|website|portfolio)\s*:(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim();
+        return (rest ? [rest] : []).concat(out);
+      });
+      const contactRow = segs.some((x) => /@|linkedin|github/i.test(x) || LINK_RE.test(bareLink(x)) || PHONE_RE.test(x));
+      const free = [];
+      segs.forEach((seg) => {
+        const v = seg.replace(/^(?:e-?mail|phone|tel(?:ephone)?|mobile|cell|linkedin|github|portfolio|website|web|location|address)\s*:\s*/i, '').trim();
+        if (!v) return;
+        const mail = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.exec(v);
+        if (mail) return take(1, mail[0]);
+        const link = bareLink(v);
+        if (LINK_RE.test(link)) return take(/linkedin\.com/i.test(link) ? 2 : /github\.com/i.test(link) ? 3 : 4, link);
+        const tel = PHONE_RE.exec(v);
+        if (tel && !/[a-z]{4,}/i.test(v)) return take(0, phone(tel[0]));
+        if (/^(?:relocating|open to relocat|willing to relocat)/i.test(v)) { if (!h.move) h.move = moveNote(v); return; }
+        if (isPlace(v)) { if (!h.place) h.place = homePlace(v); return; }
+        free.push(v);
+      });
+      // What is left of the first line is the name; then comes the job title.
+      if (!h.name && free.length) { h.name = nameOnly(free.shift()); }
+      if (!h.title && free.length) {
+        const own = contactRow ? free.find((x) => ROLE_WORD.test(x)) || (row === 1 && !isPlace(free[0]) && !RIGHTS.test(free[0]) ? free[0] : '') : split(l).length > 1 ? free.join(' | ') : free[0];
+        if (own && !RIGHTS.test(own)) h.title = own;
+      }
+    });
+    const p = WHO || {};
+    const pick = (...k) => { for (const n of k) if (typeof p[n] === 'string' && p[n].trim()) return p[n].trim(); return ''; };
+    const full = [pick('first_name', 'firstName'), pick('last_name', 'lastName')].filter(Boolean).join(' ');
+    if (full) h.name = full;
+    if (h.name && h.name === h.name.toUpperCase()) h.name = h.name.toLowerCase().replace(/(^|[\s'-])(\S)/g, (m, a, b) => a + b.toUpperCase());
+    const home = [pick('city'), pick('country')].filter(Boolean);
+    if (!h.place && home.length === 2) h.place = homePlace(home.join(', '));
+    if (!h.reach[0] && pick('phone')) h.reach[0] = phone(pick('phone'));
+    if (!h.reach[1]) h.reach[1] = pick('email');
+    [[2, 'linkedin_url', 'linkedin'], [3, 'github_url', 'github'], [4, 'portfolio_url', 'website', 'portfolio']].forEach(([k, ...n]) => { const v = bareLink(pick(...n)); if (!h.reach[k] && LINK_RE.test(v)) h.reach[k] = v; });
+    // No job title over the contact line: the role held now.
+    if (!h.title) {
+      const cv = parseCv(text), ex = cv.sections.find((x) => /EXPERIENCE|EMPLOYMENT/.test(x.title));
+      const b = ex && blocks(ex.lines)[0];
+      if (b) h.title = roleOf(b).role;
+    }
+    return h;
+  }
+  const RIGHTS = /\b(?:citizen|sponsorship|right to work|work permit|visa|work authori[sz]ed|work rights|authori[sz]ed to work)\b/i;
+  // A title longer than its room gives up its last parts, whole, never a
+  // second line: "Senior Staff ML Engineer, Ranking and Discovery Platform".
+  function titleFor(title, room) {
+    const fits = (v) => width(v, 11, true) <= room;
+    // "(m/f/d)", "F/M", "H/F" say nothing about the role.
+    let t = ansi(title).replace(/\s*[([]?\s*\b[mfwdhx]\s*\/\s*[mfwdhx](?:\s*\/\s*[mfwdhx*])*\b\*?\s*[)\]]?/gi, ' ').replace(/\s{2,}/g, ' ').replace(/[\s,;:/-]+$/, '').trim() || ansi(title).trim();
+    if (fits(t)) return t;
+    const bare = t.replace(/\s*\([^)]*\)/g, '').trim();
+    if (bare && fits(bare)) return bare;
+    t = bare || t;
+    const cuts = [];
+    t.replace(/\s+[-|]\s+|\s*[,;:]\s+|\s*\/\s*/g, (m, at) => { cuts.push(at); return m; });
+    for (const at of cuts.reverse()) { const v = t.slice(0, at).trim(); if (v.length > 5 && fits(v)) return v; }
+    const w = t.split(/\s+/);
+    while (w.length > 1 && !fits(w.join(' '))) w.pop();
+    while (w.length > 1 && /^(?:and|or|of|for|the|in|with|to|at|on|&|-|,)$/i.test(w[w.length - 1])) w.pop();
+    let v = w.join(' ').replace(/[\s,;:&/-]+$/, '');
+    while (v.length > 3 && !fits(v)) v = v.slice(0, -1);
+    return v;
+  }
+  function drawHeader(c, h, o) {
+    const { L, TW, nameY, ink } = o, R = L + TW, SMALL_T = 9;
+    const name = ansi(h.name);
+    const NS = Math.min(22.5, 22.5 * TW / Math.max(1, width(name, 22.5, true)));
+    c.y = nameY;
+    c.text(L + (TW - width(name, NS, true)) / 2, name, NS, 2, ink);
+    // Line two: the title from the left margin, the place up to the right one.
+    c.y = nameY + 18;
+    const right = [h.place, h.move].map(ansi).filter(Boolean), GAP = 14;
+    const rightW = right.reduce((a, v) => a + width(v, SMALL_T, false), 0) + GAP * Math.max(0, right.length - 1);
+    const title = titleFor(h.title, TW - rightW - 12);
+    c.text(L, title, 11, 2, ink);
+    let x = R - rightW;
+    right.forEach((v, n) => { if (n) { c.dot(x + GAP / 2, c.y - 3, 1.1, ink); x += GAP; } c.text(x, v, SMALL_T, 1, ink); x += width(v, SMALL_T, false); });
+    // Line three: every way to reach you, from margin to margin.
+    c.y = nameY + 32;
+    const reach = h.reach.map(ansi).filter(Boolean);
+    if (!reach.length) return;
+    const sum = (z) => reach.reduce((a, v) => a + width(v, z, false), 0);
+    while (reach.length > 2 && sum(7.6) + 7 * (reach.length - 1) > TW) reach.pop();
+    let CS = SMALL_T;
+    while (CS > 6 && sum(CS) + 7 * (reach.length - 1) > TW) CS -= 0.1;
+    const gap = reach.length > 1 ? (TW - sum(CS)) / (reach.length - 1) : 0;
+    x = reach.length > 1 ? L : L + (TW - sum(CS)) / 2;
+    reach.forEach((v, n) => {
+      const w = width(v, CS, false);
+      c.text(x, v, CS, 1, ink);
+      if (/@/.test(v)) c.rect(x, c.y + 1.2, w, 0.6, ink);
+      c.link(x, w, CS, urlOf(v));
+      x += w;
+      if (n < reach.length - 1) { c.dot(x + gap / 2, c.y - 3, 1.1, ink); x += gap; }
+    });
+    c.y += 12;
+  }
+
   function buildCvAA(text, fit) {
     const F = Object.assign({ body: 10.5, lead: 15, gap: 3.75, role: 10.5, head: 23, sk: 30, top: 28 }, fit || {});
     const cv = parseCv(aaGrammar(text));
@@ -850,50 +1011,8 @@
     const L = MG, R = W - MG, TW = R - L;
     const c = canvas(MG + 8, MG + 4);
     const BODY = F.body, LEAD = F.lead, INK = NAVY;
-    const name = ansi(cv.name);
     const nameY = Math.max(F.top, MG) + 20;
-    c.y = nameY;
-    c.text((W - width(name, 22.5, true)) / 2, name, 22.5, 2, INK);
-    // Contact row: where, phone, email, the job title, LinkedIn and links.
-    const items = [];
-    const push = (v) => { if (v && !items.some((x) => x.toLowerCase() === v.toLowerCase())) items.push(v); };
-    const rank = (s) => (!/@|\d{6,}|\.\w{2,}\/|^[\w-]+(?:\.[\w-]+)*\.(?:com|io|dev|app|me|net|org|ai|co|site|page|tech|xyz)$/i.test(s.replace(/\s/g, '')) && !PHONE_RE.test(s)) ? 0 : PHONE_RE.test(s) && !/@|\//.test(s) ? 1 : /@/.test(s) ? 2 : /linkedin/i.test(s) ? 4 : 5;
-    cv.contact.map((s) => {
-      let v = s.replace(/^(?:e-?mail|phone|tel|mobile)\s*:\s*/i, '').replace(/^https?:\/\/(?:www\.)?/i, '').replace(/^www\./i, '').replace(/\/$/, '');
-      if (PHONE_RE.test(v) && !/@|\//.test(v)) v = phone(v);
-      return v;
-    }).map((v, n) => [v, n]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).forEach(([v]) => push(ansi(v)));
-    // The job title gets its own line under the name: squeezed into the
-    // contact row it read as one more contact item (Terzo, 19 Dec 2026).
-    const headLine = cv.headline && !items.some((s) => s.toLowerCase() === ansi(cv.headline).toLowerCase()) ? ansi(cv.headline) : '';
-    // THREE LINES, THE WIDTH OF THE PAGE (Max, 29 Dec 2026): the header ran to
-    // five short ones, the website alone on the last. The name; the job title,
-    // in bold, with where you are and the move; then every way to reach you.
-    // The gap and the type give a little before anything wraps.
-    const head = headLine ? [{ s: headLine, b: true }] : [];
-    const place = items.filter((s) => rank(s) === 0).map((s) => ({ s })), reach = items.filter((s) => rank(s) !== 0).map((s) => ({ s }));
-    const wOf = (o, CS) => width(o.s, o.b ? CS + 2 : CS, !!o.b);
-    const rowW = (r, CS, GAP) => r.reduce((a, o) => a + wOf(o, CS), 0) + GAP * (r.length - 1);
-    const fitted = (r) => { for (const CS of [9, 8.6, 8.2]) for (const GAP of [21, 18, 15, 12, 10]) if (rowW(r, CS, GAP) <= TW) return { r, CS, GAP }; return null; };
-    const wrapRow = (list) => { const out = []; let cur = []; list.forEach((o) => { if (cur.length && rowW(cur.concat(o), 9, 12) > TW) { out.push(cur); cur = []; } cur.push(o); }); if (cur.length) out.push(cur); return out.map((r) => ({ r, CS: 9, GAP: 12 })); };
-    const rows = [];
-    const put = (list) => { if (list.length) { const f = fitted(list); if (f) rows.push(f); else rows.push(...wrapRow(list)); } };
-    if (fitted(head.concat(place))) { put(head.concat(place)); put(reach); } else { put(head); put(place); put(reach); }
-    c.y = nameY + 18;
-    rows.forEach(({ r, CS, GAP }) => {
-      let x = (W - rowW(r, CS, GAP)) / 2;
-      r.forEach((o, n) => {
-        const s = o.s;
-        if (o.b) { c.text(x, s, CS + 2, 2, INK); x += wOf(o, CS); if (n < r.length - 1) { c.dot(x + GAP / 2, c.y - 3, 1.1, INK); x += GAP; } return; }
-        c.text(x, s, CS, 1, INK);
-        const w = width(s, CS, false);
-        if (/@/.test(s)) c.rect(x, c.y + 1.2, w, 0.6, INK);
-        c.link(x, w, CS, urlOf(s));
-        x += w;
-        if (n < r.length - 1) { c.dot(x + GAP / 2, c.y - 3, 1.1, INK); x += GAP; }
-      });
-      c.y += r.some((o) => o.b) ? 14 : 12;
-    });
+    drawHeader(c, headerOf(text), { L, TW, nameY, ink: INK });
     let first = true;
     const heading = (title) => {
       // The heading and its first entry stay together: what the heading itself
@@ -2226,9 +2345,16 @@
   /** The ad the next PDFs are for, when the caller cannot pass it (content.js). */
   function setPosting(text) { AD_TEXT = String(text || '').toLowerCase(); }
 
-  const api = { setPosting, capsWritten, summary, keepSections, ukSpell, buildCv, buildCvAA, buildCvBlue, buildCvClassic, buildLetter, letter, parseCv, roleOf, phone, dates, width };
+  const api = { setPosting, setWho, headerOf, capsWritten, summary, keepSections, ukSpell, buildCv, buildCvAA, buildCvBlue, buildCvClassic, buildLetter, letter, parseCv, roleOf, phone, dates, width };
   // The text the popup shows and pastes into forms is UK English too.
   ['summary', 'letter'].forEach((k) => { const f = api[k]; api[k] = function () { const r = f.apply(this, arguments); if (r && typeof r.text === 'string') r.text = ukSpell(k === 'summary' ? aaYears(r.text) : r.text); return r; }; });
   global.AiApplyFormat = api;
+  // The profile kept in the browser, so every page that builds a CV can fill a
+  // contact detail its text lost.
+  try {
+    const st = typeof chrome !== 'undefined' && chrome.storage;
+    if (st && st.local && st.local.get) st.local.get(['ats_profile'], (r) => { try { void chrome.runtime.lastError; } catch (e) {} if (r && r.ats_profile) setWho(r.ats_profile); });
+    if (st && st.onChanged && st.onChanged.addListener) st.onChanged.addListener((ch, area) => { if (area === 'local' && ch && ch.ats_profile && ch.ats_profile.newValue) setWho(ch.ats_profile.newValue); });
+  } catch (e) {}
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

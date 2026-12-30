@@ -3828,6 +3828,7 @@ var JD_MAX_CHARS = 20000;
           // The finished text, the one in the files: the draft was handed to
           // the popup, which showed it and could attach it.
           ats_lastGeneratedDocuments: {
+            forUrl: currentJobUrl, forTitle: (jobInfo && jobInfo.title) || '',
             cv: cvTextOut,
             coverLetter: coverTextOut,
             cvPdf: cvPdfB64,

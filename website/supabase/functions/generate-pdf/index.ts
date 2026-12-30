@@ -958,14 +958,14 @@ function embeddedTimesFonts(): [Uint8Array, Uint8Array, Uint8Array] {
 }
 
 /**
- * The interview-winning Times layout is the default CV template. The earlier
- * blue template stays available when a caller asks for cvTemplate "blue".
+ * One CV layout and one header (Max, 30 Dec 2026): the interview-winning Times
+ * layout, whatever template a caller names.
  */
-function renderCv(pdfDoc: PDFDocument, fonts: Fonts, norm: NormalisedResume, template?: unknown, posting?: unknown): PDFPage[] {
+function renderCv(pdfDoc: PDFDocument, fonts: Fonts, norm: NormalisedResume, _template?: unknown, posting?: unknown): PDFPage[] {
   // 18 Dec: role lines carry the registered employer name in every CV
   // template; the summary and bullets keep the short name.
   const data = { ...norm, posting: typeof posting === "string" ? posting : "", experience: (norm.experience || []).map((entry) => ({ ...entry, company: fullEmployerName(entry.company) })) };
-  return String(template || "").toLowerCase() === "blue" ? renderResume(pdfDoc, fonts, data) : renderAtsResume(pdfDoc, fonts, data);
+  return renderAtsResume(pdfDoc, fonts, data);
 }
 
 async function setupPdf(

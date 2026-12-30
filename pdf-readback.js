@@ -157,6 +157,10 @@
     let pick = null;
     (builders || []).forEach((build, i) => {
       if (pick && pick.ok) return;
+      // One CV layout (Max, 30 Dec 2026: "I keep seeing a new format"): the
+      // other one only when the first cannot be read at all (nothing built,
+      // text off the page or missing), never for a contact detail.
+      if (pick && kind === 'cv' && !pick.problems.some((p) => /^(?:no-text|off-page|words|dates)$/.test(p.code))) return;
       let pdf = '';
       try { pdf = build(fixed) || ''; } catch (e) { pdf = ''; }
       if (!pdf) return;

@@ -2,7 +2,7 @@ import { PDFArray, PDFDocument, PDFFont, PDFName, PDFPage, PDFString, rgb } from
 import { formatContactPhone } from "../_shared/contactPhone.ts";
 import { sanitizeText } from "./documentIntegrity.ts";
 import { nameOnly } from "../_shared/decemberRules.ts";
-import { CV_TEMPLATE, CV_FITS, certificateParts, contactRowSize, formatExperienceDates } from "./templateRules.ts";
+import { CV_TEMPLATE, CV_FITS, certificateParts, formatExperienceDates, headerMove, headerPlace, headerTitle } from "./templateRules.ts";
 import { contactLink } from "../_shared/december14.ts";
 import { cleanSkillLines } from "../_shared/december11.ts";
 
@@ -52,7 +52,7 @@ function skillCells(data: CvPdfData): { skills: string[]; spoken: string[] } {
 
 /**
  * The layout of the CVs that won interviews (extension buildCvAA): centred
- * name, the job title on its own line, one " | " contact row, fixed section order,
+ * name, the job title and place on one line, every contact on the next, fixed section order,
  * "Role | Company" with dates, square bullets, skills three per row, and
  * "Name | Issuer" certificates. Two A4 pages are reached by tightening size
  * and spacing in small steps, never by cutting a role, a figure or a section,
@@ -179,7 +179,7 @@ function layoutCv(pdfDoc: PDFDocument, fonts: { regular: PDFFont; bold: PDFFont;
       y -= lineHeight;
     });
   };
-  const bullet = (value: string, x = 45) => {
+  const bullet = (value: string, x = C.left + 30) => {
     const lines = wrap(value, fonts.regular, bodySize, C.right - x);
     ensureSpace(lineHeight * Math.min(lines.length, 2));
     lines.forEach((line, index) => {
@@ -204,63 +204,51 @@ function layoutCv(pdfDoc: PDFDocument, fonts: { regular: PDFFont; bold: PDFFont;
     y += F.sk - lineHeight;
   };
 
-  // ---- Name and one contact row: job title, phone, email, location, LinkedIn.
-  const name = nameOnly(sanitizeText(data.personalInfo.name));
-  const nameWidth = measure(name, fonts.bold, C.nameSize);
-  text(name, C.left + (contentWidth - nameWidth) / 2, C.nameSize, fonts.bold);
-  y -= 18;
-  // THREE LINES, THE WIDTH OF THE PAGE (Max, 29 Dec 2026): the name; the job
-  // title in bold with where you are and the move; every way to reach you.
-  // The type gives a little before anything wraps (extension buildCvAA).
-  const headTitle = sanitizeText(String(data.targetTitle || "")).trim();
+  // ---- The one header: three lines in fixed places (extension drawHeader).
   const contact = data.personalInfo.contact;
-  const seenItems = new Set<string>(headTitle ? [headTitle.toLowerCase()] : []);
-  const itemsOf = (list: string[]) => list.map((item) => sanitizeText(String(item || "")).trim())
-    .filter((item) => { const key = item.toLowerCase(); if (!item || seenItems.has(key)) return false; seenItems.add(key); return true; })
-    .map((value) => ({ value, head: false }));
-  const place = itemsOf(String(contact.location || "").split(" · "));
-  const reach = itemsOf([
-    formatContactPhone(contact.phone || ""),
-    contact.email || "",
-    contact.linkedin ? displayUrl(contact.linkedin) : "",
-    contact.github ? displayUrl(contact.github) : "",
-    contact.portfolio ? displayUrl(contact.portfolio) : "",
-  ]);
-  const head = headTitle ? [{ value: headTitle, head: true }] : [];
-  type HeaderItem = { value: string; head: boolean };
-  const SEPARATOR = " | ";
-  const itemWidth = (item: HeaderItem, size: number) => measure(item.value, item.head ? fonts.bold : fonts.regular, item.head ? size + 2 : size);
-  const rowWidth = (row: HeaderItem[], size: number) => row.reduce((sum, item) => sum + itemWidth(item, size), 0) + Math.max(0, row.length - 1) * measure(SEPARATOR, fonts.regular, size);
-  const rowsFor = (list: HeaderItem[]): Array<{ row: HeaderItem[]; size: number }> => {
-    if (!list.length) return [];
-    const size = contactRowSize((at) => rowWidth(list, at), contentWidth, [9, 8.6, 8.2]);
-    if (size) return [{ row: list, size }];
-    const out: HeaderItem[][] = [];
-    let current: HeaderItem[] = [];
-    for (const item of list) {
-      if (current.length && rowWidth([...current, item], C.contactSize) > contentWidth) { out.push(current); current = []; }
-      current.push(item);
-    }
-    if (current.length) out.push(current);
-    return out.map((row) => ({ row, size: C.contactSize }));
-  };
-  const together = rowsFor([...head, ...place]);
-  const headerRows = together.length <= 1 ? [...together, ...rowsFor(reach)] : [...rowsFor(head), ...rowsFor(place), ...rowsFor(reach)];
-  for (const { row, size } of headerRows) {
-    const separatorWidth = measure(SEPARATOR, fonts.regular, size);
-    let x = C.left + (contentWidth - rowWidth(row, size)) / 2;
-    row.forEach((entry, position) => {
-      const item = entry.value;
-      const wide = itemWidth(entry, size);
-      text(item, x, entry.head ? size + 2 : size, entry.head ? fonts.bold : fonts.regular);
-      const link = entry.head ? "" : item.includes("@") ? `mailto:${item}` : /linkedin\.com/i.test(item) ? ensureUrl(contact.linkedin || item) : /github\.com/i.test(item) ? ensureUrl(contact.github || item) : "";
-      if (link) addLink(link, x, y, wide, size);
-      x += wide;
-      if (position < row.length - 1) { text(SEPARATOR, x, size, fonts.regular); x += separatorWidth; }
-    });
-    y -= row.some((entry) => entry.head) ? 14 : 12;
-  }
-  y -= 2;
+  const headerY = y;
+  const given = nameOnly(sanitizeText(data.personalInfo.name)).trim();
+  const name = given && given === given.toUpperCase() ? given.toLowerCase().replace(/(^|[\s'-])(\S)/g, (_m, before, first) => before + first.toUpperCase()) : given;
+  const nameSize = Math.min(C.nameSize, C.nameSize * contentWidth / Math.max(1, measure(name, fonts.bold, C.nameSize)));
+  text(name, C.left + (contentWidth - measure(name, fonts.bold, nameSize)) / 2, nameSize, fonts.bold);
+  const HEADER_GAP = 14;
+  const dot = (x: number) => { if (!dry) page.drawCircle({ x, y: y + 3, size: 1.1, color: colour }); };
+  // Line two: the title from the left margin, the place up to the right one.
+  y = headerY - 18;
+  const where = String(contact.location || "").split(/\s*[·|•]\s*|\s{2,}/).map((part) => sanitizeText(part).trim()).filter(Boolean);
+  const place = where.find((part) => !/^(?:relocating|open to|willing to)\b/i.test(part) && !/citizen|sponsorship|right to work|authori[sz]ed|visa/i.test(part)) || "";
+  const right = [headerPlace(place), headerMove(where.find((part) => /^relocating\b/i.test(part)) || "")].filter(Boolean);
+  const rightWidth = right.reduce((sum, part) => sum + measure(part, fonts.regular, C.contactSize), 0) + HEADER_GAP * Math.max(0, right.length - 1);
+  const heldTitle = String(data.targetTitle || "").trim() || String(data.experience[0]?.title || "").trim();
+  const title = headerTitle(sanitizeText(heldTitle), (value) => measure(value, fonts.bold, 11) <= contentWidth - rightWidth - 12);
+  if (title) text(title, C.left, 11, fonts.bold);
+  let x = C.right - rightWidth;
+  right.forEach((part, index) => {
+    if (index) { dot(x + HEADER_GAP / 2); x += HEADER_GAP; }
+    text(part, x, C.contactSize, fonts.regular);
+    x += measure(part, fonts.regular, C.contactSize);
+  });
+  // Line three: every way to reach you, from margin to margin.
+  y = headerY - 32;
+  const reach = [
+    [formatContactPhone(contact.phone || ""), ""],
+    [contact.email || "", contact.email ? `mailto:${contact.email}` : ""],
+    ...[contact.linkedin, contact.github, contact.portfolio].map((url) => url ? [displayUrl(url), ensureUrl(url)] : ["", ""]),
+  ].map(([value, url]) => ({ value: sanitizeText(value).trim(), url })).filter((item) => item.value);
+  const reachWidth = (size: number) => reach.reduce((sum, item) => sum + measure(item.value, fonts.regular, size), 0);
+  while (reach.length > 2 && reachWidth(7.6) + 7 * (reach.length - 1) > contentWidth) reach.pop();
+  let reachSize: number = C.contactSize;
+  while (reachSize > 6 && reachWidth(reachSize) + 7 * (reach.length - 1) > contentWidth) reachSize -= 0.1;
+  const spread = reach.length > 1 ? (contentWidth - reachWidth(reachSize)) / (reach.length - 1) : 0;
+  x = reach.length > 1 ? C.left : C.left + (contentWidth - reachWidth(reachSize)) / 2;
+  reach.forEach((item, index) => {
+    const wide = measure(item.value, fonts.regular, reachSize);
+    text(item.value, x, reachSize, fonts.regular);
+    if (item.url) addLink(item.url, x, y, wide, reachSize);
+    x += wide;
+    if (index < reach.length - 1) { dot(x + spread / 2); x += spread; }
+  });
+  y -= 14;
 
   // ---- Sections, always in this order.
   if (data.summary?.trim()) {
@@ -323,7 +311,7 @@ function layoutCv(pdfDoc: PDFDocument, fonts: { regular: PDFFont; bold: PDFFont;
       ensureSpace(lineHeight * 3);
       twoSided(`${project.name || ""}${project.role ? ` | ${project.role}` : ""}`, "", formatExperienceDates(project.dates || ""));
       if (project.technologies?.length) wrapped(project.technologies.join(", "), C.left, contentWidth);
-      for (const item of project.bullets || []) if (!isMetadata(item)) bullet(item, 26);
+      for (const item of project.bullets || []) if (!isMetadata(item)) bullet(item, C.left + 11);
       const links = (project.links || []).map((link) => link.replace(/https?:\/\/(?:www\.)?/gi, "").replace(/\/(\s|$)/g, "$1").trim()).filter(Boolean);
       if (links.length) wrapped(links.join(" | "), C.left, contentWidth);
     });

@@ -6,7 +6,7 @@ const t = (n, c, x) => { c ? PASS++ : FAIL++; console.log((c ? '  PASS  ' : '  F
 const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'popup.js'), 'utf8');
 t('no throttle wait before or after an AI call', !/OpenAI throttle/.test(src), 'a throttle remains');
 t('retries still back off', /const delay = Math\.min\(BASE_DELAY_MS/.test(src), 'backoff gone');
-const b = src.slice(src.indexOf('  buildDocxArtifact() {'), src.indexOf('  buildDocxArtifact() {') + 900);
+const b = src.slice(src.indexOf('  buildDocxArtifact() {'), src.indexOf('  buildDocxArtifact() {') + 1100);
 t('the files are built once per text', /this\._builtFor/.test(b) && /return;/.test(b.slice(b.indexOf('_builtFor'))), 'no memo');
 const l = src.slice(src.indexOf("message.action === 'TRIGGER_EXTRACT_APPLY'"), src.indexOf("message.action === 'TRIGGER_EXTRACT_APPLY'") + 3600);
 t('a background tab starts no tailoring', /not-the-active-tab/.test(l), 'missing');

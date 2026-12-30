@@ -3,15 +3,15 @@ import { linkedInRange } from "../_shared/december11.ts";
 export const CV_TEMPLATE = {
   pageWidth: 595,
   pageHeight: 842,
-  left: 15,
-  right: 581,
+  left: 36,
+  right: 560,
   nameSize: 22.5,
   contactSize: 9,
   sectionSize: 13.5,
   bodySize: 10.5,
   lineHeight: 15,
-  bulletX: 45,
-  skillColumns: [15, 208, 400],
+  bulletX: 66,
+  skillColumns: [36, 211, 385],
   text: [0.180, 0.239, 0.314] as const,
   lightRule: [0.914, 0.918, 0.929] as const,
 };
@@ -134,4 +134,49 @@ export function isCvSectionHeader(line: string, headers: string[]): boolean {
   if (headers.includes(upper)) return true;
   if (/[,;]/.test(trimmed) || /:\s*\S/.test(trimmed) || trimmed.split(/\s+/).length > 5) return false;
   return headers.some((h) => upper.startsWith(h) || upper.endsWith(h));
+}
+
+// ---- ONE HEADER, ALWAYS THE SAME (Max, 30 Dec 2026) ------------------------
+// Three lines in fixed places on every CV, the same as the extension's
+// (aiapply-format.js drawHeader): the name centred; the job title at the left
+// margin with where you live and the move at the right one; phone, email,
+// LinkedIn, GitHub and website from margin to margin.
+
+const HEADER_COUNTRY: Record<string, string> = { ie: "Ireland", uk: "United Kingdom", gb: "United Kingdom", de: "Germany", fr: "France", nl: "Netherlands", es: "Spain", it: "Italy", pl: "Poland", pt: "Portugal", be: "Belgium", ch: "Switzerland", at: "Austria", se: "Sweden", dk: "Denmark", fi: "Finland", no: "Norway", lu: "Luxembourg", us: "United States" };
+
+/** Where you live, one way: "Dublin, IE" and "Lucan, Co. Dublin, Ireland" are "Dublin, Ireland". */
+export function headerPlace(value: string): string {
+  return String(value || "").replace(/\s*\([^)]*\)/g, "").replace(/\s+/g, " ").trim().replace(/[,;.]+$/, "")
+    .replace(/^[^,]+,\s*(?:Co\.?|County)\s+([^,]+),/i, "$1,")
+    .replace(/,\s*([A-Za-z]{2})$/, (whole, code) => HEADER_COUNTRY[code.toLowerCase()] ? `, ${HEADER_COUNTRY[code.toLowerCase()]}` : whole);
+}
+
+/** The move in a few words: city and country while short, then the country alone. */
+export function headerMove(value: string): string {
+  const found = /^relocating\s+(to|within)\s+(.+)$/i.exec(String(value || "").replace(/\s*\([^)]*\)/g, "").trim());
+  if (!found) return "";
+  let where = headerPlace(found[2]);
+  if (where.length > 23 && where.includes(",")) {
+    const bits = where.split(/\s*,\s*/), land = bits[bits.length - 1];
+    const short = ({ "united kingdom": "UK", "united states": "US", "united arab emirates": "UAE" } as Record<string, string>)[land.toLowerCase()] || land;
+    where = short !== land && `${bits[0]}, ${short}`.length <= 23 ? `${bits[0]}, ${short}` : (/^(?:UK|US|UAE)$|^netherlands/i.test(short) ? "the " : "") + short;
+  }
+  return `Relocating ${found[1].toLowerCase()} ${where}`;
+}
+
+/** The title in its room on one line: a long one gives up its last parts, whole. */
+export function headerTitle(title: string, fits: (value: string) => boolean): string {
+  const given = String(title || "").replace(/\s+/g, " ").trim();
+  let value = given.replace(/\s*[([]?\s*\b[mfwdhx]\s*\/\s*[mfwdhx](?:\s*\/\s*[mfwdhx*])*\b\*?\s*[)\]]?/gi, " ").replace(/\s{2,}/g, " ").replace(/[\s,;:/-]+$/, "").trim() || given;
+  if (fits(value)) return value;
+  value = value.replace(/\s*\([^)]*\)/g, "").trim() || value;
+  if (fits(value)) return value;
+  const cuts = [...value.matchAll(/\s+[-|]\s+|\s*[,;:]\s+|\s*\/\s*/g)].map((cut) => cut.index as number).reverse();
+  for (const at of cuts) { const part = value.slice(0, at).trim(); if (part.length > 5 && fits(part)) return part; }
+  const words = value.split(" ");
+  while (words.length > 1 && !fits(words.join(" "))) words.pop();
+  while (words.length > 1 && /^(?:and|or|of|for|the|in|with|to|at|on|&|-|,)$/i.test(words[words.length - 1])) words.pop();
+  let left = words.join(" ").replace(/[\s,;:&/-]+$/, "");
+  while (left.length > 3 && !fits(left)) left = left.slice(0, -1);
+  return left;
 }

@@ -30,13 +30,13 @@ Deno.test("14 Dec: the contact row fits one A4 line and prints the short LinkedI
   };
   const trace: string[] = [];
   renderAtsResume(pdf, fonts, data, 0, trace);
-  // Three lines (Max, 29 Dec 2026): the title, the place, the move and the
-  // right to work on one; every way to reach you on the next.
-  const joined = (row: string[]) => row.flatMap((item, index) => index ? [" | ", item] : [item]);
-  const second = ["Sr. Manager, Treasury", "Dublin, Ireland", "Relocating to Budapest, Hungary", "EU work authorised"];
+  // One header on every CV (Max, 30 Dec 2026): the title, the place and the
+  // move on one line; every way to reach you on the next. The right to work is
+  // the letter's to say.
+  const second = ["Sr. Manager, Treasury", "Dublin, Ireland", "Relocating to Budapest, Hungary"];
   const row = ["+353 87 426 1508", "maxokafordev@gmail.com", "linkedin.com/in/maxokafor"];
   const start = trace.indexOf(second[0]);
-  const want = [...joined(second), ...joined(row)];
+  const want = [...second, ...row];
   assertEquals(trace.slice(start, start + want.length), want);
   assert(!trace.some((line) => /https?:|www\./.test(line)));
 

@@ -67,7 +67,7 @@ function page() {
     const head = popup.slice(Math.max(0, i - 900), i);
     const att = popup.indexOf('await this.attachBothDocuments();', i), fill = popup.indexOf('this.fillFormAfterTailor({ afterTailor: true })', i);
     t('the job the files are for is saved with the files, before the attach and the form filling (ESW: "tailored for Strategic Client Architect")',
-      i > 0 && /jg_last_tailored_for: \{ url: this\.currentJob\?\.url/.test(head) && att > i && fill > att);
+      i > 0 && /jg_last_tailored_for: \{ url: runJob\.url/.test(head) && att > i && fill > att);
   }
   {
     // The page autofill engine is injected only once tailoring is over.

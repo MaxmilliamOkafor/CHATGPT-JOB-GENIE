@@ -905,7 +905,8 @@ class ATSTailor {
             this._preparedSig = (this.generatedDocuments.cv || '') + '\u0000' + (this.generatedDocuments.coverLetter || '');
           }
           // Which job the restored documents belong to (see docsForThisJob).
-          this._docsForUrl = (result.jg_last_tailored_for && result.jg_last_tailored_for.url) || (result.ats_lastJob && result.ats_lastJob.url) || '';
+          this._docsForUrl = (result.ats_lastGeneratedDocuments && result.ats_lastGeneratedDocuments.forUrl) || (result.jg_last_tailored_for && result.jg_last_tailored_for.url) || (result.ats_lastJob && result.ats_lastJob.url) || '';
+          if (this.generatedDocuments && this.generatedDocuments.cv) this.generatedDocuments.forUrl = this._docsForUrl;
 
           if (result.ats_stats) {
             this.stats = result.ats_stats;
@@ -1723,7 +1724,17 @@ class ATSTailor {
   // Are the CV and letter in memory the ones of the job being read? Always
   // during a run, which holds its own job; unknown counts as yes.
   _docsAreForCurrentJob() {
-    if (this._tailoringInProgress || !this._docsForUrl || !this.currentJob || !this.currentJob.url) return true;
+    // THE FILES SAY WHICH JOB THEY ARE FOR (Max, 30 Dec 2026). While a new job
+    // was being tailored, the last job's CV and letter were still in memory and
+    // counted as the new job's: anything that rebuilt them then rewrote the
+    // "Major Account Manager, Federal" letter for "Stage - Data Engineer" at
+    // Betclic, under the old file name.
+    const made = this.generatedDocuments && this.generatedDocuments.forUrl;
+    if (made && this.currentJob && this.currentJob.url) {
+      const of = (u) => (typeof window !== 'undefined' && window.JobKey && window.JobKey.of ? window.JobKey.of(u) : String(u).replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase());
+      return of(made) === of(this.currentJob.url);
+    }
+    if (!this._docsForUrl || !this.currentJob || !this.currentJob.url) return true;
     return typeof this.docsForThisJob !== 'function' || this.docsForThisJob();
   }
 
@@ -1736,7 +1747,19 @@ class ATSTailor {
     return true;
   }
 
+  // Another ad is in front, but the job these files were made for is known:
+  // they are finished for that job, never for the one on screen.
+  _forTheirOwnJob(run) {
+    const own = this._docsJob, g = this.generatedDocuments;
+    if (!own || !own.url || !g || g.forUrl !== own.url || this.currentJob === own || this._docsAreForCurrentJob()) return false;
+    const inFront = this.currentJob;
+    this.currentJob = own;
+    try { run(); } finally { this.currentJob = inFront; }
+    return true;
+  }
+
   prepareDocumentText() {
+    if (this._forTheirOwnJob && this._forTheirOwnJob(() => this.prepareDocumentText())) return;
     if (!this.generatedDocuments || typeof DocxGenerator === 'undefined') return;
     // ALREADY FINISHED TEXT IS NOT FINISHED AGAIN (Max, 7 Dec 2026: "the
     // popup lags to open"). Every opening re-ran this whole pass over the
@@ -2041,6 +2064,7 @@ class ATSTailor {
   // no Word file is built any more. The text the PDFs are built from is
   // the export text, and the PDFs are rebuilt from it once per text.
   buildDocxArtifact() {
+    if (this._forTheirOwnJob && this._forTheirOwnJob(() => this.buildDocxArtifact())) return;
     this.prepareDocumentText();
     if (!this.generatedDocuments) return;
     // Another job is in front: the finished files stay as they were made.
@@ -10624,6 +10648,9 @@ class ATSTailor {
 
     this._tailoringStartedAt = Date.now();
     let tailorOk = false;
+    // The job this run is for: its files are marked with it, whatever tab is
+    // in front when it ends.
+    const runJob = this.currentJob || {};
     this.audit('tailor', 'Tailoring started', { location: (this.currentJob && this.currentJob.location) || '' });
     this._tailoringInProgress = true;
     this._docsFinal = false;
@@ -11152,7 +11179,8 @@ class ATSTailor {
       updateProgress(50, 'Step 2/3: Validating tailored documents...');
       console.log('[ATS Tailor] API response keys:', Object.keys(result).join(', '));
       // From here the documents being built are this job's.
-      this._docsForUrl = this.currentJob?.url || '';
+      this._docsForUrl = runJob.url || '';
+      this._docsJob = runJob;
 
       // Unquantified bullets the model could not honestly put a number on.
       // Kept on generatedDocuments as well as rendered, because the panel
@@ -11338,6 +11366,7 @@ class ATSTailor {
       const sanitisedCover = polishLetter(plain(plainLetterPhrases(sanitise(this.normalizeDocumentText(result.tailoredCoverLetter || result.coverLetter, 'cover'))), 'letter'));
 
       this.generatedDocuments = {
+        forUrl: runJob.url || '', forTitle: runJob.title || '',
         cv: sanitisedCv,
         coverLetter: sanitisedCover,
         cvPdf: result.resumePdf,
@@ -11918,13 +11947,13 @@ class ATSTailor {
         attach_format: 'pdf',
         // The page's own name for that job, so its form takes these files
         // instead of tailoring (and paying) again (25 Dec 2026).
-        jg_files_job_key: this.currentJob?.url && window.JobKey ? window.JobKey.of(this.currentJob.url) : '',
+        jg_files_job_key: runJob.url && window.JobKey ? window.JobKey.of(runJob.url) : '',
         // WHICH JOB THESE FILES ARE FOR, written with the files (live run,
         // ESW 12 Dec 2026): it used to be written only after the attach and
         // the form filling, so both checked the new files against the last
         // job and the form was left empty ("tailored for Strategic Client
         // Architect. Tailor this job first").
-        jg_last_tailored_for: { url: this.currentJob?.url || '', title: this.currentJob?.title || '', at: Date.now() },
+        jg_last_tailored_for: { url: runJob.url || '', title: runJob.title || '', at: Date.now() },
       });
       // Word copies left by an older version are never read again.
       try { await chrome.storage.local.remove(['cvDocx', 'cvDocxFileName', 'coverDocx', 'coverDocxFileName']); } catch (e) {}
@@ -11953,7 +11982,7 @@ class ATSTailor {
 
       // The document is final, so the number now describes something
       // that will not change. Show it.
-      this._docsForUrl = this.currentJob?.url || '';
+      this._docsForUrl = runJob.url || '';
       this._coverageFinal = true;
       this.updateMatchAnalysisUI();
 
@@ -11967,8 +11996,8 @@ class ATSTailor {
       await this._setStorageOrTrim({ ats_lastGeneratedDocuments: lastRun,
         // Which job these documents are for, so Apply for me can reuse them
         // instead of tailoring (and paying for) the same job twice.
-        jg_last_tailored_for: { url: this.currentJob?.url || '', title: this.currentJob?.title || '', at: Date.now() } });
-      this._docsForUrl = this.currentJob?.url || '';
+        jg_last_tailored_for: { url: runJob.url || '', title: runJob.title || '', at: Date.now() } });
+      this._docsForUrl = runJob.url || '';
 
       // WORKDAY (6 Dec 2026): these files are needed pages later, at My
       // Experience, after Apply, the sign-in and My Information. Kept
@@ -12089,7 +12118,7 @@ class ATSTailor {
       // duplicate triggers for the same job become no-ops until the user
       // forces a re-tailor.
       this._tailoringInProgress = false;
-      const completedUrl = this.currentJob?.url || this.currentJob?.jobUrl || window.location?.href || '';
+      const completedUrl = runJob.url || runJob.jobUrl || window.location?.href || '';
       if (completedUrl && tailorOk) this._lastTailoredJobUrl = completedUrl;
       // In the side panel, a tab you switched to during the run is read now.
       if (this._followPending && this._followTab) setTimeout(() => this._followTab(), 1500);
@@ -12476,6 +12505,9 @@ class ATSTailor {
       console.error('[ATS Tailor] PDF regeneration failed:', error);
       // Don't throw - boost was successful, just PDF failed
     } finally {
+      // Another engine drew this PDF: it is drawn again in the one CV layout,
+      // even when the text did not change.
+      this._builtFor = '';
       // Build DOCX in parallel so the content-script attach can choose
       // PDF or DOCX based on the user's attach_format preference.
       this.buildDocxArtifact();

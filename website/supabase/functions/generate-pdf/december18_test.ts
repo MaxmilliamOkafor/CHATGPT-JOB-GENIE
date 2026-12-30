@@ -43,6 +43,6 @@ Deno.test("18 Dec: role lines print the full employer name, the Job skills row k
   // its job ad and prints as fitted, whichever row the fit put a name on. A
   // section without the row still drops soft words (december11_test.ts).
   assert(trace.includes("Leadership"), "a fitted Skills section prints every name on it");
-  assert(drawn.includes("Lucan, Co. Dublin, Ireland"));
+  assert(trace.includes("Dublin, Ireland") && !drawn.includes("Lucan"), "the header says the city, never the postal town");
   assert(!/date of birth/i.test(drawn));
 });
