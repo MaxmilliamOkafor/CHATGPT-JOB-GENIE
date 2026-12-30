@@ -25,3 +25,14 @@ for (const t of ["Major Account Manager, Federal", "Sales Engineer", "Customer S
 for (const t of ["Backend Engineer", "Software Engineer, Sales Systems", "Accountant"])
   test(t, () => expect(open(t)).toMatch(/^Developer with /));
 test("a title never held is not claimed", () => expect(open("Account Manager", "Cloud Engineer")).toMatch(/^Developer with /));
+
+// Its example is work done with clients, whether or not the ad says "sales" (Customer Success Manager, 30 Dec 2026).
+const cs = (t: string, posting: string) => composeRecruiterSummary(cv(t)
+  .replace("- Wrote the architecture sections of 5 pre-sales bids for retail clients.", "- Acted as technical lead on 5 pre-sales bids, authoring the architecture sections and presenting proposed solutions to client CTOs.")
+  .replace("- Moved a retail", "- Authored the Terraform modules and Helm charts the client continues to operate, reducing environment provisioning from a multi-week request to a single automated pipeline run (multi-account/landing zones).\n- Moved a retail"), posting, "Hooli", "", 7);
+const csAd = "Own onboarding, adoption and renewals for cloud customers. Stakeholder management and solution design workshops with each client. Knowledge of cloud, security and data platforms, Kubernetes, Terraform modules and environment provisioning.";
+for (const t of ["Customer Success Manager", "Client Success Manager", "Technical Account Manager"])
+  test(t + " leads with the bids", () => expect(cs(t, csAd)).toContain("At Globex, acted as technical lead on 5 pre-sales bids"));
+test("even when the ad shares no word with them", () => expect(cs("Customer Success Manager", "Renewals and adoption. Python, SQL and AWS.")).toContain("pre-sales bids"));
+test("a coding job keeps its engineering example", () => expect(cs("Platform Engineer", csAd)).not.toContain("pre-sales bids"));
+test("no loose bracket ends the example", () => expect(cs("Platform Engineer", csAd)).not.toContain("landing zones"));

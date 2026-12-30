@@ -80,6 +80,8 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
     const one = (w) => (w.length > 4 ? w.replace(/(?<!s)s$/, '') : w);      // services, service
     _rrWords(ad).map(one).forEach((w) => adw.set(w, (adw.get(w) || 0) + 1));
     const PLAIN = /^(?:including|include|which|when|where|what|have|has|had|was|were|are|our|you|your|they|across|through|within|while|both|more|most|other|than|then|test|tests|live|held|delivered|derived|produced|improvements?|use|used|uses|day|days|weeks?|months?|not|can|will|help|ability|every|single|set|using|with|from|the|and|for|their|that|this|into|work|team|teams|years|before|after|over|under|all|its|per|new|one|time|data|role)$/;
+    const sells = sellingJob(head);
+    const withClients = (t) => sells && /\bpre-?sales\b|\bbids?\b|\bproposals?\b|\bpresent(?:ed|ing)\b[^,]*\b(?:clients?|customers?|CTOs?|executives?)\b/i.test(t);
     let best = null;
     const aiJob = /\b(?:AI|artificial intelligence|machine learning|ML)\b/i.test(head || '');
     const directAi = /artificial intelligence|machine learning|natural language|\bmodels?\b|speech analysis/i;
@@ -92,11 +94,11 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
       if (hasFinanceWork && !financeWork.test(b)) return;
       if (!r.co || said.some((s) => /^At /.test(s) && copied(b, s) > 0.6) || /\.\s+[A-Z]/.test(b)) return;
       if (!/^(?:[A-Z][a-z]+ed|Built|Rebuilt|Led|Cut|Rewrote|Held|Set|Ran|Wrote|Won|Grew)\b/.test(b)) return;
-      const first1 = firstResult(b.replace(/[.;\s]+$/, '').replace(/\s*\([^)]*,[^)]*\)$/, '') + '.');
+      const first1 = firstResult(b.replace(/[.;\s]+$/, '').replace(sells ? /\s*\([^)]*\)$/ : /\s*\([^)]*[,\/][^)]*\)$/, '') + '.');
     const short = about ? onePoint(first1) : first1;
       if (short.split(/\s+/).length > longest) return;
       const hit = Array.from(new Set(_rrWords(short).filter((w) => !PLAIN.test(w)).map(one))).filter((w) => adw.has(w) && !PLAIN.test(w)).reduce((n, w) => n + Math.min(3, adw.get(w)), 0);
-      const score = hit + (/\d/.test(short) ? 3 : 0) - (/^(?:Mentored|Trained|Chaired|Presented|Attended)\b/.test(short) ? 15 : 0) - (/pre-?sales/i.test(short) && !/pre-?sales|\bsales\b|\bbids?\b|proposals?\b/i.test((head || '') + ' ' + ad) ? 10 : 0) - ri * 0.5 - (about && short.split(/\s+/).length > 32 ? 6 : 0)
+      const score = hit + (/\d/.test(short) ? 3 : 0) - (/^(?:Mentored|Trained|Chaired|Presented|Attended)\b/.test(short) ? 15 : 0) - (/pre-?sales/i.test(short) && !sells && !/pre-?sales|\bsales\b|\bbids?\b|proposals?\b/i.test((head || '') + ' ' + ad) ? 10 : 0) - ri * 0.5 - (about && short.split(/\s+/).length > 32 ? 6 : 0)
         // A number that measures something: "47 services in 11 months", "to 3".
         + (about && /\b(?:from|to|in|by|every|under)\s+(?:a release every\s+)?\d|\d+\s*%|\d[\d,.]*[kmb]?\s+(?:services|users|requests|hours|days|weeks|months)/i.test(short) ? 3 : 0)
         // It shows one of the skill areas the summary has just named.
@@ -104,8 +106,11 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
         // An AI job wants AI work, a security job security work.
         + ((/\b(?:AI|artificial intelligence|machine learning|ML)\b/i.test(head || '') && /\bAI\b|artificial intelligence|natural language|PyTorch|TensorFlow(?!\.js)|machine learning/i.test(short.split(',')[0]))
           || (/front-?end|full[- ]?stack|\bUI\b/i.test(head || '') && /\bReact\b/.test(short.split(',')[0])) || (/\bsecurity\b/i.test(head || '') && /security|access control/i.test(short)) ? (/\bmodels?\b|PyTorch/.test(short.split(',')[0]) ? 18 : 12) : 0)
+        // An account, sales or customer success job is shown by work done with clients,
+        // not by Terraform modules a client runs (Customer Success Manager, 30 Dec 2026).
+        + (withClients(short) ? 25 : 0)
         - (builds && /\banalyst\b/i.test(r.title) ? 10 : 0);
-      if (hit > 0 && (!best || score > best.score)) best = { score, text: 'At ' + r.co + ', ' + (/^[A-Z][a-z]/.test(short) ? short.charAt(0).toLowerCase() : short.charAt(0)) + short.slice(1) };
+      if ((hit > 0 || withClients(short)) && (!best || score > best.score)) best = { score, text: 'At ' + r.co + ', ' + (/^[A-Z][a-z]/.test(short) ? short.charAt(0).toLowerCase() : short.charAt(0)) + short.slice(1) };
     }));
     return best;
   }
@@ -117,6 +122,7 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
   // the job. Every word of it is on the CV or the profile already.
   // [what it is called, how an ad says it, what on your side shows it]
   const SELLING = /\b(?:sales|pre-?sales|account|business development|customer success|client (?:partner|director|manager|executive|success|relationship)|partnerships?)\b/i;
+  const sellingJob = (head) => SELLING.test(head || '') && !/\b(?:developer|programmer|software|back-?end|front-?end|full[- ]?stack|data (?:engineer|scientist|analyst)|machine learning)\b/i.test(head || '');
   const SUM_AREAS = [
     ['backend services', /\bback-?end\b|server-side/gi, /\bback-?end\b/i],
     ['REST APIs', /\bREST(?:ful)?\b|\bAPIs?\b/g, /\bREST\b|\bAPIs?\b|FastAPI|GraphQL/],
@@ -227,7 +233,7 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
     const arch = /\barchitect\b/i.test(head) ? roles.find((r) => /^(?:(?:Senior|Lead|Principal) )?(?:Solutions?|Cloud|Data|Software|Enterprise|Technical|Security|Integration) Architect$/i.test(String(r.title || '').trim())) : undefined;
     // An account or sales job reads the title that met clients and wrote bids, and
     // leads with that work (Major Account Manager, 30 Dec 2026).
-    const selling = SELLING.test(head) && !/\b(?:developer|programmer|software|back-?end|front-?end|full[- ]?stack|data (?:engineer|scientist|analyst)|machine learning)\b/i.test(head);
+    const selling = sellingJob(head);
     const client = selling ? roles.find((r) => /^(?:(?:Senior|Lead|Principal) )?(?:(?:Solutions?|Enterprise|Technical|Pre-?sales) (?:Architect|Consultant|Engineer)|(?:Sales|Account|Customer Success|Client)\b.*)$/i.test(String(r.title || '').trim())) : undefined;
     const who = arch ? String(arch.title).trim() : client ? String(client.title).trim() : code ? 'Developer' : known ? known.title : '';
     if (!who) return '';
