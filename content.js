@@ -2435,8 +2435,15 @@ var JD_MAX_CHARS = 20000;
 
   // A "resume parser" box ("Autofill from resume") is not the Resume field;
   // it is left alone whenever the page has a real CV field to fill.
-  const PARSER_BOX = /autofill|auto-fill|auto fill|autocomplete|parse (?:your )?(?:resume|cv)|import (?:from )?(?:your )?(?:resume|cv)|apply with (?:your )?(?:resume|cv)/i;
+  const PARSER_BOX = /autofill|auto-fill|auto fill|autocomplete|parse (?:your )?(?:resume|cv)|import (?:from )?(?:your )?(?:resume|cv)|import (?:your |my )?(?:profile|information)|apply with (?:your )?(?:resume|cv)/i;
   function isParserBox(input) {
+    // The box's own name says it, even where the page around it holds more
+    // (Oracle's "Import your profile from resume": the CV in it drew the form
+    // anew and lost what was filled, 14 jobs, 30 Dec 2026).
+    try {
+      const own = String((input && input.getAttribute && input.getAttribute('aria-label')) || '') + ' ' + Array.from((input && input.labels) || []).map((l) => l.textContent || '').join(' ');
+      if (PARSER_BOX.test(own)) return true;
+    } catch (e) {}
     try {
       let node = input && input.parentElement;
       for (let i = 0; i < 4 && node; i++, node = node.parentElement) {

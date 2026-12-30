@@ -32,3 +32,15 @@ test('other parser wordings are recognised too', () => {
 test('a parser box that is the only upload is still used', () => {
   assert.equal(pickTarget([field('Autofill from resume', 'parser')]).name, 'parser');
 });
+
+// Oracle (30 Dec 2026): "Import your profile from resume" stands beside
+// "Upload Resume". The CV put in it drew the form anew.
+test('Oracle: the profile import is passed over, by its text or by its own name', () => {
+  assert.equal(pickTarget([field('Import your profile from resume', 'parser'), field('Upload Resume', 'resume')]).name, 'resume');
+  const named = field('You can bring your details with you.', 'parser');
+  named.getAttribute = (a) => (a === 'aria-label' ? 'Import your profile from resume' : null);
+  assert.equal(pickTarget([named, field('Upload Resume', 'resume')]).name, 'resume');
+  const label = field('Contact details', 'parser');
+  label.labels = [{textContent: 'Import your profile from resume'}];
+  assert.equal(pickTarget([label, field('Upload Resume', 'resume')]).name, 'resume');
+});

@@ -142,9 +142,16 @@
   // to autofill key application fields.") is not the Resume field. The CV
   // went into it on Ashby, the required Resume field stayed empty, and the
   // site refused the application. It is skipped whenever a real field exists.
-  const PARSER_BOX = /autofill|auto-fill|auto fill|autocomplete|parse (?:your )?(?:resume|cv)|import (?:from )?(?:your )?(?:resume|cv)|apply with (?:your )?(?:resume|cv)/i;
+  const PARSER_BOX = /autofill|auto-fill|auto fill|autocomplete|parse (?:your )?(?:resume|cv)|import (?:from )?(?:your )?(?:resume|cv)|import (?:your |my )?(?:profile|information)|apply with (?:your )?(?:resume|cv)/i;
   function isParserBox(input) {
     if (shadowHost(input)) return outerKind(input) === 'parser';
+    // The box's own name says it, even where the page around it holds more
+    // (Oracle's "Import your profile from resume": the CV in it drew the form
+    // anew and lost what was filled, 14 jobs, 30 Dec 2026).
+    try {
+      const own = String((input && input.getAttribute && input.getAttribute('aria-label')) || '') + ' ' + Array.from((input && input.labels) || []).map((l) => l.textContent || '').join(' ');
+      if (PARSER_BOX.test(own)) return true;
+    } catch (e) {}
     try {
       let node = input && input.parentElement;
       for (let i = 0; i < 4 && node; i++, node = node.parentElement) {
