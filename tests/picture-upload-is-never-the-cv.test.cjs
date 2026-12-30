@@ -10,7 +10,7 @@ const ok = (name, c) => { assert.ok(c, name); pass++; };
 
 // Pull isPictureBox and its helpers out of content.js and run them on stand-in inputs.
 const grab = (name) => { const i = src.indexOf('function ' + name + '('); assert.ok(i > 0, name); let d = 0, j = src.indexOf('{', i); for (; j < src.length; j++) { if (src[j] === '{') d++; else if (src[j] === '}' && --d === 0) break; } return src.slice(i, j + 1); };
-const consts = ['const PICTURE_WORDS', 'const CV_WORDS'].map((k) => { const i = src.indexOf(k); return src.slice(i, src.indexOf('\n', i)); }).join('\n');
+const consts = ['const PICTURE_WORDS', 'const CV_WORDS', 'const LETTER_WORDS'].map((k) => { const i = src.indexOf(k); return src.slice(i, src.indexOf('\n', i)); }).join('\n');
 const make = new Function('_withoutAttachmentNoise', consts + '\n' + grab('_fieldOwnText') + '\n' + grab('isPictureBox') + '\nreturn isPictureBox;');
 const isPictureBox = make((t) => String(t || '').toLowerCase());
 const input = (accept, label, name) => ({ labels: [{ textContent: label || '' }], name: name || '', id: '', getAttribute: (k) => (k === 'accept' ? accept : null), closest: () => null });

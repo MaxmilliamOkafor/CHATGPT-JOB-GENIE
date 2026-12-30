@@ -52,7 +52,7 @@ test('it opens on Developer and what that word leaves out, then years and employ
 test('the job\'s own field comes first', () => {
   const c = (t) => sum({ cv: w(AD, full.replace('Growth Ninja\n', t + '\n').replace('- Mentored', '- Rebuilt client reports in Power BI for pre-sales.\n- Mentored')) });
   assert.match(c('Data Analyst'), /in data, cloud and AI, and/); assert.match(c('Machine Learning Engineer'), /in AI, data and cloud, and/);
-  assert.match(c('Backend Engineer'), /in cloud, data and AI, and/); assert.match(c('Account Executive'), /in cloud, data and client consulting, and/);
+  assert.match(c('Backend Engineer'), /in cloud, data and AI, and/); assert.match(c('Account Executive'), /in client consulting, cloud and data, and/);
 });
 test('the degree is the credential, short, near the end', () => assert.match(W, /\. MSc in AI, Trinity College Dublin\. Aiming/));
 test('the result is one point, and the bullet keeps all of it', () => {

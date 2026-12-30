@@ -34,7 +34,7 @@ function extract(name) {
   }
   throw new Error('unterminated: ' + name);
 }
-const CV_WORDS_SRC = /const CV_WORDS = .*;/.exec(src)[0];
+const CV_WORDS_SRC = /const CV_WORDS = .*;/.exec(src)[0] + '\n' + /const LETTER_WORDS = .*;/.exec(src)[0];
 const PARSER_BOX_SRC = /const PARSER_BOX = .*;/.exec(src)[0];
 const MATCH_BOX_SRC = /const MATCH_BOX = .*;/.exec(src)[0];
 const EXTRA_DOCS_SRC = /const EXTRA_DOCS = .*;/.exec(src)[0];

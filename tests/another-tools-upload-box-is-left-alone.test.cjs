@@ -16,7 +16,7 @@ function extract(name) {
   }
 }
 const line = (n) => new RegExp('const ' + n + ' = .*;').exec(src)[0];
-const body = [extract('_attachedFileNames'), extract('_withoutAttachmentNoise'), extract('_spacedText'), extract('_fieldOwnText'), line('CV_WORDS'), line('PARSER_BOX'),
+const body = [extract('_attachedFileNames'), extract('_withoutAttachmentNoise'), extract('_spacedText'), extract('_fieldOwnText'), line('CV_WORDS'), line('LETTER_WORDS'), line('PARSER_BOX'),
   extract('isParserBox'), line('MATCH_BOX'), extract('isMatchBox'), line('PICTURE_WORDS'), extract('isPictureBox'), extract('fileFieldKind'), line('EXTRA_DOCS'),
   extract('isExtraDocumentsBox'), extract('soleCandidate'), extract('othersBox'), extract('isCVField'), extract('isCoverField')].join('\n');
 const DRAWER = '<div id="ua-drawer"><div class="ua-sec"><div class="ua-sec-t">Resumes</div><button id="ua-resume-add">Upload Resume</button>'

@@ -116,6 +116,7 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
   // who you are, what you can do, the tools and languages, one result, and
   // the job. Every word of it is on the CV or the profile already.
   // [what it is called, how an ad says it, what on your side shows it]
+  const SELLING = /\b(?:sales|pre-?sales|account|business development|customer success|client (?:partner|director|manager|executive|success|relationship)|partnerships?)\b/i;
   const SUM_AREAS = [
     ['backend services', /\bback-?end\b|server-side/gi, /\bback-?end\b/i],
     ['REST APIs', /\bREST(?:ful)?\b|\bAPIs?\b/g, /\bREST\b|\bAPIs?\b|FastAPI|GraphQL/],
@@ -224,7 +225,11 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
     const known = roles.find((r) => knownTitle(r.title));
     // An architect job reads the architect title held, not "Developer" (GE Vernova, 29 Dec 2026).
     const arch = /\barchitect\b/i.test(head) ? roles.find((r) => /^(?:(?:Senior|Lead|Principal) )?(?:Solutions?|Cloud|Data|Software|Enterprise|Technical|Security|Integration) Architect$/i.test(String(r.title || '').trim())) : undefined;
-    const who = arch ? String(arch.title).trim() : code ? 'Developer' : known ? known.title : '';
+    // An account or sales job reads the title that met clients and wrote bids, and
+    // leads with that work (Major Account Manager, 30 Dec 2026).
+    const selling = SELLING.test(head) && !/\b(?:developer|programmer|software|back-?end|front-?end|full[- ]?stack|data (?:engineer|scientist|analyst)|machine learning)\b/i.test(head);
+    const client = selling ? roles.find((r) => /^(?:(?:Senior|Lead|Principal) )?(?:(?:Solutions?|Enterprise|Technical|Pre-?sales) (?:Architect|Consultant|Engineer)|(?:Sales|Account|Customer Success|Client)\b.*)$/i.test(String(r.title || '').trim())) : undefined;
+    const who = arch ? String(arch.title).trim() : client ? String(client.title).trim() : code ? 'Developer' : known ? known.title : '';
     if (!who) return '';
     // "Best X: data, cloud and AI" (25 Dec 2026): what "Developer" alone
     // leaves out. Each only when a job held, or the degree, shows it; the
@@ -238,7 +243,7 @@ const BULLET = /^\s*[-•●▪◦*]\s+/;
       AI: /\bAI\b|machine learning|PyTorch|TensorFlow|\bNLP\b/i.test(bul) || /artificial intelligence|machine learning/i.test(edu),
       'client consulting': /\bclients?\b/i.test(bul) && (titled(/architect|consultant|pre-?sales/i) || /pre-?sales/i.test(bul)),
     };
-    const first3 = /\b(?:sales|account|customer|client|consultant|consulting|solutions? engineer|pre-?sales|success)\b/i.test(head) ? ['cloud', 'data', 'client consulting', 'AI']
+    const first3 = client ? ['client consulting', 'cloud', 'data', 'AI'] : /\b(?:sales|account|customer|client|consultant|consulting|solutions? engineer|pre-?sales|success)\b/i.test(head) ? ['cloud', 'data', 'client consulting', 'AI']
       : /\b(?:AI|artificial intelligence|machine learning|ML|NLP|LLM|deep learning|data scientist)\b/i.test(head) ? ['AI', 'data', 'cloud']
       : /\b(?:data|analyst|analytics|BI|business intelligence|reporting|database|SQL|ETL)\b/i.test(head) ? ['data', 'cloud', 'AI'] : ['cloud', 'data', 'AI'];
     const fields = first3.filter((f) => FIELD[f]).slice(0, 3);

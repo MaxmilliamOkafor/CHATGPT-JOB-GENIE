@@ -72,7 +72,7 @@
       const t = labelOf(el);
       return /(^|[^a-z])(photo|photograph|picture|headshot|avatar|portrait|selfie)([^a-z]|$)/.test(t) && !/resume|résumé|\bcv\b|curriculum|cover/.test(t);
     };
-    const kindOf = (el) => { if (picture(el)) return ''; const t = labelOf(el); return /cover/.test(t) ? 'cover' : /resume|résumé|\bcv\b|curriculum|lebenslauf/.test(t) ? 'cv' : ''; };
+    const kindOf = (el) => { if (picture(el)) return ''; const t = labelOf(el); return /cover|letter of (?:motivation|interest|application)|motivation(?:al)?[\s_-]*(?:letter|statement)|anschreiben|(?:motivations|bewerbungs)schreiben|lettre de (?:motivation|candidature)|carta de (?:presentaci|motivaci|apresenta|motiva)|lettera di (?:presentazione|motivazione)|motivatiebrief|list motywacyjny|personligt brev/.test(t) ? 'cover' : /resume|résumé|\bcv\b|curriculum|lebenslauf/.test(t) ? 'cv' : ''; };
     const fileOf = (d) => {
       const bin = atob(String(d.b64).split(',').pop());
       const bytes = new Uint8Array(bin.length);
@@ -188,7 +188,7 @@
       const t = labelOf(el);
       return /(^|[^a-z])(photo|photograph|picture|headshot|avatar|portrait|selfie)([^a-z]|$)/.test(t) && !/resume|résumé|\bcv\b|curriculum|cover/.test(t);
     };
-    const kindOf = (el) => { if (picture(el)) return ''; const t = labelOf(el); return /cover/.test(t) ? 'cover' : /resume|résumé|\bcv\b|curriculum|lebenslauf/.test(t) ? 'cv' : ''; };
+    const kindOf = (el) => { if (picture(el)) return ''; const t = labelOf(el); return /cover|letter of (?:motivation|interest|application)|motivation(?:al)?[\s_-]*(?:letter|statement)|anschreiben|(?:motivations|bewerbungs)schreiben|lettre de (?:motivation|candidature)|carta de (?:presentaci|motivaci|apresenta|motiva)|lettera di (?:presentazione|motivazione)|motivatiebrief|list motywacyjny|personligt brev/.test(t) ? 'cover' : /resume|résumé|\bcv\b|curriculum|lebenslauf/.test(t) ? 'cv' : ''; };
     const fileOf = (d) => {
       const bin = atob(String(d.b64).split(',').pop());
       const bytes = new Uint8Array(bin.length);

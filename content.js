@@ -2318,6 +2318,9 @@ var JD_MAX_CHARS = 20000;
   }
 
   // Word-boundary, so "cv" no longer matches inside unrelated words.
+  // A letter by another name is still the letter: the CV went for the only box
+  // of "Would you like to upload your letter of motivation?" (Ayvens, 28 Dec 2026).
+  const LETTER_WORDS = /cover|letter of (?:motivation|interest|application)|motivation(?:al)?[\s_-]*(?:letter|statement)|anschreiben|(?:motivations|bewerbungs)schreiben|lettre de (?:motivation|candidature)|carta de (?:presentaci[oó]n|motivaci[oó]n|apresenta[cç][aã]o|motiva[cç][aã]o)|lettera di (?:presentazione|motivazione)|motivatiebrief|list motywacyjny|personligt brev/i;
   const CV_WORDS = /(^|[^a-z])(resume|cv|curriculum\s*vitae)([^a-z]|$)/;
 
   /**
@@ -2344,13 +2347,13 @@ var JD_MAX_CHARS = 20000;
       if (pics && !docs) return true;
     }
     const own = _fieldOwnText(input);
-    return PICTURE_WORDS.test(own) && !CV_WORDS.test(own) && own.indexOf('cover') === -1;
+    return PICTURE_WORDS.test(own) && !CV_WORDS.test(own) && !LETTER_WORDS.test(own);
   }
 
   function fileFieldKind(input) {
     if (isPictureBox(input)) return 'picture';
     const own = _fieldOwnText(input);
-    const ownCover = own.indexOf('cover') !== -1;
+    const ownCover = LETTER_WORDS.test(own);
     const ownCv = CV_WORDS.test(own);
     if (ownCover && !ownCv) return 'cover';
     if (ownCv && !ownCover) return 'cv';
@@ -2367,7 +2370,7 @@ var JD_MAX_CHARS = 20000;
       } catch (e) { /* fall through and read the text */ }
 
       const t = _withoutAttachmentNoise(_spacedText(parent)).slice(0, 600);
-      const c = t.indexOf('cover') !== -1;
+      const c = LETTER_WORDS.test(t);
       const v = CV_WORDS.test(t);
       if (c && v) return '';
       if (c) return 'cover';

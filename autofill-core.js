@@ -3550,6 +3550,18 @@
   // decides which option is meant, from the profile, and a sentence that
   // says the opposite ("not", "require") is never picked for a yes.
   // ===================================================================
+  // The job site you came from, when the address or the page before says so.
+  const _BOARD_NAMES = /linkedin|indeed|glassdoor|monster|totaljobs|reed|jobs\.ie|irishjobs|stepstone|xing|welcome to the jungle|otta|builtin|built in|ziprecruiter|dice|handshake|wellfound|angel ?list/;
+  function _cameFrom() {
+    try {
+      const u = new URL(location.href);
+      const said = ['utm_source', 'source', 'src', 'ref', 'gh_src', 'lever-source', 'jobboard'].map((k) => u.searchParams.get(k) || '').join(' ');
+      let host = '';
+      try { host = new URL(document.referrer).hostname; } catch (e) {}
+      const m = /linkedin|indeed|glassdoor|monster|totaljobs|irishjobs|stepstone|xing|ziprecruiter|wellfound/i.exec(said + ' ' + host);
+      return m ? m[0].toLowerCase() : '';
+    } catch (e) { return ''; }
+  }
   const HOW_HEARD = /(how|where) .*(hear|heard|find|found|learn|discover|come across|come to know)|find out about|source of|^source$|\bsource\b|\breferr(ed|al) source\b|\breferred\b/;
   const NEGATIVE = /\b(not|no|don't|do not|won't|will not|cannot|can't|unable|require|requires|need|needs|needing)\b/;
 
@@ -3783,14 +3795,20 @@
 
     // Where did you hear about this role?
     if (HOW_HEARD.test(q) && !/open source/.test(q)) {
-      const own = _lower(P.how_heard);
+      const own = _lower(P.how_heard), from = _cameFrom();
+      // A site is named only when you came from it: "Glassdoor" was picked
+      // because it is a job board (Real Chemistry, 29 Dec 2026).
+      const named = (t) => _BOARD_NAMES.test(t);
       return _pick(opts, [
         (t) => !!own && (t === own || t.startsWith(own) || own.startsWith(t)),
+        (t) => !!from && t.replace(/[^a-z]/g, '').includes(from),
         (t) => /google|search engine|web search|online search|internet search|internet/.test(t),
-        (t) => /job (board|site|posting|search)|jobs board|online job|indeed|glassdoor/.test(t),
+        (t) => !named(t) && /job (board|site|posting|search)|jobs board|online job/.test(t),
+        (t) => /job (board|site)|jobs board/.test(t),
         (t) => /company('s)? (website|site|careers?)|careers? (page|site|website)|our website/.test(t),
-        (t) => /linkedin/.test(t),
         (t) => /^other\b|\bother\b/.test(t),
+        (t) => /linkedin/.test(t),
+        (t) => named(t),
       ]);
     }
 
