@@ -38,7 +38,7 @@ import {
   placeSkillsInSection,
 } from "../_shared/skillsPlacement.ts";
 import { keywordEvidence, profileEvidenceText, stripUnevidencedKeywords } from "../_shared/keywordEvidence.ts";
-import { buildSummary, buildJobSummary, findViolations, cleanCareerFocus, enforceSummaryShape, focusOpener, summaryRequirements, type SummaryContext } from "../_shared/summaryShape.ts";
+import { buildSummary, buildJobSummary, findViolations, cleanCareerFocus, enforceSummaryShape, focusOpener, projectEvidence, summaryRequirements, type SummaryContext } from "../_shared/summaryShape.ts";
 import { enforceBulletParity, tidySkills, tidyHeader, letterParity } from "../_shared/extensionParity.ts";
 import { educationDisplayDate } from "../_shared/educationDates.ts";
 import { sanitiseDocument } from "../_shared/truthfulness.ts";
@@ -4588,7 +4588,7 @@ ${
       targetCompany: company,
       excludedTerms: userProfile.excludedKeywords || [],
       educationText: (userProfile.education || []).map((e: any) => `${e.degree || e.degreeName || ""} | ${e.institution || e.school || e.university || ""}`),
-      projectText: (userProfile.relevantProjects || []).map((p: any) => `${p.name || p.title || ""} ${p.description || ""} ${(p.bullets || []).join(" ")}`),
+      projectText: projectEvidence(userProfile.relevantProjects),
       languageText: (userProfile.languages || []).map((l: any) => typeof l === "string" ? l : `${l.language || l.name || ""} (${l.proficiency || l.level || ""})`),
       heldTitles: profileRoles.map((r: any) => String(r?.title || "").trim()).filter(Boolean),
       currentTitle: String(currentRole?.title || "").trim(),

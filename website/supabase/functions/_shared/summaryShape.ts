@@ -1031,11 +1031,22 @@ export function enforceSummaryShape(
   return { summary: rebuilt, rebuilt: true, violations: findViolations(rebuilt, ctx), originalViolations };
 }
 
+/** A saved project as evidence: its name, what it did and the tools it was built with (Docker and
+ * Kubernetes stand only in the tools list, so the summary never saw them; 30 Dec 2026). */
+export function projectEvidence(projects: unknown): string[] {
+  const words = (v: unknown): string => (Array.isArray(v) ? v.filter((x) => typeof x === "string").join(", ") : typeof v === "string" ? v : "");
+  return (Array.isArray(projects) ? projects : []).map((p: any) =>
+    [p?.name || p?.title, p?.description, Array.isArray(p?.bullets) ? p.bullets.join(" ") : p?.bullets, words(p?.techStack || p?.tech_stack || p?.technologies)]
+      .map((x) => String(x || "").trim()).filter(Boolean).join(" "));
+}
+
 /** 25 December: application summaries use own role evidence and never Skills-only claims. */
 export function buildJobSummary(ctx: SummaryContext): string {
   const roles = ctx.outcomeRoles?.length ? ctx.outcomeRoles : [{ title: ctx.currentTitle || ctx.heldTitles[0] || "", company: ctx.employers?.[0] || "", bullets: ctx.experienceBullets.length ? ctx.experienceBullets : ctx.outcomeBullets || [] }];
   const dates = (d: string) => d.replace(/^(\d{2})-(\d{4})$/, "$1/$2");
-  const evidence = [...roles.flatMap((r) => r.bullets), ...(ctx.projectText || [])].join("\n");
+  const shown = [...roles.flatMap((r) => r.bullets), ...(ctx.projectText || [])].join("\n");
+  // EKS, AKS and GKE are Kubernetes run by the cloud provider.
+  const evidence = /\b(?:EKS|AKS|GKE)\b/.test(shown) && !/\bKubernetes\b/i.test(shown) ? `${shown}\nKubernetes` : shown;
   const tools = [...new Set(evidence.match(/\b(?:Python|JavaScript|TypeScript|Java|SQL|PyTorch|TensorFlow|FastAPI|GraphQL|AWS|Azure|Kubernetes|Terraform|Docker|PostgreSQL|MongoDB|React|Airflow|PySpark|Tableau|Power BI|PowerShell|Okta|SentinelOne|ISO 27001|GitHub Actions|Node\.js|LangChain|MLflow|Snowflake|Databricks|Go|Rust|C\+\+|C#)\b/g) || [])].filter((v) => !isExcludedTerm(v, ctx.excludedTerms));
   const lines = ["Candidate", ctx.targetTitle, "PROFESSIONAL SUMMARY", "7+ years", "PROFESSIONAL EXPERIENCE"];
   roles.forEach((r, n) => {
