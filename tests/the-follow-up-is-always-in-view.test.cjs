@@ -18,7 +18,7 @@ t('a follow-up that gave up is kept a day, to send without waiting', /jg_followu
 t('a press from before the handover never counts', /f\.at > \(h\.at \|\| 0\)/.test(run));
 // The owner does not want to press anything: the messages say what
 // happens next on its own.
-t('the messages say what happens, without asking for a click', /once your tailored CV is attached, when the tab closes\./.test(run)
-  && /your tailored CV never reached an application form in that tab/.test(run) && !/press the button below/i.test(run));
+t('the messages say what happens, without asking for a click', /The email is sent only then\./.test(run)
+  && /If you did submit it, use "send the email now"/.test(run) && !/press the button below/i.test(run));
 console.log(`\n${PASS} passed, ${FAIL} failed`);
 process.exit(FAIL ? 1 : 0);

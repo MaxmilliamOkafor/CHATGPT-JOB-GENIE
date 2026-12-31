@@ -66,7 +66,7 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms));
     t('this posting\'s own confirmation is still caught', (await p) === 'confirmed');
   }
   // 4. The runner never takes a moved-on tab as submitted.
-  t('moved on is not taken as submitted', /if \(got !== 'confirmed' && got !== 'moved-on' && await cvReachedForm\(h\)\)/.test(src));
+  t('moved on is not taken as submitted', !/cvReachedForm/.test(src) && /got === 'moved-on' \? 'the tab moved on/.test(src));
   console.log(`\n${PASS} passed, ${FAIL} failed`);
   process.exit(FAIL ? 1 : 0);
 })();

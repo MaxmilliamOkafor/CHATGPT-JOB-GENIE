@@ -249,26 +249,6 @@
     } catch (e) {}
   }
 
-  // YOUR TAILORED CV REACHED THE FORM IN THIS TAB: attached straight
-  // after tailoring, or later when its upload field appeared
-  // (pending-attach.js). Then a tab that closes
-  // or stays open 30 minutes is taken as submitted, and the email goes
-  // without asking you. A CV that never reached a form means no
-  // application, and nothing is sent.
-  async function cvReachedForm(h) {
-    if (h.attached) return true;
-    if (!Array.isArray(h.waitingAttach) || h.waitingAttach.indexOf('cv') === -1) return false;
-    try {
-      const k = 'jg_pa_done_' + h.tab + '_cv';
-      const r = await chrome.storage.local.get(['jg_pa_attached', 'jg_pending_attach', k]);
-      if (r[k]) return true;
-      const rec = (r.jg_pa_attached || {})[h.tab];
-      if (rec && rec.cv && rec.cv >= (h.at || 0) - 5 * 60000) return true;
-      const e = (r.jg_pending_attach || {})[h.tab];
-      return !!(e && e.done && e.done.cv);
-    } catch (e) { return false; }
-  }
-
   // THE FORM IS STILL THERE: fields to fill and a Submit button, no
   // confirmation. An application waiting on you, not one that went in.
   async function formStillOpen(tid) {
@@ -358,7 +338,7 @@
         const fields = frames.reduce((n, f) => n + (f.fields || 0), 0);
         if (frames.some((f) => f.fileHeld) && fields >= 3) formSeen = true;
         const sameSite = (() => { try { return new URL(url).hostname === new URL(startUrl).hostname; } catch (e) { return false; } })();
-        if (formSeen && sameSite && frames.length && fields === 0 && !advert && !frames.some((f) => f.errors)
+        if (formSeen && sameSite && frames.length && fields === 0 && !advert && !frames.some((f) => f.goesOn) && !frames.some((f) => f.errors)
           && frames.reduce((n, f) => n + (f.words || 0), 0) >= 5 && tab.status === 'complete') {
           if (++emptied >= 2) {
             try { if (window.JGAudit) window.JGAudit.event('follow-up', 'Application taken as submitted: the form emptied after Submit, on the same site', { url }, 'success'); } catch (e) {}
@@ -439,7 +419,7 @@
       // Whoever submits (you, LazyApply, another tool), the note waits for
       // the site to say the application went in.
       if (h.waitForSubmit) {
-        const waitMsg = 'Waiting for the site to confirm your application. The email is sent then, or, once your tailored CV is attached, when the tab closes.';
+        const waitMsg = 'Waiting for the site to confirm your application. The email is sent only then.';
         await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'waiting', job: (h.job && h.job.title) || '', message: waitMsg } });
         sayWhoItGoesTo(app, to, waitMsg);
         let got = await waitForConfirmation(tabId, WAIT_MS, h);
@@ -458,22 +438,19 @@
         // A form still on screen after 30 minutes was NOT submitted: it is
         // waiting for you (a captcha, a last check). Taking it as sent
         // wrote "I have just applied" to a recruiter for an application
-        // never made (Lever, 3 Dec). Closed or moved on still counts.
+        // never made (Lever, 3 Dec).
         if (got === 'timeout' && await formStillOpen(tabId)) {
           await keepMissed(h);
           await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'not-submitted', job: (h.job && h.job.title) || '',
             message: 'Not sent for ' + ((h.job && h.job.title) || 'this job') + ': the application form is still open and unsent after 30 minutes. Submit it, then use "send the email now".' } });
           return;
         }
-        // A tab that moved on to the next job without this one's own
-        // confirmation is NOT taken as submitted: LazyApply moves on after
-        // a timeout or a skip too (Millerknoll, 15 Dec).
-        if (got !== 'confirmed' && got !== 'moved-on' && await cvReachedForm(h)) {
-          const how = got === 'closed' ? 'the tab was closed' : 'the form has been open 30 minutes';
-          await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'sending', job: (h.job && h.job.title) || '',
-            message: 'Sending: your tailored CV was attached and ' + how + ', so the application is taken as submitted.' } });
-          got = 'confirmed';
-        }
+        // Only the site or the employer's email says it went in. A closed
+        // tab, 30 minutes gone by or the next job opening is NOT a
+        // submission, even with the CV attached: LazyApply moves on after a
+        // skip, an emailed code or an error too. On 30 Dec 2026 that rule
+        // told Heathrow, Canopius and the Bank of England about
+        // applications that were never sent.
         if (got !== 'confirmed') {
           const mail = window.MailboxCodes && (await window.MailboxCodes.isOn().catch(() => false));
           const why = (got === 'moved-on' ? 'the tab moved on to another job before the site confirmed this one'
@@ -482,7 +459,7 @@
             + (mail ? ', and no confirmation email arrived' : '');
           await keepMissed(h);
           await chrome.storage.local.set({ followup_last_outcome: { at: Date.now(), state: 'not-submitted', job: (h.job && h.job.title) || '',
-            message: 'Not sent for ' + ((h.job && h.job.title) || 'this job') + ': ' + why + ', and your tailored CV never reached an application form in that tab.' } });
+            message: 'Not sent for ' + ((h.job && h.job.title) || 'this job') + ': ' + why + '. If you did submit it, use "send the email now".' } });
           return;
         }
       }

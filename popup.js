@@ -4959,6 +4959,11 @@ class ATSTailor {
       // Anti-spam policy: email is permanent in the recipient's mailbox and
       // they see every past note in one thread. Check history across the
       // whole COMPANY, not just this posting.
+      // One note at a time, whichever window sends: two runners asked the
+      // guard before either had written its note down, and the same email
+      // went out twice in one second (30 Dec 2026).
+      const inTurn = (fn) => (navigator.locks && navigator.locks.request ? navigator.locks.request('jg-outbox-send', fn) : fn());
+      return await inTurn(async () => {
       const policy = await FollowupEmail.checkSendPolicy({
         company: ctx.company, email: ctx.email, jobKey,
       });
@@ -4987,6 +4992,7 @@ class ATSTailor {
       setMsg('Follow-up sent to ' + ctx.email + '', 'var(--success)');
       this.showToast('Follow-up email sent', 'success');
       return { state: 'sent' };
+      });
     } catch (e) {
       this.audit('email', (test ? 'Test follow-up' : 'Follow-up') + ' not sent', { error: String((e && e.message) || e) }, 'error');
       setMsg('Send failed: ' + (e.message || e), 'var(--error)');
@@ -4998,12 +5004,13 @@ class ATSTailor {
   // and the job/requisition ID, then surface it in the composer.
   async followupDetectContact() {
     try {
+      const was = this.jdContact || (this.generatedDocuments || {}).jdContact || null;
+      this.jdContact = null;
       // Clear FIRST. Without this, a run whose detection fails leaves the
       // previous job's recipient in place, and the note for this
       // application goes to a recruiter at the last company. A missing
       // address is a skipped email; a stale one is an email to the wrong
       // employer.
-      this.jdContact = null;
       if (this.generatedDocuments) this.generatedDocuments.jdContact = null;
       const toEl0 = document.getElementById('followupTo');
       if (toEl0 && toEl0.dataset && toEl0.dataset.autofilled === '1') {
@@ -5019,6 +5026,18 @@ class ATSTailor {
           if (!e.isTrusted) return;
           delete toEl0.dataset.autofilled; delete toEl0.dataset.fallback; delete toEl0.dataset.formatMatched;
         });
+      }
+
+      // The tab shows another job by now (LazyApply runs every job in one
+      // tab): its page says who to write to about THAT job. On 30 Dec 2026
+      // two notes about a JPMorgan role went to the Bank of England. What
+      // was found on this job's own page is kept.
+      // Only the sender opened for this one job keeps it: in the popup it may be the job before's.
+      if (await this.followupTabIsAnotherJob()) {
+        const kept = typeof window !== 'undefined' && window.JG_FOLLOWUP_RUNNER ? was : null;
+        if (kept) { this.jdContact = kept; if (this.generatedDocuments) this.generatedDocuments.jdContact = kept; }
+        if (kept && kept.email && toEl0 && !toEl0.value) { toEl0.value = kept.email; toEl0.dataset.autofilled = '1'; }
+        return;
       }
 
       if (typeof JDContactExtractor === 'undefined') return;
@@ -5855,8 +5874,43 @@ class ATSTailor {
   // the mailto link is inside that frame, not the top document.
   // (executeScript returns one result per frame; tabs.sendMessage would
   // deliver only the first frame's reply.)
+  // Which application site, employer and posting an address belongs to, for
+  // the sites where the address says so.
+  static postingOf(u) {
+    let x; try { x = new URL(String(u || '')); } catch (e) { return null; }
+    const h = x.hostname.toLowerCase(), seg = x.pathname.split('/').filter(Boolean), low = (s) => String(s || '').toLowerCase();
+    const after = (w) => { const i = seg.findIndex((s) => low(s) === w); return i >= 0 ? low(seg[i + 1]) : ''; };
+    if (/(^|\.)oraclecloud\.(com|eu)$/.test(h)) return { ats: 'oracle', who: h.split('.')[0], id: after('job') };
+    if (/\.(myworkdayjobs|myworkdaysite)\.com$/.test(h)) { const m = /_([A-Za-z0-9][A-Za-z0-9-]*?)(?:-\d{1,2})?(?=[/?#]|$)/.exec(x.pathname); return { ats: 'workday', who: h.split('.')[0], id: m ? low(m[1]) : '' }; }
+    if (/(^|\.)greenhouse\.io$/.test(h)) return { ats: 'greenhouse', who: seg[0] === 'embed' ? low(x.searchParams.get('for')) : low(seg[0]), id: after('jobs') || low(x.searchParams.get('token') || x.searchParams.get('gh_jid')) };
+    if (/(^|\.)lever\.co$/.test(h)) return { ats: 'lever', who: low(seg[0]), id: low(seg[1]) };
+    if (/(^|\.)ashbyhq\.com$/.test(h)) return { ats: 'ashby', who: low(seg[0]), id: low(seg[1]) };
+    if (/^jobs\.smartrecruiters\.com$/.test(h)) return { ats: 'smartrecruiters', who: low(seg[0] === 'oneclick-ui' ? seg[2] : seg[0]), id: '' };
+    if (/^apply\.workable\.com$/.test(h)) return { ats: 'workable', who: seg[0] === 'j' ? '' : low(seg[0]), id: after('j') };
+    if (/\.(bamboohr|breezy|teamtailor|recruitee|applytojob|icims|jobvite|pinpointhq)\./.test(h + '.')) return { ats: h.split('.').slice(-2).join('.'), who: h, id: '' };
+    return null;
+  }
+
+  // Both addresses say whose posting they are, and it is not the same one.
+  static anotherPosting(jobUrl, tabUrl) {
+    const a = ATSTailor.postingOf(jobUrl), b = ATSTailor.postingOf(tabUrl);
+    if (!a || !b) return false;
+    if (a.ats !== b.ats) return true;
+    if (a.who && b.who && a.who !== b.who) return true;
+    return !!(a.id && b.id && a.id !== b.id);
+  }
+
+  async followupTabIsAnotherJob() {
+    try {
+      const url = (this.currentJob && (this.currentJob.url || this.currentJob.sitePostingUrl)) || '';
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      return !!(tab && ATSTailor.anotherPosting(url, tab.url));
+    } catch (e) { return false; }
+  }
+
   async followupHarvestPageSources() {
     const EMPTY = { emails: [], names: [], org: '', jobId: '' };
+    if (await this.followupTabIsAnotherJob()) return EMPTY;
     try {
       if (!chrome?.scripting?.executeScript) return null;
       const tabs = await chrome.tabs.query({ active: true, currentWindow: true });

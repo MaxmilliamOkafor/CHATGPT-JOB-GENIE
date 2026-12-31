@@ -67,7 +67,7 @@ t('when no format is found, Apollo\'s reason is still shown', /info\.textContent
 console.log('\n  4. A SITE THAT CONFIRMS IN ITS OWN WAY');
 t('the page reader counts the fields, a held file and errors', /const fields = inputs\.filter/.test(run) && /const fileHeld = inputs\.some/.test(run) && /fields, fileHeld, errors, words:/.test(run));
 t('the form must have held your file and had fields first', /if \(frames\.some\(\(f\) => f\.fileHeld\) && fields >= 3\) formSeen = true;/.test(run));
-t('then, on the same site: no field, no error, no Apply button, text to read', /formSeen && sameSite && frames\.length && fields === 0 && !advert && !frames\.some\(\(f\) => f\.errors\)/.test(run));
+t('then, on the same site: no field, no error, no Apply button, text to read', /formSeen && sameSite && frames\.length && fields === 0 && !advert && !frames\.some\(\(f\) => f\.goesOn\) && !frames\.some\(\(f\) => f\.errors\)/.test(run));
 t('seen twice in a row, so a redraw between steps never counts', /if \(\+\+emptied >= 2\) \{/.test(run) && /\} else emptied = 0;/.test(run));
 t('it is recorded in the Audit log', /'Application taken as submitted: the form emptied after Submit, on the same site'/.test(run));
 
