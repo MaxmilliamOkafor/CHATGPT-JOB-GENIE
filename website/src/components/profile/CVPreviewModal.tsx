@@ -8,6 +8,7 @@ import { currentTitle, previewCv, skillNames } from '@/lib/previewCv';
 import { FileText, Download, Loader2, Eye, CheckCircle, AlertTriangle, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { PdfPages } from '@/components/profile/PdfPages';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 interface CVPreviewModalProps {
@@ -252,7 +253,7 @@ const CVPreviewModalContent = ({ profile }: CVPreviewModalProps) => {
           {/* Section summary */}
           {previewData && (
             <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-              <div className={`p-2 rounded border text-center text-sm ${previewData.experienceCount > 0 ? 'bg-green-50 border-green-200 dark:bg-green-950 dark:border-green-800' : 'bg-yellow-50 border-yellow-200 dark:bg-yellow-950 dark:border-yellow-800'}`}>
+              <div className={`p-2 rounded border text-center text-sm ${previewData.experienceCount > 0 ? 'bg-muted/40 border-border' : 'bg-muted/40 border-yellow-600'}`}>
                 <div className="flex items-center justify-center gap-1">
                   {previewData.experienceCount > 0 ? <CheckCircle className="h-3 w-3 text-green-600 dark:text-green-400" /> : <AlertTriangle className="h-3 w-3 text-yellow-600 dark:text-yellow-400" />}
                   <span className="font-medium">{previewData.experienceCount}</span>
@@ -260,7 +261,7 @@ const CVPreviewModalContent = ({ profile }: CVPreviewModalProps) => {
                 <p className="text-xs text-muted-foreground">Experience</p>
               </div>
               
-              <div className={`p-2 rounded border text-center text-sm ${previewData.projectsCount > 0 ? 'bg-green-50 border-green-200 dark:bg-green-950 dark:border-green-800' : 'bg-muted border-muted'}`}>
+              <div className={`p-2 rounded border text-center text-sm ${previewData.projectsCount > 0 ? 'bg-muted/40 border-border' : 'bg-muted border-muted'}`}>
                 <div className="flex items-center justify-center gap-1">
                   {previewData.projectsCount > 0 ? <CheckCircle className="h-3 w-3 text-green-600 dark:text-green-400" /> : <span className="h-3 w-3" />}
                   <span className="font-medium">{previewData.projectsCount}</span>
@@ -268,14 +269,14 @@ const CVPreviewModalContent = ({ profile }: CVPreviewModalProps) => {
                 <p className="text-xs text-muted-foreground">Projects</p>
               </div>
               
-              <div className={`p-2 rounded border text-center text-sm ${previewData.hasSkills ? 'bg-green-50 border-green-200 dark:bg-green-950 dark:border-green-800' : 'bg-yellow-50 border-yellow-200 dark:bg-yellow-950 dark:border-yellow-800'}`}>
+              <div className={`p-2 rounded border text-center text-sm ${previewData.hasSkills ? 'bg-muted/40 border-border' : 'bg-muted/40 border-yellow-600'}`}>
                 <div className="flex items-center justify-center gap-1">
                   {previewData.hasSkills ? <CheckCircle className="h-3 w-3 text-green-600 dark:text-green-400" /> : <AlertTriangle className="h-3 w-3 text-yellow-600 dark:text-yellow-400" />}
                 </div>
                 <p className="text-xs text-muted-foreground">Skills</p>
               </div>
               
-              <div className={`p-2 rounded border text-center text-sm ${previewData.hasEducation ? 'bg-green-50 border-green-200 dark:bg-green-950 dark:border-green-800' : 'bg-muted border-muted'}`}>
+              <div className={`p-2 rounded border text-center text-sm ${previewData.hasEducation ? 'bg-muted/40 border-border' : 'bg-muted border-muted'}`}>
                 <div className="flex items-center justify-center gap-1">
                   {previewData.hasEducation ? <CheckCircle className="h-3 w-3 text-green-600 dark:text-green-400" /> : <span className="h-3 w-3" />}
                 </div>
@@ -285,13 +286,9 @@ const CVPreviewModalContent = ({ profile }: CVPreviewModalProps) => {
           )}
 
           {/* PDF Preview */}
-          <div className="flex-1 border rounded-lg overflow-hidden bg-muted/50">
+          <div className="flex-1 min-h-0 border rounded-lg overflow-hidden bg-muted/50">
             {pdfUrl ? (
-              <iframe 
-                src={pdfUrl} 
-                className="w-full h-full"
-                title="CV Preview"
-              />
+              <PdfPages url={pdfUrl} />
             ) : (
               <div className="h-full flex flex-col items-center justify-center text-muted-foreground gap-4 p-8">
                 <FileText className="h-16 w-16 opacity-30" />
