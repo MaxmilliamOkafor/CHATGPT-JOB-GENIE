@@ -77,3 +77,40 @@ export function previewCv(profile: any, role?: string): { text: string; title: s
   const facts = [p.professional_experience, p.relevant_projects, p.skills, p.certifications_hidden ? [] : p.certifications, p.education].map((v) => JSON.stringify(v || '')).join('\n');
   return { text: RoleCv.finish(text, { title, posting: '', facts }).text, title };
 }
+
+const jobKey = (job: any): string => {
+  const co = String(job?.company || ''), title = String(job?.title || '');
+  if (/solim/i.test(co)) return 'solim';
+  if (/accenture/i.test(co)) return 'acc';
+  if (/\bmeta\b/i.test(co)) return 'meta';
+  return /citi/i.test(co) ? (/junior|intern/i.test(title) ? 'cja' : 'cda') : '';
+};
+
+/**
+ * Every one-line bullet the CVs can use for one job, read from the saved text.
+ * Display only. Go is named only on a CV whose ad asks for it. A saved bullet the CV code has no short line for is shown as written.
+ */
+export function cvBullets(profile: any, index: number): string[] {
+  const job = list(profile?.professional_experience)[index], saved = linesOf(job);
+  const work: any[] = (RoleCv as any)._work, oneLine: (s: string) => boolean = (RoleCv as any).oneLine;
+  const text = saved.join('\n'), key = jobKey(job);
+  const lines = work.filter((w) => w.co === key && w.t && w.fact.test(text)).map((w) => {
+    const base: string = typeof w.t === 'string' ? w.t : w.t[''];
+    const tools: string[] = (w.tools || []).filter((t: string) => t !== 'Go' && (t === 'NLP' || text.toLowerCase().includes(t.toLowerCase())));
+    for (let k = Math.min(3, tools.length); k > 0; k--) {
+      const s = base.replace('{}', ` (${tools.slice(0, k).join(', ')})`);
+      if (oneLine(s)) return s.replace(/\*/g, '');
+    }
+    return base.replace('{}', '').replace(/\*/g, '');
+  });
+  if (lines.length < 2) return saved;
+  return lines.concat(saved.filter((b) => !work.some((w) => w.fact.test(b)) && !/\b(?:HIPAA|patient data)\b/i.test(b)));
+}
+
+/** The bullets of each job, in order, on the CV for that role with no job ad. */
+export function previewBullets(profile: any, role?: string): string[][] {
+  const jobs = list(profile?.professional_experience);
+  const body = /\nPROFESSIONAL EXPERIENCE\n([\s\S]*?)(?=\n\n[A-Z][A-Z &]+\n|$)/.exec(previewCv(profile, role).text)?.[1] || '';
+  const found = body.split(/\n\s*\n/).map((b) => b.split('\n').filter((l) => /^- /.test(l)).map((l) => l.slice(2)));
+  return found.length === jobs.length ? found : jobs.map(linesOf);
+}

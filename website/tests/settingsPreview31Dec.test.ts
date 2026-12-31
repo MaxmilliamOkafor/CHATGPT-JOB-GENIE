@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { currentTitle, monthYear, previewCv, profileCvText, skillNames } from '../src/lib/previewCv';
+import { currentTitle, cvBullets, monthYear, previewBullets, previewCv, profileCvText, skillNames } from '../src/lib/previewCv';
 
 // Max, 31 Dec 2026: the CV preview in Settings is the CV Job Genie writes now.
 const job = (company: string, title: string, startDate: string, endDate: string, bullets: string[]) => ({ company, title, startDate, endDate, location: 'London, United Kingdom', bullets });
@@ -48,6 +48,24 @@ test('Settings shows the layout in use, not the old one', () => {
   expect(modal).toContain('previewCv(');
   expect(modal).not.toContain('profileData');
   expect(modal).not.toContain('Job Title (Italic)');
-  expect(src('pages/Profile.tsx')).toContain('grid-cols-3');
-  expect(src('pages/Profile.tsx')).not.toContain('Prints as one section');
+  // Max, 31 Dec: "Put the old Skills box back only".
+  expect(src('pages/Profile.tsx')).toContain('Prints as one section');
+  expect(src('pages/Profile.tsx')).toContain('cvBullets(localProfile, expIndex)');
+});
+test('Work Experience shows the version C bullets and leaves the saved text alone', () => {
+  const before = JSON.stringify(profile);
+  const all = profile.professional_experience.map((_, i) => cvBullets(profile, i));
+  expect(all[0]).toContain("Rewrote a slow diagnostics tool, clearing most of the sales engineers' ticket queue (React, TypeScript, GraphQL).");
+  expect(all[4][0]).toBe('Cut month-end reporting from 9 working days to 3 by replacing a 40-tab Excel pack (Power BI, Tableau).');
+  for (const b of all.flat()) expect(b).not.toMatch(/[*{}]/);
+  // What a CV prints is what Settings lists.
+  previewBullets(profile).forEach((bs, i) => { expect(bs.length).toBeGreaterThan(1); for (const b of bs) expect(all[i]).toContain(b); });
+  // A new bullet of his is shown as he wrote it, and other people's jobs are untouched.
+  const p = structuredClone(profile);
+  p.professional_experience[0].bullets.push('Ran the annual hackathon.');
+  expect(cvBullets(p, 0)).toContain('Ran the annual hackathon.');
+  expect(cvBullets({ professional_experience: [job('Acme', 'Clerk', '', '', ['One.', 'Two.'])] }, 0)).toEqual(['One.', 'Two.']);
+  expect(cvBullets(null, 0)).toEqual([]);
+  expect(previewBullets(null)).toEqual([]);
+  expect(JSON.stringify(profile)).toBe(before);
 });

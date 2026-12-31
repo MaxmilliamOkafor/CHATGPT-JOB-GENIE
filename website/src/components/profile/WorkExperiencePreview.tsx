@@ -1,6 +1,8 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Eye } from 'lucide-react';
 import { extractDatesFromTitle, formatDateRange } from '@/lib/workExperienceNormalization';
+import { currentTitle, previewBullets } from '@/lib/previewCv';
+import { CvLine } from './CvLine';
 
 interface WorkExperience {
   id?: string;
@@ -14,11 +16,12 @@ interface WorkExperience {
 }
 
 interface WorkExperiencePreviewProps {
-  workExperience: WorkExperience[];
+  profile: { professional_experience?: WorkExperience[] } | null;
 }
 
-export function WorkExperiencePreview({ workExperience }: WorkExperiencePreviewProps) {
-  if (!workExperience || workExperience.length === 0) {
+export function WorkExperiencePreview({ profile }: WorkExperiencePreviewProps) {
+  const workExperience = profile?.professional_experience || [];
+  if (workExperience.length === 0) {
     return (
       <Card>
         <CardHeader>
@@ -36,6 +39,8 @@ export function WorkExperiencePreview({ workExperience }: WorkExperiencePreviewP
     );
   }
 
+  const printed = previewBullets(profile);
+
   return (
     <Card>
       <CardHeader className="pb-3">
@@ -44,7 +49,7 @@ export function WorkExperiencePreview({ workExperience }: WorkExperiencePreviewP
           ATS PDF Preview
         </CardTitle>
         <p className="text-xs text-muted-foreground">
-          This shows exactly how your work experience will render in the final ATS PDF
+          The bullets a CV for {currentTitle(profile) || 'your role'} prints. Other jobs get the bullets that fit them.
         </p>
       </CardHeader>
       <CardContent>
@@ -54,11 +59,7 @@ export function WorkExperiencePreview({ workExperience }: WorkExperiencePreviewP
           style={{ fontFamily: 'Arial, Helvetica, sans-serif' }}
         >
           {workExperience.map((exp, index) => {
-            const bullets = exp.bullets && exp.bullets.length > 0 
-              ? exp.bullets 
-              : (typeof exp.description === 'string' && exp.description.trim())
-                ? exp.description.split(/\r?\n/).filter(Boolean)
-                : [];
+            const bullets = printed[index] || [];
 
             const company = exp.company || 'Company';
             const rawTitle = exp.title || 'Job Title';
@@ -95,16 +96,11 @@ export function WorkExperiencePreview({ workExperience }: WorkExperiencePreviewP
                 {/* Bullets with proper ATS bullet points */}
                 {bullets.length > 0 && (
                   <ul className="list-disc list-inside text-xs mt-2 space-y-0.5 text-gray-800" style={{ fontSize: '10pt', marginLeft: '16px' }}>
-                    {bullets.slice(0, 4).map((bullet, bIndex) => (
+                    {bullets.map((bullet, bIndex) => (
                       <li key={bIndex} className="leading-snug">
-                        {bullet.replace(/^[-•▪*]+\s*/, '')}
+                        <CvLine text={bullet} />
                       </li>
                     ))}
-                    {bullets.length > 4 && (
-                      <li className="text-gray-500 italic">
-                        +{bullets.length - 4} more bullets...
-                      </li>
-                    )}
                   </ul>
                 )}
                 
