@@ -36,11 +36,8 @@ import {
   normaliseLocation,
   validateLocation,
   splitTitleAndEmploymentType,
-  splitSkillLists,
   crossListDuplicates,
   combinedSkillsPreview,
-  groupedSkillsPreview,
-  UNGROUPED_LABEL,
   validateSkills,
   projectIssues,
   validateEducationEntry,
@@ -1307,7 +1304,6 @@ const Profile = () => {
             {/* Live duplicate + rule warnings, and the combined print preview */}
             {(() => {
               const skills = (localProfile.skills || []) as any[];
-              const { competencies } = splitSkillLists(skills as any);
               const typedDuplicate =
                 newSkill.name.trim() &&
                 skills.some(
@@ -1336,44 +1332,24 @@ const Profile = () => {
                     .map((e) => (
                       <p key={e} className="text-xs text-destructive">{e}</p>
                     ))}
-                  {(() => {
-                    const grouped = groupedSkillsPreview(skills as any);
-                    const ungrouped = grouped.find((g) => g.group === UNGROUPED_LABEL);
-                    const labelled = grouped.filter((g) => g.group !== UNGROUPED_LABEL);
-                    return (
-                      <div className="rounded-md border border-border bg-muted/30 p-3 space-y-3">
-                        {ungrouped && (
-                          <div className="rounded-md border border-destructive/40 bg-destructive/5 p-2">
-                            <p className="text-xs font-semibold text-destructive">These will not be grouped</p>
-                            <p className="text-xs text-muted-foreground mt-1">{ungrouped.terms.join(', ')}</p>
-                            <p className="text-[11px] text-muted-foreground mt-1">
-                              They print on the unlabelled "Additional:" line. Rename or remove them here.
-                            </p>
-                          </div>
-                        )}
-                        <div>
-                          <p className="text-xs font-semibold tracking-wide text-foreground">TECHNICAL SKILLS</p>
-                          <p className="text-xs text-muted-foreground mt-1">
-                            {preview.length ? preview.join(' | ') : 'No terms yet.'}
-                          </p>
-                        </div>
-                        {labelled.length > 0 && (
-                          <div className="space-y-1">
-                            {labelled.map((g) => (
-                              <p key={g.group} className="text-[11px] text-muted-foreground">
-                                <span className="font-medium text-foreground">{g.group}:</span> {g.terms.join(', ')}
-                              </p>
-                            ))}
-                          </div>
-                        )}
-                        {competencies.length > 0 && (
-                          <p className="text-[11px] text-muted-foreground">
-                            Prints as one section: {competencies.length} {competencies.length === 1 ? 'competency' : 'competencies'} first, then technical terms.
-                          </p>
-                        )}
+                  <div className="rounded-md border border-border bg-muted/30 p-3 space-y-2">
+                    <p className="text-xs font-semibold tracking-wide text-foreground">SKILLS</p>
+                    {preview.length ? (
+                      <div className="grid grid-cols-3 gap-x-4 gap-y-1">
+                        {preview.map((name) => (
+                          <span key={name} className="break-words text-xs font-semibold text-foreground">{name}</span>
+                        ))}
                       </div>
-                    );
-                  })()}
+                    ) : (
+                      <p className="text-xs text-muted-foreground">No terms yet.</p>
+                    )}
+                    <p className="text-[11px] text-muted-foreground">
+                      Your full list. Each CV prints Skills in three bold columns like this, with the ones the job ad asks for first.
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Core Competencies prints as its own section above Skills, closest to the job first.
+                    </p>
+                  </div>
                   <p className="text-xs text-muted-foreground">
                     Skills not in your profile will default to 7 years for automation
                   </p>
@@ -2291,8 +2267,8 @@ const Profile = () => {
           </CardHeader>
           <CardContent>
             <p className="text-sm text-muted-foreground mb-4">
-              Generate a complete PDF preview to verify that both Professional Experience and Technical Projects 
-              sections display correctly with the ATS-optimized formatting.
+              See the two-page CV Job Genie writes from this profile, for any job title. A real CV also reads the job ad,
+              so its summary, results and skills follow that ad.
             </p>
             <CVPreviewModal profile={localProfile} />
           </CardContent>

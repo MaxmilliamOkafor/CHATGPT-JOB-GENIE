@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { supabase } from '@/integrations/supabase/client';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { generateDocument } from '@/lib/documentExport';
+import { currentTitle, previewCv, skillNames } from '@/lib/previewCv';
 import { FileText, Download, Loader2, Eye, CheckCircle, AlertTriangle, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -16,6 +19,7 @@ const CVPreviewModalContent = ({ profile }: CVPreviewModalProps) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [role, setRole] = useState('');
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [previewData, setPreviewData] = useState<{
     experienceCount: number;
@@ -82,38 +86,25 @@ const CVPreviewModalContent = ({ profile }: CVPreviewModalProps) => {
         throw new Error('Profile data is missing');
       }
 
-      // Build profile data for PDF generation with safe defaults
-      const profileData = {
-        first_name: profile.first_name || '',
-        last_name: profile.last_name || '',
-        email: profile.email || '',
-        phone: profile.phone || '',
-        city: profile.city || '',
-        country: profile.country || '',
-        linkedin: profile.linkedin || '',
-        github: profile.github || '',
-        portfolio: profile.portfolio || '',
-        professional_experience: Array.isArray(profile.professional_experience) ? profile.professional_experience : [],
-        relevant_projects: Array.isArray(profile.relevant_projects) ? profile.relevant_projects : [],
-        education: Array.isArray(profile.education) ? profile.education : [],
-        skills: profile.skills || { technical: [], soft: [] },
-        certifications: profile.certifications_hidden || !Array.isArray(profile.certifications) ? [] : profile.certifications,
-      };
-
       // Count sections for preview info
+      const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);
       setPreviewData({
-        experienceCount: profileData.professional_experience.length,
-        projectsCount: profileData.relevant_projects.length,
-        hasSkills: !!(profileData.skills?.technical?.length || profileData.skills?.soft?.length),
-        hasEducation: profileData.education.length > 0,
+        experienceCount: count(profile.professional_experience),
+        projectsCount: Math.min(2, count(profile.relevant_projects)),
+        hasSkills: skillNames(profile.skills).length > 0,
+        hasEducation: count(profile.education) > 0,
       });
 
-      const invokePromise = supabase.functions.invoke('generate-pdf', {
-        body: { profileData },
-      });
-
-      const { data, error: apiError } = await withTimeout(
-        invokePromise,
+      // The same writer and the same PDF maker as a tailored CV.
+      const cv = previewCv(profile, role);
+      const { base64 } = await withTimeout(
+        generateDocument({
+          text: cv.text,
+          kind: 'cv',
+          jobTitle: cv.title,
+          firstName: profile.first_name || '',
+          lastName: profile.last_name || '',
+        }),
         65000,
         'PDF generation timed out - please try again',
       );
@@ -121,28 +112,12 @@ const CVPreviewModalContent = ({ profile }: CVPreviewModalProps) => {
       // Ignore late responses after a newer request started or modal closed
       if (!isMountedRef.current || requestSeqRef.current !== currentRequest) return;
 
-      if (apiError) {
-        throw new Error(apiError.message || 'Failed to generate PDF');
-      }
-
-      if (!data) {
-        throw new Error('No response received from PDF generator');
-      }
-
-      if (data.error) {
-        throw new Error(data.error);
-      }
-
-      if (typeof data?.pdf !== 'string' || !data.pdf.startsWith('JVBER') || data.pdf.length < 1000) {
-        throw new Error('Invalid PDF data received');
-      }
-
       // Guard against unusually large payloads that could crash the tab
-      if (data.pdf.length > 25_000_000) {
+      if (base64.length > 25_000_000) {
         throw new Error('PDF is too large to preview safely. Please download instead.');
       }
 
-      const url = await base64PdfToBlobUrl(data.pdf);
+      const url = await base64PdfToBlobUrl(base64);
 
       if (!isMountedRef.current || requestSeqRef.current !== currentRequest) {
         URL.revokeObjectURL(url);
@@ -213,7 +188,18 @@ const CVPreviewModalContent = ({ profile }: CVPreviewModalProps) => {
 
         <div className="flex-1 flex flex-col gap-4 overflow-hidden">
           {/* Action buttons */}
-          <div className="flex gap-2 flex-wrap">
+          <div className="flex gap-2 flex-wrap items-end">
+            <div className="flex-1 min-w-[200px]">
+              <Label htmlFor="preview-role" className="text-xs">Job title</Label>
+              <Input
+                id="preview-role"
+                className="mt-1"
+                value={role}
+                onChange={(e) => setRole(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !isLoading) generatePreview(); }}
+                placeholder={currentTitle(profile) || 'Job title'}
+              />
+            </div>
             <Button 
               onClick={generatePreview} 
               disabled={isLoading}
@@ -313,7 +299,7 @@ const CVPreviewModalContent = ({ profile }: CVPreviewModalProps) => {
                   <p className="font-medium">No Preview Generated</p>
                   <p className="text-sm">Click "Generate Preview" to see your complete CV PDF</p>
                   <p className="text-xs mt-2">
-                    Section order: Professional Summary, Professional Experience, Technical Skills, Projects, Certifications, Education
+                    Section order: Summary, Experience, Education, Core Competencies, Skills, Languages, Projects
                   </p>
                 </div>
               </div>
@@ -324,8 +310,8 @@ const CVPreviewModalContent = ({ profile }: CVPreviewModalProps) => {
           <Alert className="border-primary/30">
             <FileText className="h-4 w-4" />
             <AlertDescription className="text-xs">
-              <strong>ATS-Optimised Format:</strong> Company (Bold) on Line 1, Job Title (Italic) + Right-aligned Dates on Line 2. 
-              All bullet points use standard characters for maximum parseability.
+              <strong>Two-page layout:</strong> name in small capitals, a summary for the job title, one line per bullet
+              with the tools in brackets, and Skills in three bold columns. Certificates appear only when a job ad asks for them.
             </AlertDescription>
           </Alert>
         </div>
