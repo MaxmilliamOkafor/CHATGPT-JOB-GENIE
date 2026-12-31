@@ -5,6 +5,7 @@ import { nameOnly } from "../_shared/decemberRules.ts";
 import { CV_TEMPLATE, CV_FITS, certificateParts, formatExperienceDates, headerMove, headerPlace, headerTitle } from "./templateRules.ts";
 import { contactLink } from "../_shared/december14.ts";
 import { cleanSkillLines } from "../_shared/december11.ts";
+import { RoleCv } from "../_shared/roleCv.ts";
 
 export interface CvPdfData {
   personalInfo: {
@@ -21,6 +22,8 @@ export interface CvPdfData {
   targetTitle?: string;
   summary?: string;
   coreCompetencies?: string[];
+  /** Core Competencies printed as a section of its own, beside Skills. */
+  competencies?: string[];
   experience: Array<{ company: string; title: string; dates?: string; location?: string; bullets: string[] }>;
   education: Array<{ degree: string; school: string; dates?: string; gpa?: string }>;
   skillGroups?: Array<{ label: string; items: string[] }>;
@@ -180,6 +183,16 @@ function layoutCv(pdfDoc: PDFDocument, fonts: { regular: PDFFont; bold: PDFFont;
     });
   };
   const bullet = (value: string, x = C.left + 30) => {
+    // The strongest words of a one-line bullet stand out (roleCv names them).
+    const strong = RoleCv.strong(sanitizeText(value));
+    if (strong && strong.reduce((sum, part, index) => sum + measure(part, index === 1 ? fonts.bold : fonts.regular, bodySize), 0) <= C.right - x + 0.5) {
+      ensureSpace(lineHeight);
+      if (!dry) page.drawRectangle({ x: x - 11.2, y: y + bodySize * 0.36 - 1.5, width: 3, height: 3, color: colour });
+      let at = x;
+      strong.forEach((part, index) => { const font = index === 1 ? fonts.bold : fonts.regular; if (part) text(part, at, bodySize, font); at += measure(part, font, bodySize); });
+      y -= lineHeight + F.gap;
+      return;
+    }
     const lines = wrap(value, fonts.regular, bodySize, C.right - x);
     ensureSpace(lineHeight * Math.min(lines.length, 2));
     lines.forEach((line, index) => {
@@ -190,65 +203,69 @@ function layoutCv(pdfDoc: PDFDocument, fonts: { regular: PDFFont; bold: PDFFont;
     });
     y -= F.gap;
   };
+  // Always three columns (Max, 31 Dec 2026): a skill too wide for its column
+  // takes two, whole, on the last row.
   const grid = (items: string[]) => {
     const columnWidth = contentWidth / 3;
-    for (let offset = 0; offset < items.length; offset += 3) {
-      const cells = items.slice(offset, offset + 3).map((item) => wrap(item, fonts.bold, bodySize, columnWidth - 8));
-      const rowLines = Math.max(...cells.map((cell) => cell.length));
-      ensureSpace(rowLines * lineHeight);
-      for (let line = 0; line < rowLines; line++) {
-        cells.forEach((cell, index) => { if (cell[line]) text(cell[line], C.left + index * columnWidth, bodySize, fonts.bold); });
-        y -= line < rowLines - 1 ? lineHeight : F.sk;
+    const isWide = (item: string) => measure(sanitizeText(item), fonts.bold, bodySize) > columnWidth - 6;
+    const rows: Array<Array<[string, number]>> = []; let row: Array<[string, number]> = [], column = 0;
+    const put = (item: string, span: number) => { if (column + span > 3) { rows.push(row); row = []; column = 0; } row.push([item, column]); column += span; };
+    items.filter((item) => !isWide(item)).forEach((item) => put(item, 1));
+    items.filter(isWide).forEach((item) => put(item, 2));
+    if (row.length) rows.push(row);
+    for (const cells of rows) {
+      ensureSpace(lineHeight);
+      for (const [item, at] of cells) {
+        let value = sanitizeText(item);
+        while (value.length > 3 && measure(value, fonts.bold, bodySize) > contentWidth - at * columnWidth) value = value.slice(0, -1);
+        text(value, C.left + at * columnWidth, bodySize, fonts.bold);
       }
+      y -= F.sk;
     }
     y += F.sk - lineHeight;
   };
 
-  // ---- The one header: three lines in fixed places (extension drawHeader).
+  // ---- The one header (Max's own, 31 Dec 2026; extension drawHeader): the
+  // name in small capitals, the job title, then two contact lines, centred.
   const contact = data.personalInfo.contact;
   const headerY = y;
-  const given = nameOnly(sanitizeText(data.personalInfo.name)).trim();
-  const name = given && given === given.toUpperCase() ? given.toLowerCase().replace(/(^|[\s'-])(\S)/g, (_m, before, first) => before + first.toUpperCase()) : given;
-  const nameSize = Math.min(C.nameSize, C.nameSize * contentWidth / Math.max(1, measure(name, fonts.bold, C.nameSize)));
-  text(name, C.left + (contentWidth - measure(name, fonts.bold, nameSize)) / 2, nameSize, fonts.bold);
-  const HEADER_GAP = 14;
-  const dot = (x: number) => { if (!dry) page.drawCircle({ x, y: y + 3, size: 1.1, color: colour }); };
-  // Line two: the title from the left margin, the place up to the right one.
-  y = headerY - 18;
+  const middle = C.left + contentWidth / 2;
+  const name = nameOnly(sanitizeText(data.personalInfo.name)).trim().toUpperCase();
+  let big = C.nameSize;
+  const nameRuns = () => name.split(/(\s+)/).filter(Boolean).flatMap((word): Array<[string, number]> => /^\s+$/.test(word) ? [[" ", big]] : word.length > 1 ? [[word[0], big], [word.slice(1), big * 0.8]] : [[word, big]]);
+  const runsWidth = (runs: Array<[string, number]>) => runs.reduce((sum, [part, size]) => sum + measure(part, fonts.regular, size), 0);
+  if (runsWidth(nameRuns()) > contentWidth) big *= contentWidth / runsWidth(nameRuns());
+  let x = middle - runsWidth(nameRuns()) / 2;
+  y = headerY + 2;
+  for (const [part, size] of nameRuns()) { if (part !== " ") text(part, x, size, fonts.regular); x += part === " " ? size * 0.25 : measure(part, fonts.regular, size); }
+  y = headerY - 13;
   const where = String(contact.location || "").split(/\s*[·|•]\s*|\s{2,}/).map((part) => sanitizeText(part).trim()).filter(Boolean);
   const place = where.find((part) => !/^(?:relocating|open to|willing to)\b/i.test(part) && !/citizen|sponsorship|right to work|authori[sz]ed|visa/i.test(part)) || "";
-  const right = [headerPlace(place), headerMove(where.find((part) => /^relocating\b/i.test(part)) || "")].filter(Boolean);
-  const rightWidth = right.reduce((sum, part) => sum + measure(part, fonts.regular, C.contactSize), 0) + HEADER_GAP * Math.max(0, right.length - 1);
   const heldTitle = String(data.targetTitle || "").trim() || String(data.experience[0]?.title || "").trim();
-  const title = headerTitle(sanitizeText(heldTitle), (value) => measure(value, fonts.bold, 11) <= contentWidth - rightWidth - 12);
-  if (title) text(title, C.left, 11, fonts.bold);
-  let x = C.right - rightWidth;
-  right.forEach((part, index) => {
-    if (index) { dot(x + HEADER_GAP / 2); x += HEADER_GAP; }
-    text(part, x, C.contactSize, fonts.regular);
-    x += measure(part, fonts.regular, C.contactSize);
-  });
-  // Line three: every way to reach you, from margin to margin.
-  y = headerY - 32;
-  const reach = [
-    [formatContactPhone(contact.phone || ""), ""],
-    [contact.email || "", contact.email ? `mailto:${contact.email}` : ""],
-    ...[contact.linkedin, contact.github, contact.portfolio].map((url) => url ? [displayUrl(url), ensureUrl(url)] : ["", ""]),
-  ].map(([value, url]) => ({ value: sanitizeText(value).trim(), url })).filter((item) => item.value);
-  const reachWidth = (size: number) => reach.reduce((sum, item) => sum + measure(item.value, fonts.regular, size), 0);
-  while (reach.length > 2 && reachWidth(7.6) + 7 * (reach.length - 1) > contentWidth) reach.pop();
-  let reachSize: number = C.contactSize;
-  while (reachSize > 6 && reachWidth(reachSize) + 7 * (reach.length - 1) > contentWidth) reachSize -= 0.1;
-  const spread = reach.length > 1 ? (contentWidth - reachWidth(reachSize)) / (reach.length - 1) : 0;
-  x = reach.length > 1 ? C.left : C.left + (contentWidth - reachWidth(reachSize)) / 2;
-  reach.forEach((item, index) => {
-    const wide = measure(item.value, fonts.regular, reachSize);
-    text(item.value, x, reachSize, fonts.regular);
-    if (item.url) addLink(item.url, x, y, wide, reachSize);
-    x += wide;
-    if (index < reach.length - 1) { dot(x + spread / 2); x += spread; }
-  });
-  y -= 14;
+  const title = headerTitle(sanitizeText(heldTitle), (value) => measure(value, fonts.bold, 11) <= contentWidth);
+  if (title) text(title, middle - measure(title, fonts.bold, 11) / 2, 11, fonts.bold);
+  const contactRow = (list: Array<[string, string]>, atY: number) => {
+    const items = list.map(([value, url]) => ({ value: sanitizeText(value).trim(), url })).filter((item) => item.value);
+    if (!items.length) return;
+    const total = (size: number) => items.reduce((sum, item) => sum + measure(item.value, fonts.regular, size), 0) + (items.length - 1) * (measure("|", fonts.regular, size) + size * 0.5);
+    let size: number = C.contactSize;
+    while (size > 6.5 && total(size) > contentWidth) size -= 0.1;
+    let at = middle - total(size) / 2;
+    y = atY;
+    items.forEach((item, index) => {
+      const wide = measure(item.value, fonts.regular, size);
+      text(item.value, at, size, fonts.regular);
+      if (item.url) { addLink(item.url, at, y, wide, size); if (!dry) page.drawLine({ start: { x: at, y: y - 1.9 }, end: { x: at + wide, y: y - 1.9 }, thickness: 0.4, color: colour }); }
+      at += wide;
+      if (index < items.length - 1) { at += size * 0.25; text("|", at, size, fonts.regular); at += measure("|", fonts.regular, size) + size * 0.25; }
+    });
+  };
+  contactRow([
+    [headerPlace(place), ""], [headerMove(where.find((part) => /^relocating\b/i.test(part)) || ""), ""],
+    [formatContactPhone(contact.phone || ""), ""], [contact.email || "", contact.email ? `mailto:${contact.email}` : ""],
+  ], headerY - 25.5);
+  contactRow([contact.linkedin, contact.github, contact.portfolio].map((url): [string, string] => url ? [displayUrl(url), ensureUrl(url)] : ["", ""]), headerY - 37.5);
+  y = headerY - 43.5;
 
   // ---- Sections, always in this order.
   if (data.summary?.trim()) {
@@ -273,9 +290,23 @@ function layoutCv(pdfDoc: PDFDocument, fonts: { regular: PDFFont; bold: PDFFont;
     section("EDUCATION");
     data.education.forEach((entry, index) => {
       if (index) y -= lineHeight * 0.4;
-      twoSided(`${entry.degree}${entry.gpa ? ` | ${entry.gpa}` : ""}`, entry.school || "", sanitizeText(entry.dates || ""));
+      twoSided(`${entry.degree}${entry.gpa ? ` | ${entry.gpa}` : ""}`, entry.school || "", sanitizeText(entry.dates || ""), 1.1);
     });
     y -= 6;
+  }
+
+  if (data.competencies?.length) {
+    const items = data.competencies.map((item) => sanitizeText(item)), rows = Math.ceil(items.length / 3);
+    section("CORE COMPETENCIES");
+    ensureSpace(rows * lineHeight);
+    const topRow = y;
+    items.forEach((item, index) => {
+      const at = C.left + 18 + Math.floor(index / rows) * (contentWidth / 3);
+      y = topRow - (index % rows) * lineHeight;
+      if (!dry) page.drawRectangle({ x: at - 9, y: y + bodySize * 0.36 - 1.5, width: 3, height: 3, color: colour });
+      text(item, at, bodySize, fonts.regular);
+    });
+    y = topRow - rows * lineHeight - 6;
   }
 
   const cells = skillCells(data);
@@ -288,7 +319,8 @@ function layoutCv(pdfDoc: PDFDocument, fonts: { regular: PDFFont; bold: PDFFont;
   const languages = data.languages?.length ? data.languages : cells.spoken;
   if (languages.length) {
     section("LANGUAGES");
-    grid(languages);
+    const said = languages.map((item) => sanitizeText(item)).join(", ");
+    if (measure(said, fonts.regular, bodySize) <= contentWidth) wrapped(said, C.left, contentWidth); else grid(languages);
     y -= 6;
   }
 

@@ -88,6 +88,14 @@
     return false;
   }
   window.__JG_LINKEDIN_LAZY_HERE__ = _lazyApplyRunHere;
+  // An OptimHire run applying in THIS tab (html[data-oh-run], the time, set
+  // every 3 s) owns the dialog the same way. In Max's run of 30 Dec both
+  // waited for each other: Job Genie stopped at the first question the
+  // profile does not prove, and OptimHire kept off the page because of the
+  // mark above, so 14 of 29 jobs sat there until the 3-minute limit.
+  function _optimHireRunHere() {
+    try { const t = Number(document.documentElement.getAttribute('data-oh-run')) || 0; return t > 0 && Date.now() - t < 10000; } catch (e) { return false; }
+  }
 
   const TAG = '[JG-LinkedIn]';
   const TOGGLE = 'linkedin_autofill_enabled';
@@ -565,6 +573,7 @@
 
     if (!(await C.isToggleOn(TOGGLE))) return none('toggle-off');
     if (_lazyApplyRunHere()) return none('lazyapply-run');
+    if (_optimHireRunHere()) return none('optimhire-run');
     const modal = findEasyApplyModal();
     if (!modal) return none('no-modal');
 
@@ -1256,6 +1265,7 @@
     if (!(await C.isToggleOn(TOGGLE))) return done('off', 'LinkedIn autofill toggle is off');
     if (!(await C.isToggleOn(AUTO_TOGGLE))) return done('off', 'auto-advance toggle is off');
     if (_lazyApplyRunHere()) return done('lazyapply', 'LazyApply is applying in this tab, so Job Genie stands aside.');
+    if (_optimHireRunHere()) return done('optimhire', 'OptimHire is applying in this tab, so Job Genie stands aside.');
 
     // Open the dialog ourselves if it is not up yet. This is the step that
     // was missing: on a job listing the flow reported "no dialog" and
@@ -1407,6 +1417,7 @@
       const C = core();
       if (!C) return;
       if (_running) return;
+      if (_optimHireRunHere()) return;
 
       // NOTHING AUTOMATIC HAPPENS UNTIL THE USER PRESSES EASY APPLY.
       //

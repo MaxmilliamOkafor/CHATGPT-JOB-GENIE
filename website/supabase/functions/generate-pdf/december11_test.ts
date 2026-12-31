@@ -57,10 +57,10 @@ Deno.test("11 Dec CV template: two A4 pages, fixed section order, no continued l
   assertEquals(trace.filter((line) => order.includes(line)), order);
   assert(!trace.some((line) => /\(continued\)/i.test(line)));
 
-  // Three lines (Max, 29 Dec 2026): the name; the title and the place; phone, email, LinkedIn.
+  // Max's own header (31 Dec 2026): the name; the title; place, phone, email; the links.
   const at = (value: string) => trace.indexOf(value);
   assert(at("CX Engineer") > 0 && at("CX Engineer") < at("Dublin, Ireland") && at("Dublin, Ireland") < at("+353 87 426 1508") && at("+353 87 426 1508") < at("maxokafordev@gmail.com") && at("maxokafordev@gmail.com") < at("linkedin.com/in/maxokafor"));
-  assertEquals(trace.slice(at("CX Engineer"), at("CX Engineer") + 4), ["CX Engineer", "Dublin, Ireland", "+353 87 426 1508", "maxokafordev@gmail.com"]);
+  assertEquals(trace.filter((t) => t !== "|").slice(trace.filter((t) => t !== "|").indexOf("CX Engineer")).slice(0, 4), ["CX Engineer", "Dublin, Ireland", "+353 87 426 1508", "maxokafordev@gmail.com"]);
 
   // Five roles, each "Role | Company" with its own dates as LinkedIn writes them.
   const roles = [["Software Engineer | Meta", "Jan 2023 \u2013 Present"], ["AI Product Manager | Solim Health", "Aug 2022 \u2013 Dec 2022"], ["Solutions Architect | Accenture", "Apr 2021 \u2013 Jul 2022"], ["Data Analyst | Citi", "May 2019 \u2013 Mar 2021"], ["Junior Analyst | Citi", "Aug 2017 \u2013 Apr 2019"]];
@@ -79,7 +79,7 @@ Deno.test("11 Dec CV template: two A4 pages, fixed section order, no continued l
   assertEquals(skills, ["Python", "SQL", "TypeScript", "AWS", "Google Cloud", "Kubernetes", "Docker", "Terraform", "LLMs"]);
 
   // Languages, certificates and projects are the base CV's own words.
-  assertEquals(trace.slice(at("LANGUAGES") + 1, at("CERTIFICATES")), languages);
+  assertEquals(trace.slice(at("LANGUAGES") + 1, at("CERTIFICATES")), [languages.join(", ")]);
   const drawnCertificates = trace.slice(at("CERTIFICATES") + 1, at("TECHNICAL PROJECTS"));
   for (const name of certificates) assert(drawnCertificates.includes(name), `${name} is not word for word`);
   assert(drawnCertificates.includes(" | AWS") && drawnCertificates.includes(" | CNCF"));

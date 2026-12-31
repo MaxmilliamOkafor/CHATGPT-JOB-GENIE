@@ -29,8 +29,9 @@ t('two A4 pages (Max\'s rule), not AI Apply\'s four', pages === 2, pages + ' pag
 const order = ['PROFESSIONAL SUMMARY', 'PROFESSIONAL EXPERIENCE', 'EDUCATION', 'SKILLS', 'LANGUAGES', 'CERTIFICATES', 'TECHNICAL PROJECTS'];
 const idx = order.map((h) => texts.indexOf(h));
 t('sections in AI Apply\'s order: ' + order.join(', '), idx.every((v, n) => v >= 0 && (!n || v > idx[n - 1])), JSON.stringify(idx));
-const name = runs.find((r) => r[4] === 'Maxmilliam Okafor');
-t('the name is centred, 22.5pt bold', name && name[2] === 2 && name[3] === 22.5 && Math.abs(name[0] + A.width('Maxmilliam Okafor', 22.5, true) / 2 - 297.96) < 1);
+// Max's own header since 31 Dec 2026: small capitals, 24pt and 19.2pt, centred.
+const caps = ['M', 'AXMILLIAM', 'O', 'KAFOR'].map((v) => runs.find((r) => r[4] === v));
+t('the name is centred, in small capitals', caps.every(Boolean) && caps[0][3] === 24 && caps[1][3] === 19.2 && Math.abs((caps[0][0] + caps[3][0] + A.width('KAFOR', 19.2, false)) / 2 - 297.96) < 1);
 // 3.13.59 (Terzo): the job title has its own line under the name, bold 11 pt.
 t('the job title sits on its own line under the name', runs.some((r) => r[4] === 'CX Engineer' && r[3] === 11));
 t('role lines read "Role | Company" in bold', runs.some((r) => r[4] === 'Software Engineer | Meta Platforms Inc' && r[2] === 2));
@@ -47,7 +48,7 @@ t('a lowercase skill is capitalised ("Large language models")', texts.includes('
 t('certificates come back from the base CV when the tailored text dropped them', texts.includes('Certified Kubernetes Administrator (CKA)') && texts.includes('CompTIA Security+'));
 t('"AWS Certified Solutions Architect - Professional" stays one name', texts.some((x) => /^AWS Certified Solutions Architect \W Professional$/.test(x)) && !texts.includes(' | Professional'));
 t('certificates read "Name | Issuer"', texts.includes(' | CompTIA'));
-t('spoken languages fill the Languages grid', texts.includes('English (Fluent)') && texts.includes('French (Fluent)'));
+t('spoken languages stand on one line', texts.some((x) => /^English \(Fluent\), .*French \(Fluent\)/.test(x)));
 // cv-main's skills line "Languages: Python, SQL..." is code, not speech
 const pdf2 = bin(A.buildCv(A.summary(base, { baseCv: base }).text));
 const r2 = []; pdf2.replace(/Td \(((?:\\.|[^\\)])*)\) Tj/g, (m, x) => { r2.push(x); return m; });

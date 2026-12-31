@@ -18,7 +18,10 @@ test('the full header goes out on the proper page: name, then one line of contac
   const row = ITEMS.slice(0, 4).map((v) => at(r.pdf, v));
   assert.ok(row.every(Boolean));
   assert.equal(new Set(row.map((p) => p.y)).size, 1);
-  assert.equal(at(r.pdf, 'Jane Doe').x, row[0].x);
+  // The name in the CV's small capitals, centred over the contact line (31 Dec 2026).
+  const j = at(r.pdf, 'J'), oe = at(r.pdf, 'OE'); assert.ok(j && oe && j.y === oe.y);
+  const last = row[3].x + F.width(ITEMS[3], 9.5, false);
+  assert.ok(Math.abs((j.x + oe.x + F.width('OE', 17.6, false)) / 2 - (row[0].x + last) / 2) < 1);
   assert.ok(!at(r.pdf, 'Data Engineer') && !at(r.pdf, ITEMS[4]) && !at(r.pdf, ITEMS[5]));
 });
 test('a letter with only a name on top gets the contact details from the profile', () => {
@@ -35,7 +38,7 @@ test('words lost from the letter itself are still caught', () => {
 test('a drawn signature is printed, a typed script copy of the name is not', () => {
   const sig = (source) => F.buildLetter(full, { signature: { jpg: JPG, w: 600, h: 120, size: 'M', source } });
   assert.match(sig('draw'), /\/Sig Do/); assert.match(sig('upload'), /\/Sig Do/); assert.doesNotMatch(sig('type'), /\/Sig/);
-  assert.equal((sig('type').match(/\(Jane Doe\)/g) || []).length, 2);
+  assert.equal((sig('type').match(/\(Jane Doe\)/g) || []).length, 1);
 });
 test('one employer is not named twice in a row', () => {
   const l = 'Jane Doe\n\nDear Fin team,\n\nAs a Solutions Architect at Accenture, I acted as technical lead on 5 pre-sales bids for client CTOs. At Accenture, I led the security architecture for a regulated financial services client.\n\nAt Meta, I rewrote the campaign diagnostics tool in React.\n\nKind regards,\nJane Doe';

@@ -78,7 +78,12 @@
         byY.get(key).push(pc);
       }
       const lines = Array.from(byY.keys()).sort((a, b) => b - a)
-        .map((k) => byY.get(k).sort((a, b) => a.x - b.x).map((p) => p.text.trim()).join('  ').replace(/\s{3,}/g, '  '));
+        .map((k) => byY.get(k).sort((a, b) => a.x - b.x).map((p, n, row) => {
+          // A name in small capitals is drawn as "M" then "AXMILLIAM": one word.
+          const q = row[n + 1];
+          const cap = q && /^[A-ZÀ-Þ]$/.test(p.text) && /^[A-ZÀ-Þ'-]+$/.test(q.text) && q.x - p.x < 27;
+          return p.text.trim() + (cap ? '' : '  ');
+        }).join('').trimEnd().replace(/\s{3,}/g, '  '));
       const W = box[2], H = box[3];
       const outside = pieces.filter((pc) => pc.x < 0 || pc.x > W - 5 || pc.y < 0 || pc.y > H).map((pc) => pc.text.trim());
       pages.push({ lines, outside });

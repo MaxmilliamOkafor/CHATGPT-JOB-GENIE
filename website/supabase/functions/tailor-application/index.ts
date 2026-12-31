@@ -50,6 +50,7 @@ import { whatChanged } from "../_shared/whatChanged.ts";
 import { finalCvRules } from "./finalRules.ts";
 import { finalLetterRules } from "./letterRules.ts";
 import { enforceEducationSection } from "../_shared/resumeSections.ts";
+import { RoleCv } from "../_shared/roleCv.ts";
 import { finalLetterChecks, bodyWords, buildSlotLetter, isStandInCompany, profileBullets, profileTextOf, rightToWorkSentence, shortTitle } from "./letterSlots.ts";
 import { criteriaTerms, extractCriteria, isStepDown, profileYearsSpan, runScreenerPasses, secondPassNote, screenerSystemPrompt, screenerUserPrompt, ScreenerCriterion } from "./review.ts";
 import { letterSignOff, letterToolList, protectedSentences, withProtected, applySignOff, dropSentences, employerToolSentences, enforceLetterRightToWork, findFragments, applyBulletRewrites, applyLetterDate, bulletLimits, bulletRewritePrompt, dropClaimSentences, enforceBulletCounts, shapeCoverLetter, findCopiedSentences, letterRewordPrompt, acceptLetterRewording, findBadBullets, formatSkillsSection, markContractRoles, stripLetterBanned, stripSummaryFiller, applyRightToWork, checkCoverLetter, coverLetterBlock, coverLetterShapeBlock, cvContentBlock, fixGreeting, humanWordingBlock, restoreRoleHeadings, rightToWorkStatement, letterRightToWorkSentence, wordCount, isNotAJobTitle, originalCvText, originalRoles, protectedKeywords, protectionBlock, restoreProtected, stripDashes, stripInvisible } from "./guards.ts";
@@ -4903,6 +4904,26 @@ ${
       result.letterAdded = floor.added.length;
       result.letterGrounding = { dropped: grounded.dropped.length, strengthened: grounded.strengthened, rightToWork: letterRight, rightToWorkRemoved: rightOnly.removed.length };
       if (grounded.dropped.length || rightOnly.removed.length) console.log(`[LETTER 14 DEC] generic or unsupported sentences removed: ${grounded.dropped.length}; right-to-work sentences removed: ${rightOnly.removed.length}`);
+    }
+    // THE CV WRITTEN FOR THE KIND OF JOB (version C, 31 Dec 2026): the summary
+    // for this role, one line per bullet, the ad's skills first. Last, after the
+    // letter has read the full bullets. The extension (?keepalive=1) runs the
+    // same file itself, on the same full bullets, so it is not done twice.
+    if (!wantsKeepAlive(req.url) && result.tailoredResume) {
+      try {
+        const role = RoleCv.finish(result.tailoredResume, { title: shortTitle(jobTitle) || jobTitle, posting: originalDescription || description, facts: profileTextOf(userProfile) });
+        if (role.changed) {
+          result.tailoredResume = role.text;
+          result.roleFamily = role.family;
+          result.cvWords = realWords(role.text);
+          const written = summarySectionOf(role.text)?.body?.trim() || "";
+          if (written) {
+            if (result.resumeStructured) result.resumeStructured.summary = written;
+            result.summaryShape = { ...(result.summaryShape || {}), summary: written, words: written.split(/\s+/).length, violations: [] };
+          }
+          console.log(`[ROLE CV] ${role.family}`);
+        } else console.log(`[ROLE CV] left as it was: ${role.why}`);
+      } catch (e) { console.warn("[ROLE CV] skipped:", e instanceof Error ? e.message : e); }
     }
     result.whatChanged = whatChanged({
       profileText: profileTextOf(userProfile),

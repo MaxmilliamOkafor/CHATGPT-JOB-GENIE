@@ -71,7 +71,7 @@ const classic = A.buildCv(S.text, { style: 'classic' });
 t('the older Times template is kept as "classic"', /\/BaseFont \/Times-Roman/.test(classic) && /0\.180 0\.239 0\.314 rg/.test(classic) && classic.includes('(Software Engineer | Meta Platforms Inc)'));
 const lPdf = A.buildLetter(L, {});
 // Max, 25 Dec 2026: a quiet header, not the CV's.
-t('the letter PDF: the name, the contact items beside each other, no labels', /\/F2 20 Tf/.test(lPdf) && !lPdf.includes('(P:)') && !lPdf.includes('(E:)') && lPdf.includes('(+353 87 426 1508)'));
+t('the letter PDF: the name, the contact items beside each other, no labels', /\/F1 22 Tf[^\n]*\(M\) Tj/.test(lPdf) && !lPdf.includes('(P:)') && !lPdf.includes('(E:)') && lPdf.includes('(+353 87 426 1508)'));
 t('every text object sets its own word spacing', (lPdf.match(/BT /g) || []).length === (lPdf.match(/ Tw /g) || []).length);
 
 // Wiring

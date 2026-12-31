@@ -37,7 +37,7 @@ Deno.test("14 Dec: the contact row fits one A4 line and prints the short LinkedI
   const row = ["+353 87 426 1508", "maxokafordev@gmail.com", "linkedin.com/in/maxokafor"];
   const start = trace.indexOf(second[0]);
   const want = [...second, ...row];
-  assertEquals(trace.slice(start, start + want.length), want);
+  assertEquals(trace.slice(start).filter((line) => line !== "|").slice(0, want.length), want);
   assert(!trace.some((line) => /https?:|www\./.test(line)));
 
   const width = CV_TEMPLATE.right - CV_TEMPLATE.left;

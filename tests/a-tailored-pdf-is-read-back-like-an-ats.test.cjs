@@ -17,7 +17,7 @@ for (const f of ['ketch-cx-cv.txt', 'abbyy-live-cv.txt', 'workday-cv.txt', 'ptc-
 }
 const ptc = fx('ptc-cv.txt');
 const rb = R.read(F.buildCv(ptc));
-t('the name is the first line read', rb.pages[0].lines[0] === 'Maxmilliam Okafor', rb.pages[0].lines[0]);
+t('the name is the first line read', /^MAXMILLIAM\s+OKAFOR$/.test(rb.pages[0].lines[0]), rb.pages[0].lines[0]);
 t('a role and its dates read on one line', rb.text.split('\n').some((l) => /Meta/.test(l) && /2023/.test(l) && /Present/.test(l)), '');
 
 t('three pages are caught', R.check(T.buildCv(ptc), Object.assign({ kind: 'cv', source: ptc }, who)).problems.some((p) => p.code === 'pages'), '');

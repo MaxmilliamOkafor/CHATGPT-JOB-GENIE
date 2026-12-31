@@ -72,12 +72,16 @@ export async function renderAtsCoverLetter(
 
   const page = pdfDoc.addPage([C.pageWidth, C.pageHeight]);
   let y = top;
-  page.drawText(name, { x: C.margin, y, size: C.nameSize, font: fonts.bold, color: nameColour });
+  // The same name line as the CV (31 Dec 2026): small capitals, centred.
+  const nameRuns = name.toUpperCase().split(/(\s+)/).filter(Boolean).flatMap((word): Array<[string, number]> => /^\s+$/.test(word) ? [["", 5.5]] : word.length > 1 ? [[word[0], 22], [word.slice(1), 17.6]] : [[word, 22]]);
+  const runWidth = ([part, size]: [string, number]) => part ? fonts.regular.widthOfTextAtSize(part, size) : size;
+  let nameX = C.margin + (width - nameRuns.reduce((sum, run) => sum + runWidth(run), 0)) / 2;
+  for (const run of nameRuns) { if (run[0]) page.drawText(run[0], { x: nameX, y, size: run[1], font: fonts.regular, color: nameColour }); nameX += runWidth(run); }
   y -= 22;
   const contact = letterContactLine(data.personalInfo.contact);
   const contactWidth = fonts.regular.widthOfTextAtSize(contact, C.contactSize);
   const contactSize = contactWidth > width ? C.contactSize * width / contactWidth : C.contactSize;
-  if (contact) page.drawText(contact, { x: C.margin, y, size: contactSize, font: fonts.regular, color: contactColour });
+  if (contact) page.drawText(contact, { x: C.margin + (width - contactWidth * contactSize / C.contactSize) / 2, y, size: contactSize, font: fonts.regular, color: contactColour });
   y -= 20;
   page.drawLine({ start: { x: C.margin, y }, end: { x: C.margin + width, y }, thickness: 0.6, color: rgb(...C.ruleColour) });
   y -= 22;

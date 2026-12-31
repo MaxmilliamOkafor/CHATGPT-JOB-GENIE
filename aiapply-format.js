@@ -762,6 +762,7 @@
     [/SUMMARY|PROFILE|OBJECTIVE|ABOUT/, 'SUMMARY'],
     [/EXPERIENCE|EMPLOYMENT|WORK HISTORY|CAREER/, 'EXPERIENCE'],
     [/EDUCATION|ACADEMIC|QUALIFICATION/, 'EDUCATION'],
+    [/^CORE COMPETENCIES \+$/, 'CORE COMPETENCIES'],
     [/SKILL|COMPETENC|TECHNOLOG|PROFICIENC|EXPERTISE/, 'SKILLS'],
     [/LANGUAGE/, 'LANGUAGES'],
     [/CERTIF|LICEN[CS]E|ACCREDIT/, 'CERTIFICATES'],
@@ -771,8 +772,12 @@
   const AA_ISSUER = [[/\baws\b|amazon/i, 'AWS'], [/azure|microsoft/i, 'Microsoft'], [/kubernetes|\bcka\b|\bckad\b/i, 'CNCF'], [/cissp|\(isc\)/i, '(ISC)\xB2'], [/comptia/i, 'CompTIA'], [/google|\bgcp\b/i, 'Google Cloud'], [/terraform|hashicorp/i, 'HashiCorp'], [/\bpmp\b|\bpmi\b/i, 'PMI'], [/scrum/i, 'Scrum Alliance'], [/salesforce/i, 'Salesforce'], [/cisco|ccna|ccnp/i, 'Cisco'], [/oracle/i, 'Oracle'], [/itil/i, 'AXELOS']];
   function aaSections(cv) {
     const known = [], other = [];
+    // Core Competencies beside a Skills section is a section of its own; alone,
+    // it is the CV's Skills list, as before.
+    const both = cv.sections.some((s) => /SKILL|PROFICIENC/i.test(s.title));
     cv.sections.forEach((s) => {
-      const k = AA_ORDER.findIndex(([re]) => re.test(s.title.toUpperCase()));
+      const name = s.title.toUpperCase() + (both && /^CORE COMPETENCIES$/i.test(s.title) ? ' +' : '');
+      const k = AA_ORDER.findIndex(([re]) => re.test(name));
       if (k < 0) { other.push({ key: s.title.toUpperCase(), lines: s.lines.slice() }); return; }
       const key = AA_ORDER[k][1];
       const have = known.find((x) => x.key === key);
@@ -826,7 +831,7 @@
       const spokenLine = m && /^(spoken\s+)?languages?\b|citizenship/i.test(m[1]) && items.filter((x) => x.trim()).every((x) => SPOKEN.test(x.trim()) || /citizen/i.test(x));
       // The ad's own soft skills (Methods & professional skills, put there by
       // adPhrases) stay: Jobscan counts them word for word (Max, 17 Dec 2026).
-      adRow = !!(m && /methods|professional skills|soft skills/i.test(m[1]));
+      adRow = !!(m && /methods|professional skills|soft skills|^job skills$/i.test(m[1]));
       items.forEach((v) => add(spokenLine ? spoken : skills, spokenLine ? v.replace(/\s+-\s+.*$/, '') : v));
       adRow = false;
     });
@@ -966,41 +971,56 @@
     while (v.length > 3 && !fits(v)) v = v.slice(0, -1);
     return v;
   }
+  // THE HEADER MAX CHOSE (31 Dec 2026, from his LaTeX template): the name in
+  // small capitals, the job title under it, then two centred contact lines.
+  // Same lines in the same places on every CV.
+  function smallCaps(c, name, mid, y, big, room, ink) {
+    const t = ansi(name).toUpperCase(), runs = [];
+    let B = big, S = Math.round(big * 8) / 10;
+    const measure = () => { runs.length = 0; t.split(/(\s+)/).forEach((w) => { if (!w) return; if (/^\s+$/.test(w)) { runs.push([' ', B]); return; } runs.push([w[0], B]); if (w.length > 1) runs.push([w.slice(1), S]); }); return runs.reduce((a, r) => a + width(r[0], r[1], false), 0); };
+    let w = measure();
+    if (w > room) { B *= room / w; S *= room / w; w = measure(); }
+    let x = mid - w / 2;
+    c.y = y;
+    runs.forEach(([v, z]) => { if (v !== ' ') c.text(x, v, z, 1, ink); x += width(v, z, false); });
+  }
   function drawHeader(c, h, o) {
-    const { L, TW, nameY, ink } = o, R = L + TW, SMALL_T = 9;
-    const name = ansi(h.name);
-    const NS = Math.min(22.5, 22.5 * TW / Math.max(1, width(name, 22.5, true)));
-    c.y = nameY;
-    c.text(L + (TW - width(name, NS, true)) / 2, name, NS, 2, ink);
-    // Line two: the title from the left margin, the place up to the right one.
-    c.y = nameY + 18;
-    const right = [h.place, h.move].map(ansi).filter(Boolean), GAP = 14;
-    const rightW = right.reduce((a, v) => a + width(v, SMALL_T, false), 0) + GAP * Math.max(0, right.length - 1);
-    const title = titleFor(h.title, TW - rightW - 12);
-    c.text(L, title, 11, 2, ink);
-    let x = R - rightW;
-    right.forEach((v, n) => { if (n) { c.dot(x + GAP / 2, c.y - 3, 1.1, ink); x += GAP; } c.text(x, v, SMALL_T, 1, ink); x += width(v, SMALL_T, false); });
-    // Line three: every way to reach you, from margin to margin.
-    c.y = nameY + 32;
-    const reach = h.reach.map(ansi).filter(Boolean);
-    if (!reach.length) return;
-    const sum = (z) => reach.reduce((a, v) => a + width(v, z, false), 0);
-    while (reach.length > 2 && sum(7.6) + 7 * (reach.length - 1) > TW) reach.pop();
-    let CS = SMALL_T;
-    while (CS > 6 && sum(CS) + 7 * (reach.length - 1) > TW) CS -= 0.1;
-    const gap = reach.length > 1 ? (TW - sum(CS)) / (reach.length - 1) : 0;
-    x = reach.length > 1 ? L : L + (TW - sum(CS)) / 2;
-    reach.forEach((v, n) => {
-      const w = width(v, CS, false);
-      c.text(x, v, CS, 1, ink);
-      if (/@/.test(v)) c.rect(x, c.y + 1.2, w, 0.6, ink);
-      c.link(x, w, CS, urlOf(v));
-      x += w;
-      if (n < reach.length - 1) { c.dot(x + gap / 2, c.y - 3, 1.1, ink); x += gap; }
-    });
-    c.y += 12;
+    const { L, TW, nameY, ink } = o, MID = L + TW / 2;
+    smallCaps(c, h.name, MID, nameY - 2, 24, TW, ink);
+    c.y = nameY + 13;
+    const title = titleFor(h.title, TW);
+    c.text(MID - width(title, 11, true) / 2, title, 11, 2, ink);
+    const row = (list, y) => {
+      const items = list.map(ansi).filter(Boolean);
+      if (!items.length) return;
+      const sum = (z) => items.reduce((a, v) => a + width(v, z, false), 0) + width(' | ', z, false) * (items.length - 1);
+      let S = 9.5;
+      while (S > 6.5 && sum(S) > TW) S -= 0.1;
+      let x = MID - sum(S) / 2;
+      c.y = y;
+      items.forEach((v, n) => {
+        const w = width(v, S, false), url = urlOf(v);
+        c.text(x, v, S, 1, ink);
+        if (/@/.test(v) || LINK_RE.test(bareLink(v))) { c.rect(x, c.y + 1.8, w, 0.4, ink); c.link(x, w, S, url); }
+        x += w;
+        if (n < items.length - 1) { c.text(x, ' | ', S, 1, ink); x += width(' | ', S, false); }
+      });
+    };
+    row([h.place, h.move, h.reach[0], h.reach[1]], nameY + 25.5);
+    row(h.reach.slice(2), nameY + 37.5);
+    c.y = nameY + 43.5;
   }
 
+  /** Skills set out three to a row, [skill, column]. A wide one takes two
+      columns and goes last, so no row above has a gap. */
+  function gridRows(list, wide) {
+    const rows = []; let row = [], k = 0;
+    const put = (v, w) => { if (k + w > 3) { rows.push(row); row = []; k = 0; } row.push([v, k]); k += w; };
+    list.filter((v) => !wide(v)).forEach((v) => put(v, 1));
+    list.filter(wide).forEach((v) => put(v, 2));
+    if (row.length) rows.push(row);
+    return rows;
+  }
   function buildCvAA(text, fit) {
     const F = Object.assign({ body: 10.5, lead: 15, gap: 3.75, role: 10.5, head: 23, sk: 30, top: 28 }, fit || {});
     const cv = parseCv(aaGrammar(text));
@@ -1019,8 +1039,8 @@
       // takes (rule, title, rule) plus the room that entry asks for. Counted
       // short, 28 of 128 CVs left EDUCATION alone at the foot of page 1
       // (24 Dec 2026).
-      c.need(2 + F.head * 1.42 + 9.7 + LEAD * (/EXPERIENCE/.test(title) ? 3.8 : 3));
-      const lineY = first ? Math.max(nameY + 36, c.y + 4) : c.y + 2;
+      c.need(2 + F.head * 1.42 + 9.7 + LEAD * (/EXPERIENCE/.test(title) ? 3.8 : /EDUCATION/.test(title) ? 2.6 : 3) - (/EDUCATION/.test(title) ? F.head * 0.4 - 0.4 : 0));
+      const lineY = first ? nameY + 47.5 : c.y + 2;
       c.rect(L, lineY, TW, 0.75, LIGHT);
       c.y = lineY + F.head * 0.42 + 9.7;
       c.text(L, ansi(title), 13.5, 2, INK);
@@ -1038,6 +1058,17 @@
     const carry = () => {};
     const bullet = (s, x0) => {
       const tx = x0 == null ? L + 30 : x0;
+      // The strongest words of a one-line bullet stand out (role-cv.js names
+      // them); the text itself carries no mark.
+      const st = global.RoleCv && global.RoleCv.strong ? global.RoleCv.strong(s) : null;
+      if (st && st.reduce((a, p, n) => a + width(ansi(p), BODY, n === 1), 0) <= R - tx) {
+        c.need(LEAD);
+        c.rect(tx - 11.2, c.y - BODY * 0.36 - 1.5, 3, 3, INK);
+        let q = tx;
+        st.forEach((p, n) => { const v = ansi(p); if (v) c.text(q, v, BODY, n === 1 ? 2 : 1, INK); q += width(v, BODY, n === 1); });
+        c.y += LEAD + F.gap;
+        return;
+      }
       const lines = wrapWords(s, R - tx, BODY, false);
       if (c.need(LEAD * Math.min(lines.length, 2))) carry();
       c.rect(tx - 11.2, c.y - BODY * 0.36 - 1.5, 3, 3, INK);
@@ -1062,31 +1093,19 @@
     const grid = (list, pitch) => {
       // Clear of the heading, so no parser reads "SKILLS SQL Java" as one line.
       c.y += LEAD * 0.35;
-      // A long Skills list (the ad's own skills added, 17 Dec 2026) flows as
-      // comma-separated lines rather than a third page, every item whole.
-      // A skill too long for its column is never cut short either.
-      if (F.flow || list.some((v) => width(ansi(v), BODY, true) > TW / 3 - 6)) {
-        let line = '';
-        const rows = [];
-        list.map(ansi).forEach((v) => {
-          const cand = line ? line + ', ' + v : v;
-          if (line && width(cand + ',', BODY, true) > TW - 4) { rows.push(line + ','); line = v; } else line = cand;
-        });
-        if (line) rows.push(line);
-        rows.forEach((r) => { c.need(LEAD); c.text(L, r, BODY, 2, INK); c.y += LEAD; });
-        c.y -= LEAD - LEAD;
-        return;
-      }
+      // ALWAYS THREE COLUMNS (Max, 31 Dec 2026): one skill too wide for its
+      // column turned the whole list into a comma paragraph. It now takes two
+      // columns, whole, on the last row.
       const colW = TW / 3;
-      for (let n = 0; n < list.length; n += 3) {
+      gridRows(list, (v) => width(ansi(v), BODY, true) > colW - 6).forEach((row) => {
         c.need(LEAD);
-        list.slice(n, n + 3).forEach((s, k) => {
+        row.forEach(([s, k]) => {
           let v = ansi(s);
-          while (v.length > 3 && width(v, BODY, true) > colW - 6) v = v.slice(0, -1);
+          while (v.length > 3 && width(v, BODY, true) > TW - k * colW) v = v.slice(0, -1);
           c.text(L + k * colW, v, BODY, 2, INK);
         });
         c.y += pitch;
-      }
+      });
       c.y -= pitch - LEAD;
     };
 
@@ -1101,6 +1120,7 @@
       const have = new Set(r.skills.map((v) => v.toLowerCase()));
       const exp = secs.filter((q) => q.key === 'EXPERIENCE').map((q) => q.lines.join('\n')).join('\n');
       EXTRA_TOOLS.filter((k) => !have.has(k.toLowerCase()) && new RegExp('(^|[^A-Za-z])' + k.replace(/[.+]/g, '\\$&') + '([^A-Za-z]|$)').test(exp)).forEach((k) => s.skills.push(k));
+      for (let n = s.skills.length - 1, cut = F.fewer || 0; n >= 12 && cut > 0; n--) if (!adSays(s.skills[n])) { s.skills.splice(n, 1); cut--; }
     });
     if (spokenFromSkills.length && !secs.some((s) => s.key === 'LANGUAGES')) {
       const at = secs.findIndex((s) => s.key === 'SKILLS');
@@ -1141,8 +1161,20 @@
         const list = body.join(',').split(/\s*[,|·]\s*/).map((x) => x.trim()).filter(Boolean);
         if (!list.length) return;
         heading('LANGUAGES');
-        grid(list, F.sk);
+        // One line, as Max chose; more languages than a line holds keep the grid.
+        const said = list.join(', ');
+        if (width(ansi(said), BODY, false) <= TW) { c.y += LEAD * 0.35; para(said, L); } else grid(list, F.sk);
         c.y += 6;
+      } else if (sec.key === 'CORE COMPETENCIES') {
+        const list = body.map((l) => l.replace(BULLET, '$1').trim()).filter(Boolean);
+        if (!list.length) return;
+        // Down each of the three columns, as in Max's own template.
+        const rows = Math.ceil(list.length / 3);
+        heading('CORE COMPETENCIES');
+        c.need(LEAD * (rows + 0.4));
+        const y0 = c.y + LEAD * 0.2;
+        list.forEach((v, n) => { const x = L + 18 + Math.floor(n / rows) * (TW / 3); c.y = y0 + (n % rows) * LEAD; c.rect(x - 9, c.y - BODY * 0.36 - 1.5, 3, 3, INK); c.text(x, ansi(v), BODY, 1, INK); });
+        c.y = y0 + rows * LEAD + 6;
       } else if (sec.key === 'EDUCATION') {
         heading('EDUCATION');
         blocks(body).forEach((b, n) => {
@@ -1160,7 +1192,7 @@
             const m = /^(.*?)[\s,]+((?:19|20)\d{2})\s*$/.exec(school);
             if (m) { school = m[1]; yr = m[2]; }
             if (k) c.y += LEAD * 0.5;
-            twoSided(deg, school, yr ? wordDates(yr) : '');
+            twoSided(deg, school, yr ? wordDates(yr) : '', 1.1);
             const extra = piped.length > 1 ? [] : e.slice(parts.length > 1 ? 1 : 2);
             extra.forEach((x) => { c.y += LEAD * 0.5; para(x, L); });
           });
@@ -1214,7 +1246,8 @@
   // tighter at a time (Times reads larger than Helvetica, so 9.6pt Times
   // still reads as AI Apply's page).
   const FITS_AA = [
-    { body: 10.5, lead: 15, gap: 3.75, role: 10.5, head: 23, sk: 30 },
+    // Skills rows as close as in the CV Max approved (31 Dec 2026), never 30pt.
+    { body: 10.5, lead: 15, gap: 3.75, role: 10.5, head: 23, sk: 19 },
     { body: 10.5, lead: 14.4, gap: 3, role: 9, head: 22, sk: 19 },
     { body: 10.2, lead: 13.8, gap: 2.6, role: 8, head: 21, sk: 17 },
     { body: 10, lead: 13.3, gap: 2.2, role: 7, head: 20, sk: 15.5 },
@@ -1225,14 +1258,16 @@
     // Same 9.2pt text, tighter spacing only (both Citi roles kept, 11 Dec 2026).
     { body: 9.2, lead: 11.3, gap: 1.2, role: 4, head: 17, sk: 12, top: 20 },
     { body: 9.2, lead: 11, gap: 1, role: 3, head: 16, sk: 11.6, top: 18 },
-    // Then the Skills list flows as lines instead of a three-column grid.
-    { body: 9.6, lead: 12.5, gap: 1.8, role: 6, head: 19, sk: 13.8, flow: true },
-    { body: 9.2, lead: 11.7, gap: 1.4, role: 5, head: 18, sk: 12.6, top: 22, flow: true },
-    { body: 9.2, lead: 11, gap: 1, role: 3, head: 16, sk: 11.6, top: 18, flow: true },
+    // Then the rows of the Skills grid close up. It stays three columns.
+    { body: 9.2, lead: 11, gap: 0.8, role: 2.5, head: 15.5, sk: 11, top: 18 },
   ];
   function fitAA(text) {
     for (const f of FITS_AA) if (buildCvAA(text, Object.assign({ count: true }, f)) <= 2) return buildCvAA(text, f);
-    return buildCvAA(text, FITS_AA[FITS_AA.length - 1]);
+    // Still a third page: the last skills the ad does not ask for are left
+    // off, two at a time. The layout never changes.
+    const f = FITS_AA[FITS_AA.length - 1];
+    for (let fewer = 2; fewer <= 30; fewer += 2) if (buildCvAA(text, Object.assign({ count: true }, f, { fewer })) <= 2) return buildCvAA(text, Object.assign({}, f, { fewer }));
+    return buildCvAA(text, f);
   }
 
   // ---- the letter ----------------------------------------------------------
@@ -1279,9 +1314,9 @@
     // review, 8 Dec 2026).
     const L = 68, R = W - 68, TW = R - L, SIZE = 11, LEAD = 16.5;
     const c = canvas(56, 48);
-    c.y = 78;
-    c.text(L, name, 20, 2, DARK);
-    c.y += 19;
+    // The same name line as the CV (31 Dec 2026), then one centred contact line.
+    smallCaps(c, name, W / 2, 76, 22, TW, DARK);
+    c.y = 95;
     const GAP = 16;
     const rowW = (r, z) => r.reduce((a, v) => a + width(v, z, false), 0) + GAP * (r.length - 1);
     const CS = rowW(items, 9.5) <= TW ? 9.5 : 9;
@@ -1289,7 +1324,7 @@
     const rows = [[]];
     items.forEach((v) => { const r = rows[rows.length - 1]; if (r.length && rowW(r.concat(v), CS) > TW) rows.push([v]); else r.push(v); });
     rows.forEach((r) => {
-      let x = L;
+      let x = L + (TW - rowW(r, CS)) / 2;
       r.forEach((v, n) => {
         const w = width(v, CS, false);
         c.text(x, v, CS, 1, GREY);

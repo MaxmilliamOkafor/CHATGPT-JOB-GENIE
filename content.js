@@ -1529,6 +1529,7 @@ var JD_MAX_CHARS = 20000;
             return;
           }
           stopAttachLoops();
+          if (ohRun()) { sendResponse({ success: false, optimhire: true, filename: file.name, message: 'OptimHire is applying here with its own CV and cover letter, so Job Genie did not attach this one.' }); return; }
           await revealUploadFields();
           if (!window.JobGenieAttachments) throw new Error('Reload this application page to load the updated attachment engine.');
           window.__JG_FILE_ATTACH_AUTHORISED__ = true;
@@ -2561,7 +2562,7 @@ var JD_MAX_CHARS = 20000;
 
   // ============ KILL X BUTTONS (scoped) ============
   function killXButtons() {
-    if (lazyRun()) return;   // LazyApply's file boxes are not cleared under it
+    if (lazyRun() || ohRun()) return;   // LazyApply's and OptimHire's file boxes are not cleared under them
     // IMPORTANT: do NOT click generic "remove" buttons globally.
     // Only click remove/clear controls that are near file inputs / upload widgets.
 
@@ -2671,7 +2672,7 @@ var JD_MAX_CHARS = 20000;
 
   // ============ FORCE CV REPLACE ==========
   function forceCVReplace() {
-    if (!cvFile) return false;
+    if (!cvFile || ohRun()) return false;
     // Authorise file-input writes to bypass the autofill-engine guard
     // (autofill-engine/jg-gate.js blocks all unauthorised file-input
     // writes so the Jobright vendor engine cannot pre-attach files).
@@ -2770,7 +2771,7 @@ var JD_MAX_CHARS = 20000;
 
   // ============ FORCE COVER REPLACE ============
   function forceCoverReplace() {
-    if (!coverFile && !coverLetterText) return false;
+    if ((!coverFile && !coverLetterText) || ohRun()) return false;
     window.__JG_FILE_ATTACH_AUTHORISED__ = true;
     try {
       return _forceCoverReplaceImpl();
@@ -3806,6 +3807,14 @@ var JD_MAX_CHARS = 20000;
           if (lc.changes.length) console.log('[ATS Tailor] last checks:', lc.changes.join('; '));
         }
       } catch (e) { console.warn('[ATS Tailor] last checks skipped:', e && e.message); }
+      // The CV for this kind of job (role-cv.js, version C): the summary, one
+      // line per bullet and the ad's skills first. After every other pass.
+      try {
+        if (typeof RoleCv !== 'undefined' && cvTextOut) {
+          const rc = RoleCv.finish(cvTextOut, { title: (jobInfo && jobInfo.title) || '', posting: (jobInfo && jobInfo.description) || '', facts: RoleCv.factsOf(p) });
+          if (rc.changed) { cvTextOut = rc.text; console.log('[ATS Tailor] CV written for:', rc.family); } else if (rc.why) console.log('[ATS Tailor] role step left the CV as it was:', rc.why);
+        }
+      } catch (e) { console.warn('[ATS Tailor] role step skipped:', e && e.message); }
       // PDF only (Max, 14 Dec 2026), built from the final text.
       const cvPdfName = `${fallbackName}_CV.pdf`, coverPdfName = `${fallbackName}_Cover_Letter.pdf`;
       let cvPdfB64 = null, coverPdfB64 = null;
@@ -4134,7 +4143,7 @@ var JD_MAX_CHARS = 20000;
     const raw = String(text || '');
     const greet = raw.search(/^\s*(?:dear|hello|hi|to whom)\b/im);
     const body = (greet > 0 ? raw.slice(greet) : raw).trim();
-    if (!body) return null;
+    if (!body || ohRun()) return null;
     for (const area of document.querySelectorAll('textarea')) {
       if (area.disabled || area.readOnly) continue;
       const label = [
@@ -4173,6 +4182,8 @@ var JD_MAX_CHARS = 20000;
   // ============ LOAD FILES AND START ==========
   // ============ NEXT TO LAZYAPPLY (lazyapply-sync.js) ============
   const lazyRun = () => !!(window.JGLazy && window.JGLazy.running());
+  // An OptimHire run applying in this tab keeps its own CV and cover letter (document-attachments.js).
+  function ohRun() { try { return !!(window.JobGenieAttachments && window.JobGenieAttachments.optimHireRun && window.JobGenieAttachments.optimHireRun(document)); } catch (e) { return false; } }
   let attachBusy = 0;
   // TAILORING FIRST (11 Dec 2026, Max): the page is marked from the moment
   // a job page is opened and tailoring is about to start, through the
@@ -4197,6 +4208,8 @@ var JD_MAX_CHARS = 20000;
   }
   async function attachPreparedDocuments() {
     stopAttachLoops();
+    // Asked again once that run is over and the form is still here (watchForForm).
+    if (ohRun()) return { success: false, noForm: true, optimhire: true, cv: { success: false, skipped: true }, cover: { success: false, skipped: true }, message: 'OptimHire is applying here with its own CV and cover letter. Yours from Job Genie are ready, not attached.' };
     // The field has to exist before it can be replaced. See
     // revealUploadFields above for why this call is not optional.
     if (typeof revealUploadFields === 'function') {
@@ -4288,7 +4301,7 @@ var JD_MAX_CHARS = 20000;
     formWatch = setInterval(async () => {
       if (busy) return;
       if (epoch !== jobEpoch || !cvFile || Date.now() > until) { stop(); return; }
-      if (tailoringInProgress || !window.JobGenieAttachments || !employerFormHere()) return;
+      if (tailoringInProgress || !window.JobGenieAttachments || ohRun() || !employerFormHere()) return;
       busy = true;
       try {
         await new Promise((r) => setTimeout(r, 900));   // the form finishes drawing

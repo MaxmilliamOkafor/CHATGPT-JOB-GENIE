@@ -97,6 +97,18 @@ async function linkedin(toggles) {
   t('...but "Fill Easy Apply now" still fills the page', L.d.getElementById('f1').value === 'Maxmilliam' && L.d.getElementById('f4').value === 'max@example.com', L.d.getElementById('f1').value);
 
 
+  // An OptimHire run applying in this tab (html[data-oh-run], refreshed every
+  // 3 s) owns the dialog: Job Genie fills nothing and presses nothing there
+  // (31 Dec 2026). Once its mark is old, Job Genie works as before.
+  const ON = { linkedin_autofill_enabled: true, linkedin_autoadvance_enabled: true, linkedin_autosubmit_enabled: true };
+  L = await linkedin(ON);
+  L.d.documentElement.setAttribute('data-oh-run', String(Date.now()));
+  r = await L.w.__JG_LINKEDIN_AUTO_FLOW__();
+  await L.w.__JG_LINKEDIN_FILL_NOW__();
+  t('during an OptimHire run in the tab Job Genie stands aside', r.status === 'optimhire' && !L.clicks.length && !L.d.getElementById('f1').value, JSON.stringify(r) + JSON.stringify(L.clicks));
+  L.d.documentElement.setAttribute('data-oh-run', String(Date.now() - 60000));
+  r = await L.w.__JG_LINKEDIN_AUTO_FLOW__();
+  t('...and applies again once that run is over', r.status === 'submitted', JSON.stringify(r));
 
   console.log('\n' + PASS + ' passed, ' + FAIL + ' failed');
   process.exit(FAIL ? 1 : 0);

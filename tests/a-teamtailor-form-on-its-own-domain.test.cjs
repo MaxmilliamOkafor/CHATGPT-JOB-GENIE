@@ -237,8 +237,8 @@ test('the tailored letter laid out differently in the box counts as already ther
   const run = (inBox) => {
     const d = new JSDOM('<!doctype html><textarea name="cCoverLetter" placeholder="Cover Letter"></textarea>');
     d.window.document.querySelector('textarea').value = inBox;
-    const f = new Function('document', 'lazyRun', 'isSavedLetter', 'Event', src + '; return pasteCoverLetterText;');
-    const r = f(d.window.document, () => false, () => false, d.window.Event)(body);
+    const f = new Function('document', 'lazyRun', 'ohRun', 'isSavedLetter', 'Event', src + '; return pasteCoverLetterText;');
+    const r = f(d.window.document, () => false, () => false, () => false, d.window.Event)(body);
     return { r, now: d.window.document.querySelector('textarea').value };
   };
   const relaid = run(body.replace(/\n+/g, ' '));

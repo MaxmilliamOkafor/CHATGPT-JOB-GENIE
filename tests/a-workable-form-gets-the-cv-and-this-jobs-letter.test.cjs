@@ -48,7 +48,7 @@ console.log('THE RESUME BOX IS THE CV');
   const fn = C.slice(C.indexOf('  function pasteCoverLetterText(text)'), C.indexOf('// ============ LOAD FILES AND START'));
   const box = { value: '', disabled: false, readOnly: false, labels: [{ textContent: 'Cover letter (Optional)' }], getAttribute: () => '', name: 'cover_letter', id: '', placeholder: '',
     dispatchEvent() {}, ownerDocument: { defaultView: { HTMLTextAreaElement: { prototype: {} } } } };
-  const ctx = { document: { querySelectorAll: () => [box] }, lazyRun: () => false, Event: class {} };
+  const ctx = { document: { querySelectorAll: () => [box] }, lazyRun: () => false, ohRun: () => false, Event: class {} };
   vm.runInNewContext(fn + '\nthis.paste = pasteCoverLetterText;', ctx);
   ctx.paste('Maxmilliam Okafor\nSenior Scientific Data Engineer\nDublin, Ireland  |  maxokafordev@gmail.com\n\nDear TetraScience team,\n\nI am applying.\n\nKind regards,\nMaxmilliam Okafor');
   t('  the pasted letter starts at its greeting, no letterhead', /^Dear TetraScience team,/.test(box.value), JSON.stringify(box.value.slice(0, 60)));

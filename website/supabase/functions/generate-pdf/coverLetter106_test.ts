@@ -18,10 +18,9 @@ Deno.test('106: letter stays one page with real text, saved sign-off, normal typ
   const pages = await renderAtsCoverLetter(pdf, fonts, { personalInfo: { name: 'Sam', contact: { location: 'Dublin', email: 'sam@example.com' } }, paragraphs: ['Dear Acme team,', 'I built useful services for clients.', 'My notice period is one month. I am available for a call whenever suits you.', 'Kind regards,', 'Sam'] });
   assertEquals(pages.length, 1);
   assertEquals(pdf.getPageCount(), 1);
-  assertEquals(trace[0].text, 'Sam');
-  assertEquals(trace[0].options.size, 20);
-  assertEquals(trace[1].text, 'Dublin · sam@example.com');
-  assertEquals(trace[1].options.size, 9.5);
+  assertEquals(trace.slice(0, 2).map((t) => [t.text, t.options.size]), [['S', 22], ['AM', 17.6]]);
+  assertEquals(trace[2].text, 'Dublin · sam@example.com');
+  assertEquals(trace[2].options.size, 9.5);
   assertEquals(trace.at(-2)?.text, 'Kind regards,');
   assertEquals(trace.at(-1)?.options.font, fonts.regular);
   assertEquals(trace.filter(({ text }) => text.includes('I would welcome a conversation about how I can help.')).length, 1);

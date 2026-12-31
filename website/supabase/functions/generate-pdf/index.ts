@@ -723,6 +723,7 @@ interface NormalisedResume {
     contact: ContactInfo;
   };
   summary?: string;
+  competencies?: string[];
   coreCompetencies?: string[];
   experience: ExperienceEntry[];
   projects: ProjectEntry[];
@@ -1402,6 +1403,7 @@ async function handleRawContentRequest(body: {
       "PROFESSIONAL EXPERIENCE",
       "EMPLOYMENT",
       "EDUCATION",
+      "CORE COMPETENCIES",
       "SKILLS",
       "TECHNICAL SKILLS",
       "TECHNICAL PROFICIENCIES",
@@ -1661,7 +1663,16 @@ async function handleRawContentRequest(body: {
         /\b(google|meta|facebook|amazon|apple|microsoft|netflix|ibm|oracle|salesforce|adobe|intel|nvidia|cisco|dell|hp|accenture|deloitte|pwc|kpmg|ey|mckinsey|bain|bcg|citi|citigroup|jpmorgan|goldman|morgan stanley|barclays|hsbc)\b/i,
       ].some((p) => p.test(text));
 
+    // Beside a Skills section, Core Competencies is a section of its own;
+    // alone, it is the CV's Skills list.
+    const besideSkills = sections.some((s) => s.type === "SKILLS");
     for (const section of sections) {
+      if (section.type === "CORE COMPETENCIES") {
+        const items = section.content.map((l) => l.replace(/^\s*[-•*]\s+/, "").trim()).filter(Boolean);
+        if (besideSkills) norm.competencies = items;
+        else section.type = "SKILLS";
+        if (besideSkills) continue;
+      }
       if (section.type.includes("SUMMARY")) {
         norm.summary = section.content.join(" ");
         continue;

@@ -133,6 +133,7 @@ function backgroundAttachmentSetup({cv=true,cover=true,throwCv=false}={}) {
  const ctx={cvFile:cv?{name:'CV.docx'}:null,coverFile:cover?{name:'Letter.docx'}:null,isCVField(){},isCoverField(){},stopAttachLoops(){},document:{},
  alternativeFiles:()=>[],pdfFirst:(file)=>({file,alternatives:[]}),cvPlainText:'',coverLetterText:'',
  window:{JobGenieAttachments:{async replace({kind}){calls.push(kind);if(kind==='cv'&&throwCv)throw Error('Upload rejected');return {success:true};}}}};
+ ctx.ohRun=()=>false;
  vm.runInNewContext(source.slice(start,end)+'\nthis.attach=attachPreparedDocuments;',ctx);
  return {ctx,calls};
 }

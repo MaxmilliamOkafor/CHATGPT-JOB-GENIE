@@ -44,7 +44,7 @@ if (JSDOM) {
   t('the same parser switch on another site is unticked too', dom2.window.document.getElementById('x').checked === false, 'still ticked');
   t('...but an unrelated box is left alone', dom2.window.document.getElementById('alerts').checked === true, 'unticked job alerts');
 } else console.log('  SKIP  page checks (jsdom not installed)');
-t('it is unticked before the CV goes in', /async function replace\(\{[^)]*\}\) \{\s*if \(kind === 'cv'\) \{ try \{ declineResumeParsing\(doc\); \} catch \(e\) \{\} \}/.test(read('document-attachments.js')), 'order');
+t('it is unticked before the CV goes in', /async function replace\(\{[^)]*\}\) \{\s*(?:if \(optimHireRun[^\n]+\n\s*)?if \(kind === 'cv'\) \{ try \{ declineResumeParsing\(doc\); \} catch \(e\) \{\} \}/.test(read('document-attachments.js')), 'order');
 
 // ---- the robot box
 const man = JSON.parse(read('manifest.json'));

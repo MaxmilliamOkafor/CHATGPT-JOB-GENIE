@@ -2021,6 +2021,15 @@ class ATSTailor {
             if (lc.changes.length) console.log('[ATS Tailor] last checks:', lc.changes.join('; '));
           } catch (e) { console.warn('[ATS Tailor] last checks skipped:', e && e.message); }
         }
+        // The CV for this kind of job, as the page writes it (role-cv.js,
+        // version C). The longer text stays in engineCv, so a second run
+        // starts from your full bullets again.
+        if (typeof RoleCv !== 'undefined' && g.cv) {
+          try {
+            const rc = RoleCv.finish(g.cv, { title: (this.currentJob && this.currentJob.title) || '', posting: jdText, facts: RoleCv.factsOf(p, this._ownCvText || '') });
+            if (rc.changed) { g.cv = rc.text; g.roleFamily = rc.family; }
+          } catch (e) { console.warn('[ATS Tailor] role step skipped:', e && e.message); }
+        }
       } catch (e) { console.warn('[ATS Tailor] polish failed (documents unchanged):', e && e.message); }
     }
     // NOTHING THE AD WHISPERED REACHES THE EMPLOYER (14 Dec 2026). The ad

@@ -146,7 +146,7 @@ describe("evidence-ranked letter", () => {
 
 describe("PDF template rules", () => {
   it("keeps the exact measurements and colours", () => {
-    expect(CV_TEMPLATE).toMatchObject({ pageWidth: 595, pageHeight: 842, left: 36, right: 560, nameSize: 22.5, contactSize: 9, sectionSize: 13.5, bodySize: 10.5, lineHeight: 15, bulletX: 66, skillColumns: [36, 211, 385] });
+    expect(CV_TEMPLATE).toMatchObject({ pageWidth: 595, pageHeight: 842, left: 36, right: 560, nameSize: 24, contactSize: 9.5, sectionSize: 13.5, bodySize: 10.5, lineHeight: 15, bulletX: 66, skillColumns: [36, 211, 385] });
     expect(CV_TEMPLATE.text).toEqual([0.180, 0.239, 0.314]);
     expect(LETTER_TEMPLATE).toMatchObject({ margin: 28.35, nameSize: 20, contactSize: 9.5, bodySize: 11, lineHeight: 16 });
   });

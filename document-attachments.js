@@ -211,6 +211,7 @@
   const resent = new WeakMap();
   function resendRefused(doc) {
     let n = 0;
+    if (optimHireRun(doc)) return 0;
     for (const input of deepFileInputs(doc)) {
       if (input.dataset.jgAttachOk !== '1' || input.disabled || !refused(input)) continue;
       const times = resent.get(input) || 0;
@@ -298,7 +299,19 @@
     return { success: false, message: 'Upload did not confirm the new file. Check the employer form.' };
   }
 
+  // OPTIMHIRE'S RUN KEEPS ITS OWN PAIR (31 Dec 2026, Max: "OptimHire attaches its CV and
+  // cover letter, Job Genie attaches its own, the cover letter messes up"). While an OptimHire
+  // run applies in this tab (html[data-oh-run], the time, refreshed every 3 s) its CV and
+  // letter belong together: Job Genie neither replaces, removes nor adds a file there.
+  function optimHireRun(doc) {
+    const fresh = (d) => { try { const t = Number(d.documentElement.getAttribute('data-oh-run')) || 0; return t > 0 && Date.now() - t < 10000; } catch (e) { return false; } };
+    if (fresh(doc || document)) return true;
+    try { return window.top !== window.self && fresh(window.top.document); } catch (e) { return false; }
+  }
+  const OH_SAYS = 'OptimHire is applying here with its own CV and cover letter';
+
   async function replace({ doc, file, alternatives, matches, kind, timeout = 2500 }) {
+    if (optimHireRun(doc)) return { success: false, optimhire: true, message: OH_SAYS + '.' };
     if (kind === 'cv') { try { declineResumeParsing(doc); } catch (e) {} }
     const find = () => deepFileInputs(doc).filter((el) => !isForeignUi(el))
       .filter((el) => (shadowHost(el) ? outerKind(el) === kind : matches(el)));
@@ -475,6 +488,6 @@
     }
     return last || { success: false, message: 'Upload did not confirm the new file. Check the employer form.' };
   }
-  global.JobGenieAttachments = { replace, refused, resendRefused, deepFileInputs, outerKind, declineResumeParsing, isForeignUi, sameFile, fieldScope, accepts, removalControl, pickTarget, chooseFile };
+  global.JobGenieAttachments = { replace, optimHireRun, refused, resendRefused, deepFileInputs, outerKind, declineResumeParsing, isForeignUi, sameFile, fieldScope, accepts, removalControl, pickTarget, chooseFile };
   if (typeof module !== 'undefined') module.exports = global.JobGenieAttachments;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -30,11 +30,12 @@ for (const [title, place, move] of [
   ['Senior Management & Technology Consultant - Polizei / Bundeswehr', 'Munich, Germany', 'Relocating to Munich, Germany'],
   ['Data Engineer', 'San Francisco, California, United States', 'Relocating to San Francisco, US'],
   ['Solutions Architect', 'Dublin, Ireland', '']]) {
-  test('three lines, full width, the city: ' + title + ' / ' + place, () => {
+  test('four centred lines, the city: ' + title + ' / ' + place, () => {
     const r = rows(make(title, place));
-    assert.equal(r.length, 3, JSON.stringify(r.map((x) => x.map((y) => y.t))));
-    assert.deepEqual(r[1].map((o) => o.t), [title, 'Dublin, Ireland'].concat(move || []));
-    assert.equal(r[2].length, 5);
+    assert.equal(r.length, 4, JSON.stringify(r.map((x) => x.map((y) => y.t))));
+    const words = (row) => row.map((o) => o.t).filter((t) => t !== ' | ');
+    assert.deepEqual(words(r[1]).concat(words(r[2]).slice(0, -2)), [title, 'Dublin, Ireland'].concat(move || []));
+    assert.equal(words(r[3]).length, 3);
     for (const row of r) for (const o of row) assert.ok(o.x >= 35.5 && o.x + A.width(o.t, o.s, false) <= 560.5, o.t + ' stays on the page');
   });
 }

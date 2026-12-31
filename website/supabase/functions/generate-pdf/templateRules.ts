@@ -5,8 +5,8 @@ export const CV_TEMPLATE = {
   pageHeight: 842,
   left: 36,
   right: 560,
-  nameSize: 22.5,
-  contactSize: 9,
+  nameSize: 24,
+  contactSize: 9.5,
   sectionSize: 13.5,
   bodySize: 10.5,
   lineHeight: 15,
@@ -54,7 +54,7 @@ export const LETTER_TEMPLATE = {
   contactSize: 9.5,
   bodySize: 11,
   lineHeight: 16,
-  nameColour: [0.102, 0.239, 0.400] as const,
+  nameColour: [0.200, 0.200, 0.200] as const,
   contactColour: [0.333, 0.333, 0.333] as const,
   bodyColour: [0.200, 0.200, 0.200] as const,
   ruleColour: [0.867, 0.867, 0.867] as const,
@@ -132,6 +132,8 @@ export function isCvSectionHeader(line: string, headers: string[]): boolean {
   const trimmed = String(line || "").trim();
   const upper = trimmed.toUpperCase().replace(/[:\s]+$/, "");
   if (headers.includes(upper)) return true;
+  // A bullet is never a heading ("- Investigative Skills", 31 Dec 2026).
+  if (/^[-•*▪]\s/.test(trimmed)) return false;
   if (/[,;]/.test(trimmed) || /:\s*\S/.test(trimmed) || trimmed.split(/\s+/).length > 5) return false;
   return headers.some((h) => upper.startsWith(h) || upper.endsWith(h));
 }

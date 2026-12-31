@@ -22,20 +22,22 @@ const rows = (cv) => {
 };
 const near = (a, b, say) => assert.ok(Math.abs(a - b) < 0.6, say + ': ' + a + ' for ' + b);
 let YS = null;
+// Max's own header since 31 Dec 2026: the name in small capitals, the job title,
+// then two contact lines, every line centred.
 const same = (cv, say) => {
   const { ys, r, head } = rows(cv);
-  assert.equal(r.length, 3, say + ' three lines: ' + JSON.stringify(r.map((x) => x.map((y) => y.t))));
+  assert.equal(r.length, 4, say + ' four lines: ' + JSON.stringify(r.map((x) => x.map((y) => y.t))));
   YS = YS || ys.concat(head).join();
   assert.equal(ys.concat(head).join(), YS, say + ' same heights');
-  assert.deepEqual(r[0].map((o) => [o.t, o.s]), [['Maxmilliam Okafor', 22.5]], say);
-  near((r[0][0].x + r[0][0].end) / 2, 595.92 / 2, say + ' name centred');
-  near(r[1][0].x, L, say + ' title at the left margin'); assert.equal(r[1][0].s, 11, say);
-  assert.equal(r[1][1].t, 'Dublin, Ireland', say); assert.equal(r[1][1].s, 9, say);
-  near(r[1][r[1].length - 1].end, RIGHT, say + ' place at the right margin');
-  assert.ok(r[1][0].end + 10 < r[1][1].x, say + ' title clear of the place');
-  assert.deepEqual(r[2].map((o) => o.t), REACH, say);
-  near(r[2][0].x, L, say + ' phone at the left margin'); near(r[2][4].end, RIGHT, say + ' website at the right margin');
-  return r;
+  assert.deepEqual(r[0].map((o) => o.t), ['M', 'AXMILLIAM', 'O', 'KAFOR'], say);
+  assert.deepEqual(r[0].map((o) => o.s), [24, 19.2, 24, 19.2], say);
+  r.forEach((row, n) => { near((row[0].x + row[row.length - 1].end) / 2, 595.92 / 2, say + ' line ' + n + ' centred'); assert.ok(row[0].x >= L - 0.6 && row[row.length - 1].end <= RIGHT + 0.6, say + ' inside the margins'); });
+  assert.equal(r[1].length, 1, say); assert.equal(r[1][0].s, 11, say);
+  const words = (row) => row.map((o) => o.t).filter((t) => t !== ' | ');
+  assert.equal(words(r[2])[0], 'Dublin, Ireland', say);
+  assert.deepEqual(words(r[2]).slice(-2), REACH.slice(0, 2), say);
+  assert.deepEqual(words(r[3]), REACH.slice(2), say);
+  return [r[0], r[1].concat(r[2].filter((o) => o.t !== ' | ').slice(0, -2)), r[3]];
 };
 const TITLES = ['Major Account Manager', 'Analyst', 'Stage - Data Engineer F/M', 'Senior Consultant (m/w/d)', 'Account Manager, Neurovascular', 'Product Owner | Payments', 'Ingénieur Données & IA',
   'Senior Staff Machine Learning Engineer, Ranking and Discovery Platform, Growth and Monetisation', 'Senior Management & Technology Consultant - Polizei / Bundeswehr', 'Technischerprojektleiterinformationssicherheitsmanagementsystemeundnochvielmehralsdasnurzumtesten', 'Customer Success', 'GRC'];
@@ -62,7 +64,7 @@ test('the title is the ad\'s, whole parts only; a long move is short', () => {
   const head = (t, m) => same(['Maxmilliam Okafor', t, ['Dublin, Ireland'].concat(m || [], REACH).join('  |  '), '', body].join('\n'), t)[1].map((o) => o.t);
   assert.deepEqual(head('Major Account Manager'), ['Major Account Manager', 'Dublin, Ireland']);
   assert.deepEqual(head('Stage - Data Engineer F/M'), ['Stage - Data Engineer', 'Dublin, Ireland']);
-  assert.deepEqual(head('Senior Staff Machine Learning Engineer, Ranking and Discovery Platform, Growth and Monetisation', 'Relocating to San Francisco, US'), ['Senior Staff Machine Learning Engineer', 'Dublin, Ireland', 'Relocating to San Francisco, US']);
+  assert.deepEqual(head('Senior Staff Machine Learning Engineer, Ranking and Discovery Platform, Growth and Monetisation', 'Relocating to San Francisco, US'), ['Senior Staff Machine Learning Engineer, Ranking and Discovery Platform, Growth and Monetisation', 'Dublin, Ireland', 'Relocating to San Francisco, US']);
   assert.deepEqual(head('Analyst', 'Relocating to North Rhine-Westphalia, Germany (EU citizen)'), ['Analyst', 'Dublin, Ireland', 'Relocating to Germany']);
 });
 test('no title: the role held now; no profile: nothing is made up', () => {
