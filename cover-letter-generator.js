@@ -618,35 +618,41 @@
 
       if (!Array.isArray(experience) || experience.length === 0) return '';
 
-      const currentYear = new Date().getFullYear();
+      const now = new Date();
       const spans = [];
       for (const job of experience) {
         // Every shape the profile is stored in, not just `dates`.
         const text = [job.dates, job.startDate, job.start_date,
           job.endDate, job.end_date].filter(Boolean).join(' ');
         if (!text) continue;
-        const years = String(text).match(/\b(?:19|20)\d{2}\b/g);
-        if (!years || !years.length) continue;
-        const startYear = parseInt(years[0], 10);
         // A role recorded with a single year is one year, not "everything
         // since then" -- that turned a one-year role in 2019 into seven.
-        const endYear = /present|current|now|ongoing/i.test(text)
-          ? currentYear
-          : parseInt(years[years.length - 1], 10);
-        if (isNaN(startYear) || isNaN(endYear) || endYear < startYear) continue;
-        spans.push([startYear, endYear]);
+        const ongoing = /present|current|now|ongoing/i.test(text);
+        // In months: a year is counted when twelve months have passed, not when the calendar turns (1 Jan 2027: a career begun in August 2017 read "10+ years").
+        const at = []; const dre = /(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+|(\d{1,2})\/)?\b((?:19|20)\d{2})\b(?:-(\d{2})(?![\d]))?/gi; let dm;
+        while ((dm = dre.exec(text))) {
+          const mo = dm[1] ? 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(dm[1].toLowerCase()) / 3 : dm[2] ? +dm[2] - 1 : dm[4] ? +dm[4] - 1 : -1;
+          at.push({ m: +dm[3] * 12 + Math.min(11, Math.max(0, mo)), known: mo >= 0 });
+        }
+        if (!at.length) continue;
+        const start = at[0].m, last = at[at.length - 1];
+        // The month a job ended in was worked; a bare year stays the year.
+        const end = ongoing ? now.getFullYear() * 12 + now.getMonth() : last.m + (last.known ? 1 : 0);
+        if (end < start) continue;
+        spans.push([start, end]);
       }
       if (!spans.length) return '';
 
       // Merge overlaps instead of summing. A contract held alongside a
       // full-time role is not two separate careers.
       spans.sort((a, b) => a[0] - b[0]);
-      let totalYears = 0, cursor = -Infinity;
+      let months = 0, cursor = -Infinity;
       for (const [s, e] of spans) {
         const from = Math.max(s, cursor);
-        if (e > from) { totalYears += e - from; cursor = e; }
+        if (e > from) { months += e - from; cursor = e; }
         else if (e > cursor) cursor = e;
       }
+      const totalYears = Math.floor(months / 12);
 
       if (totalYears <= 0) return '';
       if (totalYears >= 10) return '10+';

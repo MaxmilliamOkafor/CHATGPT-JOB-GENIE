@@ -34,8 +34,10 @@
   // number the ATS gives it.
   function movedOn(entry, url) {
     const Q = root.BulkQueue;
-    if (!Q || !Q.anotherPosting || !entry.url) return false;
     const h = hostOf(url);
+    // LazyApply's tab: another site is the next job, which makes its own CV.
+    if (entry.lazy && entry.host && siteOf(h) !== siteOf(entry.host)) return true;
+    if (!Q || !Q.anotherPosting || !entry.url) return false;
     const near = siteOf(h) === siteOf(entry.host) || (ATS_HOST.test(h) && ATS_HOST.test(entry.host));
     return near && Q.anotherPosting(entry.url, url);
   }
@@ -167,6 +169,30 @@
   function keepAttached(cfg) {
     const A = window.JobGenieAttachments;
     if (!A || !cfg || !cfg.docs) return { kept: false };
+    // ONLY ON THE JOB IT WENT INTO (IRIS, 31 Dec 2026). Put back "for two
+    // minutes" without a look at the page: LazyApply had moved the tab on to
+    // the next job, whose empty Resume box got the last job's CV, and it was
+    // sent. The page must still be the one the file was attached on.
+    const jobOf = (href) => {
+      try {
+        const u = new URL(href);
+        const q = u.searchParams.get('gh_jid') || u.searchParams.get('jobId') || u.searchParams.get('jobid') || u.searchParams.get('currentJobId');
+        if (q) return q.toLowerCase();
+        const m = u.pathname.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i) || u.pathname.match(/_((?:J?R|REQ)[-_]?\d{3,})(?=$|[/?#])/i)
+          || u.pathname.match(/\/j\/([a-z0-9]{8,12})(?=$|\/)/i) || u.pathname.match(/\/p\/([0-9a-f]{10,})(?=$|[/-])/i) || u.pathname.match(/\/o\/([a-z0-9-]{4,})(?=$|\/)/i)
+          || u.pathname.match(/\/(\d{5,})(?=$|[/?#-])/);
+        return m ? (m[1] || m[0]).toLowerCase() : '';
+      } catch (e) { return ''; }
+    };
+    const hostIn = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; } };
+    const anotherJob = () => {
+      if (!cfg.page) return false;
+      let top = true; try { top = window.top === window; } catch (e) { top = false; }
+      if (top) { const a = jobOf(cfg.page), b = jobOf(location.href); return hostIn(cfg.page) !== location.hostname.toLowerCase() || !!(a && b && a !== b); }
+      const up = location.ancestorOrigins; const around = up && up.length ? hostIn(up[up.length - 1]) : '';
+      return !!around && around !== hostIn(cfg.page);
+    };
+    if (anotherJob()) return { kept: false, anotherJob: true };
     const K = window.__jgKeepAttached || (window.__jgKeepAttached = { docs: {}, tries: {}, timer: null, until: 0 });
     Object.assign(K.docs, cfg.docs);
     K.until = Date.now() + (cfg.ms || 120000);
@@ -202,7 +228,7 @@
     let busy = false;
     const tick = async () => {
       if (busy) return;
-      if (Date.now() > K.until) { clearInterval(K.timer); K.timer = null; return; }
+      if (Date.now() > K.until || anotherJob()) { clearInterval(K.timer); K.timer = null; K.docs = {}; return; }
       busy = true;
       try {
         const inputs = Array.from(document.querySelectorAll('input[type="file"]')).filter((el) => !(A.isForeignUi && A.isForeignUi(el)));
@@ -282,7 +308,12 @@
     if (!tabId || !entry || !entry.docs || !Object.keys(entry.docs).length) return { armed: false };
     const map = await all();
     for (const k of Object.keys(map)) if (Date.now() - (map[k].at || 0) > TTL) delete map[k];
-    map[tabId] = { at: Date.now(), host: hostOf(entry.url), url: entry.url || '', docs: entry.docs, done: {} };
+    let lazy = false;
+    try {
+      const r = await chrome.scripting.executeScript({ target: { tabId: Number(tabId), frameIds: [0] }, func: () => Date.now() - Number(document.documentElement.getAttribute('data-lazyapply-run') || 0) < 70000 });
+      lazy = !!(r && r[0] && r[0].result);
+    } catch (e) {}
+    map[tabId] = { at: Date.now(), host: hostOf(entry.url), url: entry.url || '', docs: entry.docs, done: {}, lazy };
     await save(map);
     return { armed: true };
   }

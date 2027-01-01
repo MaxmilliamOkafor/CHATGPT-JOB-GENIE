@@ -35,11 +35,11 @@ for (const cs of manifest.content_scripts) {
 }
 
 // ---- every supported platform must pass the gate ---------------------
-// Lever and Ashby are the proof: both had selectors, registration and
+// Lever and Ashby were the proof: both had selectors, registration and
 // detection, and were absent from the gate's own list with a comment
 // saying they were excluded on purpose.
 const HOSTS = {
-  greenhouse:'boards.greenhouse.io', workday:'acme.wd1.myworkdayjobs.com',
+  ashby:'jobs.ashbyhq.com', greenhouse:'boards.greenhouse.io', workday:'acme.wd1.myworkdayjobs.com',
   smartrecruiters:'jobs.smartrecruiters.com', workable:'apply.workable.com', icims:'careers.icims.com', taleo:'acme.taleo.net', teamtailor:'acme.teamtailor.com',
   bamboohr:'acme.bamboohr.com', recruitee:'acme.recruitee.com', jazzhr:'acme.applytojob.com',
   jobvite:'jobs.jobvite.com', successfactors:'career5.successfactors.eu', personio:'acme.jobs.personio.de',
@@ -73,7 +73,7 @@ t('the stale exclusion note is gone', !/EXCLUDES Lever and Ashby/.test(contentJs
 
 // ---- and the excluded four must still not be ------------------------
 for (const host of ['www.indeed.com','www.glassdoor.com','wellfound.com','otta.com',
-                    'jobs.lever.co','jobs.ashbyhq.com','ats.rippling.com','acme.rippling-ats.com']) {
+                    'jobs.lever.co','ats.rippling.com','acme.rippling-ats.com']) {
   t(host + ' is not treated as a supported ATS', AP.detect(host,'https://'+host+'/x')==='' , AP.detect(host,''));
 }
 
@@ -176,7 +176,7 @@ t('and the heavy engine stays denylisted on linkedin.com',
 // Excluded platforms must have nothing injected at all -- not the engine,
 // not the helpers. Loading scripts on a site the user excluded is the
 // thing the exclusion was asked for.
-for (const url of ['https://jobs.lever.co/acme/abc', 'https://jobs.ashbyhq.com/acme/abc',
+for (const url of ['https://jobs.lever.co/acme/abc',
                    'https://ats.rippling.com/acme/jobs/abc', 'https://www.indeed.com/viewjob?jk=abc',
                    'https://www.glassdoor.com/job-listing/pm-JV_1.htm', 'https://wellfound.com/jobs/1',
                    'https://otta.com/jobs/1']) {

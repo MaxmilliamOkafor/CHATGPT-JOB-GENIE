@@ -71,12 +71,29 @@
 (function (global) {
   'use strict';
 
-  // Excluded at the user's request and deliberately absent: Lever, Ashby,
+  // Excluded at the user's request and deliberately absent: Lever,
   // Rippling, Indeed, Glassdoor, Wellfound and Otta. Absence here is what
   // excludes them -- detection, the recognition gate, contact harvesting
   // and requisition-ID parsing all read this map, so removing an entry
   // removes the platform everywhere at once.
+  // Ashby was on that list (7 Dec 2026) and is back at his request (1 Jan
+  // 2027): 242 Ashby jobs in one LazyApply run went out with the general CV.
   const PLATFORMS = {
+    ashby: {
+      label: 'Ashby',
+      host: ['jobs.ashbyhq.com'],
+      // Measured on jobs.ashbyhq.com, 1 Jan 2027. The ad's JobPosting data is
+      // on the form page (/application) as well as on the ad.
+      title: ['h1.ashby-job-posting-heading', 'h1'],
+      // The employer's name is only the logo's text; the JobPosting data has it.
+      company: ['.ashby-job-posting-header [class*="navLogo"]'],
+      location: ['.ashby-job-posting-left-pane > div:first-child p'],
+      description: ['.ashby-job-posting-description', '[class*="ashby-job-posting-description"]'],
+      jobId: /ashbyhq\.com\/[^/]+\/([0-9a-f]{8}-[0-9a-f-]{27})/i,
+      apply: ['a[href$="/application"]', 'button[type="submit"]'],
+      // "Autofill from resume" reads the CV and empties what was typed.
+      autofill: { mode: 'exists-untested', verified: false, note: 'Never used: it clears the boxes already filled.' },
+    },
     greenhouse: {
       label: 'Greenhouse',
       host: ['greenhouse.io'],

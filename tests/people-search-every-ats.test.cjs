@@ -43,7 +43,7 @@ if (!LPS || !CE) { console.log('  FAIL  modules did not load'); process.exit(1);
 
 // A representative host per platform, in the shape those hosts really take.
 const HOST = {
-  greenhouse: 'job-boards.greenhouse.io', workday: 'acme.wd1.myworkdayjobs.com',
+  ashby: 'jobs.ashbyhq.com', greenhouse: 'job-boards.greenhouse.io', workday: 'acme.wd1.myworkdayjobs.com',
   smartrecruiters: 'jobs.smartrecruiters.com', workable: 'apply.workable.com',
   icims: 'careers-acme.icims.com', taleo: 'acme.taleo.net',
   teamtailor: 'acme.teamtailor.com', bamboohr: 'acme.bamboohr.com',

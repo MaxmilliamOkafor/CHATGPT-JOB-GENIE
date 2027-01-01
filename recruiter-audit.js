@@ -5303,7 +5303,7 @@
     // that role's title: the summary prefers recent work in a related role.
     const roleOf = new Map();
     let role = -1, roleTitle = '';
-    let inExp = false, ongoing = false, pending = '';
+    let inExp = false, ongoing = false, pending = '', firstMonth = Infinity;
     for (const raw of lines) {
       const l = raw.trim();
       if (_EXP_HEAD.test(l)) { inExp = true; continue; }
@@ -5326,6 +5326,8 @@
         role++;
         roleTitle = _TITLE_WORD.test(l.split(_DATE_START)[0]) ? l.split(_DATE_START)[0].replace(/[\s|,]+$/, '').trim() : '';
         for (const y of found) years.push(parseInt(y, 10));
+        const fd = /(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+|(\d{1,2})\/)?\b((?:19|20)\d{2})\b/i.exec(l);
+        if (fd) firstMonth = Math.min(firstMonth, +fd[3] * 12 + (fd[1] ? 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(fd[1].toLowerCase()) / 3 : fd[2] ? +fd[2] - 1 : 0));
         if (/present|current/i.test(l)) ongoing = true;
         // "Meta January 2023 - Present" -- the employer is whatever sits
         // in front of the first month or year. A line that STARTS with
@@ -5363,8 +5365,9 @@
     let span = 0;
     if (years.length) {
       const from = Math.min.apply(null, years);
-      const to = ongoing ? new Date().getFullYear() : Math.max.apply(null, years);
-      span = Math.max(0, to - from);
+      const today = new Date();
+      // Still working: in whole years since the first month, not calendar years.
+      span = Math.max(0, ongoing ? Math.floor((today.getFullYear() * 12 + today.getMonth() - firstMonth) / 12) : Math.max.apply(null, years) - from);
     }
     return { titles, companies, years: span, achievements, roleOf };
   }

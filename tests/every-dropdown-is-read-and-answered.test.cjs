@@ -13,6 +13,9 @@
 // alone, and an option saying the opposite ("not", "require") is never
 // taken for a yes. Checked end to end in real Chromium on a native
 // select, a click-to-open listbox, radio buttons and a typeahead.
+// A career begun in January 2019 is read on a fixed day: on 1 Jan 2027 it became 8 years.
+const RealDate = Date, NOW = Date.UTC(2026, 11, 20);
+global.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(NOW); } static now() { return NOW; } };
 let PASS = 0, FAIL = 0;
 const t = (n, c, x) => { c ? PASS++ : FAIL++; console.log((c ? '  PASS  ' : '  FAIL  ') + n + (c ? '' : '\n           >> ' + x)); };
 

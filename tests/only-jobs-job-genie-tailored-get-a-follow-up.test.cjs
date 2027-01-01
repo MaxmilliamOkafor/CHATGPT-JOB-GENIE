@@ -17,12 +17,12 @@ const gh = { url: 'https://job-boards.greenhouse.io/alarmcom/jobs/8822832002', t
 app.generatedDocuments = docs;
 t('a job it tailored on Greenhouse: yes', app.followupNotOurs(gh) === '');
 global.window = global.window || {};
-const leverAshby = ['https://jobs.lever.co/acme/1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d', 'https://jobs.ashbyhq.com/acme/0f1e2d3c-4b5a-6789-abcd-ef0123456789', 'https://ats.rippling.com/acme/jobs/0f1e2d3c'];
+const leverAshby = ['https://jobs.lever.co/acme/1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d', 'https://ats.rippling.com/acme/jobs/0f1e2d3c'];
 for (const u of leverAshby) t('not tailored on the page there: ' + u, /not on a job site/.test(app.followupNotOurs({ url: u })));
 app._appliedByRunner = true;
 for (const u of leverAshby) t('but applied to by Bulk Apply or Apply for me: ' + u, app.followupNotOurs({ url: u }) === '');
 app._appliedByRunner = false;
-for (const u of ['https://acme.wd5.myworkdayjobs.com/en-US/External/job/Dublin/Risk_R12345', 'https://careers-acme.icims.com/jobs/12345/risk/job', 'https://stripe.com/jobs/listing/risk/5678901'])
+for (const u of ['https://jobs.ashbyhq.com/acme/0f1e2d3c-4b5a-6789-abcd-ef0123456789', 'https://acme.wd5.myworkdayjobs.com/en-US/External/job/Dublin/Risk_R12345', 'https://careers-acme.icims.com/jobs/12345/risk/job', 'https://stripe.com/jobs/listing/risk/5678901'])
   t('supported: ' + u, app.followupNotOurs({ url: u }) === '');
 for (const u of ['https://www.bbc.co.uk/news', 'https://www.amazon.com/dp/B00X', 'https://evil-lever.co.example.com/jobs/1'])
   t('not a supported job site: ' + u, /not on a job site Job Genie supports/.test(app.followupNotOurs({ url: u })));

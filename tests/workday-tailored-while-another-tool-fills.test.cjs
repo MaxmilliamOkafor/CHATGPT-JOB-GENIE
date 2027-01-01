@@ -42,7 +42,7 @@ function runner(search, opts = {}) {
     assert(a > 0 && b > a);
   });
   await check('a trigger with the popup closed opens the runner for that tab', () => {
-    assert(/Popup not open, stored pending trigger[\s\S]{0,400}openTailorRunner\(sender\.tab\.id, !!message\.adPage\)/.test(bg));
+    assert(/Popup not open, stored pending trigger[\s\S]{0,1600}openTailorRunner\(sender\.tab\.id, !!message\.adPage, note\)/.test(bg));
   });
   await check('the runner opens only while another tool fills the tab or for a Workday ad in front, once per tab, never on a Bulk Apply tab', () => {
     const fn = bg.slice(bg.indexOf('async function openTailorRunner'), bg.indexOf('// Main auto-trigger handler'));

@@ -1498,7 +1498,10 @@ class ATSTailor {
   async _keepWorkdayDocs() {
     const say = (ok, why) => { try { jgLog(ok ? 'info' : 'warn', 'workday_docs', why); } catch (e) {} return ok; };
     try {
-      const url = this._jobTabUrl || this.currentJob?.url || '';
+      // The job they were made for. The tab may be on Workday's sign-in page
+      // by now ("/login?redirect=..."), which names no job: nothing was kept.
+      const named = [this.currentJob?.url, this._jobTabUrl].filter((u) => u && window.JobKey && window.JobKey.workdayJobKey && window.JobKey.workdayJobKey(u));
+      const url = named[0] || '';
       if (!url || !window.JobKey || !window.JobKey.saveWorkdayDocs || !window.JobKey.workdayJobKey(url)) return false;
       const g = this.generatedDocuments || {};
       const files = [];
@@ -2146,6 +2149,7 @@ class ATSTailor {
         // popup shows that job's files, not the ones it held.
         if (docs && docs.cv && this._docsForUrl !== undefined && !isIt(this._docsForUrl)) {
           this.generatedDocuments = { ...docs };
+          this._madeHere = null;
           this._docsForUrl = last.url;
           this._preparedSig = (docs.cv || '') + '\u0000' + (docs.coverLetter || '');
         }
@@ -2220,6 +2224,20 @@ class ATSTailor {
     const result = await new Promise(resolve => {
       chrome.storage.local.get(['pending_extract_apply'], resolve);
     });
+    // A runner reads the note of its own tab. With three tabs asking, the
+    // shared note named whichever asked last.
+    const runnerTab = window.JG_TAILOR_RUNNER && window.JG_TAILOR_RUNNER.tabId;
+    if (runnerTab) {
+      const k = 'jg_tailor_note_' + runnerTab, own = (await chrome.storage.local.get([k]))[k];
+      const shared = result.pending_extract_apply;
+      if (own) {
+        await chrome.storage.local.remove([k]);
+        // The popup opened meanwhile never starts this one again.
+        if (shared && shared.tabId === runnerTab) await chrome.storage.local.remove(['pending_extract_apply']);
+        // Opening a page takes longer with several jobs running at once.
+        result.pending_extract_apply = { ...own, timestamp: Date.now() - (own.timestamp || 0) < 120000 ? Date.now() : 0 };
+      } else if (shared && shared.tabId && shared.tabId !== runnerTab) return;
+    }
 
     if (result.pending_extract_apply?.triggeredFromAutomation) {
       const pendingTrigger = result.pending_extract_apply;
@@ -3539,14 +3557,14 @@ class ATSTailor {
 
   /**
    * A job site Job Genie tailors on: a known ATS, or a careers site its
-   * page script runs on. Lever, Ashby and Rippling only with
+   * page script runs on. Lever and Rippling only with
    * { applying: true }: Apply for me and Bulk Apply fill and submit there.
    */
   supportedJobSite(url, opts) {
     let u;
     try { u = new URL(String(url)); } catch (e) { return false; }
     try { if (typeof ATSPlatforms !== 'undefined' && ATSPlatforms.detect(u.hostname, u.href)) return true; } catch (e) {}
-    if (/(?:^|\.)(?:lever\.co|ashbyhq\.com|rippling\.com|rippling-ats\.com)$/i.test(u.hostname)) return !!(opts && opts.applying);
+    if (/(?:^|\.)(?:lever\.co|rippling\.com|rippling-ats\.com)$/i.test(u.hostname)) return !!(opts && opts.applying);
     try {
       const m = chrome.runtime.getManifest();
       const pats = (m.content_scripts || []).filter((c) => (c.js || []).indexOf('content.js') !== -1).flatMap((c) => c.matches || []);
@@ -10651,8 +10669,9 @@ class ATSTailor {
         // there reads as overqualified, and no wording changes that honestly.
         try {
           const exp = [].concat(prof.professional_experience || prof.professionalExperience || prof.work_experience || []);
-          const starts = exp.map((e) => String((e && (e.start_date || e.startDate || e.dates || e.start)) || '').match(/(19|20)\d\d/)).filter(Boolean).map((m) => Number(m[0]));
-          const years = starts.length ? new Date().getFullYear() - Math.min.apply(null, starts) : 0;
+          const starts = exp.map((e) => String((e && (e.start_date || e.startDate || e.dates || e.start)) || '').match(/((?:19|20)\d\d)(?:-(\d\d)(?!\d))?/)).filter(Boolean).map((m) => Number(m[1]) * 12 + (m[2] ? Number(m[2]) - 1 : 0));
+          const today = new Date();
+          const years = starts.length ? Math.floor((today.getFullYear() * 12 + today.getMonth() - Math.min.apply(null, starts)) / 12) : 0;
           if (years >= 5 && /\b(?:desktop support|help ?desk|service desk (?:analyst|agent|technician)|it support (?:analyst|technician|specialist)|support technician|(?:1st|2nd|first|second)[- ]line support)\b/i.test(this.currentJob.title || '')) {
             notes.push('this is an entry-level support role and your ' + years + ' years of experience read as overqualified for it, so the CV is tailored to your real work, not to support experience you do not have');
           }
@@ -12011,6 +12030,7 @@ class ATSTailor {
       // Three changes: the permission is now declared, the write is
       // guarded, and a quota failure drops the PDF blobs (which are not
       // the attached format) and retries rather than losing the run.
+      this._madeHere = { url: runJob.url || '', title: runJob.title || '', at: Date.now() };
       await this._setStorageOrTrim({
         // PDF ONLY (Max, 14 Dec 2026): the PDFs are the attached files.
         cvPDF: this.generatedDocuments.cvPdf,
@@ -12035,6 +12055,10 @@ class ATSTailor {
       this.addToHistory(this.currentJob).then(() => this.updateHistoryUI()).catch(() => {});
       console.log('[ATS Tailor] Stored CV + cover letter in chrome.storage (attached as PDF)');
       
+      // WORKDAY: kept for the upload step BEFORE the page is told the files are
+      // ready. Kept a moment after, Save and Continue went through without them.
+      if (!this._autoRunStopped) await this._keepWorkdayDocs();
+
       // Auto-attach BOTH CV and Cover Letter to the page -- unless this
       // was an automatic run and the switch went off while it worked.
       try {
@@ -14099,7 +14123,7 @@ class ATSTailor {
     if (!tabId) return;
     try {
       await chrome.scripting.executeScript({ target: { tabId }, func: () => {
-        window.__jgPopupBusy = 0;
+        window.__jgPopupBusy = 0; window.__jgTailorDoneAt = Date.now();
         if (window.JGLazy) window.JGLazy.working(false);
       } });
     } catch (e) {}
@@ -14112,7 +14136,9 @@ class ATSTailor {
   async _docsForAnotherJob(tabUrl) {
     try {
       const st = await chrome.storage.local.get(['jg_last_tailored_for']);
-      const f = st.jg_last_tailored_for || {};
+      // Made by this very page: what another tab finished since (the note is
+      // shared) says nothing about the files held here.
+      const f = this._madeHere || st.jg_last_tailored_for || {};
       const a = String(f.url || ''), b = String(tabUrl || '');
       if (!a || !b) return '';
       const Q = window.BulkQueue;
@@ -14146,6 +14172,8 @@ class ATSTailor {
         // The tab the job was tailored in, when it is still open.
         let tab = null;
         if (this._jobTabId) { try { tab = await chrome.tabs.get(this._jobTabId); } catch (e) { tab = null; } }
+        // A job tab that was closed is not replaced by whatever is in front.
+        if (!tab && this._jobTabId && window.JG_TAILOR_RUNNER) return { success: false, movedOn: true, message: 'Not attached: the job\'s tab was closed.' };
         if (!tab) [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
         if (!tab?.id) throw new Error('No active application tab');
         // That tab is on another job by now (LazyApply moved it on, or you
@@ -14179,13 +14207,15 @@ class ATSTailor {
         // What did attach stays attached: another tool taking a file off
         // again (Greenhouse's "Enter manually") gets it put back.
         const kept = {};
-        if (cv?.success && pdfCv) kept.cv = asFile(pdfCv);
-        if (cover?.success && pdfCover) kept.cover = asFile(pdfCover);
+        // (Not on a Workday form LazyApply fills: its upload step has its own watch,
+        // and the CV went in twice.)
+        if (cv?.success && !cv.deferred && pdfCv) kept.cv = asFile(pdfCv);
+        if (cover?.success && !cover.deferred && pdfCover) kept.cover = asFile(pdfCover);
         if (Object.keys(kept).length && window.PendingAttach && window.PendingAttach.keepAttached) {
           try {
             const five = () => new Promise((r) => setTimeout(r, 5000));
             await Promise.race([chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ['document-attachments.js'] }), five()]);
-            await Promise.race([chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: window.PendingAttach.keepAttached, args: [{ docs: kept, ms: 120000 }] }), five()]);
+            await Promise.race([chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: window.PendingAttach.keepAttached, args: [{ docs: kept, ms: 120000, page: tab.url || '' }] }), five()]);
           } catch (e) {}
         }
         let armed = false;

@@ -4,7 +4,8 @@
 // The list is AI Apply's own: the ATS behind each application it sent for
 // Max (23 systems), each with a real job link it applied to. Every one is
 // recognised, gets the page script, and counts as an application site.
-// Lever and Ashby stay Apply-for-me / Bulk Apply only (Max's setting).
+// Lever stays Apply-for-me / Bulk Apply only (Max's setting). Ashby is tailored
+// on the page since 1 Jan 2027, at his request.
 let PASS = 0, FAIL = 0;
 const t = (n, c, x) => { c ? PASS++ : FAIL++; console.log((c ? '  PASS  ' : '  FAIL  ') + n + (c ? '' : '\n           >> ' + x)); };
 const fs = require('fs'); const path = require('path');
@@ -15,6 +16,7 @@ require(path.join(DIR, 'ats-platforms.js'));
 const A = global.ATSPlatforms;
 
 const SITES = [
+  ['ashby', 'https://jobs.ashbyhq.com/doit/f4296e0a-6686-4e5f-97d8-5090a3744963'],
   ['greenhouse', 'https://job-boards.greenhouse.io/microblink/jobs/5294493007'],
   ['workday', 'https://sprinklr.wd1.myworkdayjobs.com/careers/job/Ireland---Dublin/Lead-Cloud-Engineer_113359-JOB-3'],
   ['bamboohr', 'https://claravine.bamboohr.com/careers/181'],
@@ -46,7 +48,7 @@ const covered = (url) => pageMatches.some((p) => {
   return hostOk && new RegExp('^' + m[3].replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$').test(u.pathname + u.search);
 });
 for (const [want, url] of SITES) t('page script loads on ' + want, covered(url), url);
-t('Lever and Ashby still get no page script', !pageMatches.some((p) => /lever\.co|ashbyhq\.com/.test(p)), 'injected');
+t('Lever still gets no page script', !pageMatches.some((p) => /lever\.co/.test(p)), 'injected');
 
 const ctl = read('autofill-controller.js');
 const dom = /const ATS_DOMAINS = \[([\s\S]*?)\];/.exec(ctl)[1].match(/'([^']+)'/g).map((s) => s.slice(1, -1));

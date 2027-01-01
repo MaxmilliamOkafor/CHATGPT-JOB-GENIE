@@ -117,10 +117,10 @@ console.log('VANTA: A LONG AD STILL TAILORS');
 
 console.log('THE PAGE ROUTE ENDS WITH THE SAME CHECKS');
 {
-  // Lever and Ashby stay off the page script, as Max asked (7 Dec 2026).
+  // Lever stays off the page script, as Max asked (7 Dec 2026). Ashby is back (1 Jan 2027).
   const m = JSON.parse(fs.readFileSync(path.join(DIR, 'manifest.json'), 'utf8'));
   const main = m.content_scripts.find((cs) => cs.js.includes('content.js'));
-  t('  Lever and Ashby stay off the page script, as asked', main && !main.matches.some((x) => /lever\.co|ashbyhq\.com/.test(x)), 'registered');
+  t('  Lever stays off the page script, as asked', main && !main.matches.some((x) => /lever\.co/.test(x)), 'registered');
   const con = fs.readFileSync(path.join(DIR, 'content.js'), 'utf8');
   t('  the page runs the same last checks before its PDFs', /CvPolish\.lastChecks\(cvTextOut/.test(con), 'missing');
   t('  a remote workplace travels with the place ("Relocating to Manchester")', /rawLocation: rawLocationOut/.test(con) && /CvPolish\.jobPlaceFor\(jobInfo, p\)/.test(con) && /j\.rawLocation \|\| j\.location/.test(fs.readFileSync(path.join(DIR, 'cv-polish.js'), 'utf8')), 'missing');

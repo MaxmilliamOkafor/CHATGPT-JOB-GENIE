@@ -48,7 +48,7 @@ for (const [want, url] of SITES) {
 // ---- and never a look-alike or an unrelated page on the same service
 for (const url of ['https://acme.my.salesforce-sites.com/somepage', 'https://otherapp-abc.dispatcher.hana.ondemand.com/',
   'https://candidatecareercockpit-x.dispatcher.hana.ondemand.com.evil.example/', 'https://softgarden.io.evil.example/job/1',
-  'https://jobs.lever.co/acme/1', 'https://jobs.ashbyhq.com/acme/1', 'https://ats.rippling.com/acme/jobs/1']) {
+  'https://jobs.lever.co/acme/1', 'https://ats.rippling.com/acme/jobs/1']) {
   const u = new URL(url);
   t('not claimed: ' + url, A.detect(u.hostname, url) === '', A.detect(u.hostname, url));
 }
@@ -66,7 +66,7 @@ const covered = (url) => pageMatches.some((p) => {
   return hostOk && pathRe.test(u.pathname + u.search);
 });
 for (const [want, url] of SITES) t('the page script loads on ' + want + ' (' + new URL(url).hostname + ')', covered(url), url);
-t('...and still never on Lever, Ashby or Rippling', !pageMatches.some((p) => /lever\.co|ashbyhq\.com|rippling/.test(p)), 'injected');
+t('...and still never on Lever or Rippling', !pageMatches.some((p) => /lever\.co|rippling/.test(p)), 'injected');
 const ctl = read('autofill-controller.js');
 for (const d of ['heyrecruit.de', 'careers.hibob.com', 'hr-manager.net', 'isolvedhire.com', 'jobylon.com', 'careers-page.com', 'people-jobs.com',
   'revolutpeople.com', 'softgarden.io', 'talemetry.com', 'teamdash.com', 'traffit.com', 'myworkdayjobs-impl.com', 'oraclecloud.eu', 'zohorecruit.eu']) {

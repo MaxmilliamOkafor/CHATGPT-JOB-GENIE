@@ -225,6 +225,7 @@ const ATS_PLATFORMS = {
   // Major standalone ATS
   'smartrecruiters.com': 'SmartRecruiters',
   'jobs.smartrecruiters.com': 'SmartRecruiters',
+  'jobs.ashbyhq.com': 'Ashby',
   'jobvite.com': 'Jobvite',
   'app.jobvite.com': 'Jobvite',
   'hire.jobvite.com': 'Jobvite',
@@ -363,7 +364,7 @@ function detectATSPlatform(url) {
   }
   
   // Excluded platforms - never auto-trigger
-  if (urlLower.includes('lever.co') || urlLower.includes('ashbyhq.com') || 
+  if (urlLower.includes('lever.co') || 
       urlLower.includes('rippling.com') || urlLower.includes('linkedin.com') || 
       urlLower.includes('indeed.com')) {
     return null;
@@ -411,33 +412,79 @@ async function workdayAdInFront(tabId, adPage) {
     return !!(s.ats_session && s.ats_session.access_token);
   } catch (e) { return false; }
 }
-async function openTailorRunner(tabId, adPage) {
+// One key for a job on every page of its application.
+const runnerJobKey = (url) => { try { return (JobKey.workdayJobKey && JobKey.workdayJobKey(url)) || JobKey.of(url); } catch (e) { return String(url || '').split('#')[0]; } };
+/** The runner page working for this tab, also after this worker was restarted. */
+async function runnerPageFor(tabId) {
+  try {
+    const all = await chrome.tabs.query({ url: chrome.runtime.getURL('popup.html') + '*' });
+    return all.find((t) => new RegExp('[?&]tailorTab=' + tabId + '(?:&|$)').test(t.url || t.pendingUrl || '')) || null;
+  } catch (e) { return null; }
+}
+async function openTailorRunner(tabId, adPage, note) {
+  const jobUrl = (note && note.jobInfo && note.jobInfo.url) || '';
+  const key = jobUrl ? runnerJobKey(jobUrl) : '';
   const open = tailorRunners.get(tabId);
-  if (open && Date.now() - open.at < 8 * 60000) {
-    try { await chrome.tabs.get(open.runner); return false; } catch (e) { tailorRunners.delete(tabId); }
+  // Being opened this very moment for the same job (the page asks twice).
+  if (open && open.runner === -1 && open.key === key && Date.now() - open.at < 30000) return false;
+  const page = await runnerPageFor(tabId);
+  if (page) {
+    let was = open ? open.key : '';
+    try { was = was || new URL(page.url || page.pendingUrl).searchParams.get('job') || ''; } catch (e) {}
+    if (!key || !was || was === key) return false;
+    // THE TAB IS ON THE NEXT JOB (LazyApply skipped the first one): its
+    // runner was left making files for the old job, this job was told
+    // "queued", and it went out with the general CV (31 Dec 2026).
+    try { await chrome.tabs.remove(page.id); } catch (e) {}
   }
+  tailorRunners.delete(tabId);
   if (!(await isAutoTriggerEnabled())) return false;
   if (typeof BulkController !== 'undefined' && await BulkController.isBulkTab(tabId)) return false;
-  let tool = false;
-  try {
-    const r = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: () => !!(window.JGLazy ? window.JGLazy.running() : Date.now() - Number(document.documentElement.getAttribute('data-lazyapply-run') || 0) < 70000) });
-    tool = !!(r && r[0] && r[0].result);
-  } catch (e) { tool = false; }
+  let tool = await toolFilling(tabId);
   const ad = !tool && await workdayAdInFront(tabId, adPage);
   if (ad) tool = true;
   if (!tool) return false;
-  const url = chrome.runtime.getURL('popup.html') + '?tailorTab=' + tabId + (ad ? '&ad=1' : '');
-  tailorRunners.set(tabId, { runner: -1, at: Date.now() });
+  const url = chrome.runtime.getURL('popup.html') + '?tailorTab=' + tabId + (ad ? '&ad=1' : '') + (key ? '&job=' + encodeURIComponent(key) : '');
+  tailorRunners.set(tabId, { runner: -1, at: Date.now(), key });
+  // This tab's own note: the shared one is overwritten by the next tab that asks.
+  if (note) { try { await chrome.storage.local.set({ ['jg_tailor_note_' + tabId]: Object.assign({}, note, { timestamp: Date.now() }) }); } catch (e) {} }
   try {
     const t = globalThis.QuietTab && QuietTab.open ? await QuietTab.open(url) : await chrome.tabs.create({ url, active: false });
-    tailorRunners.set(tabId, { runner: t && t.id, at: Date.now() });
+    tailorRunners.set(tabId, { runner: t && t.id, at: Date.now(), key });
     console.log('[ATS Tailor] Tailoring runner opened for tab', tabId);
     return true;
   } catch (e) { tailorRunners.delete(tabId); return false; }
 }
-chrome.runtime.onMessage.addListener((message) => {
-  if (message && message.action === 'JG_TAILOR_RUNNER_DONE') tailorRunners.delete(Number(message.tabId));
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (!message || message.action !== 'JG_TAILOR_RUNNER_DONE') return;
+  const id = Number(message.tabId), open = tailorRunners.get(id), from = sender && sender.tab && sender.tab.id;
+  // A runner already replaced by the next job's says nothing about that one.
+  if (open && open.runner > 0 && from && from !== open.runner) return;
+  tailorRunners.delete(id);
 });
+/** Is LazyApply or Jobright filling this tab? */
+async function toolFilling(tabId) {
+  try {
+    const r = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: () => !!(window.JGLazy ? window.JGLazy.running() : Date.now() - Number(document.documentElement.getAttribute('data-lazyapply-run') || 0) < 70000) });
+    return !!(r && r[0] && r[0].result);
+  } catch (e) { return false; }
+}
+// An ad another tool is about to open the form of: the page makes the CV
+// itself once its upload box is drawn, so the runner is opened only when no
+// box has come after a few seconds (never two tailorings of one job).
+async function formCame(tabId, url) {
+  if (JobKey.isWorkday && JobKey.isWorkday(url)) return false;
+  for (let i = 0; i < 5; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    try {
+      const t = await chrome.tabs.get(tabId);
+      if (t.url && runnerJobKey(t.url) !== runnerJobKey(url)) return true;   // another page: it asks for itself
+      const r = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: () => Array.from(document.querySelectorAll('input[type="file"]')).some((i) => !i.closest('[id^="ua-"],[id*="lazy" i],#autoFillTemplate,#ats-auto-banner')) });
+      if (r && r[0] && r[0].result) return true;
+    } catch (e) { return true; }
+  }
+  return false;
+}
 
 // Main auto-trigger handler
 async function handleAutoTrigger(tabId, url) {
@@ -462,7 +509,7 @@ async function handleAutoTrigger(tabId, url) {
       return;
     }
 
-    // Detect ATS platform (EXCLUDED: Lever, Ashby, Rippling, LinkedIn, Indeed)
+    // Detect ATS platform (EXCLUDED: Lever, Rippling, LinkedIn, Indeed)
     const platform = detectATSPlatform(url);
     if (!platform) {
       console.log('[ATS Tailor] No supported ATS platform detected:', url);
@@ -961,6 +1008,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         jobInfo: message.jobInfo,
         timestamp: Date.now(),
         triggeredFromAutomation: true,
+        tabId: (sender && sender.tab && sender.tab.id) || 0,
         showButtonAnimation: message.showButtonAnimation !== false
       }
     });
@@ -972,18 +1020,34 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       action: 'POPUP_TRIGGER_EXTRACT_APPLY',
       jobInfo: message.jobInfo,
       showButtonAnimation: message.showButtonAnimation !== false
-    }).then((r) => {
-      sendResponse({ status: (r && r.status) || 'queued' });
-    }).catch(() => {
+    }).then(async (r) => {
+      const st = r && r.status, tabId = sender && sender.tab && sender.tab.id;
+      // NO ANSWER IS NO POPUP (31 Dec 2026, 426 jobs in three tabs). Another
+      // tab's runner or the follow-up's page hears this too and says nothing,
+      // which was taken for "queued": nobody tailored, and every Workday job
+      // went out with the general CV. And an open popup answers for the tab
+      // in front only, never for one LazyApply fills behind it.
+      if (!st) { noPopup(true); return; }
+      if (tabId && !message.formHere && /^(?:not-the-active-tab|busy)$/.test(st) && await toolFilling(tabId)) { noPopup(true); return; }
+      sendResponse({ status: st });
+    }).catch(() => noPopup(false));
+    const noPopup = async (heard) => {
       console.log('[ATS Tailor Background] Popup not open, stored pending trigger');
+      const jobTab = sender && sender.tab && sender.tab.id;
+      const note = { jobInfo: message.jobInfo, triggeredFromAutomation: true, tabId: jobTab, showButtonAnimation: message.showButtonAnimation !== false };
+      if (jobTab && await toolFilling(jobTab)) {
+        // The page tailors on its own form (content.js): one tailoring is enough.
+        if (heard && message.formHere) { sendResponse({ status: 'queued' }); return; }
+        if (!message.formHere && await formCame(jobTab, (message.jobInfo && message.jobInfo.url) || sender.tab.url || '')) { sendResponse({ status: 'queued' }); return; }
+      }
       // Nobody opens the popup while LazyApply or Jobright fills a job, so
       // the note expired and the base CV went in (Genesys, 15 Dec 2026).
       // A copy of the popup tailors for that tab out of sight instead.
-      const ran = sender && sender.tab && sender.tab.id ? openTailorRunner(sender.tab.id, !!message.adPage).catch(() => false) : Promise.resolve(false);
+      const ran = sender && sender.tab && sender.tab.id ? openTailorRunner(sender.tab.id, !!message.adPage, note).catch(() => false) : Promise.resolve(false);
       // With no popup and no runner nothing is tailoring: the page is told
       // so, not "Tailoring…" for ever (Salesforce, 24 Dec 2026).
-      ran.then((ok) => sendResponse({ status: ok || (sender && sender.tab && tailorRunners.has(sender.tab.id)) ? 'queued' : 'needs-popup' }));
-    });
+      ran.then((ok) => { const at = ok || (sender && sender.tab && tailorRunners.has(sender.tab.id)); sendResponse({ status: at ? 'queued' : 'needs-popup', runner: !!at }); });
+    };
     return true;
   }
   

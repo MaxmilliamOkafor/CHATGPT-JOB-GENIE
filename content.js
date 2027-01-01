@@ -1522,7 +1522,8 @@ var JD_MAX_CHARS = 20000;
           // A Workday form another tool is filling: the tailored files go in
           // at the upload step, by the Workday engine (wdWatch), replacing
           // that tool's own CV. Attached here as well, they went in twice.
-          if (inWorkdayApplication() && wdOtherToolFilling() && window.JGWorkday && window.JGWorkday.uploadOnly) {
+          // (Its engine may not be on the page yet: wdTick loads it. 1 Jan 2027.)
+          if (inWorkdayApplication() && wdOtherToolFilling()) {
             wdWatch();
             sendResponse({ success: true, deferred: true, filename: file.name, message: 'Goes in at the Workday upload step.' });
             setTimeout(wdTick, 2500);
@@ -2408,8 +2409,12 @@ var JD_MAX_CHARS = 20000;
     return false;
   }
   function soleCandidate(kind) {
-    const inputs = Array.from(document.querySelectorAll('input[type="file"]'))
+    let inputs = Array.from(document.querySelectorAll('input[type="file"]'))
       .filter((i) => !othersBox(i) && !isMatchBox(i) && !i.disabled && i.getAttribute('data-ats-tailor-disabled') !== '1' && !isPictureBox(i));
+    // "AUTOFILL FROM RESUME" BESIDE THE RESUME BOX IS NO SECOND DOCUMENT
+    // (Ashby, 1 Jan 2027): it counted as the CV's box, so the Resume box was
+    // taken for the letter's and the letter went in over the CV.
+    if (inputs.length > 1) { const real = inputs.filter((i) => !isParserBox(i)); if (real.length) inputs = real; }
     if (!inputs.length) return null;
     const kinds = inputs.map(fileFieldKind);
     if (kinds.indexOf(kind) !== -1) return null;        // a real match exists; use it
@@ -2429,7 +2434,8 @@ var JD_MAX_CHARS = 20000;
     }
     if (inputs.length === 2) {
       const i = kinds.indexOf(other);
-      if (i !== -1) return inputs[1 - i];
+      // Two boxes that both name the same document leave none for the other.
+      if (i !== -1 && kinds[1 - i] !== other) return inputs[1 - i];
     }
     return null;
   }
@@ -4194,7 +4200,12 @@ var JD_MAX_CHARS = 20000;
   let filesPending = 0;       // tailored files being read before the attach
   const STARTING_MS = 45000;
   const startingGrace = (ms) => { tailorStartingAt = Math.min(tailorStartingAt, Date.now() - STARTING_MS + ms); };
-  const jgBusyNow = () => tailoringInProgress || attachBusy > 0 || filesPending > 0
+  // Asked for while LazyApply fills: with three tabs working, the hidden page
+  // that tailors can take longer than 8 s to open. The mark stays up until it
+  // has begun or said it is done, 40 s at most.
+  let runnerAskedAt = 0;
+  const runnerComing = () => Date.now() - runnerAskedAt < 40000 && runnerAskedAt > (window.__jgTailorDoneAt || 0);
+  const jgBusyNow = () => tailoringInProgress || attachBusy > 0 || filesPending > 0 || runnerComing()
     || Date.now() - tailorStartingAt < STARTING_MS
     || Date.now() - (window.__jgPopupBusy || 0) < 15000;
   setInterval(() => { if (window.JGLazy) window.JGLazy.working(jgBusyNow()); }, 500);
@@ -4383,7 +4394,7 @@ var JD_MAX_CHARS = 20000;
   // Under LazyApply's own 'same step for 4 min' limit (NTT, 15 Dec 2026:
   // held 6 minutes, LazyApply gave the job up at 4).
   const WD_HOLD_MAX = 150000;
-  let wdLogged = '', wdResumeAsked = '';
+  let wdLogged = '', wdResumeAsked = '', wdEarly = '', wdAskedAt = 0, wdAgain = 0;
   const wdLog = (what, details) => { try { if (window.JGAudit) window.JGAudit.event('workday', what, details); } catch (e) {} };
   const wdKeyNow = () => { try { return window.JobKey.workdayJobKey(location.href); } catch (e) { return ''; } };
   const wdOtherToolFilling = () => { try { return !!(window.JGLazy && window.JGLazy.running()); } catch (e) { return false; } };
@@ -4425,6 +4436,17 @@ var JD_MAX_CHARS = 20000;
   let wdEngineAsked = 0;
   async function wdTick() {
     if (wdBusy || !inWorkdayApplication()) return;
+    // FROM THE FIRST PAGE OF THE APPLICATION (31 Dec 2026). LazyApply leaves
+    // the ad two seconds after it opens, and this waited for My Experience:
+    // the CV is now made while the sign-in and My Information are filled.
+    const keyHere = wdKeyNow();
+    if (wdOtherToolFilling() && keyHere && wdEarly !== keyHere && wdTailorAsked !== keyHere && !jgBusyNow()) {
+      wdBusy = true;
+      try {
+        wdEarly = keyHere;
+        if (!(await window.JobKey.workdayDocsFor(location.href))) { wdTailorAsked = keyHere; wdAskedAt = Date.now(); console.log('[ATS Tailor] Workday: nothing tailored for this job yet; tailoring it from the first page of the application.'); triggerPopupExtractApply({ workdayApplication: true }); }
+      } catch (e) {} finally { wdBusy = false; }
+    }
     if (!window.JGWorkday || !window.JGWorkday.filesInPlace) {
       // Not loaded on this page ("Fill application forms automatically" is
       // off): asked for only while another tool fills.
@@ -4448,8 +4470,10 @@ var JD_MAX_CHARS = 20000;
         wdResumeAsked = key;
         try { chrome.runtime.sendMessage({ action: 'JG_FOLLOWUP_RESUME', url: location.href }, () => void chrome.runtime.lastError); } catch (e) {}
       }
+      // Asked for and nothing came (the runner was closed, the server refused): once more.
+      if (wdState === 'none' && key && wdTailorAsked === key && !jgBusyNow() && Date.now() - wdAskedAt > 15000 && wdAgain < 1) { wdAgain++; wdTailorAsked = ''; }
       if (wdState === 'none' && key && wdTailorAsked !== key && !jgBusyNow()) {
-        wdTailorAsked = key;
+        wdTailorAsked = key; wdAskedAt = Date.now();
         console.log('[ATS Tailor] Workday: nothing tailored for this job yet; tailoring it from the application.');
         triggerPopupExtractApply({ workdayApplication: true });
       }
@@ -4519,6 +4543,8 @@ var JD_MAX_CHARS = 20000;
       action: 'TRIGGER_EXTRACT_APPLY',
       jobInfo: jobInfo,
       adPage: !!(how && how.adPage),
+      // A Workday form never tailors on its own page: it needs the hidden one.
+      formHere: hasUploadFields() && !isWorkdayHost(),
       showButtonAnimation: true
     }).then(response => {
       answered = true;
@@ -4528,6 +4554,7 @@ var JD_MAX_CHARS = 20000;
       // Nothing is tailored for this tab: the mark comes down. Started:
       // the popup marks the page itself (a few seconds' overlap, no gap).
       if (/^(already-applied|already-tailored|switched-off|not-the-active-tab|busy)$/.test(st || '')) startingGrace(0);
+      else if (st === 'queued' && response.runner && lazyRun()) { runnerAskedAt = Date.now(); startingGrace(8000); }
       else startingGrace(8000);
       if (st === 'already-applied') updateBanner('You have already applied to this job.', 'success');
       else if (st === 'already-tailored') updateBanner(nextStep ? 'Filling the application form with your tailored CV and cover letter…' : 'Your tailored CV and cover letter for this job are ready.', nextStep ? 'working' : 'success');
@@ -4636,6 +4663,11 @@ var JD_MAX_CHARS = 20000;
       // ever tailored on opening (Experian, 25 Dec 2026). One posting only: a
       // results list marks up every job on it.
       if (document.querySelectorAll('[itemtype*="schema.org/JobPosting" i]').length === 1) return true;
+      // SMARTRECRUITERS' FORM, FROM ITS ADDRESS. Its boxes are drawn inside
+      // components and its first heading comes late, so the form was "not a
+      // job page" for its first seconds: LazyApply, told nothing, attached the
+      // general CV and went on (14 of 26, 31 Dec 2026).
+      if (/(^|\.)smartrecruiters\.com$/i.test(location.hostname) && /^\/oneclick-ui\/company\/[^/]+\/publication\/[0-9a-f-]{36}\/?$/i.test(location.pathname)) return true;
       if (isWorkdayHost() && (isWorkdayJobPage() || isWorkdayMyExperiencePage() || isWorkdayCreateAccountPage())) return true;
       if (hasUploadFields() && /\b(?:resume|résumé|cv|curriculum vitae|cover letter)\b/i.test((document.body && (document.body.innerText || document.body.textContent) || '').slice(0, 60000))) return true;
       if (JOB_ADDRESS.test(location.pathname + location.search) && document.querySelector('h1, h2, [role="heading"]')) return true;

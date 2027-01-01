@@ -19,8 +19,8 @@ global.ATSPlatforms=AP; global.window.ATSPlatforms=AP;
 const S=loadCjs('jd-contact-sources.js');
 const E=loadCjs('jd-contact-extractor.js');
 
-// The four the user excluded. Everything else must be complete.
-const EXCLUDED=['indeed','glassdoor','wellfound','otta','lever','ashby','rippling'];
+// Left out at the user's request (Ashby came back on 1 Jan 2027). Everything else must be complete.
+const EXCLUDED=['indeed','glassdoor','wellfound','otta','lever','rippling'];
 const ids=AP.list().map(p=>p.id);
 t('no excluded platform is claimed as supported',
   !ids.some(id=>EXCLUDED.includes(id)), ids.filter(id=>EXCLUDED.includes(id)).join(','));
@@ -161,7 +161,7 @@ for (const [host, platform, label] of [
 }
 
 // The four excluded stay excluded even after this expansion.
-for (const excluded of ['indeed','glassdoor','wellfound','otta','lever','ashby','rippling']) {
+for (const excluded of ['indeed','glassdoor','wellfound','otta','lever','rippling']) {
   t(excluded+' is still not claimed as a platform',
     !AP.list().some(p=>p.id===excluded), 'was added by mistake');
 }

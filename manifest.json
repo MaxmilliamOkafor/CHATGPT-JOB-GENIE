@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Job Genie — Smart CV, Cover Letter & AI Page Autofill",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAubIoeFM+3MKA81POq7jx8RMWw5oCiYIosOlntvUojdrCACGhLSKOXUBsxaCY1ypxj2BsQQTrfUcz5X6y664YD/txDFgaKk5gum/JJIMQDqzJ7yir20TAWwriGaNq3yz9ZYn1/zSD+g7S2GGFLPgA79l0Il/RbQSwniJUYsHFVPH7PScOdXV2Y7TvUjeBldB6mEvIbIBbi6g28ZGvVFL4to3QVDh3+WRs4bz3pEbOw+ipheXJUIjHdd5JfdEvjIz5eKCrpEQaZ78Dwp4r415sJ28abARPsmZzHjJvpkPq6OrVPPTk+CvdFaPaiwR2stbZXN4g696IogNf6XofyMAseQIDAQAB",
-  "version": "3.13.145",
+  "version": "3.13.146",
   "description": "Tailor CVs and cover letters, review keyword coverage, and autofill applications from your profile with user-controlled settings.",
   "permissions": [
     "storage",
@@ -17,6 +17,7 @@
     "debugger"
   ],
   "host_permissions": [
+    "https://jobs.ashbyhq.com/*",
     "https://*.careerplug.com/*",
     "https://*.amazon.jobs/*",
     "<all_urls>",
@@ -220,6 +221,7 @@
         "https://*.greenhouse.io/*",
         "https://*.workday.com/*",
         "https://*.myworkdayjobs.com/*",
+        "https://jobs.ashbyhq.com/*",
         "https://*.smartrecruiters.com/*",
         "https://*.bullhornstaffing.com/*",
         "https://*.bullhorn.com/*",

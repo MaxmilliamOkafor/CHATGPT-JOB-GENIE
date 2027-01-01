@@ -474,6 +474,10 @@
     const p = u.pathname;
     const m = p.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)
       || p.match(/_((?:J?R|REQ)[-_]?\d{3,})(?=$|[/?#])/i)
+      // Workable (/j/F083A4D96D), Breezy (/p/<id>-name), Recruitee (/o/name).
+      || (/(^|\.)workable\.com$/i.test(u.hostname) && p.match(/\/j\/([a-z0-9]{8,12})(?=$|\/)/i))
+      || (/(^|\.)breezy\.hr$/i.test(u.hostname) && p.match(/\/p\/([0-9a-f]{10,})(?=$|[/-])/i))
+      || (/(^|\.)recruitee\.com$/i.test(u.hostname) && p.match(/\/o\/([a-z0-9-]{4,})(?=$|\/)/i))
       || p.match(/\/(\d{5,})(?=$|[/?#-])/);
     return m ? (m[1] || m[0]).toLowerCase() : '';
   }

@@ -908,11 +908,17 @@
         .filter(Boolean).join(' ');
       if (!text) continue;
       const ongoing = /present|current|now|ongoing/i.test(text);
-      const years = String(text).match(/\b(19|20)\d{2}\b/g);
-      if (!years || !years.length) continue;
-      const start = parseInt(years[0], 10);
-      const end = ongoing ? now.getFullYear() : parseInt(years[years.length - 1], 10);
-      if (isNaN(start) || isNaN(end) || end < start) continue;
+      // In months: a year is counted when twelve months have passed, not when the calendar turns (1 Jan 2027: a career begun in August 2017 read "10+ years").
+      const at = []; const dre = /(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+|(\d{1,2})\/)?\b((?:19|20)\d{2})\b(?:-(\d{2})(?![\d]))?/gi; let dm;
+      while ((dm = dre.exec(text))) {
+        const mo = dm[1] ? 'janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(dm[1].toLowerCase()) / 3 : dm[2] ? +dm[2] - 1 : dm[4] ? +dm[4] - 1 : -1;
+        at.push({ m: +dm[3] * 12 + Math.min(11, Math.max(0, mo)), known: mo >= 0 });
+      }
+      if (!at.length) continue;
+      const start = at[0].m, last = at[at.length - 1];
+      // The month a job ended in was worked; a bare year stays the year.
+      const end = ongoing ? now.getFullYear() * 12 + now.getMonth() : last.m + (last.known ? 1 : 0);
+      if (end < start) continue;
       spans.push([start, end]);
     }
     if (!spans.length) return null;
@@ -923,7 +929,7 @@
       if (e > from) { total += e - from; cursor = e; }
       else if (e > cursor) cursor = e;
     }
-    return total > 0 ? total : null;
+    return total >= 12 ? Math.floor(total / 12) : null;
   }
 
   // "Do you have 5+ years..." / "at least 3 years" / "minimum of 7 years"

@@ -372,7 +372,10 @@ const JF_THEMES = [
   function jfSeedOpener(lines, sec) {
     const DATE = /^\s*((?:[A-Z][a-z]{2,8}\.?\s+|\d{1,2}\/)?(\d{4}))\s*(?:[-–—]|to)\s*(?:Present|Current|Now|(?:[A-Z][a-z]{2,8}\.?\s+|\d{1,2}\/)?\d{4})\s*$/i;
     const shortCo = (c) => { const p = /\(([^)]+)\)\s*$/.exec(c); return (p ? p[1] : c).replace(/\s+Platforms\b/, '').replace(/,?\s+(?:Inc\.?|plc|LLC|Ltd\.?|Limited|GmbH|S\.?A\.?)$/i, '').trim(); };
-    const roles = []; let firstYear = 9999;
+    const roles = []; let first = 9999 * 12;
+    // Months since the first start: a year is counted when twelve months have passed, not when the calendar turns (1 Jan 2027: a career begun in August 2017 read "10+ years").
+    const MO = 'janfebmaraprmayjunjulaugsepoctnovdec';
+    const startOf = (s: string, y: number) => { const w = /^\s*([a-z]{3})/i.exec(s), n = /^\s*(\d{1,2})\//.exec(s); return y * 12 + (n ? +n[1] - 1 : w ? Math.max(0, MO.indexOf(w[1].toLowerCase()) / 3) : 0); };
     lines.forEach((l, n) => {
       if (!/EXPERIENCE|EMPLOYMENT/i.test(sec[n] || '')) return;
       let d = DATE.exec(l); let title = '', co = '';
@@ -382,11 +385,12 @@ const JF_THEMES = [
         if (!m) return; d = DATE.exec(m[3]); if (!d) return; title = m[1].trim(); co = m[2].trim();
       }
       if (!title || !co || /^[-•●▪◦*]/.test(title) || title.split(/\s+/).length > 7) return;
-      firstYear = Math.min(firstYear, +d[2]);
+      first = Math.min(first, startOf(d[1], +d[2]));
       roles.push({ title, co: shortCo(co) });
     });
-    if (!roles.length || firstYear > 3000) return '';
-    const years = Math.max(1, new Date().getFullYear() - firstYear);
+    if (!roles.length || first > 3000 * 12) return '';
+    const today = new Date();
+    const years = Math.max(1, Math.floor((today.getFullYear() * 12 + today.getMonth() - first) / 12));
     const cos = roles.map((r) => r.co).filter((c, k, a) => c && a.indexOf(c) === k);
     const join = (x) => (x.length > 1 ? x.slice(0, -1).join(', ') + ' and ' + x[x.length - 1] : x[0]);
     return roles[0].title + ' with ' + years + '+ years of experience at ' + join(cos) + '.';
